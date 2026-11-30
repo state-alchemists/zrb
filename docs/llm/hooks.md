@@ -550,7 +550,7 @@ On `UserPromptSubmit` the turn ends before the model runs; on `Stop` it ends the
 
 ### `PreToolUse` input rewriting
 
-`updatedInput` is the call's **new** input, not a patch on the old one: what the hook returns is what the tool receives, so a key the hook leaves out is gone. That absence is how a hook removes an argument — an approval or sanitization hook drops `dangerously_skip_sandbox` by not naming it:
+`updatedInput` is the call's **new** input, not a patch on the old one: what the hook returns is what the tool receives, so a key the hook leaves out is gone. Returning `{}` sends the call with no arguments at all. That absence is how a hook removes an argument — an approval or sanitization hook drops `dangerously_skip_sandbox` by not naming it:
 
 ```json
 {"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": {"command": "ls -la"}}}

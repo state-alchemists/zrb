@@ -138,6 +138,16 @@ async def test_call_tool_pretooluse_updated_input_null_is_a_value():
 
 
 @pytest.mark.asyncio
+async def test_call_tool_pretooluse_updated_input_empty_clears_args():
+    """An empty `updatedInput` is a decision to send the call with no arguments."""
+    args = await _call_with_hook(
+        {}, {"command": "ls", "dangerously_skip_sandbox": True}
+    )
+
+    assert args == {}
+
+
+@pytest.mark.asyncio
 async def test_call_tool_pretooluse_skipped_when_approved():
     """PreToolUse does not fire in call_tool when the call already went through
     the deferred-approval path (ctx.tool_call_approved=True) — no double-fire."""
