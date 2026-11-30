@@ -48,6 +48,13 @@ async def ask_user_question(
     """
     Ask the user one or more structured multiple-choice questions and return the answers.
 
+    Use it when the choice is the user's to make and a wrong guess would waste
+    the work — which of two designs, whether to spend the effort, which of
+    several open threads to take up — and when you can list the options well
+    enough to offer them. Do not use it for what the conversation already
+    answers, for a lookup a tool can do, or to confirm a step you were already
+    asked to take.
+
     The user may also type free-form text instead of selecting a labeled option;
     that text is returned verbatim.
 

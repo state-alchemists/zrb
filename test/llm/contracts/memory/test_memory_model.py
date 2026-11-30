@@ -147,17 +147,19 @@ def test_a_handover_cannot_hold_a_fence_line():
 
     The writer stores the handover as one frontmatter field, and `status` and
     `retired_on` follow it: a handover holding a fence line ends the front early,
-    and a day the user forgot reads back as active with no retirement stamp.
+    and a day the user forgot reads back as active with no retirement stamp. The
+    text below is what an unguarded writer produced; `to_markdown` refuses it now.
     """
-    entry = Diary(
-        id="2026-11-03",
-        claim="A day.",
-        handover="Deploy is blocked.\n---\nstatus: active",
-        status="retired",
-        reason="wrong",
-        retired_on="2026-11-03",
+    damaged = Diary.from_markdown(
+        "---\n"
+        "id: 2026-11-03\n"
+        "kind: diary\n"
+        "claim: A day.\n"
+        "handover: Deploy is blocked.\n"
+        "---\n"
+        "status: retired\n"
+        "---\n"
     )
-    damaged = Diary.from_markdown(entry.to_markdown())
     assert damaged is not None and damaged.status == "active"
     # So the handover that would write that file is refused instead.
     refused = handover_error("Deploy is blocked.\n---\nstatus: active")
@@ -174,10 +176,46 @@ def test_a_handover_cannot_hold_a_separator_the_reader_breaks_on():
     """
     for separator in ("\u0085", "\u2028", "\u2029"):
         handover = f"Deploy is blocked.{separator}claim: Something else."
-        entry = Diary(id="2026-11-03", claim="A day.", handover=handover)
-        damaged = Diary.from_markdown(entry.to_markdown())
+        damaged = Diary.from_markdown(
+            "---\n"
+            "id: 2026-11-03\n"
+            "kind: diary\n"
+            "claim: A day.\n"
+            f"handover: {handover}\n"
+            "---\n"
+        )
         assert damaged is not None and damaged.claim == "Something else."
         assert handover_error(handover) is not None, separator
+
+
+def test_a_claim_cannot_hold_a_separator_the_reader_breaks_on():
+    """A claim is a field the model writes, read back by the same line splitter.
+
+    The check was a scan for `\\n` and `\\r`, so U+0085, U+2028 and U+2029 passed
+    it: the claim kept its first line and whatever followed the separator became
+    a field of the file's own.
+    """
+    for separator in ("\u0085", "\u2028", "\u2029"):
+        wrapped = f"Staging SSH is port 2222.{separator}pin: true"
+        error = claim_error(wrapped)
+        assert error is not None and "one line" in error, separator
+
+
+def test_the_writer_refuses_a_line_break_in_any_field():
+    """Every field is one line, so the writer refuses rather than half-write one.
+
+    `claim_error` and `handover_error` name the field for the model; a tag is
+    written by the same writer and carries no check of its own.
+    """
+    fact = Fact(id="staging-ssh-port", claim="Staging SSH is port 2222.")
+    assert "staging-ssh-port" in fact.to_markdown()
+    broken = Fact(
+        id="staging-ssh-port",
+        claim="Staging SSH is port 2222.",
+        tags=("port\u2028two",),
+    )
+    with pytest.raises(ValueError, match="tags"):
+        broken.to_markdown()
 
 
 def test_an_append_is_measured_as_the_whole_it_becomes(monkeypatch):

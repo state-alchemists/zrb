@@ -115,6 +115,42 @@ def test_log_todo(temp_todo_dir):
     assert "DESCRIPTION" in res
 
 
+def test_log_todo_refuses_a_duration_it_cannot_read(temp_todo_dir):
+    """`1month` used to be read as one minute and written to the work log."""
+    ctx_add = MagicMock()
+    ctx_add.input.description = "work task"
+    ctx_add.input.priority = "C"
+    ctx_add.input.project = ""
+    ctx_add.input.context = ""
+    ctx_add.input.filter = ""
+    _action(add_todo)(ctx_add)
+
+    ctx_log = MagicMock()
+    ctx_log.input.keyword = "work"
+    ctx_log.input.duration = "1month"
+    ctx_log.input.stop = "2024-01-01 12:00:00"
+    ctx_log.input.log = ""
+    ctx_log.input.filter = ""
+
+    with pytest.raises(ValueError):
+        _action(log_todo)(ctx_log)
+
+
+def test_archive_todo_names_the_retention_setting_it_cannot_read(temp_todo_dir):
+    with patch("zrb.builtin.todo.CFG") as mock_cfg:
+        mock_cfg.TODO_DIR = temp_todo_dir
+        mock_cfg.TODO_VISUAL_FILTER = ""
+        mock_cfg.TODO_RETENTION = "1month"
+        mock_cfg.ENV_PREFIX = "ZRB"
+        ctx_archive = MagicMock()
+        ctx_archive.input.filter = ""
+
+        with pytest.raises(ValueError) as error:
+            _action(archive_todo)(ctx_archive)
+
+    assert "ZRB_TODO_RETENTION" in str(error.value)
+
+
 def test_complete_todo(temp_todo_dir):
     # Add
     ctx_add = MagicMock()

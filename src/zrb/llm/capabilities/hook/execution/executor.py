@@ -40,6 +40,9 @@ class HookExecutionResult:
     permission_decision: str | None = None  # "allow", "deny", "ask"
     permission_decision_reason: str | None = None
     additional_context: str | None = None
+    # The call's new input, not a patch on the old one: a key left out is
+    # removed, and `{}` means the call has no arguments. `None` means the hook
+    # did not speak about the input at all.
     updated_input: dict[str, object] | None = None
     system_message: str | None = None
     replace_response: bool = False  # extended response replaces the original

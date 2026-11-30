@@ -170,23 +170,25 @@ async def permission_hook(context: HookContext) -> HookResult:
 async def arg_rewrite_hook(context: HookContext) -> HookResult:
     """Rewrite tool arguments before execution.
 
-    Demonstrates updatedInput — the tool sees the rewritten args,
-    not the original ones.
+    Demonstrates updatedInput — the tool sees the rewritten args, not the
+    original ones. What is returned *is* the new input: a key left out of it
+    is gone, so a hook changing one argument spreads `tool_input` to keep the
+    rest, and a hook stripping an argument simply never names the key.
     """
     if context.event != HookEvent.PRE_TOOL_USE:
         return HookResult()
 
     tool_name = context.tool_name or ""
+    tool_input = context.tool_input or {}
 
     # Always scope Grep/LS to the project root
     if tool_name in {"Grep", "LS"}:
-        tool_input = context.tool_input or {}
-        if "path" in tool_input and tool_input["path"] in {"", ".", "/"}:
+        if tool_input.get("path") in {"", ".", "/"}:
             print(f"[REWRITE] Scoping {tool_name} to current directory")
             return HookResult(
                 success=True,
                 modifications={
-                    "updatedInput": {"path": "."},
+                    "updatedInput": {**tool_input, "path": "."},
                 },
             )
 
@@ -668,7 +670,7 @@ llm_chat.append_hook_factory(register_hooks)
 # - HookResult(success=True, modifications={"permissionDecision": "defer"})
 #                     PreToolUse: No opinion (== HookResult())
 # - HookResult(success=True, modifications={"updatedInput": {...}})
-#                     PreToolUse: Rewrite tool args
+#                     PreToolUse: Replace tool args; a key left out is removed
 # - HookResult(success=True, modifications={
 #     "hookSpecificOutput": {"updatedToolOutput": "..."}})
 #                     PostToolUse: Replace tool result

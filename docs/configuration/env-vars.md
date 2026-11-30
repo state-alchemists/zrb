@@ -106,7 +106,7 @@ There is a third case, and 4.0.0 is where it ends. A *renamed* setting used to a
 | `ZRB_TODO_FILTER` | Filter string applied to `todo` task listings | — |
 | `ZRB_TODO_RETENTION` | How long completed items are kept before archiving | `2w` |
 
-> 💡 **Retention Format:** Use `2w` for 2 weeks, `1m` for 1 month, etc.
+> 💡 **Retention Format:** one or more counts each followed by a unit — `s`, `m`, `h`, `d`, `w`, or `M` for months; lowercase `m` is minutes — e.g. `2w` for 2 weeks or `1h30m` for 90 minutes. `0` keeps everything, and a value the format does not cover is refused rather than read as a shorter one.
 
 ---
 

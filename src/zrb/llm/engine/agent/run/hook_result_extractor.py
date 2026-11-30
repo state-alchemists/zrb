@@ -156,8 +156,12 @@ def extract_pre_tool_decision(
                 reason=reason or "Blocked by PreToolUse hook",
                 updated_input=updated_input,
             )
-        new_input = hso.get("updatedInput") or result.updated_input
-        if new_input and updated_input is None:
+        new_input = hso.get("updatedInput")
+        if new_input is None:
+            new_input = result.updated_input
+        # `None` means the hook left the input alone; `{}` is a decision to send
+        # the call with no arguments at all, so presence is what is tested.
+        if new_input is not None and updated_input is None:
             updated_input = new_input
         if additional_context is None:
             additional_context = result.additional_context or hso.get(

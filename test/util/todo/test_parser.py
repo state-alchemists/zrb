@@ -28,6 +28,16 @@ def sample_task():
     )
 
 
+def assert_round_trip_keeps_text(task: TodoTaskModel) -> None:
+    """Assert that serializing and re-parsing `task` keeps its text as parsed."""
+    reparsed = line_to_todo_task(todo_task_to_line(task))
+    assert reparsed.completed == task.completed
+    assert reparsed.description == task.description
+    assert reparsed.projects == task.projects
+    assert reparsed.contexts == task.contexts
+    assert reparsed.keyval == task.keyval
+
+
 def test_line_to_todo_task_full():
     line = "x (A) 2023-10-27 2023-10-26 Buy milk +groceries @shop id:1"
     task = line_to_todo_task(line)
@@ -170,6 +180,55 @@ class TestLineToTodoTask:
         assert task.completed is True
         assert task.completion_date == datetime.date(2023, 10, 27)
         assert task.creation_date == datetime.date(2023, 10, 26)
+
+
+class TestDescriptionIsNotSyntax:
+    """Description text that reads like todo.txt syntax survives a round trip."""
+
+    def test_word_starting_with_x_is_not_a_completion_mark(self):
+        task = line_to_todo_task("xylophone practice")
+        assert task.completed is False
+        assert task.description == "xylophone practice"
+        assert_round_trip_keeps_text(task)
+
+    def test_url_is_not_a_keyval_pair(self):
+        task = line_to_todo_task("read https://example.com/docs")
+        assert task.keyval == {}
+        assert task.description == "read https://example.com/docs"
+        assert_round_trip_keeps_text(task)
+
+    def test_time_of_day_is_not_a_keyval_pair(self):
+        task = line_to_todo_task("meeting at 10:30 with Bob")
+        assert task.keyval == {}
+        assert task.description == "meeting at 10:30 with Bob"
+        assert_round_trip_keeps_text(task)
+
+    def test_at_sign_and_plus_inside_a_word_are_not_tags(self):
+        task = line_to_todo_task("Email foo@example.com about C++")
+        assert task.contexts == []
+        assert task.projects == []
+        assert task.description == "Email foo@example.com about C++"
+        assert_round_trip_keeps_text(task)
+
+    def test_trailing_colon_is_not_a_keyval_pair(self):
+        task = line_to_todo_task("Call Bob:")
+        assert task.keyval == {}
+        assert task.description == "Call Bob:"
+        assert_round_trip_keeps_text(task)
+
+    def test_repeated_space_in_the_description_survives_a_save(self):
+        task = line_to_todo_task("Buy  oat milk")
+        assert task.description == "Buy  oat milk"
+        assert_round_trip_keeps_text(task)
+
+    def test_tags_at_a_token_boundary_still_parse(self):
+        line = "Buy milk +groceries @shop due:2023-10-26"
+        task = line_to_todo_task(line)
+        assert task.description == "Buy milk"
+        assert task.projects == ["groceries"]
+        assert task.contexts == ["shop"]
+        assert task.keyval == {"due": "2023-10-26"}
+        assert_round_trip_keeps_text(task)
 
 
 class TestTodoTaskToLine:

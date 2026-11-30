@@ -173,6 +173,8 @@ turn only.
 | `pin` | — | Refused for `kind: diary`. A diary entry never enters the core. |
 | `status` | yes | Always `active`; only `forget(reason="wrong")` can retire it. `stale` and `done` are refused, because a day does not stop being true. |
 
+Every field above is written as one frontmatter line and read back the same way, so the line-break rule is not the handover's business alone: `claim_error` refuses a claim carrying any character the reader splits on, and the writer refuses a break in any field at all rather than produce a file no reader can parse.
+
 A second session on the same day `remember`s into the same file and merges — which is what adding to a diary is. Omitted fields keep their stored values, so a session that only appends a paragraph cannot wipe the handover. `body_mode="a"` is how that paragraph is added without reading the day back: the join happens inside the store's lock, one blank line apart, because only the lock knows what the day already says.
 
 A rewrite is the one diary write that can lose another's work. It replaces the whole page, and whoever wrote it read the day some seconds earlier — long enough for a second session to append a paragraph that the rewrite then replaces with a copy that never held it. `body_digest` names the body that was read; the store compares it under the lock, against the body being replaced, and refuses a stale rewrite with the day as it is now, so the caller merges instead of overwriting. An append carries no digest: it is measured against the day as it stands, which the lock already guarantees.

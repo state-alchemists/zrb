@@ -783,7 +783,16 @@ class FileHistoryManager(AnyHistoryManager):
 
     def _prune_expired(self, current: str) -> None:
         """Prune expired auto-named root histories; never fail the triggering save."""
-        retention = parse_duration(CFG.LLM_HISTORY_RETENTION or "")
+        try:
+            retention = parse_duration(
+                CFG.LLM_HISTORY_RETENTION or "",
+                f"{CFG.ENV_PREFIX}_LLM_HISTORY_RETENTION",
+            )
+        except ValueError as e:
+            # An unreadable retention prunes nothing and says so; the save that
+            # triggered this sweep has already landed.
+            zrb_print(f"Error: Skipping history retention: {e}", plain=True)
+            return
         if retention <= 0:
             return
         cutoff = time.time() - retention

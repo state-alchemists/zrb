@@ -178,7 +178,9 @@ def archive_todo(ctx: AnyContext) -> str:
 
     todo_file_path = os.path.join(CFG.TODO_DIR, "todo.txt")
     todo_list = _load_todo_list(todo_file_path)
-    retention_duration = datetime.timedelta(seconds=parse_duration(CFG.TODO_RETENTION))
+    retention_duration = datetime.timedelta(
+        seconds=parse_duration(CFG.TODO_RETENTION, f"{CFG.ENV_PREFIX}_TODO_RETENTION")
+    )
     threshold_date = datetime.date.today() - retention_duration
     new_archived_todo_list = [
         todo_task

@@ -10,7 +10,7 @@ from zrb.util.string.name import get_random_name
 from zrb.util.todo.model import TodoTaskModel
 
 TODO_TXT_PATTERN = re.compile(
-    r"^(?P<status>x)?\s*"  # Optional completion mark ('x')
+    r"^(?:(?P<status>x)\s+)?"  # Completion mark, which must end at a space
     r"(?:\((?P<priority>[A-Z])\)\s+)?"  # Optional priority (e.g., '(A)')
     r"(?P<date1>\d{4}-\d{2}-\d{2})?\s*"  # Optional first date
     r"(?P<date2>\d{4}-\d{2}-\d{2})?\s*"  # Optional second date
@@ -96,13 +96,7 @@ def line_to_todo_task(line: str) -> "TodoTaskModel":
         creation_date = date2
 
     raw_description = groups["description"] or ""
-    projects = re.findall(r"\+(\S+)", raw_description)
-    contexts = re.findall(r"@(\S+)", raw_description)
-    keyval: dict[str, str] = {}
-    for keyval_str in re.findall(r"(\S+:\S+)", raw_description):
-        key, val = keyval_str.split(":", 1)
-        keyval[key] = val
-    description = re.sub(r"\s*\+\S+|\s*@\S+|\s*\S+:\S+", "", raw_description).strip()
+    description, projects, contexts, keyval = _split_description(raw_description)
     return TodoTaskModel(
         priority=groups["priority"],
         completed=is_completed,
@@ -120,6 +114,68 @@ def _parse_date(date_str: str | None) -> datetime.date | None:
     if date_str:
         return datetime.date.fromisoformat(date_str)
     return None
+
+
+def _split_description(
+    description_text: str,
+) -> tuple[str, list[str], list[str], dict[str, str]]:
+    """Separate todo.txt tags from a description, keeping the rest as text.
+
+    A tag is a whole whitespace-delimited token: `+project` and `@context` must
+    open one, and a `key:value` pair needs a non-numeric key and a value that
+    does not open with `//`. Text such as `C++`, `Bob@example.com` or `10:30` is
+    not a tag, so it stays in the description and survives a round trip.
+    """
+    projects: list[str] = []
+    contexts: list[str] = []
+    keyval: dict[str, str] = {}
+    kept_spans: list[tuple[int, int]] = []
+    for token_match in re.finditer(r"\S+", description_text):
+        token = token_match.group()
+        if token.startswith("+") and len(token) > 1:
+            projects.append(token[1:])
+        elif token.startswith("@") and len(token) > 1:
+            contexts.append(token[1:])
+        elif _is_keyval_token(token):
+            key, val = token.split(":", 1)
+            keyval[key] = val
+        else:
+            kept_spans.append(token_match.span())
+    return _join_kept_text(description_text, kept_spans), projects, contexts, keyval
+
+
+def _join_kept_text(description_text: str, kept_spans: list[tuple[int, int]]) -> str:
+    """Rebuild the description around the tags cut out of `description_text`.
+
+    The text's own spacing is kept, so an intentional double space survives a
+    save. A gap that held a removed tag collapses to a single space, because
+    `todo_task_to_line` writes the tags back at the end of the line.
+    """
+    if len(kept_spans) == 0:
+        return ""
+    first_start, first_end = kept_spans[0]
+    parts = [description_text[first_start:first_end]]
+    for previous_span, current_span in zip(kept_spans, kept_spans[1:]):
+        gap = description_text[previous_span[1] : current_span[0]]
+        parts.append(gap if gap.strip() == "" else " ")
+        parts.append(description_text[current_span[0] : current_span[1]])
+    return "".join(parts)
+
+
+def _is_keyval_token(token: str) -> bool:
+    """Whether `token` is a `key:value` pair rather than description text.
+
+    A bare number before the colon reads as a time of day, and a value opening
+    with `//` reads as the host of a URL; neither is a key/value pair.
+    """
+    if ":" not in token:
+        return False
+    key, val = token.split(":", 1)
+    if key == "" or val == "":
+        return False
+    if key.isdigit():
+        return False
+    return not val.startswith("//")
 
 
 def todo_task_to_line(task: "TodoTaskModel") -> str:

@@ -316,7 +316,7 @@ def claim_error(claim: str) -> str | None:
             "A claim is required: one sentence saying what is true. "
             "[SYSTEM SUGGESTION]: re-send with the sentence itself, not a title."
         )
-    if "\n" in claim or "\r" in claim:
+    if any(line_break in claim for line_break in _LINE_BREAKS):
         return (
             "A claim is one line; this one wraps. Put the detail in `body` — it "
             "is evidence and is never injected. [SYSTEM SUGGESTION]: re-send with "
@@ -704,7 +704,19 @@ def _document(order: tuple[str, ...], values: dict[str, str], body: str) -> str:
     """
     lines = [FENCE]
     for key in order:
-        lines.append(f"{key}: {values.get(key, '')}".rstrip())
+        value = values.get(key, "")
+        # A field is written as one line and read back that way, so a break
+        # inside a value ends the field and starts another: the value keeps its
+        # first line and whatever follows the break becomes a field of its own.
+        # The caller's check names the field for the model; this is the writer
+        # refusing to make a file no reader can parse, for any field at all.
+        if any(line_break in value for line_break in _LINE_BREAKS):
+            raise ValueError(
+                f"The {key} field cannot hold a line break: it is written as one "
+                "frontmatter line, and a break would end that line and start a "
+                "field of the file's own."
+            )
+        lines.append(f"{key}: {value}".rstrip())
     lines.append(FENCE)
     if body.strip():
         lines.extend(("", body.strip()))
