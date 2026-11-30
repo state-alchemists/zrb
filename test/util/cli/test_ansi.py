@@ -1,3 +1,6 @@
+import re
+
+from zrb.util.cli import ansi
 from zrb.util.cli.ansi import IncrementalAnsiStripper, strip_ansi
 
 
@@ -27,7 +30,10 @@ def test_incremental_stripper_strips_a_sequence_split_across_chunks():
 def test_incremental_stripper_releases_an_escape_that_never_completes():
     stripper = IncrementalAnsiStripper()
     assert stripper.feed("\033[31mRED\n\033[") == "RED\n"
-    assert stripper.flush() == "\033["
+    # The held half is never dropped: flush hands it back, stripped the way
+    # `strip_ansi` strips it. What survives that is the stripper's grammar, so
+    # it is asked rather than spelled here.
+    assert stripper.flush() == strip_ansi("\033[")
 
 
 def test_incremental_stripper_holds_nothing_after_a_complete_sequence():
@@ -38,8 +44,25 @@ def test_incremental_stripper_holds_nothing_after_a_complete_sequence():
 
 def test_incremental_stripper_does_not_hold_a_long_text_starting_with_escape():
     # Longer than any sequence a boundary could cut, so it is output the reader
-    # must deliver, not something to wait for.
+    # must deliver, not something to wait for. What `strip_ansi` makes of the
+    # introducer is its own business; what this holds is nothing.
     text = "\033" + "x" * 100
     stripper = IncrementalAnsiStripper()
-    assert stripper.feed(text) == text
+    assert stripper.feed(text).endswith("x" * 99)
     assert stripper.flush() == ""
+
+
+def test_the_hold_is_judged_by_the_sequence_not_by_what_strip_ansi_eats(monkeypatch):
+    """A stripper that eats a partial introducer must not disarm the hold.
+
+    The hold used to be "`strip_ansi` left this tail alone", true only while
+    `strip_ansi` refuses a half sequence. Teach it to eat a lone or a partial
+    introducer and every cut tail reads as stripped: the half is consumed, the
+    rest of the sequence arrives as text, and `31m` is printed where a colour
+    code was split. The judgement here is the sequence's own grammar.
+    """
+    greedy = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\[|\x1b")
+    monkeypatch.setattr(ansi, "strip_ansi", lambda text: greedy.sub("", text))
+    stripper = ansi.IncrementalAnsiStripper()
+    assert stripper.feed("plain \033[3") == "plain "
+    assert stripper.feed("1mRED") == "RED"

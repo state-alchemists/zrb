@@ -36,6 +36,24 @@ def _strip_line(line: str) -> str:
 #: back would only delay output.
 _MAX_ESCAPE_LENGTH = 64
 
+#: An escape sequence as it begins, whole. A tail that matches none of these
+#: ends inside a sequence, so a read boundary cut it. The judgement is made here
+#: rather than by asking `strip_ansi` whether it changed anything: once a
+#: stripper learns to eat a lone or a partial introducer, it answers "changed"
+#: for a cut sequence too, and the half is printed as text — `31m` where a
+#: colour code was split. The lookahead keeps an introducer from reading as an
+#: ESC with a final byte, which is what `ESC [` alone would otherwise look like.
+_COMPLETE_ESCAPE = re.compile(
+    r"\x1B\[[0-?]*[ -/]*[@-~]"  # CSI, to its final byte
+    r"|\x1B(?:\]|[PX^_])[^\a\x1B\n]*(?:\x1B\\|\a)"  # OSC, DCS, SOS, PM, APC
+    r"|\x1B(?![\[\]PX^_])[ -/]*[0-~]"  # ESC, intermediates, final
+)
+
+
+def _is_cut_short(tail: str) -> bool:
+    """True when *tail*, starting at an `ESC`, ends before its sequence does."""
+    return _COMPLETE_ESCAPE.match(tail) is None
+
 
 class IncrementalAnsiStripper:
     """Strip ANSI escapes from a stream of text split wherever it was read.
@@ -54,7 +72,7 @@ class IncrementalAnsiStripper:
         cut = text.rfind("\x1b")
         if cut != -1:
             tail = text[cut:]
-            if len(tail) <= _MAX_ESCAPE_LENGTH and strip_ansi(tail) == tail:
+            if len(tail) <= _MAX_ESCAPE_LENGTH and _is_cut_short(tail):
                 self._pending = tail
                 text = text[:cut]
             else:
