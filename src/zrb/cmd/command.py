@@ -329,6 +329,11 @@ async def run_command(
     `max_output_line` / `max_error_line` cap how many *trailing* lines the
     result retains; a non-positive value keeps every line. Dropped lines are
     reported once the run ends.
+
+    The run ends when the command does, not when its pipes close: a child the
+    command leaves holding them (`server &`) outlives it by design, so the pipes
+    get a short grace to drain and are then dropped. Whatever the child wrote
+    past that grace is reported as not fully captured.
     """
     actual_print_method = print_method if print_method is not None else print
     if max_display_line is None:
@@ -356,10 +361,12 @@ async def run_command(
     )
     try:
         async with asyncio.timeout(timeout if timeout and timeout > 0 else None):
-            # Like `subprocess.run`, wait until every holder of the pipes
-            # closes them; on timeout the group kill reaches a background one.
-            await streams_task
-            return_code = await wait_for_exit(cmd_process)
+            # Wait for the command itself, then drain: reading the pipes first
+            # waits for every holder of them, so a background child held the
+            # run open until the timeout killed the child the task left running.
+            return_code = await wait_for_exit_and_drain(
+                cmd_process, streams_task, reporter=actual_print_method
+            )
         _report_dropped(states, actual_print_method)
         stdout = states["stdout"].get_captured()
         stderr = states["stderr"].get_captured()
