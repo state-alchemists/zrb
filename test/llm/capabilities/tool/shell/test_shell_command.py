@@ -282,6 +282,26 @@ async def test_run_shell_command_survives_long_single_line():
 
 
 @pytest.mark.asyncio
+async def test_run_shell_command_reads_past_a_line_over_the_pipe_limit():
+    # One line past the 8MB `readline()` ceiling used to end the reader with a
+    # ValueError, so a healthy command was reported as a syntax error and none
+    # of its output was kept. The over-limit line itself is lost, but what the
+    # command printed around it and its exit code are not, and the rest of the
+    # stream is drained so the child is never left blocked on a full pipe.
+    over_limit_bytes = 8 * 1024 * 1024 + 1024
+    res = await run_shell_command(
+        f"{_PYTHON} -c \"import sys; sys.stdout.write('BEFORE-LINE\\n' + "
+        f"'A' * {over_limit_bytes} + '\\nAFTER-LINE\\n')\"",
+        max_chars=10_000_000,
+    )
+    assert "Exit Code: 0" in res
+    assert "BEFORE-LINE" in res
+    assert "AFTER-LINE" in res
+    assert "stdout truncated" in res
+    assert "Check the command syntax" not in res
+
+
+@pytest.mark.asyncio
 async def test_run_shell_command_pid_file_cleanup_failure_is_ignored(monkeypatch):
     # Collecting background PIDs is best-effort: a failure removing the temp PID
     # file is swallowed and the command result is still returned.
