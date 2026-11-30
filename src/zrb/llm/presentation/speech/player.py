@@ -792,8 +792,8 @@ class Speaker:
                 try:
                     # The lock is waited for inside `play`, by the same act that
                     # takes it: a look that says "free" can be undone by a third
-                    # session before the lock is reached, and that is how a
-                    # queued sentence used to be lost.
+                    # session before the lock is reached, and the sentence is
+                    # lost.
                     self._play_prepared(
                         entry, lambda: self._is_still_wanted(is_stale, generation)
                     )
@@ -922,10 +922,10 @@ def play(
     is tried in slices, for as long as another session takes, and given up the
     moment *is_still_wanted* turns false. Looking at the lock and taking it are
     then one act. A look that says "free" is not a promise — a third session can
-    take the device before the lock is reached — and waiting on the look alone
-    is how a queued sentence used to be lost. Only the taking is caught: a
-    `FileLockTimeout` out of the sentence's own player is the player's failure,
-    not another session, and is raised as it is.
+    take the device before the lock is reached — so waiting on the look alone
+    loses a queued sentence. Only the taking is caught: a `FileLockTimeout` out
+    of the sentence's own player is the player's failure, not another session,
+    and is raised as it is.
     """
     lock_file = config.lock_file or CFG.LLM_SPEECH_LOCK_FILE
     lock_dir = os.path.dirname(lock_file)

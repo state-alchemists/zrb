@@ -130,9 +130,9 @@ class SubAgentBuilding:
         # The inheritance checker reads the ambient map by name, and the cascade
         # reads it again after a call is deferred, so the tools this agent is
         # built with are registered before it is built — everything actually
-        # supplied, `send_message_to_parent` included. A sub-agent built here
-        # used to register nothing: a delegated `Edit` read as UNKNOWN, an
-        # `edit:ask` rule missed it, and a later `*:allow` answered.
+        # supplied, `send_message_to_parent` included. A sub-agent built without
+        # this registers nothing: a delegated `Edit` reads as UNKNOWN, an
+        # `edit:ask` rule misses it, and a later `*:allow` answers.
         tools = [*resolved.tools, send_message_to_parent]
         register_tool_capabilities(build_capability_map(tools))
 

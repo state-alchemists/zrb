@@ -18,7 +18,7 @@ from zrb.util.truncate import truncate_display
 _READ_LINE_NUMBER = re.compile(r"^ *\d+\t")
 
 # Every way a text file can end a line, longest first so `\r\n` is not read as
-# two breaks. Used to give a replacement the ending the edited region uses.
+# two breaks. Gives a replacement the ending the edited region uses.
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
 

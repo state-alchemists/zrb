@@ -153,10 +153,9 @@ _CFG_PLACEHOLDER = re.compile(r"\{CFG_([A-Z][A-Z0-9_]*)\}")
 #: The string settings a prompt may name, one by one.
 #:
 #: A prompt is sent to a model provider and kept in the history, so a string in
-#: it is a disclosure waiting to happen. These three were nameable before this
-#: module resolved anything by itself and are names and prefixes, not secrets;
-#: everything else that is a string — a key, a token, a path holding a user's
-#: name — must not be reachable from a repository's prompt override.
+#: it is a disclosure waiting to happen. These three are names and prefixes, not
+#: secrets; everything else that is a string — a key, a token, a path holding a
+#: user's name — must not be reachable from a repository's prompt override.
 _PROMPT_STRING_SETTINGS = ("ROOT_GROUP_NAME", "LLM_ASSISTANT_NAME", "ENV_PREFIX")
 
 
