@@ -367,7 +367,7 @@ async def run_command(
             return_code = await wait_for_exit_and_drain(
                 cmd_process, streams_task, reporter=actual_print_method
             )
-        _report_dropped(states, actual_print_method)
+        _report_capture_loss(states, actual_print_method)
         stdout = states["stdout"].get_captured()
         stderr = states["stderr"].get_captured()
         display = "\r\n".join(display_lines)
@@ -511,24 +511,50 @@ class _StreamState:
         self.buffer = ""
         self.captured: deque[str] = deque(maxlen=max_line if max_line > 0 else None)
         self.dropped = 0
-        self.line = ""
+        # The line still arriving, one piece per chunk. Held apart from
+        # `captured` so that a line with no `\n` costs an append per chunk
+        # instead of a copy of everything read so far, and joined only when
+        # the line ends: a piece carries no separator of its own.
+        self.line_pieces: list[str] = []
+        self.line_length = 0
+        # A line cut for length is reported once, however many chunks it took.
+        self.line_cut = False
+        self.truncated = 0
 
     def capture(self, text: str) -> None:
         """Keep *text* verbatim, split into lines on `\\n` only."""
         parts = text.split("\n")
-        self.line += parts[0]
-        for part in parts[1:]:
+        # Every piece but the last ends a line; the last one carries on.
+        for part in parts[:-1]:
+            self._keep(part)
             self.capture_line()
-            self.line = part
-        # Bounds memory on newline-free output by splitting the line.
-        if len(self.line) > CFG.CMD_BUFFER_LIMIT:
-            self.capture_line()
+        if parts[-1]:
+            self._keep(parts[-1])
+
+    def _keep(self, piece: str) -> None:
+        """Hold the piece up to the bound, counting what does not fit.
+
+        `CFG.CMD_BUFFER_LIMIT` bounds the line printed live above; it bounds
+        one kept line here too, so a child that never prints a newline cannot
+        grow the result without end.
+        """
+        room = CFG.CMD_BUFFER_LIMIT - self.line_length
+        kept = piece[:room] if room > 0 else ""
+        if len(kept) < len(piece) and not self.line_cut:
+            self.line_cut = True
+            self.truncated += 1
+        if kept:
+            self.line_pieces.append(kept)
+            self.line_length += len(kept)
 
     def capture_line(self) -> None:
+        """Finish the line arriving, however many pieces it took."""
         if self.max_line > 0 and len(self.captured) == self.max_line:
             self.dropped += 1
-        self.captured.append(self.line)
-        self.line = ""
+        self.captured.append("".join(self.line_pieces))
+        self.line_pieces.clear()
+        self.line_length = 0
+        self.line_cut = False
 
     def get_captured(self) -> str:
         """The captured text with trailing newlines removed, like `$(...)`."""
@@ -584,29 +610,39 @@ def _finalize_stream(
 ) -> None:
     text = state.decoder.decode(b"", final=True)
     state.capture(text)
-    if state.line:
+    if state.line_pieces:
         state.capture_line()
     state.buffer += text
     _emit_line(state.buffer, print_method, display_queue)
 
 
-def _report_dropped(
+def _report_capture_loss(
     states: "dict[str, _StreamState]",
     print_method: Callable[..., None],
 ) -> None:
-    """Say how many lines the capture cap dropped, once the run is over."""
+    """Say what the capture lost, once the run is over: a cut line, a dropped one.
+
+    They are different facts, so they are different notices: a line cut for
+    length is still in the result, shortened; a dropped line is gone.
+    """
     for stream, keyword in (
         ("stdout", "max_output_line"),
         ("stderr", "max_error_line"),
     ):
-        dropped = states[stream].dropped
-        if dropped <= 0:
-            continue
-        print_method(
-            f"[{CFG.ROOT_GROUP_NAME}] dropped {dropped} {stream} line(s), "
-            f"keeping the last {states[stream].max_line}. Pass {keyword}=0 to "
-            "keep every line."
-        )
+        state = states[stream]
+        if state.truncated > 0:
+            print_method(
+                f"[{CFG.ROOT_GROUP_NAME}] truncated {state.truncated} {stream} "
+                f"line(s) longer than {CFG.CMD_BUFFER_LIMIT} characters, keeping "
+                f"the first of each. Raise {CFG.ENV_PREFIX}_CMD_BUFFER_LIMIT to "
+                "keep more."
+            )
+        if state.dropped > 0:
+            print_method(
+                f"[{CFG.ROOT_GROUP_NAME}] dropped {state.dropped} {stream} line(s), "
+                f"keeping the last {state.max_line}. Pass {keyword}=0 to "
+                "keep every line."
+            )
 
 
 def kill_pid(pid: int, print_method: Callable[..., None] | None = None):

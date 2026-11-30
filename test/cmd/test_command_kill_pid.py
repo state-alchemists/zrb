@@ -365,7 +365,10 @@ class TestReadStreamErrorBranches:
             )
 
         assert any("a" * 20 in m for m in printed)
-        assert "a" * 20 in result.output
+        # The display still gets the line as it arrives; the captured result is
+        # what the bound bounds, so it keeps the bound's worth and reports the
+        # rest as cut.
+        assert result.output == "a" * 10
 
 
 def _is_gone(pid: int) -> bool:
