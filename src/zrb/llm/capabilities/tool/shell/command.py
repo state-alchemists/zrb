@@ -29,7 +29,7 @@ from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
 from zrb.llm.capabilities.tool.shell.capture import StreamCapture
 from zrb.llm.contracts.shared.agent_state import get_current_ui
 from zrb.llm.contracts.shared.shell_cut import get_run_shell_cut_signal
-from zrb.util.cli.ansi import strip_ansi
+from zrb.util.cli.ansi import IncrementalAnsiStripper, strip_ansi
 
 #: Whatever a cancellable task resolves to; `_stop` only cancels and awaits it.
 T = TypeVar("T")
@@ -553,16 +553,17 @@ async def _drain_stream(
     of one `decode()` each.
     """
     decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    stripper = IncrementalAnsiStripper()
     while True:
         chunk = await stream.read(_DRAIN_CHUNK_SIZE)
         if not chunk:
-            tail = decoder.decode(b"", final=True)
-            if tail:
-                _feed_text(capture, strip_ansi(tail), on_chunk)
+            held = stripper.feed(decoder.decode(b"", final=True)) + stripper.flush()
+            if held:
+                _feed_text(capture, held, on_chunk)
             return
-        text = decoder.decode(chunk)
+        text = stripper.feed(decoder.decode(chunk))
         if text:
-            _feed_text(capture, strip_ansi(text), on_chunk)
+            _feed_text(capture, text, on_chunk)
 
 
 def _feed_text(
