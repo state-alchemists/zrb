@@ -213,6 +213,8 @@ flaky_job = cli.add_task(
 )
 ```
 
+A fallback belongs to the task that names it. Two tasks may name the same fallback, and it then runs for whichever of them fails, no matter which one finishes first; a task that succeeds only writes off its own claim on it.
+
 ---
 
 ## The Execution Lifecycle: How It Works

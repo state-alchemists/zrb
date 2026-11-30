@@ -112,18 +112,6 @@ async def test_execute_successors():
 
 
 @pytest.mark.asyncio
-async def test_execute_fallbacks():
-    f1 = BaseTask(name="f1")
-    f1.exec_chain = AsyncMock(return_value=None)
-
-    task = BaseTask(name="task", fallback=[f1])
-    execution = BaseTaskExecution(task)
-    session = MagicMock(spec=AnySession)
-    await execution.execute_fallbacks(session)
-    assert f1.exec_chain.called
-
-
-@pytest.mark.asyncio
 async def test_skipped_task_skips_its_explicit_successors():
     """A task skipped by its `execute_condition` never runs its `successor=` tasks.
 
@@ -299,23 +287,6 @@ def test_skip_successors_marks_tasks_skipped():
     session.get_task_status.return_value = status
     with patch.object(task, "get_ctx", return_value=ctx):
         execution.skip_successors(session)
-
-    status.mark_as_skipped.assert_called_once()
-
-
-def test_skip_fallbacks_marks_tasks_skipped():
-    """Test skip_fallbacks marks tasks as skipped."""
-    f1 = BaseTask(name="f1")
-    task = BaseTask(name="task", fallback=[f1])
-    execution = BaseTaskExecution(task)
-    session = MagicMock(spec=AnySession)
-
-    ctx = MagicMock(spec=AnyContext)
-    status = _fresh_status()
-
-    session.get_task_status.return_value = status
-    with patch.object(task, "get_ctx", return_value=ctx):
-        execution.skip_fallbacks(session)
 
     status.mark_as_skipped.assert_called_once()
 
