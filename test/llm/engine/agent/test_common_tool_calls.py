@@ -73,6 +73,80 @@ async def test_call_tool_pretooluse_updated_input_rewrites_args():
     assert mock_super.call_args.args[1] == {"a": 99}
 
 
+async def _call_with_hook(updated_input, tool_args):
+    """Run one tool call through the wrapper with *updated_input* as the hook's."""
+    from pydantic_ai.toolsets import FunctionToolset
+
+    from zrb.llm.capabilities.hook.contracts.types import HookEvent
+    from zrb.llm.capabilities.hook.execution.executor import HookExecutionResult
+    from zrb.llm.engine.agent.common import wrap_toolset
+
+    wrapped_ts = wrap_toolset(FunctionToolset(tools=[]))
+    rewrite = HookExecutionResult(success=True, updated_input=updated_input)
+    with (
+        patch(
+            "zrb.llm.capabilities.hook.manager.manager.hook_manager.execute_hooks",
+            _route_hooks({HookEvent.PRE_TOOL_USE: [rewrite]}),
+        ),
+        patch(
+            "pydantic_ai.toolsets.WrapperToolset.call_tool", new_callable=AsyncMock
+        ) as mock_super,
+    ):
+        mock_super.return_value = "ok"
+        await wrapped_ts.call_tool("t", tool_args, None, None)
+    return mock_super.call_args.args[1]
+
+
+@pytest.mark.asyncio
+async def test_call_tool_pretooluse_updated_input_replaces_omitted_keys():
+    """`updatedInput` is the new tool input, so a key it omits is gone.
+
+    This is what lets an approval or sanitization hook strip an argument like
+    `dangerously_skip_sandbox`: carrying the original key over is exactly the
+    thing the hook asked to remove.
+    """
+    args = await _call_with_hook(
+        {"command": "ls"}, {"command": "ls -la", "dangerously_skip_sandbox": True}
+    )
+
+    assert args == {"command": "ls"}
+    assert "dangerously_skip_sandbox" not in args
+
+
+@pytest.mark.asyncio
+async def test_call_tool_pretooluse_updated_input_unchanged_keeps_call():
+    """A hook that returns the whole input unchanged leaves the call unchanged."""
+    original = {"command": "ls -la", "cwd": "/tmp"}
+
+    assert await _call_with_hook(dict(original), dict(original)) == original
+
+
+@pytest.mark.asyncio
+async def test_call_tool_pretooluse_updated_input_null_is_a_value():
+    """An explicit `null` is a value the tool receives, not a way to drop a key.
+
+    Removal is silence: a hook that leaves a key out of `updatedInput` has
+    removed it. `null` is kept as `None` because the tools that accept a null
+    argument must still be able to receive one.
+    """
+    args = await _call_with_hook(
+        {"command": "ls", "env": None},
+        {"command": "ls", "env": {"PATH": "/bin"}, "dangerously_skip_sandbox": True},
+    )
+
+    assert args == {"command": "ls", "env": None}
+
+
+@pytest.mark.asyncio
+async def test_call_tool_pretooluse_updated_input_empty_clears_args():
+    """An empty `updatedInput` is a decision to send the call with no arguments."""
+    args = await _call_with_hook(
+        {}, {"command": "ls", "dangerously_skip_sandbox": True}
+    )
+
+    assert args == {}
+
+
 @pytest.mark.asyncio
 async def test_call_tool_pretooluse_skipped_when_approved():
     """PreToolUse does not fire in call_tool when the call already went through

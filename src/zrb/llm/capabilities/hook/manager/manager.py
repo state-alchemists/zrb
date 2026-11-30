@@ -570,7 +570,7 @@ def _hook_modifications(exec_result: HookExecutionResult) -> dict[str, object]:
         )
     if exec_result.additional_context:
         modifications["additionalContext"] = exec_result.additional_context
-    if exec_result.updated_input:
+    if exec_result.updated_input is not None:
         modifications["updatedInput"] = exec_result.updated_input
     if exec_result.system_message:
         modifications["systemMessage"] = exec_result.system_message

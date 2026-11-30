@@ -13,7 +13,7 @@ Hooks allow you to intercept and modify LLM behavior at specific points in the c
 | **USER_PROMPT_SUBMIT** | Before the LLM processes text. Can inject `additionalContext`; can halt the turn (`continue: false`) | **Yes** |
 | **PRE_COMMAND** | Before a UI command runs (chat TUI) | **Yes** |
 | **POST_COMMAND** | After a recognized UI command runs | No |
-| **PRE_TOOL_USE** | Before **every** tool call. `permissionDecision` `deny`/`allow`/`ask` (force prompt)/`defer` (no opinion); can rewrite args (`updatedInput`) | **Yes** |
+| **PRE_TOOL_USE** | Before **every** tool call. `permissionDecision` `deny`/`allow`/`ask` (force prompt)/`defer` (no opinion); can replace the tool input (`updatedInput` — a key it omits is removed) | **Yes** |
 | **POST_TOOL_USE** | After a tool succeeds. Can block the result or replace it (`updatedToolOutput`) | **Yes** |
 | **POST_TOOL_USE_FAILURE** | After a tool raises | No |
 | **PERMISSION_REQUEST** | A tool call reaches an interactive approval prompt (fires only when the user is actually asked). Can auto-resolve via `hookSpecificOutput.decision.behavior` (`allow`/`deny`) | **Yes** |
@@ -103,7 +103,7 @@ Hooks return `HookResult` with these effects:
 | `HookResult(success=True, modifications={"permissionDecision": "allow"})` | **PreToolUse** | Allow tool execution (skip the prompt) |
 | `HookResult(success=True, modifications={"permissionDecision": "deny"})` | **PreToolUse** | Deny tool execution |
 | `HookResult(success=True, modifications={"permissionDecision": "ask"})` | **PreToolUse** | Force the approval prompt; `"defer"` = no opinion |
-| `HookResult(success=True, modifications={"updatedInput": {...}})` | **PreToolUse** | Rewrite tool arguments |
+| `HookResult(success=True, modifications={"updatedInput": {...}})` | **PreToolUse** | Replace the tool arguments; a key it omits is removed |
 | `HookResult(success=True, modifications={"hookSpecificOutput": {"decision": {"behavior": "allow"}}})` | **PermissionRequest** | Auto-allow approval prompt |
 | `HookResult(success=True, modifications={"hookSpecificOutput": {"decision": {"behavior": "deny"}}})` | **PermissionRequest** | Auto-deny approval prompt |
 | `HookResult(success=True, modifications={"hookSpecificOutput": {"updatedToolOutput": "..."}})` | **PostToolUse** | Replace the tool result |

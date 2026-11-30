@@ -140,6 +140,13 @@ class TestExtractPreToolDecision:
         ]
         assert extract_pre_tool_decision(results).updated_input == {"a": 1}
 
+    def test_empty_updated_input_is_a_decision(self):
+        """`{}` sends the call with no arguments; `None` is the hook leaving it be."""
+        results = [HookExecutionResult(success=True, updated_input={})]
+        assert extract_pre_tool_decision(results).updated_input == {}
+        results = [HookExecutionResult(success=True)]
+        assert extract_pre_tool_decision(results).updated_input is None
+
     def test_no_decision(self):
         decision = extract_pre_tool_decision([HookExecutionResult(success=True)])
         assert decision.deny is False and decision.allow is False
