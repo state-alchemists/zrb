@@ -54,6 +54,7 @@ from zrb.llm.capabilities.snapshot.store import Snapshot as StoreSnapshot
 from zrb.llm.capabilities.snapshot.store import SnapshotStore, is_repository, plain_path
 from zrb.util.file_lock import FileLockCancelled, FileLockTimeout, hold_file_lock
 from zrb.util.string.conversion import to_safe_filename
+from zrb.util.todo.duration import parse_duration
 
 logger = logging.getLogger(__name__)
 
@@ -538,6 +539,18 @@ def _check_location(snapshot_dir: str, workdir: str) -> str:
 def _create_deadline() -> float:
     """When an operation starting now must be done (CFG read per operation)."""
     return time.monotonic() + CFG.LLM_SNAPSHOT_OPERATION_TIMEOUT
+
+
+def get_rewind_retention() -> int:
+    """How long a conversation's rewind history is kept, in seconds.
+
+    Read from `CFG.LLM_SNAPSHOT_RETENTION` where the manager is built, so a
+    value the duration grammar does not cover fails there and names the setting
+    rather than reading as a shorter one. 0 keeps every history.
+    """
+    return parse_duration(
+        CFG.LLM_SNAPSHOT_RETENTION, f"{CFG.ENV_PREFIX}_LLM_SNAPSHOT_RETENTION"
+    )
 
 
 async def _do_nothing() -> None:

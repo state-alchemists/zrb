@@ -5,6 +5,7 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from zrb.context.any_context import zrb_print
 from zrb.session_state_logger.any_session_state_logger import AnySessionStateLogger
 from zrb.util.file import delete_file_quietly, read_file, write_file
 
@@ -110,12 +111,12 @@ class FileSessionStateLogger(AnySessionStateLogger):
         """Delete expired logs and their timeline entries, except *keep*.
 
         A timeline entry whose log is gone is removed too, since listing would
-        fail on it. Errors are swallowed so pruning never breaks the write.
-        Rate-limited per directory by `_PRUNE_MARKER`, since each `zrb`
-        command is its own process.
+        fail on it. Errors are swallowed so pruning never breaks the write: a
+        duration the window cannot read is reported and skipped, never raised at
+        the write. Rate-limited per directory by `_PRUNE_MARKER`, since each
+        `zrb` command is its own process.
         """
-        seconds = _resolve(self._retention_seconds)
-        interval = _resolve(self._prune_interval_seconds)
+        seconds, interval = self._get_prune_window()
         if seconds <= 0 or not _should_prune_now(session_log_dir, interval):
             return
         cutoff = time.time() - seconds
@@ -142,6 +143,22 @@ class FileSessionStateLogger(AnySessionStateLogger):
                 and _is_expired(entry.path, cutoff)
             ):
                 delete_file_quietly(entry.path)
+
+    def _get_prune_window(self) -> tuple[int, int]:
+        """The retention and prune interval in seconds.
+
+        `(0, 0)` when either setting cannot be read, which prunes nothing: the
+        refusal is reported here, because pruning must not fail the write that
+        triggered it.
+        """
+        try:
+            return (
+                _resolve(self._retention_seconds),
+                _resolve(self._prune_interval_seconds),
+            )
+        except ValueError as e:
+            zrb_print(f"Error: Skipping session-log retention: {e}", plain=True)
+            return (0, 0)
 
     def get_session_file_path(self, session_name: str) -> str:
         return os.path.join(self.get_session_log_dir(), f"{session_name}.json")

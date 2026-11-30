@@ -172,6 +172,27 @@ def test_zero_retention_keeps_every_conversation(history_dir, retention):
     assert os.path.exists(old)
 
 
+def test_a_retention_that_cannot_be_read_is_reported_and_prunes_nothing(
+    history_dir, retention
+):
+    """A typo in the setting must reach the user, not be read as the shorter
+    duration its prefix happens to spell. Nothing is pruned, and the save that
+    triggered the sweep still lands."""
+    retention.LLM_HISTORY_RETENTION = "1month"
+    retention.ENV_PREFIX = "ZRB"
+    old = _write(history_dir, "bold-arch-1234", age_seconds=3 * 86400)
+
+    with patch(
+        "zrb.llm.capabilities.history_manager.file_history_manager.zrb_print"
+    ) as mock_print:
+        _save(FileHistoryManager(str(history_dir)), "warm-base-0001")
+
+    assert os.path.exists(old)
+    printed = str(mock_print.call_args)
+    assert "ZRB_LLM_HISTORY_RETENTION" in printed
+    assert "1month" in printed
+
+
 def test_a_rename_is_refused_when_the_unsaved_history_cannot_be_written(history_dir):
     manager = FileHistoryManager(str(history_dir))
     manager.update(
