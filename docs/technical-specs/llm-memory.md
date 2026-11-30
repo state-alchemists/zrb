@@ -168,7 +168,7 @@ turn only.
 |---|---|---|
 | `id` | yes | An ISO date, `YYYY-MM-DD`. The date *is* the identity: one entry per day, deduplicated by construction. |
 | `claim` | yes | The day in one line, ≤ 160 chars. This is what the recent block shows for that day, so a day stops being inferred from its log lines. Required on creation; omitted keeps the stored sentence, so a handover-only revision does not rewrite the day — see §5's merge rule. |
-| `handover` | no | The note to the next session, ≤ `LLM_MEMORY_HANDOVER_MAX_CHARS` (700), refused above it. It is the day file's `## Handover` section, moved into the entry where it can be rewritten without touching an append-only file. Replaced, never appended: it is the state of play, and two of them are not one. |
+| `handover` | no | The note to the next session, one line of at most `LLM_MEMORY_HANDOVER_MAX_CHARS` (700), refused above that length or for a line break in it — the field is one frontmatter line, so a break keeps only the first line, and a `---` line ends the frontmatter and reads a forgotten day back as active. The detail belongs in `body`. It is the day file's `## Handover` section, moved into the entry where it can be rewritten without touching an append-only file. Replaced, never appended: it is the state of play, and two of them are not one. |
 | `body` | no | First person, past tense, ≤ `LLM_MEMORY_DIARY_MAX_CHARS` (12,000), refused above it. A diary is a page, not a transcript — the log holds the detail. `body_mode="a"` adds this paragraph after the stored one instead of replacing it, and is measured against the whole it becomes; past `LLM_MEMORY_DIARY_COMPACT_AT` (10,000) it is refused, because the page is meant to be shortened before it is grown. `body_mode="w"` replaces the page and needs `body_digest` — the digest shown beside the body it read — so a replace that names no page is refused, and one whose digest no longer matches is refused too. From a page past the threshold a rewrite must land below it, and it may not open the day later than the day opened: a body that lands at or over the threshold again has dropped nothing, and one that opens at 17:54 in place of 06:37 has dropped the morning. The same rule binds from below — a rewrite of a page under the threshold may not land at or over it, because a page that small grows by an append, and an append is measured against the whole it makes. |
 | `pin` | — | Refused for `kind: diary`. A diary entry never enters the core. |
 | `status` | yes | Always `active`; only `forget(reason="wrong")` can retire it. `stale` and `done` are refused, because a day does not stop being true. |
@@ -466,7 +466,7 @@ remember(id, claim=None, kind="fact", pin=False, tags=None, applies_when=None,
         require body_mode is None or body_mode in {"w", "a"}   # diary only
         require body_mode != "a" or body.strip()
         require body is None or len(body) <= DIARY_MAX
-        require handover is None or len(handover) <= HANDOVER_MAX
+        require handover is None or one_line(handover, max=HANDOVER_MAX)
         path = diary/<id>.md
     else:
         require kebab(id)

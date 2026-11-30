@@ -572,8 +572,18 @@ def digest_body(body: str) -> str:
 
 
 def handover_error(handover: str | None) -> str | None:
+    """Why *handover* cannot be stored, or ``None`` when it can."""
     if handover is None:
         return None
+    if "\n" in handover or "\r" in handover:
+        return (
+            "A handover is one line of state of play, not paragraphs: the file "
+            "stores it as one frontmatter field, so a line break keeps only the "
+            "first line, and a `---` line ends the frontmatter entirely — a "
+            "forgotten day then reads back as active. Put the detail in `body` — "
+            "it is evidence and is never injected. [SYSTEM SUGGESTION]: re-send "
+            "with the state of play alone."
+        )
     limit = CFG.LLM_MEMORY_HANDOVER_MAX_CHARS
     if len(handover) > limit:
         return (
