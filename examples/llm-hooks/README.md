@@ -103,7 +103,7 @@ Hooks return `HookResult` with these effects:
 | `HookResult(success=True, modifications={"permissionDecision": "allow"})` | **PreToolUse** | Allow tool execution (skip the prompt) |
 | `HookResult(success=True, modifications={"permissionDecision": "deny"})` | **PreToolUse** | Deny tool execution |
 | `HookResult(success=True, modifications={"permissionDecision": "ask"})` | **PreToolUse** | Force the approval prompt; `"defer"` = no opinion |
-| `HookResult(success=True, modifications={"updatedInput": {...}})` | **PreToolUse** | Rewrite tool arguments |
+| `HookResult(success=True, modifications={"updatedInput": {...}})` | **PreToolUse** | Replace the tool arguments; a key it omits is removed |
 | `HookResult(success=True, modifications={"hookSpecificOutput": {"decision": {"behavior": "allow"}}})` | **PermissionRequest** | Auto-allow approval prompt |
 | `HookResult(success=True, modifications={"hookSpecificOutput": {"decision": {"behavior": "deny"}}})` | **PermissionRequest** | Auto-deny approval prompt |
 | `HookResult(success=True, modifications={"hookSpecificOutput": {"updatedToolOutput": "..."}})` | **PostToolUse** | Replace the tool result |
