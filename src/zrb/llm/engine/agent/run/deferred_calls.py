@@ -165,7 +165,13 @@ async def _apply_pre_tool_use_hook(
     )
     pre = extract_pre_tool_decision(hook_results)
     if pre.updated_input and isinstance(call.args, dict):
-        call.args.update(pre.updated_input)
+        # `updatedInput` is the call's new input, not a patch on the old one: a
+        # key the hook leaves out is removed, which is how an approval hook
+        # strips an argument such as `dangerously_skip_sandbox`. Copied first
+        # because a Python hook can hand back the very dict it was given.
+        replacement = dict(pre.updated_input)
+        call.args.clear()
+        call.args.update(replacement)
     return pre
 
 

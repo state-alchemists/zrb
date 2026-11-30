@@ -377,7 +377,10 @@ async def _fire_pre_tool_use(
             "path (no prompt mechanism); proceeding."
         )
     if decision.updated_input and isinstance(tool_args, dict):
-        return {**tool_args, **decision.updated_input}
+        # Replaces rather than merges: what the hook returns is what the tool
+        # receives, so a key it omits is gone (see docs/llm/hooks.md). Copied
+        # so a hook may return the dict it was handed.
+        return dict(decision.updated_input)
     return tool_args
 
 

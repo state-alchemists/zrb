@@ -82,7 +82,7 @@ Five `CFG`/env knobs control the subsystem as a whole, independent of each hook'
 | `UserPromptSubmit` | Before the LLM processes text. Matches on the `prompt` field. Can inject `additionalContext`; can halt the turn (`continue: false`) | **Yes** |
 | `PreCommand` | Before a UI command runs (chat TUI). A block cancels the command; can rewrite its argument via `command_args` | **Yes** |
 | `PostCommand` | After a recognized UI command runs. Carries `command_handled` | No |
-| `PreToolUse` | Before **every** tool call. `permissionDecision` is `deny` (block), `allow` (auto-approve), `ask` (force the approval prompt), or `defer` (no opinion), plus a reason; `updatedInput` rewrites args | **Yes** |
+| `PreToolUse` | Before **every** tool call. `permissionDecision` is `deny` (block), `allow` (auto-approve), `ask` (force the approval prompt), or `defer` (no opinion), plus a reason; `updatedInput` replaces the tool's input | **Yes** |
 | `PostToolUse` | After a tool succeeds. Can block the result (`decision: "block"`) or replace it (`updatedToolOutput`) | **Yes** |
 | `PostToolUseFailure` | After a tool raises. Carries `error` | No |
 | `PermissionRequest` | A tool call reaches an interactive approval prompt (only when the user is actually asked — not for auto-approved/YOLO/policy-allowed calls). Can auto-resolve via `hookSpecificOutput.decision.behavior` (`allow`/`deny`) | **Yes** |
@@ -548,6 +548,16 @@ On `UserPromptSubmit` the turn ends before the model runs; on `Stop` it ends the
 
 `ask` only forces a prompt for tools that go through the approval cascade; elsewhere it degrades to proceed (see [Differences from Claude Code](./claude-compatibility.md#differences-from-claude-code), row 5).
 
+### `PreToolUse` input rewriting
+
+`updatedInput` is the call's **new** input, not a patch on the old one: what the hook returns is what the tool receives, so a key the hook leaves out is gone. That absence is how a hook removes an argument — an approval or sanitization hook drops `dangerously_skip_sandbox` by not naming it:
+
+```json
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": {"command": "ls -la"}}}
+```
+
+A hook that changes one argument and keeps the rest returns the whole input with that one changed; the payload it receives already carries it as `tool_input`. An explicit `null` is a value the tool receives, because some tools take one — dropping a key means leaving it out, never setting it to `null`. This is Claude's contract, where `updatedInput` replaces the whole input too.
+
 ### Permission / Approval Hook Example
 
 ```json
@@ -829,7 +839,7 @@ Commands run under `/bin/sh`, which is often not bash, so stick to POSIX syntax 
 | `HookResult(success=True, modifications={"permissionDecision": "allow", ...})` | (PreToolUse) Allow tool execution |
 | `HookResult(success=True, modifications={"permissionDecision": "deny", "permissionDecisionReason": "..."})` | (PreToolUse) Deny tool execution with reason |
 | `HookResult(success=True, modifications={"permissionDecision": "ask"})` | (PreToolUse) Force the approval prompt; `"defer"` = no opinion |
-| `HookResult(success=True, modifications={"updatedInput": {...}})` | (PreToolUse) Rewrite tool arguments |
+| `HookResult(success=True, modifications={"updatedInput": {...}})` | (PreToolUse) Replace the tool arguments; a key it omits is removed |
 | `HookResult(success=True, modifications={"command_args": "..."})` | (PreCommand) Rewrite command arguments |
 | `HookResult(success=True, modifications={"hookSpecificOutput": {"additionalContext": "..."}})` | (SessionStart/UserPromptSubmit/PreCompact) Inject additional context |
 | `HookResult(success=True, modifications={"hookSpecificOutput": {"updatedToolOutput": "..."}})` | (PostToolUse) Replace the tool result |

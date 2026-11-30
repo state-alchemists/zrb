@@ -13,7 +13,7 @@ Hooks allow you to intercept and modify LLM behavior at specific points in the c
 | **USER_PROMPT_SUBMIT** | Before the LLM processes text. Can inject `additionalContext`; can halt the turn (`continue: false`) | **Yes** |
 | **PRE_COMMAND** | Before a UI command runs (chat TUI) | **Yes** |
 | **POST_COMMAND** | After a recognized UI command runs | No |
-| **PRE_TOOL_USE** | Before **every** tool call. `permissionDecision` `deny`/`allow`/`ask` (force prompt)/`defer` (no opinion); can rewrite args (`updatedInput`) | **Yes** |
+| **PRE_TOOL_USE** | Before **every** tool call. `permissionDecision` `deny`/`allow`/`ask` (force prompt)/`defer` (no opinion); can replace the tool input (`updatedInput` — a key it omits is removed) | **Yes** |
 | **POST_TOOL_USE** | After a tool succeeds. Can block the result or replace it (`updatedToolOutput`) | **Yes** |
 | **POST_TOOL_USE_FAILURE** | After a tool raises | No |
 | **PERMISSION_REQUEST** | A tool call reaches an interactive approval prompt (fires only when the user is actually asked). Can auto-resolve via `hookSpecificOutput.decision.behavior` (`allow`/`deny`) | **Yes** |

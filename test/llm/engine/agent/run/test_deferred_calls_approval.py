@@ -188,6 +188,36 @@ async def test_process_deferred_requests_modified_by_hook():
 
 
 @pytest.mark.asyncio
+async def test_process_deferred_requests_hook_input_replaces_omitted_keys():
+    """The deferred path replaces the arguments too, so a stripped key stays gone.
+
+    A hook that narrows a call before the approval prompt — dropping
+    `dangerously_skip_sandbox`, say — must not have the key carried back in from
+    the original.
+    """
+    ui = MagicMock(spec=AnyUI)
+    hook_manager = MagicMock(spec=HookManager)
+    hook_result = HookExecutionResult(success=True, updated_input={"arg1": "modified"})
+    hook_manager.execute_hooks = AsyncMock(side_effect=[[hook_result], []])
+
+    tool_handler = MagicMock(spec=ToolCallHandler)
+    tool_handler.check_policies = AsyncMock(return_value=MockToolApproved("Success"))
+
+    call = MagicMock()
+    call.tool_name = "test_tool"
+    call.args = {"arg1": "val1", "dangerously_skip_sandbox": True}
+    call.tool_call_id = "call_1"
+
+    result_output = MagicMock()
+    result_output.calls = [call]
+    result_output.approvals = []
+
+    await process_deferred_requests(result_output, tool_handler, ui, hook_manager)
+
+    assert call.args == {"arg1": "modified"}
+
+
+@pytest.mark.asyncio
 async def test_process_deferred_requests_approval_channel():
     ui = MagicMock(spec=AnyUI)
     hook_manager = MagicMock(spec=HookManager)
