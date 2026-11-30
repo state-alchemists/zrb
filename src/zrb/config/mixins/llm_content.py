@@ -253,9 +253,8 @@ class LLMContentMixin:
             "Characters at which a diary page is compacted rather than grown: a "
             "paragraph that would carry the day past it is refused, and so is a "
             "rewrite that lands at or past it. Without a threshold the day only "
-            "ever rewrites to its own ceiling — at the 8,000-character default a "
-            "page sat at 7,980 for two hours, compacting every turn and freeing "
-            "nothing — so the writer that arrives next is the one refused. Clamped "
+            "ever rewrites to its own ceiling, compacting every turn and freeing "
+            "nothing, so the writer that arrives next is the one refused. Clamped "
             "to `LLM_MEMORY_DIARY_MAX_CHARS`: set at or above the cap it leaves "
             "only the cap."
         ),
