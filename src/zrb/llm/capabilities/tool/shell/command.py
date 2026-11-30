@@ -1,4 +1,5 @@
 import asyncio
+import codecs
 import os
 import platform
 import shlex
@@ -39,6 +40,16 @@ _LIVE_UPDATE_INTERVAL = 0.5
 # Share of a failed stream's retained text given back to its beginning: a
 # failing command announces its cause first and only summarizes it last.
 _HEAD_SHARE_OF_FAILED_OUTPUT = 0.4
+
+# asyncio's default 64KB `StreamReader` limit makes `readline()` raise on a
+# single long line (minified JS, one-line JSON logs). 8MB line ceiling; a line
+# past it is reported as truncated and the stream is drained on.
+_PIPE_LIMIT = 8 * 1024 * 1024
+
+# Bytes read per `read()` once a line has overrun `_PIPE_LIMIT`. `read(n)` is
+# not subject to the line limit, so this is how the rest of the stream keeps
+# moving while the capture's own budgets bound what is kept.
+_DRAIN_CHUNK_SIZE = 64 * 1024
 
 
 @requires_purpose
@@ -483,32 +494,87 @@ async def start_process(argv: list[str], cwd: str) -> asyncio.subprocess.Process
         stdin=asyncio.subprocess.DEVNULL,
         cwd=cwd,
         start_new_session=True,
-        # asyncio's default 64KB StreamReader limit makes readline() raise on a
-        # single long line (minified JS, one-line JSON logs), losing all output.
-        # 8MB line ceiling; switch to chunked read() if ever exceeded.
-        limit=8 * 1024 * 1024,
+        limit=_PIPE_LIMIT,
     )
 
 
 async def _read_stream(
     stream: asyncio.StreamReader,
     capture: StreamCapture,
+    name: str,
     on_chunk: "Callable[[], None] | None" = None,
 ) -> None:
-    """Read a stream line by line into *capture*, calling `on_chunk` after each line."""
+    """Read a stream line by line into *capture*, calling `on_chunk` after each line.
+
+    A single line past `_PIPE_LIMIT` is reported as one truncation notice for
+    *name*, and the rest of the stream is read in chunks instead.
+    """
     if not stream:
         return
     while True:
-        line = await stream.readline()
+        try:
+            line = await stream.readline()
+        except ValueError:
+            # `readline` has already discarded the over-limit line's first
+            # `_PIPE_LIMIT` bytes, and every later call would raise again, so
+            # report it once and then keep reading: a reader that stops here
+            # leaves the child writing into a full pipe, and it never exits.
+            _feed_text(capture, _over_limit_notice(name), on_chunk)
+            await _drain_stream(stream, capture, on_chunk)
+            return
         if not line:
             break
         decoded = line.decode(errors="replace")
         if decoded:
-            stripped = strip_ansi(decoded)
-            capture.echo(stripped)
-            capture.feed(stripped)
-            if on_chunk is not None:
-                on_chunk()
+            _feed_text(capture, strip_ansi(decoded), on_chunk)
+
+
+def _over_limit_notice(name: str) -> str:
+    """What a stream says in place of one line past `_PIPE_LIMIT`."""
+    return (
+        f"\n[{name} truncated: a single line exceeded the "
+        f"{_PIPE_LIMIT}-byte pipe read limit; its first "
+        f"{_PIPE_LIMIT} bytes were dropped, and the rest of the "
+        "stream was still read]\n"
+    )
+
+
+async def _drain_stream(
+    stream: asyncio.StreamReader,
+    capture: StreamCapture,
+    on_chunk: "Callable[[], None] | None",
+) -> None:
+    """Read *stream* to EOF in bounded chunks after an over-limit line.
+
+    The capture's own retention and spill budgets bound what is kept; this only
+    has to keep the pipe moving until the child exits, so an over-limit line
+    costs the start of that line, not the process. A multibyte character can
+    straddle a chunk boundary, so the chunks are decoded incrementally instead
+    of one `decode()` each.
+    """
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    while True:
+        chunk = await stream.read(_DRAIN_CHUNK_SIZE)
+        if not chunk:
+            tail = decoder.decode(b"", final=True)
+            if tail:
+                _feed_text(capture, strip_ansi(tail), on_chunk)
+            return
+        text = decoder.decode(chunk)
+        if text:
+            _feed_text(capture, strip_ansi(text), on_chunk)
+
+
+def _feed_text(
+    capture: StreamCapture,
+    text: str,
+    on_chunk: "Callable[[], None] | None",
+) -> None:
+    """Mirror *text* to the console and keep it for the model, then repaint."""
+    capture.echo(text)
+    capture.feed(text)
+    if on_chunk is not None:
+        on_chunk()
 
 
 def _collect_background_pids(temp_pid_file: str | None, process_pid: int) -> list[int]:
@@ -576,8 +642,8 @@ async def _wait_for_exit_or_adopt(
             "the shell process started without the pipes its output is read from"
         )
     readers = asyncio.gather(
-        _read_stream(process.stdout, stdout_cap, on_chunk),
-        _read_stream(process.stderr, stderr_cap, on_chunk),
+        _read_stream(process.stdout, stdout_cap, "stdout", on_chunk),
+        _read_stream(process.stderr, stderr_cap, "stderr", on_chunk),
     )
     drain = asyncio.ensure_future(
         wait_for_exit_and_drain(process, readers, reporter=drain_notices.append)
