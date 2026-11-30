@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from zrb.context.context import Context
 from zrb.context.shared_context import SharedContext
@@ -227,8 +227,13 @@ def _resolve_policy(config: AgentHookConfig) -> TranscriptPolicy:
         )
     values = dict(named)
     if "tool_return_keep" in values:
-        values["tool_return_keep"] = frozenset(values["tool_return_keep"])
-    return TranscriptPolicy(**values)
+        # JSON gives a list; the policy holds a set.
+        values["tool_return_keep"] = frozenset(
+            cast("list[str]", values["tool_return_keep"])
+        )
+    # Only the names are validated here. The values are the hook author's to
+    # type, and a wrong one fails on the field it was written for.
+    return TranscriptPolicy(**cast("dict[str, Any]", values))
 
 
 def _event_text(context: HookContext, config: AgentHookConfig) -> str:
