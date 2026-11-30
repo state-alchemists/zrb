@@ -11,7 +11,7 @@ never has to import this module directly.
 from __future__ import annotations
 
 import dataclasses
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from zrb.config.config import CFG
 from zrb.context.context import Context
@@ -35,6 +35,11 @@ from zrb.llm.engine.agent.common import wrap_tool
 # the surface a hook resolves against — and the reason this module can answer
 # "what is `Read`?" without a sub-agent manager.
 from zrb.llm.engine.agent.tool_seed import seed_default_tools  # noqa: F401
+
+if TYPE_CHECKING:
+    # For the annotation on `_default_render_policy`; the function imports it
+    # again at call time, because this module loads before the agent's types.
+    from zrb.llm.contracts.util.history_formatter import TranscriptPolicy
 
 
 def create_agent_hook(config: AgentHookConfig) -> HookCallable:
