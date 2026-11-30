@@ -1,4 +1,5 @@
-"""Hook config: enable toggle, hook dirs, timeout, and the LLM name twin."""
+"""Hook config: enable toggle, hook dirs, timeout, the LLM name twin, and the
+transcript cuts an agent hook reads through."""
 
 from __future__ import annotations
 
@@ -12,6 +13,21 @@ from zrb.config.env_field import (
 )
 from zrb.util.string.conversion import to_boolean
 
+# The per-hook cuts repeat one sentence each. Written once, so six keys cannot
+# drift into saying different things about one cut; `zrb config explain` fills
+# the prefix in for whichever key was asked about.
+_PER_HOOK_RETURN_DOC = (
+    "Characters of a tool return this hook keeps at the top of its transcript, "
+    "for this hook alone, overriding {ENV_PREFIX}_LLM_HOOK_TOOL_RETURN_HEAD_CHARS. "
+    "Unset inherits that. The tail cut and the memory tools' whole returns are "
+    "not settable: they are the shape of the cut, not a budget."
+)
+_PER_HOOK_ARGS_DOC = (
+    "Characters one tool call's arguments are cut to in this hook's transcript, "
+    "for this hook alone, overriding {ENV_PREFIX}_LLM_HOOK_TOOL_CALL_ARGS_CHARS. "
+    "Unset inherits that. Zero keeps every argument whole."
+)
+
 
 class HooksMixin:
     ENV_PREFIX: str
@@ -22,6 +38,8 @@ class HooksMixin:
         self.DEFAULT_HOOKS_TIMEOUT: str = "30000"
         self.DEFAULT_HOOKS_EXIT_TIMEOUT: str = "2000"
         self.DEFAULT_LLM_HOOKS: str = ""
+        self.DEFAULT_LLM_HOOK_TOOL_RETURN_HEAD_CHARS: str = "1200"
+        self.DEFAULT_LLM_HOOK_TOOL_CALL_ARGS_CHARS: str = "2000"
         super().__init__()
 
     HOOKS_ENABLED = EnvField(
@@ -55,4 +73,42 @@ class HooksMixin:
             "Non-empty restricts dispatch to the named hooks. Finer edits live "
             "in zrb_init.py via `hook_registry` mutation."
         ),
+    )
+
+    LLM_HOOK_TOOL_RETURN_HEAD_CHARS = EnvField(
+        int,
+        doc=(
+            "Characters of a tool return an agent hook keeps at the top of its "
+            "transcript, with the number dropped named where the rest went. The "
+            "fallback for every hook that names neither its own key nor a "
+            "`render_policy`. A return is also cut at the bottom, 800 characters "
+            "of it, and that tail is not settable: both ends are kept because a "
+            "head-only cut can invert what the return said, which makes the tail "
+            "the shape of the cut rather than a budget. There is no whole "
+            "transcript here; a hook that wants returns untouched sets its own "
+            '`render_policy` to `{"tool_return_head_chars": null}`. '
+            "Default: 1200."
+        ),
+    )
+
+    LLM_HOOK_TOOL_CALL_ARGS_CHARS = EnvField(
+        int,
+        doc=(
+            "Characters one tool call's arguments are cut to in an agent hook's "
+            "transcript, both ends kept, with the gap named. The fallback for "
+            "every hook that names neither its own key nor a `render_policy`. "
+            "Returns carry most of a transcript's characters, but a `Write` or a "
+            "board write carries the whole deliverable in its arguments, so a "
+            "reader handed capped returns and whole arguments still pays for the "
+            "largest thing the turn produced. 0 keeps every argument whole. "
+            "Default: 2000."
+        ),
+    )
+
+    LLM_HOOK_MEMORY_REVIEWER_TOOL_RETURN_HEAD_CHARS = EnvField(
+        int, nullable=True, doc=_PER_HOOK_RETURN_DOC
+    )
+
+    LLM_HOOK_MEMORY_REVIEWER_TOOL_CALL_ARGS_CHARS = EnvField(
+        int, nullable=True, doc=_PER_HOOK_ARGS_DOC
     )

@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 
+from zrb.config.config import CFG
 from zrb.context.context import Context
 from zrb.context.shared_context import SharedContext
 from zrb.llm.capabilities.hook.agent_hook_registry import register_agent_hook_builder
@@ -29,17 +30,13 @@ from zrb.llm.contracts.shared.tool_resolver import (
     resolve_tools_by_name,
     resolved_tool_name,
 )
+from zrb.llm.contracts.util.history_formatter import TranscriptPolicy
 from zrb.llm.engine.agent.common import wrap_tool
 
 # Importing the seed is what gives `tool_registry` the built-in tools, which is
 # the surface a hook resolves against — and the reason this module can answer
 # "what is `Read`?" without a sub-agent manager.
 from zrb.llm.engine.agent.tool_seed import seed_default_tools  # noqa: F401
-
-if TYPE_CHECKING:
-    # For the annotation on `_default_render_policy`; the function imports it
-    # again at call time, because this module loads before the agent's types.
-    from zrb.llm.contracts.util.history_formatter import TranscriptPolicy
 
 
 def create_agent_hook(config: AgentHookConfig) -> HookCallable:
@@ -174,36 +171,79 @@ def _agent_hook_input(context: HookContext, config: AgentHookConfig) -> str:
 # returns carry the larger cut. Calls were left whole for that reason and no
 # longer are: by size one `Write` or board write carries the whole deliverable
 # in its arguments, so they are capped too.
-_HOOK_TOOL_RETURN_HEAD_CHARS = 1_200
+#
+# The head and the arguments are settings — `LLM_HOOK_TOOL_RETURN_HEAD_CHARS`,
+# `LLM_HOOK_TOOL_CALL_ARGS_CHARS`, and a per-hook key each — because the
+# deployment pays the prompt. The tail is not: a return keeps both ends because
+# a head-only cut can invert what it said, so the tail is the shape of the cut
+# rather than a budget.
 _HOOK_TOOL_RETURN_TAIL_CHARS = 800
-_HOOK_TOOL_ARGS_CHARS = 2_000
 # The reviewer writes claims out of what these return, so its own store's
 # answers arrive whole: a claim read off a capped return is a claim off a
 # fragment, and it goes into memory for every later session to read.
 _MEMORY_TOOL_NAMES = frozenset({"SearchMemory", "Remember", "Forget"})
+# The two cuts a deployment may move, and the policy field each sets. A hook's
+# own key is spelled from its registered name, so `memory-reviewer` reads
+# `LLM_HOOK_MEMORY_REVIEWER_TOOL_RETURN_HEAD_CHARS`.
+_PER_HOOK_CUTS = (
+    ("TOOL_RETURN_HEAD_CHARS", "tool_return_head_chars"),
+    ("TOOL_CALL_ARGS_CHARS", "tool_call_args_chars"),
+)
 
 
 def _default_render_policy() -> TranscriptPolicy:
     """The policy a hook renders through when its config names none.
 
-    A default and not a setting: the cut a hook needs follows from what that
-    hook reads, so a hook that wants another one names its own `render_policy`
-    rather than moving a number every other hook shares.
+    The two numbers are settings rather than constants: the deployment pays the
+    hook's prompt, and it knows its own model's context better than this file
+    does. A hook that needs another cut still says so in its own
+    `render_policy`, which wins over both its key and this default.
     """
-    # lazy: heavy third-party (transitively imports pydantic_ai)
-    from zrb.llm.contracts.util.history_formatter import TranscriptPolicy
-
     return TranscriptPolicy(
-        tool_return_head_chars=_HOOK_TOOL_RETURN_HEAD_CHARS,
+        tool_return_head_chars=CFG.LLM_HOOK_TOOL_RETURN_HEAD_CHARS,
         tool_return_tail_chars=_HOOK_TOOL_RETURN_TAIL_CHARS,
         tool_return_keep=_MEMORY_TOOL_NAMES,
         include_thinking=False,
-        tool_call_args_chars=_HOOK_TOOL_ARGS_CHARS,
+        tool_call_args_chars=CFG.LLM_HOOK_TOOL_CALL_ARGS_CHARS,
     )
 
 
+def _hook_env_cut(name: str | None) -> dict[str, int]:
+    """The cuts named for the hook registered as *name*, if it names any.
+
+    Read through the declared `EnvField`s rather than from `os.environ`, so
+    `zrb config explain` covers these keys and the config-docs ratchet fails
+    when one is documented nowhere. A hook file's own hook has no declared key:
+    it says its cut in the `render_policy` it already had to write.
+    """
+    if not name:
+        return {}
+    suffix = name.upper().replace("-", "_")
+    cuts: dict[str, int] = {}
+    for env_part, field_name in _PER_HOOK_CUTS:
+        value = getattr(CFG, f"LLM_HOOK_{suffix}_{env_part}", None)
+        if isinstance(value, int):
+            cuts[field_name] = value
+    return cuts
+
+
 def _resolve_policy(config: AgentHookConfig) -> TranscriptPolicy:
-    """The policy *config* names, or the default above.
+    """What *config* renders through, read in the order the pieces win.
+
+    A hook's own key beats its own `render_policy`: the key is a deployment
+    setting and the file is the hook's default, and the deployment is the one
+    paying the tokens. Both beat the shared default. Only the key's own field
+    moves — a hook naming one cut keeps the rest of its policy as written.
+    """
+    policy = _named_render_policy(config)
+    cuts = _hook_env_cut(config.name)
+    if not cuts:
+        return policy
+    return dataclasses.replace(policy, **cuts)
+
+
+def _named_render_policy(config: AgentHookConfig) -> TranscriptPolicy:
+    """The policy *config* itself names, or the default above.
 
     A hook file's JSON arrives as a mapping, so its fields are read by name. An
     unknown name is refused rather than ignored: a policy silently missing the
@@ -240,19 +280,19 @@ def _event_text(context: HookContext, config: AgentHookConfig) -> str:
     """The event's own payload, as text an agent can read.
 
     A transcript is rendered whole with one cap on it: tool returns are cut to
-    `_HOOK_TOOL_RETURN_HEAD_CHARS` at the top and `_HOOK_TOOL_RETURN_TAIL_CHARS`
-    at the bottom with the gap named, and the writer's thinking is left out. A
-    hook fires outside the turn loop, so its opening request has no cached
-    prefix to read and pays nearly every token of its prompt fresh; the returns
-    are where most of those tokens are, and the thinking is what a second
-    reader is meant to be free of. Whatever `input_note` appends is outside the
-    transcript and is never capped.
+    `LLM_HOOK_TOOL_RETURN_HEAD_CHARS` at the top and
+    `_HOOK_TOOL_RETURN_TAIL_CHARS` at the bottom with the gap named, and the
+    writer's thinking is left out. A hook fires outside the turn loop, so its
+    opening request has no cached prefix to read and pays nearly every token of
+    its prompt fresh; the returns are where most of those tokens are, and the
+    thinking is what a second reader is meant to be free of. Whatever
+    `input_note` appends is outside the transcript and is never capped.
 
     A config that names its own `render_policy` renders through that instead,
     as a `TranscriptPolicy` or as the mapping a hook file's JSON holds: the
     reviewer that writes memories wants the turn whole, while a hook that reads
-    one claim out of it wants the arguments. One policy per hook, because no
-    single cut suits both.
+    one claim out of it wants the arguments. A hook registered under a name the
+    config carries may also be moved by its own key, which wins.
     """
     payload = context.event_data
     if isinstance(payload, dict):

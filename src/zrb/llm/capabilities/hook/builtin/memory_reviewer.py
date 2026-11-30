@@ -110,6 +110,10 @@ def build_memory_reviewer_hook_config() -> HookConfig:
             # The small model: reviewing is distillation, and a model that did not
             # write the turn reads it with fewer of its blind spots.
             model=resolve_configured_small_model(),
+            # The name the reviewer is registered under: it is what a deployment
+            # sets `LLM_HOOK_MEMORY_REVIEWER_*` against, and the only way to move
+            # this hook's cut without writing a hook file.
+            name=_NAME,
             # A reviewer nobody answers must not defer its own write: this hook
             # runs off the critical path with no UI, so a `Remember` that asks is
             # a fact that is never recorded. Its tool list is the three memory

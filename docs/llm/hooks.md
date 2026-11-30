@@ -301,7 +301,20 @@ Run a tool-using agent for complex analysis.
 
 The agent's user turn is the event payload: for `Stop`, the turn's transcript; otherwise the event data as text. Its reply is read like a prompt hook's — a JSON object is the hook's decision, anything else has no effect.
 
-That transcript is rendered whole except for two parts: a tool return is cut to 1,200 characters at the top and 800 at the bottom, and one tool call's arguments to 2,000, both with the number dropped named between the ends. Both cuts belong to the hook, not to the deployment: a hook that needs a `Write`'s content whole answers it with `"render_policy": {"tool_call_args_chars": 0}`, and one that needs longer returns raises `tool_return_head_chars` — no single number suits a reviewer reading a whole turn and a judge reading one claim. The writer's thinking is left out. A failed return and the memory tools' own returns arrive untouched: a hook's opening request has no cached prefix to read, so it pays nearly all of its prompt fresh, and the returns are where most of those tokens are, while a wrong number read off a cut return is a wrong claim remembered.
+That transcript is rendered whole except for two parts: a tool return is cut to 1,200 characters at the top and 800 at the bottom, and one tool call's arguments to 2,000, both with the number dropped named between the ends. The writer's thinking is left out. A failed return and the memory tools' own returns arrive untouched: a hook's opening request has no cached prefix to read, so it pays nearly all of its prompt fresh, and the returns are where most of those tokens are, while a wrong number read off a cut return is a wrong claim remembered.
+
+The head and the argument cut are settings, because the deployment pays that prompt and knows its own model's context better than this page does:
+
+| Setting | Default | What it moves |
+| --- | --- | --- |
+| `ZRB_LLM_HOOK_TOOL_RETURN_HEAD_CHARS` | `1200` | Characters of a tool return kept at the top, for every hook |
+| `ZRB_LLM_HOOK_TOOL_CALL_ARGS_CHARS` | `2000` | Characters of one call's arguments, both ends kept; `0` keeps them whole |
+| `ZRB_LLM_HOOK_MEMORY_REVIEWER_TOOL_RETURN_HEAD_CHARS` | inherits | The reviewer's own head, alone |
+| `ZRB_LLM_HOOK_MEMORY_REVIEWER_TOOL_CALL_ARGS_CHARS` | inherits | The reviewer's own argument cut, alone |
+
+The 800-character tail is not settable: both ends of a return are kept because a head-only cut can invert what it said, so the tail is the shape of the cut rather than a budget. A value that is not a number is reported under the key that carried it, never read as "inherit" — a hook silently rendered through a cut its deployment meant to replace would say nothing about it.
+
+A hook file can still name its own cut, and it is the only way to reach a hook zrb does not ship: `"render_policy": {"tool_call_args_chars": 0}` keeps a `Write`'s content whole, and `{"tool_return_head_chars": null}` keeps returns untouched. A hook's own key wins over its own `render_policy`, and both win over the shared default. Among the built-in hooks only the memory reviewer renders a transcript at all — the recall and week-note hooks and the finish gate register their own callables and read the event themselves — so only it has a key of its own.
 
 If every name in `tools` fails to resolve — usually because their feature is off (e.g. the memory tools while `LLM_MEMORY_ENABLED` is `false`) — the hook skips its LLM call. A hook that wants no tools leaves `tools` empty and is unaffected.
 

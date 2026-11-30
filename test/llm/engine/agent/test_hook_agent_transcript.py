@@ -16,6 +16,7 @@ from pydantic_ai.messages import (
 )
 from test_hook_agent import _agent_returning, _patched_agent
 
+from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.contracts.interface import HookContext
 from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
@@ -149,3 +150,78 @@ def test_a_hook_carries_its_own_cut_and_a_misspelled_field_is_refused():
                 system_prompt="sp", render_policy={"tool_call_args_char": 500}
             ),
         )
+
+
+def _write_turn(body: str) -> HookContext:
+    """A Stop payload whose whole content is one `Write` of *body*."""
+    return HookContext(
+        event=HookEvent.STOP,
+        event_data={
+            "turn": [
+                ModelResponse(
+                    parts=[
+                        ToolCallPart(
+                            tool_name="Write",
+                            args={"path": "some/file.txt", "content": body},
+                            tool_call_id="c1",
+                        )
+                    ]
+                )
+            ]
+        },
+    )
+
+
+def test_the_shared_cut_is_a_setting(monkeypatch):
+    """How much of a call reaches a hook is what the deployment pays for.
+
+    A hook's opening request reads no cached prefix, so nearly every token of
+    its prompt is fresh. That makes the two numbers a cost decision for whoever
+    runs the deployment, and the file cannot be edited by them.
+    """
+    body = "HEAD-MARK" + "z" * 6_000 + "TAIL-MARK"
+    context = _write_turn(body)
+    assert body not in _event_text(context, AgentHookConfig(system_prompt="sp"))
+
+    monkeypatch.setenv(f"{CFG.ENV_PREFIX}_LLM_HOOK_TOOL_CALL_ARGS_CHARS", "0")
+    assert body in _event_text(context, AgentHookConfig(system_prompt="sp"))
+
+
+def test_a_hooks_own_key_beats_the_shared_cut_and_its_own_file(monkeypatch):
+    """One hook can move alone, and the deployment speaks last.
+
+    The reviewer is the hook that needs the turn whole, so a deployment raises
+    that one key and leaves the shared cut tight for every other hook. A key is
+    also a later decision than the `render_policy` the hook was written with,
+    and it is the deployment paying the tokens that gets the last word.
+    """
+    body = "HEAD-MARK" + "z" * 6_000 + "TAIL-MARK"
+    context = _write_turn(body)
+    prefix = CFG.ENV_PREFIX
+    monkeypatch.setenv(f"{prefix}_LLM_HOOK_TOOL_CALL_ARGS_CHARS", "0")
+    monkeypatch.setenv(f"{prefix}_LLM_HOOK_MEMORY_REVIEWER_TOOL_CALL_ARGS_CHARS", "100")
+
+    reviewer = AgentHookConfig(system_prompt="sp", name="memory-reviewer")
+    assert body not in _event_text(context, reviewer)
+
+    # A hook nothing declares a key for follows the shared cut, even by name.
+    other = AgentHookConfig(system_prompt="sp", name="memory-week")
+    assert body in _event_text(context, other)
+
+    from_file = AgentHookConfig(
+        system_prompt="sp",
+        name="memory-reviewer",
+        render_policy={"tool_call_args_chars": 0},
+    )
+    assert body not in _event_text(context, from_file)
+
+
+def test_a_cut_that_is_not_a_number_fails_by_its_own_name(monkeypatch):
+    """A typo in a number this expensive is reported, not read as "inherit".
+
+    Falling back silently would render the hook through a cut its deployment
+    meant to replace, and nothing would say so.
+    """
+    monkeypatch.setenv(f"{CFG.ENV_PREFIX}_LLM_HOOK_TOOL_RETURN_HEAD_CHARS", "lots")
+    with pytest.raises(ValueError, match="LLM_HOOK_TOOL_RETURN_HEAD_CHARS"):
+        _event_text(_write_turn("x"), AgentHookConfig(system_prompt="sp"))
