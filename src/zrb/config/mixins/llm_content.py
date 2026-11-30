@@ -333,15 +333,14 @@ class LLMContentMixin:
         to_boolean,
         serialize=on_off,
         doc=(
-            "Master switch for the built-in finish-nudge Stop hook. A turn that "
-            "ends by promising work it did not do is nudged once, with no model "
-            "call at all; beyond that, a judge agent with a fresh context reads "
-            "what was asked, the answer given, and the tool calls the turn made, "
-            "and extends the turn once when the job is not finished. On by "
-            "default, because a turn that announces the work instead of doing it "
-            "is the failure the prompt alone has been observed not to prevent. "
-            "Costs one judge run per turn; a turn whose closing line promises "
-            "work costs nothing."
+            "Master switch for the built-in finish-nudge Stop hook. A turn is "
+            "nudged once when a judge agent with a fresh context reads what was "
+            "asked, the answer given, and the tool calls the turn made, and "
+            "finds the job unfinished. It reads no phrases, so the language the "
+            "turn was written in does not change what it catches. On by default, "
+            "because a turn that announces the work instead of doing it is the "
+            "failure the prompt alone has been observed not to prevent. Costs "
+            "one judge run per turn."
         ),
     )
 

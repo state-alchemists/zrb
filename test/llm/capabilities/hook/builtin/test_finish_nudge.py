@@ -1,7 +1,7 @@
 """What the finish-nudge gate decides, and what it costs to decide it.
 
-Two paths, tested apart because they cost different things: the promise check
-runs on every Stop and calls no model, and the judge runs once behind it.
+One path: a judge reads the turn. It reads no phrases, so the language the turn
+was written in does not change what it can catch.
 """
 
 import time
@@ -16,7 +16,6 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
-from zrb.llm.capabilities.hook.builtin.finish_nudge import promised_action
 from zrb.llm.capabilities.hook.manager import HookManager
 
 
@@ -108,61 +107,42 @@ async def test_a_failed_judge_never_blocks(gate, stop, blocked):
 
 
 @pytest.mark.asyncio
-async def test_a_promise_with_no_tool_call_is_nudged_without_a_model(
+async def test_a_promise_in_another_language_is_judged_like_any_other(
     gate, stop, blocked
 ):
-    """The cheapest catch, and the one the prompt alone has not prevented.
+    """The gate reads no phrases, so the language of the turn changes nothing.
 
-    The whole decision is lexical, so the judge must not run at all: this is the
-    path that keeps working when the judge is out of time or failing.
+    A closing line that announces work is the same failure in Indonesian, and a
+    reader answering the question in the turn's own language catches it where a
+    list of English verbs could not.
     """
-    with gate(report="done") as (seen, _):
+    said = "Saya akan memperbaiki dua regresi keamanan sekarang."
+    with gate(report="unfinished — the two security regressions were not touched.") as (
+        seen,
+        _,
+    ):
         manager = HookManager(search_dirs=[])
-        said = "I'll start with the two security regressions."
-        turn = [_asked("Fix all ten findings."), _said(said)]
-        results = await stop(manager, turn=turn, output=said)
+        turn = [_asked("Perbaiki semua temuan."), _said(said)]
+        results = await stop(manager, turn=turn, output=said, turn_id="t1")
 
-    assert seen == [], "no model was called"
+    assert seen, "the judge read the turn"
     assert len(blocked(results)) == 1
-    assert "the two security regressions" in blocked(results)[0].reason
+    assert "security regressions" in blocked(results)[0].reason
 
 
 @pytest.mark.asyncio
-async def test_a_promise_the_user_owns_is_not_a_nudge(gate, stop, blocked):
-    """Waiting on a person is a finished turn, not an unfinished one."""
-    with gate(report="done") as (seen, _):
+async def test_waiting_on_the_user_is_the_judges_call_too(gate, stop, blocked):
+    """Waiting on a person is a finished turn, and the judge is what says so."""
+    with gate(report="not-mine") as (seen, _):
         manager = HookManager(search_dirs=[])
         turn = [
             _asked("Should I go on?"),
             _said("Let me know if you want me to go on."),
         ]
-        results = await stop(manager, turn=turn)
+        results = await stop(manager, turn=turn, turn_id="t1")
 
-    assert seen, "the judge still ran"
+    assert seen, "the judge ran"
     assert blocked(results) == []
-
-
-def test_the_promise_check_reads_the_closing_sentence_only():
-    """`Let me check` mid-answer is how an answer opens; the last line is the tell."""
-
-    assert promised_action([_asked(), _said("Done. Now I'll update the docs.")]) == (
-        "Now I'll update the docs."
-    )
-    assert promised_action([_asked(), _said("Let me check. It is fine.")]) is None
-    assert promised_action([_asked(), _said("Fixed.")]) is None
-    assert promised_action([_asked(), _said("Fixed:\n\n```diff\n+x = 1\n```")]) is None
-    assert promised_action([]) is None
-
-
-def test_a_promise_the_turn_then_acted_on_is_not_a_nudge():
-    """Saying it and then doing it is not the failure: what is missing is the
-    report, and that is the judge's question."""
-    turn = [_asked(), _said("I'll run the tests now."), *_wrote("a.py")]
-    assert promised_action(turn) is None
-    # The same words with nothing after them are the failure this check exists for.
-    assert promised_action([_asked(), _said("I'll run the tests now.")]) == (
-        "I'll run the tests now."
-    )
 
 
 @pytest.mark.asyncio
@@ -171,7 +151,7 @@ async def test_a_delegated_sub_agents_run_is_skipped(gate, stop, blocked):
         manager = HookManager(search_dirs=[])
         results = await stop(
             manager,
-            turn=[_asked(), _said("I'll run the tests now.")],
+            turn=[_asked(), _said("The tests pass.")],
             nested_run=True,
             turn_id="t1",
         )
@@ -201,16 +181,17 @@ async def test_the_gate_is_registered_by_the_manager_only_while_it_is_on(
 ):
     """On by default is a default, not a fact: one setting turns it off.
 
-    The promise path needs no model, so registration is what this test sees: the
-    same promising turn is nudged with the gate on and left alone with it off.
+    Registration is what this test sees: the same turn is nudged with the gate
+    on and left alone with it off, the judge's verdict unchanged.
     """
-    turn = [_asked(), _said("I'll run the tests now.")]
+    turn = [_asked(), _said("The parser is fixed.")]
+    report = "unfinished — the parser tests were never run."
 
-    with gate(enabled=False):
+    with gate(enabled=False, report=report):
         manager = HookManager(search_dirs=[])
         off = await stop(manager, turn=turn, turn_id="t1")
 
-    with gate(enabled=True):
+    with gate(enabled=True, report=report):
         manager = HookManager(search_dirs=[])
         on = await stop(manager, turn=turn, turn_id="t1")
 

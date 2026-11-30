@@ -5,15 +5,17 @@ job? A fresh-context judge reads what the user asked, the answer given, and a
 digest of what the turn actually did, then answers `done`, `unfinished` or
 `not-mine`. `unfinished` blocks the Stop once, naming the missing step.
 
-Before the judge runs, a model-free check catches the same failure in its
-cheapest form: a reply whose final sentence promises an action the turn then
-does not take. It costs nothing, it needs no judge, and it fires on the one
-failure the prompt has been observed not to prevent.
+The decision is the judge's alone. It used to be split: a regular expression
+blocked a closing line that promised work, before the judge ran, at no cost.
+That check was cheap and it was wrong twice over — it read English only, so a
+deployment whose users write Indonesian, or Spanish, or anything else, got
+nothing from it; and even in English it matched the shapes someone thought to
+list. One judge reading the turn costs more, and answers the question in
+whatever language the turn was written in.
 """
 
 import asyncio
 import dataclasses
-import re
 import time
 from collections import OrderedDict
 from typing import TYPE_CHECKING
@@ -44,22 +46,6 @@ _BLOCK_PREFIX = (
     "previous one."
 )
 _VERDICTS = ("done", "unfinished", "not-mine")
-#: A closing sentence that promises work. Only the final sentence counts: a reply
-#: that opens "Let me check" and then checks is answering, while one that ends
-#: "I'll run the tests now" and stops has left the work undone.
-_PROMISE_RE = re.compile(
-    r"\b(i'll|i will|i am going to|i'm going to|i am about to|i'm about to|"
-    r"let me|next,? i|now i)\b",
-    re.IGNORECASE,
-)
-#: Promises whose keeping is the user's, so the turn really is finished.
-_NOT_A_PROMISE = (
-    "let me know",
-    "i'll leave",
-    "i will leave",
-    "i'll wait",
-    "i will wait",
-)
 
 
 def register_finish_nudge_hook(manager: "HookManager") -> None:
@@ -109,10 +95,7 @@ def create_finish_nudge_hook() -> HookCallable:
 
 
 async def _nudge(context: HookContext, payload: dict[str, object]) -> HookResult:
-    """Nudge the turn in *payload* for its promise or its verdict, else pass."""
-    promise = promised_action(payload.get("turn"))
-    if promise:
-        return HookResult.block(f"{_BLOCK_PREFIX}\n\n{promise}")
+    """Nudge the turn in *payload* for the judge's verdict, else pass."""
     report = await _judge(context, payload)
     verdict, detail = _verdict(report)
     if verdict != "unfinished":
@@ -160,62 +143,6 @@ async def _judge(context: HookContext, payload: dict[str, object]) -> str | None
         CFG.LOGGER.warning(f"Finish-nudge failed, not blocking: {result.output}")
         return None
     return result.output
-
-
-def promised_action(turn: object) -> str | None:
-    """The promise this turn closed on and then did not keep, or None.
-
-    Free of any model call, so it survives a judge that is switched off, out of
-    time or failing."""
-    if _has_call_after_final_text(turn):
-        return None
-    closing = _closing_sentence(_final_text(turn))
-    if not closing or not _PROMISE_RE.search(closing):
-        return None
-    if any(phrase in closing.lower() for phrase in _NOT_A_PROMISE):
-        return None
-    return closing
-
-
-def _has_call_after_final_text(turn: object) -> bool:
-    """Whether a tool call follows the turn's last assistant text.
-
-    A promise the turn then acted on is being kept, not abandoned — what is
-    still missing is the report, and that is the judge's question, not this
-    check's."""
-    from zrb.llm.engine.agent.types import (  # lazy: zrb internal (heavy via transitive)
-        ModelResponse,
-        TextPart,
-        ToolCallPart,
-    )
-
-    if not isinstance(turn, (list, tuple)):
-        return False
-    last_text = -1
-    last_call = -1
-    for index, message in enumerate(turn):
-        if not isinstance(message, ModelResponse):
-            continue
-        for part in getattr(message, "parts", []):
-            if isinstance(part, ToolCallPart):
-                last_call = index
-            elif isinstance(part, TextPart) and isinstance(part.content, str):
-                last_text = index
-    return last_call >= 0 and last_call >= last_text
-
-
-def _closing_sentence(text: str) -> str:
-    """The last sentence of *text*, or "" when it closes on a fence or a table.
-
-    A diff, a table or a heading ends a reply as often as a sentence does, and
-    none of them is a promise."""
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    if not lines:
-        return ""
-    last = lines[-1]
-    if last.startswith(("```", "|", "#")):
-        return ""
-    return last.rsplit(". ", 1)[-1].strip()
 
 
 def _final_text(turn: object) -> str:
