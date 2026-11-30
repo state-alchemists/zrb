@@ -1328,9 +1328,9 @@ async def _wait_for_rate_limit(
 ) -> None:
     """Wait until the prepared request fits the per-minute budget.
 
-    The size arrives counted. This used to fit the history itself, so every turn
-    fitted a history that had just been fitted, and walked the whole history a
-    third time to estimate a request whose size the fit had already told it.
+    The size arrives counted: this fits nothing and counts nothing, so a turn
+    does not fit an already-fitted history or walk it again to estimate a request
+    whose size the fit already gave.
     """
 
     def notify_throttling(msg: str):

@@ -231,10 +231,9 @@ def record_round_requests(
     them — a mocked run, a provider that raised — writes no row rather than a
     guessed one, which is why the list is checked rather than trusted.
 
-    A round that files nothing says so. It used to be silent, and silence is the
-    shape that cost a day: on 2026-11-22 a session wrote every summed line and no
-    request row for an hour and three quarters, and nothing on disk said why. The
-    turn is unaffected either way; this only makes such a gap findable.
+    A round that files nothing says so: a silent gap cannot be told from a round
+    that never ran. The turn is unaffected either way; this only makes such a gap
+    findable.
     """
     if not isinstance(new_messages, list):
         _say_unfiled("the run could not say which messages it sent")

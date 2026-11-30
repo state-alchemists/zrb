@@ -24,10 +24,10 @@ DENY = "deny"
 # missing from here is a call neither layer checks.
 #
 # The snake_case spellings are what zrb's own tools declare; the camelCase and
-# single-word ones are what an MCP server or a plugin declares, and a rule
-# written against `filePath` — or a gate that never saw `sourcePath` — used to
-# let the call through unchecked. An unlisted spelling is a fail-open, so the
-# common ones are listed rather than discovered at run time.
+# single-word ones are what an MCP server or a plugin declares. An unlisted
+# spelling is a fail-open — a rule written against `filePath` lets a call
+# through unchecked — so the common ones are listed rather than discovered at
+# run time.
 PATH_ARG_KEYS = (
     "path",
     "file",

@@ -186,7 +186,7 @@ def _registered(name: str, module: ModuleType) -> Iterator[None]:
     """Hold *module* under *name* while the body runs, then give the name back.
 
     A file loaded from disk is not the process's module for its bare name. A
-    hook file called `openai.py` used to answer every later `import openai`,
+    hook file called `openai.py` would answer every later `import openai`,
     and every `zrb_init.py` leaves the name of the next one waiting behind it.
     The entry exists only while the body runs, which is what lets a file import
     itself during its own body; whatever held the name before is restored

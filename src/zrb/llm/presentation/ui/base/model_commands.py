@@ -116,12 +116,10 @@ class BaseUIModelCommands:
     def is_sandbox_request(self, text: str) -> bool:
         """Whether this UI would act on `text` — asked before it is classified.
 
-        `/sandbox` is a prefix command because it takes `on` and `off`, so every
-        line beginning with the token used to look like a command that can run
-        mid-turn. A handler that then refused it did not hand the text back, and
-        `/sandbox maybe` typed while the model was thinking vanished into "not
-        available while the model is thinking". A message is classified as a
-        message instead.
+        `/sandbox` is a prefix command because it takes `on` and `off`, so a line
+        that only begins with the token is a message: classified as a command, a
+        `/sandbox maybe` typed while the model is thinking would be swallowed by
+        "not available while the model is thinking".
         """
         return self._sandbox_request(text) is not None
 

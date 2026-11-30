@@ -125,9 +125,8 @@ def terms(query: str) -> list[str]:
     """The distinct words of *query* that could name a subject.
 
     A word said twice is one subject named twice, so it is counted once: the
-    weights below are per term, and a repeated word used to multiply its own
-    score — "memory memory memory memory" scored four times what "memory" did,
-    which let the way a question was phrased outweigh what it was about.
+    weights below are per term, and counting a repeat once is what keeps the way
+    a question is phrased from outweighing what it is about.
     """
     words = [word for word in query.lower().split() if word]
     significant = [

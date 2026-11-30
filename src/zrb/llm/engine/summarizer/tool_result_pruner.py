@@ -63,7 +63,7 @@ _SPILLED_PATH = re.compile(r"Full output: `([^`]+)`")
 def spilled_path_of(content: str) -> str | None:
     """The verbatim path a pruned block names, or `None`.
 
-    Used to measure the same budget the block was built under: a genuine block
+    Measures the same budget the block was built under: a genuine block
     can be larger than the configured threshold when a long path raised the
     floor, and reprocessing it would rewrite it on every pass.
     """

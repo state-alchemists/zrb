@@ -1,9 +1,9 @@
 """zrb-shipped LLM tools, grouped by the domain they act on.
 
 A domain with several modules is a package — `file/`, `delegate/`, `shell/`,
-`plan/`, `web/`, `code/` — and its `__init__` re-exports the names the flat
-module used to export, so `from zrb.llm.capabilities.tool.file import read_file` still
-resolves. A tool that is one module stays a module.
+`plan/`, `web/`, `code/` — and its `__init__` re-exports the flat names, so
+`from zrb.llm.capabilities.tool.file import read_file` still resolves. A tool
+that is one module stays a module.
 
 Re-exports resolve lazily through PEP 562 `__getattr__`, so importing one
 submodule does not load the whole family (~94ms).

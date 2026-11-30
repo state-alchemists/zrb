@@ -57,10 +57,10 @@ if TYPE_CHECKING:
 # spelling added for one layer covers both and they cannot drift.
 #
 # The snake_case spellings are what zrb's own tools declare; the camelCase and
-# single-word ones are what an MCP server or a plugin declares, and a tool whose
-# path argument is spelled `filePath` used to pass this gate with no check at
-# all. An unlisted spelling is a fail-open, so the common ones are listed rather
-# than discovered at run time.
+# single-word ones are what an MCP server or a plugin declares. An unlisted
+# spelling is a fail-open — a tool whose path argument is spelled `filePath`
+# passes unchecked — so the common ones are listed rather than discovered at run
+# time.
 #
 # `cwd` is deliberately absent: it names the directory a call runs in, and a
 # resume lists worktrees and selects one without writing a byte. The one tool

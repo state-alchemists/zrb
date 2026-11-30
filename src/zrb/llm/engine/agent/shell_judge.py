@@ -105,11 +105,8 @@ class ShellVerdict:
 class JudgeVerdict(BaseModel):
     """The judge's answer, shaped by the model call rather than read out of prose.
 
-    Requiring the shape is the point. The answer used to be one line of text a
-    regex went looking for, so a model that ignored the format still looked like
-    a verdict until the parse said otherwise; now the model answers through a
-    schema, and an answer that does not fit it is a failed call — which is
-    `unknown`, which asks.
+    The shape is the point: the model answers through a schema, so an answer
+    that does not fit it is a failed call — which is `unknown`, which asks.
     """
 
     level: Literal["safe", "caution", "dangerous"]
