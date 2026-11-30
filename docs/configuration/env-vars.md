@@ -123,7 +123,7 @@ Timings for the task engine itself. Values are in **milliseconds** unless the ro
 | `ZRB_HTTP_CHECK_INTERVAL` | Default polling interval for `HttpCheck` tasks (ms) | `5000` |
 | `ZRB_TCP_CHECK_INTERVAL` | Default polling interval for `TcpCheck` tasks (ms) | `5000` |
 | `ZRB_TASK_READINESS_DELAY` | Initial delay before starting readiness checks (ms) | `500` |
-| `ZRB_CMD_BUFFER_LIMIT` | Asyncio subprocess read-buffer limit in bytes | `102400` |
+| `ZRB_CMD_BUFFER_LIMIT` | Asyncio subprocess read-buffer limit in bytes, and the most of one output line a result keeps: a longer line keeps its first this many characters and the run reports the cut | `102400` |
 
 ---
 

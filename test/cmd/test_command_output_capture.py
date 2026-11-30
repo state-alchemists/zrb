@@ -65,19 +65,18 @@ async def _run(
 
 
 @pytest.mark.asyncio
-async def test_a_line_of_exactly_the_bound_is_still_one_line(monkeypatch):
-    """The bound means *more* than this many characters, not *this many*.
+async def test_a_line_of_exactly_the_bound_is_kept_and_nothing_is_cut(monkeypatch):
+    """The bound is the most a line keeps, so a line of exactly that fits.
 
-    The line reaches the bound in one chunk and is completed by the next. Held,
-    the two halves come back as one line; split at the bound, a command that
-    printed one long line is reported as two.
+    The line reaches the bound in one chunk and ends there: it stays one line,
+    whole, and the run has nothing to report.
     """
     monkeypatch.setattr(CFG, "CMD_BUFFER_LIMIT", 10)
 
-    result, printed = await _run(b"a" * 10, b"b" * 5)
+    result, printed = await _run(b"a" * 10 + b"\n")
 
-    assert result.output == "a" * 10 + "b" * 5
-    assert printed == ["a" * 10 + "b" * 5]
+    assert result.output == "a" * 10
+    assert not any("truncated" in message for message in printed)
 
 
 @pytest.mark.asyncio
@@ -121,20 +120,25 @@ async def test_a_cap_of_zero_keeps_every_line_and_reports_nothing():
 
 
 @pytest.mark.asyncio
-async def test_a_line_longer_than_the_bound_keeps_every_character(monkeypatch):
-    """Pieces of one line come back as the line, not as lines.
+async def test_a_line_longer_than_the_bound_is_cut_and_says_so(monkeypatch):
+    """A line the child did not end is one line, so it is cut, not split.
 
-    The bound makes a 250,000-character line arrive in four pieces, and a
-    separator between them is a character the command never printed: it puts
-    the result one byte off what `json.loads` or a base64 decode expects.
+    A separator between the pieces would be a character the command never
+    printed, which puts the result one byte off what `json.loads` or a base64
+    decode expects. The bound still has to bound something, so the line keeps
+    its first `CFG.CMD_BUFFER_LIMIT` characters and the run reports the cut.
     """
     monkeypatch.setattr(CFG, "CMD_BUFFER_LIMIT", 10)
 
-    result, _ = await _run(*_as_read(_LONG_LINE))
+    result, printed = await _run(*_as_read(_LONG_LINE))
 
-    assert len(result.output) == 250000
+    assert result.output == _LONG_LINE[:10]
     assert "\n" not in result.output
-    assert result.output == _LONG_LINE
+    assert any(
+        "truncated 1 stdout line(s) longer than 10 characters" in message
+        for message in printed
+    )
+    assert any("ZRB_CMD_BUFFER_LIMIT" in message for message in printed)
 
 
 @pytest.mark.asyncio
@@ -143,11 +147,22 @@ async def test_a_long_line_is_not_counted_as_a_dropped_line(monkeypatch):
 
     With room for a single line, the pieces used to fill the cap and push each
     other out, so a command that printed one line was reported as having lost
-    one.
+    one. A line cut for length is reported as cut, which is a different fact.
     """
     monkeypatch.setattr(CFG, "CMD_BUFFER_LIMIT", 10)
 
     result, printed = await _run(*_as_read(_LONG_LINE), max_output_line=1)
 
     assert not any("dropped" in message for message in printed)
-    assert result.output == _LONG_LINE
+    assert result.output == _LONG_LINE[:10]
+
+
+@pytest.mark.asyncio
+async def test_every_long_line_is_counted_once(monkeypatch):
+    """Two lines over the bound are two cuts, not one per read chunk."""
+    monkeypatch.setattr(CFG, "CMD_BUFFER_LIMIT", 10)
+
+    result, printed = await _run(*_as_read("1234567890AB\n" * 2))
+
+    assert result.output == "1234567890\n1234567890"
+    assert any("truncated 2 stdout line(s)" in message for message in printed)
