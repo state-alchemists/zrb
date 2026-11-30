@@ -572,8 +572,18 @@ def digest_body(body: str) -> str:
 
 
 def handover_error(handover: str | None) -> str | None:
+    """Why *handover* cannot be stored, or ``None`` when it can."""
     if handover is None:
         return None
+    if any(line_break in handover for line_break in _LINE_BREAKS):
+        return (
+            "A handover is one line of state of play, not paragraphs: the file "
+            "stores it as one frontmatter field, so a line break keeps only the "
+            "first line, and a `---` line ends the frontmatter entirely — a "
+            "forgotten day then reads back as active. Put the detail in `body` — "
+            "it is evidence and is never injected. [SYSTEM SUGGESTION]: re-send "
+            "with the state of play alone."
+        )
     limit = CFG.LLM_MEMORY_HANDOVER_MAX_CHARS
     if len(handover) > limit:
         return (
@@ -619,6 +629,12 @@ _INVISIBLE_RANGES = (
 
 # Whitespace a multi-line body may hold.
 _ALLOWED_CONTROLS = frozenset("\n\r\t")
+
+# Every character `str.splitlines` breaks on. `split_document` reads a file that
+# way, so one of these inside a field's value ends the line the field is written
+# as and starts another: the value keeps only its first line, and a `key: value`
+# after the break becomes a field of the document.
+_LINE_BREAKS = frozenset("\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029")
 
 
 def _invisible_char(text: str) -> str | None:
