@@ -126,6 +126,8 @@ reliable_server = cli.add_task(
 )
 ```
 
+A restart moves the task back out of ready. Once the restarted action completes, Zrb marks the task ready again, so a downstream that the graph reaches after that point still runs.
+
 ### Readiness Parameters
 
 Every task type accepts these except `HttpCheck` and `TcpCheck`, which *are* readiness checks and raise `TypeError` if given any of them (or `retries`, `retry_period`, `retry_if`):
