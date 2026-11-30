@@ -24,7 +24,7 @@ LAUNCH_SETTINGS: tuple[tuple[str, str], ...] = (
     ("thinking", "LLM_THINKING"),
     ("profile", "LLM_PROFILE"),
     ("memory", "LLM_MEMORY_ENABLED"),
-    ("self-review", "LLM_SELF_REVIEW_ENABLED"),
+    ("finish-nudge", "LLM_FINISH_NUDGE_ENABLED"),
 )
 
 #: What a session may talk with. `auto` is the fourth name `LLM_PROFILE` reads.

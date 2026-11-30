@@ -9,12 +9,12 @@ from typing import cast
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.agent_hook_registry import get_agent_hook_builder
+from zrb.llm.capabilities.hook.builtin.finish_nudge import register_finish_nudge_hook
 from zrb.llm.capabilities.hook.builtin.memory_recall import register_recall_hook
 from zrb.llm.capabilities.hook.builtin.memory_reviewer import (
     register_memory_reviewer_hook,
 )
 from zrb.llm.capabilities.hook.builtin.memory_week import register_week_note_hook
-from zrb.llm.capabilities.hook.builtin.self_review import register_self_review_hook
 from zrb.llm.capabilities.hook.contracts.interface import (
     HookCallable,
     HookContext,
@@ -96,7 +96,7 @@ class HookManager(HookManagerLoading):
             register_memory_reviewer_hook,
             register_recall_hook,
             register_week_note_hook,
-            register_self_review_hook,
+            register_finish_nudge_hook,
             register_skill_frontmatter_hooks,
         ]
         self._max_depth = max_depth

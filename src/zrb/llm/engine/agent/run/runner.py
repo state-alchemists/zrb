@@ -8,7 +8,6 @@ are explained in docs/technical-specs/llm-history-sanitization.md.
 from __future__ import annotations
 
 import asyncio
-import os
 import time
 import uuid
 from collections.abc import Callable, Sequence
@@ -31,7 +30,6 @@ from zrb.llm.capabilities.permission.state import (
     exit_agent_mode_scope,
 )
 from zrb.llm.capabilities.sandbox.state import current_sandbox_policy
-from zrb.llm.capabilities.snapshot.command import run_in_worker
 from zrb.llm.contracts.config.limiter import LLMLimiter, get_run_llm_limiter
 from zrb.llm.contracts.config.model_resolver import resolve_configured_multimodal_model
 from zrb.llm.contracts.shared.agent_state import (
@@ -121,7 +119,6 @@ from zrb.llm.engine.agent.run.setup import (
     setup_print_and_events,
 )
 from zrb.llm.engine.agent.run.turn_cursor import TurnCursor
-from zrb.llm.engine.agent.run.turn_snapshot import TurnSnapshot
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterable
@@ -759,14 +756,12 @@ async def _execution_loop(
         run_history=current_history,
         composition=composition,
     )
-    cursor.snapshot = _create_turn_snapshot(nested_run)
     retry_state = RetryState()
     extension_state = ExtensionState()
     partial_run = PartialRunAccumulator()
     checkpoint_writer = create_checkpoint_writer(checkpoint_fn)
 
     try:
-        await _take_turn_snapshot(cursor.snapshot)
         # What opened the next round. The turn opens on the prepared request;
         # every round after it opens on whatever sent the loop back — a failed
         # stream, an approval that arrived, or an extension that kept the turn
@@ -869,8 +864,6 @@ async def _execution_loop(
         # Drained here so a lagging write cannot land after the caller's
         # end-of-turn save.
         await drain_checkpoints(checkpoint_writer)
-        if cursor.snapshot is not None:
-            cursor.snapshot.close()
 
 
 async def _stream_one_round(
@@ -1120,24 +1113,6 @@ def _retry_empty_completion(
     cursor.output = None
 
 
-def _create_turn_snapshot(nested_run: bool) -> TurnSnapshot | None:
-    """A turn-start snapshot for self-review; nested runs rely on the parent's."""
-    if not CFG.LLM_SELF_REVIEW_ENABLED or nested_run:
-        return None
-    return TurnSnapshot()
-
-
-async def _take_turn_snapshot(snapshot: TurnSnapshot | None) -> None:
-    """Snapshot the working directory; a missing cwd skips it, never failing the turn."""
-    if snapshot is None:
-        return
-    try:
-        workdir = os.getcwd()
-    except OSError:
-        return
-    await run_in_worker(snapshot.take, workdir)
-
-
 def is_memory_due_for_turn() -> bool:
     """Whether a completed turn owes the memory log a line.
 
@@ -1171,9 +1146,6 @@ async def _finish_turn(
             "turn": cursor.accumulated,
             "wrote_files": wrote_files,
             "changed_paths": turn_changed_paths(cursor.accumulated),
-            "turn_start_snapshot": (
-                cursor.snapshot.payload() if cursor.snapshot else None
-            ),
             "run_scope": get_current_agent_run_scope(),
             "turn_id": cursor.turn_id,
             "turn_started_at": cursor.started_at.isoformat(),

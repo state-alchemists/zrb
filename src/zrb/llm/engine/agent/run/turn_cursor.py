@@ -16,7 +16,6 @@ if TYPE_CHECKING:
     from pydantic_ai import DeferredToolResults
 
     from zrb.llm.contracts.shared.usage_log import ContextComposition, RoundBudget
-    from zrb.llm.engine.agent.run.turn_snapshot import TurnSnapshot
     from zrb.llm.engine.agent.run.typing_aliases import History, PromptMessage
 
 
@@ -34,11 +33,6 @@ class TurnCursor:
     # See `commit_round`'s docstring for why that distinction matters.
     accumulated: History = field(default_factory=list)
     round_baseline: int = field(default=0, repr=False)
-    # The working directory's snapshot at turn start, while the self-review
-    # gate is on and the run is top-level (`turn_snapshot.py`); the Stop
-    # payload's `turn_start_snapshot` is read from it. `_execution_loop`
-    # closes it — deleting its store — when the turn ends.
-    snapshot: "TurnSnapshot | None" = None
     # Names this turn — one `_execution_loop`, every round a Stop hook adds
     # included — for a hook keeping per-turn state (the Stop payload's
     # `turn_id`). Unique, unlike the run scope, which is the conversation's

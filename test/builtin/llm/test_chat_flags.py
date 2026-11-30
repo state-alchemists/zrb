@@ -20,7 +20,7 @@ SETTINGS = (
     ("thinking", "LLM_THINKING", "medium", "medium"),
     ("profile", "LLM_PROFILE", "minimal", "minimal"),
     ("memory", "LLM_MEMORY_ENABLED", "false", False),
-    ("self-review", "LLM_SELF_REVIEW_ENABLED", "true", True),
+    ("finish-nudge", "LLM_FINISH_NUDGE_ENABLED", "true", True),
 )
 
 FLAGS = tuple(flag for flag, _, _, _ in SETTINGS) + ("judge",)
