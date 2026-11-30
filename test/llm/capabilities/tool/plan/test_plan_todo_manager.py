@@ -1,5 +1,7 @@
 """Tests for plan.py - Todo management tools."""
 
+from unittest.mock import patch
+
 import pytest
 
 from zrb.llm.capabilities.tool.plan import TodoManager, get_todos, write_todos
@@ -195,26 +197,22 @@ class TestTodoManager:
 class TestTodoManagerErrorHandling:
 
     def test_load_todos_corrupted_file(self, tmp_path):
+        """A file that is not JSON reads as no todos, and says which session.
 
+        `get_todos` catches the parse error and reports it, so a corrupt file
+        never raises at the caller: the session reads as having no plan.
+        """
         manager = TodoManager()
         manager.todo_dir = tmp_path
         manager.todos = {}
 
-        # Write corrupted JSON
-        corrupted_file = tmp_path / "corrupted.json"
-        corrupted_file.write_text("not valid json{")
+        (tmp_path / "corrupted.json").write_text("not valid json{")
 
-        # Should handle error gracefully
-        try:
-            # First write a valid file with different name
-            manager.write_todos("valid_session", [{"content": "test"}])
-            # Try to load corrupted - this should fail and return None or handle
+        with patch("zrb.llm.capabilities.tool.plan.todo.zrb_print") as mock_print:
             result = manager.get_todos("corrupted")
-            # If file is corrupted, it should return None
-            assert result is None or result == {}
-        except Exception:
-            # If it raises, that's also acceptable behavior
-            pass
+
+        assert result is None
+        assert "corrupted" in str(mock_print.call_args)
 
     def test_save_todos_permission_error(self, tmp_path):
 
