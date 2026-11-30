@@ -247,9 +247,9 @@ class TestMonitorTaskReadinessFailureThreshold:
             if call_count >= 2:
                 session.is_terminated = True
 
-        mock_new_task = MagicMock(spec=asyncio.Task)
         mock_run_async = MagicMock(return_value=None)
         mock_exec = MagicMock(return_value=None)
+        mock_restart = AsyncMock(return_value=None)
 
         with patch.object(task, "get_ctx", return_value=ctx):
             with patch("asyncio.sleep", new=mock_sleep):
@@ -264,7 +264,11 @@ class TestMonitorTaskReadinessFailureThreshold:
                             new=mock_run_async,
                         ),
                     ):
-                        with patch("asyncio.create_task", return_value=mock_new_task):
+                        # The restart re-runs the action; here only that it was
+                        # scheduled matters, so the re-run is stubbed out.
+                        with patch.object(
+                            BaseTaskMonitoring, "_restart_action", new=mock_restart
+                        ):
                             with patch.object(
                                 BaseTaskExecution,
                                 "execute_action_with_retry",
@@ -278,6 +282,9 @@ class TestMonitorTaskReadinessFailureThreshold:
                                     pass
 
         assert ctx.log_warning.called
+        # Let the scheduled restart run: its coroutine must be awaited, not leaked.
+        await asyncio.sleep(0)
+        mock_restart.assert_awaited()
 
 
 class TestMonitorTaskReadinessCancelled:
@@ -347,6 +354,64 @@ class TestMonitorTaskReadinessFiniteAction:
         result = await asyncio.wait_for(task.async_run(), timeout=5)
 
         assert result == "done"
+
+
+class TestMonitorTaskReadinessRestartKeepsDownstreamRunnable:
+    """A restart must leave the task runnable for the tasks gated on it."""
+
+    @pytest.mark.asyncio
+    async def test_downstream_runs_after_a_readiness_restart(self):
+        """The restarted task stays ready, so its downstream is not stranded.
+
+        The downstream is reachable from a second, slower upstream, and that
+        is the only path left once the restart has happened: the run must
+        still visit it there rather than finish with the downstream skipped.
+        """
+        action_calls = 0
+        check_calls = 0
+        downstream_runs: list[str] = []
+
+        async def action(_ctx):
+            nonlocal action_calls
+            action_calls += 1
+            if action_calls == 1:
+                # Holds until the monitor restarts the task.
+                await asyncio.Event().wait()
+            return "restarted"
+
+        async def flaky_check(_ctx):
+            nonlocal check_calls
+            check_calls += 1
+            if check_calls > 1:
+                raise RuntimeError("service went away")
+
+        async def slow_action(_ctx):
+            # Outlives the restart, so the downstream is visited afterwards.
+            await asyncio.sleep(0.3)
+            return "slow"
+
+        async def downstream_action(_ctx):
+            downstream_runs.append("downstream")
+            return "downstream"
+
+        restarted = BaseTask(
+            name="restarted",
+            action=action,
+            readiness_check=BaseTask(name="flaky-check", action=flaky_check),
+            readiness_check_delay=0,
+            readiness_check_period=0.01,
+            readiness_failure_threshold=1,
+            monitor_readiness=True,
+        )
+        slow_upstream = BaseTask(name="slow-upstream", action=slow_action)
+        downstream = BaseTask(name="downstream", action=downstream_action)
+        downstream << [restarted, slow_upstream]
+
+        result = await asyncio.wait_for(downstream.async_run(), timeout=10)
+
+        assert action_calls == 2, "the monitor restarts the action exactly once"
+        assert downstream_runs == ["downstream"]
+        assert result == "downstream"
 
 
 class TestMonitorTaskReadinessThresholdNormalization:
