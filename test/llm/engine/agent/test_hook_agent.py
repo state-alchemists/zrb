@@ -34,10 +34,18 @@ def _agent_returning(output):
 
 
 def _patched_agent(agent_cls):
-    """Patch in *agent_cls* as pydantic_ai.Agent with a stub model resolver."""
+    """Patch in *agent_cls* as pydantic_ai.Agent with a stub model resolver.
+
+    The stub replaces `create_agent` at its import site in the hook executor,
+    which is where the hook asks for one. Patching `sys.modules["pydantic_ai"]`
+    instead was a no-op: `agent/common.py` binds `Agent` when it is imported, so
+    a later swap of the module never reached the call — and it also took away
+    the package's `__path__`, so the `pydantic_ai.mcp` import on the way through
+    `agent/types.py` failed. Both are why this helper's tests were red.
+    """
     return (
         patch("zrb.llm.capabilities.hook.execution.creator.resolve_configured_model"),
-        patch.dict("sys.modules", {"pydantic_ai": MagicMock(Agent=agent_cls)}),
+        patch("zrb.llm.capabilities.hook.execution.creator.create_agent", agent_cls),
     )
 
 
