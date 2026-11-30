@@ -457,13 +457,15 @@ async def test_run_agent_error_preserves_live_history_over_stale_baseline():
 
 
 @pytest.mark.asyncio
-async def test_a_turn_fits_the_history_once_and_paces_the_counted_request():
+async def test_a_turn_fits_the_history_once():
     """The turn used to fit twice and count the history three times over.
 
     `_prepare_history` fitted, then `_acquire_rate_limit` fitted the history it
     had just been handed, and counted it once more to estimate a request the
     first fit had already measured. Both now share one count, so the fit runs
-    once and the per-minute pacing is handed a number instead of a history.
+    once, and the request is sized from numbers it produced. The per-minute
+    budget itself is spent per request at the model boundary, where a turn's
+    tool rounds are counted too (`test_runner_pacing.py`).
     """
     agent = MagicMock()
     agent.model = None
@@ -489,7 +491,3 @@ async def test_a_turn_fits_the_history_once_and_paces_the_counted_request():
     await run_agent(agent=agent, message="Hi", message_history=[], limiter=limiter)
 
     assert limiter.fit_context_window.call_count == 1
-    limiter.acquire.assert_awaited_once()
-    # The history's 10 and the message's 10, added up rather than serializing
-    # the pair again for the pacing estimate.
-    assert limiter.acquire.await_args.kwargs["estimated_tokens"] == 20

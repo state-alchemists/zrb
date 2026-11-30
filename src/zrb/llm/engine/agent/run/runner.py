@@ -126,6 +126,7 @@ if TYPE_CHECKING:
     from pydantic_ai import Agent, RunContext
     from pydantic_ai.agent import EventStreamHandler
     from pydantic_ai.messages import UserContent
+    from pydantic_ai.models import Model
 
     from zrb.llm.capabilities.approval.any_approval_channel import AnyApprovalChannel
     from zrb.llm.capabilities.permission.policy import PermissionPolicy
@@ -321,6 +322,10 @@ async def run_agent(
 
         current_message = merge_consecutive_messages(current_history, prompt_content)
 
+        # The budget is spent per request, not per turn: every tool round asks the
+        # model again, so the model is where it is spent.
+        paced_model = _paced_model(prepared, agent, limiter, effective_print_fn)
+
         return await _execution_loop(
             agent=agent,
             current_message=current_message,
@@ -338,6 +343,7 @@ async def run_agent(
             # What the system prompt costs, so the loop's per-round probe measures
             # the history against the same allowance the trigger used.
             system_tokens=prepared.reserved_tokens,
+            model=paced_model,
         )
     finally:
         stack.close()
@@ -465,9 +471,12 @@ async def _prepare_history(
 
     Four stages, one per reason to change: reserve what the system prompt costs,
     let the history processors compact it, fit what survived into the window, and
-    pace the request against the per-minute budget. The fit runs a second time
+    measure the request the first round will send. The fit runs a second time
     after the POST_COMPACT hooks, because theirs is the one stage that can add to
-    the history after it has been fitted.
+    the history after it has been fitted. Nothing is paced here: the per-minute
+    budget is spent per request, by `PacedModel` at the model boundary, so a
+    turn's tool rounds are counted too. What this hands that wrapper is the
+    first request's size, already counted.
     """
     prepared = _PreparedRequest(history=message_history)
     # Counted before the processors so the summarizer's threshold includes it.
@@ -486,7 +495,7 @@ async def _prepare_history(
         _fit_hook_context(
             prepared, agent, limiter, prompt_content, hook_context, print_fn
         )
-    await _pace_request(prepared, limiter, prompt_content, print_fn)
+    _measure_request(prepared, limiter, prompt_content)
     return prepared
 
 
@@ -682,18 +691,51 @@ def _can_send_context_alone(
     return bool(fitted)
 
 
-async def _pace_request(
+def _measure_request(
     prepared: "_PreparedRequest",
     limiter: LLMLimiter,
     prompt_content: PromptMessage,
-    print_fn: PrintFn,
 ) -> None:
-    """Wait until the request about to be sent fits the per-minute budget."""
+    """Count the message the turn's first request will carry.
+
+    The pacing itself belongs to `PacedModel`, which spends one budget entry per
+    request — a turn's tool rounds included — and is handed
+    `prepared.tokens + prepared.message_tokens` for the first one. A request
+    with no prompt text is measured as the history alone rather than skipped:
+    it is still a request, so it is still paced.
+    """
     if not prompt_content:
         return
     prepared.message_tokens = limiter.count_tokens(prompt_content)
-    await _wait_for_rate_limit(
-        limiter, prepared.tokens + prepared.message_tokens, print_fn
+
+
+def _paced_model(
+    prepared: "_PreparedRequest",
+    agent: "Agent[None, Any]",
+    limiter: LLMLimiter,
+    print_fn: Callable[..., object],
+) -> "Model | None":
+    """The run's model behind `PacedModel`, or None when there is none to pace.
+
+    Every request this turn makes goes through it, the tool rounds included, so
+    the per-minute budget is spent per request rather than per turn. The size
+    the fit measured is credited to the first request and no other. An agent
+    without a real model — a mock, or one still named by string — makes no
+    request this could pace.
+    """
+    # lazy: heavy third-party
+    from pydantic_ai.models import Model
+
+    from zrb.llm.engine.agent.run.paced_model import PacedModel
+
+    model = getattr(agent, "model", None)
+    if not isinstance(model, Model):
+        return None
+    return PacedModel(
+        model,
+        limiter,
+        print_fn,
+        estimated_tokens=prepared.tokens + prepared.message_tokens,
     )
 
 
@@ -710,11 +752,15 @@ async def _do_agent_run(
     cursor: TurnCursor,
     handler: "EventStreamHandler[None]",
     sandbox_deps: "SandboxPolicy | None",
+    model: "Model | None" = None,
 ) -> Any:
     """Call `agent.run()` outside `_execution_loop`'s loop.
 
     Pyright workaround: inlined in the loop, `Agent.run`'s overloads are
     re-resolved on every narrowing pass.
+
+    *model* is the paced wrapper the run spends its per-minute budget through;
+    `None` leaves the agent's own model, which is what a mocked agent has.
     """
     # lazy: heavy third-party
     from pydantic_ai import UsageLimits
@@ -725,6 +771,7 @@ async def _do_agent_run(
         deferred_tool_results=cursor.results,
         usage_limits=UsageLimits(request_limit=_request_limit()),
         event_stream_handler=handler,
+        model=model,
         # deps_type is pinned to None (see create_agent); `sandbox_gate` reads
         # `ctx.deps` regardless.
         deps=cast(Any, sandbox_deps),
@@ -746,6 +793,7 @@ async def _execution_loop(
     nested_run: bool = False,
     composition: "ContextComposition | None" = None,
     system_tokens: int = 0,
+    model: "Model | None" = None,
 ) -> AgentRunOutput:
     # lazy: heavy third-party
     from pydantic_ai import DeferredToolRequests
@@ -800,6 +848,7 @@ async def _execution_loop(
                 checkpoint_writer,
                 sandbox_deps,
                 reason=reason,
+                model=model,
             )
             cursor.last_round_at = time.monotonic()
 
@@ -876,6 +925,7 @@ async def _stream_one_round(
     sandbox_deps: "SandboxPolicy | None",
     *,
     reason: str,
+    model: "Model | None" = None,
 ) -> Exception | None:
     """Run the agent once, recording its output on `cursor`.
 
@@ -900,7 +950,7 @@ async def _stream_one_round(
     try:
         # Docs: https://ai.pydantic.dev/agents/#streaming-all-events
         CFG.LOGGER.debug(f"Run started, current_results={cursor.results}")
-        result = await _do_agent_run(agent, cursor, handler, sandbox_deps)
+        result = await _do_agent_run(agent, cursor, handler, sandbox_deps, model)
         cursor.output = result.output
         CFG.LOGGER.debug(f"Got result, result_output type: {type(cursor.output)}")
         cursor.run_history = sanitize_history(
@@ -1317,39 +1367,6 @@ def _explain_usage_limit(exc: Exception) -> Exception:
         "run that is repeating itself rather than progressing — check the work "
         "done so far before raising it, since a higher cap on a loop that is not "
         "converging only spends more tokens. Set it to 0 to disable."
-    )
-
-
-async def _wait_for_rate_limit(
-    limiter: LLMLimiter,
-    request_tokens: int,
-    # Called with `end=""` for the in-place status line, hence not `PrintFn`.
-    print_fn: Callable[..., object],
-) -> None:
-    """Wait until the prepared request fits the per-minute budget.
-
-    The size arrives counted: this fits nothing and counts nothing, so a turn
-    does not fit an already-fitted history or walk it again to estimate a request
-    whose size the fit already gave.
-    """
-
-    def notify_throttling(msg: str):
-        if not msg:
-            try:
-                print_fn("\r\033[K", end="")
-            except TypeError:
-                pass
-            return
-        try:
-            print_fn(f"\r{msg}", end="")
-        except TypeError:
-            print_fn(msg)
-
-    if request_tokens <= 0:
-        return
-    # No content: the size is already counted, and `acquire` takes it as given.
-    await limiter.acquire(
-        None, notifier=notify_throttling, estimated_tokens=request_tokens
     )
 
 

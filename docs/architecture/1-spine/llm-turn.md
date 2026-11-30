@@ -89,6 +89,7 @@ flowchart TD
 | `resolve_context_dependencies`, `setup_print_and_events` | `src/zrb/llm/engine/agent/run/setup.py` | Resolve the UI, confirmation, yolo, approval channel and hook manager a run uses; build the print function and the handler that renders streamed events |
 | `ModelResolver`, `resolve_configured_model` | `src/zrb/llm/contracts/config/model_resolver.py` | Turning a configured model name, API key and base URL into a pydantic-ai model; the small and multimodal models resolve the same way |
 | `LLMLimiter` | `src/zrb/llm/contracts/config/limiter.py` | Request and token rate limits, token counting, and fitting history into `max_token_per_request` before each request |
+| `PacedModel` | `src/zrb/llm/engine/agent/run/paced_model.py` | Spends the per-minute budget where the request is made: one entry per `request()`/`request_stream()`, so a turn's tool rounds are paced too |
 
 ### How it runs
 

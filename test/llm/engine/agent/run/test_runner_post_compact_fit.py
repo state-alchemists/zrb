@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from pydantic_ai import AgentRunResultEvent
 from pydantic_ai.messages import SystemPromptPart
+from pydantic_ai.models.test import TestModel
 
 from zrb.llm.capabilities.hook.contracts.interface import (
     HookCallable,
@@ -176,7 +177,14 @@ async def test_a_first_turn_still_sends_the_hook_s_context():
 
 @pytest.mark.asyncio
 async def test_the_context_is_charged_to_pacing_even_beside_a_usage_anchor():
-    """`count_tokens` prefers an anchor, and that request never carried this context."""
+    """`count_tokens` prefers an anchor, and that request never carried this context.
+
+    The anchor's number covers every message up to the response holding it, so
+    counting the request whole would answer with that number and either hide
+    or double the context. It is counted on its own instead, and added to the
+    size the turn hands the pacing boundary: 10 of history, 100 of context, 10
+    of user message.
+    """
 
     def fit(history, new_message, reserved_tokens=0, model=None):
         return list(history)
@@ -184,10 +192,11 @@ async def test_the_context_is_charged_to_pacing_even_beside_a_usage_anchor():
     limiter = _limiter(fit)
     limiter.count_content_tokens.return_value = 100
     agent = _agent_handed_a_history()
-    await _turn(agent, limiter, _answers_with_context())
+    agent.model = TestModel(call_tools=[])
+    with patch("zrb.llm.engine.agent.run.paced_model.PacedModel") as paced:
+        await _turn(agent, limiter, _answers_with_context())
 
-    estimated = limiter.acquire.call_args.kwargs["estimated_tokens"]
-    assert estimated == 10 + 100 + 10, "history, hook context, and the message"
+    assert paced.call_args.kwargs["estimated_tokens"] == 10 + 100 + 10
 
 
 @pytest.mark.asyncio
