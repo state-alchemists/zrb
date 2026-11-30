@@ -290,9 +290,8 @@ async def test_run_shell_command_reads_past_a_line_over_the_pipe_limit():
     # stream is drained so the child is never left blocked on a full pipe.
     over_limit_bytes = 8 * 1024 * 1024 + 1024
     res = await run_shell_command(
-        "printf 'BEFORE-LINE\\n'; "
-        f"head -c {over_limit_bytes} /dev/zero | tr '\\0' 'A'; "
-        "printf '\\nAFTER-LINE\\n'",
+        f"{_PYTHON} -c \"import sys; sys.stdout.write('BEFORE-LINE\\n' + "
+        f"'A' * {over_limit_bytes} + '\\nAFTER-LINE\\n')\"",
         max_chars=10_000_000,
     )
     assert "Exit Code: 0" in res
