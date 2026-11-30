@@ -160,11 +160,26 @@ class BaseTaskMonitoring:
         session.get_task_status(task).reset()
 
         ctx.log_info("Re-executing task action...")
-        new_action_coro = asyncio.create_task(
-            run_async(self._base_execution.execute_action_with_retry(session))
-        )
+        new_action_coro = asyncio.create_task(self._restart_action(session, ctx))
         session.defer_action(task, new_action_coro)
         return new_action_coro
+
+    async def _restart_action(self, session: AnySession, ctx):
+        """Re-run the action, then restore the readiness `reset()` cleared.
+
+        The retry loop marks a task completed but never ready, so a restarted
+        task would stay not-ready for the rest of the run and every task gated
+        on it would be refused without a word.
+        """
+        task = self._task
+        result = await run_async(
+            self._base_execution.execute_action_with_retry(session)
+        )
+        task_status = session.get_task_status(task)
+        if task_status.is_completed:
+            ctx.log_info("Marked as ready")
+            task_status.mark_as_ready()
+        return result
 
     def get_readiness_config(self) -> tuple[list[AnyTask], float, int, float]:
         """Return (checks, period, failure threshold, timeout).

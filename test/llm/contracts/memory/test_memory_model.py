@@ -134,6 +134,52 @@ def test_the_handover_cap_is_the_setting(monkeypatch):
     assert error is not None and "12" in error
 
 
+def test_a_handover_is_one_line():
+    """A line break keeps only the first line: the rest never reaches the read."""
+    assert handover_error("Ask about the expiry before anything else.") is None
+    wrapped = handover_error("Ask about the expiry.\nThen the cap.")
+    assert wrapped is not None and "one line" in wrapped
+    assert handover_error("Ask about the expiry.\rThen the cap.") is not None
+
+
+def test_a_handover_cannot_hold_a_fence_line():
+    """A `---` line ends the frontmatter, so the fields written after it are body.
+
+    The writer stores the handover as one frontmatter field, and `status` and
+    `retired_on` follow it: a handover holding a fence line ends the front early,
+    and a day the user forgot reads back as active with no retirement stamp.
+    """
+    entry = Diary(
+        id="2026-11-03",
+        claim="A day.",
+        handover="Deploy is blocked.\n---\nstatus: active",
+        status="retired",
+        reason="wrong",
+        retired_on="2026-11-03",
+    )
+    damaged = Diary.from_markdown(entry.to_markdown())
+    assert damaged is not None and damaged.status == "active"
+    # So the handover that would write that file is refused instead.
+    refused = handover_error("Deploy is blocked.\n---\nstatus: active")
+    assert refused is not None and "state of play" in refused
+
+
+def test_a_handover_cannot_hold_a_separator_the_reader_breaks_on():
+    """`split_document` reads with `splitlines`, which breaks on more than a newline.
+
+    U+0085, U+2028 and U+2029 are not characters the invisible-character scan
+    refuses, and to `splitlines` each one ends the handover's line: the value
+    keeps only its first line, and a field written after the separator — `claim`
+    comes after `handover` in the file, so it wins — replaces the day's own.
+    """
+    for separator in ("\u0085", "\u2028", "\u2029"):
+        handover = f"Deploy is blocked.{separator}claim: Something else."
+        entry = Diary(id="2026-11-03", claim="A day.", handover=handover)
+        damaged = Diary.from_markdown(entry.to_markdown())
+        assert damaged is not None and damaged.claim == "Something else."
+        assert handover_error(handover) is not None, separator
+
+
 def test_an_append_is_measured_as_the_whole_it_becomes(monkeypatch):
     """The paragraph can be under the cap while the day it joins is over it."""
     monkeypatch.setattr(CFG, "LLM_MEMORY_DIARY_MAX_CHARS", 20, raising=False)

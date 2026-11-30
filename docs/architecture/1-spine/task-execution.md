@@ -48,7 +48,9 @@ Each one fails silently if broken: the run keeps going and does the wrong thing.
 | Must stay true | If it breaks | Pinned by |
 | --- | --- | --- |
 | A task reached by two paths at once runs once | A deploy or migration runs twice, concurrently | `test/task/base/test_execution_readiness.py::test_diamond_upstreams_run_readiness_task_once` |
+| A fallback two tasks share runs for the task that fails, whichever of them finishes first | The healthy task's completion writes the shared rollback off, so it never runs | `test/task/base/test_execution_fallback.py::test_a_fallback_shared_by_two_tasks_runs_for_the_one_that_fails` |
 | Downstreams wait for ready or skipped; only a *permanent* failure blocks them | A retry in progress silently drops every downstream task | `test/task_status/test_task_status.py::TestTaskStatusAllowRunDownstream::test_allow_run_downstream_when_ready_with_transient_failure` |
+| A restarted action marks its task ready again once it completes | The restart clears readiness and nothing sets it back, so every later downstream is refused and the run still reports success | `test/task/base/test_monitoring_readiness.py::TestMonitorTaskReadinessRestartKeepsDownstreamRunnable::test_downstream_runs_after_a_readiness_restart` |
 | A readiness-checked task hands its action to the session instead of returning its result | The run ends before the long-running action does, or reads `None` as its result | `test/task/base/test_execution_task_chain.py::test_execute_action_until_ready_with_readiness_checks` |
 | A failing successor does not re-run the action that already succeeded | A notification failure re-runs the deploy | `test/task/base/test_execution_retry.py::test_failing_successor_neither_reruns_action_nor_is_swallowed` |
 | `sys.exit()` in an action is not retried | A deliberate stop is retried and reported as a failed attempt | `test/task/base/test_execution_retry.py::test_system_exit_is_not_retried_as_a_task_failure` |
@@ -106,6 +108,8 @@ sequenceDiagram
 
 **One task's action.** `execute_task_action` sets `current_ctx` with a token and resets it in `finally`; code deeper down reads it through `get_current_ctx()`. A false `execute_condition` marks the task skipped and stops there. Otherwise `execute_action_with_retry` runs up to `retries + 1` attempts, `retry_period` apart; a `retry_if` that returns false ends the loop early. On success the result is pushed to the task's `Xcom` and successors run, outside the `try`. On the last failure the task is marked permanently failed, successors are skipped and fallbacks run.
 
+A task that succeeds also records that it no longer needs each of its fallbacks. The session keys that record by the two tasks involved, so the fallback's `TaskStatus` is untouched: another parent naming the same fallback keeps its own chance to run, and only the parent that wrote it off refuses it.
+
 `exec_action` attaches `Task: <name> (<file>:<line>)` as a note to any exception, so a failure deep in a gather still names the task you declared ([ADR-0016](../../adr/adr-0016.md)). Subclasses override `_exec_action`, never `exec_action`, so the note survives.
 
 **With readiness checks** the action is not awaited in place:
@@ -142,7 +146,7 @@ sequenceDiagram
 | To… | Open | Then run |
 | --- | --- | --- |
 | Change entry, session setup or cleanup | `src/zrb/task/base/lifecycle.py` | `test/task/base/test_base_task.py` |
-| Change retries, fallbacks or successors | `src/zrb/task/base/execution.py` | `test/task/base/test_execution_retry.py` |
+| Change retries, fallbacks or successors | `src/zrb/task/base/execution.py` | `test/task/base/test_execution_retry.py`, `test/task/base/test_execution_fallback.py` |
 | Change readiness checks | `src/zrb/task/base/execution.py` | `test/task/base/test_execution_readiness.py` |
 | Change monitoring after ready | `src/zrb/task/base/monitoring.py` | `test/task/base/test_monitoring_readiness.py` |
 | Change graph registration, the run gate or deferred waiting | `src/zrb/session/session.py` | `test/session/` |

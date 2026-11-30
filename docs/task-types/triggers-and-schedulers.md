@@ -109,6 +109,7 @@ When you run `zrb file-watcher`, it will run continuously. Every time `data.txt`
 ### How the Queue Works
 
 - `queue_name` defaults to the trigger's own name. It is a plain string, not a template.
+- A trigger also works as another task's `upstream`: it registers its queue when the graph reaches it, so its action pushes exactly as in the example above.
 - Each push takes one event off the queue and runs every callback concurrently, each in a fresh session whose XCom holds only that event under `queue_name`. The callback's inputs are copied from the trigger's session.
 - From outside the action, `trigger.push_exchange_xcom(session, data)` publishes an event and `trigger.pop_exchange_xcom(session)` removes the oldest pending one (raising `IndexError` when none is pending).
 - A trigger with no `readiness_check` gets a no-op one that passes at once, so tasks downstream of a trigger start as soon as it does. Pass your own check to make them wait until the listener is really up.

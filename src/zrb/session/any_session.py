@@ -149,3 +149,13 @@ class AnySession(PydanticInstanceSchemaMixin, ABC):
         """Whether *task* can start now: the session isn't terminated, *task*
         hasn't already started or completed, and every upstream is done."""
         pass
+
+    @abstractmethod
+    def mark_as_unneeded_from(self, task: "AnyTask", predecessor: "AnyTask") -> None:
+        """Record that *predecessor* no longer needs *task* to run."""
+        pass
+
+    @abstractmethod
+    def is_needed_from(self, task: "AnyTask", predecessor: "AnyTask") -> bool:
+        """Whether *predecessor* still needs *task* to run."""
+        pass

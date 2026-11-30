@@ -300,9 +300,9 @@ class TestMonitorThresholdReachedActionErrorsOnCancel:
             if call_count >= 2:
                 session.is_terminated = True
 
-        mock_new_task = MagicMock(spec=asyncio.Task)
         mock_run_async = MagicMock(return_value=None)
         mock_exec = MagicMock(return_value=None)
+        mock_restart = AsyncMock(return_value=None)
 
         with patch.object(task, "get_ctx", return_value=ctx):
             with patch("asyncio.sleep", new=mock_sleep):
@@ -317,7 +317,9 @@ class TestMonitorThresholdReachedActionErrorsOnCancel:
                             new=mock_run_async,
                         ),
                     ):
-                        with patch("asyncio.create_task", return_value=mock_new_task):
+                        with patch.object(
+                            BaseTaskMonitoring, "_restart_action", new=mock_restart
+                        ):
                             with patch.object(
                                 BaseTaskExecution,
                                 "execute_action_with_retry",
@@ -333,6 +335,9 @@ class TestMonitorThresholdReachedActionErrorsOnCancel:
         assert ctx.log_debug.called
         debug_calls = [str(c) for c in ctx.log_debug.call_args_list]
         assert any("action's own cleanup failed" in c for c in debug_calls)
+        # Let the scheduled restart run: its coroutine must be awaited, not leaked.
+        await asyncio.sleep(0)
+        mock_restart.assert_awaited()
 
 
 class TestMonitorOwnCancellation:

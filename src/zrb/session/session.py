@@ -68,6 +68,7 @@ class Session(AnySession):
         self._task_status: dict[AnyTask, TaskStatus] = {}
         self._upstreams: dict[AnyTask, list[AnyTask]] = {}
         self._downstreams: dict[AnyTask, list[AnyTask]] = {}
+        self._unneeded_from: dict[AnyTask, set[AnyTask]] = {}
         self._context: dict[AnyTask, Context] = {}
         self._shared_ctx = shared_ctx
         self._shared_ctx.set_session(self)
@@ -465,6 +466,19 @@ class Session(AnySession):
             if not self._task_status[upstream].allow_run_downstream
         ]
         return len(unfulfilled_upstreams) == 0
+
+    def mark_as_unneeded_from(self, task: AnyTask, predecessor: AnyTask) -> None:
+        """Record that *predecessor* no longer needs *task* to run.
+
+        The write-off belongs to the edge: another predecessor may still need
+        *task*, so its own status is left alone and only this pair is refused.
+        """
+        self._unneeded_from.setdefault(predecessor, set()).add(task)
+
+    def is_needed_from(self, task: AnyTask, predecessor: AnyTask) -> bool:
+        """Whether *predecessor* still needs *task* to run."""
+        unneeded = self._unneeded_from.get(predecessor)
+        return unneeded is None or task not in unneeded
 
 
 def _has_failed(coro: asyncio.Task[object], tolerate_cancel: bool = False) -> bool:
