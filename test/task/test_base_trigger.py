@@ -168,12 +168,13 @@ class TestBaseTriggerXCom:
 class RecordingCallback(AnyCallback):
     """Records the xcom payload it receives from its own session."""
 
-    def __init__(self, name: str, sink: list):
+    def __init__(self, name: str, sink: list, queue_name: str = "test_trigger"):
         self.name = name
         self.sink = sink
+        self.queue_name = queue_name
 
     async def async_run(self, parent_session, session):
-        data = session.shared_ctx.xcom["test_trigger"]
+        data = session.shared_ctx.xcom[self.queue_name]
         self.sink.append((self.name, list(data)))
         return "ok"
 
@@ -224,6 +225,55 @@ async def test_callback_failure_surfaces_from_fanout():
     # failure surfaces from that call.
     with pytest.raises(RuntimeError, match="callback exploded"):
         await trigger.exec_root_tasks(session)
+
+
+@pytest.mark.asyncio
+async def test_a_trigger_used_as_an_upstream_registers_its_queue():
+    """A trigger reached as another task's `upstream` answers a push made in
+    its own action, and fires its callback exactly once.
+
+    Regression: only `exec_root_tasks` registered the queue, so a trigger that
+    was never a root raised `KeyError` from the documented
+    `ctx.xcom[queue_name].push(...)` form and no callback ever ran.
+    """
+    sink: list = []
+    trigger = BaseTrigger(
+        name="upstream-trigger",
+        queue_name="events",
+        action=lambda ctx: ctx.xcom["events"].push("payload"),
+        callback=RecordingCallback("once", sink, queue_name="events"),
+    )
+    downstream = BaseTask(
+        name="downstream",
+        upstream=[trigger],
+        action=lambda ctx: "done",
+    )
+    shared_ctx = SharedContext(input={})
+    session = Session(shared_ctx=shared_ctx, state_logger=MagicMock())
+
+    result = await downstream.async_run(session=session)
+
+    assert result == "done"
+    assert "events" in shared_ctx.xcom
+    assert sink == [("once", ["payload"])]
+
+
+@pytest.mark.asyncio
+async def test_a_trigger_run_as_the_main_task_listens_on_its_queue_once():
+    """The `exec_root_tasks` path still registers, and only once: the trigger's
+    own chain reaches the same queue afterwards and must not register again."""
+    sink: list = []
+    trigger = BaseTrigger(
+        name="main-trigger",
+        queue_name="events",
+        action=lambda ctx: ctx.xcom["events"].push("payload"),
+        callback=RecordingCallback("once", sink, queue_name="events"),
+    )
+    session = Session(shared_ctx=SharedContext(input={}), state_logger=MagicMock())
+
+    await trigger.exec_root_tasks(session)
+
+    assert sink == [("once", ["payload"])]
 
 
 def test_a_trigger_gets_its_own_color_and_icon_by_default():
