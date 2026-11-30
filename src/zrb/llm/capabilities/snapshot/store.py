@@ -3,7 +3,7 @@ repository whose work tree is the directory. Nothing is written into the
 directory or into any repository under it.
 
 `/rewind` (`llm/capabilities/snapshot/manager.py`) commits these trees into a persistent
-store; the self-review gate diffs two of them from a per-turn temporary store.
+store.
 
 A snapshot holds exactly what `listing.py` lists; index entries the
 listing no longer returns are dropped first.

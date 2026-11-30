@@ -46,6 +46,14 @@ RETIRED_SETTINGS: dict[str, str] = {
     "LLM_SPEECH_SUMMARIZE_ABOVE_CHARS": "nothing: every reply is read whole",
     "LLM_SPEECH_SUMMARY_MODEL": "LLM_SPEECH_REPAIR_MODEL",
     "LLM_SPEECH_SUMMARY_TIMEOUT": "LLM_SPEECH_REPAIR_TIMEOUT",
+    # 4.1.x: the self-review gate became the finish-nudge judge (ADR-0148). It
+    # reads the turn rather than a diff of it, so the per-turn snapshot and the
+    # snapshot-only knob are gone, and one nudge per turn replaced the round cap.
+    "LLM_SELF_REVIEW_ENABLED": "LLM_FINISH_NUDGE_ENABLED",
+    "LLM_SELF_REVIEW_MODEL": "LLM_FINISH_NUDGE_MODEL",
+    "LLM_SELF_REVIEW_TIMEOUT": "LLM_FINISH_NUDGE_TIMEOUT",
+    "LLM_SELF_REVIEW_MAX_TRACKED_TURNS": "LLM_FINISH_NUDGE_MAX_TRACKED_TURNS",
+    "LLM_SELF_REVIEW_MAX_ROUNDS": "nothing: a turn is nudged once",
     # 3.33.0: the journal was removed once the memory store replaced it
     # (ADR-0138). Every knob below only controlled its tools, its injection,
     # its judge or its writes.

@@ -311,7 +311,7 @@ A runnable version of this snippet is `security-review-agent-example` in `exampl
 
 ## Built-in Hooks
 
-Six hooks ship with zrb. All are registered in Python on every chat session, so they appear in no `hooks.json`. Their prompts are ordinary prompt files (`memory_reviewer`, `memory_week`, `self_review`), overridable like any other — a file under `ZRB_LLM_PROMPT_DIR`, or a variable such as `ZRB_LLM_PROMPT_MEMORY_REVIEWER`.
+Six hooks ship with zrb. All are registered in Python on every chat session, so they appear in no `hooks.json`. Their prompts are ordinary prompt files (`memory_reviewer`, `memory_week`, `finish_nudge`), overridable like any other — a file under `ZRB_LLM_PROMPT_DIR`, or a variable such as `ZRB_LLM_PROMPT_MEMORY_REVIEWER`.
 
 ### The memory reviewer
 
@@ -380,21 +380,22 @@ staging-ssh-port — Staging SSH is on port 2222.  [facts/staging-ssh-port.md] (
 
 How an agent-type hook like this one is wired internally is traced in [LLM Chat Request Lifecycle](./llm-chat-lifecycle.md#tracing-an-agent-type-hook-the-memory-reviewer) (a contributor page).
 
-### The self-review gate
+### The finish-nudge gate
 
-Off by default; `ZRB_LLM_SELF_REVIEW_ENABLED=on` turns it on. On a turn that changed files, a reviewer agent with a fresh context reads exactly what the turn changed and the code around it (read-only), then ends its report with `Request changes` or `LGTM`.
+On by default; `ZRB_LLM_FINISH_NUDGE_ENABLED=off` turns it off. It asks the question the author of a turn is the worst judge of — did this turn finish the job? — because a turn that ends by announcing the work instead of doing it is the failure the prompt alone has been observed not to prevent.
 
-- **What it reviews:** the difference between a snapshot taken when the turn started and one taken at Stop. That covers edits made through `Shell`, changes committed mid-turn, and every git repository under the working directory (nested clones, submodules and worktrees included), but not your own earlier uncommitted work. A sub-agent's changes are part of its parent turn's review.
-- **What happens on `Request changes`:** the Stop is blocked, and the findings become the agent's next prompt: check each against the code, fix the real ones, say why any is not a defect, and restate the final answer. Anything else (`LGTM`, an unclear verdict, a failed review) lets the turn end.
-- **Privacy:** snapshots go to a private, owner-only temporary store deleted when the turn ends — never into your `.git/objects` — so untracked secrets such as `.env` are not copied into a repository. The reviewer's model does receive the turn's diff.
-- **Limits:** a directory holding more than `ZRB_LLM_SNAPSHOT_LOOSE_MAX_FILES` files or `ZRB_LLM_SNAPSHOT_LOOSE_MAX_MB` MB outside any repository cannot be snapshotted; the reviewer then gets the list of paths the turn touched, without a diff, and zrb says so once per session.
+- **The promise check runs first, and costs nothing.** When the turn's closing sentence promises an action and the turn made no tool call after it, the Stop is blocked with that sentence quoted back. No model is called, so this path survives a judge that is switched off, out of time or failing. Only the closing sentence counts: a reply that opens `Let me check` and then checks is answering. A promise the user owns (`let me know`, `I'll wait`) is a finished turn, and a reply that ends on a code fence, a table or a heading promises nothing.
+- **Then the judge, once per turn.** A fresh-context agent reads what the user asked, the answer given, one line per tool call — its first three arguments cut to 60 characters each, its return to 120 — and the paths the turn wrote through the file tools. It ends with `done`, `unfinished` or `not-mine`.
+- **What each verdict does.** `unfinished` blocks the Stop once, and the finding becomes the agent's next prompt: take the named step, then give the complete final answer again. `done` and `not-mine` let the turn end — `not-mine` covers the question answered and the question asked, so a turn that was only ever going to wait on a person is never nudged.
+- **Once per turn, and never for a sub-agent.** A second block could only repeat what the first one said, and a judge that has to insist twice has already lost. A delegated sub-agent's Stop is skipped: the parent turn is what the user asked.
+- **Read-only.** The judge has `Read`, `Grep` and `Glob`, auto-approved — a hook has no approval channel, so a deferred read would judge nothing — and no other tool.
+- **A judge that cannot answer never blocks.** An unreadable verdict, a failed run, a timeout: the turn ends unjudged. Letting a model's outage decide whether your work is finished is the worse failure.
 
 | Env var | Default | Effect |
 |---------|---------|--------|
-| `ZRB_LLM_SELF_REVIEW_MAX_ROUNDS` | `2` | Caps consecutive blocking reviews; a review that lets the turn end resets the count |
-| `ZRB_LLM_SELF_REVIEW_TIMEOUT` | `240` (seconds) | Bounds each review; on expiry the reviewer is cancelled, model request included, and the turn ends unreviewed |
-| `ZRB_LLM_SELF_REVIEW_MAX_TRACKED_TURNS` | `64` | Turns whose round count is kept at once; the oldest past it are dropped |
-| `ZRB_LLM_SELF_REVIEW_MODEL` | empty | The reviewer's model (empty uses the run's own). A different model shares fewer blind spots |
+| `ZRB_LLM_FINISH_NUDGE_TIMEOUT` | `240` (seconds) | Bounds one judge run; on expiry the judge is cancelled, model request included, and the turn ends unjudged |
+| `ZRB_LLM_FINISH_NUDGE_MAX_TRACKED_TURNS` | `64` | Turns whose nudge is remembered at once; the oldest past it are dropped |
+| `ZRB_LLM_FINISH_NUDGE_MODEL` | empty | The judge's model (empty uses the run's own). A different model shares fewer of the author's blind spots |
 
 ---
 

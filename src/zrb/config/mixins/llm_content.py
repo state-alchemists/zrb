@@ -70,11 +70,10 @@ class LLMContentMixin:
         self.DEFAULT_LLM_MEMORY_GIT_ENABLED: str = "on"
         self.DEFAULT_LLM_MEMORY_LOG_RETENTION_DAYS: str = "0"
         self.DEFAULT_LLM_MEMORY_LOCK_TIMEOUT: str = "30"
-        self.DEFAULT_LLM_SELF_REVIEW_ENABLED: str = "off"
-        self.DEFAULT_LLM_SELF_REVIEW_MAX_ROUNDS: str = "2"
-        self.DEFAULT_LLM_SELF_REVIEW_MODEL: str = ""
-        self.DEFAULT_LLM_SELF_REVIEW_TIMEOUT: str = "240"
-        self.DEFAULT_LLM_SELF_REVIEW_MAX_TRACKED_TURNS: str = "64"
+        self.DEFAULT_LLM_FINISH_NUDGE_ENABLED: str = "on"
+        self.DEFAULT_LLM_FINISH_NUDGE_MODEL: str = ""
+        self.DEFAULT_LLM_FINISH_NUDGE_TIMEOUT: str = "240"
+        self.DEFAULT_LLM_FINISH_NUDGE_MAX_TRACKED_TURNS: str = "64"
         self.DEFAULT_LLM_SHELL_JUDGE_ENABLED: str = "off"
         self.DEFAULT_LLM_SHELL_JUDGE_AUTO_APPROVE_ENABLED: str = "off"
         self.DEFAULT_LLM_HISTORY_SUMMARIZATION_WINDOW: str = "300"
@@ -330,54 +329,46 @@ class LLMContentMixin:
         ),
     )
 
-    LLM_SELF_REVIEW_ENABLED = EnvField(
+    LLM_FINISH_NUDGE_ENABLED = EnvField(
         to_boolean,
         serialize=on_off,
         doc=(
-            "Master switch for the built-in self-review Stop hook. On a turn "
-            "that changed files, a reviewer agent with a fresh context reads "
-            "the working directory's diff since the turn started — every "
-            "repository under it, nested ones and worktrees included — and "
-            "reports defects; findings extend the turn so the agent checks and "
-            "fixes them before answering. Costs two snapshots per turn (at its "
-            "start and at Stop) and one reviewer run per turn that changed "
-            "files."
+            "Master switch for the built-in finish-nudge Stop hook. A turn that "
+            "ends by promising work it did not do is nudged once, with no model "
+            "call at all; beyond that, a judge agent with a fresh context reads "
+            "what was asked, the answer given, and the tool calls the turn made, "
+            "and extends the turn once when the job is not finished. On by "
+            "default, because a turn that announces the work instead of doing it "
+            "is the failure the prompt alone has been observed not to prevent. "
+            "Costs one judge run per turn; a turn whose closing line promises "
+            "work costs nothing."
         ),
     )
 
-    LLM_SELF_REVIEW_MAX_ROUNDS = EnvField(
-        int,
-        doc=(
-            "Consecutive blocking reviews allowed. Each round that finds "
-            "defects extends the turn once; after this many the turn ends. A "
-            "review that lets the turn end resets the count."
-        ),
-    )
-
-    LLM_SELF_REVIEW_MODEL = EnvField(
+    LLM_FINISH_NUDGE_MODEL = EnvField(
         str,
         doc=(
-            "Model for the self-review reviewer. Empty uses the run's own "
-            "model; a different model shares fewer of the author's blind spots."
+            "Model for the finish-nudge judge. Empty uses the run's own model; a "
+            "different model shares fewer of the author's blind spots."
         ),
     )
 
-    LLM_SELF_REVIEW_TIMEOUT = EnvField(
+    LLM_FINISH_NUDGE_TIMEOUT = EnvField(
         int,
         doc=(
-            "Seconds one self-review may take. When it runs out the reviewer "
+            "Seconds the finish-nudge judge may take. When it runs out the judge "
             "is cancelled — its model request included — and the turn ends "
-            "unreviewed rather than waiting."
+            "unjudged rather than waiting."
         ),
     )
 
-    LLM_SELF_REVIEW_MAX_TRACKED_TURNS = EnvField(
+    LLM_FINISH_NUDGE_MAX_TRACKED_TURNS = EnvField(
         int,
         doc=(
-            "Turns whose blocking-review count the self-review gate keeps at "
-            "once. A turn that ends mid-continuation (cancelled, capped) never "
-            "clears its count, so the oldest past this many are dropped; a "
-            "dropped turn that does come back starts its count again."
+            "Turns whose nudge the finish-nudge gate remembers at once. A turn "
+            "that ends mid-continuation (cancelled, capped) never clears its "
+            "entry, so the oldest past this many are dropped; a dropped turn that "
+            "does come back can be nudged again."
         ),
     )
 

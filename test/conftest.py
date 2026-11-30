@@ -111,6 +111,10 @@ _TEST_ENV = {
     # Auto-naming runs a background model call that outlives a short test and
     # leaves a never-awaited coroutine; its dedicated tests re-enable it.
     "ZRB_LLM_AUTO_NAME_ENABLED": "off",
+    # The finish-nudge gate is on by default and is seeded onto every per-run
+    # manager, so a Stop in any test would run a judge. Its own tests switch it
+    # back on and stub the judge; nothing else should meet it.
+    "ZRB_LLM_FINISH_NUDGE_ENABLED": "off",
     # Use a per-run speech lock so another zrb process cannot affect the suite.
     "ZRB_LLM_SPEECH_LOCK_FILE": os.path.join(
         tempfile.gettempdir(), f"zrb-test-speech-{os.getpid()}.lock"

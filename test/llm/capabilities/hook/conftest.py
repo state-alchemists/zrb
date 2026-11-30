@@ -1,4 +1,5 @@
-"Fixtures shared by the self-review gate's tests: a switched-on gate with a"
+"""Fixtures shared by the finish-nudge gate's tests: a gate whose judge is a
+stub, the Stop payload it reads, and the results that blocked the turn."""
 
 import asyncio
 from contextlib import contextmanager
@@ -9,7 +10,6 @@ import pytest
 from zrb.llm.capabilities.hook.contracts.interface import HookResult
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.skill_frontmatter import reset_skill_hook_configs
-from zrb.llm.engine.agent.run.turn_snapshot import TurnSnapshot
 
 
 @pytest.fixture(autouse=True)
@@ -21,26 +21,8 @@ def _clean_skill_hook_configs():
 
 
 @pytest.fixture
-def start_snapshot():
-    "Take a turn-start snapshot of a directory, as the runner puts it in the"
-    snapshots: list[TurnSnapshot] = []
-
-    def take(workdir) -> dict:
-        snapshot = TurnSnapshot()
-        snapshot.take(str(workdir))
-        snapshots.append(snapshot)
-        payload = snapshot.payload()
-        assert payload is not None
-        return payload
-
-    yield take
-    for snapshot in snapshots:
-        snapshot.close()
-
-
-@pytest.fixture
 def gate():
-    "Switch the gate on and replace the reviewer; the context yields the"
+    "Switch the gate on and replace the judge; the context yields the"
     return _gate
 
 
@@ -58,10 +40,9 @@ def blocked():
 
 @contextmanager
 def _gate(
-    report="LGTM",
+    report="done",
     success=True,
     enabled=True,
-    max_rounds=2,
     builder=True,
     timeout=240,
     delay=0.0,
@@ -71,7 +52,7 @@ def _gate(
     cancelled: list = []
 
     def build(config):
-        async def reviewer(context):
+        async def judge(context):
             seen.append(context)
             try:
                 await asyncio.sleep(delay)
@@ -81,30 +62,29 @@ def _gate(
             output = report.pop(0) if isinstance(report, list) else report
             return HookResult(success=success, output=output)
 
-        return reviewer
+        return judge
 
     with (
-        patch("zrb.llm.capabilities.hook.builtin.self_review.CFG") as cfg,
+        patch("zrb.llm.capabilities.hook.builtin.finish_nudge.CFG") as cfg,
         patch(
-            "zrb.llm.capabilities.hook.builtin.self_review.get_agent_hook_builder",
+            "zrb.llm.capabilities.hook.builtin.finish_nudge.get_agent_hook_builder",
             return_value=build if builder else None,
         ),
     ):
-        cfg.LLM_SELF_REVIEW_ENABLED = enabled
-        cfg.LLM_SELF_REVIEW_MAX_ROUNDS = max_rounds
-        cfg.LLM_SELF_REVIEW_MODEL = ""
-        cfg.LLM_SELF_REVIEW_TIMEOUT = timeout
-        cfg.LLM_SELF_REVIEW_MAX_TRACKED_TURNS = max_tracked_turns
-        cfg.LLM_MAX_OUTPUT_CHARS = 100_000
+        cfg.LLM_FINISH_NUDGE_ENABLED = enabled
+        cfg.LLM_FINISH_NUDGE_MODEL = ""
+        cfg.LLM_FINISH_NUDGE_TIMEOUT = timeout
+        cfg.LLM_FINISH_NUDGE_MAX_TRACKED_TURNS = max_tracked_turns
         cfg.LOGGER = MagicMock()
         yield seen, cancelled
 
 
 async def _stop(
     manager,
-    changed_paths=("a.py",),
+    turn=None,
+    output=None,
+    changed_paths=(),
     stop_hook_active=False,
-    turn_start_snapshot=None,
     run_scope="run-1",
     nested_run=False,
     turn_id=None,
@@ -112,9 +92,10 @@ async def _stop(
     return await manager.execute_hooks(
         HookEvent.STOP,
         {
+            "output": output,
+            "turn": [] if turn is None else turn,
             "changed_paths": list(changed_paths),
             "wrote_files": bool(changed_paths),
-            "turn_start_snapshot": turn_start_snapshot,
             "run_scope": run_scope,
             "nested_run": nested_run,
             "turn_id": turn_id,

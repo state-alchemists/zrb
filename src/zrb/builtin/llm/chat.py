@@ -122,8 +122,8 @@ llm_chat = LLMChatTask(
             always_prompt=False,
         ),
         StrInput(
-            "self-review",
-            "Self Review (true/false)",
+            "finish-nudge",
+            "Finish Nudge (true/false)",
             allow_empty=True,
             always_prompt=False,
         ),

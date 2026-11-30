@@ -1,4 +1,3 @@
-import os
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -8,7 +7,6 @@ from zrb.contextvars import current_agent_run_scope
 from zrb.llm.capabilities.hook.contracts.interface import HookContext, HookResult
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
-from zrb.llm.capabilities.snapshot.store import Snapshot
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.engine.agent.run.runner import run_agent
 
@@ -246,11 +244,9 @@ async def test_run_agent_fires_stop_on_natural_completion():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "self_review,nested", [(False, False), (True, False), (True, True)]
-)
+@pytest.mark.parametrize("nested", [False, True])
 async def test_stop_event_data_carries_turn_slice_and_wrote_files_flag(
-    self_review, nested, monkeypatch
+    nested, monkeypatch
 ):
     """The Stop hook's event_data exposes this turn's own messages, plus a
     free (no-LLM) `wrote_files` gate, so an evidence-gated hook (e.g. the
@@ -270,16 +266,8 @@ async def test_stop_event_data_carries_turn_slice_and_wrote_files_flag(
         captured.append(context.event_data)
         return HookResult(success=True)
 
-    monkeypatch.setenv("ZRB_LLM_SELF_REVIEW_ENABLED", "on" if self_review else "off")
-    monkeypatch.setattr(
-        "zrb.llm.engine.agent.run.turn_snapshot.SnapshotStore.snapshot",
-        lambda store, deadline=None: Snapshot("tree-at-start"),
-    )
     # Only the payload is under test here, not the gate that reads it.
-    monkeypatch.setattr(
-        "zrb.llm.capabilities.hook.manager.manager.register_self_review_hook",
-        lambda manager: None,
-    )
+    monkeypatch.setenv("ZRB_LLM_FINISH_NUDGE_ENABLED", "off")
     manager = HookManager(search_dirs=[])
     manager.add_hook(record, events=[HookEvent.STOP])
 
@@ -329,15 +317,6 @@ async def test_stop_event_data_carries_turn_slice_and_wrote_files_flag(
     assert len(captured[0]["turn"]) == len(turn_messages)
     assert captured[0]["wrote_files"] is True
     assert captured[0]["changed_paths"] == ["x"]
-    # The turn-start snapshot is only taken while the self-review gate is on,
-    # and its private store is gone once the turn ends. A nested run takes
-    # none: the parent's snapshot covers what it changes.
-    snapshot = captured[0]["turn_start_snapshot"]
-    if self_review and not nested:
-        assert snapshot["tree"] == "tree-at-start"
-        assert not os.path.exists(snapshot["store"])
-    else:
-        assert snapshot is None
 
 
 @pytest.mark.asyncio
@@ -441,7 +420,7 @@ async def test_an_explicit_nested_flag_wins_over_the_bound_scope(monkeypatch):
         return HookResult(success=True)
 
     monkeypatch.setattr(
-        "zrb.llm.capabilities.hook.manager.manager.register_self_review_hook",
+        "zrb.llm.capabilities.hook.manager.manager.register_finish_nudge_hook",
         lambda manager: None,
     )
     manager = HookManager(search_dirs=[])

@@ -258,9 +258,9 @@ def test_llm_max_agents_in_roster_override(monkeypatch):
     assert config.LLM_MAX_AGENTS_IN_ROSTER == 3
 
 
-def test_llm_rewind_is_on_and_self_review_off_by_default(monkeypatch):
+def test_llm_rewind_and_finish_nudge_are_on_by_default(monkeypatch):
     monkeypatch.delenv("ZRB_LLM_REWIND_ENABLED", raising=False)
-    monkeypatch.delenv("ZRB_LLM_SELF_REVIEW_ENABLED", raising=False)
+    monkeypatch.delenv("ZRB_LLM_FINISH_NUDGE_ENABLED", raising=False)
     config = Config()
     assert config.LLM_REWIND_ENABLED is True
-    assert config.LLM_SELF_REVIEW_ENABLED is False
+    assert config.LLM_FINISH_NUDGE_ENABLED is True
