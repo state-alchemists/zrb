@@ -31,7 +31,7 @@ from zrb.context.any_context import AnyContext
 from zrb.llm.capabilities.history_manager.any_history_manager import AnyHistoryManager
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
-from zrb.llm.capabilities.snapshot.manager import SnapshotManager
+from zrb.llm.capabilities.snapshot.manager import SnapshotManager, get_rewind_retention
 from zrb.llm.capabilities.tool_call import (
     ArgumentFormatter,
     ResponseHandler,
@@ -78,7 +78,6 @@ from zrb.llm.presentation.ui.turn_hooks import get_turn_hook_manager
 from zrb.task.any_task import AnyTask
 from zrb.util.cli.style import stylize_muted
 from zrb.util.string.name import get_random_name
-from zrb.util.todo.duration import parse_duration
 from zrb.xcom.xcom import Xcom
 
 InputSource = InputProvenance | None
@@ -237,7 +236,7 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
                 # Read at each operation, so rewind follows `/load` and `/save`.
                 session_name=lambda: self._conversation_session_name,
                 workdir=self._cwd,
-                retention_seconds=parse_duration(CFG.LLM_SNAPSHOT_RETENTION),
+                retention_seconds=get_rewind_retention(),
             )
 
         self._pending_attachments: list["UserContent"] = _default_list(

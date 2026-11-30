@@ -4,9 +4,11 @@ timeline entries, at most once a day per directory."""
 import os
 import time
 from datetime import datetime
+from unittest.mock import patch
 
 from zrb.session_state_log.session_state_log import SessionStateLog
 from zrb.session_state_logger.file_session_state_logger import FileSessionStateLogger
+from zrb.util.todo.duration import parse_duration
 
 
 def _log(name: str) -> SessionStateLog:
@@ -99,6 +101,26 @@ def test_the_prune_interval_is_configurable(tmp_path):
     ).write(_log("second"))
 
     assert not (tmp_path / "old.json").exists()
+
+
+def test_a_retention_that_cannot_be_read_is_reported_and_breaks_no_write(tmp_path):
+    """Session-log pruning is maintenance: a duration it cannot read is
+    reported and skipped, and the log being written still lands."""
+
+    def unreadable_retention() -> int:
+        return parse_duration("1month", "ZRB_SESSION_LOG_RETENTION")
+
+    with patch(
+        "zrb.session_state_logger.file_session_state_logger.zrb_print"
+    ) as mock_print:
+        FileSessionStateLogger(
+            str(tmp_path), retention_seconds=unreadable_retention
+        ).write(_log("kept"))
+
+    assert (tmp_path / "kept.json").exists()
+    printed = str(mock_print.call_args)
+    assert "ZRB_SESSION_LOG_RETENTION" in printed
+    assert "1month" in printed
 
 
 def test_the_factory_reads_both_durations_from_cfg(tmp_path, monkeypatch):

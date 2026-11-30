@@ -7,7 +7,9 @@ import time
 
 import pytest
 
+from zrb.config.config import CFG
 from zrb.llm.capabilities.snapshot import SnapshotManager
+from zrb.llm.capabilities.snapshot.manager import get_rewind_retention
 from zrb.llm.capabilities.snapshot.store import SnapshotStore
 
 
@@ -98,3 +100,18 @@ async def test_no_retention_keeps_every_history(snapshot_dir, workdir):
     await new.take_init_snapshot()
 
     assert len(_refs(snapshot_dir)) == 2
+
+
+def test_the_retention_setting_is_read_as_a_duration(monkeypatch):
+    monkeypatch.setattr(CFG, "LLM_SNAPSHOT_RETENTION", "2w", raising=False)
+    assert get_rewind_retention() == 2 * 604800
+
+
+def test_a_retention_it_cannot_read_is_refused_by_name(monkeypatch):
+    monkeypatch.setattr(CFG, "LLM_SNAPSHOT_RETENTION", "1month", raising=False)
+
+    with pytest.raises(ValueError) as error:
+        get_rewind_retention()
+
+    assert "LLM_SNAPSHOT_RETENTION" in str(error.value)
+    assert "1month" in str(error.value)
