@@ -504,24 +504,28 @@ class _StreamState:
         self.buffer = ""
         self.captured: deque[str] = deque(maxlen=max_line if max_line > 0 else None)
         self.dropped = 0
-        self.line = ""
+        # The line still arriving, one piece per chunk. Held apart from
+        # `captured` so that a line with no `\n` costs an append per chunk
+        # instead of a copy of everything read so far, and joined only when
+        # the line ends: a piece carries no separator of its own.
+        self.line_pieces: list[str] = []
 
     def capture(self, text: str) -> None:
         """Keep *text* verbatim, split into lines on `\\n` only."""
         parts = text.split("\n")
-        self.line += parts[0]
-        for part in parts[1:]:
+        # Every piece but the last ends a line; the last one carries on.
+        for part in parts[:-1]:
+            self.line_pieces.append(part)
             self.capture_line()
-            self.line = part
-        # Bounds memory on newline-free output by splitting the line.
-        if len(self.line) > CFG.CMD_BUFFER_LIMIT:
-            self.capture_line()
+        if parts[-1]:
+            self.line_pieces.append(parts[-1])
 
     def capture_line(self) -> None:
+        """Finish the line arriving, however many pieces it took."""
         if self.max_line > 0 and len(self.captured) == self.max_line:
             self.dropped += 1
-        self.captured.append(self.line)
-        self.line = ""
+        self.captured.append("".join(self.line_pieces))
+        self.line_pieces.clear()
 
     def get_captured(self) -> str:
         """The captured text with trailing newlines removed, like `$(...)`."""
@@ -577,7 +581,7 @@ def _finalize_stream(
 ) -> None:
     text = state.decoder.decode(b"", final=True)
     state.capture(text)
-    if state.line:
+    if state.line_pieces:
         state.capture_line()
     state.buffer += text
     _emit_line(state.buffer, print_method, display_queue)

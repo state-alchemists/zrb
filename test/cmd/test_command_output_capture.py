@@ -1,11 +1,12 @@
 """What `run_command` keeps, prints and counts while output streams past.
 
-Two limits bound a child's output, and each is a single comparison away from
+Two things bound a child's output, and each is a single comparison away from
 the wrong behaviour:
 
-- `CFG.CMD_BUFFER_LIMIT` bounds one *unterminated* line, so a child that never
-  prints a newline cannot grow the parent's buffer without end;
-- `max_output_line` bounds how many *trailing* lines the result retains.
+- `CFG.CMD_BUFFER_LIMIT` bounds the line still being *printed*, so a child that
+  never prints a newline cannot grow the live buffer without end;
+- `max_output_line` bounds how many *trailing* lines the result retains, and a
+  line is one line however long it is.
 
 A wrong comparison here is not cosmetic. Splitting a line that merely reaches
 the bound puts a newline in `result.output` that the command never printed, and
@@ -13,7 +14,6 @@ a cap that miscounts tells the user about lines that were never dropped. So
 each test sits on its boundary rather than safely inside it.
 """
 
-import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -21,6 +21,18 @@ import pytest
 from zrb.cmd.cmd_result import CmdResult
 from zrb.cmd.command import run_command
 from zrb.config.config import CFG
+
+# What the reader asks for at a time, so a longer line arrives in pieces.
+_READ_SIZE = 65536
+_LONG_LINE = "x" * 250000
+
+
+def _as_read(line: str) -> list[bytes]:
+    """The chunks `_read_streams` hands over for *line*."""
+    return [
+        line[index : index + _READ_SIZE].encode()
+        for index in range(0, len(line), _READ_SIZE)
+    ]
 
 
 def _stream(*chunks: bytes) -> MagicMock:
@@ -106,3 +118,36 @@ async def test_a_cap_of_zero_keeps_every_line_and_reports_nothing():
 
     assert result.output == "a\nb\nc"
     assert not any("dropped" in message for message in printed)
+
+
+@pytest.mark.asyncio
+async def test_a_line_longer_than_the_bound_keeps_every_character(monkeypatch):
+    """Pieces of one line come back as the line, not as lines.
+
+    The bound makes a 250,000-character line arrive in four pieces, and a
+    separator between them is a character the command never printed: it puts
+    the result one byte off what `json.loads` or a base64 decode expects.
+    """
+    monkeypatch.setattr(CFG, "CMD_BUFFER_LIMIT", 10)
+
+    result, _ = await _run(*_as_read(_LONG_LINE))
+
+    assert len(result.output) == 250000
+    assert "\n" not in result.output
+    assert result.output == _LONG_LINE
+
+
+@pytest.mark.asyncio
+async def test_a_long_line_is_not_counted_as_a_dropped_line(monkeypatch):
+    """The cap counts lines, so one line in four pieces is still one line.
+
+    With room for a single line, the pieces used to fill the cap and push each
+    other out, so a command that printed one line was reported as having lost
+    one.
+    """
+    monkeypatch.setattr(CFG, "CMD_BUFFER_LIMIT", 10)
+
+    result, printed = await _run(*_as_read(_LONG_LINE), max_output_line=1)
+
+    assert not any("dropped" in message for message in printed)
+    assert result.output == _LONG_LINE
