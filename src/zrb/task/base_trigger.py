@@ -1,4 +1,5 @@
 import asyncio
+import weakref
 from typing import Any, Unpack
 
 from zrb.callback.any_callback import AnyCallback
@@ -44,6 +45,9 @@ class BaseTrigger(BaseTask):
         self._callbacks = callback if callback is not None else []
         self._queue_name = queue_name
         self._default_readiness_check: AnyTask | None = None
+        # Sessions whose exchange queue already carries this trigger's push
+        # callback: registering a second one fires every callback twice.
+        self._registered_sessions: "weakref.WeakSet[AnySession]" = weakref.WeakSet()
 
     @property
     def queue_name(self) -> str:
@@ -71,11 +75,28 @@ class BaseTrigger(BaseTask):
         return self._callbacks
 
     async def exec_root_tasks(self, session: AnySession):
+        """Run the dependency graph's roots, listening for events first."""
+        self._register_exchange_push_callback(session)
+        return await super().exec_root_tasks(session)
+
+    async def exec_chain(self, session: AnySession):
+        """Run this task and its successors, listening for events first.
+
+        A trigger reached as another task's upstream enters here, not through
+        `exec_root_tasks`, and still has to answer pushes on its queue.
+        """
+        self._register_exchange_push_callback(session)
+        return await super().exec_chain(session)
+
+    def _register_exchange_push_callback(self, session: AnySession) -> None:
+        """Create the exchange queue and register this session's push callback."""
+        if session in self._registered_sessions:
+            return
+        self._registered_sessions.add(session)
         exchange_xcom = self._get_exchange_xcom(session)
         exchange_xcom.append_push_callback(
             lambda: self._exchange_push_callback(session)
         )
-        return await super().exec_root_tasks(session)
 
     def _exchange_push_callback(self, session: AnySession):
         coro = asyncio.create_task(self._fanout_and_trigger_callback(session))
