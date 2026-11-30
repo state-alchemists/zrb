@@ -6,7 +6,7 @@ A domain with several modules is a package — `file/`, `delegate/`, `shell/`,
 that is one module stays a module.
 
 Re-exports resolve lazily through PEP 562 `__getattr__`, so importing one
-submodule does not load the whole family (~94ms).
+submodule does not load the whole family.
 
 `code` and `delegate` are not re-exported here: they need the agent run loop
 throughout, so import them from their own package.

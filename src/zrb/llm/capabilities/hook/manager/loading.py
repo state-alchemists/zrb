@@ -90,7 +90,8 @@ class HookManagerLoading:
                 if file_path.suffix == ".json":
                     data = json.load(f)
                 else:
-                    # lazy: heavy third-party -- yaml costs ~20 ms at startup
+                    # lazy: heavy third-party -- yaml is a start-up cost only
+                    # a YAML hook file pays
                     import yaml
 
                     data = yaml.safe_load(f)

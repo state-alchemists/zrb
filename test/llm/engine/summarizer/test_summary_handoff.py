@@ -166,8 +166,8 @@ async def test_the_users_own_words_follow_the_summary_in_the_same_turn():
 async def test_a_previous_compactions_turn_is_not_the_users_opening_message():
     """The summary and the rendered tail are one user turn once roles alternate,
     so a plain "first user message" match finds the *last* compaction and carries
-    its whole tail forward — 88,000 tokens of it on a real session, right beside
-    the summary that had already replaced it."""
+    its whole tail forward, right beside the summary that had already replaced
+    it."""
     stale = "PREVIOUS-TAIL-MARKER " * 200
     previous = ModelRequest(
         parts=[

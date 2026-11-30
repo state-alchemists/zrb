@@ -29,17 +29,9 @@ JUDGE_UNKNOWN = "unknown"
 # short enough that the command below it still reads as the thing to check.
 MAX_JUDGE_REASON_CHARS = 200
 
-# One circle per level, in front of the word. The word is what a reader decides
-# on and is still there; the circle is what keeps a `dangerous` line from being
-# skimmed as one more line of the prompt, which is the fatigue ADR-0141 opened
-# on. Every line of that prompt leads with a glyph already.
-#
-# These four are wide by default — `wcwidth` answers two for each — so, unlike a
-# symbol turned emoji by a variation selector, one cannot overwrite the letter
-# after it. The white circle is the only one terminals present differently:
-# counted at two columns, drawn at one where it stays text, which leaves a gap
-# rather than a lost letter. It is also the level where the line reads oddly
-# anyway, and the word `unknown` says what it means.
+# One circle per level, in front of the word: the word decides, and the circle
+# keeps a `dangerous` line from being skimmed as one more line of the prompt.
+# All four are wide by default, so none can overwrite the letter after it.
 JUDGE_GLYPHS = {
     JUDGE_SAFE: "🟢",
     JUDGE_CAUTION: "🟡",

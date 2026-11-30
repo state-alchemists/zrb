@@ -206,9 +206,8 @@ class StreamCapture:
             if len(written) < len(text):
                 self._record_spill_cap()
         except OSError as e:
-            # Spilling is best effort, like opening and reading it. A full
-            # disk must not take the reader down: that loses the tail too and
-            # leaves the child writing into a pipe nobody drains.
+            # Spilling is best effort: a full disk must not take the reader
+            # down and leave the child writing into a pipe nobody drains.
             CFG.LOGGER.debug(f"Failed to write spill file: {e}")
             self._spill_failed = True
             self.discard()

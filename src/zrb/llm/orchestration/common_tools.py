@@ -57,15 +57,12 @@ class CommonToolHost(Protocol):
 
 
 # Tools the harness approves without asking, unless a permission rule says
-# otherwise (`register_default_auto_approve`: a user's `ask` or `deny` still
-# wins). Each one's blast radius is already bounded, so its prompt was friction
-# rather than a decision:
+# otherwise: a user's `ask` or `deny` still wins. Each is bounded:
 #   - the memory verbs write inside `LLM_MEMORY_DIR` only, through validation a
 #     raw `Write` would skip, and commit to that store's own git;
-#   - `ReadToolResult` re-reads output the user already approved producing;
-#   - `SendMessageTo*` speaks into a sub-agent conversation already opened;
-#   - `EnterWorktree` creates an isolated tree; `ExitWorktree`, which deletes
-#     one and can drop its branch, is the destructive half and still asks.
+#   - `ReadToolResult` re-reads output already approved;
+#   - `SendMessageTo*` speaks into an open sub-agent conversation;
+#   - `EnterWorktree` creates an isolated tree; `ExitWorktree` still asks.
 DEFAULT_AUTO_APPROVED_TOOLS = (
     "SearchMemory",
     "Remember",

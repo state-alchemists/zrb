@@ -408,9 +408,8 @@ def _approve_by_default(
 
     Below the permission policy on purpose: a user's `ask` is still a hard ask
     and a PreToolUse `ask` still forces the prompt, so this removes a prompt
-    nobody wanted rather than a decision somebody made. Above YOLO because the
-    prompt it removes is the one a careful user answers by hand every turn, and
-    YOLO is the mode where nobody is watching anyway.
+    nobody wanted rather than a decision somebody made. Above YOLO because it
+    removes the prompt a careful user answers by hand every turn.
     """
     if force_ask or policy_decision == ASK:
         return None
@@ -435,10 +434,9 @@ def _approve_via_yolo(
     """Priority 3: YOLO auto-approval; never overrides a policy or hook ASK.
 
     Nor a request to leave the sandbox: the escape hatch is never auto-approved
-    (ADR-0065), and YOLO is the mode where nobody is watching anyway. The
-    arguments are needed here for that one question — a `Shell` call carrying
-    `dangerously_skip_sandbox` is a human's decision however ordinary the
-    command looks.
+    (ADR-0065). The arguments are needed here for that one question — a `Shell`
+    call carrying `dangerously_skip_sandbox` is a human's decision however
+    ordinary the command looks.
     """
     # lazy: tests patch zrb.llm.contracts.shared.agent_state.get_current_yolo; hoisting bypasses the mock
     from zrb.llm.contracts.shared.agent_state import get_current_yolo

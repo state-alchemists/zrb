@@ -91,9 +91,8 @@ class AgentHookConfig:
         # field, so the cut stays with the hook that needs it.
         self.render_policy = render_policy
         # A hook runs without a UI and outside the approval cascade, so a tool
-        # call it makes is returned as a deferred request nobody answers and the
-        # tool never runs. `auto_approve` runs the hook's agent with yolo, which
-        # is only safe because `tools` above is the whole surface it can reach.
+        # call it makes is deferred and never runs. `auto_approve` runs the
+        # hook's agent with yolo, safe only because `tools` bounds its surface.
         self.auto_approve = auto_approve
 
 

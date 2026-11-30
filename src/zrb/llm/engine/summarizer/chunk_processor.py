@@ -157,7 +157,6 @@ async def chunk_and_summarize(
             chunk_content, agent, limiter, chunk_budget, spent
         )
 
-    # Run all chunks concurrently; preserve order via index
     results = await asyncio.gather(
         *[_summarize_chunk(i, chunk) for i, chunk in enumerate(chunks)],
         return_exceptions=True,

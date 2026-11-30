@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from zrb.llm.engine.agent.types import ToolCallPart
 
 
-def auto_approve(  # noqa: C901 -- registration/factory fn; mccabe sums nested handlers into this line, radon scores each separately (near-trivial on its own)
+def auto_approve(  # noqa: C901 -- closure-inflated factory; radon score <= 4
     tool_name: str,
     kwargs_patterns: dict[str, str] | Callable[[dict[str, Any]], bool] | None = None,
 ) -> ToolPolicy:

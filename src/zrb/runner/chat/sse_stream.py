@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 
 class SSEStreamResponse(StreamingResponse):
-    def __init__(  # noqa: C901 -- registration/factory fn; mccabe sums nested handlers into this line, radon scores each separately (near-trivial on its own)
+    def __init__(  # noqa: C901 -- closure-inflated factory; radon score <= 4
         self,
         session_id: str,
         session_manager: ChatSessionManager,

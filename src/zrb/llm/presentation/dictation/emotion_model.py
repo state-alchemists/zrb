@@ -1,11 +1,9 @@
 """emotion2vec+, and where it is loaded: in a child process, or in this one.
 
 funasr loads the model's checkpoint and then copies it into the model, so the
-load costs far more than the model keeps. Measured on a 6.8 GB WSL2 machine,
-for `emotion2vec_plus_base`: 1.1 GB on disk, 977 MB kept, **2.9 GB peak**. In a
-chat process that already holds the transcriber and the speech model, that peak
-is what the kernel's OOM killer picked — four times in three days, at 3 GB of
-anonymous memory.
+load costs far more than the model keeps. In a chat process that already holds
+the transcriber and the speech model, that peak is what the kernel's OOM killer
+picks.
 
 `EmotionWorker` keeps the model in a child process instead. The spike lands
 there, the chat's own footprint stays what the transcriber and the voice already
@@ -59,9 +57,9 @@ MODEL_ERRORS = (
     MemoryError,
 )
 
-#: How long the child is given to start and to load the model: a cold load is
-#: ~20 s on a slow disk, and the number is generous so a slow machine is not
-#: mistaken for a broken one.
+#: How long the child is given to start and to load the model: a cold load takes
+#: a while, and the number is generous so a slow machine is not mistaken for a
+#: broken one.
 READY_TIMEOUT_SECONDS = 120.0
 
 #: How long one readiness poll waits before the worker's closed flag is read
@@ -83,9 +81,9 @@ STOP_GRACE_SECONDS = 1.0
 #: session without tones until it ends.
 CLIP_ERRORS_BEFORE_RESTART = 2
 
-#: How long one clip's classification may take. Measured at ~0.3 s, so a child
-#: silent this long is wedged, not slow. The turn waits for its tone, so this is
-#: also the longest a wedged child can hold a reply back.
+#: How long one clip's classification may take. A child silent this long is
+#: wedged, not slow. The turn waits for its tone, so this is also the longest a
+#: wedged child can hold a reply back.
 CLASSIFY_TIMEOUT_SECONDS = 5.0
 
 #: How many times a child may die before the tone is given up on for the
@@ -109,7 +107,7 @@ class ChildDiedError(RuntimeError):
 def load_classifier(repo: str) -> Classify:
     """Load emotion2vec+ from the Hugging Face repo *repo*, in this process."""
     # The slot is taken before the imports, not after: importing funasr brings
-    # torch with it (517 MB measured), so an import outside the slot is half a
+    # torch with it, so an import outside the slot is half a
     # spike stacking on whatever else is loading. The local speech service
     # takes it the same way, around its factory and its imports both. In a
     # worker's child the slot is the child's own and nothing contends for it:
@@ -277,11 +275,11 @@ class EmotionWorker:
             try:
                 connection.send(samples)
                 if not connection.poll(CLASSIFY_TIMEOUT_SECONDS):
-                    # A child that says nothing for a clip is wedged, not slow
-                    # (the measurement is ~0.3 s), and it will not answer the
-                    # next clip either. It is stopped like a dead one: asking it
-                    # again would cost every later utterance the whole timeout
-                    # and keep its model resident for a worker nobody hears.
+                    # A child that says nothing for a clip is wedged, not slow,
+                    # and it will not answer the next clip either. It is stopped
+                    # like a dead one: asking it again would cost every later
+                    # utterance the whole timeout and keep its model resident
+                    # for a worker nobody hears.
                     self._forget_child()
                     raise ChildDiedError(
                         "the emotion worker said nothing for "

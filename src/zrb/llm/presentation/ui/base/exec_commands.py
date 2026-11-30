@@ -87,7 +87,7 @@ class BaseUIExecCommands:
             self._base_ui.append_to_output(f"\n💻 {timestamp} >> {cmd}\n")
             self._base_ui.append_to_output(stylize_muted("\n  🔢 Executing...\n"))
 
-            # Shell on purpose: cmd is what the user typed into /exec. Own
+            # Shell on purpose: cmd is what the user typed into /exec. Its own
             # session so whatever it backgrounds is stopped with it.
             process = await asyncio.create_subprocess_shell(
                 cmd,

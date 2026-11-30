@@ -263,10 +263,9 @@ def _remember_description() -> str:
     """`remember`'s description with the lengths this run actually enforces.
 
     A description is text a model reads, and a number typed into it has to be
-    maintained twice: the diary's page moved from 8,000 to 12,000 in the same
-    week this file still said 8,000. It is read here rather than at import
-    because `zrb_init.py` loads after the modules do (R3, ADR-0090), and because
-    a page length is a setting, not a constant.
+    maintained twice: a page length is a setting, not a constant. It is read here
+    rather than at import because `zrb_init.py` loads after the modules do
+    (R3, ADR-0090).
     """
     return (
         f"{remember.__doc__ or ''}\n\n"
@@ -718,9 +717,7 @@ def _unread_rewrite_refusal(old: "Diary") -> str:
 
     A session's first write of a day has read nothing, so it has no digest to send,
     and a replace carrying none cannot be told from a compaction by a page it never
-    opened: on 2026-11-23 a fresh session replaced a 6,073-character day with its
-    own 658 characters of evening, and no check anywhere compared the two. Naming
-    the page costs one read, and it is what lets the store refuse a replace it
+    opened. Naming the page costs one read, and lets the store refuse a replace it
     cannot measure instead of losing a day it cannot recover.
     """
     digest = digest_body(old.body)
@@ -846,10 +843,9 @@ def _rewrite_digest_refusal(
 
     Two questions about one danger, asked in the order the caller can answer them.
     A digest that no longer matches means the day moved while it was being read.
-    No digest at all on a replace means the page was never read, and that is the
-    write that turned a 6,073-character day into 658 characters of evening: a
-    session's first write of a day has nothing to name, and the optional digest
-    read the silence as permission.
+    No digest at all on a replace means the page was never read: a session's first
+    write of a day has nothing to name, and the optional digest must not read the
+    silence as permission.
     """
     if expected_digest is not None:
         return _stale_rewrite(day, old, expected_digest)

@@ -238,10 +238,9 @@ def create_safe_wrapper(
             error_msg = f"Error executing tool {func.__name__}: {e}"
             return tool_return(error_msg, error=True)
 
-    # Set explicitly rather than left to `wraps`: a second wrap of an already
-    # wrapped tool came back with no annotations at all under Python 3.14, and
-    # pydantic-ai reads each parameter's type from here rather than from the
-    # signature object.
+    # Set explicitly rather than left to `wraps`: a second wrap can drop the
+    # annotations, and pydantic-ai reads each parameter's type from here rather
+    # than from the signature object.
     annotations = dict(getattr(func, "__annotations__", {}))
     if signature is not None:
         annotations["purpose"] = Purpose
@@ -267,7 +266,7 @@ def wrap_toolset(
     toolset: "AbstractToolset[None]",
 ) -> (
     "AbstractToolset[None]"
-):  # noqa: C901 -- registration/factory fn; mccabe sums nested handlers into this line, radon scores each separately (near-trivial on its own)
+):  # noqa: C901 -- closure-inflated factory; radon score <= 4
     """Wrap a toolset with error handling."""
     # lazy: heavy third-party
     from pydantic_ai import ModelRetry, ToolReturn
@@ -661,8 +660,7 @@ def _apply_reasoning_defaults(
     """Default to visible reasoning and warm prompt caches; caller keys win.
 
     - ``openai_reasoning_summary="auto"``: without it OpenAI's Responses API
-      returns a ``ThinkingPart`` holding only an encrypted ``signature`` (seen
-      in a live session: 1612 bytes of signature, no text).
+      returns a ``ThinkingPart`` holding only an encrypted ``signature``.
     - ``openai_prompt_cache_retention="24h"``: keeps the cached prefix warm
       for zrb's resend-the-growing-history pattern. Independent of GPT-5.6's
       ``openai_prompt_cache_options`` per pydantic-ai's docs, so both are safe.

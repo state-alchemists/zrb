@@ -10,7 +10,7 @@ from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
 from zrb.llm.capabilities.tool.shell import run_shell_command
 
 
-def create_list_zrb_task_tool():  # noqa: C901 -- registration/factory fn; mccabe sums nested handlers into this line, radon scores each separately (near-trivial on its own)
+def create_list_zrb_task_tool():  # noqa: C901 -- closure-inflated factory; radon score <= 4
     @requires_purpose
     def list_zrb_tasks_impl(
         group_name: Annotated[

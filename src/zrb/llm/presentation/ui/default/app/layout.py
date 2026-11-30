@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 INPUT_FRAME_TITLE = "Ctrl+J newline · Ctrl+V/Alt+V paste · ESC cancel"
 
 
-def create_input_field(  # noqa: C901 -- registration/factory fn; mccabe sums nested handlers into this line, radon scores each separately (near-trivial on its own)
+def create_input_field(  # noqa: C901 -- closure-inflated factory; radon score <= 4
     history_manager: AnyHistoryManager,
     ui_config: UIConfig,
     custom_commands: list[AnyCustomCommand] | None = None,

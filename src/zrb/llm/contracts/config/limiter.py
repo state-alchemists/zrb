@@ -12,7 +12,7 @@ from zrb.util.cli.style import stylize_info
 
 # What one binary attachment (an image, after `scale_image_bytes`) is counted
 # as: roughly Anthropic's ~1.15-megapixel image. Its bytes are never counted
-# as text, which made a 333 KB screenshot ~240k tokens and emptied history.
+# as text, which would spend the whole budget on one screenshot.
 ATTACHMENT_TOKEN_ESTIMATE = 1600
 # One token under tiktoken and four characters under the char/4 fallback, so
 # both counters see ATTACHMENT_TOKEN_ESTIMATE tokens.

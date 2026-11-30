@@ -74,8 +74,8 @@ _INTERRUPT_NAME = "memory-interrupt-log"
 # before a reply" would be false in the second.
 INTERRUPTED_LOG_TEXT = "the turn was cancelled"
 
-# A tool-calling round trip takes ~15s on a small model; shutdown waits this long
-# before cancelling, so a one-shot `zrb llm chat` does not kill the reviewer.
+# Shutdown waits this long before cancelling, so a one-shot `zrb llm chat` does
+# not kill the reviewer mid-round.
 _TIMEOUT_SECONDS = 90
 
 # The log line's text, taken from the reply's first sentence. Long enough to
@@ -89,12 +89,11 @@ _LOG_LINE_MAX_CHARS = 140
 WITHHELD_LOG_TEXT = "a reply was kept out of the log: its text reads as an instruction"
 
 # Room a day needs below the point where it must be compacted, before an append is
-# worth asking for. A paragraph that lands in the day is a moment — the user's words
-# quoted, then the line saying why they mattered — and 600 characters is a generous
-# one. Less room than this and the append is a refusal the reviewer cannot see
-# coming: it holds the transcript, not the page, so it is handed the page instead of
-# being told to guess. Measured against `compact_at`, not the cap: the append is
-# refused at the threshold, so the page has to arrive before it, not before it fills.
+# worth asking for: a paragraph quoting the user's words plus the line saying why
+# they mattered, with room to spare. Too little and the append is a refusal the
+# reviewer cannot foresee — it holds the transcript, not the page — so the body is
+# handed over instead. Measured against `compact_at`, not the cap, because the
+# append is refused at the threshold.
 _DAY_APPEND_RESERVE = 600
 
 
@@ -297,15 +296,10 @@ def _write_log_line(context: "HookContext", text: str) -> None:
             store.append_log(text, tags=_tags(context))
             store.prune_logs()
             # Inside the lock, like the memory tools' commits: `git_commit`
-            # stages every managed path, so a commit made outside it can sweep up
-            # a writer's half-finished change, or lose the race for
-            # `.git/index.lock` and be dropped — this is best effort, and a
-            # dropped commit is silent. It matters here because this turn runs as
-            # its own task beside the reviewer, and the two commit concurrently.
-            #
-            # The log is part of the audit trail, and a log day is the one thing
-            # the store may prune: an entry that never reached git is an entry
-            # retention can take with nothing left behind.
+            # stages every managed path, so a commit outside it can sweep up a
+            # writer's half-finished change or lose the race for `.git/index.lock`.
+            # Best effort: a dropped commit is silent, and a log day the store
+            # may prune is gone for good.
             store.git_commit(f"log: {store.today()}")
     except OSError:
         # The reply is already delivered; a log that could not be written is a
@@ -408,38 +402,16 @@ def _open_loops_note() -> str:
 
 
 def _day_note(context: "HookContext") -> str:
-    """The day's date and how full its page is, and its body when it is tight.
+    """The day's date, the hours the turn ran, and its page's remaining room.
 
-    A day is written one paragraph per turn, so a page that fills up stops
-    recording and says nothing: the append comes back refused to a reviewer that
-    has the transcript and never the page, and the day loses its evening — which is
-    what happened on 2026-11-17, where the body reached 7,962 of 8,000 characters
-    at half past ten in the morning and did not grow again.
+    The hour is stated because the reviewer writes a narrative and has no other
+    clock. It is the turn's span, not the review's: a turn that ran from nine to
+    ten is dated that way, and both ends come from one instant so a turn crossing
+    midnight is not split across two days.
 
-    The room is stated on every turn, not only when it is short, because a reserve
-    is a guess: a paragraph can be longer than what is left while the page looks
-    comfortable. The body is handed over only when the page is nearly full, since
-    that is the one thing worth paying for every turn.
-
-    The hour is stated with the date because the reviewer writes a narrative and
-    has no other clock: given a day and no hour it names one from the shape of the
-    transcript, and a review that arrives as a conversation ends reads as night.
-    On 2026-11-18 three paragraphs written between six and seven in the morning
-    said "late in the morning", "late in the evening" and "late in the night".
-
-    It is stated as the hours *the turn ran*, because that is what they are: the
-    review runs when the turn closes, and the payload says when it opened, so a
-    turn that spent an hour on tools is dated from nine to ten rather than to ten
-    alone. A note that said only "the clock reads 06:13" left the reviewer free to
-    decide that clock was somebody else's, and the prompt then told it so outright
-    — the hour here was the review's, not the moment's — and hours left the diary
-    altogether: no page from 2026-11-16, 11-19 or 11-20 names one. A date and no
-    hour is ambiguous; an hour that says which moment it belongs to is not.
-
-    Both are read from one instant. Two reads can straddle local midnight, and the
-    note would then name yesterday's day beside today's hour — a page that records
-    a midnight turn under the wrong date. The turn's start is not read a second
-    time for that reason: it comes from the payload, already a string.
+    The room is stated on every turn, not only when the page is short, because a
+    reserve is a guess: a paragraph can be longer than what is left while the page
+    looks comfortable. The body is included only when the page is nearly full.
 
     Read without the lock, which `store.write_document`'s rename makes safe: a
     reader never sees a document that is still being written.
@@ -515,9 +487,9 @@ def _clock_of(value: object) -> str | None:
 def _full_day_note(day: str, body: str, at: int) -> str:
     """What the reviewer is told when the day cannot take another paragraph.
 
-    The target is the threshold, not the cap. A rewrite asked to fit "under
-    8,000" fits at 7,980 and frees nothing: the next paragraph is refused again,
-    and the page reads as frozen for as long as the day lasts.
+    The target is the threshold, not the cap. A rewrite asked to fit "under the
+    cap" fits just below it and frees nothing: the next paragraph is refused
+    again, and the page reads as frozen for as long as the day lasts.
     """
     return (
         f"The page is past the point where it is compacted, so an append is "

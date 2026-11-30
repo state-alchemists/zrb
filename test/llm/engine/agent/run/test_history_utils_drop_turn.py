@@ -115,7 +115,6 @@ def test_filter_nil_content():
 
     assert len(filtered) == 4
 
-    # Check msg1
     m1 = filtered[0]
     assert isinstance(m1, ModelRequest)
     assert len(m1.parts) == 12  # ToolCallPart with no tool_name is dropped
@@ -125,7 +124,6 @@ def test_filter_nil_content():
     assert _content(m1.parts[7]) == "(empty)"
     assert _content(m1.parts[9]) == "(empty)"
 
-    # Check msg2
     m2 = filtered[1]
     assert isinstance(m2, ModelResponse)
     assert len(m2.parts) == 6

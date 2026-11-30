@@ -20,8 +20,8 @@ def is_real_console(stream: Any) -> bool:
     if os.name != "nt":
         return True
     try:
-        # lazy: platform-only — `msvcrt` is Windows-only; `ctypes` would cost
-        # ~14ms on every POSIX start.
+        # lazy: platform-only — `msvcrt` is Windows-only; `ctypes` would be
+        # paid on every POSIX start.
         import ctypes
         import msvcrt
 

@@ -181,9 +181,8 @@ def _clean_tool_call_part(data: dict[str, Any]) -> dict[str, Any] | None:
 def _is_user_content_item(item: object) -> bool:
     """A string or a dumped attachment: kept as is, never flattened to text.
 
-    Flattening an image wrote its base64 into the prompt as ~450k characters
-    of text, which the next turn sent to the model and the limiter could not
-    fit in a minute's budget.
+    Flattening an image writes its base64 into the prompt as text, which the
+    next turn sends to the model and no minute's budget can fit.
     """
     if isinstance(item, str):
         return True

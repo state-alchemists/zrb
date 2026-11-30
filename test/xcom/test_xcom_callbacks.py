@@ -1,8 +1,8 @@
 """The callbacks fire for every mutation `Xcom` inherits, not only the ones it
-overrides (review of the tree, 2026-11-28).
+overrides.
 
-`deque`'s own `__iadd__` and `clear` bypassed the overrides, and a trigger fans
-out on the push callback, so `xcom += [...]` or a `clear()` between events could
+`deque`'s own `__iadd__` and `clear` bypass the overrides, and a trigger fans
+out on the push callback, so `xcom += [...]` or a `clear()` between events can
 drop a wake-up with no error at all.
 """
 

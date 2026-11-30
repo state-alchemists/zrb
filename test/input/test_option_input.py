@@ -35,18 +35,14 @@ def test_option_input_to_html():
     shared_ctx = SharedContext(env={})
     html = option_input.to_html(shared_ctx)
 
-    # Check basic structure
     assert '<select name="color"' in html
     assert 'placeholder="Choose a color"' in html
 
-    # Check options
     assert '<option value="red"' in html
     assert '<option value="green"' in html
     assert '<option value="blue"' in html
 
-    # Check default selection
     assert 'value="green" selected' in html or 'selected" value="green"' in html
-    # red and blue should not be selected
     assert 'value="red" selected' not in html
     assert 'value="blue" selected' not in html
 
