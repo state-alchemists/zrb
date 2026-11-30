@@ -7,7 +7,7 @@ from zrb.llm.capabilities.hook.contracts.types import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from pydantic_ai.models import Model
 
@@ -67,7 +67,7 @@ class AgentHookConfig:
         model: "str | Model | None" = None,
         auto_approve: bool = False,
         input_note: "Callable[[HookContext], str] | None" = None,
-        render_policy: "TranscriptPolicy | None" = None,
+        render_policy: "TranscriptPolicy | Mapping[str, object] | None" = None,
     ):
         self.system_prompt = system_prompt
         self.tools = tools if tools is not None else []
@@ -81,7 +81,8 @@ class AgentHookConfig:
         # hook knows better than the default in `engine/agent/hook_agent.py`: a
         # reviewer that writes memories needs the turn whole, a judge reading a
         # claim needs the arguments more than the returns. `None` takes that
-        # default.
+        # default. A hook file's JSON gives it as an object, one key per policy
+        # field, so the cut stays with the hook that needs it.
         self.render_policy = render_policy
         # A hook runs without a UI and outside the approval cascade, so a tool
         # call it makes is returned as a deferred request nobody answers and the

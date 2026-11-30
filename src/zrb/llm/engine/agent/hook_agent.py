@@ -11,9 +11,9 @@ never has to import this module directly.
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from zrb.config.config import CFG
 from zrb.context.context import Context
 from zrb.context.shared_context import SharedContext
 from zrb.llm.capabilities.hook.agent_hook_registry import register_agent_hook_builder
@@ -170,10 +170,13 @@ def _agent_hook_input(context: HookContext, config: AgentHookConfig) -> str:
 
 # A hook's opening request is read with nothing cached behind it, so the cap on
 # its transcript is the cheapest cut available: #989 measured the transcript at
-# 24–58% tool returns against 1–11% tool calls, which is why the returns carry
-# the cap and the calls do not.
+# 24–58% tool returns against 1–11% tool calls by number, which is why the
+# returns carry the larger cut. Calls were left whole for that reason and no
+# longer are: by size one `Write` or board write carries the whole deliverable
+# in its arguments, so they are capped too.
 _HOOK_TOOL_RETURN_HEAD_CHARS = 1_200
 _HOOK_TOOL_RETURN_TAIL_CHARS = 800
+_HOOK_TOOL_ARGS_CHARS = 2_000
 # The reviewer writes claims out of what these return, so its own store's
 # answers arrive whole: a claim read off a capped return is a claim off a
 # fragment, and it goes into memory for every later session to read.
@@ -183,8 +186,9 @@ _MEMORY_TOOL_NAMES = frozenset({"SearchMemory", "Remember", "Forget"})
 def _default_render_policy() -> TranscriptPolicy:
     """The policy a hook renders through when its config names none.
 
-    Read at call time, not fixed beside the config: a config is built once and
-    outlives many turns, and `/set` can move this knob mid-session.
+    A default and not a setting: the cut a hook needs follows from what that
+    hook reads, so a hook that wants another one names its own `render_policy`
+    rather than moving a number every other hook shares.
     """
     # lazy: heavy third-party (transitively imports pydantic_ai)
     from zrb.llm.contracts.util.history_formatter import TranscriptPolicy
@@ -194,8 +198,37 @@ def _default_render_policy() -> TranscriptPolicy:
         tool_return_tail_chars=_HOOK_TOOL_RETURN_TAIL_CHARS,
         tool_return_keep=_MEMORY_TOOL_NAMES,
         include_thinking=False,
-        tool_call_args_chars=CFG.LLM_HOOK_TOOL_ARGS_CHARS,
+        tool_call_args_chars=_HOOK_TOOL_ARGS_CHARS,
     )
+
+
+def _resolve_policy(config: AgentHookConfig) -> TranscriptPolicy:
+    """The policy *config* names, or the default above.
+
+    A hook file's JSON arrives as a mapping, so its fields are read by name. An
+    unknown name is refused rather than ignored: a policy silently missing the
+    field its author typed is a hook reading a transcript its author did not
+    ask for, and nothing would announce the mistake.
+    """
+    # lazy: heavy third-party (transitively imports pydantic_ai)
+    from zrb.llm.contracts.util.history_formatter import TranscriptPolicy
+
+    named = config.render_policy
+    if isinstance(named, TranscriptPolicy):
+        return named
+    if not isinstance(named, Mapping):
+        return _default_render_policy()
+    fields = {field.name for field in dataclasses.fields(TranscriptPolicy)}
+    unknown = sorted(set(named) - fields)
+    if unknown:
+        raise ValueError(
+            f"Hook render_policy has no field {', '.join(unknown)}; "
+            f"it takes {', '.join(sorted(fields))}."
+        )
+    values = dict(named)
+    if "tool_return_keep" in values:
+        values["tool_return_keep"] = frozenset(values["tool_return_keep"])
+    return TranscriptPolicy(**values)
 
 
 def _event_text(context: HookContext, config: AgentHookConfig) -> str:
@@ -210,10 +243,11 @@ def _event_text(context: HookContext, config: AgentHookConfig) -> str:
     reader is meant to be free of. Whatever `input_note` appends is outside the
     transcript and is never capped.
 
-    A config that names its own `render_policy` renders through that instead:
-    the reviewer that writes memories wants the turn whole, while a hook that
-    reads one claim out of it wants the arguments. One policy per hook, because
-    no single cut suits both.
+    A config that names its own `render_policy` renders through that instead,
+    as a `TranscriptPolicy` or as the mapping a hook file's JSON holds: the
+    reviewer that writes memories wants the turn whole, while a hook that reads
+    one claim out of it wants the arguments. One policy per hook, because no
+    single cut suits both.
     """
     payload = context.event_data
     if isinstance(payload, dict):
@@ -224,8 +258,9 @@ def _event_text(context: HookContext, config: AgentHookConfig) -> str:
                 format_history_as_text,
             )
 
-            policy = config.render_policy or _default_render_policy()
-            return format_history_as_text(messages, full=True, policy=policy)
+            return format_history_as_text(
+                messages, full=True, policy=_resolve_policy(config)
+            )
     if payload:
         return str(payload)
     if context.prompt:

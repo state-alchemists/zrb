@@ -111,3 +111,41 @@ async def test_a_hook_reads_capped_arguments_and_a_config_can_keep_them_whole():
         context, AgentHookConfig(system_prompt="sp", render_policy=TranscriptPolicy())
     )
     assert write_body in whole
+
+
+def test_a_hook_carries_its_own_cut_and_a_misspelled_field_is_refused():
+    """The cap belongs to the hook, so a hook file says it in its own config.
+
+    One number shared by every hook cannot fit both a reviewer reading a whole
+    turn and a judge reading one claim, so the policy is read from the config as
+    the hook wrote it — and a name that is not a policy field is refused, because
+    a hook silently rendered through the default is a hook reading what its
+    author did not ask for.
+    """
+    write_body = "HEAD-MARK" + "z" * 6_000 + "TAIL-MARK"
+    turn = [
+        ModelResponse(
+            parts=[
+                ToolCallPart(
+                    tool_name="Write",
+                    args={"path": "some/file.txt", "content": write_body},
+                    tool_call_id="c1",
+                ),
+            ]
+        ),
+    ]
+    context = HookContext(event=HookEvent.STOP, event_data={"turn": turn})
+
+    whole = _event_text(
+        context,
+        AgentHookConfig(system_prompt="sp", render_policy={"tool_call_args_chars": 0}),
+    )
+    assert write_body in whole
+
+    with pytest.raises(ValueError, match="no field tool_call_args_char;"):
+        _event_text(
+            context,
+            AgentHookConfig(
+                system_prompt="sp", render_policy={"tool_call_args_char": 500}
+            ),
+        )

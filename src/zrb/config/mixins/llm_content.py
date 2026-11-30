@@ -70,7 +70,6 @@ class LLMContentMixin:
         self.DEFAULT_LLM_MEMORY_GIT_ENABLED: str = "on"
         self.DEFAULT_LLM_MEMORY_LOG_RETENTION_DAYS: str = "0"
         self.DEFAULT_LLM_MEMORY_LOCK_TIMEOUT: str = "30"
-        self.DEFAULT_LLM_HOOK_TOOL_ARGS_CHARS: str = "2000"
         self.DEFAULT_LLM_SELF_REVIEW_ENABLED: str = "off"
         self.DEFAULT_LLM_SELF_REVIEW_MAX_ROUNDS: str = "2"
         self.DEFAULT_LLM_SELF_REVIEW_MODEL: str = ""
@@ -328,18 +327,6 @@ class LLMContentMixin:
             "The lock is taken before the file is read, so two writers on one "
             "subject cannot each read the old claim and drop each other's "
             "revision."
-        ),
-    )
-
-    LLM_HOOK_TOOL_ARGS_CHARS = EnvField(
-        int,
-        doc=(
-            "Characters of a tool call's arguments a hook agent is shown, the "
-            "front and the back with the gap named. Applies to every agent "
-            "hook's opening prompt, and only there: the summarizer is the "
-            "compressor and is never rendered through it. `0` shows every "
-            "argument whole. The prompt's own note and the event's fields "
-            "outside the transcript are never cut."
         ),
     )
 

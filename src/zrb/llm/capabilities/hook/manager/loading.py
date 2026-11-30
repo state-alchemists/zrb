@@ -233,6 +233,10 @@ class HookManagerLoading:
                 # so a user-configured agent hook that needs its tools to run has
                 # to be able to say so here.
                 auto_approve=bool(raw_config.get("auto_approve", False)),
+                # How this hook's transcript is cut. Each hook reads for its own
+                # reason, so the policy belongs to the hook rather than to one
+                # number every hook shares.
+                render_policy=raw_config.get("render_policy"),
             )
             default_timeout = 60
         else:
