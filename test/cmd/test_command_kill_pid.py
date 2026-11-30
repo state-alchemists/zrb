@@ -392,20 +392,26 @@ class TestBackgroundChildren:
     """A backgrounded child inherits the output pipes and outlives the shell."""
 
     @pytest.mark.asyncio
-    async def test_run_command_timeout_kills_a_child_holding_the_pipes(self):
-        """The shell exits at once, but its background child keeps the output
-        open, so the command runs until its timeout; that child must not
-        outlive it, although the shell's pid no longer leads anything alive."""
+    async def test_a_child_holding_the_pipes_does_not_hold_the_run(self):
+        """The shell exits at once while its background child keeps the output
+        open. The run ends with the shell — exit code and all — and leaves that
+        child running, which is what the command asked for. The old assertion
+        here was a TimeoutError: it only held because the timeout was shorter
+        than the drain grace, i.e. it tested the hang this fix removes."""
         printed = []
-        with pytest.raises(asyncio.TimeoutError):
-            await run_command(
-                [_BASH, "-c", "sleep 30 & echo $!"],
-                print_method=lambda line, **k: printed.append(line),
-                timeout=0.5,
-            )
+        started_at = asyncio.get_running_loop().time()
+        result, return_code = await run_command(
+            [_BASH, "-c", "sleep 30 & echo $!"],
+            print_method=lambda line, **k: printed.append(line),
+            timeout=10,
+        )
+        elapsed = asyncio.get_running_loop().time() - started_at
         child = int(printed[0])
         try:
-            assert await _wait_until_gone(child)
+            assert elapsed < 5, "the run waited for the pipes, not the shell"
+            assert return_code == 0
+            assert result.output == str(child)
+            assert not _is_gone(child)
         finally:
             _kill_if_alive(child)
 
