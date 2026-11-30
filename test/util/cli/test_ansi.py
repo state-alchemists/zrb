@@ -55,8 +55,13 @@ def test_strip_ansi_removes_charset_selection():
     assert strip_ansi("\033(Bplain\033)0text") == "plaintext"
 
 
+def test_strip_ansi_removes_two_byte_escape():
+    assert strip_ansi("before\033cafter") == "beforeafter"
+    assert strip_ansi("a\033Db") == "ab"
+
+
 def test_strip_ansi_removes_lone_escape():
-    assert strip_ansi("before\033after") == "beforeafter"
+    assert strip_ansi("before\033\nafter") == "before\nafter"
 
 
 def test_strip_trailing_padding_keeps_trailing_ansi_codes():

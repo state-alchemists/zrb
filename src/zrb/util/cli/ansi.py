@@ -8,9 +8,7 @@ _WHITESPACE = re.compile(r"\s+")
 _ANSI_ESCAPE = re.compile(
     r"(?:\x1B\[[0-?]*[ -/]*[@-~])|"  # CSI (Control Sequence Introducer)
     r"(?:\x1B(?:\]|[PX^_])[^\a\x1B\n]*(?:\x1B\\|\a|\x1B)?)|"  # OSC, DCS, SOS, PM, APC
-    r"(?:\x1B\\)|"  # A string terminator whose string was cut by a newline
-    r"(?:\x1B[ -/][0-~])|"  # ESC, intermediate, final (charset selection, ...)
-    r"(?:\x1B[0-9=>])|"  # Simple 2-byte (DECSC, DECRC, etc.)
+    r"(?:\x1B[ -/]*[0-~])|"  # ESC, intermediates, final (charset, ESC c, ESC D, ...)
     r"(?:\x1B)"  # A lone ESC, so no dangling introducer is left behind
 )
 # C0 controls other than TAB and LF, which text keeps.
