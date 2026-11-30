@@ -356,11 +356,15 @@ class BaseTaskExecution:
         task_list: list,
         group_name: str,
     ) -> None:
-        """Execute tasks concurrently."""
+        """Execute the tasks of a successor or fallback group this task needs."""
         ctx = self._task.get_ctx(session)
-        if task_list:
-            ctx.log_info(f"Executing {len(task_list)} {group_name}(s)")
-            coros = [run_async(t.exec_chain(session)) for t in task_list]
+        # A group task this task wrote off is not run for it. The write-off
+        # belongs to the edge, so the same task still runs for a parent that
+        # needs it -- a rollback shared by two tasks survives the healthy one.
+        needed_tasks = [t for t in task_list if session.is_needed_from(t, self._task)]
+        if needed_tasks:
+            ctx.log_info(f"Executing {len(needed_tasks)} {group_name}(s)")
+            coros = [run_async(t.exec_chain(session)) for t in needed_tasks]
             await gather_isolated(*coros)
         else:
             ctx.log_debug(f"No {group_name}s to execute.")
@@ -397,8 +401,21 @@ class BaseTaskExecution:
         await self._execute_task_group(session, self._task.fallbacks, "fallback")
 
     def skip_fallbacks(self, session: AnySession):
-        """Marks all fallback tasks as skipped."""
-        self._skip_task_group(session, self._task.fallbacks, "fallback")
+        """Record that this task needs none of its fallback tasks to run.
+
+        The write-off belongs to this task's edge to each fallback, not to the
+        fallback: a task another parent also names as its fallback is still
+        needed there, and marking the shared fallback skipped is what writes the
+        rollback off before that parent can fail. The fallback's own status is
+        left alone, so an outcome it already reached still reads true.
+        """
+        fallbacks = self._task.fallbacks
+        if not fallbacks:
+            return
+        ctx = self._task.get_ctx(session)
+        ctx.log_info(f"Skipping {len(fallbacks)} fallback(s)")
+        for fallback in fallbacks:
+            session.mark_as_unneeded_from(fallback, self._task)
 
 
 async def run_readiness_check(session: AnySession, check: "AnyTask") -> None:
