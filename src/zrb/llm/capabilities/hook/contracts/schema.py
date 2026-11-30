@@ -68,10 +68,16 @@ class AgentHookConfig:
         auto_approve: bool = False,
         input_note: "Callable[[HookContext], str] | None" = None,
         render_policy: "TranscriptPolicy | Mapping[str, object] | None" = None,
+        name: str | None = None,
     ):
         self.system_prompt = system_prompt
         self.tools = tools if tools is not None else []
         self.model = model
+        # The name this hook is registered under, when the config was built for a
+        # built-in: it is how a deployment reaches that hook's transcript cut by
+        # name (`LLM_HOOK_<NAME>_TOOL_RETURN_HEAD_CHARS`). A hook file says its
+        # cut in `render_policy` instead and leaves this unset.
+        self.name = name
         # Added after the event's own payload, because what a hook needs to know
         # can be the state of a file rather than the event: a config is built once
         # and outlives many turns, so a note is a function of the context and the
