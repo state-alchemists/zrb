@@ -183,7 +183,7 @@ Delete a record when its decision no longer applies anywhere — do not leave a 
 - **ADR-0071** — [Lifecycle hooks, Claude-compatible, control protocol included](adr-0071.md)
 - **ADR-0072** — [`LLMTask` and `LLMChatTask` expose the same knobs](adr-0072.md)
 - **ADR-0090** — [Registries, managers, layered resolution, three configuration channels](adr-0090.md)
-- **ADR-0100** — [An opt-in Stop hook reviews each file-changing turn before it ends](adr-0100.md)
+- **ADR-0100** — [A Stop hook judges whether the turn finished its job, and blocks it once when it did not](adr-0100.md)
 - **ADR-0102** — [Optional chat features install through `LLMChatTask`'s extension points, configured when a session starts](adr-0102.md)
 - **ADR-0104** — [Stream observers see an agent run's events beside the UI](adr-0104.md)
 - **ADR-0108** — [The main agent and a delegated sub-agent message each other through the live-session registry, and every message names its sender](adr-0108.md)

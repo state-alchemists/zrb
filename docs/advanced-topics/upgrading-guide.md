@@ -225,7 +225,7 @@ The last row is the one path in this group that is gone rather than moved: `zrb.
 
 ### The hook machinery is now four packages
 
-`zrb.llm.hook` was eighteen modules in one directory: the vocabulary, the parser, the subprocess plumbing, the two hooks zrb ships, and the manager. It is now four packages — `contracts` (the shapes a declaration and a call are made of), `execution` (building a hook and running it safely), `builtin` (the memory reviewer and the self-review gate) and `manager` (where hooks come from, which one applies, the stop rules) — plus the five single-job modules that stay at the root: `registry`, `hook_loader`, `skill_frontmatter`, `turn_evidence` and `agent_hook_registry`.
+`zrb.llm.hook` was eighteen modules in one directory: the vocabulary, the parser, the subprocess plumbing, the two hooks zrb ships, and the manager. It is now four packages — `contracts` (the shapes a declaration and a call are made of), `execution` (building a hook and running it safely), `builtin` (the memory hooks and the finish-nudge gate) and `manager` (where hooks come from, which one applies, the stop rules) — plus the five single-job modules that stay at the root: `registry`, `hook_loader`, `skill_frontmatter`, `turn_evidence` and `agent_hook_registry`.
 
 Nothing a user writes against breaks: `from zrb.llm.hook import HookEvent, HookContext, HookConfig` and `from zrb.llm.hook.manager import HookManager, hook_manager` are unchanged, because `hook/__init__.py` and `hook/manager/__init__.py` re-export what they always did. Only an import that named one of the modules directly moves.
 
@@ -242,7 +242,7 @@ Nothing a user writes against breaks: `from zrb.llm.hook import HookEvent, HookC
 | `from zrb.llm.hook.process_io import read_hook_output` | `from zrb.llm.hook.execution.process_io import read_hook_output` |
 | `from zrb.llm.hook.process_kill import kill_process_tree` | `from zrb.llm.hook.execution.process_kill import kill_process_tree` |
 | `from zrb.llm.hook.memory_reviewer import register_memory_reviewer_hook` | `from zrb.llm.hook.builtin.memory_reviewer import register_memory_reviewer_hook` |
-| `from zrb.llm.hook.self_review import register_self_review_hook` | `from zrb.llm.hook.builtin.self_review import register_self_review_hook` |
+| `from zrb.llm.hook.self_review import register_self_review_hook` | removed: the finish-nudge gate replaces it |
 | `from zrb.llm.hook.registry import HookRegistry, hook_registry` | unchanged |
 | `from zrb.llm.hook.agent_hook_registry import get_agent_hook_builder` | unchanged |
 
