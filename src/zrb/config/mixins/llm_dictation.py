@@ -530,8 +530,8 @@ class LLMDictationMixin:
         serialize=on_off,
         doc=(
             "'on' loads the emotion2vec+ model in a child process instead of "
-            "the chat's own. Its load spikes about 2 GB above what the model "
-            "keeps (funasr copies the 1.1 GB checkpoint into the model), and a "
+            "the chat's own. Its load spikes well above what the model keeps "
+            "(funasr copies the checkpoint into the model), and a "
             "chat that also holds the transcriber and the speech model can be "
             "what the kernel's OOM killer picks; in a child, the spike is the "
             "child's, and the child asks to be killed first. Costs one process "

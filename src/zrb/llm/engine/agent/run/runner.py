@@ -714,7 +714,7 @@ async def _do_agent_run(
     """Call `agent.run()` outside `_execution_loop`'s loop.
 
     Pyright workaround: inlined in the loop, `Agent.run`'s overloads are
-    re-resolved on every narrowing pass (~7 minutes to check vs ~2 seconds).
+    re-resolved on every narrowing pass.
     """
     # lazy: heavy third-party
     from pydantic_ai import UsageLimits

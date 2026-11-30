@@ -284,8 +284,8 @@ class _Request:
     """One request's socket, so a capture that timed out can hang up on it.
 
     `read()` cannot be interrupted, and closing the response does not wake it —
-    measured here, a blocked read kept going for ten seconds until the server
-    finished with it. Shutting the socket down does wake it, at once, which is
+    a blocked read keeps going until the server finishes with it. Shutting the
+    socket down does wake it, at once, which is
     why the connection is built by hand: without this, every capture that timed
     out left a daemon thread and a socket behind it, one per `/photo`.
     """

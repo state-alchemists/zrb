@@ -3,9 +3,8 @@
 macOS cancels echo only for an app that asks: `AVAudioEngine`'s input node
 in voice-processing mode. It cancels whatever the output device plays, so
 zrb's voice keeps playing through its own sounddevice stream (ADR-0103) and
-only capture moves here. Measured on a MacBook's own speakers and
-microphone, zrb's words went from transcribed nearly whole to not at all,
-while the user's voice over it stayed intact (ADR-0111).
+only capture moves here. zrb's own words come back not at all, while a user
+speaking over them stays transcribed (ADR-0111).
 
 `EchoCancelledMicrophone` stands in for the sounddevice input stream `listen`
 otherwise opens: the same callback, the same blocks (mono float32 at the
@@ -299,9 +298,8 @@ def _release_steps(engine, is_tapped: bool) -> None:  # an AVAudioEngine
 def _reduce_ducking(avf: ModuleType, node: object) -> None:
     """Keep voice processing from turning down other apps' audio.
 
-    It ducks by default; the minimum still cancels zrb's voice as well
-    (measured), and spares the user's music and calls. macOS before 14 has
-    no setting for it.
+    It ducks by default; the minimum still cancels zrb's voice as well, and
+    spares the user's music and calls. macOS before 14 has no setting for it.
     """
     configure = getattr(node, "setVoiceProcessingOtherAudioDuckingConfiguration_", None)
     if configure is None:

@@ -1,11 +1,9 @@
 """emotion2vec+, and where it is loaded: in a child process, or in this one.
 
 funasr loads the model's checkpoint and then copies it into the model, so the
-load costs far more than the model keeps. Measured on a 6.8 GB WSL2 machine,
-for `emotion2vec_plus_base`: 1.1 GB on disk, 977 MB kept, **2.9 GB peak**. In a
-chat process that already holds the transcriber and the speech model, that peak
-is what the kernel's OOM killer picked — four times in three days, at 3 GB of
-anonymous memory.
+load costs far more than the model keeps. In a chat process that already holds
+the transcriber and the speech model, that peak is what the kernel's OOM killer
+picks.
 
 `EmotionWorker` keeps the model in a child process instead. The spike lands
 there, the chat's own footprint stays what the transcriber and the voice already
@@ -109,7 +107,7 @@ class ChildDiedError(RuntimeError):
 def load_classifier(repo: str) -> Classify:
     """Load emotion2vec+ from the Hugging Face repo *repo*, in this process."""
     # The slot is taken before the imports, not after: importing funasr brings
-    # torch with it (517 MB measured), so an import outside the slot is half a
+    # torch with it, so an import outside the slot is half a
     # spike stacking on whatever else is loading. The local speech service
     # takes it the same way, around its factory and its imports both. In a
     # worker's child the slot is the child's own and nothing contends for it:

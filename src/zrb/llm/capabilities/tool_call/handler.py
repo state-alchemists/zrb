@@ -180,7 +180,7 @@ class ToolCallHandler:
         display_args = without_purpose(args) if args is not None else call.args
         args_section = ""
         if f"{display_args}" != "{}":
-            # Blocking CPU (~700ms on a large Write); inline it freezes the TUI.
+            # Blocking CPU on a large Write; inline it freezes the TUI.
             args_str = await asyncio.to_thread(self._format_args, display_args)
             args_section = f"{args_str}\n"
 
