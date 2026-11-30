@@ -120,6 +120,7 @@ Two more rules that keep startup cheap: an annotation-only name goes behind `if 
 - **Task constructors** spell out only the keywords they add and take the parent's as `**kwargs: Unpack[BaseTaskParams]` (`task/base/params.py`). A subclass that accepts fewer keywords forwards a narrower `TypedDict` and calls the `reject_*_params` guard; a shadowed default is `kwargs.setdefault(...)` plus an entry in `test/architecture/test_constructor_surface.py`.
 - **Config knobs.** A switch is `<NAMESPACE>_ENABLED` when it is the master switch of a namespace, verb-first (`ENABLE_`/`SHOW_`/`SEARCH_`/`ALLOW_`) when standalone (R13). A new duration is seconds, `float`, and says so in its doc; a released knob is not re-scaled. No `CFG.X` read at import time: wrap it in a callable (`test/architecture/test_deferred_config_reads.py`). A renamed or removed setting keeps its old key or goes in `RETIRED_SETTINGS`.
 - **Every public docstring is documentation a user reads.** Keep it true when you change the signature.
+- **A comment states the constraint, not the story.** Present tense, about the code as it stands: a measurement, an incident date or "this used to…" belongs in the ADR, changelog or test that records it. A line that repeats what the next statement says is noise. A tool docstring is the exception: it is the model's instruction, so it says when and how to use the tool, and its length is functional.
 
 ## Tests
 

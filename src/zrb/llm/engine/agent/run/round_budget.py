@@ -2,8 +2,7 @@
 
 A round is one `agent.run()`. The history processors run before a turn's first
 round and never inside the rounds that follow, so a turn whose tool work keeps
-the model calling can cross the token trigger and stay past it: on 2026-11-24 one
-turn made 36 calls above the threshold in forty-eight minutes. Whether a check
+the model calling can cross the token trigger and stay past it. Whether a check
 inside such a round would pay for itself is a question about how many calls are
 left after the crossing, and nothing in the logs answered it.
 

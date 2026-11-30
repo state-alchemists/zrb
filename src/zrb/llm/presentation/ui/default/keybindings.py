@@ -41,7 +41,7 @@ class UIKeybindings:
     def __init__(self, ui: "UI") -> None:
         self._ui = ui
 
-    def setup_app_keybindings(  # noqa: C901 -- registration/factory fn; mccabe counts each nested handler def, radon scores each separately (near-trivial on its own)
+    def setup_app_keybindings(  # noqa: C901 -- closure-inflated factory; radon score <= 4
         self, app_keybindings: "KeyBindings", llm_task: "AnyTask"
     ):
         # lazy: heavy third-party
@@ -416,19 +416,10 @@ class UIKeybindings:
 
     def _on_enter(self, event: Any, llm_task: "AnyTask") -> None:
         ui = self._ui
-        # The `/btw` panel is the topmost thing on screen: Enter closes it
-        # wherever the focus is, and before the draft can use the key for
-        # anything else — a command typed under it waits for the second Enter,
-        # as it does when the panel itself holds the focus, and `dismiss` hands
-        # the input the focus the branch below would have given it.
-        #
-        # A prompt waiting for an answer is the exception, and is named here
-        # rather than left to the order of the checks below: the command check
-        # deliberately runs before `handle_confirmation` (a mid-turn `/btw` is
-        # never taken as the answer to a pending approval), so an earlier panel
-        # check could not be placed after the confirmation without swallowing
-        # the command. That field is what the turn is blocked on, which is the
-        # same reason `begin` leaves the focus there.
+        # Enter closes the `/btw` panel wherever the focus is, before the draft
+        # can use the key. A prompt waiting for an answer is the exception: the
+        # command check runs before `handle_confirmation`, so the panel check
+        # cannot move after it without swallowing the command.
         if getattr(ui, "is_side_question_active", False) and not getattr(
             ui, "is_waiting_for_answer", False
         ):

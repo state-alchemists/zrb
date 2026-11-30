@@ -90,7 +90,6 @@ class TestSSEStreamResponse:
         try:
             first_event = await generator.__anext__()
 
-            # Should start with connected event
             assert first_event.startswith("event: connected\n")
             data = json.loads(first_event.split("data: ")[1])
             assert data["status"] == "connected"

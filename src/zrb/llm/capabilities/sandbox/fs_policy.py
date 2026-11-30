@@ -1,32 +1,19 @@
 """Python-level filesystem checks for in-process file tools.
 
-Targets are realpath'd (catching symlink escapes); the check/``open()``
-TOCTOU race is accepted, since the agent process itself cannot be jailed
-without losing its network loop.
+Targets are realpath'd (catching symlink escapes). The check/``open()`` TOCTOU
+race is a cost of this layer, recorded with the rest of the sandbox trade-offs
+in ADR-0065.
 
-Containment is decided by the disk, not by the spelling. ``os.path.normcase`` is
-the identity on POSIX, so a string comparison alone let casing defeat the deny
-list: on macOS's default case-insensitive volume ``realpath`` keeps the caller's
-casing, and ``~/.SSH/KNOWN_HOSTS`` compared as outside ``~/.ssh`` while being the
-same file. A pair is now first compared case-folded, and a fold that reaches the
-root is then confirmed by inode — ``(st_dev, st_ino)`` of the root against the
-target and each of its existing ancestors — so a case variant lands on the entry
-it names on any volume, and nothing is written to find out.
+Containment is decided by the disk, not the spelling. A pair is compared
+case-folded first, and a fold that reaches the root is confirmed by inode —
+``(st_dev, st_ino)`` of the root against the target and each of its existing
+ancestors — so a case variant lands on the entry it names on any volume.
 
-Inode identity only answers for what the disk holds: a deny-read root absent from
-the machine is dropped before the comparison, and a configured writable root may
-legitimately not exist yet. Where nothing can be confirmed, the two directions
-part ways, because being wrong costs different things:
-
-* ``is_read_within`` errs toward refusing. A target whose fold reaches the root
-  and that does not exist yet may fold onto it, so it counts as inside. A target
-  that *is* on disk and is a different entry stays outside, because on a
-  case-sensitive volume ``~/.SSH/x`` really is another directory and refusing it
-  would refuse a legitimate read.
-* ``is_write_within`` never overrules the disk. Folded spellings that reach the
-  root are worth nothing once an inode says the target is a different entry, so
-  a case variant on a case-sensitive volume cannot be written through. Only when
-  the root is not on disk do the spellings decide.
+Inode identity only answers for what the disk holds: a deny-read root absent
+from the machine is dropped, and a writable root may not exist yet. Where
+nothing can be confirmed, ``is_read_within`` errs toward refusing a folded
+target that does not exist, while ``is_write_within`` never overrules the disk
+and falls back to spellings only when the root is not on disk.
 """
 
 from __future__ import annotations

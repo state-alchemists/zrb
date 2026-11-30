@@ -518,7 +518,7 @@ async def _handle_get_session_status(
     )
 
 
-def serve_chat_api(  # noqa: C901 -- registration/factory fn; mccabe sums the one-line route closures into this line, radon scores each separately (near-trivial on its own)
+def serve_chat_api(  # noqa: C901 -- closure-inflated factory; radon score <= 4
     app: "FastAPI",
     root_group: AnyGroup,
     web_auth_config: WebAuthConfig,

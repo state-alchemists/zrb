@@ -1,14 +1,13 @@
-"""No `assert` in `src/zrb` (review of the tree, 2026-11-28).
+"""No `assert` in `src/zrb`.
 
 An `assert` is not a runtime check: `python -O` removes it, and the next line
 then raises an opaque `AttributeError` where the message should have named the
 task or the state. In the default build it raises a bare `AssertionError` with
 no context at all.
 
-21 of them stood in production paths when the review was written, and each is now
-an explicit `if ...: raise` or a condition the type checker can narrow on. This
-holds that at zero: a new `assert` in `src/` fails here rather than under
-someone's `-O`.
+`src/` holds none: every check is an explicit `if ...: raise` or a condition the
+type checker can narrow on. This holds that at zero: a new `assert` in `src/`
+fails here rather than under someone's `-O`.
 """
 
 import re

@@ -246,9 +246,8 @@ def read_slice(
         data = store.read(handle)
     except OSError:
         # Return, not raise: a wrong handle (or a result no longer stored) must
-        # not consume a tool retry. The store's error is intentionally not
-        # echoed — it can carry a resolved filesystem path the model has no
-        # need for.
+        # not consume a tool retry. The store's error is not echoed: it can
+        # carry a resolved filesystem path the model has no need for.
         return (
             f"[No stored tool result for handle {handle!r}. Use the exact handle "
             "string from a '[Tool output too large ... stored to handle ...]' "

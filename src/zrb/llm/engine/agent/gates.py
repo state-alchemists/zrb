@@ -62,12 +62,8 @@ if TYPE_CHECKING:
 # passes unchecked — so the common ones are listed rather than discovered at run
 # time.
 #
-# `cwd` is deliberately absent: it names the directory a call runs in, and a
-# resume lists worktrees and selects one without writing a byte. The one tool
-# that does write through a `cwd` — EnterWorktree — judges the repository root
-# git resolves from it, on its create path only (`_repo_write_error`). A gate on
-# `cwd` here refused a resume whose repository was read-only but whose worktree
-# was not, which is a legitimate call.
+# `cwd` is deliberately absent: it names the directory a call runs in, and
+# EnterWorktree judges the repository root git resolves from it instead.
 
 # Read-checked on top of the path spellings, and only for the tools whose
 # `pattern` is a path fragment: a glob tool joins it onto `path`, and an absolute

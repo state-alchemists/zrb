@@ -482,16 +482,10 @@ async def summarize_history(
         )
         # Only now, with a summary that replaces the messages in hand: an
         # archive written before a failed summarization would claim messages
-        # were replaced while they are still in the history.
-        # The kept tail joins them by the message, when rendering it to text lost
-        # something: a tool result over `TAIL_TOOL_OUTPUT_LIMIT` is clipped
-        # there, and a result under the prune threshold has no other copy — its
-        # middle would be gone from the history and from disk at the same time.
-        # The neighbouring tail messages are reproduced faithfully in the text
-        # the next turn inherits, so they stay out, and the section stays the
-        # record of what the conversation no longer holds. The trailing messages
-        # of a still-unresolved tool call are always left out: those stay in the
-        # history in native form.
+        # were replaced while they are still in the history. The kept tail joins
+        # it by the message only when rendering it to text lost something (a
+        # clipped tool result), and a still-unresolved call's trailing messages
+        # stay out because they remain in the history in native form.
         kept_verbatim = to_keep[: len(to_keep) - len(structured_tail)]
         archived = _without_prior_summaries(
             _verbatim_prefix(to_summarize, messages, verbatim_source)
@@ -1423,8 +1417,8 @@ def _find_first_user_message(messages: "list[ModelMessage]") -> Any:
     Compaction's own output does not count as the user speaking. A summary and a
     rendered tail are one turn in the history (`ensure_alternating_roles` merges
     them), so a naive "first user message" match finds the *previous compaction*
-    and carries its whole tail forward — 88,000 tokens of it on a real session —
-    while the summary that replaced it is re-derived right beside it.
+    and carries its whole tail forward while the summary that replaced it is
+    re-derived right beside it.
     """
     # lazy: zrb internal (heavy via transitive)
     from zrb.llm.engine.agent.types import ModelRequest, UserPromptPart

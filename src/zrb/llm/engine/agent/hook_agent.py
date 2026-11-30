@@ -165,14 +165,10 @@ def _agent_hook_input(context: HookContext, config: AgentHookConfig) -> str:
     return f"{text}\n\n{note}" if note else text
 
 
-# A hook's opening request is read with nothing cached behind it, so the cap on
-# its transcript is the cheapest cut available: #989 measured the transcript at
-# 24–58% tool returns against 1–11% tool calls by number, which is why the
-# returns carry the larger cut. Calls were left whole for that reason and no
-# longer are: by size one `Write` or board write carries the whole deliverable
-# in its arguments, so they are capped too.
-#
-# The head and the arguments are settings — `LLM_HOOK_TOOL_RETURN_HEAD_CHARS`,
+# A hook's opening request is read with nothing cached behind it, so its
+# transcript is cut by size: tool returns are the larger share, and one `Write`
+# or board write carries the whole deliverable in its arguments. The head and
+# the arguments are settings — `LLM_HOOK_TOOL_RETURN_HEAD_CHARS`,
 # `LLM_HOOK_TOOL_CALL_ARGS_CHARS`, and a per-hook key each — because the
 # deployment pays the prompt. The tail is not: a return keeps both ends because
 # a head-only cut can invert what it said, so the tail is the shape of the cut

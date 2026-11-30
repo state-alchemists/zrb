@@ -1,45 +1,32 @@
 """The ``purpose`` argument a tool call carries, in one place.
 
-A listener hears a short line when a tool starts. A call's own ``purpose`` is
-the best of those lines — it says what the call is *for*, which a tool name and
-its arguments only imply — and `zrb.llm.presentation.speech.progress` speaks it in preference
-to the tool's phrase.
-
-**No tool body reads it.** It is not a parameter to the work, it is the spoken
-frame around it: the narrator reads it from the call's arguments before the
-tool runs, so a declaration is the whole implementation.
+A listener hears a short line when a tool starts, and a call's own ``purpose``
+is the best of those lines: it says what the call is *for*, which a tool name
+and its arguments only imply. **No tool body reads it** — it is the spoken
+frame around the work, read by the narrator from the call's arguments before
+the tool runs.
 
 A tool that acts declares one through `requires_purpose`, so the model must
 write the line. A tool that does not act declares it too, with a default: the
-description below is a standing instruction, and a model that reads it fills the
-argument on every call — including on a lookup, where the tool never asked. A
-schema that leaves it out turns that instruction into a validation error instead
-of the work: on 2026-11-12, 7 of the 13 tool errors in 517 calls were exactly
-`extra_forbidden` on `purpose`, 5 of them `SearchSkill`'s, and each one cost a
-retried round plus a full context re-send. `zrb.llm.presentation.speech.progress` speaks the
-line whenever a call carries one, so declaring it on a tool that does not act
-adds nothing a listener hears and removes what the model cannot say.
+description is a standing instruction a model fills on every call, and a schema
+that leaves the argument out turns that instruction into a validation error
+instead of the work.
 
-Naming the tools one by one does not close it. A tool a user writes, or a
-plugin's, has never heard of the narrator, and the instruction it never read is
-still obeyed: `add_optional_purpose` gives every wrapped tool an optional
-`purpose` so that obeying it can never be wrong, and
-`zrb.llm.engine.agent.common.create_safe_wrapper` applies it to every tool zrb builds —
-which is why the four declarations above are a courtesy to readers of those
-files, not the fix.
+Naming the tools one by one does not close it: a tool a user writes, or a
+plugin's, never heard of the narrator, and the instruction it never read is
+still obeyed. `add_optional_purpose` gives every wrapped tool an optional
+`purpose`, so obeying it can never be wrong, and `create_safe_wrapper` applies
+it to every tool zrb builds.
 
-A toolset that owns its own schema is not built here at all. An MCP server
-publishes JSON, not a Python signature, so the argument is added to its schema by
-`with_declared_purpose` and — because the server never asked for it — dropped
-again before the call is forwarded
-(`zrb.llm.capabilities.tool.mcp.add_purpose_to_mcp_tools`). It is required there, not optional:
-the description above says "Always fill this", and a schema whose properties are
-all required stays eligible for a provider's strict mode.
+A toolset that owns its own schema is not built here. An MCP server publishes
+JSON, not a Python signature, so `with_declared_purpose` adds the argument to
+its schema and drops it again before the call is forwarded. It is required
+there because the description says "Always fill this", and a schema whose
+properties are all required stays eligible for a provider's strict mode.
 
-The wording lives here rather than beside each tool because it is one contract
-read at one place: it is folded into every declaring tool's schema, so editing
-it changes what the model is asked for everywhere at once. Which tools must
-declare one is
+The wording lives here because it is folded into every declaring tool's schema,
+so editing it changes what the model is asked for everywhere at once. Which
+tools must declare one is
 `test_every_tool_outside_the_harness_says_what_the_call_is_for` in
 `test/llm/orchestration/test_common_tools.py`.
 """

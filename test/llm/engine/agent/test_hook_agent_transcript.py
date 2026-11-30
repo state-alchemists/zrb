@@ -26,14 +26,14 @@ from zrb.llm.engine.agent.hook_agent import _event_text, create_agent_hook
 
 @pytest.mark.asyncio
 async def test_a_hook_reads_a_capped_transcript_without_the_writers_thinking():
-    """The reviewer is handed the turn, with one cap on it (#989).
+    """The reviewer is handed the turn, with one cap on it.
 
     A hook fires outside the turn loop, so its opening request reads no cached
-    prefix and pays nearly all of its prompt fresh; the measured turns were
-    24–58% tool returns and 1–11% tool calls, which is where the cap goes. Both
-    ends of a return survive with the gap named — a head-only cut can invert
-    what the return said — and a memory tool's return arrives whole, because
-    that is what a claim is read out of.
+    prefix and pays nearly all of its prompt fresh; tool returns are the larger
+    share by size, which is where the cap goes. Both ends of a return survive
+    with the gap named — a head-only cut can invert what the return said — and a
+    memory tool's return arrives whole, because that is what a claim is read out
+    of.
     """
     shell_output = "HEAD-MARK" + "x" * 5_000 + "TAIL-MARK"
     memory_output = "MEMORY-HEAD" + "y" * 5_000 + "MEMORY-TAIL"
@@ -79,14 +79,14 @@ async def test_a_hook_reads_a_capped_transcript_without_the_writers_thinking():
 
 @pytest.mark.asyncio
 async def test_a_hook_reads_capped_arguments_and_a_config_can_keep_them_whole():
-    """The arguments are the turn's other large thing, and now carry a budget.
+    """The arguments are the turn's other large thing, and carry a budget.
 
-    #989 counted tool calls at 1–11% of a transcript *by number*, which is why
-    they were left whole; by size one `Write` or board write holds the whole
-    deliverable, and that is the largest single item a turn hands a reader. Both
-    ends survive — the path at the front, the content at the back — and a hook
-    whose config names its own policy is rendered through that instead, so a
-    reviewer that needs the whole argument can still ask for it.
+    By number a tool call is a small slice of a transcript, but by size one
+    `Write` or board write holds the whole deliverable — the largest single item
+    a turn hands a reader. Both ends survive — the path at the front, the
+    content at the back — and a hook whose config names its own policy is
+    rendered through that instead, so a reviewer that needs the whole argument
+    can still ask for it.
     """
     write_body = "HEAD-MARK" + "z" * 6_000 + "TAIL-MARK"
     turn = [

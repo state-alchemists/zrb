@@ -1,36 +1,26 @@
 """One log row per model request, so a turn's spend can be read where it was made.
 
 `usage_log` writes one line per *round* — a turn's requests summed into a single
-number — and that is the right line for a bill. It cannot say why the round cost
-what it did: a round of fifty-four requests is one line, and whether the input
-rose because the history grew, because a tool returned something enormous, or
-because zrb resent a prefix it had rewritten is invisible at that size.
+number — and that is the right line for a bill, but it cannot say why the round
+cost what it did: a round of fifty-four requests is one line, and whether the
+input rose because the history grew or because a tool returned something
+enormous is invisible at that size.
 
-So this module writes a second file beside the first, `request-YYYY-MM.jsonl`,
-one line per model request. Two fields carry what the sum cannot:
-
-`reason` says what the request is in its turn — the opening of the turn, a
-follow-up after a tool returned, a resend after a stream error, a round that
-resumes a deferred approval, or a round an extension kept going.
-
-`prompt_hash` is a digest of the messages as sent, and it settles the
-zero-cache read mid-session. Two requests with the same digest and a
-different cache read sent the same prompt and were answered differently, which
-is the provider's doing; a digest that changes while `prompt_messages` stays
-put says zrb rewrote the prefix in place, which is zrb's.
-
-The two logs join on `turn`, the id `TurnCursor.turn_id` gives every round of
-one turn and `UsageRecord.turn` carries onto the summed line.
+So this module writes `request-YYYY-MM.jsonl`, one line per model request.
+`reason` names what the request is in its turn — opening, follow-up, a resend
+after an error, a deferred approval, an extension. `prompt_hash` is a digest of
+the messages as sent: two requests with the same digest and a different cache
+read were answered differently by the provider, while a digest that changes
+around an unchanged prompt is zrb rewriting the prefix. The two logs join on
+`turn`, which `TurnCursor.turn_id` gives every round and `UsageRecord.turn`
+carries onto the summed line.
 
 Only numbers, a reason and a digest are written — never prompt text. The digest
-covers what the provider was sent: the messages' parts and the request's
-instructions, since a prompt whose instructions changed is a prompt the cache
-cannot match. Bookkeeping it does not receive is stripped first — part and
-message timestamps, the metadata zrb hangs on a message, provider details,
-response ids, and what a response cost — because a retry rebuilds those, and a
-digest that folded them in would report every resend as a changed prompt. Tool
-definitions are left out entirely: they are not part of the message list, and
-they are constant per configuration and priced separately (ADR-0058).
+covers the messages' parts and the request's instructions, and strips the
+bookkeeping the provider does not receive (part and message timestamps,
+metadata, response ids, cost), because a retry rebuilds those. Tool definitions
+are left out: they are not part of the message list and are priced separately
+(ADR-0058).
 """
 
 from __future__ import annotations
@@ -274,28 +264,23 @@ def record_standalone_requests(
     The auxiliary call sites — the hooks, the shell judge, the namer, the
     summarizer, a side question, dictation's judge, speech — run an agent
     themselves and never enter the turn loop, so `record_round_requests` never
-    sees them. Each of them writes one summed line through `record_agent_usage`,
-    which answers the bill and cannot say which of them spent it; these rows say
-    that, and carry the digest that says whether the prompt was paid again.
+    sees them. Their summed line answers the bill but cannot say which of them
+    spent it; these rows say that, and carry the digest that says whether the
+    prompt was paid again.
 
     *reason* names the call site. Such a run has no turn of its own, so one is
     minted here: a call's rows join on it, and it joins nothing else. A later
-    request inside the same run is filed as a follow-up, the same way a round's
-    are.
+    request inside the same run is filed as a follow-up, the way a round's are.
 
-    *component* is the name the site also gives `record_agent_usage`, and it is
-    required because these calls run *beside* a turn rather than inside it: the
-    ambient component is whatever the turn set, so reading it here would file a
-    hook's tokens under the main agent and leave the request row disagreeing
-    with the summed line it is meant to explain. Both writers are handed the
-    same constant, which is the one way the two cannot drift.
+    *component* is the name the site also gives `record_agent_usage`, required
+    because these calls run *beside* a turn rather than inside it: the ambient
+    component is whatever the turn set, so reading it here would file a hook's
+    tokens under the main agent. Both writers are handed the same constant, which
+    is the one way the two cannot drift.
 
-    *history* is what the run was handed as `message_history`, when it was
-    handed one: a side question reads the conversation so far and sends it with
-    the question, so a row that folded an empty history would report a prompt of
-    one message for a prompt that carried the conversation. Only the run's own
-    requests get rows — the history is folded into the count and the digest
-    without being yielded, the way a turn's earlier rounds are.
+    *history* is what the run was handed as `message_history`, folded into the
+    count and the digest without being yielded. Only the run's own requests get
+    rows, the way a turn's earlier rounds are.
 
     A result that cannot give its messages writes no rows rather than a guessed
     one, the same rule the turn's writer follows.

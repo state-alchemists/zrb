@@ -73,19 +73,11 @@ _HOUR = re.compile(r"\b(?:[01]\d|2[0-3]):[0-5]\d\b")
 
 # Markers that only make sense as instructions to a model. A memory is read back
 # inside a later prompt, so a line holding one is a poisoned fact, not a claim.
-#
-# This is a tripwire, not a proof. A blocklist of phrasings cannot be complete,
-# and a claim may legitimately quote an imperative ("Go said: retry, don't read
-# the code"), so the list holds only text that cannot appear in a claim about the
-# world: prompt syntax, an override of earlier instructions, and the assignment of
-# a role. The rest of the defence is structural — the injected block says its
-# lines are data, and `render` drops any line that trips this check.
-# Containers the prompt uses. Both an opening and a closing tag are refused: a
-# closing one is the dangerous half, because it terminates the block and leaves
-# whatever follows reading as ordinary text rather than as data. The two journal
-# tags stay listed after the journal itself is gone: an older conversation still
-# in a history carries blocks wearing them, and a claim quoting one of those is
-# the same escape as a claim quoting `<memory>`.
+# This is a tripwire, not a proof: the list holds only text that cannot appear
+# in a claim about the world — prompt syntax, an override of earlier
+# instructions, and the assignment of a role. Containers are refused at both
+# ends, because a closing tag terminates the block; the journal tags stay listed
+# so an older history's blocks are still read as data.
 _CONTAINER_TAGS = ("memory", "journal-index", "journal-claims", "live-context")
 
 _INSTRUCTION_MARKERS = (
@@ -510,8 +502,8 @@ def rewrite_not_compacted(
 
     A rewrite is the one write that skips `body_overflow`, so it is the one that
     can carry a page to its ceiling and leave the next paragraph with nothing: a
-    day rewritten to 7,980 of 8,000 every turn compacts forever and frees nothing,
-    and the writer that arrives next is the one refused.
+    day rewritten to just under the compaction point every turn compacts forever
+    and frees nothing, and the writer that arrives next is the one refused.
 
     Two shapes end there. From a page past the point a rewrite *is* a compaction
     and has to behave like one, so it has to free something. From a page under it

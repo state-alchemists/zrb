@@ -103,9 +103,7 @@ def _get_latex_tools():
 
 def convert_math_to_unicode(
     text: str,
-) -> (
-    str
-):  # noqa: C901 -- registration/factory fn; mccabe sums nested handlers into this line, radon scores each separately (near-trivial on its own)
+) -> str:  # noqa: C901 -- closure-inflated factory; radon score <= 4
     """Convert `$...$` / `$$...$$` LaTeX math spans in `text` to Unicode.
 
     Fenced code blocks and inline code spans are masked out first, so a `$`

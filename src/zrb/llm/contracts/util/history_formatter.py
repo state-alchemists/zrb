@@ -478,7 +478,6 @@ def _format_args_whole(args, full: bool) -> str:
     if is_empty_tool_args(args):
         return "{}"
     if isinstance(args, dict):
-        # Remove 'dummy' key if present (schema sanitization artifact)
         args_clean = {k: v for k, v in args.items() if k != "dummy"}
         return _dump_truncated(args_clean, full=full)
     if isinstance(args, str):

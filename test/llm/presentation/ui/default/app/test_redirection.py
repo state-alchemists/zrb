@@ -28,7 +28,6 @@ def test_global_stream_capture_start_stop():
     """Test starting and stopping capture."""
     capture = GlobalStreamCapture()
 
-    # Start capture
     capture.start()
     assert capture.capturing is True
     assert capture.thread is not None
@@ -36,12 +35,10 @@ def test_global_stream_capture_start_stop():
     assert capture.pipe_r is not None
     assert capture.pipe_w is not None
 
-    # Stop capture
     capture.stop()
     assert capture.capturing is False
     assert capture.thread is None
     # pipe_r is closed by _reader context manager but variable may still hold fd
-    # pipe_w should be None
     assert capture.pipe_w is None
 
 
@@ -76,7 +73,6 @@ def test_global_stream_capture_double_stop():
     assert capture.capturing is False
     assert capture.thread is None
     # pipe_r is closed by _reader context manager but variable may still hold fd
-    # pipe_w should be None
     assert capture.pipe_w is None
 
 
@@ -86,7 +82,6 @@ def test_global_stream_capture_buffer_output():
 
     capture.start()
 
-    # Print something while capture is active
     print("Test output 1")
     print("Test output 2")
     sys.stdout.flush()
@@ -94,7 +89,6 @@ def test_global_stream_capture_buffer_output():
     # Give reader thread time to process
     time.sleep(0.1)
 
-    # Check buffered output
     buffered = capture.get_buffered_output()
     assert "Test output 1" in buffered
     assert "Test output 2" in buffered
@@ -130,7 +124,6 @@ def test_global_stream_capture_get_original_stdout():
     assert hasattr(original_stdout, "write")
     assert hasattr(original_stdout, "close")
 
-    # Write to it
     original_stdout.write("Test\n")
     original_stdout.flush()
     original_stdout.close()

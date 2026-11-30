@@ -30,9 +30,8 @@ def test_lex_document_with_ansi_reset():
 
     tokens = get_line(0)
     assert len(tokens) == 2
-    # First token: red text
     assert tokens[0] == ("#ff0000", "Red")
-    # Second token: normal text after reset (reset doesn't create a token)
+    # A reset does not create a token
     assert tokens[1] == ("", " Normal")
 
 

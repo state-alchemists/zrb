@@ -20,13 +20,11 @@ async def gather_isolated(*coros: Any) -> list[Any]:
     siblings settle before the first one that failed is re-raised. Use
     ``gather_fail_fast`` where a sibling may never return on its own.
 
-    A cancelled sibling is one of those failures, and deciding that is the point
-    of this docstring (review of the tree, 2026-11-28). ``asyncio.gather`` with
+    A cancelled sibling is one of those failures. ``asyncio.gather`` with
     ``return_exceptions=True`` reports a child cancelled on its own as a
-    ``CancelledError`` *value*, which is not a completion and must not be handed
-    back as one: `execute_root_tasks` reads a cancelled root task as the run
-    being stopped, and swallowing it finished the session quietly instead of
-    reporting the cancellation. So it is raised after the siblings settle.
+    ``CancelledError`` *value*, which is not a completion: `execute_root_tasks`
+    reads a cancelled root task as the run being stopped, so it is raised after
+    the siblings settle.
 
     That does not make a sibling's cancellation the caller's: a caller cancelled
     while it waits gets its own ``CancelledError`` out of the ``await``, before
