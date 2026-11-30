@@ -110,6 +110,12 @@ class TranscriptPolicy:
     tool_return_tail_chars: int = 0
     tool_return_keep: frozenset[str] = frozenset()
     include_thinking: bool = True
+    #: Characters one tool call's rendered arguments are cut to, both ends kept.
+    #: `0` keeps every argument whole. Returns carry most of a transcript's
+    #: characters, but a `Write` or a board write carries the whole deliverable
+    #: in its arguments, so a reader handed capped returns and whole arguments
+    #: still pays for the largest thing the turn produced.
+    tool_call_args_chars: int = 0
 
     def tool_return_cap(
         self, tool_name: str | None, outcome: str
@@ -120,6 +126,19 @@ class TranscriptPolicy:
         if tool_name in self.tool_return_keep or outcome != "success":
             return None
         return self.tool_return_head_chars, self.tool_return_tail_chars
+
+    def tool_call_args_cap(self) -> tuple[int, int] | None:
+        """The ``(head, tail)`` one call's arguments are cut to, or ``None``.
+
+        Both ends are kept for a return's reason and one of its own: the path,
+        the pattern and the command are at the front, while the content of a
+        `Write` is read from its end as often as from its start.
+        """
+        if self.tool_call_args_chars <= 0:
+            return None
+        # Three fifths at the front, the same shape as the return caps' 1,200/800.
+        head = self.tool_call_args_chars * 3 // 5
+        return head, self.tool_call_args_chars - head
 
 
 def format_history_as_text(
@@ -305,7 +324,7 @@ def _format_response(
 
     tool_call_parts = [p for p in parts if getattr(p, "part_kind", None) == "tool-call"]
     for part in tool_call_parts:
-        lines.extend(_format_tool_call(part, pending_tool_calls, full))
+        lines.extend(_format_tool_call(part, pending_tool_calls, full, policy))
 
     if model_name:
         lines.append(f"  🎯 Model: {model_name}")
@@ -334,7 +353,10 @@ def _format_thinking(
 
 
 def _format_tool_call(
-    part, pending_tool_calls: dict[str, str], full: bool = False
+    part,
+    pending_tool_calls: dict[str, str],
+    full: bool = False,
+    policy: TranscriptPolicy | None = None,
 ) -> list[str]:
     """Format a ToolCallPart as ``🧰 {tool_call_id} | {tool_name} {args}``."""
     lines = []
@@ -345,7 +367,7 @@ def _format_tool_call(
     if tool_call_id and tool_name:
         pending_tool_calls[tool_call_id] = tool_name
 
-    args_str = format_args(args, full=full)
+    args_str = format_args(args, full=full, policy=policy)
     id_display = tool_call_id or "?"
     name_display = tool_name or "unknown"
 
@@ -436,8 +458,23 @@ def truncate(text: str, max_length: int | None = None) -> str:
     return truncate_display(text, max_length)
 
 
-def format_args(args, full: bool = False) -> str:
-    """Format tool call arguments for display; ``full`` skips truncation."""
+def format_args(
+    args, full: bool = False, policy: TranscriptPolicy | None = None
+) -> str:
+    """Format tool call arguments for display; ``full`` skips truncation.
+
+    A policy adds one cap on the rendered text, and only to a ``full`` render: a
+    preview cut to 50 characters was never the cost this is for.
+    """
+    text = _format_args_whole(args, full)
+    cap = policy.tool_call_args_cap() if policy is not None and full else None
+    if cap is None:
+        return text
+    return truncate_head_tail(text, *cap)
+
+
+def _format_args_whole(args, full: bool) -> str:
+    """The arguments as one string, cut only by the width of a preview."""
     if is_empty_tool_args(args):
         return "{}"
     if isinstance(args, dict):

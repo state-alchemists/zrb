@@ -13,6 +13,7 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
+from zrb.config.config import CFG
 from zrb.context.context import Context
 from zrb.context.shared_context import SharedContext
 from zrb.llm.capabilities.hook.agent_hook_registry import register_agent_hook_builder
@@ -154,7 +155,7 @@ def _agent_hook_input(context: HookContext, config: AgentHookConfig) -> str:
     hook's own write is what reports the failure, and a reviewer that never ran
     would be a worse answer than one that ran without the extra paragraph.
     """
-    text = _event_text(context)
+    text = _event_text(context, config)
     try:
         note = config.input_note(context).strip() if config.input_note else ""
     except OSError:
@@ -174,7 +175,25 @@ _HOOK_TOOL_RETURN_TAIL_CHARS = 800
 _MEMORY_TOOL_NAMES = frozenset({"SearchMemory", "Remember", "Forget"})
 
 
-def _event_text(context: HookContext) -> str:
+def _default_render_policy() -> TranscriptPolicy:
+    """The policy a hook renders through when its config names none.
+
+    Read at call time, not fixed beside the config: a config is built once and
+    outlives many turns, and `/set` can move this knob mid-session.
+    """
+    # lazy: heavy third-party (transitively imports pydantic_ai)
+    from zrb.llm.contracts.util.history_formatter import TranscriptPolicy
+
+    return TranscriptPolicy(
+        tool_return_head_chars=_HOOK_TOOL_RETURN_HEAD_CHARS,
+        tool_return_tail_chars=_HOOK_TOOL_RETURN_TAIL_CHARS,
+        tool_return_keep=_MEMORY_TOOL_NAMES,
+        include_thinking=False,
+        tool_call_args_chars=CFG.LLM_HOOK_TOOL_ARGS_CHARS,
+    )
+
+
+def _event_text(context: HookContext, config: AgentHookConfig) -> str:
     """The event's own payload, as text an agent can read.
 
     A transcript is rendered whole with one cap on it: tool returns are cut to
@@ -185,6 +204,11 @@ def _event_text(context: HookContext) -> str:
     are where most of those tokens are, and the thinking is what a second
     reader is meant to be free of. Whatever `input_note` appends is outside the
     transcript and is never capped.
+
+    A config that names its own `render_policy` renders through that instead:
+    the reviewer that writes memories wants the turn whole, while a hook that
+    reads one claim out of it wants the arguments. One policy per hook, because
+    no single cut suits both.
     """
     payload = context.event_data
     if isinstance(payload, dict):
@@ -192,16 +216,10 @@ def _event_text(context: HookContext) -> str:
         if messages:
             # lazy: heavy third-party (transitively imports pydantic_ai)
             from zrb.llm.contracts.util.history_formatter import (
-                TranscriptPolicy,
                 format_history_as_text,
             )
 
-            policy = TranscriptPolicy(
-                tool_return_head_chars=_HOOK_TOOL_RETURN_HEAD_CHARS,
-                tool_return_tail_chars=_HOOK_TOOL_RETURN_TAIL_CHARS,
-                tool_return_keep=_MEMORY_TOOL_NAMES,
-                include_thinking=False,
-            )
+            policy = config.render_policy or _default_render_policy()
             return format_history_as_text(messages, full=True, policy=policy)
     if payload:
         return str(payload)

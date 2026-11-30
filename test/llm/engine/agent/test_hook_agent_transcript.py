@@ -19,7 +19,8 @@ from test_hook_agent import _agent_returning, _patched_agent
 from zrb.llm.capabilities.hook.contracts.interface import HookContext
 from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
-from zrb.llm.engine.agent.hook_agent import create_agent_hook
+from zrb.llm.contracts.util.history_formatter import TranscriptPolicy
+from zrb.llm.engine.agent.hook_agent import _event_text, create_agent_hook
 
 
 @pytest.mark.asyncio
@@ -73,3 +74,40 @@ async def test_a_hook_reads_a_capped_transcript_without_the_writers_thinking():
     assert "TRUNCATED" in user_input
     assert memory_output in user_input
     assert "deliberation" not in user_input
+
+
+@pytest.mark.asyncio
+async def test_a_hook_reads_capped_arguments_and_a_config_can_keep_them_whole():
+    """The arguments are the turn's other large thing, and now carry a budget.
+
+    #989 counted tool calls at 1–11% of a transcript *by number*, which is why
+    they were left whole; by size one `Write` or board write holds the whole
+    deliverable, and that is the largest single item a turn hands a reader. Both
+    ends survive — the path at the front, the content at the back — and a hook
+    whose config names its own policy is rendered through that instead, so a
+    reviewer that needs the whole argument can still ask for it.
+    """
+    write_body = "HEAD-MARK" + "z" * 6_000 + "TAIL-MARK"
+    turn = [
+        ModelResponse(
+            parts=[
+                ToolCallPart(
+                    tool_name="Write",
+                    args={"path": "some/file.txt", "content": write_body},
+                    tool_call_id="c1",
+                ),
+            ]
+        ),
+    ]
+    context = HookContext(event=HookEvent.STOP, event_data={"turn": turn})
+
+    capped = _event_text(context, AgentHookConfig(system_prompt="sp"))
+    assert "some/file.txt" in capped
+    assert "TRUNCATED" in capped
+    assert write_body not in capped
+    assert "TAIL-MARK" in capped
+
+    whole = _event_text(
+        context, AgentHookConfig(system_prompt="sp", render_policy=TranscriptPolicy())
+    )
+    assert write_body in whole

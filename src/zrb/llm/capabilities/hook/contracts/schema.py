@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from pydantic_ai.models import Model
 
     from zrb.llm.capabilities.hook.contracts.interface import HookContext
+    from zrb.llm.contracts.util.history_formatter import TranscriptPolicy
 
 
 class MatcherConfig:
@@ -66,6 +67,7 @@ class AgentHookConfig:
         model: "str | Model | None" = None,
         auto_approve: bool = False,
         input_note: "Callable[[HookContext], str] | None" = None,
+        render_policy: "TranscriptPolicy | None" = None,
     ):
         self.system_prompt = system_prompt
         self.tools = tools if tools is not None else []
@@ -75,6 +77,12 @@ class AgentHookConfig:
         # and outlives many turns, so a note is a function of the context and the
         # store, never a string fixed at registration.
         self.input_note = input_note
+        # How this hook's event is rendered into its opening prompt, when the
+        # hook knows better than the default in `engine/agent/hook_agent.py`: a
+        # reviewer that writes memories needs the turn whole, a judge reading a
+        # claim needs the arguments more than the returns. `None` takes that
+        # default.
+        self.render_policy = render_policy
         # A hook runs without a UI and outside the approval cascade, so a tool
         # call it makes is returned as a deferred request nobody answers and the
         # tool never runs. `auto_approve` runs the hook's agent with yolo, which
