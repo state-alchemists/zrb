@@ -347,7 +347,7 @@ def _format_todo_lines(todos_data: "dict[str, Any]") -> list[str]:
 def _todo_manager():
     """The `TodoManager` singleton, resolved at render time rather than import."""
     # lazy: transitively heavy via internal — `tool/plan.py` imports pydantic
-    # (~50ms on every `import zrb`).
+    # on every `import zrb`.
     from zrb.llm.capabilities.tool.plan import todo_manager
 
     return todo_manager
@@ -384,7 +384,7 @@ def _background_process_lines() -> list[str]:
     """
     try:
         # lazy: transitively heavy via internal — the shell tool pulls
-        # pydantic (~50ms on every `import zrb`).
+        # pydantic on every `import zrb`.
         from zrb.llm.capabilities.tool.shell.background import (
             get_shell_background_registry,
         )

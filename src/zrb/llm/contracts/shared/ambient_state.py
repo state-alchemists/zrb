@@ -8,7 +8,7 @@ from zrb.llm.contracts.shared.input_source import InputProvenance
 from zrb.util.string.name import get_conversation_key
 
 # Declared here, not in `ask.py`/`worktree.py`, so `live_context.py` can read
-# them on the `import zrb` path without loading pydantic (~55ms).
+# them on the `import zrb` path without loading pydantic.
 active_worktree: ContextVar[str] = ContextVar("zrb_active_worktree", default="")
 
 interactive_mode: ContextVar[bool] = ContextVar("zrb_interactive_mode", default=True)

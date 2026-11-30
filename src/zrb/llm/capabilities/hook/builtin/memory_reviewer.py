@@ -74,8 +74,8 @@ _INTERRUPT_NAME = "memory-interrupt-log"
 # before a reply" would be false in the second.
 INTERRUPTED_LOG_TEXT = "the turn was cancelled"
 
-# A tool-calling round trip takes ~15s on a small model; shutdown waits this long
-# before cancelling, so a one-shot `zrb llm chat` does not kill the reviewer.
+# Shutdown waits this long before cancelling, so a one-shot `zrb llm chat` does
+# not kill the reviewer mid-round.
 _TIMEOUT_SECONDS = 90
 
 # The log line's text, taken from the reply's first sentence. Long enough to

@@ -59,9 +59,9 @@ MODEL_ERRORS = (
     MemoryError,
 )
 
-#: How long the child is given to start and to load the model: a cold load is
-#: ~20 s on a slow disk, and the number is generous so a slow machine is not
-#: mistaken for a broken one.
+#: How long the child is given to start and to load the model: a cold load takes
+#: a while, and the number is generous so a slow machine is not mistaken for a
+#: broken one.
 READY_TIMEOUT_SECONDS = 120.0
 
 #: How long one readiness poll waits before the worker's closed flag is read
@@ -83,9 +83,9 @@ STOP_GRACE_SECONDS = 1.0
 #: session without tones until it ends.
 CLIP_ERRORS_BEFORE_RESTART = 2
 
-#: How long one clip's classification may take. Measured at ~0.3 s, so a child
-#: silent this long is wedged, not slow. The turn waits for its tone, so this is
-#: also the longest a wedged child can hold a reply back.
+#: How long one clip's classification may take. A child silent this long is
+#: wedged, not slow. The turn waits for its tone, so this is also the longest a
+#: wedged child can hold a reply back.
 CLASSIFY_TIMEOUT_SECONDS = 5.0
 
 #: How many times a child may die before the tone is given up on for the
@@ -277,11 +277,11 @@ class EmotionWorker:
             try:
                 connection.send(samples)
                 if not connection.poll(CLASSIFY_TIMEOUT_SECONDS):
-                    # A child that says nothing for a clip is wedged, not slow
-                    # (the measurement is ~0.3 s), and it will not answer the
-                    # next clip either. It is stopped like a dead one: asking it
-                    # again would cost every later utterance the whole timeout
-                    # and keep its model resident for a worker nobody hears.
+                    # A child that says nothing for a clip is wedged, not slow,
+                    # and it will not answer the next clip either. It is stopped
+                    # like a dead one: asking it again would cost every later
+                    # utterance the whole timeout and keep its model resident
+                    # for a worker nobody hears.
                     self._forget_child()
                     raise ChildDiedError(
                         "the emotion worker said nothing for "

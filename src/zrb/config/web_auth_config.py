@@ -219,7 +219,7 @@ web_auth_config = WebAuthConfig()
 def _user_cls() -> type["User"]:
     # lazy: transitively heavy -- web_schema/user.py declares a pydantic model,
     # so importing it eagerly pulled pydantic.main and the schema-construction
-    # machinery into every `import zrb` (~19ms). Every annotation in this
+    # machinery into every `import zrb`. Every annotation in this
     # module is already a string, so these three constructions are the only
     # sites that need the real class.
     from zrb.runner.web_schema.user import User

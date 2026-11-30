@@ -2,8 +2,7 @@
 
 Every `zrb` run imports `zrb.builtin`, so `zrb.builtin.llm.chat` — which
 constructs an `LLMChatTask` out of pydantic, pydantic-ai and the whole
-`zrb.llm` tree — would be paid by every command, `zrb --help` included,
-measured at ~0.21s of the ~0.30s a help listing costs.
+`zrb.llm` tree — would be paid by every command, `zrb --help` included.
 
 The task is registered here as a `LazyTask` stand-in instead: the CLI tree reads
 its name and description, and `Group.extract_node` imports the real module the

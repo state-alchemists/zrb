@@ -20,7 +20,7 @@ class LLMLimitsMixin:
         self.DEFAULT_LLM_MAX_TOKEN_PER_MINUTE: str = "128000"
         self.DEFAULT_LLM_MAX_TOKEN_PER_REQUEST: str = "128000"
         self.DEFAULT_LLM_THROTTLE_SLEEP: str = "1.0"
-        # 300 gives ~4x headroom over the largest legitimate run (79 calls).
+        # Generous for a long run, still bounding a runaway loop.
         self.DEFAULT_LLM_MAX_REQUEST_PER_RUN: str = "300"
         # Mirrors LLM_MAX_AGENTS_IN_ROSTER: generous for real fan-out, still
         # bounding an unreasonable batch.
