@@ -1,6 +1,7 @@
 "Which LSP servers detection finds, and where it looks for them."
 
 import os
+from typing import NamedTuple
 
 import pytest
 
@@ -15,6 +16,45 @@ from zrb.llm.capabilities.lsp.configs import (
 def normcased(detected: dict[str, str]) -> dict[str, str]:
     "Detection results normcase-d, as :func:`lsp_on_path` reports them."
     return {name: os.path.normcase(path) for name, path in detected.items()}
+
+
+class WebServerPair(NamedTuple):
+    "The two registry entries serving one web language: maintained, then legacy."
+
+    language: str
+    file_name: str
+    maintained_key: str
+    maintained_binary: str
+    legacy_key: str
+    legacy_binary: str
+
+
+WEB_SERVER_PAIRS = [
+    WebServerPair(
+        language="html",
+        file_name="index.html",
+        maintained_key="html-language-server",
+        maintained_binary="vscode-html-language-server",
+        legacy_key="html-language-server-legacy",
+        legacy_binary="html-languageserver",
+    ),
+    WebServerPair(
+        language="css",
+        file_name="style.css",
+        maintained_key="css-language-server",
+        maintained_binary="vscode-css-language-server",
+        legacy_key="css-language-server-legacy",
+        legacy_binary="css-languageserver",
+    ),
+    WebServerPair(
+        language="json",
+        file_name="data.json",
+        maintained_key="json-language-server",
+        maintained_binary="vscode-json-language-server",
+        legacy_key="json-language-server-legacy",
+        legacy_binary="vscode-json-languageserver",
+    ),
+]
 
 
 def test_detect_available_lsp_servers(lsp_on_path):
@@ -307,3 +347,49 @@ class TestLSPServerConfigRegistryDetection:
         )
         assert config is not None
         assert config.name == "my-lang-lsp"
+
+
+@pytest.mark.parametrize("pair", WEB_SERVER_PAIRS, ids=lambda pair: pair.language)
+def test_a_web_language_reports_both_of_its_binaries(lsp_on_path, pair):
+    "Each binary has its own entry, so an installed one is never invisible."
+    installed = lsp_on_path(pair.maintained_binary, pair.legacy_binary)
+
+    available = normcased(detect_available_lsp_servers())
+
+    assert available[pair.maintained_key] == installed[pair.maintained_binary]
+    assert available[pair.legacy_key] == installed[pair.legacy_binary]
+
+
+@pytest.mark.parametrize("pair", WEB_SERVER_PAIRS, ids=lambda pair: pair.language)
+def test_the_maintained_web_binary_wins_when_both_are_installed(lsp_on_path, pair):
+    "Registry order decides: the maintained entry precedes the legacy one."
+    lsp_on_path(pair.maintained_binary, pair.legacy_binary)
+
+    config = get_lsp_config_for_file(pair.file_name)
+
+    assert config is not None
+    assert config.command[0] == pair.maintained_binary
+    assert config.name == pair.maintained_binary
+
+
+@pytest.mark.parametrize("pair", WEB_SERVER_PAIRS, ids=lambda pair: pair.language)
+def test_the_legacy_web_binary_alone_still_serves_its_language(lsp_on_path, pair):
+    "A machine that has only the older package keeps working unchanged."
+    lsp_on_path(pair.legacy_binary)
+
+    config = get_lsp_config_for_file(pair.file_name)
+
+    assert config is not None
+    assert config.command[0] == pair.legacy_binary
+
+
+@pytest.mark.parametrize("pair", WEB_SERVER_PAIRS, ids=lambda pair: pair.language)
+def test_neither_web_binary_installed_reports_nothing(lsp_on_path, pair):
+    "No stub on ``$PATH`` means neither entry claims the language."
+    lsp_on_path()
+
+    available = detect_available_lsp_servers()
+
+    assert pair.maintained_key not in available
+    assert pair.legacy_key not in available
+    assert get_lsp_config_for_file(pair.file_name) is None

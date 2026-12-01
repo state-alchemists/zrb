@@ -291,23 +291,45 @@ LSP_SERVER_CONFIGS: dict[str, LSPServerConfig] = {
         language_ids=["yaml"],
         file_extensions=[".yaml", ".yml"],
     ),
+    # JSON, HTML and CSS carry two entries each: the maintained binary from
+    # vscode-langservers-extracted first, then the older *-languageserver
+    # package a machine may still have instead. Registry order picks between
+    # them, so the first entry listed for a language is the one used.
     # JSON
     "json-language-server": LSPServerConfig(
-        name="json-language-server",
+        name="vscode-json-language-server",
+        command=["vscode-json-language-server", "--stdio"],
+        language_ids=["json"],
+        file_extensions=[".json", ".jsonc"],
+    ),
+    "json-language-server-legacy": LSPServerConfig(
+        name="vscode-json-languageserver",
         command=["vscode-json-languageserver", "--stdio"],
         language_ids=["json"],
         file_extensions=[".json", ".jsonc"],
     ),
     # HTML
     "html-language-server": LSPServerConfig(
-        name="html-language-server",
+        name="vscode-html-language-server",
+        command=["vscode-html-language-server", "--stdio"],
+        language_ids=["html"],
+        file_extensions=[".html", ".htm"],
+    ),
+    "html-language-server-legacy": LSPServerConfig(
+        name="html-languageserver",
         command=["html-languageserver", "--stdio"],
         language_ids=["html"],
         file_extensions=[".html", ".htm"],
     ),
     # CSS
     "css-language-server": LSPServerConfig(
-        name="css-language-server",
+        name="vscode-css-language-server",
+        command=["vscode-css-language-server", "--stdio"],
+        language_ids=["css", "scss", "less"],
+        file_extensions=[".css", ".scss", ".less"],
+    ),
+    "css-language-server-legacy": LSPServerConfig(
+        name="css-languageserver",
         command=["css-languageserver", "--stdio"],
         language_ids=["css", "scss", "less"],
         file_extensions=[".css", ".scss", ".less"],
