@@ -99,6 +99,31 @@ def has_spoken_block(text: str) -> bool:
     return _is_spoken_reply(text)
 
 
+def is_spoken_block_closed(text: str) -> bool:
+    """Whether *text* closes a `<spoken>` block it opened.
+
+    Decided by the same scan as the opening, so a tag written in code opens
+    nothing and closes nothing. A caller asks because one left open is read as
+    the rest of the reply too: everything after the tag reaches the ear. Two
+    blocks count by the last of them, since the one left open is the one that
+    swallows what follows.
+    """
+    scanner = _MarkerScanner()
+    cursor = 0
+    has_opened = False
+    is_open = False
+    while True:
+        found = scanner.find(text, cursor)
+        if found is None:
+            return has_opened and not is_open
+        if text[found[0] : found[1]] == OPEN_TAG:
+            has_opened = True
+            is_open = True
+        else:
+            is_open = False
+        cursor = found[1]
+
+
 class SpokenSplitter:
     """One reply's text, taken in the pieces it arrives in.
 

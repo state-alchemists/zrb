@@ -67,8 +67,9 @@ _VOLUME_STEP_PERCENT = 10
 # repaired, cut by a barge-in or muted between being written and being
 # listened to, and a notice that names a delivery would be wrong in some of those.
 _MISSED_BLOCK_NOTICE = (
-    "Your last reply opened no `<spoken>` block. While speech is on, every "
-    "reply opens with one, before anything else."
+    "Your last reply opened no `<spoken>` block, or left one open. While "
+    "speech is on, every reply opens with one, before anything else, and "
+    "closes it before the detail."
 )
 
 
@@ -595,7 +596,8 @@ class SpeechSession:
         self._missed_block = wanted and bool(self._config.block_notice_enabled)
         if self._missed_block:
             logger.warning(
-                f"The reply opened no `<spoken>` block ({len(reply)} characters)."
+                f"The reply opened no `<spoken>` block, or left one open "
+                f"({len(reply)} characters)."
             )
 
 
