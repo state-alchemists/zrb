@@ -97,10 +97,12 @@ class TestRunZrbTaskTool:
         assert callable(func)
 
     def test_function_has_docstring(self):
-        """Test that function has docstring."""
+        """The description is read by the agent, so it says when to reach for a
+        task rather than compose the command itself."""
         func = create_run_zrb_task_tool()
         assert func.__doc__ is not None
-        assert "MANDATES" in func.__doc__ or "Executes" in func.__doc__
+        assert "Use it when" in func.__doc__
+        assert "Shell is for the rest" in func.__doc__
 
     def test_function_is_async(self):
         """Test that the returned function is async."""

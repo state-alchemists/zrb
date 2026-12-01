@@ -86,9 +86,8 @@ COMPONENT_SPEECH_REPAIR = "speech_repair"
 COMPONENT_OTHER = "other"
 """A call site that is not tagged yet."""
 
-# What every existing line was. Before this field existed only two modules wrote
-# one, so a line's kind names its component without a guess: a compaction line
-# was the summarizer, and everything else was the turn runner.
+# A line with no component names it by kind: only the summarizer wrote a
+# compaction line, and the turn runner wrote every other one.
 _LEGACY_COMPONENT = {
     KIND_SUMMARIZATION: COMPONENT_SUMMARIZER,
 }
@@ -271,7 +270,11 @@ class RoundBudget:
 
 @dataclass(frozen=True)
 class UsageRecord:
-    """One completed run, as it is written to the log."""
+    """One completed run, as it is written to the log.
+
+    A field added after a line was written reads back as its default, so an
+    empty value means "not recorded", not "nothing happened".
+    """
 
     timestamp: datetime
     model: str
@@ -287,25 +290,21 @@ class UsageRecord:
     unmeasured_requests: int
     duration_ms: int
     cost: float | None
-    # Which model call spent these tokens. A line written before this field
-    # existed reads back by its kind, which names it without a guess.
+    # Which model call spent these tokens. A line without one reads back by kind.
     component: str = COMPONENT_MAIN
     # The turn this line belongs to: the same id on every round of one turn and
-    # on the per-request rows underneath it (`request_log`). Absent on every
-    # line written before this field existed.
+    # on the per-request rows underneath it (`request_log`).
     turn: str = ""
     # Calls and failures per tool name. A line without them reads back as empty.
     tool_counts: dict[str, int] = field(default_factory=dict)
     tool_errors: dict[str, int] = field(default_factory=dict)
-    # Why a compaction ran. Absent on a turn, and on every line written before
-    # this field existed.
+    # Why a compaction ran. Absent on a turn.
     compaction: CompactionDetail | None = None
     # Where the input went, on the round that opened a turn. Absent on later
-    # rounds, on auxiliary calls, and on every line written before this field.
+    # rounds and on auxiliary calls.
     context: ContextComposition | None = None
     # What the trigger would have seen at this round's boundary. A dry run: no
-    # line carrying it sent anything different. Absent on auxiliary calls and on
-    # every line written before this field existed.
+    # line carrying it sent anything different. Absent on auxiliary calls.
     budget: RoundBudget | None = None
 
     @property
