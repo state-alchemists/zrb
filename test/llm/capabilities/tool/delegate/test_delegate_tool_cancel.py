@@ -200,8 +200,10 @@ def test_docstring_filters_denied_agent(two_agent_manager):
 def test_delegate_docstring_mentions_fan_out(two_agent_manager):
     tool = create_delegate_to_agent_tool(two_agent_manager)
     assert tool.__doc__ is not None
-    assert "FAN OUT" in tool.__doc__
-    assert "tasks" in tool.__doc__
+    # The description, not only the `tasks` field, has to teach the batch: a
+    # model reading the flat parameters alone sees one task at a time.
+    assert "tasks=[...]" in tool.__doc__
+    assert "not one call per unit" in tool.__doc__
 
 
 @pytest.mark.asyncio
