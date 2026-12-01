@@ -353,8 +353,6 @@ async def summarize_messages(
                 CFG.LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD
             )
 
-        # `agent` is kept for callers written against the old summarizer; the
-        # pruning path no longer asks a model anything, so it may be `None`.
         summarizer_agent = agent
         new_messages = []
         for msg in messages:

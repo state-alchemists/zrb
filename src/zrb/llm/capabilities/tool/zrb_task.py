@@ -105,6 +105,11 @@ def create_run_zrb_task_tool():
     zrb_cmd = CFG.ROOT_GROUP_NAME
     run_zrb_task.__name__ = f"Run{zrb_cmd.capitalize()}Task"
     run_zrb_task.__doc__ = (
-        f"Executes a {zrb_cmd} automation task by name. Provide all required args."
+        f"Runs a {zrb_cmd} task by the path its group listing shows, passing each "
+        "argument as `--flag value`.\n\n"
+        f"Use it when the work is a task this project already defines — its build, "
+        "test, deploy or generate step — instead of a command you would compose "
+        "yourself; Shell is for the rest. Call the listing tool first when the path "
+        "or the required flags are unknown."
     )
     return tag(run_zrb_task, Capability.EXECUTE)

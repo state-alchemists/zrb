@@ -352,7 +352,7 @@ _NO_LLM_CONFIG = (
     "`CFG.LLM_API_KEY`, ...) and models resolve through `model_resolver`."
 )
 
-# Names `from zrb import ...` used to offer, and what to use instead, so code
+# `from zrb import ...` names that are gone, and what to use instead, so code
 # written for an older zrb (or a plugin not yet updated) fails with directions.
 _RETIRED_EXPORTS = {
     "LLMConfig": _NO_LLM_CONFIG,
