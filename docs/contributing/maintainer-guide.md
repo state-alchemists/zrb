@@ -42,6 +42,8 @@ source .venv/bin/activate && poetry install
 
 Run `poetry lock` only after editing dependencies in `pyproject.toml`; it re-resolves and rewrites `poetry.lock`.
 
+Poetry **2.2 or newer** is what installs this project. Its name, version, description and authors are declared in `[project]` (PEP 621), and `[tool.poetry]` holds only the exclusions; a Poetry 1.x does not read `[project]`, so it reports those four fields as missing and installs nothing. `source ./project.sh` checks the version after activating the venv and installs a 2 there when it finds anything else.
+
 ### Running Tests
 
 Activate the virtual environment first (`source .venv/bin/activate`); every command below assumes it.

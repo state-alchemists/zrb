@@ -18,17 +18,21 @@ command_exists() {
 }
 
 
+poetry_reads_the_project() {
+    # The package's name, version, description and authors live in `[project]`, which is PEP 621 and
+    # which only Poetry 2 reads: a 1.x looks for them in `[tool.poetry]`, where this project keeps its
+    # exclusions and nothing else, and refuses to install anything -- naming four fields the file does
+    # have. That is what a VM printed on 2026-12-01, having carried a Poetry 1.8 since before the move.
+    # A missing poetry answers no as well, so one place covers both.
+    poetry --version 2>/dev/null | grep -q 'version 2\.'
+}
+
+
 init() {
     export PROJECT_DIR=$(pwd)
     export ZRB_INIT_SCRIPTS=""
     export ZRB_INIT_MODULES=""
     log_info "Setting project directory to ${PROJECT_DIR}"
-    if ! command_exists poetry
-    then
-        log_info 'Install poetry'
-        pip install --upgrade pip setuptools
-        pip install "poetry"
-    fi
     if [ ! -d "${PROJECT_DIR}/.venv" ]
     then
         log_info 'Creating virtual environment'
@@ -36,6 +40,15 @@ init() {
     fi
     log_info 'Activating virtual environment'
     source "${PROJECT_DIR}/.venv/bin/activate"
+    # After the activation, so that a poetry this installs is the one every later command finds: a
+    # machine whose own poetry is a 1.x would otherwise shadow it, and a read-only interpreter that
+    # refuses `pip install` (PEP 668) is not asked at all.
+    if ! poetry_reads_the_project
+    then
+        log_info 'Install poetry 2, which is what this project needs'
+        pip install --upgrade pip setuptools
+        pip install --upgrade "poetry>=2.2,<3"
+    fi
 }
 
 
