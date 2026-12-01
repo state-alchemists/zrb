@@ -6,7 +6,7 @@ import json
 import re
 from fnmatch import fnmatchcase
 
-from zrb.llm.contracts.util.spoken import has_spoken_block
+from zrb.llm.contracts.util.spoken import has_spoken_block, is_spoken_block_closed
 
 _FENCE_RE = re.compile(r"(```|~~~).*?\1", re.DOTALL)
 # A fence opening a line with no close runs to the end: a reply cut mid-code.
@@ -113,19 +113,24 @@ def without_blockquotes(text: str) -> str:
 def needs_spoken_block(text: str) -> bool:
     """Whether *text* should have marked a `<spoken>` block and did not.
 
-    A reply that opens one needs nothing more, even an empty one: it has said
-    what the ear gets. One that opens none is read whole — the *cleaned* text
-    below is what the voice receives — so it costs something when that text runs
-    past `WHOLE_READ_OK_CHARS`, or when the reply leans on what the cleaning
-    throws away: a table's numbers, a fenced block's command. The listener is
-    left with a sentence pointing at nothing.
+    A reply that opens one and closes it needs nothing more, even an empty one:
+    it has said what the ear gets. One that opens none is read whole — the
+    *cleaned* text below is what the voice receives — so it costs something when
+    that text runs past `WHOLE_READ_OK_CHARS`, or when the reply leans on what
+    the cleaning throws away: a table's numbers, a fenced block's command. The
+    listener is left with a sentence pointing at nothing.
+
+    One left open is neither: the voice reads from the tag to the end of the
+    reply, so the detail the block was for is said aloud as well.
 
     Both measures come from the text minus what the reply quoted: a quoted log
     is shown and never said, and counting it would report a reply too long to
     listen to when the listener hears one line.
     """
     if has_spoken_block(text):
-        return False
+        # A block left open is read as the rest of the reply too, so the detail
+        # it was for reaches the ear: a miss costs less than that.
+        return not is_spoken_block_closed(text)
     unquoted = without_blockquotes(text)
     return _has_eye_only_structure(unquoted) or (
         len(clean_for_speech(unquoted)) > WHOLE_READ_OK_CHARS

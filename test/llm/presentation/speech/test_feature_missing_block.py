@@ -67,6 +67,19 @@ async def test_a_reply_that_wanted_a_block_is_told_about_it_next_turn(caplog):
 
 
 @pytest.mark.asyncio
+async def test_a_reply_that_leaves_its_block_open_is_told_about_it_next_turn():
+    """A block left open is read as the rest of the reply too, so the detail the
+    block was for reaches the ear — the miss a block exists to stop."""
+    session = _session()
+
+    await session.handle_stop(
+        _stop("<spoken>The parser is fixed.\n\nThe detail nobody wants read out.")
+    )
+
+    assert "no `<spoken>` block" in session.create_live_context()
+
+
+@pytest.mark.asyncio
 async def test_a_reply_that_marked_a_block_is_not_told_off():
     """The block is what the rule asks for, so a reply carrying one is
     finished, however much eye-only material sits outside it."""

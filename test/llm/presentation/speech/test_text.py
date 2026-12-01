@@ -1,5 +1,6 @@
 import pytest
 
+from zrb.llm.contracts.util.spoken import split_spoken
 from zrb.llm.presentation.speech.text import (
     ARGUMENT_MAX_CHARS,
     WHOLE_READ_OK_CHARS,
@@ -174,6 +175,32 @@ def test_a_reply_that_opens_a_block_asks_for_nothing_more():
     has said what the ear gets."""
     assert not needs_spoken_block("<spoken></spoken>\n" + "Shown only. " * 60)
     assert not needs_spoken_block("<spoken>Done.</spoken>\n" + "Shown only. " * 60)
+
+
+def test_a_block_left_open_needs_one_that_closes():
+    """The voice reads from the tag to the end of the reply, so the detail the
+    block was for is said aloud too — the very thing a block exists to stop."""
+    reply = "<spoken>The parser is fixed.\n\nThe detail nobody wants read out."
+
+    assert needs_spoken_block(reply)
+    spoken, _shown = split_spoken(reply)
+    assert spoken is not None and "detail nobody" in spoken
+
+
+def test_two_blocks_count_by_the_last_one():
+    """The second is left open, so the rest of the reply is read aloud whatever
+    the first one did."""
+    reply = "<spoken>Fixed.</spoken>\n\n<spoken>And the detail follows."
+
+    assert needs_spoken_block(reply)
+
+
+def test_a_tag_written_in_code_is_not_a_block_left_open():
+    """A reply explaining the syntax names the tag in backticks: that opens
+    nothing, so it has nothing to close and needs no block."""
+    assert not needs_spoken_block(
+        "The marker is `<spoken>`, and every reply closes it."
+    )
 
 
 def test_a_reply_full_of_quoted_text_is_measured_by_what_is_said():
