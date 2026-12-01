@@ -10,6 +10,10 @@ is only ever reached through an accessor (`display`, `session`, `tools`) stays
 there too: nothing below names it, so moving it would be distance without a
 reason.
 
+`page_picker` is the one module here that is not a role: it holds the picker a
+process registers when it renders a choice on a page of its own, so `tool/ask.py`
+asks that page instead of the UI's widget.
+
 This package deliberately imports nothing but its own modules. Importing
 `zrb.llm.contracts.ui.any_ui_input` must not load `zrb.llm.presentation.ui`: if the
 capability dragged the UI with it, the upward edge would only have moved to

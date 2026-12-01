@@ -19,6 +19,7 @@ from zrb.llm.capabilities.tool.wrapper import tool_safe_async
 from zrb.llm.capabilities.tool_call.always_approve import register_always_auto_approve
 from zrb.llm.contracts.shared.agent_state import get_current_ui
 from zrb.llm.contracts.shared.ambient_state import get_interactive_mode
+from zrb.llm.contracts.ui.page_picker import get_page_picker
 from zrb.llm.contracts.util.choice_spec_format import get_option_label
 
 if TYPE_CHECKING:
@@ -109,8 +110,13 @@ async def ask_user_question(
     answers: list[str] = []
     for idx, q in enumerate(questions, start=1):
         spec = build_choice_spec(idx, total, q)
+        # A registered page picker asks on the page that registered it; the UI's
+        # own widget answers when none is registered.
+        picker = get_page_picker()
+        if picker is None:
+            picker = ui.picker
         try:
-            raw = await ui.picker.ask_user_choice(spec)
+            raw = await picker.ask_user_choice(spec)
         except (KeyboardInterrupt, EOFError):
             return (
                 "[SYSTEM SUGGESTION]: User cancelled the question prompt. "

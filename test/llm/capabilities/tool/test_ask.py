@@ -13,6 +13,7 @@ from zrb.llm.contracts.shared.ambient_state import (
     get_interactive_mode,
     set_interactive_mode,
 )
+from zrb.llm.contracts.ui.page_picker import reset_page_picker, use_page_picker
 from zrb.llm.contracts.util.choice_spec_format import format_choice_spec
 
 
@@ -24,6 +25,16 @@ def _restore_interactive_mode():
         yield
     finally:
         set_interactive_mode(True)
+
+
+@pytest.fixture(autouse=True)
+def _no_registered_page_picker():
+    """A page picker is process-wide, so it is cleared on the way in and out."""
+    reset_page_picker()
+    try:
+        yield
+    finally:
+        reset_page_picker()
 
 
 def test_tool_name_matches_llm_visible_name():
@@ -378,3 +389,56 @@ async def test_an_answer_that_is_a_numeric_label_is_not_reindexed(multi, raw, ex
             ]
         )
     assert f"Q1 (Count): {expected}" in result
+
+
+@pytest.mark.asyncio
+async def test_a_registered_page_picker_is_asked_and_its_answer_used():
+    """A page that renders the choice itself answers instead of the UI's widget."""
+    fake_ui = AsyncMock()
+    page_picker = AsyncMock()
+    page_picker.ask_user_choice.return_value = "Postgres"
+    use_page_picker(page_picker)
+    with patch("zrb.llm.capabilities.tool.ask.get_current_ui", return_value=fake_ui):
+        result = await ask_user_question(
+            [
+                {
+                    "question": "Which DB?",
+                    "options": [{"label": "Postgres"}, {"label": "SQLite"}],
+                }
+            ]
+        )
+    assert result == "Q1 (Which DB): Postgres"
+    spec = page_picker.ask_user_choice.await_args.args[0]
+    assert spec["question"] == "Which DB?"
+    fake_ui.picker.ask_user_choice.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_the_ui_picker_answers_when_no_page_picker_is_registered():
+    fake_ui = AsyncMock()
+    fake_ui.picker.ask_user_choice.return_value = "SQLite"
+    with patch("zrb.llm.capabilities.tool.ask.get_current_ui", return_value=fake_ui):
+        result = await ask_user_question(
+            [
+                {
+                    "question": "Which DB?",
+                    "options": [{"label": "Postgres"}, {"label": "SQLite"}],
+                }
+            ]
+        )
+    assert result == "Q1 (Which DB): SQLite"
+    fake_ui.picker.ask_user_choice.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_an_interrupted_page_picker_returns_the_cancellation_suggestion():
+    fake_ui = AsyncMock()
+    page_picker = AsyncMock()
+    page_picker.ask_user_choice.side_effect = KeyboardInterrupt()
+    use_page_picker(page_picker)
+    with patch("zrb.llm.capabilities.tool.ask.get_current_ui", return_value=fake_ui):
+        result = await ask_user_question(
+            [{"question": "x?", "options": [{"label": "A"}]}]
+        )
+    assert "[SYSTEM SUGGESTION]" in result
+    assert "cancelled" in result.lower()

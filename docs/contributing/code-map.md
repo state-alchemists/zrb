@@ -38,6 +38,7 @@ in, and the table that once scored an unmoved unit is empty.
 | `presentation/ui/fallback/` | The UI pieces L0 may construct (`StdUI`, `UIStateDefaultsMixin`, the `resolve_ui`/`create_combined_ui` resolver). It is a floor inside `presentation/ui/`: `presentation/ui/__init__.py` imports nothing eagerly and the layering ratchet scores this prefix as L0, so a headless run reaches it without loading prompt_toolkit |
 | `capabilities/approval/`, `capabilities/permission/` | The approval channel, and the permission ruleset (`policy.py`, `state.py`) |
 | `contracts/config/` | LLM-specific config: model resolution, the rate limiter |
+| `contracts/ui/` | The UI contracts a layer beneath `presentation/ui/` has to name — `any_agent_output`, `any_ui_input`, `any_ui_message_sink`, `any_ui_picker` — and `page_picker`, the slot a process registers its own picker into when it renders the choice on a page, so `capabilities/tool/ask.py` asks that page instead of the UI's widget |
 | `orchestration/custom_command/` | Slash commands built from skills and markdown |
 | `capabilities/history_manager/`, `engine/summarizer/` | Conversation persistence and two-tier summarization |
 | `capabilities/hook/` | Claude-compatible lifecycle hooks |
