@@ -21,7 +21,7 @@ When a language server is installed, zrb's assistant gets IDE-like code intellig
 
 ## Supported Languages
 
-The built-in catalogue (`LSP_SERVER_CONFIGS` in `src/zrb/llm/capabilities/lsp/configs.py`) covers 21 servers. The **Name** column is the registry key you use in `ZRB_LLM_LSP_PREFERRED_SERVERS`.
+The built-in catalogue (`LSP_SERVER_CONFIGS` in `src/zrb/llm/capabilities/lsp/configs.py`) covers 24 servers. The **Name** column is the registry key you use in `ZRB_LLM_LSP_PREFERRED_SERVERS`.
 
 | Language | Name | Extensions | Install Command |
 |----------|------|------------|-----------------|
@@ -43,11 +43,16 @@ The built-in catalogue (`LSP_SERVER_CONFIGS` in `src/zrb/llm/capabilities/lsp/co
 | **Scala** | `metals` | `.scala`, `.sc` | Install via [coursier](https://coursier.io/) |
 | **Lua** | `lua-language-server` | `.lua` | `brew install lua-language-server` |
 | **YAML** | `yaml-language-server` | `.yaml`, `.yml` | `npm install -g yaml-language-server` |
-| **JSON** | `json-language-server` (vscode-json-languageserver) | `.json`, `.jsonc` | `npm install -g vscode-json-languageserver` |
-| **HTML** | `html-language-server` (html-languageserver) | `.html`, `.htm` | `npm install -g vscode-html-languageserver-bin` |
-| **CSS** | `css-language-server` (css-languageserver) | `.css`, `.scss`, `.less` | `npm install -g vscode-css-languageserver-bin` |
+| **JSON** | `json-language-server` (vscode-json-language-server) | `.json`, `.jsonc` | `npm install -g vscode-langservers-extracted` |
+| **JSON** | `json-language-server-legacy` (vscode-json-languageserver) | `.json`, `.jsonc` | `npm install -g vscode-json-languageserver` |
+| **HTML** | `html-language-server` (vscode-html-language-server) | `.html`, `.htm` | `npm install -g vscode-langservers-extracted` |
+| **HTML** | `html-language-server-legacy` (html-languageserver) | `.html`, `.htm` | `npm install -g vscode-html-languageserver-bin` |
+| **CSS** | `css-language-server` (vscode-css-language-server) | `.css`, `.scss`, `.less` | `npm install -g vscode-langservers-extracted` |
+| **CSS** | `css-language-server-legacy` (css-languageserver) | `.css`, `.scss`, `.less` | `npm install -g vscode-css-languageserver-bin` |
 
 Rows are in registry order, which decides [which server wins](#multiple-lsp-servers-conflict) when several are installed.
+
+JSON, HTML and CSS carry two entries each. The maintained `vscode-*` binary from `vscode-langservers-extracted` is listed first, and the older `*-languageserver` package after it as the fallback, so a machine that has only the old binary keeps working. Name the `-legacy` entry in `ZRB_LLM_LSP_PREFERRED_SERVERS` to pin the old binary on a machine that has both.
 
 ---
 
