@@ -16,6 +16,7 @@ import types
 import pytest
 
 from zrb.config.config import CFG
+from zrb.llm.presentation import page_transport
 from zrb.llm.presentation.speech import pcm_player, remote_output_stream
 from zrb.llm.presentation.speech.backend.audio import SpeechAudio
 from zrb.llm.presentation.speech.pcm_player import PcmUtterance
@@ -263,6 +264,7 @@ def test_speech_goes_to_the_page_and_no_device_is_opened(monkeypatch, connection
         raise AssertionError("the page's speaker must not start PortAudio")
 
     monkeypatch.setattr(pcm_player, "_import_audio", no_portaudio)
+    FakeOutputStream.instances = []
     pcm = np.array([7] * 480, np.int16).tobytes()
     utterance = PcmUtterance(SpeechAudio(RATE, [pcm]), block_frames=480)
 
@@ -369,3 +371,75 @@ def test_closing_while_the_writer_runs_ends_the_body_once(connection, monkeypatc
     sent = connection.instances[0]
     assert sent.written.count(b"0\r\n\r\n") == 1
     assert sent.has_terminator()
+
+
+class RecordingStream:
+    """A page's speaker that pulls blocks the way a device's callback asks for
+    them, and keeps what it was given."""
+
+    def __init__(self, sample_rate, block_frames, read):
+        self.sample_rate, self.block_frames, self.read = (
+            sample_rate,
+            block_frames,
+            read,
+        )
+        self.received = b""
+        self.is_running = self.is_closed = False
+
+    @property
+    def active(self):
+        return self.is_running
+
+    def start(self):
+        self.is_running = True
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def stop(self):
+        self.is_running = False
+
+    def close(self):
+        self.is_running = False
+        self.is_closed = True
+
+    def _run(self):
+        while self.is_running:
+            self.received += self.read(self.block_frames)
+            time.sleep(0.001)
+
+
+class FakeTransport:
+    """A page of a project's own, standing where the face server would."""
+
+    is_local = False
+
+    def __init__(self):
+        self.streams: "list[RecordingStream]" = []
+
+    def open_speaker(self, sample_rate, block_frames, read):
+        stream = RecordingStream(sample_rate, block_frames, read)
+        self.streams.append(stream)
+        return stream
+
+
+def test_a_transport_of_your_own_is_where_the_voice_goes(monkeypatch):
+    """A page whose routes are not the built-in's is the whole of this voice: no
+    server named, and still no device of this machine opened beside it."""
+    monkeypatch.delenv(f"{CFG.ENV_PREFIX}_LLM_FACE_SERVER_URL", raising=False)
+    transport = FakeTransport()
+    page_transport.use_page_transport(transport)
+
+    def no_portaudio():
+        raise AssertionError("a page's speaker must not start PortAudio")
+
+    monkeypatch.setattr(pcm_player, "_import_audio", no_portaudio)
+    FakeOutputStream.instances = []
+    pcm = np.array([7] * 480, np.int16).tobytes()
+    utterance = PcmUtterance(SpeechAudio(RATE, [pcm]), block_frames=480)
+
+    utterance.play(10)
+
+    assert transport.streams, "the page's speaker was never opened"
+    stream = transport.streams[0]
+    assert (stream.sample_rate, stream.block_frames) == (RATE, 480)
+    assert stream.received[: len(pcm)] == pcm
+    assert FakeOutputStream.instances == []

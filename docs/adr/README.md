@@ -222,6 +222,7 @@ Delete a record when its decision no longer applies anywhere — do not leave a 
 - **ADR-0112** — [Emotion travels as an emoji in the text and leaves zrb as the `Emotion` hook](adr-0112.md)
 - **ADR-0115** — [The microphone opens before the tone loads, and a heavy model's load spike lands outside the chat](adr-0115.md)
 - **ADR-0145** — [A reply that forgot its spoken block is repaired at the ear, and the record is left alone](adr-0145.md)
+- **ADR-0148** — [The page's voice and text box are one registered transport, and its routes are not settings](adr-0148.md)
 
 ### Fleet administration
 

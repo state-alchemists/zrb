@@ -37,14 +37,12 @@ def _format(**overrides):
 
 def test_no_url_keeps_the_voice_on_this_machine():
     assert face_server.get_remote_url() is None
-    assert not face_server.is_remote_voice_selected()
 
 
 def test_a_url_selects_the_page_for_both_halves(monkeypatch):
     _set(monkeypatch, "LLM_FACE_SERVER_URL", "  http://127.0.0.1:7777/  ")
 
     assert face_server.get_remote_url() == "http://127.0.0.1:7777"
-    assert face_server.is_remote_voice_selected()
 
 
 def test_the_name_it_shipped_under_is_still_read(monkeypatch):

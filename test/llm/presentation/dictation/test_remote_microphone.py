@@ -16,6 +16,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from zrb.config.config import CFG
+from zrb.llm.presentation import page_transport
 from zrb.llm.presentation.dictation import remote_microphone
 from zrb.llm.presentation.dictation.microphone import (
     SAMPLE_RATE,
@@ -264,6 +265,46 @@ def test_a_server_that_cannot_be_reached_says_what_to_do(monkeypatch):
     message = str(refusal.value)
     assert REMOTE_URL in message
     assert "LLM_FACE_SERVER_URL" in message
+    sd.InputStream.assert_not_called()
+
+
+def test_a_transport_of_your_own_is_asked_for_the_microphone(monkeypatch):
+    """A page whose routes are not the built-in's carries the microphone with no
+    server named, and this machine's is not opened beside it."""
+    monkeypatch.delenv(f"{CFG.ENV_PREFIX}_LLM_FACE_SERVER_URL", raising=False)
+    asked = {}
+
+    class FakeMicrophone:
+        active = True
+
+        def start(self):
+            asked["is_started"] = True
+
+        def close(self):
+            asked["is_closed"] = True
+
+    class Transport:
+        is_local = False
+
+        def open_microphone(self, sample_rate, block_frames, callback):
+            asked["sample_rate"] = sample_rate
+            asked["block_frames"] = block_frames
+            asked["callback"] = callback
+            return FakeMicrophone()
+
+    page_transport.use_page_transport(Transport())
+    sd = MagicMock()
+    on_audio = lambda *args: None  # noqa: E731
+
+    async def run():
+        stream = await open_microphone(sd, on_audio, blocksize=4)
+        await close_microphone(stream.close, "the page's microphone")
+
+    asyncio.run(run())
+
+    assert (asked["sample_rate"], asked["block_frames"]) == (SAMPLE_RATE, 4)
+    assert asked["callback"] is on_audio
+    assert asked["is_started"] and asked["is_closed"]
     sd.InputStream.assert_not_called()
 
 

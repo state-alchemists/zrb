@@ -49,22 +49,22 @@ _CLOSE_JOIN_SECONDS = 1.0
 class RemoteTyped:
     """The page's text box: GET /text/in, handed on one line at a time.
 
-    *url* is the face server and *headers* travel with the request. *loop* is the
-    loop the lines are handed back to, because the route is read on a thread of
-    its own -- a long response cannot be awaited without holding the loop open
-    for a line that may not come for minutes.
+    *url* is the face server and *headers* travel with the request. The loop the
+    lines are handed back to is the one `lines` is read on, taken there rather
+    than asked for here: the route is read on a thread of its own -- a long
+    response cannot be awaited without holding the loop open for a line that may
+    not come for minutes -- and a reader is built where no loop is running yet.
     """
 
     def __init__(
         self,
         url: str,
         headers: dict[str, str],
-        loop: asyncio.AbstractEventLoop,
         timeout: float = READ_TIMEOUT_SECONDS,
     ) -> None:
         self._url = url
         self._headers = headers
-        self._loop = loop
+        self._loop: "asyncio.AbstractEventLoop | None" = None
         self._timeout = timeout
         self._lines: "asyncio.Queue[object]" = asyncio.Queue()
         self._stop = threading.Event()
@@ -82,6 +82,7 @@ class RemoteTyped:
         An async generator, so whoever reads it can let it go with ``aclose()`` at
         once rather than waiting for a line that may be a keepalive away.
         """
+        self._loop = asyncio.get_running_loop()
         thread = threading.Thread(
             target=self._read, name="zrb-remote-typed", daemon=True
         )
@@ -155,8 +156,11 @@ class RemoteTyped:
 
     def _hand_over(self, line: str) -> None:
         """Give *line* to the generator, on the loop that is waiting for it."""
+        loop = self._loop
+        if loop is None:  # nobody is reading this reader, so nobody wants it
+            return
         try:
-            self._loop.call_soon_threadsafe(self._lines.put_nowait, line)
+            loop.call_soon_threadsafe(self._lines.put_nowait, line)
         except RuntimeError:  # the loop is closing: nothing left to hand it to
             self._stop.set()
 
@@ -170,8 +174,11 @@ class RemoteTyped:
     def _give_up(self, reason: str) -> None:
         """Say *reason* and end: asking again would get the same answer."""
         logger.info(f"{reason} at {self._url}{TYPED_PATH}")
+        loop = self._loop
+        if loop is None:  # nobody is reading this reader, so it ends here anyway
+            return
         try:
-            self._loop.call_soon_threadsafe(self._lines.put_nowait, _DONE)
+            loop.call_soon_threadsafe(self._lines.put_nowait, _DONE)
         except RuntimeError:  # the loop is closing, which ends it just as well
             pass
 

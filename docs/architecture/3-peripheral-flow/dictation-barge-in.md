@@ -183,7 +183,8 @@ When a barge-in stops zrb, `SpeechSession.interrupt` drops the queue and mutes t
 | Speech not enabled | `interrupt_speech` and siblings | Find no speech session for the key and do nothing; dictation works the same |
 | Push-to-talk (`/voice`) | `DictationSession.toggle_recording` | Every word is kept; the transcript is submitted through the keyboard's own path, so it queues as typed words do |
 | A sentence played by an external program | `Speaker.pause` | It cannot be held, so it is stopped and speech carries on with the next sentence |
-| The voice in the page | `get_remote_url` in `src/zrb/llm/contracts/util/face_server.py` | `listen` reads its blocks from the server's `GET /audio/in` and the speaker posts each block to its `POST /say`, so this machine opens neither. The browser cancels the page's own voice out of what it hears, so the local canceller is not opened and `echo_cancel_enabled` is not read; no player program takes a sentence over |
+| The voice in the page | `get_remote_url` in `src/zrb/llm/contracts/util/face_server.py`, and the transport `get_page_transport` answers | `listen` reads its blocks from the server's `GET /audio/in` and the speaker posts each block to its `POST /say`, so this machine opens neither. The browser cancels the page's own voice out of what it hears, so the local canceller is not opened and `echo_cancel_enabled` is not read; no player program takes a sentence over |
+| A page of a project's own | `use_page_transport` in `src/zrb/llm/presentation/page_transport.py` | The registered transport's microphone, speaker and text box are the ones used, and its `is_local` is what the player reads: a transport that says the voice is elsewhere opens no device here either. A registered transport wins over the setting, and one that says `is_local` while the setting names a server is refused |
 | The web runner | `close_feature_sessions` in `src/zrb/runner/chat/chat_session_manager.py` | Each connection is its own chat session, with its own microphone and speaker state |
 
 ### Change it here
@@ -198,7 +199,8 @@ When a barge-in stops zrb, `SpeechSession.interrupt` drops the queue and mutes t
 | Change how a streamed reply is spoken | `src/zrb/llm/presentation/speech/streamed_reply.py`, `src/zrb/llm/presentation/speech/feature.py` | `test/llm/presentation/speech/test_feature_stream.py` |
 | Change how a spoken reply reaches a prompt | `src/zrb/llm/presentation/ui/base/triggers.py` | `test/llm/presentation/ui/base/` |
 | Change a dictation setting | `src/zrb/config/mixins/llm_dictation.py`, `src/zrb/llm/presentation/dictation/config.py` | `test/architecture/test_voice_config_documented.py` |
-| Change where the voice lives — the face server's microphone and speaker | `src/zrb/llm/contracts/util/face_server.py`, `src/zrb/llm/presentation/dictation/remote_microphone.py`, `src/zrb/llm/presentation/speech/remote_output_stream.py` | `test/llm/contracts/util/test_face_server.py`, `test/llm/presentation/dictation/test_remote_microphone.py`, `test/llm/presentation/speech/test_remote_output_stream.py` |
+| Change where the voice lives — the face server's microphone and speaker | `src/zrb/llm/contracts/util/face_server.py`, `src/zrb/llm/presentation/face_server_transport.py`, `src/zrb/llm/presentation/dictation/remote_microphone.py`, `src/zrb/llm/presentation/speech/remote_output_stream.py` | `test/llm/contracts/util/test_face_server.py`, `test/llm/presentation/test_face_server_transport.py`, `test/llm/presentation/dictation/test_remote_microphone.py`, `test/llm/presentation/speech/test_remote_output_stream.py` |
+| Change which page a session reads at all — the seam, its registration, or what counts as local | `src/zrb/llm/presentation/page_transport.py`, `src/zrb/llm/presentation/any_page_transport.py` | `test/llm/presentation/test_page_transport.py`, `test/llm/presentation/typed/test_typed_feature.py` |
 
 ## See Also
 
