@@ -19,10 +19,9 @@ import asyncio
 import logging
 from functools import cache, partial
 from types import ModuleType
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from zrb.config.config import CFG
-from zrb.llm.contracts.util.face_server import get_remote_headers, get_remote_url
 from zrb.llm.contracts.util.portaudio_exit import guard_portaudio_exit
 from zrb.llm.contracts.util.teardown import close_quietly
 from zrb.llm.presentation.dictation.config import DictationConfig
@@ -30,8 +29,12 @@ from zrb.llm.presentation.dictation.echo_cancel import (
     EchoCancelledMicrophone,
     get_unavailable_reason,
 )
-from zrb.llm.presentation.dictation.remote_microphone import RemoteMicrophone
+from zrb.llm.presentation.page_transport import get_page_transport
 from zrb.util.async_thread import run_in_daemon
+
+if TYPE_CHECKING:
+    from zrb.llm.presentation.any_page_transport import AnyPageTransport
+    from zrb.llm.presentation.dictation.any_microphone import AnyMicrophone
 
 logger = logging.getLogger(__name__)
 
@@ -41,10 +44,6 @@ _OPEN_ATTEMPTS = 3
 _OPEN_RETRY_SECONDS = 0.5
 # How long the echo-cancelled microphone has to deliver its first block.
 _ECHO_CANCEL_FIRST_AUDIO_SECONDS = 2.0
-# How long the page's microphone may send nothing before it is taken for gone.
-# The server keeps a silent route alive with one frame of silence about every
-# 15 seconds, so twice that is quiet even for a route nothing is speaking into.
-REMOTE_READ_TIMEOUT_SECONDS = 30.0
 
 
 def import_audio() -> tuple[ModuleType, ModuleType]:
@@ -102,12 +101,13 @@ async def open_microphone(
 ) -> Any:
     """The microphone, open and running, or a `RuntimeError` saying why.
 
-    With `LLM_FACE_SERVER_URL` set, it is the page's microphone on that
-    server, and *device* and *is_echo_cancelled* go unused: the phone picks the
-    microphone, and its browser cancels the page's own voice out of it. Nothing
-    local stands in when that server cannot be reached — a microphone here
-    would hear a room nobody is speaking into and submit it as turns, which is
-    the one thing the setting exists to prevent.
+    Where a page transport is in use — one registered, or the face server
+    `LLM_FACE_SERVER_URL` names — it is that page's microphone, and *device* and
+    *is_echo_cancelled* go unused: the page picks the microphone, and its
+    browser cancels the page's own voice out of it. Nothing local stands in when
+    that page cannot be reached — a microphone here would hear a room nobody is
+    speaking into and submit it as turns, which is the one thing the transport
+    exists to prevent.
 
     With *is_echo_cancelled*, it opens through macOS voice processing
     (`EchoCancelledMicrophone`, which needs ``blocksize`` among *options*);
@@ -124,10 +124,10 @@ async def open_microphone(
     A failure to construct the stream (no such device, PortAudio missing) is
     not retried.
     """
-    remote_url = get_remote_url()
-    if remote_url is not None:
-        return await _open_remote_microphone(
-            on_audio, remote_url, options.get("blocksize")
+    transport = get_page_transport()
+    if transport is not None:
+        return await _open_page_microphone(
+            transport, on_audio, options.get("blocksize")
         )
     return await _open_local_microphone(
         sd, on_audio, device, is_echo_cancelled, options
@@ -199,37 +199,35 @@ async def _open_local_microphone(
         await asyncio.sleep(_OPEN_RETRY_SECONDS)
 
 
-async def _open_remote_microphone(
-    on_audio: Callable[..., None], url: str, blocksize: "int | None"
-) -> RemoteMicrophone:
+async def _open_page_microphone(
+    transport: "AnyPageTransport",
+    on_audio: Callable[..., None],
+    blocksize: "int | None",
+) -> "AnyMicrophone":
     """The page's microphone, started, or a `RuntimeError` saying why not.
 
-    Opened off the event loop, as the local one is: a server that does not
-    answer would otherwise freeze the UI for the length of its timeout.
+    Built here and started off the event loop, as the local one is: a server
+    that does not answer would otherwise freeze the UI for the length of its
+    timeout.
     """
-    np = import_numpy()
-    microphone = RemoteMicrophone(
-        np,
-        on_audio,
-        url=url,
-        headers=get_remote_headers(),
-        samplerate=SAMPLE_RATE,
-        blocksize=blocksize or _remote_block_frames(),
-        timeout=REMOTE_READ_TIMEOUT_SECONDS,
+    microphone = transport.open_microphone(
+        sample_rate=SAMPLE_RATE,
+        block_frames=blocksize or _page_block_frames(),
+        callback=on_audio,
     )
     try:
-        await run_in_daemon(microphone.start, name="zrb-remote-microphone")
+        await run_in_daemon(microphone.start, name="zrb-page-microphone")
     except Exception as e:
         await close_microphone(microphone.close, "the page's microphone")
         raise RuntimeError(
             f"{e} The page that carries the microphone must be open on that "
-            f"server; nothing local stands in while "
-            f"{CFG.ENV_PREFIX}_LLM_FACE_SERVER_URL is set."
+            f"server; nothing local stands in while a page transport is in use "
+            f"or {CFG.ENV_PREFIX}_LLM_FACE_SERVER_URL is set."
         ) from e
     return microphone
 
 
-def _remote_block_frames() -> int:
+def _page_block_frames() -> int:
     """One block of the dictation default, for an open that names no block —
     `record`, which opens the microphone without one."""
     return max(1, int(SAMPLE_RATE * CFG.LLM_DICTATION_BLOCK_DURATION))

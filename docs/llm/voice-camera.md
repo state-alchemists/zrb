@@ -292,6 +292,32 @@ enable_speech(llm_chat, SpeechConfig(backend=LocalTTS(), enabled=True))
 
 `llm_chat` already called `enable_speech` with the default config; calling it again replaces that call, so there is still one `/speech` per session and the earlier session's speaker is closed. The same holds for `enable_camera`, `enable_screenshot` and `enable_dictation`.
 
+**A page of your own.** `ZRB_LLM_FACE_SERVER_URL` names the one page zrb already speaks to; a page whose routes or payload are not that one is registered from `zrb_init.py` instead:
+
+```python
+from zrb.llm.presentation.page_transport import use_page_transport
+
+
+class Radio:
+    is_local = False
+
+    def open_microphone(self, sample_rate, block_frames, callback):
+        return my_websocket_microphone(sample_rate, block_frames, callback)
+
+    def open_speaker(self, sample_rate, block_frames, read):
+        return my_websocket_speaker(sample_rate, block_frames, read)
+
+    def open_typed(self):
+        return my_websocket_text_box()  # or None, for a page with no text box
+
+
+use_page_transport(Radio())
+```
+
+`is_local` says whether the audio is this machine's. `False` — a page across the room — is the case the setting exists for: nothing here opens a device or a player program beside it, because either would say the sentence twice. `open_microphone` and `open_speaker` answer streams that are not started yet, and the session starts and closes them; `open_typed` answers a reader whose `lines()` yields whole messages, or `None` where the page has no box. A text box needs no voice, so a page with a keyboard and no microphone is usable.
+
+A registered transport wins over the setting, and one that says `is_local` while `ZRB_LLM_FACE_SERVER_URL` is set is refused rather than half-remote: the voice here, the camera and the text box on the page. The payload and the routes are not settings — a per-route `*_PATH` or a `"mp3, 24k, chunked"` would need a mini-language and a case for every combination. What the built-in page refuses, it keeps refusing: a microphone sending anything but 16-bit mono at the expected rate is reported rather than heard at the wrong speed, and a transport of your own reads its own bytes. The interface is `zrb.llm.presentation.any_page_transport.AnyPageTransport`.
+
 If your backend fails, the local engine (`termux`, `say` or `espeak-ng`) speaks instead. zrb-extras adds a pyttsx3 backend. Audio passed to `transcribe` is 16 kHz mono 16-bit PCM; `zrb.llm.presentation.dictation.backend.wav.pcm16_to_wav_bytes` wraps it for an API that wants a file.
 
 **The local Pipecat services.** `whisper`, `moonshine`, `funasr`, `kokoro`, `piper` and `pocket` run their model on your machine. The `zrb[voice]` extra brings Pipecat itself but none of their model packages, and each is a Pipecat extra of its own:

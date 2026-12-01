@@ -59,11 +59,6 @@ def get_remote_url() -> str | None:
     return CFG.LLM_FACE_SERVER_URL.strip().rstrip("/") or None
 
 
-def is_remote_voice_selected() -> bool:
-    """Whether this session's microphone and speaker are both the page's."""
-    return get_remote_url() is not None
-
-
 def get_remote_headers() -> dict[str, str]:
     """The header the server's routes want, when it holds a token at all."""
     token = CFG.LLM_FACE_SERVER_TOKEN.strip()

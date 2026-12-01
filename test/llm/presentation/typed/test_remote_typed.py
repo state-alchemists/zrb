@@ -111,7 +111,7 @@ def _serve_in_order(monkeypatch, *responses):
 
 
 def _reader():
-    return RemoteTyped(REMOTE_URL, {}, asyncio.get_running_loop(), timeout=5)
+    return RemoteTyped(REMOTE_URL, {}, timeout=5)
 
 
 async def _first_lines(count, reader=None, timeout=3.0):

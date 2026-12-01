@@ -44,7 +44,7 @@ It decides over `ZRB_LLM_SPEECH_PLAYER` and over the fallbacks: no sentence is h
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `ZRB_LLM_FACE_SERVER_URL` | Base URL of the face server whose page carries the microphone and the speaker, such as `http://127.0.0.1:7777`. The microphone route carries raw 16-bit mono PCM at 16 kHz, and the speaker route takes the PCM the speech backend made, at the rate it names in `X-Sample-Rate`; nothing here resamples. It is also the page a photo comes from, when the camera names a device only that page has ([Camera](#camera)). Empty keeps both devices on this machine, exactly as they were, and offers no page's camera | (empty) |
+| `ZRB_LLM_FACE_SERVER_URL` | Base URL of the face server whose page carries the microphone and the speaker, such as `http://127.0.0.1:7777`. The microphone route carries raw 16-bit mono PCM at 16 kHz, and the speaker route takes the PCM the speech backend made, at the rate it names in `X-Sample-Rate`; nothing here resamples. It is also the page a photo comes from, when the camera names a device only that page has ([Camera](#camera)). Empty keeps both devices on this machine, exactly as they were, and offers no page's camera. A transport registered with `use_page_transport` is used instead of this, whatever it says | (empty) |
 | `ZRB_LLM_FACE_SERVER_TOKEN` | Token sent as `Authorization: Bearer <token>`, which the server's routes want once its own `ZRB_AVATAR_TOKEN` is set. Unset here, `ZRB_AVATAR_TOKEN` is read instead, so one token names both sides of the pair | (empty) |
 
 ```bash
@@ -52,6 +52,8 @@ export ZRB_LLM_FACE_SERVER_URL=http://127.0.0.1:7777   # the page has the microp
 ```
 
 Until 4.1.0 these two were called `ZRB_LLM_VOICE_REMOTE_URL` and `ZRB_LLM_VOICE_REMOTE_TOKEN`. The setting was named for the voice because the voice was all it moved, though the same page also holds a camera and a text box; it names the server now. The old names are still read, and stop being read at the next major.
+
+A page whose routes or payload are not this server's is not a setting at all: a transport registered with `use_page_transport` supplies the microphone, the speaker and the text box, wins over `ZRB_LLM_FACE_SERVER_URL`, and is refused if it says `is_local` while that URL is set ([Voice and Camera → Your own backend](../llm/voice-camera.md#your-own-backend)).
 
 ### Dictation (speech-to-text)
 

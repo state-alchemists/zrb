@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.util.audio_devices import DeviceWatcher
-from zrb.llm.contracts.util.face_server import is_remote_voice_selected
 from zrb.llm.presentation.dictation.config import DictationConfig
 from zrb.llm.presentation.dictation.microphone import (
     SAMPLE_RATE,
@@ -32,6 +31,7 @@ from zrb.llm.presentation.dictation.microphone import (
     open_microphone,
 )
 from zrb.llm.presentation.dictation.words import count_words
+from zrb.llm.presentation.page_transport import is_page_voice_selected
 from zrb.llm.presentation.speech.player import is_speaking
 
 if TYPE_CHECKING:
@@ -392,7 +392,7 @@ async def listen(
     # which is another machine's: what moves here says nothing about it.
     watcher = (
         None
-        if config.device or is_echo_cancelled or is_remote_voice_selected()
+        if config.device or is_echo_cancelled or is_page_voice_selected()
         else DeviceWatcher(sd, DEVICE_WATCH_SECONDS)
     )
 

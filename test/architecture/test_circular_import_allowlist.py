@@ -34,6 +34,11 @@ CIRCULAR_IMPORT_ALLOWLIST: dict[str, int] = {
     # task package back at module level would make the two packages import each
     # other; the helpers are needed once per session instead.
     "llm/presentation/ui/session.py": 1,
+    # The page transport answers where this session's voice is, so the microphone,
+    # speaker and text box packages ask it — and the built-in transport it falls
+    # back to is built from those same three classes. Deferred at the one place
+    # that builds it, so the resolver is whole before anything that asks it loads.
+    "llm/presentation/page_transport.py": 1,
 }
 
 

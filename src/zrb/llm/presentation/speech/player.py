@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.shared.ambient_state import current_speech_voice
-from zrb.llm.contracts.util.face_server import is_remote_voice_selected
+from zrb.llm.presentation.page_transport import is_page_voice_selected
 from zrb.llm.presentation.speech.backend.any_speech_backend import AnySpeechBackend
 from zrb.llm.presentation.speech.backend.builtin import get_speech_backend
 from zrb.llm.presentation.speech.backend.utterance import Utterance
@@ -413,7 +413,7 @@ class Speaker:
         later: "list[AnySpeechBackend]",
     ) -> Utterance:
         """Create an utterance, using a later backend if needed."""
-        is_remote = is_remote_voice_selected()
+        is_remote = is_page_voice_selected()
         if self._should_speak_in_process(later):
             audio, reason = self._render(backend, text)
             if audio is None:
@@ -493,7 +493,7 @@ class Speaker:
         text: str,
     ) -> Callable[[], Utterance] | None:
         """Return a player-program fallback for *text*, if available."""
-        if is_remote_voice_selected():
+        if is_page_voice_selected():
             # The page's speaker is the only one this voice has: a program here
             # would say the sentence a second time, in a second room.
             return None
@@ -520,7 +520,7 @@ class Speaker:
         is the page's speaker, and otherwise not when a player program was
         asked for, not without the extra, and not on a device that was written
         off after the audio service wedged."""
-        if is_remote_voice_selected():
+        if is_page_voice_selected():
             # The page's speaker is where the voice goes, whatever a player
             # program would do here, and it needs no device of this machine.
             return True
