@@ -20,6 +20,7 @@ from zrb.llm.capabilities.hook.builtin.memory_reviewer import (
 )
 from zrb.llm.capabilities.hook.contracts.interface import HookContext
 from zrb.llm.capabilities.hook.contracts.types import HookEvent, HookType
+from zrb.llm.capabilities.hook.execution.matcher import evaluate_matchers
 from zrb.llm.contracts.memory import paths, store
 
 
@@ -42,9 +43,33 @@ def test_the_reviewer_runs_on_a_completed_turn_with_the_three_tools():
     assert config.type == HookType.AGENT
     assert config.config.tools == ["SearchMemory", "Remember", "Forget"]
     assert config.is_async is True
-    assert len(config.matchers) == 1
-    assert config.matchers[0].field == "event_data.memory_due"
+    assert [matcher.field for matcher in config.matchers] == [
+        "event_data.memory_due",
+        "event_data.nested_run",
+    ]
     assert config.matchers[0].value is True
+    assert config.matchers[1].value is False
+
+
+def test_a_delegated_lane_does_not_wake_the_reviewer():
+    """A sub-agent's run ends with its own Stop, and it is not a turn to review.
+
+    The finish gate has skipped `nested_run` since it existed; the reviewer read
+    the same event with no gate, so a lane's ending was rendered, sent to the small
+    model, and could leave a claim behind. The flag is read here, not in the model.
+    """
+    matchers = build_memory_reviewer_hook_config().matchers
+
+    def wake(**event_data):
+        return evaluate_matchers(
+            matchers, HookContext(event=HookEvent.STOP, event_data=event_data)
+        )
+
+    assert wake(memory_due=True, nested_run=False) is True
+    assert wake(memory_due=True, nested_run=True) is False
+    # No flag at all is not a lane under the manager, which adds one to every
+    # payload — but a matcher cannot know that, so this says what it does.
+    assert wake(memory_due=True) is False
 
 
 def test_the_reviewer_approves_its_own_writes():

@@ -49,6 +49,7 @@ When a stored claim was disproved, retire it with `wrong` or `stale` instead of 
 ## Never
 
 - Never address the user.
+- Never file `[SYSTEM ` text as theirs. A message that starts with it was written by zrb, not the person — the finish gate saying the job is not finished, or a note on a tool call — even though the transcript shows it where their words sit. It is not a preference, not a correction, and not something they said.
 - Never write a claim the turn did not establish.
 - Never put a path, a command or a stack trace in a claim; those belong in `body`.
 - Never write more than five memories for one turn. If a turn produced more than five durable facts, you have mistaken the transcript for the point.
