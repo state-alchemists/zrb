@@ -30,7 +30,11 @@ from zrb.llm.capabilities.hook.execution.process_kill import (
     read_process_group,
     reap_killed_process,
 )
-from zrb.llm.contracts.config.model_resolver import resolve_configured_model
+from zrb.llm.contracts.config.model_resolver import (
+    model_spec_of,
+    resolve_configured_model,
+    resolve_model_spec,
+)
 from zrb.llm.contracts.shared.agent_runner import create_agent
 from zrb.llm.contracts.shared.agent_state import current_nested_run, get_current_model
 from zrb.llm.contracts.shared.request_log import (
@@ -400,7 +404,7 @@ async def run_llm_hook(
             return HookResult(success=False, output="No LLM model configured")
 
         agent = create_agent(
-            model=resolve_configured_model(model_name),
+            model=_model_for_hook(model_name),
             system_prompt=system_prompt,
             tools=tools or [],
             resolve_model=False,  # already resolved above
@@ -451,6 +455,24 @@ async def run_llm_hook(
     except Exception as e:
         logger.error(f"Error executing {kind} hook: {e}", exc_info=True)
         return HookResult(success=False, output=str(e))
+
+
+def _model_for_hook(model: "str | Model") -> "str | Model":
+    """The model this hook's agent is built around.
+
+    A name resolves through the configured credentials, as any helper's model
+    does. The run's own `Model` object cannot be used as it stands: a hook runs
+    on a pool thread in an event loop of its own, and that object's HTTP client
+    holds connections belonging to the loop that opened them — which pydantic-ai
+    keeps alive while that loop still runs, as it does while a Stop hook is
+    dispatched. So the hook builds a model of its own, from the endpoint and key
+    the run's provider holds (`ModelSpec`), and not from the config: a run given
+    an explicit model object never used the config's credentials.
+    """
+    spec = model_spec_of(model)
+    if spec is None:
+        return resolve_configured_model(model)
+    return resolve_model_spec(spec)
 
 
 def _parse_json_object(text: str) -> dict:

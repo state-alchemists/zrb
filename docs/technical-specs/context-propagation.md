@@ -151,7 +151,7 @@ executor.submit(contextvars.copy_context().run, callable, *args)
 
 `contextvars.copy_context()` captures the values as they are at submission; the hook's own `current_*` writes stay inside the copy, so the pool thread never mutates the caller's scope. Prefer `asyncio.to_thread`, which copies the context for you, where the call site can be async.
 
-Copy what is safe to use from the other thread, not everything. The hook executor runs each hook in an event loop of its own, so it clears `current_ui`, `current_tool_confirmation` and `current_approval_channel` in the copy (`_copy_context_for_hook`): all three are driven from the caller's loop, and a hook tool reaching one would cross threads.
+Copy what is safe to use from the other thread, not everything. The hook executor runs each hook in an event loop of its own, so it clears `current_ui`, `current_tool_confirmation` and `current_approval_channel` in the copy (`_copy_context_for_hook`): all three are driven from the caller's loop, and a hook tool reaching one would cross threads. The run's model crosses as an object, but a hook must not send a request with it: a `Model` carries an HTTP client whose connections belong to the loop that opened them, and pydantic-ai keeps that client while its loop still runs — which it is while a `Stop` hook is dispatched. So `run_llm_hook` builds a model of its own from a `ModelSpec` (`model_spec_of`): the vendor and model name, and the endpoint and key the run's provider holds, so the hook keeps the credentials a run given an explicit model object never put in the config. Handed the object instead, the judge's first request died with `<asyncio.locks.Event ...> is bound to a different event loop`, and the finish-nudge was skipped in silence on every turn.
 
 ---
 
