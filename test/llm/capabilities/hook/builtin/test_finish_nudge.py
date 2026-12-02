@@ -71,7 +71,8 @@ async def test_an_unfinished_turn_is_nudged_once_and_only_once(gate, stop, block
     assert len(blocked(first)) == 1
     reason = blocked(first)[0].reason
     assert "the parser tests were never run" in reason
-    assert "FINISH-NUDGE" in reason
+    # It arrives as the next *user* prompt, so the text says whose voice it is.
+    assert reason.startswith("[SYSTEM FINISH-NUDGE]")
     assert blocked(second) == []
 
 

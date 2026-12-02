@@ -129,7 +129,13 @@ def build_memory_reviewer_hook_config() -> HookConfig:
                 field="event_data.memory_due",
                 operator=MatcherOperator.EQUALS,
                 value=True,
-            )
+            ),
+            # A lane's Stop is not a turn to review: the flag the finish gate reads.
+            MatcherConfig(
+                field="event_data.nested_run",
+                operator=MatcherOperator.EQUALS,
+                value=False,
+            ),
         ],
         is_async=True,
         timeout=_TIMEOUT_SECONDS,

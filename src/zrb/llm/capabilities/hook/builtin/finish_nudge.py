@@ -37,9 +37,10 @@ _NAME = "finish-nudge"
 _EXECUTOR_GRACE_SECONDS = 30
 #: The judge may read the code an answer makes a claim about, and nothing more.
 _JUDGE_TOOLS = ["Read", "Grep", "Glob"]
+# Arrives as the turn's next user prompt, so the text says whose voice it is.
 _BLOCK_PREFIX = (
-    "[FINISH-NUDGE] The job you were given is not finished. Take the step named "
-    "below, then give your complete final answer again — it replaces the "
+    "[SYSTEM FINISH-NUDGE] The job you were given is not finished. Take the step "
+    "named below, then give your complete final answer again — it replaces the "
     "previous one."
 )
 _VERDICTS = ("done", "unfinished", "not-mine")
