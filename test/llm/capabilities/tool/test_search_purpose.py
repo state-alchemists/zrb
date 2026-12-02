@@ -12,7 +12,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from pydantic_ai import Tool
+from pydantic_ai import DeferredToolRequests, Tool
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -93,3 +93,41 @@ def test_the_search_tool_asks_for_the_line_without_receiving_it(as_json: bool):
     assert ("search_tools", ["queries", "purpose"]) in model.asked_for[0]
     # A tool that is not the framework's search tool keeps its own schema.
     assert ("hidden", ["x"]) in model.asked_for[0]
+
+
+def test_the_search_tool_never_reaches_an_approval_request():
+    """The line is dropped before validation, so a deferred approval would lose it.
+
+    pydantic-ai adds `search_tools` outside zrb's approval gate — its
+    `ToolSearchToolset` wraps the gated toolset from the outside — so no
+    deferred request ever carries one. If a later version gates it, this test
+    fails and the strip has to move to execution time, which needs the
+    framework's own validator to accept the field.
+    """
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        called = _called(messages)
+        if "search_tools" not in called:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        "search_tools",
+                        {
+                            "queries": ["hidden"],
+                            "purpose": "Finding the tool that hides a value",
+                        },
+                    )
+                ]
+            )
+        return ModelResponse(parts=[TextPart("done")])
+
+    # yolo off: every tool zrb wraps is approval-gated, and an ordinary one
+    # comes back as `DeferredToolRequests` in the same setup.
+    agent = create_agent(
+        model=_RecordingModel(respond), tools=[Tool(hidden, defer_loading=True)]
+    )
+
+    result = agent.run_sync("go")
+
+    assert not isinstance(result.output, DeferredToolRequests)
+    assert result.output == "done"
