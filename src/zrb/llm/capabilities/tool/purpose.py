@@ -28,12 +28,11 @@ One tool on the surface is neither: `search_tools`, which pydantic-ai emits for
 the tools marked `defer_loading`. Its schema is built from
 `pydantic_ai.toolsets._tool_search._SEARCH_TOOL_SCHEMA`, one required property
 `queries`, and it is assembled inside the framework's `ToolSearchToolset` —
-around the toolsets this module has already been applied to, so there is no seam
-here to extend it. The model fills `purpose` there because every other tool asked
-it to, pydantic answers `extra_forbidden`, and the round is retried. Closing it
-needs an upstream change or a patch of a private module; until then it is the one
-tool that can refuse the line, and a fall in the failure count is not the surface
-being whole.
+around the toolsets this module has already been applied to. The request is the
+seam: `zrb.llm.capabilities.tool.search_purpose.SearchToolPurpose` gives the
+definition handed to the model the same required `purpose`, and takes it out
+again before the framework validates the call, so `search_tools` asks for the
+line like every other tool and never receives it.
 
 The wording lives here because it is folded into every declaring tool's schema,
 so editing it changes what the model is asked for everywhere at once. Which
