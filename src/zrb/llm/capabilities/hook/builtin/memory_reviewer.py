@@ -130,12 +130,7 @@ def build_memory_reviewer_hook_config() -> HookConfig:
                 operator=MatcherOperator.EQUALS,
                 value=True,
             ),
-            # A delegated sub-agent's run ends with its own Stop, and this hook
-            # fires on Stop — so without this gate a lane's ending was reviewed
-            # as if it were the turn: a whole transcript nobody asked it to read,
-            # a small-model call, and possibly a claim out of a lane's report.
-            # The finish gate has skipped `nested_run` since it existed; this is
-            # the same flag, read the same way.
+            # A lane's Stop is not a turn to review: the flag the finish gate reads.
             MatcherConfig(
                 field="event_data.nested_run",
                 operator=MatcherOperator.EQUALS,

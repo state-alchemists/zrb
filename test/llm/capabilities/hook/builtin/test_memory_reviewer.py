@@ -55,8 +55,7 @@ def test_a_delegated_lane_does_not_wake_the_reviewer():
     """A sub-agent's run ends with its own Stop, and it is not a turn to review.
 
     The finish gate has skipped `nested_run` since it existed; the reviewer read
-    the same event with no gate, so a lane's ending was rendered, sent to the small
-    model, and could leave a claim behind. The flag is read here, not in the model.
+    the same event with no gate, so a lane was rendered and sent to the model.
     """
     matchers = build_memory_reviewer_hook_config().matchers
 
