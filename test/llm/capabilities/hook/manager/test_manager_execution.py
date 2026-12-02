@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import threading
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -9,6 +10,52 @@ import pytest
 from zrb.llm.capabilities.hook.contracts.interface import HookContext, HookResult
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
+
+
+@pytest.mark.asyncio
+async def test_an_agent_hook_runs_on_the_loop_that_owns_the_runs_model():
+    """An agent hook is a model call, and the run's model owns an HTTP client
+    bound to this loop: dispatched to a pool thread it dies of a cross-loop
+    socket, so it runs here, with the run's own model object untouched."""
+    from pydantic_ai.models.openai import OpenAIChatModel
+    from pydantic_ai.providers.openai import OpenAIProvider
+
+    from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig, HookConfig
+    from zrb.llm.capabilities.hook.contracts.types import HookType
+    from zrb.llm.contracts.shared.agent_state import current_model
+
+    manager = HookManager(search_dirs=[])
+    seen: dict = {}
+    run_model = OpenAIChatModel(
+        model_name="gpt-4o", provider=OpenAIProvider(api_key="api-key-not-set")
+    )
+
+    async def judge(context: HookContext) -> HookResult:
+        seen["thread"] = threading.current_thread()
+        seen["loop"] = asyncio.get_running_loop()
+        seen["model"] = current_model.get()
+        return HookResult(success=True, output="done")
+
+    manager.add_hook(
+        judge,
+        events=[HookEvent.STOP],
+        config=HookConfig(
+            name="judge",
+            events=[HookEvent.STOP],
+            type=HookType.AGENT,
+            config=AgentHookConfig(system_prompt="judge"),
+        ),
+    )
+    token = current_model.set(run_model)
+    try:
+        results = await manager.execute_hooks(HookEvent.STOP, {})
+    finally:
+        current_model.reset(token)
+
+    assert seen["thread"] is threading.current_thread()
+    assert seen["loop"] is asyncio.get_running_loop()
+    assert seen["model"] is run_model
+    assert [result.success for result in results] == [True]
 
 
 @pytest.mark.asyncio

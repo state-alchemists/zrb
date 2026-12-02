@@ -1,4 +1,11 @@
-"""Thread-safe hook executor with per-hook timeouts."""
+"""Hook execution with per-hook timeouts, in the two places a hook can run.
+
+A command hook runs on a pool thread in an event loop of its own, so a
+subprocess — and a synchronous hook — can be cancelled without holding the
+caller. An agent hook runs on the caller's own loop (`run_inline`): it is a
+model call, and the run's model owns an HTTP client bound to the loop that
+opened it, which a pool thread would take away from it.
+"""
 
 import asyncio
 import atexit
@@ -8,7 +15,7 @@ import queue
 import threading
 from collections.abc import Callable
 from concurrent.futures import Future
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from dataclasses import dataclass, field
 from typing import TypeVar, cast
 
@@ -20,6 +27,7 @@ from zrb.llm.capabilities.hook.contracts.interface import (
     HookResult,
 )
 from zrb.llm.contracts.shared.agent_state import current_tool_confirmation, current_ui
+from zrb.util.contextvar_scope import scoped
 
 logger = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -237,6 +245,43 @@ class ThreadPoolHookExecutor:
         except Exception as e:
             logger.error(f"Error executing hook: {e}", exc_info=True)
             return HookExecutionResult(success=False, error=str(e), exit_code=1)
+
+    async def run_inline(
+        self,
+        hook: HookCallable,
+        context: HookContext,
+        timeout: float | None = None,
+    ) -> HookExecutionResult:
+        """Run *hook* on the caller's event loop under the pool's own timeout.
+
+        An agent hook is a model call, and the run's model owns an HTTP client
+        bound to the loop that opened it. Dispatched to a pool thread's own
+        loop, its first request dies on `... is bound to a different event loop`
+        while the caller's loop is still running — the judge's report never
+        arrives and the gate is off without saying so. Nothing here blocks: the
+        model request is awaited, so the loop keeps turning, and `wait_for`
+        bounds it as the pool's own timeout does.
+
+        A hook that raises is left to the caller, which records it once
+        (`HookManager._run_one_hook`); a handler here would only log it twice.
+
+        The run's state a hook never sees is cleared for the length of the call,
+        as `_copy_context_for_hook` clears it for a pool thread."""
+        timeout = timeout or self.default_timeout
+        with ExitStack() as stack:
+            stack.enter_context(scoped(current_ui, None))
+            stack.enter_context(scoped(current_tool_confirmation, None))
+            stack.enter_context(scoped(current_approval_channel, None))
+            try:
+                result = await asyncio.wait_for(hook(context), timeout)
+            except asyncio.TimeoutError:
+                logger.warning(f"Hook execution timed out after {timeout}s")
+                return HookExecutionResult(
+                    success=False,
+                    error=f"Hook execution timed out after {timeout}s",
+                    exit_code=124,
+                )
+        return self._parse_hook_result(result)
 
     async def _stop(self, run: "_HookRun", job: Future[HookExecutionResult]) -> None:
         """Cancel the hook and wait up to `cancel_grace_seconds` for it to finish.

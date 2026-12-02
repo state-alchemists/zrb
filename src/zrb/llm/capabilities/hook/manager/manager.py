@@ -295,7 +295,7 @@ class HookManager(HookManagerLoading):
             # executor so the hook still runs, just synchronously.
 
         try:
-            result = await self._executor.execute_hook(hook, context, timeout=timeout)
+            result = await self._dispatch_hook(hook, context, config, timeout)
         except Exception as e:
             logger.error(
                 f"Error executing hook {index} for event {event}: {e}",
@@ -322,6 +322,25 @@ class HookManager(HookManagerLoading):
             return result, True
 
         return result, False
+
+    async def _dispatch_hook(
+        self,
+        hook: HookCallable,
+        context: HookContext,
+        config: HookConfig | None,
+        timeout: float | None,
+    ) -> HookExecutionResult:
+        """Run *hook* where its kind belongs: an agent hook on this loop, a
+        command hook on a pool thread.
+
+        An agent hook is a model call, and the run's model owns an HTTP client
+        bound to this loop: on a pool thread's own loop its first request dies
+        of a cross-loop socket. A command hook keeps the pool, which is what
+        bounds a subprocess and a synchronous hook.
+        """
+        if config is not None and config.type == HookType.AGENT:
+            return await self._executor.run_inline(hook, context, timeout=timeout)
+        return await self._executor.execute_hook(hook, context, timeout=timeout)
 
     def _spawn_background_hook(self, hook: HookCallable, context: HookContext) -> bool:
         """Spawn an async command hook; return False without a running loop."""

@@ -328,3 +328,63 @@ asyncio.run(main())
         timeout=30,
         env=env,
     )
+
+
+@pytest.mark.asyncio
+async def test_run_inline_runs_here_and_shows_the_hook_no_turn_state():
+    """An agent hook's model belongs to the caller's loop, so the hook runs on
+    it — with the turn's UI and approval channel cleared, as a pool thread's
+    copy clears them."""
+    from zrb.llm.capabilities.approval.approval_channel import current_approval_channel
+    from zrb.llm.contracts.shared.agent_state import (
+        current_tool_confirmation,
+        current_ui,
+    )
+
+    executor = ThreadPoolHookExecutor()
+    seen: dict = {}
+
+    async def hook(ctx):
+        seen.update(
+            thread=threading.current_thread(),
+            loop=asyncio.get_running_loop(),
+            ui=current_ui.get(),
+            confirmation=current_tool_confirmation.get(),
+            channel=current_approval_channel.get(),
+        )
+        return HookResult(success=True)
+
+    tokens = [
+        (current_ui, current_ui.set(cast(AnyUI, object()))),
+        (
+            current_approval_channel,
+            current_approval_channel.set(cast(AnyApprovalChannel, object())),
+        ),
+    ]
+    try:
+        result = await executor.run_inline(hook, _start_context())
+    finally:
+        for var, token in reversed(tokens):
+            var.reset(token)
+
+    assert result.success is True
+    assert seen["thread"] is threading.current_thread()
+    assert seen["loop"] is asyncio.get_running_loop()
+    assert seen["ui"] is None
+    assert seen["confirmation"] is None
+    assert seen["channel"] is None
+
+
+@pytest.mark.asyncio
+async def test_run_inline_bounds_the_hook_with_the_pools_timeout():
+    executor = ThreadPoolHookExecutor(default_timeout=60)
+
+    async def slow(ctx):
+        await asyncio.sleep(30)
+        return HookResult(success=True)
+
+    started = time.monotonic()
+    result = await executor.run_inline(slow, _start_context(), timeout=0.2)
+
+    assert result.exit_code == 124
+    assert time.monotonic() - started < 5
