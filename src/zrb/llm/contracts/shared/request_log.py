@@ -104,7 +104,11 @@ _COUNT_ATTR = {
 REASON_OPENING = "opening"
 """The first request of a turn: the one the prepared history was sent in."""
 REASON_FOLLOW_UP = "follow_up"
-"""A later request in the same round, sent after a tool returned."""
+"""A later request in the same round of a turn, sent after a tool returned.
+
+A run outside the turn loop has no round to name, so it repeats its own reason
+on every row instead; `record_standalone_requests` says why.
+"""
 REASON_RETRY = "retry"
 """A round re-sent after a stream error or an empty completion."""
 REASON_RESUME = "resume"
@@ -269,8 +273,11 @@ def record_standalone_requests(
     prompt was paid again.
 
     *reason* names the call site. Such a run has no turn of its own, so one is
-    minted here: a call's rows join on it, and it joins nothing else. A later
-    request inside the same run is filed as a follow-up, the way a round's are.
+    minted here: a call's rows join on it, and it joins nothing else. Every row
+    of the run carries *reason*, not only its first: the reason names the site,
+    a site's cost is a sum over everything it spent, and `index` is what says
+    which request of the run a row is. `follow_up` would leave a count by reason
+    holding one request of a run that made three.
 
     *component* is the name the site also gives `record_agent_usage`, required
     because these calls run *beside* a turn rather than inside it: the ambient
@@ -296,6 +303,7 @@ def record_standalone_requests(
             first_index=0,
             reason=reason,
             component=component,
+            later_reason=reason,
         )
     )
 
@@ -317,14 +325,22 @@ def _rows_for(
     first_index: int,
     reason: str,
     component: str | None = None,
+    later_reason: str = REASON_FOLLOW_UP,
 ) -> list[RequestRecord]:
     """The rows one run's requests make, numbered from *first_index*.
 
     Shared by the turn's writer and the standalone one so the two cannot drift
-    on what a row says; the only difference between them is where the turn id,
-    the starting index and the component come from. *component* left out is the
-    ambient one, which is right for a round: the turn loop binds it, so a
-    round's rows are filed under the component that ran it.
+    on what a row says; the only differences between them are where the turn id,
+    the starting index and the component come from, and what a later request is
+    filed as. *component* left out is the ambient one, which is right for a
+    round: the turn loop binds it, so a round's rows are filed under the
+    component that ran it.
+
+    *later_reason* is `follow_up` by default, which is what a round's later
+    requests are: inside a round, only a tool return can put another request.
+    A standalone run passes its own *reason* instead, because its reason names
+    the call site and the site's cost is a sum over its whole run — `index` is
+    what says which request of the run a row is.
     """
     session = current_conversation_name()
     row_component = current_component() if component is None else component
@@ -337,7 +353,7 @@ def _rows_for(
                 model=_model_of(response),
                 session=session,
                 component=row_component,
-                reason=reason if index == first_index else REASON_FOLLOW_UP,
+                reason=reason if index == first_index else later_reason,
                 turn=turn,
                 index=index,
                 prompt_hash=digest,
