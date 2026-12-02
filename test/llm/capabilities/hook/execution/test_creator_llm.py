@@ -7,10 +7,7 @@ import pytest
 from zrb.llm.capabilities.hook.contracts.interface import HookContext, HookResult
 from zrb.llm.capabilities.hook.contracts.schema import PromptHookConfig
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
-from zrb.llm.capabilities.hook.execution.creator import (
-    create_prompt_hook,
-    run_llm_hook,
-)
+from zrb.llm.capabilities.hook.execution.creator import create_prompt_hook
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.contracts.shared.agent_state import is_current_run_nested
 
@@ -218,49 +215,3 @@ async def test_a_failed_hook_run_does_not_leave_the_mark_behind():
 
     assert result.success is False
     assert is_current_run_nested() is False
-
-
-@pytest.mark.asyncio
-async def test_a_hook_on_the_runs_own_model_keeps_its_endpoint_and_key():
-    """A run given its own model object never put its credentials in the config.
-    The hook builds a model of its own — the object's client belongs to the
-    caller's loop — but on the run's endpoint and key, not the config's."""
-    from pydantic_ai.models.openai import OpenAIChatModel
-    from pydantic_ai.providers.openai import OpenAIProvider
-
-    from zrb.llm.contracts.shared.agent_state import current_model
-
-    run_model = OpenAIChatModel(
-        model_name="gpt-4o",
-        provider=OpenAIProvider(
-            base_url="https://run.example/v1", api_key="run-secret"
-        ),
-    )
-    result = MagicMock(output="done")
-    result.new_messages.return_value = []
-    agent = MagicMock()
-    agent.run = AsyncMock(return_value=result)
-    token = current_model.set(run_model)
-    try:
-        with (
-            patch(
-                "zrb.llm.capabilities.hook.execution.creator.create_agent",
-                return_value=agent,
-            ) as create,
-            patch("zrb.llm.capabilities.hook.execution.creator.record_agent_usage"),
-            patch(
-                "zrb.llm.capabilities.hook.execution.creator.record_standalone_requests"
-            ),
-        ):
-            hook_result = await run_llm_hook(
-                kind="agent", model=None, system_prompt="s", user_prompt="u"
-            )
-    finally:
-        current_model.reset(token)
-
-    built = create.call_args.kwargs["model"]
-    assert built is not run_model
-    assert built.model_name == "gpt-4o"
-    assert built.provider.client.api_key == "run-secret"
-    assert str(built.provider.client.base_url).rstrip("/") == ("https://run.example/v1")
-    assert hook_result.success is True

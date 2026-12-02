@@ -1,13 +1,7 @@
-"""Resolve configured model names into pydantic-ai models, and back.
-
-A model is bound to the event loop that opened its HTTP connections, so what
-crosses a loop boundary is not the model but what builds it: `model_spec_of`
-reads that off a model, and `resolve_model_spec` builds one from it.
-"""
+"""Resolve configured model names into pydantic-ai models."""
 
 import inspect
 from collections.abc import Callable
-from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
@@ -272,105 +266,6 @@ def _configured_credentials(model: "str | Model | None") -> tuple[str, str]:
     if configured and target and configured != target:
         return "", ""
     return api_key, base_url
-
-
-def model_name_of(model: "str | Model | None") -> str | None:
-    """*model*'s name, as `resolve_configured_model` builds a model from it.
-
-    A `Model` knows its vendor (`system`) and its own `model_name`, and the
-    prefix the two spell is what the resolver reads back. The name alone is not
-    enough to rebuild a model somewhere else — see `model_spec_of`, which also
-    carries the credentials its provider holds.
-    """
-    if model is None or isinstance(model, str):
-        return model
-    model_name = getattr(model, "model_name", None)
-    if not isinstance(model_name, str) or not model_name:
-        return None
-    system = getattr(model, "system", None)
-    if isinstance(system, str) and system and not model_name.startswith(f"{system}:"):
-        return f"{system}:{model_name}"
-    return model_name
-
-
-@dataclass(frozen=True)
-class ModelSpec:
-    """A model as what it takes to build one again, on another event loop.
-
-    A `Model` cannot cross: it carries an HTTP client whose connections belong
-    to the loop that opened them, and pydantic-ai keeps that client while its
-    loop still runs. What built it can — the vendor and model name, and the
-    endpoint and key its provider holds — so a hook rebuilds the same model on
-    its own loop instead of falling back to the config's credentials, which a
-    run given its own model object never used.
-
-    The key stays out of `repr`: a spec is a value someone may log.
-    """
-
-    name: str
-    api_key: str | None = field(default=None, repr=False)
-    base_url: str | None = None
-
-    def __str__(self) -> str:
-        return self.name
-
-
-def model_spec_of(model: "str | Model | None") -> "ModelSpec | None":
-    """*model* as the arguments that build it again, or None when it cannot be.
-
-    A name answers None: `resolve_configured_model` already takes one, and it
-    must keep resolving through the configured credentials. So does a model with
-    no provider (`TestModel`, a function model): it holds no client to be bound
-    to a loop, and it cannot be rebuilt from a name.
-    """
-    if model is None or isinstance(model, str):
-        return None
-    provider = getattr(model, "provider", None)
-    name = model_name_of(model)
-    if provider is None or name is None:
-        return None
-    return ModelSpec(
-        name=name,
-        api_key=_provider_api_key(provider),
-        base_url=_provider_base_url(provider),
-    )
-
-
-def resolve_model_spec(spec: "ModelSpec") -> "str | Model":
-    """Build the model *spec* describes, on the caller's loop and credentials."""
-    resolved = model_resolver.resolve(
-        spec.name, api_key=spec.api_key, base_url=spec.base_url
-    )
-    if resolved is None:
-        raise RuntimeError(
-            f"no model could be resolved from {spec}: a model hook returned none"
-        )
-    return resolved
-
-
-def _provider_api_key(provider: object) -> str | None:
-    """The key *provider*'s client holds, or None when it holds none readable.
-
-    SDK clients hold their key as `api_key` — the OpenAI, Anthropic, Mistral and
-    Google ones alike. A provider whose client answers something else loses only
-    its key here: the spec keeps the endpoint, and the resolver falls back to the
-    configured credentials for the rest.
-    """
-    try:
-        client = getattr(provider, "client", None)
-    except NotImplementedError:  # `Provider.client` is abstract
-        return None
-    api_key = getattr(client, "api_key", None)
-    return api_key if isinstance(api_key, str) and api_key else None
-
-
-def _provider_base_url(provider: object) -> str | None:
-    """The endpoint *provider* talks to, or None when it cannot say."""
-    try:
-        base_url = getattr(provider, "base_url", None)
-    except NotImplementedError:  # `Provider.base_url` is abstract
-        return None
-    return base_url if isinstance(base_url, str) and base_url else None
 
 
 def resolve_configured_model(model: "str | Model | None" = None) -> "str | Model":
