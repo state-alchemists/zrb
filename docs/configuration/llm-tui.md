@@ -86,7 +86,7 @@ These are [Rich](https://rich.readthedocs.io/en/stable/style.html) style strings
 | `ZRB_LLM_UI_STYLE_MARKDOWN_LINK` | Link text | `bold bright_cyan underline` |
 | `ZRB_LLM_UI_STYLE_MARKDOWN_LINK_URL` | Link target URL | `italic bright_cyan underline` |
 
-These two toggle content conversion rather than color:
+These toggle content conversion rather than color:
 
 | Variable | Description | Default |
 |----------|-------------|---------|

@@ -49,12 +49,14 @@ def _row_lined_tables() -> Generator[None]:
             self.show_lines = True
             yield from super().__rich_console__(console, options)
 
-    original_table = getattr(rich_markdown, "Table")
     setattr(rich_markdown, "Table", _RowLinedTable)
     try:
         yield
     finally:
-        setattr(rich_markdown, "Table", original_table)
+        # The class rich ships, not whatever stood here when the block opened:
+        # two renders may overlap, and the other block's swap must not become
+        # permanent if it exits first.
+        setattr(rich_markdown, "Table", Table)
 
 
 def render_markdown(
