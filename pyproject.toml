@@ -9,10 +9,23 @@ keywords = [
     "AI Agent", "Coding Agent", "LLM", "MCP", "Agentic",
     "Automation", "Task Runner", "DAG", "Pipeline", "Code Generator",
 ]
-requires-python = ">=3.11.0,<3.15.0"
+# 3.11.5, not 3.11.0: every soupsieve release that closes the four selector-DoS
+# advisories (3.0.2 and the whole 4.x line) declares `requires_python >=3.11.5`,
+# and nothing older is fixed. Three patch releases of the 3.11 line are the price.
+requires-python = ">=3.11.5,<3.15.0"
 dependencies = [
     "python-dotenv>=1.1.1,<2.0.0",
     "beautifulsoup4>=4.14.2,<5.0.0",
+    # Security fix: four advisories against soupsieve 2.9.2 — GHSA-mmhr-3c5m-f64f
+    # (CVE-2026-126190, high: polynomial-time denial of service in the descendant
+    # combinator, <4.0.0), GHSA-6655-6qjp-jx7x (CVE-2026-126191, high: exponential
+    # ReDoS in selector compilation, <=2.10), GHSA-4j63-6c4x-wfg4 (CVE-2026-126192,
+    # quadratic time in a general sibling combinator inside :has(), <=2.9.2) and
+    # GHSA-7g44-g9rc-x53w (CVE-2026-126193, uncontrolled recursion in the CSS
+    # parser, <=2.10). 4.0.0 closes the first three and 4.1.4 is the current
+    # release, so it clears all four. soupsieve is transitive via beautifulsoup4,
+    # which asks only >=1.6.1.
+    "soupsieve>=4.1.4,<5.0.0",
     "pdfplumber>=0.11.7,<0.12.0",
     "fastapi>=0.141.1,<0.142.0",
     "uvicorn>=0.52.4,<0.53.0",
@@ -32,7 +45,7 @@ dependencies = [
     # Security fix: GHSA-4xgf-cpjx-pc3j - NestedSecretsSettingsSource follows symlinks outside secrets_dir.
     # pydantic-settings is transitive via pydantic-ai-slim → fastmcp-slim → mcp. Pin >=2.14.2.
     "pydantic-settings>=2.14.2",
-    "pydantic-ai-slim[mcp]>=2.65.0,<2.66.0",
+    "pydantic-ai-slim[mcp]>=2.77.0,<2.78.0",
     # Security fix: GHSA-7xgj-8392-5q4r - a post-transform component authorization
     # check is skipped on direct calls. Patched in 3.4.10. Held to 3.x on purpose:
     # the fix is a patch release, while pydantic-ai-slim's `[mcp]` extra allows
@@ -50,20 +63,22 @@ dependencies = [
     # to sit on the `rag` extra, carried there by chromadb's OTLP exporter; the extra
     # is gone but the package is not: pydantic-ai-slim (>=1.28.0) and mistralai
     # (>=1.33.1) both pull opentelemetry-api, so the pin belongs to the base install.
-    "opentelemetry-api>=1.45.1",
+    # Security fix: GHSA-mf5v-w3w3-f6cg (CVE-2026-126360) - denial of service through
+    # quadratic-time traceparent parsing, patched in 1.45.2.
+    "opentelemetry-api>=1.45.2",
     # NOTE: Make sure the following dependencies are not conflicting with pydantic-ai-slim
     # `openai` is a core dependency (not an extra) because every OpenAI-compatible
     # provider routes through it — OpenAI, Ollama, DeepSeek, OpenRouter, Z.ai,
     # Cerebras, Together, and the rest.
-    # >=3.31.0 is a hard floor, not a preference: it's pydantic-ai-slim's own
-    # `openai` extra floor as of 2.65.0 (3.26.0 as of 2.61.0, 3.19.0 as of 2.54.0,
-    # 3.8.0 as of 2.41.0).
+    # >=3.50.0 is a hard floor, not a preference: it's pydantic-ai-slim's own
+    # `openai` extra floor as of 2.77.0 (3.31.0 as of 2.65.0, 3.26.0 as of 2.61.0,
+    # 3.19.0 as of 2.54.0, 3.8.0 as of 2.41.0).
     # We take `pydantic-ai-slim[mcp]`, not its `openai` extra, so the resolver
     # never enforces that floor for us — it stayed at 3.19.0 while pydantic-ai
     # moved from 2.54.0 to 2.61.0. An older SDK is untested against this
     # pydantic-ai version and may miss parameters `OpenAIChatModel` sends
     # unconditionally (e.g. `prompt_cache_options=`).
-    "openai>=3.31.0",
+    "openai>=3.50.0",
     "prompt-toolkit>=3",
     "rich>=13",
     # Security fix: GHSA/CVE-2026-59950 - Cross-Site WebSocket Hijacking via unvalidated Host/Origin
@@ -178,13 +193,19 @@ cohere = ["cohere>=5.20.6"]
 # leaves the other installation free to resolve 0.6.4. It stays out of the base dependencies on
 # purpose too: an install that touches no Google API must not pay for pyasn1.
 vertexai = ["google-auth>=2.36.0", "pyasn1>=0.6.5"]
-# >=2.30.0 matches pydantic-ai-slim's own `google` extra floor as of 2.65.0 (was 2.25.0
-# as of 2.54.0; unchanged since 2.61.0). The floor is load-bearing, not cosmetic:
+# >=2.34.0 matches pydantic-ai-slim's own `google` extra floor as of 2.77.0 (was 2.30.0
+# as of 2.65.0, 2.25.0 as of 2.54.0). The floor is load-bearing, not cosmetic:
 # pydantic-ai's Google model reads `usage_metadata.initial_prompt_token_count`, which
 # google-genai only exposes from 2.30.0, so a legal resolution below it answers every
-# Gemini response carrying usage metadata with AttributeError.
+# Gemini response carrying usage metadata with AttributeError, and 2.77's
+# `GoogleInteractionsModel` maps `ContinuationInterruptedError`, a 2.34.0 exception.
+# `<3` is pydantic-ai's own cap, not an old habit: 3.0.0 moves the Gemini API
+# default from `v1beta` to `v1`, which `GoogleProvider` does not pin, and its
+# `types.py` carries an invalid `\/` escape whose SyntaxWarning fails any import
+# under `-W error`. Without the cap the lock resolved 3.6.1; 2.34.0 is the
+# newest 2.x release.
 # `pyasn1` repeats the `vertexai` extra's floor; see the comment there.
-google = ["google-genai>=2.30.0", "pyasn1>=0.6.5"]
+google = ["google-genai>=2.34.0,<3", "pyasn1>=0.6.5"]
 # >=1.15.0 matches pydantic-ai-slim's own `anthropic` extra floor as of 2.65.0 (was
 # 1.12.1 as of 2.61.0, 1.9.0 as of 2.54.0). The 1.x line is the one pydantic-ai's
 # `AnthropicModel` is written against: it is built on httpx2 rather than httpx and
@@ -200,8 +221,9 @@ groq = ["groq>=0.25.0"]
 # that an explicit `!=2.4.6` exclusion used to be needed for.
 mistral = ["mistralai>=3.1.0"]
 xai = [
-    # >=1.16.0 matches pydantic-ai's floor for the xAI SDK.
-    "xai-sdk>=1.16.0",
+    # >=1.21.0 matches pydantic-ai-slim's own `xai` extra floor as of 2.77.0
+    # (was 1.16.0 as of 2.65.0).
+    "xai-sdk>=1.21.0",
     # Security fix: GHSA-hg6j-4rv6-33pg (CVE-2026-47265) - cross-origin redirect leaks per-request cookies.
     # Security fix: GHSA-xcgm-r5h9-7989 (CVE-2026-54274) - incomplete WebSocket frame payloads bypass memory limits.
     # Security fix: GHSA-mfx4-hv73-q22v (CVE-2026-69243) - HTTP request smuggling via WebSocket upgrade.

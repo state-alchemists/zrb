@@ -176,6 +176,16 @@ class ModelResolver:
 
         if not isinstance(provider, str) and provider.name == provider_name:
             return infer_model(model_name, provider_factory=lambda _: provider)
+        if base_url and not api_key:
+            # A keyless endpoint — local Ollama, a proxy with auth turned off —
+            # has to keep working. The OpenAI-compatible client sends
+            # pydantic-ai's `api-key-not-set` placeholder, while a native
+            # provider demands its own vendor variable and raises `UserError`;
+            # since pydantic-ai 2.77 `DeepSeekProvider` takes `base_url`, so it
+            # would otherwise turn a working keyless gateway into an error.
+            return self._resolve_model(
+                model_name, self._resolve_provider(None, api_key, base_url, model_name)
+            )
         try:
             provider_class = infer_provider_class(provider_name)
         except (ImportError, ValueError):

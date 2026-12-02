@@ -46,17 +46,18 @@ def test_resolve_native_provider_with_base_url_it_accepts(resolver: ModelResolve
 def test_resolve_native_provider_with_base_url_it_rejects_falls_back_to_openai(
     resolver: ModelResolver,
 ):
-    "`DeepSeekProvider` has no `base_url` parameter. Dropping the knob would"
+    "`XaiProvider` has no `base_url` parameter. Dropping the knob would"
     from pydantic_ai.models.openai import OpenAIChatModel
 
     resolved = resolver.resolve(
-        "deepseek:deepseek-chat",
+        "xai:grok-4",
         api_key="secret",
         base_url="https://gateway.example/v1",
     )
 
     assert isinstance(resolved, OpenAIChatModel)
-    assert resolved.model_name == "deepseek-chat"
+    assert resolved.provider.name == "openai"
+    assert resolved.model_name == "grok-4"
 
 
 def test_resolve_native_provider_without_credentials_still_returned_as_is(
@@ -108,18 +109,19 @@ def test_explicit_base_url_overrides_the_vendor_default(resolver, monkeypatch):
     assert model.provider.client.api_key == "generic-key"
 
 
-def test_base_url_a_native_provider_rejects_falls_back_to_openai_compatible(
+def test_base_url_a_native_provider_accepts_keeps_the_vendor_provider(
     resolver, monkeypatch
 ):
-    "`DeepSeekProvider` takes no `base_url`, and dropping it would silently"
+    "`DeepSeekProvider` gained `base_url` in pydantic-ai 2.77, so the endpoint"
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
 
     model = resolver.resolve(
         "deepseek:deepseek-chat", api_key="generic-key", base_url="https://proxy/v1"
     )
 
-    assert model.provider.name == "openai"
+    assert model.provider.name == "deepseek"
     assert str(model.provider.base_url).startswith("https://proxy/v1")
+    assert model.provider.client.api_key == "generic-key"
 
 
 def test_explicit_provider_instance_for_the_same_vendor_is_honored(
@@ -218,12 +220,13 @@ def test_a_bare_model_name_never_triggers_the_vendor_test(monkeypatch):
 def test_openai_key_is_not_inherited_by_a_foreign_vendor_over_a_custom_url(
     resolver, monkeypatch
 ):
-    "`DeepSeekProvider` takes no `base_url`, so a gateway URL sends a"
+    "A keyless gateway URL keeps the compatible client, which sends a"
     monkeypatch.setenv("OPENAI_API_KEY", "sk-my-real-openai-secret")
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
 
     model = resolver.resolve("deepseek:deepseek-chat", base_url="https://gw.example/v1")
 
+    assert model.provider.name == "openai"
     assert model.provider.client.api_key != "sk-my-real-openai-secret"
     assert model.provider.client.api_key == "api-key-not-set"
 

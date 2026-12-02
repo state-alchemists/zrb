@@ -37,7 +37,7 @@ Every agent also defaults to `openai_reasoning_summary="auto"` and `openai_promp
 
 zrb resolves credentials for every model tier (main, small, multimodal) in this order:
 
-1. **`ZRB_LLM_BASE_URL` is set** → `ZRB_LLM_API_KEY` and that URL serve every tier, whatever the model's prefix (the LiteLLM / OpenRouter gateway case). A native provider that does not accept a base URL (DeepSeek, Mistral) is reached through an OpenAI-compatible client instead.
+1. **`ZRB_LLM_BASE_URL` is set** → `ZRB_LLM_API_KEY` and that URL serve every tier, whatever the model's prefix (the LiteLLM / OpenRouter gateway case). A native provider that accepts a base URL is used with both; one that does not (xAI today), or any tier with no key at all, goes through an OpenAI-compatible client instead.
 2. **`ZRB_LLM_API_KEY` is set and the model's vendor matches** the one `ZRB_LLM_PROVIDER` names (else the `provider:` prefix of `ZRB_LLM_MODEL`) → that key is used. A bare model name takes its vendor from `ZRB_LLM_PROVIDER`, and with no provider set it counts as a match.
 3. **Otherwise** no key is passed, and pydantic-ai reads the vendor's own variable (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, …), or raises `UserError: set <VENDOR>_API_KEY`.
 
