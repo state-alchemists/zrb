@@ -2,6 +2,7 @@
 
 # Changelog
 
+- [4.3.1](v4/4.3.1.md) — December 2, 2026
 - [4.3.0](v4/4.3.0.md) — December 2, 2026
 - [4.2.0–4.2.2](v4/4.2.0-4.2.2.md) — December 1, 2026–December 2, 2026
 - [4.1.0](v4/4.1.0.md) — November 28, 2026
