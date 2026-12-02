@@ -24,6 +24,17 @@ its schema and drops it again before the call is forwarded. It is required
 there because the description says "Always fill this", and a schema whose
 properties are all required stays eligible for a provider's strict mode.
 
+One tool on the surface is neither: `search_tools`, which pydantic-ai emits for
+the tools marked `defer_loading`. Its schema is built from
+`pydantic_ai.toolsets._tool_search._SEARCH_TOOL_SCHEMA`, one required property
+`queries`, and it is assembled inside the framework's `ToolSearchToolset` —
+around the toolsets this module has already been applied to, so there is no seam
+here to extend it. The model fills `purpose` there because every other tool asked
+it to, pydantic answers `extra_forbidden`, and the round is retried. Closing it
+needs an upstream change or a patch of a private module; until then it is the one
+tool that can refuse the line, and a fall in the failure count is not the surface
+being whole.
+
 The wording lives here because it is folded into every declaring tool's schema,
 so editing it changes what the model is asked for everywhere at once. Which
 tools must declare one is
