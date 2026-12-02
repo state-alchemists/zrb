@@ -584,6 +584,9 @@ def create_agent(
     # lazy: heavy third-party
     from pydantic_ai import Agent, DeferredToolRequests
 
+    # lazy: heavy third-party — the capability is a pydantic-ai class.
+    from zrb.llm.capabilities.tool.search_purpose import SearchToolPurpose
+
     _own_the_output()
 
     effective_system_prompt = expand_prompt(system_prompt)
@@ -623,7 +626,7 @@ def create_agent(
             # history_processors omitted (deprecated in pydantic-ai for
             # `ProcessHistory`): runner.py applies zrb's processors itself, where
             # it owns and persists the history.
-            capabilities=capabilities or [],
+            capabilities=[*(capabilities or []), SearchToolPurpose()],
             retries={"tools": effective_retries},
         )
     except Exception as e:
