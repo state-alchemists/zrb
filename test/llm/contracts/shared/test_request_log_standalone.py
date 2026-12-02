@@ -20,7 +20,6 @@ from pydantic_ai.usage import RequestUsage
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.shared.request_log import (
-    REASON_FOLLOW_UP,
     REASON_HOOK,
     read_requests,
     record_standalone_requests,
@@ -75,11 +74,29 @@ def test_a_standalone_call_writes_one_row_per_request(usage_dir):
     )
 
     assert [row.index for row in rows] == [0, 1]
-    assert [row.reason for row in rows] == [REASON_HOOK, REASON_FOLLOW_UP]
+    assert [row.reason for row in rows] == [REASON_HOOK, REASON_HOOK]
     assert [row.component for row in rows] == [COMPONENT_HOOK, COMPONENT_HOOK]
     assert rows[0].input_tokens == 100
     assert rows[1].cache_read_tokens == 120
     assert rows[0].prompt_messages == 1
+
+
+def test_every_row_of_a_standalone_run_carries_its_reason(usage_dir):
+    """A count by reason is what the run cost, so it must not lose its own tail.
+
+    A hook run makes three to seven requests: one is the trigger, and the rest
+    are its own tool returns. Filed as follow-ups they carry a reason nobody
+    counts by site, so a report that adds up the hook's rows finds a third of
+    what the component beside it says — which is how the largest line in the
+    log got priced at 18% of a day when it spent 30%. `index` still says which
+    request of the run a row is.
+    """
+    rows = record_standalone_requests(
+        FakeResult(_run()), REASON_HOOK, component=COMPONENT_HOOK
+    )
+
+    assert [row.reason for row in rows] == [REASON_HOOK] * len(rows)
+    assert [row.index for row in rows] == list(range(len(rows)))
 
 
 def test_a_standalone_call_folds_the_history_it_was_given(usage_dir):
