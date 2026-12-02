@@ -2,13 +2,16 @@
 
 pydantic-ai builds that tool's schema inside its own toolset, after zrb has
 wrapped everything it wraps, so the argument is added at the request boundary
-and taken back out before validation. Both halves are checked here: the schema
-the model is handed, and a call that carries a line and still runs.
+and taken back out before validation. Both halves are checked here, for a call
+whose arguments arrive as a dict and for the JSON string a provider streams:
+the schema the model is handed, and a call that carries a line and still runs.
 """
 
+import json
 from collections.abc import Callable
 from typing import Any
 
+import pytest
 from pydantic_ai import Tool
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models import ModelRequestParameters
@@ -52,21 +55,18 @@ class _RecordingModel(FunctionModel):
         return await super().request(messages, model_settings, model_request_parameters)
 
 
-def test_the_search_tool_asks_for_the_line_without_receiving_it():
+@pytest.mark.parametrize("as_json", [False, True])
+def test_the_search_tool_asks_for_the_line_without_receiving_it(as_json: bool):
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         called = _called(messages)
         if "search_tools" not in called:
-            return ModelResponse(
-                parts=[
-                    ToolCallPart(
-                        "search_tools",
-                        {
-                            "queries": ["hidden"],
-                            "purpose": "Finding the tool that hides a value",
-                        },
-                    )
-                ]
-            )
+            args: object = {
+                "queries": ["hidden"],
+                "purpose": "Finding the tool that hides a value",
+            }
+            if as_json:
+                args = json.dumps(args)
+            return ModelResponse(parts=[ToolCallPart("search_tools", args)])
         return ModelResponse(parts=[TextPart("done")])
 
     model = _RecordingModel(respond)
@@ -79,7 +79,16 @@ def test_the_search_tool_asks_for_the_line_without_receiving_it():
     # The run finished, so the line was accepted and dropped before validation:
     # an `extra_forbidden` answer would have spent a round instead.
     assert result.output == "done"
-    assert "search_tools" in _called(result.all_messages())
+    search_returns = [
+        part.content
+        for message in result.all_messages()
+        for part in getattr(message, "parts", [])
+        if getattr(part, "tool_name", None) == "search_tools"
+        and hasattr(part, "content")
+    ]
+    # The search itself answered with the deferred tool, not with a refusal.
+    assert search_returns, "the search never ran"
+    assert "hidden" in str(search_returns[0]), search_returns[0]
     # Required in the schema the model reads, or it has nothing to obey.
     assert ("search_tools", ["queries", "purpose"]) in model.asked_for[0]
     # A tool that is not the framework's search tool keeps its own schema.

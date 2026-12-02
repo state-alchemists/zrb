@@ -33,6 +33,7 @@ from pydantic_ai.models import ModelRequestContext
 from pydantic_ai.tools import ToolDefinition
 
 from zrb.llm.capabilities.tool.purpose import with_declared_purpose
+from zrb.llm.contracts.util.tool_args import PURPOSE_ARGUMENT, parse_tool_args_value
 
 SEARCH_TOOLS_NAME = "search_tools"
 """The name pydantic-ai reserves for the tool it emits for deferred tools."""
@@ -60,8 +61,16 @@ class SearchToolPurpose(AbstractCapability[None]):
         handler: WrapToolValidateHandler,
     ) -> ValidatedToolArgs:
         # Read by the narrator from the call's arguments; no tool body wants it.
-        if call.tool_name == SEARCH_TOOLS_NAME and isinstance(args, dict):
-            args = {name: value for name, value in args.items() if name != "purpose"}
+        # `args` is a dict or the JSON string a provider streamed, and both reach
+        # the framework's validator, which refuses a property it does not know.
+        if call.tool_name == SEARCH_TOOLS_NAME:
+            parsed = parse_tool_args_value(args)
+            if parsed is not None and PURPOSE_ARGUMENT in parsed:
+                args = {
+                    name: value
+                    for name, value in parsed.items()
+                    if name != PURPOSE_ARGUMENT
+                }
         return await handler(args)
 
 
