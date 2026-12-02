@@ -89,3 +89,34 @@ class TestRenderMarkdown:
         plain = _re.sub(r"\x1b\[[0-9;]*m", "", out)
         for line in diagram_lines:
             assert line in plain
+
+    def test_table_row_lines_toggle(self, monkeypatch):
+        # A rule separates the table's rows when the knob is on, and the class
+        # swap that draws it is put back, so the render with the knob off that
+        # follows is unchanged.
+        import re as _re
+
+        md = "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n"
+
+        def rule_lines(rendered: str) -> int:
+            plain = _re.sub(r"\x1b\[[0-9;]*m", "", rendered)
+            return sum(
+                1
+                for line in plain.splitlines()
+                if line.strip() and set(line.strip()) == {"─"}
+            )
+
+        monkeypatch.setenv("ZRB_LLM_UI_MARKDOWN_TABLE_LINES_ENABLED", "off")
+        before = rule_lines(render_markdown(md, width=40))
+        monkeypatch.setenv("ZRB_LLM_UI_MARKDOWN_TABLE_LINES_ENABLED", "on")
+        during = rule_lines(render_markdown(md, width=40))
+        monkeypatch.setenv("ZRB_LLM_UI_MARKDOWN_TABLE_LINES_ENABLED", "off")
+        after = rule_lines(render_markdown(md, width=40))
+
+        assert during == before + 1
+        assert after == before
+
+    def test_table_row_lines_keep_every_cell(self):
+        out = render_markdown("| a | b |\n|---|---|\n| 1 | 2 |\n", width=40)
+        assert "a" in out and "b" in out
+        assert "1" in out and "2" in out
