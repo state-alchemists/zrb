@@ -140,7 +140,9 @@ def enable_speech(
     # has no getter, so its answer stays text.
     def is_structured_speech_reply_enabled() -> bool:
         session = sessions.get()
-        return bool(CFG.HOOKS_ENABLED and session.speaker.is_enabled)
+        return bool(
+            CFG.HOOKS_ENABLED and session.speaker.is_enabled and session.has_reply_event
+        )
 
     setattr(
         task,
@@ -556,6 +558,11 @@ class SpeechSession:
     def is_streaming_reply(self) -> bool:
         """Whether the reply is spoken a sentence at a time as it is written."""
         return bool(self._config.stream)
+
+    @property
+    def has_reply_event(self) -> bool:
+        """Whether replies are among the events this session speaks."""
+        return "reply" in self._events
 
     async def _say_repaired(self, reply: str) -> None:
         """Speak the line the ear should have had, for a reply that marked none.

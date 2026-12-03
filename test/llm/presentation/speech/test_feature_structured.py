@@ -127,3 +127,13 @@ async def test_speech_switched_off_before_stop_keeps_silence():
     await session.handle_stop(_stop(spoken="The parser is fixed.", emotion="happy"))
 
     assert session.speaker.said == []
+
+
+def test_progress_only_speech_keeps_the_text_answer():
+    """A session that speaks tool progress but not replies has no listener for
+    the spoken field, so the answer keeps the ordinary string shape."""
+    task = MagicMock()
+
+    enable_speech(task, SpeechConfig(enabled=True, events=["progress"]))
+
+    assert task.structured_speech_reply_getter() is False
