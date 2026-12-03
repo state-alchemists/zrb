@@ -115,3 +115,15 @@ async def test_an_empty_spoken_field_is_silence_not_a_missing_block():
 
     assert session.speaker.said == []
     assert "no `<spoken>` block" not in session.create_live_context()
+
+
+@pytest.mark.asyncio
+async def test_speech_switched_off_before_stop_keeps_silence():
+    """`/speech` can run while the reply is being written; the payload was
+    built before the toggle, so the live speaker decides whether it is heard."""
+    session = _session()
+    session.speaker.is_enabled = False
+
+    await session.handle_stop(_stop(spoken="The parser is fixed.", emotion="happy"))
+
+    assert session.speaker.said == []

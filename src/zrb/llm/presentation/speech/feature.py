@@ -449,6 +449,10 @@ class SpeechSession:
         spoken = event_data.get("spoken")
         if not isinstance(spoken, str):
             return None
+        if not self.speaker.is_enabled:
+            # `/speech` may be switched off while the reply is being written;
+            # the payload was built before the toggle, so read the live state.
+            return HookResult(success=True)
         if self.is_streaming_reply:
             self.streamed_reply.reset()
         self._say_structured(spoken, str(event_data.get("emotion") or ""))
