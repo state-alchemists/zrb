@@ -196,6 +196,8 @@ Speech starts off. Turn it on with `ZRB_LLM_SPEECH_ENABLED=on`, or with `/speech
 
 The screen keeps both halves: the reply is drawn as the spoken line in a blockquote, a rule, then `body` — so what was heard is still there to read back, and the transcript, `/save` and replay carry the same shape.
 
+A model that keeps answering in prose instead of the three fields is asked again, up to `ZRB_LLM_TOOL_MAX_RETRIES` times. If it still never takes the shape, what it wrote in its last response is kept as the turn's answer and nothing is read aloud: the screen is not left with an error where the answer already was, and planning written while failing to answer is never said in the reply's voice.
+
 With speech off, the agent keeps the ordinary text answer and streams as before: this shape is the voice mode, not the chat mode. Older sessions and transcripts still hold `<spoken>` blocks, and their replay still reads them.
 
 With `ZRB_LLM_SPEECH_STREAM=off`, the reply is read once the turn ends; a structured reply already waits for the end, so the setting changes nothing for it.

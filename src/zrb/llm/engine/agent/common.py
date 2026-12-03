@@ -627,7 +627,10 @@ def create_agent(
             # `ProcessHistory`): runner.py applies zrb's processors itself, where
             # it owns and persists the history.
             capabilities=[*(capabilities or []), SearchToolPurpose()],
-            retries={"tools": effective_retries},
+            # `output` too: pydantic-ai defaults that budget to one, so a model
+            # that answered in the wrong shape twice used it up and the whole
+            # turn failed — see `output_salvage`.
+            retries={"tools": effective_retries, "output": effective_retries},
         )
     except Exception as e:
         # pydantic-ai builds the provider here, so a missing key surfaces now.
