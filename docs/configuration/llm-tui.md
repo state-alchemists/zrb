@@ -86,12 +86,13 @@ These are [Rich](https://rich.readthedocs.io/en/stable/style.html) style strings
 | `ZRB_LLM_UI_STYLE_MARKDOWN_LINK` | Link text | `bold bright_cyan underline` |
 | `ZRB_LLM_UI_STYLE_MARKDOWN_LINK_URL` | Link target URL | `italic bright_cyan underline` |
 
-These two toggle content conversion rather than color:
+These toggle content conversion rather than color:
 
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `ZRB_LLM_UI_MARKDOWN_MATH_ENABLED` | Convert LaTeX math (`$...$` / `$$...$$`, and a fenced ` ```latex `/` ```tex ` block) to Unicode. Falls back to the raw LaTeX source wherever it can't be converted. | `on` |
 | `ZRB_LLM_UI_MARKDOWN_MERMAID_ENABLED` | Render fenced ` ```mermaid `/` ```mmd ` blocks as Unicode diagram art. Falls back to the raw fence if it can't be parsed. | `on` |
+| `ZRB_LLM_UI_MARKDOWN_TABLE_LINES_ENABLED` | Draw a rule between the rows of a rendered markdown table, so a row whose cell text wraps still reads as one row. | `on` |
 
 ### Choice Widget (AskUserQuestion panel)
 
