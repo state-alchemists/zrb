@@ -11,6 +11,7 @@ import pytest
 
 from zrb.context.shared_context import SharedContext
 from zrb.llm.contracts.shared.agent_state import get_current_small_model
+from zrb.llm.contracts.util.spoken_reply import SpokenReply
 from zrb.llm.orchestration.task.chat.task import LLMChatTask
 from zrb.llm.orchestration.task.llm_task import LLMTask
 from zrb.llm.presentation.ui.fallback.std_ui import StdUI
@@ -51,6 +52,70 @@ class TestLLMTaskExecution:
 
             args, kwargs = mock_create_agent.call_args
             assert tool in kwargs["tools"]
+
+    @pytest.mark.asyncio
+    async def test_structured_reply_is_the_output_type_of_the_speech_task(
+        self, session
+    ):
+        """The task `enable_speech` speaks for answers in two fields; its inner
+        turn copies the flag, so this is the one call that selects the model."""
+        task = LLMTask(name="test-task", message="hello")
+        task.has_structured_speech_reply = True
+
+        with (
+            patch(
+                "zrb.llm.orchestration.task.llm_task.create_agent"
+            ) as mock_create_agent,
+            patch(
+                "zrb.llm.orchestration.task.llm_task.run_agent", new_callable=AsyncMock
+            ) as mock_run_agent,
+        ):
+            mock_run_agent.return_value = ("Response", [])
+            await task.async_run(session)
+
+            args, kwargs = mock_create_agent.call_args
+            assert kwargs["output_type"] is SpokenReply
+
+    @pytest.mark.asyncio
+    async def test_the_speech_getter_is_read_when_the_agent_is_built(self, session):
+        """The getter exists so a setting changed after import still counts;
+        it is read at agent build, not cached on the task."""
+        task = LLMTask(name="speech-task", message="hello")
+        task.structured_speech_reply_getter = lambda: True
+
+        with (
+            patch(
+                "zrb.llm.orchestration.task.llm_task.create_agent"
+            ) as mock_create_agent,
+            patch(
+                "zrb.llm.orchestration.task.llm_task.run_agent", new_callable=AsyncMock
+            ) as mock_run_agent,
+        ):
+            mock_run_agent.return_value = ("Response", [])
+            await task.async_run(session)
+
+            args, kwargs = mock_create_agent.call_args
+            assert kwargs["output_type"] is SpokenReply
+
+    @pytest.mark.asyncio
+    async def test_a_delegated_task_keeps_the_text_answer(self, session):
+        """A delegated task is never the one `enable_speech` was called on, so
+        it has no getter and cannot put speech fields in its tool result."""
+        task = LLMTask(name="delegated", message="hello")
+
+        with (
+            patch(
+                "zrb.llm.orchestration.task.llm_task.create_agent"
+            ) as mock_create_agent,
+            patch(
+                "zrb.llm.orchestration.task.llm_task.run_agent", new_callable=AsyncMock
+            ) as mock_run_agent,
+        ):
+            mock_run_agent.return_value = ("Response", [])
+            await task.async_run(session)
+
+            args, kwargs = mock_create_agent.call_args
+            assert kwargs["output_type"] is str
 
     @pytest.mark.asyncio
     async def test_a_task_with_its_own_skip_decision_still_registers_its_map(

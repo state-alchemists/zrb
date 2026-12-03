@@ -46,7 +46,10 @@ from zrb.llm.contracts.shared.agent_state import (
     current_yolo,
     get_current_agent_run_scope,
 )
-from zrb.llm.contracts.shared.ambient_state import active_worktree
+from zrb.llm.contracts.shared.ambient_state import (
+    active_worktree,
+    current_reply_emotion,
+)
 from zrb.llm.contracts.shared.message import ensure_alternating_roles
 from zrb.llm.contracts.shared.request_log import (
     REASON_CONTINUE,
@@ -73,6 +76,7 @@ from zrb.llm.contracts.shared.usage_log import (
 )
 from zrb.llm.contracts.util.live_context_block import append_live_context
 from zrb.llm.contracts.util.prompt import expand_prompt
+from zrb.llm.contracts.util.spoken_reply import SpokenReply
 from zrb.llm.engine.agent.run.checkpoint_writer import (
     CheckpointWriter,
     create_checkpoint_writer,
@@ -117,6 +121,9 @@ from zrb.llm.engine.agent.run.setup import (
     log_startup,
     resolve_context_dependencies,
     setup_print_and_events,
+)
+from zrb.llm.engine.agent.run.structured_output import (
+    replace_output_tool_messages,
 )
 from zrb.llm.engine.agent.run.turn_cursor import TurnCursor
 
@@ -222,6 +229,10 @@ async def run_agent(
 
     # Read before this run binds its own scope below.
     nested_run = bool(get_current_agent_run_scope()) if nested is None else nested
+    if not nested_run:
+        # A top-level turn starts with no reply emotion; `ReplyEmotion` or the
+        # structured result fills it. A nested run must not clear the parent's.
+        current_reply_emotion.set("")
 
     # ExitStack keeps set/reset symmetric: if a later bind raises, the vars
     # already bound are still reset, and no unset token is ever reset.
@@ -947,14 +958,28 @@ async def _stream_one_round(
         baseline_len=cursor.round_baseline,
     )
     started_at = time.monotonic()
+    cursor.spoken = None
+    cursor.emotion = ""
     try:
         # Docs: https://ai.pydantic.dev/agents/#streaming-all-events
         CFG.LOGGER.debug(f"Run started, current_results={cursor.results}")
         result = await _do_agent_run(agent, cursor, handler, sandbox_deps, model)
         cursor.output = result.output
+        history = result.all_messages()
+        # A structured voice reply is a tool call and its return in the run's
+        # own history, which the screen, replay and every Stop hook cannot
+        # read. Keep its two voice fields on the turn, render the body where
+        # the call was, and let speech read the fields rather than a marker.
+        if isinstance(cursor.output, SpokenReply):
+            reply = cursor.output
+            cursor.output = reply.body.strip()
+            cursor.spoken = reply.spoken.strip()
+            cursor.emotion = reply.emotion
+            current_reply_emotion.set(reply.emotion)
+            history = replace_output_tool_messages(history, cursor.output)
         CFG.LOGGER.debug(f"Got result, result_output type: {type(cursor.output)}")
         cursor.run_history = sanitize_history(
-            result.all_messages(),
+            history,
             allow_orphaned_tool_calls=isinstance(cursor.output, DeferredToolRequests),
         )
         _record_run_usage(
@@ -1192,6 +1217,10 @@ async def _finish_turn(
         HookEvent.STOP,
         {
             "output": cursor.output,
+            # The voice turn's fields: the Stop speech hook reads these instead
+            # of parsing a marker. Both are absent on a plain text turn.
+            "spoken": cursor.spoken,
+            "emotion": cursor.emotion,
             "history": cursor.run_history,
             "turn": cursor.accumulated,
             "wrote_files": wrote_files,

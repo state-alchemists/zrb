@@ -269,6 +269,12 @@ class ChatExecution:
             model_renderer=llm_chat_task.model_renderer,
             summarize_commands=summarize_commands,
         )
+        # The getter reads the setting when the turn's agent is built, after
+        # `zrb_init.py` has had its turn. A resumed delegated chat task has no
+        # getter and keeps the ordinary string answer.
+        llm_task.structured_speech_reply_getter = getattr(
+            llm_chat_task, "structured_speech_reply_getter", None
+        )
         llm_task.set_stream_observers(llm_chat_task.stream_observers)
         archive_manager = resolved.history.history_manager
         llm_task.append_history_processor(
