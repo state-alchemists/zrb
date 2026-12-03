@@ -1,6 +1,8 @@
 """Taking the emotion emoji out of the model's reply, wherever the reply goes.
 
-The model opens its reply with an emoji for how it feels (`emotion_live`).
+The model opens its reply with an emoji for how it feels (`emotion_live`),
+while the reply is text: a voice reply names its tone in `emotion` and is
+asked for no emoji, so there is nothing here to take out.
 `ReplyEmotion` is a pydantic-ai capability that removes it from both copies
 of the reply: the streamed events every UI, speech and observer read
 (`wrap_run_event_stream`), and the finished response the output, history and

@@ -20,6 +20,7 @@ from zrb.llm.capabilities.sandbox import coerce_sandbox
 from zrb.llm.capabilities.tool_call.batch_nudge import create_batch_nudge_processor
 from zrb.llm.capabilities.tool_call.handler import ToolCallHandler
 from zrb.llm.contracts.shared.factory_resolver import resolve_factory_items
+from zrb.llm.contracts.shared.feature_config import STRUCTURED_REPLY_GETTER
 from zrb.llm.contracts.util.attachment import get_attachments
 from zrb.llm.engine.agent.run.tool_capabilities import (
     build_capability_map,
@@ -273,7 +274,7 @@ class ChatExecution:
         # `zrb_init.py` has had its turn. A resumed delegated chat task has no
         # getter and keeps the ordinary string answer.
         llm_task.structured_speech_reply_getter = getattr(
-            llm_chat_task, "structured_speech_reply_getter", None
+            llm_chat_task, STRUCTURED_REPLY_GETTER, None
         )
         llm_task.set_stream_observers(llm_chat_task.stream_observers)
         archive_manager = resolved.history.history_manager

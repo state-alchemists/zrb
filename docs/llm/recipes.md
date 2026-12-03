@@ -126,7 +126,7 @@ cli.add_task(ops_chat)
 
 ## Hear and voice emotion
 
-The model opens each reply with an emoji for how it feels, which zrb takes out of the reply and reads it in that emotion's voice, and emotion2vec+ hears the tone of what you say. Install the local models first:
+The model opens each reply with an emoji for how it feels, which zrb takes out of the reply and reads it in that emotion's voice (with speech on, the reply names its tone in a field instead and no emoji is asked for), and emotion2vec+ hears the tone of what you say. Install the local models first:
 
 ```bash
 pip install "zrb[voice]" "pipecat-ai[pocket-tts,funasr]" torch sherpa-onnx huggingface_hub

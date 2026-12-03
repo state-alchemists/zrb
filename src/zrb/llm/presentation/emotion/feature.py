@@ -26,6 +26,7 @@ from zrb.llm.contracts.shared.ambient_state import (
     get_input_provenance,
 )
 from zrb.llm.contracts.shared.feature_config import (
+    has_structured_reply,
     replace_feature_sessions,
     replace_registration,
 )
@@ -65,7 +66,8 @@ def enable_emotion(task: "LLMChatTask", config: EmotionConfig | None = None) -> 
         ],
     )
     task.prompt_manager.add_live_context(
-        "emotion", lambda ctx: sessions.get().create_live_context()
+        "emotion",
+        lambda ctx: sessions.get().create_live_context(has_structured_reply(task)),
     )
 
 
@@ -103,9 +105,18 @@ class EmotionSession:
         for manager in list(self._managers):
             self.unregister_hooks(manager)
 
-    def create_live_context(self) -> str:
-        """Ask the model for an emoji opening each reply, while enabled."""
-        return get_prompt("emotion_live") if self.is_enabled else ""
+    def create_live_context(self, has_structured_reply: bool = False) -> str:
+        """Ask the model for an emoji opening each reply, while enabled and
+        while the reply is text.
+
+        *has_structured_reply* says the turn answers with `spoken`, `body` and
+        `emotion`. The tone is then a field the model fills, so this prompt
+        would be a second rule for the same thing — and a structured reply has
+        no text part for `ReplyEmotion` to take an emoji out of.
+        """
+        if not self.is_enabled or has_structured_reply:
+            return ""
+        return get_prompt("emotion_live")
 
     def create_capabilities(self) -> "list[ReplyEmotion]":
         """The capability that strips the emoji from this run's reply, or
