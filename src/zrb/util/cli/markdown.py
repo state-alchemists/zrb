@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from collections.abc import Generator
 from contextlib import contextmanager, nullcontext
 from typing import TYPE_CHECKING
@@ -13,6 +14,10 @@ if TYPE_CHECKING:
     from rich.console import Console, ConsoleOptions, RenderResult
     from rich.theme import Theme
 
+# The swap below is one value on the `rich.markdown` module, so a render
+# entering while another is inside it would see the other's class.
+_TABLE_SWAP_LOCK = threading.RLock()
+
 
 @contextmanager
 def _row_lined_tables() -> Generator[None]:
@@ -20,8 +25,11 @@ def _row_lined_tables() -> Generator[None]:
 
     Rich's `Markdown` builds a table with `box.SIMPLE` — a header rule and
     nothing between the rows — and offers no way to ask for more, so the class
-    it names is swapped for the block and put back after it. The box is
-    `SIMPLE` with its row rule filled in: the same shape, still no outer edges.
+    it names in `rich.markdown` is swapped for the block and put back after it.
+    The box is `SIMPLE` with its row rule filled in: the same shape, still no
+    outer edges. The lock is held for the block as well, so a second render
+    cannot enter while this swap is in place and leave its table on the wrong
+    class, and whatever stood there before is put back exactly as it was found.
     """
     # lazy: heavy third-party
     from rich import box
@@ -49,14 +57,13 @@ def _row_lined_tables() -> Generator[None]:
             self.show_lines = True
             yield from super().__rich_console__(console, options)
 
-    setattr(rich_markdown, "Table", _RowLinedTable)
-    try:
-        yield
-    finally:
-        # The class rich ships, not whatever stood here when the block opened:
-        # two renders may overlap, and the other block's swap must not become
-        # permanent if it exits first.
-        setattr(rich_markdown, "Table", Table)
+    with _TABLE_SWAP_LOCK:
+        previous_table = getattr(rich_markdown, "Table", Table)
+        setattr(rich_markdown, "Table", _RowLinedTable)
+        try:
+            yield
+        finally:
+            setattr(rich_markdown, "Table", previous_table)
 
 
 def render_markdown(

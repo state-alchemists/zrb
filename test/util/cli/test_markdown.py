@@ -120,3 +120,53 @@ class TestRenderMarkdown:
         out = render_markdown("| a | b |\n|---|---|\n| 1 | 2 |\n", width=40)
         assert "a" in out and "b" in out
         assert "1" in out and "2" in out
+
+    def test_table_row_lines_sit_between_the_rows(self):
+        # Position, not just count: a rule one slot off would still be a rule.
+        import re as _re
+
+        md = "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n"
+        plain = _re.sub(r"\x1b\[[0-9;]*m", "", render_markdown(md, width=40))
+        content = [line.strip() for line in plain.splitlines() if line.strip()]
+
+        assert content[0] == "a  b"
+        assert set(content[1]) == {"─"}
+        assert content[2] == "1  2"
+        assert set(content[3]) == {"─"}
+        assert content[4] == "3  4"
+        assert len(content) == 5
+
+    def test_table_row_lines_follow_a_wrapped_row(self):
+        # The motivating case: a row whose text wraps must stay one row, so the
+        # rule goes after its last line, not through the middle of it.
+        import re as _re
+
+        md = (
+            "| name | note |\n|---|---|\n"
+            "| alpha | a note long enough to wrap |\n"
+            "| beta | short |\n"
+        )
+        plain = _re.sub(r"\x1b\[[0-9;]*m", "", render_markdown(md, width=30))
+        content = [line.strip() for line in plain.splitlines() if line.strip()]
+        rules = [i for i, line in enumerate(content) if set(line) == {"─"}]
+
+        assert len(rules) == 2
+        assert rules[1] - rules[0] > 2  # the first row took more than one line
+        assert content[rules[1] + 1].startswith("beta")
+
+    def test_the_swap_puts_back_the_class_it_found(self):
+        # Something else may have put its own table class on the module; the
+        # render must leave that one in place, not rich's.
+        import rich.markdown as rich_markdown
+        from rich.table import Table as RichTable
+
+        class CustomTable(RichTable):
+            pass
+
+        original = getattr(rich_markdown, "Table")
+        setattr(rich_markdown, "Table", CustomTable)
+        try:
+            render_markdown("| a | b |\n|---|---|\n| 1 | 2 |\n", width=40)
+            assert getattr(rich_markdown, "Table") is CustomTable
+        finally:
+            setattr(rich_markdown, "Table", original)
