@@ -451,6 +451,22 @@ class StreamEventHandler:
         # lazy: zrb internal (heavy via transitive)
         from zrb.llm.engine.agent.types import TextPart, ToolCallPart
 
+        # A model response opens with its thinking, its prose, or a tool call at
+        # index zero — one index zero per response, so a part start there after
+        # another response is the boundary of the one the run did not keep,
+        # because the output shape rejected the prose and the same turn asked
+        # again. It folds into its own line rather than settling into the
+        # transcript, so a rejected draft is not drawn as a second answer.
+        #
+        # A tool call whose own arguments were the last thing streamed is the
+        # exception: pydantic-ai emits a part start at an index it already
+        # started when a call's arguments finish before its name arrives, and
+        # that index can be zero inside one response. Folding there would hide
+        # prose the model wrote while the call was being assembled, which is
+        # what `_settle_text` below is for.
+        if self._is_response_opening(event):
+            self._text.close()
+
         # A part boundary closes the previous part, except thinking-after-
         # thinking: some providers stream one thought as several ThinkingParts,
         # which should collapse into one block.
@@ -520,6 +536,24 @@ class StreamEventHandler:
         self._was_tool_call_delta = False
         self._was_tool_call_start = False
         return False
+
+    def _is_response_opening(self, event: "PartStartEvent") -> bool:
+        """Whether a part start begins a model response rather than naming a
+        call that is already streaming.
+
+        A response has one part index zero, so a start there is a new response —
+        except for a tool call whose own arguments were the last thing streamed:
+        pydantic-ai emits a start at an index it already started when a call's
+        arguments finish before its name arrives, which is the same response.
+        """
+        # lazy: zrb internal (heavy via transitive)
+        from zrb.llm.engine.agent.types import ToolCallPart
+
+        if event.index != 0:
+            return False
+        if isinstance(event.part, ToolCallPart):
+            return not self._was_tool_call_delta
+        return True
 
     def handle_part_delta(self, event: "PartDeltaEvent"):
         # lazy: zrb internal (heavy via transitive)
@@ -730,8 +764,10 @@ def create_event_handler(
         on_thinking_collapse: Called with (collapsed, full) when a thinking
             block ends; `full` is every chunk sent to print_fn for it.
         on_text_start: Called before a text response's first chunk.
-        on_text_collapse: Called with (collapsed, full) when the run's final
-            text response ends; same contract as `on_thinking_collapse`.
+        on_text_collapse: Called with (collapsed, full) whenever a text block
+            ends without being settled; that is the run's final text response,
+            and also a draft a new model response replaced, so it can fire
+            more than once in a run; same contract as `on_thinking_collapse`.
         on_text_settle: Called with a text block's own text (no indentation, no
             leading icon — indentation would make a markdown renderer read it as
             code) when a tool call or another part ends it before the run does.

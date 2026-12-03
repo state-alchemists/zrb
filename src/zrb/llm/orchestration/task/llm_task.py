@@ -35,7 +35,7 @@ from zrb.llm.contracts.config.model_resolver import (
 from zrb.llm.contracts.shared.stream_observer import StreamObserver
 from zrb.llm.contracts.shared.usage_log import CompactionDetail
 from zrb.llm.contracts.util.attachment import get_attachments
-from zrb.llm.contracts.util.spoken_reply import SpokenReply
+from zrb.llm.contracts.util.spoken_reply import voice_output_type
 from zrb.llm.engine.agent import AnyToolConfirmation, create_agent, run_agent
 from zrb.llm.engine.summarizer import summarize_history, warn_forced_compaction
 from zrb.llm.orchestration.task.building import LLMTaskBuilding
@@ -818,7 +818,7 @@ class LLMTask(BaseTask):
             model_settings=self.get_model_settings(ctx),
             history_processors=self._history_processors,
             capabilities=self._capabilities,
-            output_type=SpokenReply if has_structured_speech_reply else str,
+            output_type=voice_output_type(has_structured_speech_reply, final_model),
             yolo=should_skip_approval,
             resolve_model=False,
         )

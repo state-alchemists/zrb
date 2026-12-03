@@ -5,10 +5,18 @@ fields, so a forgotten close cannot read the body aloud. These pin the shape
 and the emotion names the voice map knows.
 """
 
+from unittest.mock import MagicMock
+
 import pytest
 from pydantic import ValidationError
 
-from zrb.llm.contracts.util.spoken_reply import SpokenReply, render_spoken_reply
+from zrb.llm.contracts.util.spoken_reply import (
+    SPOKEN_FROM_BODY_MAX_CHARS,
+    SpokenReply,
+    render_spoken_reply,
+    spoken_line_from_body,
+    voice_output_type,
+)
 
 
 def test_the_three_fields_are_carried_together():
@@ -70,3 +78,81 @@ def test_an_empty_body_renders_the_quote_alone():
 
 def test_both_empty_render_nothing():
     assert render_spoken_reply(SpokenReply(spoken="", body="")) == ""
+
+
+def test_a_prose_reply_is_read_from_its_opening():
+    """A reply written as prose names no line for the ear; the fallback is what a
+    reply without a block has always had, not silence."""
+    assert (
+        spoken_line_from_body("Main is clean and green.") == "Main is clean and green."
+    )
+
+
+def test_the_opening_skips_a_table_or_a_heading():
+    """The first paragraph is not always prose, and a table read aloud is
+    punctuation the listener has no use for."""
+    body = "| file | change |\n| --- | --- |\n\n## What moved\n\nThree files changed."
+
+    assert spoken_line_from_body(body) == "Three files changed."
+
+
+def test_the_opening_skips_an_indented_code_block():
+    """An indented block is a code block, and its marker is the indentation
+    itself — the strip a prefix test needs would erase it."""
+    body = "    import os\n    print(os.getcwd())\n\nThat command lists the folder."
+
+    assert spoken_line_from_body(body) == "That command lists the folder."
+
+
+def test_the_opening_skips_a_paragraph_that_cleans_to_nothing():
+    """A rule or a bare URL passes the shape checks and says nothing once the
+    voice takes the markup away; chosen, it would silence the whole turn."""
+    body = "---\n\nhttps://example.com/report\n\nMain is clean and green."
+
+    assert spoken_line_from_body(body) == "Main is clean and green."
+
+
+def test_a_long_opening_is_cut_at_a_sentence_end():
+    line = spoken_line_from_body(("A sentence that goes on. " * 30).strip())
+
+    assert len(line) <= SPOKEN_FROM_BODY_MAX_CHARS
+    assert line.endswith(".")
+
+
+def test_a_long_opening_without_a_sentence_end_stops_at_a_word():
+    """The voice is never handed half a word: with no stop inside the limit,
+    the cut retreats to the last word that fits."""
+    line = spoken_line_from_body("alpha " * 80)
+
+    assert len(line) <= SPOKEN_FROM_BODY_MAX_CHARS
+    assert line.endswith("alpha")
+
+
+def test_a_body_with_nothing_to_read_is_silent():
+    assert spoken_line_from_body("| file | change |") == ""
+
+
+def test_a_text_turn_asks_for_text():
+    assert voice_output_type(False, "openai:gpt-4o") is str
+
+
+def test_a_voice_turn_asks_for_the_shape_alone_on_a_model_that_obeys():
+    """Text beside the shape sets `allow_text_output`, which resolves
+    `tool_choice` to `auto` — so a model that honours the ask must keep asking
+    for the call, and `str` is not in its spec."""
+    assert voice_output_type(True, "openai:gpt-4o") is SpokenReply
+
+
+def test_a_voice_turn_accepts_text_where_the_ask_is_ignored():
+    """The Ollama cloud tier takes the forced call and answers in prose anyway,
+    so the reply has to be accepted rather than paid for twice."""
+    assert voice_output_type(True, "ollama:deepseek-v4.1-flash:cloud") == (
+        SpokenReply | str
+    )
+
+
+def test_a_model_that_cannot_take_a_forced_call_accepts_text():
+    model = MagicMock()
+    model.profile = {"supports_forced_tool_choice": False}
+
+    assert voice_output_type(True, model) == SpokenReply | str

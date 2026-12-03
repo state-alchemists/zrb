@@ -77,6 +77,31 @@ class TestLLMTaskExecution:
             assert kwargs["output_type"] is SpokenReply
 
     @pytest.mark.asyncio
+    async def test_a_cloud_model_that_ignores_the_ask_may_answer_in_text(self, session):
+        """The cloud tier takes a forced call and ignores it, so text is a legal
+        answer beside the shape there: the reply is read rather than generated a
+        second time. On a model that obeys the ask the shape stands alone."""
+        task = LLMTask(name="cloud-task", message="hello")
+        task.has_structured_speech_reply = True
+
+        with (
+            patch.object(
+                LLMTask, "get_model", return_value="ollama:deepseek-v4.1-flash:cloud"
+            ),
+            patch(
+                "zrb.llm.orchestration.task.llm_task.create_agent"
+            ) as mock_create_agent,
+            patch(
+                "zrb.llm.orchestration.task.llm_task.run_agent", new_callable=AsyncMock
+            ) as mock_run_agent,
+        ):
+            mock_run_agent.return_value = ("Response", [])
+            await task.async_run(session)
+
+            args, kwargs = mock_create_agent.call_args
+            assert kwargs["output_type"] == SpokenReply | str
+
+    @pytest.mark.asyncio
     async def test_the_speech_getter_is_read_when_the_agent_is_built(self, session):
         """The getter exists so a setting changed after import still counts;
         it is read at agent build, not cached on the task."""

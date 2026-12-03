@@ -76,7 +76,12 @@ from zrb.llm.contracts.shared.usage_log import (
 )
 from zrb.llm.contracts.util.live_context_block import append_live_context
 from zrb.llm.contracts.util.prompt import expand_prompt
-from zrb.llm.contracts.util.spoken_reply import SpokenReply, render_spoken_reply
+from zrb.llm.contracts.util.spoken_reply import (
+    SpokenReply,
+    render_spoken_reply,
+    reply_from_body,
+    spoken_line_from_body,
+)
 from zrb.llm.engine.agent.run.checkpoint_writer import (
     CheckpointWriter,
     create_checkpoint_writer,
@@ -978,6 +983,43 @@ async def _stream_one_round(
             cursor.emotion = reply.emotion
             current_reply_emotion.set(reply.emotion)
             history = replace_output_tool_messages(history, cursor.output)
+        elif (
+            isinstance(cursor.output, str)
+            and cursor.output.strip()
+            and _has_spoken_reply_output(agent)
+        ):
+            # A voice turn that answered in prose. Text is a legal output beside
+            # the shape, so this is the reply, not a draft the run rejected. It
+            # names no line for the ear, so the ear gets its opening — the
+            # fallback a reply without a block has always had — rather than the
+            # silence an empty `spoken` would be, and the warning below is how
+            # the miss stays visible instead of passing as a deliberate silence.
+            #
+            # A blank text is not a reply and is not handled here: left alone it
+            # reaches the loop's empty-completion retry below, which regenerates
+            # it a bounded number of times and then fails the turn naming the
+            # provider. Raising inside the round would leave as a stream error
+            # instead, past that recovery.
+            reply = reply_from_body(cursor.output)
+            cursor.output = render_spoken_reply(reply)
+            # The line is spoken and not recorded: written on the record, the
+            # renderer would quote it above the body it was cut from.
+            spoken_line = spoken_line_from_body(reply.body)
+            # No paragraph of it is prose — a reply that is all table or code.
+            # `None` is "no voice fields", which sends the hook down the path
+            # every reply without a line has taken: read, or repaired into one.
+            cursor.spoken = spoken_line or None
+            cursor.emotion = ""
+            current_reply_emotion.set("")
+            read = (
+                f"its opening ({len(spoken_line)} characters) is read in place "
+                "of a spoken line"
+                if spoken_line
+                else "no paragraph of it is prose, so the reply is read whole"
+            )
+            CFG.LOGGER.warning(
+                f"A voice turn answered in prose; the reply is shown and {read}."
+            )
         CFG.LOGGER.debug(f"Got result, result_output type: {type(cursor.output)}")
         cursor.run_history = sanitize_history(
             history,
@@ -1019,6 +1061,20 @@ async def _stream_one_round(
         return _explain_usage_limit(stream_exc)
     finally:
         _set_active_run_context(effective_ui, None)
+
+
+def _has_spoken_reply_output(agent: "Agent[None, Any]") -> bool:
+    """Whether the turn may answer with `SpokenReply`, alone or beside text.
+
+    A voice turn's output spec is `SpokenReply | str`, so a prose reply is a
+    legal answer and not a rejected draft. A text turn's is `str` alone, where
+    a string is simply the answer and nothing about it is a voice reply.
+    """
+    output_type = getattr(agent, "output_type", None)
+    members = getattr(output_type, "__args__", None)
+    if not isinstance(members, tuple):
+        members = (output_type,)
+    return any(member is SpokenReply for member in members)
 
 
 def _record_run_usage(
