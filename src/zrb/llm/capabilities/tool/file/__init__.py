@@ -1,7 +1,7 @@
 """The file tools, and the schema name each one answers to.
 
 `zrb.llm.capabilities.tool` resolves these names lazily; importing this package loads every
-file tool at once, which is what the single module it replaced already did.
+file tool at once.
 """
 
 from zrb.llm.capabilities.tool.file.analyze import analyze_file

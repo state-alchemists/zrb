@@ -2,7 +2,7 @@
 
 `create_checkpoint_writer` is what one turn gets, and `drain_checkpoints` is what
 the turn's `finally` owes it. Both live here rather than in `runner.py` so the
-turn loop reads as a sequence of steps, each of which already had its own module
+turn loop reads as a sequence of steps, each owning its piece
 (`turn_cursor`, `retry_loop`, `deferred_calls`, `session_extension`,
 `partial_run`, `turn_snapshot`).
 """

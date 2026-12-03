@@ -217,10 +217,10 @@ def test_the_primary_child_is_read_through_the_declared_contract():
     """A `getattr(self.main_ui, "x", default)` says "a UI might not have x".
 
     Once `x` is in `AnyUI` that is no longer true, and the probe hides the
-    opposite failure: a primary child that genuinely lacks it used to fall back
-    to the default and disable the feature silently, with nothing for pyright
-    to catch. Reaching these members by attribute access is what makes the
-    omission a `TypeError` at construction instead.
+    opposite failure: a primary child that genuinely lacks it falls back to the
+    default and disables the feature silently, with nothing for pyright to
+    catch. Reaching these members by attribute access makes the omission a
+    `TypeError` at construction instead.
     """
     probed = _primary_child_probes()
     assert not probed, (

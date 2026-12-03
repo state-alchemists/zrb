@@ -16,10 +16,8 @@ REPO_ROOT = pathlib.Path(__file__).parents[2]
 SRC = REPO_ROOT / "src"
 LLM = SRC / "zrb" / "llm"
 
-# The 4.0 layout: the directory under `llm/` *is* the layer, so a reader — or an
-# agent — stops needing a table to know where an import may point. It took one
-# directory per pull request, and the table that scored a unit which had not
-# moved yet was emptied by the last of them and deleted here.
+# The directory under `llm/` *is* the layer, so a reader — or an agent — stops
+# needing a table to know where an import may point.
 _LAYERS = {
     "contracts": 0,
     "capabilities": 1,
@@ -28,30 +26,26 @@ _LAYERS = {
     "presentation": 4,
 }
 
-# The one file that is depended on without being scored where it sits: `agent/types.py`
-# re-exports the pydantic-ai types the run loop hands around by the names the
-# framework gave them, so it is a facade rather than a module of its own.
-# Everything else is scored by its directory — and that includes `any_*.py`,
-# which used to score L0 by its filename. The glob granted a rank by name, which
-# is a table by another name: a reader could not tell from the path why a file
-# at L4 was importable from L1. The contracts a lower layer must name now live
-# where the path says so (`contracts/ui/`, `contracts/shared/`), which is what
-# the move of #970, #972 and #973 bought.
+# The one file that is depended on without being scored where it sits:
+# `agent/types.py` re-exports the pydantic-ai types the run loop hands around by
+# the names the framework gave them, so it is a facade rather than a module of
+# its own. Everything else is scored by its directory, `any_*.py` included: the
+# path says why a file at L4 is importable from L1, and the contracts a lower
+# layer must name live under `contracts/ui/` and `contracts/shared/`.
 _CONTRACT_PATHS = {"engine/agent/types.py"}
 
-# Path prefixes that sit below the layer of the package holding them. A floor is
-# a part of a package that the layers beneath it must be able to build with:
-# `presentation/ui/fallback/` is the plain terminal UI that a headless run needs,
-# and it cannot drag `presentation/ui/` with it, so it scores L0 while its
-# neighbours score L4. `presentation/ui/buffered/` is the same shape for
-# delegation — `capabilities/tool/delegate/runner.py` builds one buffer per
-# sub-agent and hands it to `orchestration/subagent/live_session.py` — and its
-# own runtime imports, `output_chunk` and `tracked_spans` included, now sit at L0
-# beside it. The unit still ends up in the allowlists above if it reaches back
-# up. The `AnyUI*` protocols these two floors build with stay in
-# `presentation/ui/`, beside the implementers that answer them: sent down to
-# `contracts/` they would import `presentation/` back at it, which is the edge
-# the floors exist to avoid.
+# Path prefixes that sit below the layer of the package holding them. A floor
+# is a part of a package that the layers beneath it must be able to build with:
+# `presentation/ui/fallback/` is the plain terminal UI a headless run needs and
+# cannot drag `presentation/ui/` with it, so it scores L0 while its neighbours
+# score L4. `presentation/ui/buffered/` is the same shape for delegation:
+# `capabilities/tool/delegate/runner.py` builds one buffer per sub-agent and
+# hands it to `orchestration/subagent/live_session.py`, so its runtime imports,
+# `output_chunk` and `tracked_spans` included, score L0 beside it. The unit
+# still ends up in the allowlists above if it reaches back up. The `AnyUI*`
+# protocols these two floors build with stay in `presentation/ui/`, beside the
+# implementers that answer them: sent down to `contracts/` they would import
+# `presentation/` back at it, which is the edge the floors exist to avoid.
 _FLOOR_PREFIXES = {"presentation/ui/fallback/": 0, "presentation/ui/buffered/": 0}
 
 

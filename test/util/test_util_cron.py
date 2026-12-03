@@ -161,8 +161,8 @@ def test_match_cron_invalid_pattern():
 def test_match_cron_day_of_week_only_fires_on_that_day():
     """`0 0 * * 1` ("Mondays at midnight") must fire only on Mondays.
 
-    Regression test for the always-OR + DOW off-by-one bug, where a wildcard
-    day-of-month made the schedule fire every day.
+    A wildcard day-of-month must not widen the day-of-week restriction to
+    every day.
     """
     monday = datetime.datetime(2024, 5, 13, 0, 0)  # Monday
     tuesday = datetime.datetime(2024, 5, 14, 0, 0)  # Tuesday
@@ -219,13 +219,13 @@ def test_parse_cron_field_day_of_week_seven_is_valid():
 
 
 def test_parse_cron_field_out_of_range_step_start_raises():
-    """`70/5` used to build an empty range and silently match nothing."""
+    """A step start past the field's max raises instead of matching nothing."""
     with pytest.raises(ValueError, match="out-of-range"):
         parse_cron_field("70/5", 0, 59)
 
 
 def test_parse_cron_field_reversed_range_raises():
-    """`5-1` used to build an empty range and silently match nothing."""
+    """A reversed range raises instead of matching nothing."""
     with pytest.raises(ValueError, match="reversed"):
         parse_cron_field("5-1", 0, 59)
     with pytest.raises(ValueError, match="reversed"):

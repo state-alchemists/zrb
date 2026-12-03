@@ -1,8 +1,8 @@
 """A command that outruns its timeout keeps running, under a handle.
 
-The timeout used to kill the process, so everything it had already done was
-lost and the model was told to run it again — a second copy of the work. It is
-now moved to the background instead, and these tests hold that shape.
+The timeout moves it to the background instead of killing it: killing loses
+everything it has already done and tells the model to run it again — a second
+copy of the work.
 """
 
 import asyncio

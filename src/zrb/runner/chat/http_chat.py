@@ -97,7 +97,7 @@ class HTTPChatApprovalChannel(AnyApprovalChannel):
     ) -> bool:
         # Only text can be parsed as edited args; a structured body cannot be
         # an edit response, and reaching `handle_edit_response` with one would
-        # have crashed on `str.strip`.
+        # crash on `str.strip`.
         if self._waiting_for_edit_tool_call_id and isinstance(response, str):
             if self.handle_edit_response(response):
                 return True

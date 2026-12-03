@@ -200,8 +200,8 @@ _PLACEHOLDER = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*\}")
 
 
 def tool_arguments(args: object) -> dict[str, object]:
-    """A tool call's *args* as a mapping, from either shape a provider gives
-    us: the dict, or the JSON string it streamed. Empty for neither, and for a
+    """A tool call's *args* as a mapping, in either shape a provider sends:
+    the dict, or the JSON string it streamed. Empty for neither, and for a
     string that is not JSON — arguments nobody can parse name nothing."""
     if isinstance(args, str):
         try:

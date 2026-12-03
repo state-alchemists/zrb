@@ -12,8 +12,8 @@ and the migration agree:
 
 * **The field is bounded, the sentence is not parsed.** ``claim`` is limited to
   160 characters and one line. Splitting a paragraph into "its first sentence"
-  was tried three times on the journal and produced three different answers, so
-  the one-sentence rule stays a rule for the writer and never becomes a parser.
+  has no single answer, so the one-sentence rule stays a rule for the writer and
+  never becomes a parser.
 * **An id is a subject, not a path.** Kebab-case, 64 characters, no separator:
   a model-supplied id can never name a file outside ``facts/``.
 * **A claim is data.** Text carrying a prompt-injection marker is refused at
@@ -562,11 +562,12 @@ def digest_body(body: str) -> str:
     """A short digest of a body: what a rewrite names as the page it read.
 
     Reading the day and writing it back are two moments with a model in between,
-    and a day can move in that gap: two reviewers on the same day each read it,
-    each compact it, and the second write replaced the first one's paragraph with
-    a body that never held it. Compaction is a rewrite of the whole page, so it is
-    the one write that can lose another's work — the digest is compared inside the
-    lock, where the body it describes is the body being replaced.
+    and a day can move in that gap: two reviewers on the same day can each read
+    it and each compact it, and the second write would replace the first one's
+    paragraph with a body that never held it. Compaction is a rewrite of the
+    whole page, so it is the one write that can lose another's work — the digest
+    is compared inside the lock, where the body it describes is the body being
+    replaced.
     """
     return hashlib.sha256(body.encode("utf-8")).hexdigest()[:8]
 

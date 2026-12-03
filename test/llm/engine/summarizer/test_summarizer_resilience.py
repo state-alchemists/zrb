@@ -219,10 +219,10 @@ async def test_an_explicit_conversational_threshold_ignores_the_model(monkeypatc
 async def test_auto_message_threshold_follows_the_runs_actual_model(monkeypatch):
     """The tool-result budget is its own knob, not a share of the trigger.
 
-    The old default derived it from the conversational threshold (half of it),
-    so a result was only pruned when it approached the whole context window --
-    which almost never happened. Pruning is deterministic and cheap, so its
-    budget stays small and does not follow the model.
+    The budget must not derive from the conversational threshold (half of it):
+    a result would then only be pruned when it approached the whole context
+    window, which almost never happens. Pruning is deterministic and cheap, so
+    its budget stays small and does not follow the model.
     """
     import zrb.llm.engine.summarizer.history_summarizer as hs
 
@@ -305,8 +305,8 @@ async def test_auto_message_threshold_follows_a_pinned_conversational_threshold(
     """Pinning the compaction trigger does not move the tool-result budget.
 
     The two numbers answer different questions: the trigger decides when older
-    history is summarized, the budget decides when one result is pruned. They
-    were coupled; a pinned trigger used to drag the budget with it.
+    history is summarized, the budget decides when one result is pruned. A
+    pinned trigger must not drag the budget with it.
     """
     import zrb.llm.engine.summarizer.history_summarizer as hs
 

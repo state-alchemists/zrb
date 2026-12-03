@@ -166,8 +166,9 @@ def test_the_box_opens_when_the_setting_arrives_after_the_chat_started(monkeypat
 
 
 def test_the_box_follows_the_transport_to_another_page(monkeypatch):
-    """One box at a time: the reader for the page that was current is let go before
-    the one for the page current now is opened, or two readers would split a message."""
+    """One box at a time: the reader for the page that was current is let go
+    before the one for the current page is opened, or two readers would split a
+    message."""
     monkeypatch.delenv(f"{CFG.ENV_PREFIX}_LLM_FACE_SERVER_URL", raising=False)
     _looks_often(monkeypatch)
     Box.made = []

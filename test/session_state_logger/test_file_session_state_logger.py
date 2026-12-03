@@ -60,7 +60,6 @@ class TestFileSessionStateLogger:
 
         logger.write(session_log)
 
-        # Verify file was created
         session_file = tmp_path / "test_session.json"
         assert session_file.exists()
 
@@ -328,9 +327,8 @@ class TestFileSessionStateLoggerTimeline:
     def test_list_skips_an_entry_it_cannot_read(self, tmp_path):
         """A log caught mid-write, or one that cannot be read, is skipped.
 
-        `list` used to let pydantic's `ValidationError` (an empty log) or the
-        `OSError` of an unreadable file escape, so one broken entry turned the
-        whole web route into a 500.
+        One broken entry must not escape as pydantic's `ValidationError` or an
+        `OSError` and turn the whole web route into a 500.
         """
         from zrb.session_state_log.session_state_log import (
             SessionStateLog,

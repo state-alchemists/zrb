@@ -104,12 +104,10 @@ async def test_words_a_word_list_cannot_read_as_a_stop_stop_zrb_anyway(
 async def test_a_one_word_stop_the_word_lists_do_not_know_still_reaches_the_judge(
     monkeypatch, speech
 ):
-    """A one-word stop in another language is what the judge is for (PR #561
-    review).
+    """A one-word stop in another language is what the judge is for.
 
-    `barge_in_min_words` (2) dropped "berhenti" as too short before the judge was
-    ever asked, so a stop the word lists miss could not be read at all — the
-    judge's whole reason to exist.
+    `barge_in_min_words` (2) must not drop "berhenti" as too short before the
+    judge is asked, or a stop the word lists miss cannot be read at all.
     """
     asked: list[str] = []
 

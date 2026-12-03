@@ -538,10 +538,10 @@ def record_agent_usage(
     """Write one line for a finished `agent.run(...)`, under *component*.
 
     Every auxiliary model call zrb makes has a `RunResult` in hand when it
-    finishes and no line in the log, because the only writer was the turn
-    runner. This is that writer for them: it takes the result, so a call site
-    does not have to reach into it for its usage and its model, and it writes
-    through `record_usage`, so an empty run still writes nothing.
+    finishes and no line in the log: the only writer is the turn runner, which
+    never sees it. This is the writer for them: it takes the result, so a call
+    site does not have to reach into it for its usage and its model, and it
+    writes through `record_usage`, so an empty run still writes nothing.
 
     *session* left empty is the conversation the call ran inside: an auxiliary
     call is never handed a name, and a judge's tokens should count toward the

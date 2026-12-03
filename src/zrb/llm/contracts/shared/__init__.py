@@ -9,11 +9,10 @@ the small helpers for cutting and observing a run, and the prompt text a tool
 reads by name when it builds its own agent (`prompt_text`, with the bundled
 sections in `markdown/`).
 
-Keeping them at the top of `llm/` made the package a shelf: `llm/` mixed
-features — `agent/`, `tool/`, `ui/` — with these shared leaves, and a reader had
-to know which was which before the import line made sense. The `config/`,
-`memory/` and `util/` packages stay where they are; they are subsystems with
-structure of their own, not leaves.
+The shared leaves sit apart from the features — `agent/`, `tool/`, `ui/` — so an
+import line says which is which without the reader having to know first. The
+`config/`, `memory/` and `util/` packages stay where they are; they are
+subsystems with structure of their own, not leaves.
 
 This package deliberately imports nothing. `from zrb.llm.contracts.shared import message`
 must cost nothing beyond the module named, which is why these are at layer 0.

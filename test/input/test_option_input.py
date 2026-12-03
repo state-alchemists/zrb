@@ -104,7 +104,6 @@ def test_option_input_update_shared_context():
     # Update with valid option
     option_input.update_shared_context(shared_ctx, str_value="no")
 
-    # Check value was set
     assert shared_ctx.input.choice == "no"
 
 
@@ -132,13 +131,9 @@ def test_option_input_option_completer():
         options=["apple", "banana", "cherry"],
     )
 
-    # Test completer through public API - prompt_cli_str or to_html uses completer
-    # The completer is an implementation detail, so we test the options behavior
-    # through the public to_html method which exercises the options handling
     shared_ctx = SharedContext(env={})
     html = option_input.to_html(shared_ctx)
 
-    # Verify options are present in HTML output
     assert "apple" in html
     assert "banana" in html
     assert "cherry" in html

@@ -14,7 +14,7 @@ def _run_from(agen_func):
     """Wrap an async generator function into an ``agent.run(event_stream_handler=...)`` mock.
 
     ``agen_func`` keeps yielding the same events every test already
-    constructs, ending with ``AgentRunResultEvent(result=...)`` (the old
+    constructs, ending with ``AgentRunResultEvent(result=...)`` (the
     ``run_stream_events()`` shape). Real pydantic-ai's ``event_stream_handler``
     never receives that trailing event -- it's ``run_stream_events()``'s own
     addition, synthesized by its consumer-facing iterator after the
@@ -225,9 +225,10 @@ async def test_a_precompact_hook_s_context_does_not_hide_a_dropped_message():
 
 @pytest.mark.asyncio
 async def test_the_ninety_percent_fit_is_reported_as_a_compaction():
-    """`_acquire_rate_limit` trims to 90% of the window, and it used to do that *after* the
-    event, so a history that fit the window but not the margin was dropped with no day line.
-    The fit runs before the event now, and the counts are the ones that survive it."""
+    """`_acquire_rate_limit` trims to 90% of the window before the event fires.
+
+    A history that fits the window but not the margin is trimmed, and the event
+    reports that trim as a compaction with the counts that survive it."""
     agent = MagicMock()
     agent.model = "deepseek:deepseek-flash"
     mock_result = MagicMock()
@@ -283,8 +284,8 @@ async def test_the_ninety_percent_fit_is_reported_as_a_compaction():
 @pytest.mark.asyncio
 async def test_a_force_prune_is_reported_as_a_compaction():
     """The prune is the last resort and the largest replacement there is. It runs
-    before the event now, so the event reports the history that is actually left and
-    a hook recording compactions is told that this one happened."""
+    before the event, so the event reports the history that is left and a hook
+    recording compactions is told that this one happened."""
     agent = MagicMock()
     agent.model = "deepseek:deepseek-flash"
     mock_result = MagicMock()
@@ -430,7 +431,6 @@ async def test_run_agent_session_start_context_prepending():
             hook_manager=manager,
         )
 
-        # Check history passed to agent.run
         passed_history = mock_run.call_args[1]["message_history"]
         assert len(passed_history) == 1
         assert isinstance(passed_history[0], ModelRequest)
@@ -477,7 +477,6 @@ async def test_run_agent_user_prompt_context_prepending():
             hook_manager=manager,
         )
 
-        # Check message passed to agent.run
         passed_message = mock_run.call_args[0][0]
         assert "PROMPT_CONTEXT" in passed_message
         assert "Hi" in passed_message

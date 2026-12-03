@@ -98,7 +98,7 @@ def apply_turn_end_extension(
             message = f"{message}\n\n{block.additional_context}"
         state.extended = True
         # The continuation is what the user asked the hook to force, so it is the
-        # answer we return.
+        # answer returned.
         state.return_extended = True
         # A block supersedes any answer frozen by an earlier extension; the
         # continuation that runs next is the answer if a side-effect extension

@@ -254,9 +254,9 @@ async def run_agent(
         bind_contextvar(stack, current_permission_policy, effective_policy)
         bind_contextvar(stack, current_sandbox_policy, effective_sandbox)
         # Passed as `agent.run(deps=...)` for `sandbox_gate`. An explicit run
-        # policy is frozen for the run, as before; `None` leaves the gate to
-        # resolve from `CFG` per call, which is what lets a `/sandbox` toggle
-        # reach an in-flight turn the way it already reaches the shell tool.
+        # policy is frozen for the run; `None` leaves the gate to resolve from
+        # `CFG` per call, which is what lets a `/sandbox` toggle reach an
+        # in-flight turn the way it already reaches the shell tool.
         sandbox_deps = effective_sandbox
         # The gate reads this above through `deps`; the status bar is drawn in
         # the UI's task, where the run's context variables are invisible, so the

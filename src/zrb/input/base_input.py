@@ -116,7 +116,7 @@ class BaseInput(AnyInput):
         shared_ctx.input[snake_key] = value
 
     def _parse_str_value(self, str_value: str) -> Any:
-        """Override this to transform str_value"""
+        """Override to transform the raw string value."""
         return str_value
 
     def _expected_value_description(self) -> str:

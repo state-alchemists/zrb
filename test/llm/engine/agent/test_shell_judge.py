@@ -237,7 +237,7 @@ async def test_the_call_s_usage_is_logged_when_it_reports_one():
 
 
 def test_a_typed_answer_becomes_the_verdict():
-    """What the model is asked for now: a `level` and a `reason`, not a line of
+    """What the model is asked for: a `level` and a `reason`, not a line of
     prose this side goes looking for with a regex."""
     verdict = verdict_from_output(
         JudgeVerdict(level="caution", reason="  discards   uncommitted work ")
@@ -312,8 +312,10 @@ def test_a_timeout_is_a_number_of_seconds():
 
 @pytest.mark.asyncio
 async def test_the_call_is_written_to_the_usage_log(tmp_path, monkeypatch):
-    """ADR-0141 left this open: the judge's tokens reached a debug line and
-    nothing a person reads. M0 attributes them to their own component."""
+    """The judge's spend gets a usage line of its own, not only a debug line.
+
+    A person reading `/usage` must see the tokens attributed to the judge's
+    own component."""
     from zrb.config.config import CFG
 
     monkeypatch.setattr(CFG, "LLM_USAGE_DIR", str(tmp_path), raising=False)

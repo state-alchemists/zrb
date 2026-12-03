@@ -120,10 +120,9 @@ def test_a_value_that_does_not_parse_names_the_flag_and_the_accepted_shape(
 ):
     """A rejected value must say which flag and what would have worked.
 
-    Before this, `--v abc` reported the cast's own text — "invalid literal for
-    int() with base 10: 'abc'" — which is true, and no help at all: it names
-    neither the option the user typed nor a value they could retype. A unit test
-    cannot catch it, because the wrapping happens a layer up, in
+    The cast's own text — "invalid literal for int() with base 10: 'abc'" —
+    names neither the option the user typed nor a value they could retype. A
+    unit test cannot catch the wrapping, which happens a layer up in
     `BaseInput.update_shared_context` reached via `runner/common_util.py`.
     """
     result = _run(project, "ci", task, "--v", "abc")
@@ -153,7 +152,7 @@ def test_closed_stdin_without_a_default_fails_with_the_flag_to_pass(project, tas
 
 
 def test_closed_stdin_prompts_once_rather_than_spinning(project):
-    """The specific regression: a re-prompt loop on an unreadable stdin."""
+    """An unreadable stdin must prompt once, not spin in a re-prompt loop."""
     result = _run(project, "ci", "str-required")
     output = result.stdout + result.stderr
     assert output.count("Cannot read input") == 1

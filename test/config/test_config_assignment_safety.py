@@ -28,9 +28,9 @@ def test_assigning_an_uncastable_value_raises_at_the_assignment():
 
 
 def test_assigning_a_banner_the_transform_rejects_fails_at_the_assignment():
-    """`CFG.BANNER = "ASCII art: {zrb}"` used to be accepted and then raise on
-    every later read; the setter validates with the same transform, and says
-    the transform failed rather than blaming the cast."""
+    """`CFG.BANNER = "ASCII art: {zrb}"` fails at the assignment, not on every
+    later read: the setter runs the same transform and reports that the
+    transform failed rather than blaming the cast."""
     cfg = Config()
     key = f"{cfg.ENV_PREFIX}_BANNER"
     original = os.environ.get(key)

@@ -83,7 +83,7 @@ class GuardedConfirmationUI(_ForwardsToConfirmation):
 
     Output appended while a confirmation is pending AND the agent is thinking is
     buffered (to stop main-agent tokens interleaving with a prompt). This is the
-    exact condition that previously swallowed the confirmation prompt itself.
+    exact condition that would swallow the confirmation prompt itself.
     """
 
     def __init__(self, is_thinking=True):

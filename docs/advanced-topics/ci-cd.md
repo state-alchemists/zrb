@@ -2,9 +2,7 @@
 
 # CI/CD Integration for Zrb Projects
 
-Zrb is perfectly suited for Continuous Integration and Continuous Deployment (CI/CD) pipelines. By integrating your Zrb tasks into your CI/CD workflows, you ensure consistency, reliability, and automation across your development lifecycle.
-
-The key principle is to leverage the official Zrb Docker image (`stalchmst/zrb`), which comes pre-installed with Zrb and its dependencies.
+Zrb tasks run in CI/CD pipelines as ordinary commands. The sections below wire them into GitHub Actions, GitLab CI/CD and Bitbucket Pipelines.
 
 ---
 
@@ -14,7 +12,7 @@ The key principle is to leverage the official Zrb Docker image (`stalchmst/zrb`)
 - [GitHub Actions](#2-github-actions)
 - [GitLab CI/CD](#3-gitlab-cicd)
 - [Bitbucket Pipelines](#4-bitbucket-pipelines)
-- [Best Practices](#5-choosing-the-right-zrb-image-version)
+- [Choosing the Right Zrb Image Version](#5-choosing-the-right-zrb-image-version)
 - [Quick Reference](#quick-reference)
 
 ---

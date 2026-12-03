@@ -296,7 +296,7 @@ _TWO_TEXTS = [TextPart("Here is the result:"), TextPart("😊 literal content")]
 
 @pytest.mark.asyncio
 async def test_only_the_first_text_of_a_streamed_reply_gives_its_emotion():
-    """A later text part keeps an emoji it opens with (PR #633 review)."""
+    """A later text part keeps an emoji it opens with."""
     read: list[str] = []
 
     async def on_emotion(emotion):

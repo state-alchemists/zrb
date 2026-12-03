@@ -224,7 +224,6 @@ def _set_input_buffer(mock_ui, text, cursor_position):
 def test_enter_command_routes_to_dispatch(mock_ui, setup_bindings):
     # A recognized command (any token, e.g. ">" redirect) goes through the
     # hook-wrapped async dispatch — never submitted to the LLM directly.
-    # Guards the regression where ">" redirect was swallowed.
     event = create_mock_event("> ~/coba.txt")
     mock_ui.classify_input.return_value = "command"
     trigger_binding(setup_bindings, "c-m", event)

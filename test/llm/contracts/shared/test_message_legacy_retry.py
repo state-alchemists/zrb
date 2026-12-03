@@ -1,10 +1,10 @@
 """Tool pairing against history written before pydantic-ai 2.60.
 
-A retry used to be one part, `RetryPromptPart`, for both cases: one that answers
-a tool call and one that answers nothing. Pairing has to keep telling them
-apart — a tool that answers no call is not a return, and a return that answers a
-call must not be stripped as an orphan — while recognizing the part by its kind,
-never by importing the deprecated class.
+`RetryPromptPart` serves as both a retry that answers a tool call and one that
+answers nothing. Pairing must keep telling them apart — a tool that answers no
+call is not a return, and a return that answers a call must not be stripped as
+an orphan — while recognizing the part by its kind, never by importing the
+deprecated class.
 """
 
 from datetime import datetime

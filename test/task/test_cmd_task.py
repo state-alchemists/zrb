@@ -98,7 +98,7 @@ async def test_cmd_task_exec_failure_carries_task_context_note(mock_session):
 
 @pytest.mark.asyncio
 async def test_cmd_task_exec_signal_killed(mock_session):
-    """Negative return code (signal-killed) must raise (regression)."""
+    """A negative return code (signal-killed) must raise."""
     mock_cmd_result = CmdResult(output="", error="killed", display="")
 
     def mock_run_command(*args, **kwargs):

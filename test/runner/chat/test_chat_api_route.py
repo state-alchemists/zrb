@@ -11,10 +11,8 @@ from zrb.runner.chat.chat_api_route import resolve_llm_chat_task_for_session
 _SRC = Path(__file__).resolve().parents[3] / "src"
 
 # A web server's startup imports `zrb.builtin.llm.deferred` and nothing that
-# builds the chat task, so the task module has to be loaded by whoever resumes
-# a session — the `LLMChatTask` construction used to be imported lazily at
-# exactly that point, and the seam that replaced it registers nothing until that
-# module loads.
+# builds the chat task, so whoever resumes a session has to load the task
+# module: the seam registers nothing until that module loads.
 _DELEGATED_RESUME_PROBE = """
 import asyncio
 import sys

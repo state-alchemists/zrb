@@ -1,10 +1,7 @@
 """One chat turn, run the way every UI runs one.
 
-`BaseUI` and `MultiUI` share no ancestor below `AnyUI`, so each wrote the turn
-itself — and the two copies had already drifted. The composite cleared
-`last_result_data` when a turn began and the base never did, so after a failed
-turn `display.last_output` still answered with the turn before it. A sequence
-copied into two files cannot be kept in step, so it is written once, here.
+`BaseUI` and `MultiUI` share no ancestor below `AnyUI`, so the turn sequence is
+written once here: a sequence copied into two files cannot be kept in step.
 
 The hosts differ in no step, only in *where* the turn's state and output live:
 which conversation, which model, which status line, which surface receives the

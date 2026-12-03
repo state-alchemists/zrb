@@ -40,7 +40,7 @@ def temp_todo_dir(tmp_path):
     todo_dir = tmp_path / "todo"
     todo_dir.mkdir()
     (todo_dir / "log-work").mkdir()
-    # We patch the CFG in the module where todo tasks live
+    # The todo tasks read CFG from their own module, so the patch goes here.
     with patch("zrb.builtin.todo.CFG") as mock_cfg:
         mock_cfg.TODO_DIR = str(todo_dir)
         mock_cfg.TODO_VISUAL_FILTER = ""
@@ -116,7 +116,8 @@ def test_log_todo(temp_todo_dir):
 
 
 def test_log_todo_refuses_a_duration_it_cannot_read(temp_todo_dir):
-    """`1month` used to be read as one minute and written to the work log."""
+    """`1month` is not a duration zrb can read, so it is refused rather than
+    recorded as one minute in the work log."""
     ctx_add = MagicMock()
     ctx_add.input.description = "work task"
     ctx_add.input.priority = "C"
@@ -207,7 +208,6 @@ def test_archive_todo_with_done_tasks(temp_todo_dir):
     ctx.input.filter = ""
     _action(archive_todo)(ctx)
 
-    # Check filesystem
     with open(todo_file, "r") as f:
         content = f.read()
     assert "done task" not in content
@@ -217,14 +217,14 @@ def test_archive_todo_with_done_tasks(temp_todo_dir):
 def test_add_todo_appends_to_existing_file(temp_todo_dir):
     # First add creates the file
     _add_task("first task")
-    # Second add loads the existing file before appending (covers line 77)
+    # The second add loads the file the first one created.
     res = _add_task("second task")
     assert "first task" in res
     assert "second task" in res
 
 
 def test_list_todo_loads_existing_file(temp_todo_dir):
-    # Create a todo first so list_todo hits the load branch (covers line 114)
+    # Create a todo first so list_todo has a file to load.
     _add_task("listed task")
     ctx = MagicMock()
     ctx.input.filter = ""
@@ -243,7 +243,7 @@ def test_show_todo_reads_existing_log_work(temp_todo_dir):
     ctx_log.input.filter = ""
     _action(log_todo)(ctx_log)
 
-    # Show should read the existing log-work file (covers line 145)
+    # Show reads the log-work file the previous step wrote.
     ctx_show = MagicMock()
     ctx_show.input.keyword = "logged"
     ctx_show.input.filter = ""
@@ -268,7 +268,7 @@ def test_complete_todo_already_completed(temp_todo_dir):
     ctx_done.input.keyword = "repeat"
     ctx_done.input.filter = ""
     _action(complete_todo)(ctx_done)
-    # Complete again -> already completed branch (covers lines 171-172)
+    # Completing again is rejected, not recorded twice.
     ctx_again = MagicMock()
     ctx_again.input.keyword = "repeat"
     ctx_again.input.filter = ""
@@ -285,8 +285,8 @@ def test_archive_todo_makes_dir_when_missing(temp_todo_dir):
 
     ctx = MagicMock()
     ctx.input.filter = ""
-    # Force the "TODO_DIR not a directory" branch (covers line 214). makedirs is
-    # mocked because the real dir exists (patched isdir would make makedirs raise).
+    # Force the "TODO_DIR not a directory" branch; makedirs is mocked because
+    # the real dir exists (a patched isdir would make makedirs raise).
     with (
         patch("zrb.builtin.todo.os.path.isdir", return_value=False),
         patch("zrb.builtin.todo.os.makedirs") as mock_makedirs,
@@ -298,7 +298,7 @@ def test_archive_todo_makes_dir_when_missing(temp_todo_dir):
 
 
 def test_archive_todo_appends_to_existing_archive(temp_todo_dir):
-    # Pre-existing archive file so the load branch runs (covers line 218)
+    # A pre-existing archive file so the append path runs.
     archive_file = os.path.join(temp_todo_dir, "archive.txt")
     with open(archive_file, "w") as f:
         f.write("x 1999-01-01 1999-01-01 previously archived\n")
@@ -351,14 +351,13 @@ def test_log_todo_reads_existing_log_work(temp_todo_dir):
 
     # First log creates the log-work file
     _action(log_todo)(_make_ctx("first"))
-    # Second log reads the existing log-work file (covers line 279)
+    # The second log reads the file the first one created.
     res = _action(log_todo)(_make_ctx("second"))
     assert "DESCRIPTION" in res
 
 
 def test_log_todo_stop_input_default(temp_todo_dir):
-    # Resolving the "stop" input default invokes _get_default_stop_work_time_str
-    # (covers line 316)
+    # Resolving the `stop` default runs the work-time helper that reads the clock.
     stop_input = _find_input(log_todo, "stop")
     default_str = stop_input.get_default_str(MagicMock())
     # Format: %Y-%m-%d %H:%M:%S
@@ -367,14 +366,14 @@ def test_log_todo_stop_input_default(temp_todo_dir):
 
 
 def test_edit_todo_text_default_no_file(temp_todo_dir):
-    # No todo.txt present -> default resolves to empty string (covers lines 349-351)
+    # With no todo.txt, the default resolves to an empty string.
     text_input = _find_input(edit_todo, "text")
     default_str = text_input.get_default_str(MagicMock())
     assert default_str == ""
 
 
 def test_edit_todo_text_default_with_file(temp_todo_dir):
-    # todo.txt present -> default reads its content (covers line 352)
+    # With a todo.txt, the default reads its content.
     todo_file = os.path.join(temp_todo_dir, "todo.txt")
     with open(todo_file, "w") as f:
         f.write("(A) existing content\n")

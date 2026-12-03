@@ -92,7 +92,7 @@ def test_diagnostic_carries_actionable_system_suggestion(tmp_path):
     # Names the next action rather than restating the problem.
     assert "`Read`" in result
     # Does not prescribe a whole-file `Write`, which a model reads as a license
-    # to rewrite from memory — the exact move that once shipped a regression.
+    # to rewrite from memory.
     assert "whole file" not in result
     assert "`Write`" not in result
     # The verdict lives in this block and nowhere else, and leads it — the
@@ -115,8 +115,8 @@ def test_clean_file_emits_no_suggestion(tmp_path):
 
 
 def test_undefined_name_surfaces_when_lsp_empty_but_found(project_dir):
-    """Regression: LSP `found=True` with empty filtered errors must NOT skip
-    the static check. pyflakes catches the undefined name; the user sees it."""
+    """LSP `found=True` with empty filtered errors must NOT skip the static
+    check. pyflakes catches the undefined name; the user sees it."""
     path = project_dir / "typo.py"
     path.write_text("def main():\n    prnit('hi')\n")
     with patch(
@@ -200,8 +200,8 @@ def test_a_resolution_error_outside_a_project_is_dropped(tmp_path):
 
 
 def test_a_parse_error_outside_a_project_still_fails(tmp_path):
-    """Regression for the blanket gate: a JavaScript file in a bare directory has
-    no pyflakes behind it, so dropping the LSP would have let a syntax error
+    """A JavaScript file in a bare directory has no pyflakes behind it, so the
+    LSP result must still fail a syntax error; dropping it would let the error
     through as a clean write."""
     path = tmp_path / "scratch.js"
     path.write_text("const x = ;\n")

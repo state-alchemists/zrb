@@ -29,7 +29,7 @@ def git_visible_files(dir_path: str) -> set[str] | None:
                 "-C",
                 dir_path,
                 # A model-chosen directory carries configuration zrb did not
-                # write, and both of these name a program git will run for us:
+                # write, and both of these name a program git runs on its own:
                 # `core.fsmonitor` its monitor, a hooks path its hooks. Probe
                 # with them off; `-c` must precede the subcommand.
                 "-c",

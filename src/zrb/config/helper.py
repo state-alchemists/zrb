@@ -6,7 +6,7 @@ import re
 import shutil
 from functools import lru_cache
 
-# Re-exported for callers that still import `is_termux` from here.
+# Re-exported so `is_termux` stays importable from here.
 from zrb.util.platform import is_termux  # noqa: F401
 
 

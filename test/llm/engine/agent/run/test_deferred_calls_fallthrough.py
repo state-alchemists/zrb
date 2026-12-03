@@ -1,7 +1,7 @@
 """The approval fall-through must produce a verdict pydantic-ai accepts.
 
 The other tests in this directory replace `pydantic_ai.DeferredToolResults`
-with a stand-in, where a stored `None` looked harmless. The real class rejects
+with a stand-in, where a stored `None` looks harmless. The real class rejects
 it in `to_tool_call_results()` with a `UserError`, so the resumed turn dies and
 the pending call is lost. This module deliberately uses the real objects.
 """
@@ -47,8 +47,8 @@ async def test_a_call_with_no_approval_mechanism_stores_a_real_verdict():
     verdict = result.approvals["call_fallthrough"]
     assert isinstance(verdict, ToolDenied)
     assert "no approval mechanism" in verdict.message
-    # Regression: a `None` here raised `UserError: Invalid approval result` and
-    # lost the call instead of resuming the turn with a denial.
+    # A denial, not `None`: `to_tool_call_results` rejects a `None` approval
+    # with `UserError: Invalid approval result` and the call is lost.
     converted = DeferredToolResults(approvals=result.approvals).to_tool_call_results()
     assert converted == {"call_fallthrough": verdict}
 
@@ -57,9 +57,9 @@ async def test_a_call_with_no_approval_mechanism_stores_a_real_verdict():
 async def test_a_call_with_no_approval_mechanism_announces_the_denial_it_stores():
     """The PermissionResolved hook must hear the verdict that is stored.
 
-    The fall-through used to announce the CLI prompt's `None` and only then
-    convert it to a denial, so an observer was told nobody gave a verdict while
-    the call was recorded as denied.
+    The fall-through must convert the CLI prompt's `None` to a denial before it
+    announces the verdict, so an observer never hears "no verdict" while the
+    call is recorded as denied.
     """
     call = ToolCallPart(
         tool_name="test_tool", args={"path": "a.txt"}, tool_call_id="call_announced"

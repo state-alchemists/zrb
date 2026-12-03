@@ -20,9 +20,9 @@ def store_dir(tmp_path, monkeypatch):
 def test_an_append_to_a_day_it_could_not_read_leaves_that_day_alone(store_dir):
     """An append is a read-modify-write, so a degraded read erases the day.
 
-    Reproduced before the fix: `read_document` maps an invalid-UTF-8 file to `""`
-    on purpose, `append_log` took that for an empty day, and a file holding two
-    good lines and one bad byte came back as the new line alone.
+    `read_document` maps an invalid-UTF-8 file to `""` on purpose; `append_log`
+    must not take that for an empty day, or a file holding two good lines and
+    one bad byte comes back as the new line alone.
     """
     day = "2026-11-03"
     path = paths.log_path(day)

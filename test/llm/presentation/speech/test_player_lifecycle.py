@@ -77,7 +77,7 @@ def _built_by_zrb(monkeypatch, **by_name):
 
 
 def test_a_closed_speaker_stops_being_probed_for_its_lock_file(lock_file):
-    """A closed speaker is no longer reported by its lock file."""
+    """A closed speaker is not reported by its lock file."""
     Speaker(_config(FakeBackend(), lock_file)).close()
 
     with hold_file_lock(lock_file):

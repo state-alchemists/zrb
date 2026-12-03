@@ -2,12 +2,11 @@
 
 `LLM_MAX_REQUEST_PER_MINUTE` is documented as "Max API requests per minute",
 and a request is one round: a turn whose tool call makes the model answer
-again spends a second one inside the same `agent.run()`. Pacing the turn —
-once, from the history prepared before its first request — counted that
-pre-tool history and left every round after it unrecorded, so a tool-heavy
-turn undershot the budget by its number of rounds, which is the 429 this
-limiter exists to prevent. `PacedModel` waits where the requests are actually
-made: pydantic-ai asks the model for one response per round, through
+again spends a second one inside the same `agent.run()`. Pacing the turn once,
+from the history prepared before its first request, leaves every round after it
+unrecorded, so a tool-heavy turn undershoots the budget by its number of rounds
+— the 429 this limiter exists to prevent. `PacedModel` waits where the requests
+are made: pydantic-ai asks the model for one response per round, through
 `request()` or `request_stream()`, and either one spends one entry.
 
 The size paced is the request itself. The turn's first one is credited with

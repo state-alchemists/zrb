@@ -549,7 +549,7 @@ def render_carried_context() -> str:
 
     A compaction replaces the messages that carried the block, and a sub-agent
     inherits the conversation without the turn it arrived in, so both have to be
-    given it again. The memory is the only store now, so there is one answer.
+    given it again. The memory block is the only store, so there is one answer.
     """
     return render_memory_block() or ""
 

@@ -443,8 +443,7 @@ def test_enter_handle_confirmation(mock_ui, setup_bindings):
 
 def test_enter_thinking_command_routes_even_while_thinking(mock_ui, setup_bindings):
     # Run-while-thinking commands (/btw, YOLO toggle) dispatch regardless of
-    # the thinking state. Commands are not appended to input history (main
-    # never recalled recognized commands).
+    # the thinking state, and a recognized command never enters input history.
     event = create_mock_event("/btw hello")
     mock_ui.classify_input.return_value = "thinking_command"
     mock_ui.is_thinking = True

@@ -228,10 +228,8 @@ def test_the_bar_gives_each_kind_of_fact_its_own_row():
 
 
 def test_get_info_bar_text_accepts_style_strings_with_spaces():
-    """Regression: INFO_* knobs hold full prompt_toolkit style strings (e.g.
-    "ansired bold"). The old HTML-attribute path raised
-    '"fg" attribute contains a space.' on any multi-token value; the fragment-based
-    bar must render such values without error."""
+    """INFO_* knobs hold full prompt_toolkit style strings (e.g. "ansired bold"),
+    so the fragment-based bar must render a multi-token value without error."""
     from prompt_toolkit.formatted_text import to_formatted_text
 
     ui = MockOutputUI()
@@ -245,7 +243,7 @@ def test_get_info_bar_text_accepts_style_strings_with_spaces():
         mock_cfg.LLM_UI_STYLE_INFO_PLAN_OFF = "ansigreen"
 
         res = ui.get_info_bar_text()
-        # Must not raise (the old HTML path crashed here on the space).
+        # Must not raise on the space in the style string.
         fragments = to_formatted_text(res)
 
     styles = [style for style, _text, *_ in fragments]

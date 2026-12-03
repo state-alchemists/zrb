@@ -154,7 +154,7 @@ def test_a_stop_outranks_a_hush_when_a_phrase_is_in_both_lists():
 )
 def test_is_answer_reads_a_polite_yes_or_no_as_an_answer(said, answer):
     """Whether a transcript is an answer at all, not which one it is — the
-    reading `_is_answer_or_stop` needs (PR #561 review)."""
+    reading `_is_answer_or_stop` needs."""
     assert is_answer(said, APPROVE, DENY) == answer
 
 

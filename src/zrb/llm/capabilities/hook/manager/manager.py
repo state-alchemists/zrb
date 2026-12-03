@@ -442,8 +442,8 @@ class HookManager(HookManagerLoading):
     ) -> None:
         """Run a fire-and-forget hook under the concurrency semaphore."""
         if self._bg_semaphore is None:
-            # Safe to create here: we are on the running loop and there is no
-            # await between the check and the assignment.
+            # Safe to create here: this runs on the running loop, with no await
+            # between the check and the assignment.
             self._bg_semaphore = asyncio.Semaphore(_MAX_CONCURRENT_BG_HOOKS)
         async with self._bg_semaphore:
             try:

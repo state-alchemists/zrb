@@ -193,8 +193,8 @@ def create_safe_wrapper(
     if signature is not None and takes_context and not signature.parameters:
         # A context tool takes the run as its first argument. With nothing else
         # declared, the line would be read as that argument, and pydantic refuses
-        # a tool whose first parameter is not the context — so this one keeps the
-        # signature it had.
+        # a tool whose first parameter is not the context — so the tool keeps its
+        # own signature.
         signature = None
 
     @wraps(func)
@@ -716,8 +716,7 @@ def _apply_capability_constraints(
 
     Models that *reject* the parameter (OpenAI o-series, kimi-k2.5 on NVIDIA
     NIM — both 400) must stay off the list: flagging them would break every
-    request. Splitting "malforms parallel calls" from "rejects the flag" is
-    the fix if that is ever needed; see ``_NO_PARALLEL_TOOL_CALLS``.
+    request; see ``_NO_PARALLEL_TOOL_CALLS``.
     """
     capabilities = model_capabilities.get(
         model if isinstance(model, str) else final_model

@@ -4,7 +4,7 @@
 and builds an agent by name; `sub_agent_manager` is the instance every caller
 shares, and `SubAgentDefinition` is the declaration it resolves. The other
 modules here hold its parts — loading and search — and the names below are the
-public surface, unchanged from the module this replaced.
+public surface.
 """
 
 from zrb.llm.orchestration.subagent.manager.manager import (

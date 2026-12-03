@@ -109,9 +109,9 @@ def test_a_read_before_the_seed_arrives_does_not_freeze_it():
     """A read with no seed installed yet is not the last word on the registry.
 
     An agent hook resolves its tools outside any task run, which can be before
-    whatever installs the seed has been imported. That read used to close the
-    registry for the rest of the process: the seed was refused afterwards and
-    every later caller saw no built-in tools at all.
+    whatever installs the seed has been imported. That read must not close the
+    registry for the rest of the process: the seed would be refused afterwards
+    and every later caller would see no built-in tools at all.
     """
     registry = ToolRegistry()
     assert registry.get_tools() == []

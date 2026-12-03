@@ -311,7 +311,7 @@ class LSPServer(LSPServerOperations):
 
             # A message with a method is a notification or a request from the
             # server; its id, if any, is the server's own and says nothing
-            # about our pending requests.
+            # about the client's pending requests.
             if "method" in msg:
                 method = msg["method"]
                 params = msg.get("params", {})

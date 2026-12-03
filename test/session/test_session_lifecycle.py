@@ -70,7 +70,6 @@ def test_register_task(session):
 
     assert task.name in session.task_names
     assert isinstance(session.get_task_status(task), TaskStatus)
-    # Check XCom initialization
     assert task.name in session.shared_ctx.xcom
     assert isinstance(session.shared_ctx.xcom[task.name], Xcom)
 
@@ -99,13 +98,12 @@ def test_register_task_with_dependencies(session):
     assert "task" in session.task_names
     assert "upstream" in session.task_names
 
-    # Check if relationships are correctly built
-    # We can indirectly verify by checking is_allowed_to_run or get_root_tasks
+    # The upstream link is built at registration and visible through the
+    # public root query.
     roots = session.get_root_tasks(task)
     assert upstream in roots
-    assert (
-        task not in roots
-    )  # task has upstream, so it's not a root relative to itself in isolation?
+    # `task` has an upstream, so it is not its own root.
+    assert task not in roots
 
 
 def test_register_task_detects_circular_dependency(session):
@@ -290,7 +288,7 @@ async def test_defer_coro_and_wait(session):
 
 @pytest.mark.asyncio
 async def test_defer_coro_after_terminate_is_cancelled():
-    """Coros deferred after terminate() are cancelled, not run (regression)."""
+    """Coros deferred after terminate() are cancelled, not run."""
     from zrb.context.shared_context import SharedContext
 
     shared_ctx = SharedContext()
@@ -312,7 +310,7 @@ async def test_defer_coro_after_terminate_is_cancelled():
 
 @pytest.mark.asyncio
 async def test_defer_action_after_terminate_is_cancelled():
-    """Actions deferred after terminate() are cancelled, not run (regression)."""
+    """Actions deferred after terminate() are cancelled, not run."""
     from zrb.context.shared_context import SharedContext
 
     shared_ctx = SharedContext()

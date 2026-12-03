@@ -1,9 +1,8 @@
 """The capability map belongs to one run, not to the process.
 
-A dict shared by the process answered two questions wrongly: a name from a
-finished run stayed registered for the next one, and a sub-agent's build
-overwrote the names its parent still needed. The map is ambient, per run
-(ADR-0004).
+A process-wide dict answers two questions wrongly: a name from a finished run
+stays registered for the next one, and a sub-agent's build overwrites the names
+its parent still needs. The map is ambient, per run (ADR-0004).
 """
 
 import contextvars

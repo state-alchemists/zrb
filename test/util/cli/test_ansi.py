@@ -113,11 +113,10 @@ def test_incremental_stripper_does_not_hold_a_long_text_starting_with_escape():
 def test_the_hold_is_judged_by_the_sequence_not_by_what_strip_ansi_eats(monkeypatch):
     """A stripper that eats a partial introducer must not disarm the hold.
 
-    The hold used to be "`strip_ansi` left this tail alone", true only while
-    `strip_ansi` refuses a half sequence. Teach it to eat a lone or a partial
-    introducer and every cut tail reads as stripped: the half is consumed, the
-    rest of the sequence arrives as text, and `31m` is printed where a colour
-    code was split. The judgement here is the sequence's own grammar.
+    The hold is judged by the sequence's own grammar, not by whether
+    `strip_ansi` left the tail alone: when `strip_ansi` eats a lone or partial
+    introducer, a cut tail reads as stripped, the rest of the sequence arrives
+    as text, and `31m` prints where a colour code was split.
     """
     greedy = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\[|\x1b")
     monkeypatch.setattr(ansi, "strip_ansi", lambda text: greedy.sub("", text))

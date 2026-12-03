@@ -182,10 +182,10 @@ async def run_agent_task(
                 run_scope=session.run_scope if session is not None else "",
                 limiter=get_run_llm_limiter(),
                 yolo=yolo,
-                # This run starts where no parent run is bound, so nothing infers it: without
-                # this, a delegated turn's Stop says `nested_run: false`, and every listener that
-                # asks "is this the user's turn?" answers yes. The speech feature was the one that
-                # got heard -- it read the sub-agent's report aloud as if it were her reply.
+                # This run starts where no parent run is bound, so nothing
+                # infers it: without this, a delegated turn's Stop says
+                # `nested_run: false`, and every listener that asks "is this the
+                # user's turn?" answers yes.
                 nested=True,
             )
         )
@@ -851,10 +851,9 @@ async def _run_parallel_outcome(
     """A fanned-out batch as the result type the handle registry collects.
 
     `GetDelegationResult` reads `.success` and `.result` off whatever the
-    background task returned; a bare string made a completed batch report
-    `failed: 'str' object has no attribute 'result'`. The batch is validated by
-    `_batch_spec_error` before it is detached, so its text here is always the
-    combined reports, never a dispatch error.
+    background task returned, so the batch is wrapped in the same result type.
+    The batch is validated by `_batch_spec_error` before it is detached, so its
+    text here is always the combined reports, never a dispatch error.
     """
     return AgentTaskResult(_FAN_OUT_LABEL, await run_batch(), None)
 

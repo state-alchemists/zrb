@@ -72,9 +72,9 @@ def seed_default_tools() -> ToolSeed:
         [enter_worktree, exit_worktree, list_worktrees] if is_inside_git_dir() else []
     )
     # Visible, not deferred: a deferred tool is invisible until the model thinks
-    # to search for it, and the set of tools nobody thought of is the set nobody
-    # used (EnterWorktree: 1 call in a week, ExitWorktree and ListWorktrees: 0).
-    # All three sit inside the git gate, so a non-repo session still pays nothing.
+    # to search for it, and a tool nobody thinks to search for is never used.
+    # The worktree tools sit inside the git gate, so a non-repo session still
+    # pays nothing.
     plan_tools: list[Callable] = [write_todos, get_todos]
 
     tools: list[ToolLike] = [
@@ -137,7 +137,7 @@ def seed_tool_factories() -> tuple[list, list]:
         # the model to think of a search before it can search — the step that
         # gets skipped — and a write verb nobody can see is a memory nobody
         # records. `LLM_MEMORY_ENABLED=false` is enforced by these tools'
-        # absence: no other store stands behind them now.
+        # absence: no other store stands behind them.
         lambda ctx: (
             [search_memory, remember, forget] if CFG.LLM_MEMORY_ENABLED else []
         ),

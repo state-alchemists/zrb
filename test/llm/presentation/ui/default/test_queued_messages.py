@@ -182,7 +182,7 @@ def test_deleting_with_nothing_recalled_leaves_the_queue_alone(editing_ui):
 
 
 def test_a_message_whose_turn_started_cannot_be_deleted(editing_ui):
-    """The queue no longer holds it, so the recall is dropped and no entry is
+    """The queue does not hold it, so the recall is dropped and no entry is
     taken out — and the recalled text goes with it, rather than staying in the
     input to be sent again as a new message by a later Enter."""
     entry = make_entry()

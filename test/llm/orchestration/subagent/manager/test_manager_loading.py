@@ -15,11 +15,10 @@ def manager():
 
 def test_sub_agent_manager_scan_public(manager, tmp_path):
     """Test public scan() method and its effect on agent registry."""
-    # Setup tmp directory structure
     agents_dir = tmp_path / "agents"
     agents_dir.mkdir()
 
-    # We use a real file to test the scanner
+    # A real file on disk, so the scanner is exercised rather than mocked.
     md_agent = agents_dir / "test.agent.md"
     md_agent.write_text("""---
 name: MD_Agent
@@ -27,10 +26,8 @@ description: desc
 ---
 prompt""")
 
-    # scan is public
     manager.scan([str(tmp_path)])
 
-    # get_agent_definition is public
     agent = manager.get_agent_definition("MD_Agent")
     assert agent is not None
     assert agent.name == "MD_Agent"
@@ -67,9 +64,7 @@ def test_create_agent_from_instance_public(manager):
         system_prompt="prompt",
         agent_instance=mock_agent,
     )
-    # add_agent is public
     manager.add_agent(agent_def)
-    # create_agent is public
     assert manager.create_agent("inst-agent") == mock_agent
 
 
@@ -309,10 +304,8 @@ def test_loader_wraps_bare_pydantic_agent_under_folder_name(manager, tmp_path):
     name becomes the identifier.
 
     The model name is `test`, pydantic-ai's own provider-free model: the subject
-    here is the loader, and a real provider name made the test depend on that
-    provider importing cleanly in the runner's virtualenv — which failed the whole
-    matrix on a job whose cached venv could not import `openai`, while 10,840
-    other tests passed on the same runner.
+    here is the loader, and a real provider name would make the test depend on
+    that provider importing cleanly in the runner's virtualenv.
     """
     agent_dir = tmp_path / "bare-agent"
     agent_dir.mkdir()

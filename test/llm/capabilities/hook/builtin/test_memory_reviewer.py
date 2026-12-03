@@ -245,8 +245,8 @@ def test_a_reply_that_reads_as_an_instruction_is_not_logged_verbatim(store_dir):
 async def test_a_completed_turn_is_logged_by_a_hook_of_its_own(store_dir):
     """The line is not the reviewer's: it is written by a hook that calls no model.
 
-    With `LLM_MEMORY_REVIEWER_ENABLED=off` a day used to record nothing at all,
-    which is the gap this hook exists to close.
+    With `LLM_MEMORY_REVIEWER_ENABLED=off` a day still records, because this hook
+    writes the line without calling a model.
     """
     context = HookContext(
         event=HookEvent.STOP,
@@ -293,8 +293,9 @@ def test_nothing_registers_when_memory_is_off(monkeypatch):
 def test_the_log_hooks_survive_the_reviewer_switch(monkeypatch):
     """Turning the reviewer off stops the model call, not the day's record.
 
-    Both log hooks used to share its switch, so the log held either nothing at all
-    or — once a cancelled turn was logged — cancellations and nothing else.
+    The log hooks have their own switch: sharing the reviewer's would leave the
+    log holding either nothing at all or, once a cancelled turn was logged,
+    cancellations and nothing else.
     """
     monkeypatch.setattr(CFG, "LLM_MEMORY_ENABLED", True, raising=False)
     monkeypatch.setattr(CFG, "LLM_MEMORY_REVIEWER_ENABLED", False, raising=False)

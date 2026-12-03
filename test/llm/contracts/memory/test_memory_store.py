@@ -400,9 +400,8 @@ def test_a_store_inside_the_notes_directory_uses_the_notes_repository(
 def test_a_week_note_reaches_the_audit_trail(store_dir, monkeypatch):
     """A managed path that misses `week/` writes notes nobody can restore.
 
-    Reproduced before the fix: `git_commit` staged the store's other paths and
-    left `week/` untracked, so the note existed on disk and nowhere in the
-    history the store calls its undo button.
+    `git_commit` stages every managed path: one it leaves untracked puts the note
+    on disk and nowhere in the history the store calls its undo button.
     """
     monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", True, raising=False)
     _run_git(store_dir, "init", "-q")
@@ -421,9 +420,9 @@ def test_a_neighbour_file_already_staged_is_not_swept_into_the_commit(
 ):
     """The index is shared, so a commit has to name its paths.
 
-    Reproduced before the fix: `git add -A -- memory-v1/...` put the store's files
-    into the same index that already held the user's staged work, and the bare
-    `git commit` committed both under zrb's message — the notes history then said
+    Staging the store with `git add -A` would put its files into the same index
+    that already holds the user's staged work, and a bare `git commit` would
+    commit both under zrb's message; the notes history would then say
     `zrb-memory` wrote a file it never opened.
     """
     notes = tmp_path / "llm-notes"
@@ -448,11 +447,11 @@ def test_a_notes_directory_inside_another_repository_is_left_alone(
 ):
     """A repository that merely contains the notes is not the notes' repository.
 
-    Reproduced before the fix: notes under a project checkout made the store
-    answer with the project's repository, and the conversion commit landed in the
-    project's history carrying whatever the user had staged — a `.env` in the
-    reproduction. The write still happens; only the commit is skipped, which is
-    what `git_commit`'s best-effort contract already allows.
+    Notes under a project checkout must not make the store answer with the
+    project's repository: the conversion commit would land in the project's
+    history carrying whatever the user had staged. The write still happens; only
+    the commit is skipped, which is what `git_commit`'s best-effort contract
+    already allows.
     """
     project = tmp_path / "project"
     notes = project / "notes"

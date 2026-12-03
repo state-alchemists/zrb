@@ -5,9 +5,9 @@ built, for either of two distinct risks: auth off (unauthenticated exposure), or
 auth on with credentials anyone who read the docs already has. There is
 deliberately no override flag — ADR-0087 records why.
 
-`start_server` in `runner/cli.py` is the only caller; this module is where the
-policy lives so that "where do we refuse an insecure bind" has an answer other
-than a CLI file.
+`start_server` in `runner/cli.py` is the only caller; this module holds the
+policy, so where an insecure bind is refused has an answer other than a CLI
+file.
 """
 
 import ipaddress

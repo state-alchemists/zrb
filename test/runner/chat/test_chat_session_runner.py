@@ -52,7 +52,7 @@ async def test_run_chat_session_success(mock_deps):
         run_chat_session(session, llm_chat_task, session_manager)
     )
 
-    # Wait until the message has been handed to the LLM task
+    # Wait until the message reaches the LLM task.
     await _wait_for(lambda: llm_chat_task.async_run.called)
 
     llm_chat_task.async_run.assert_called_once()

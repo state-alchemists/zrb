@@ -53,10 +53,8 @@ async def test_message_to_text_failure_falls_back_to_str():
 
 
 _TINY_MODEL = "zrb-test-tiny-window"
-# Wide enough to hold a real chunk and the per-part instructions: the header
-# costs about fifty tokens, so a hundred-token window asserted behaviour the
-# model could not physically accept, and it went unnoticed while nothing checked
-# the window at all.
+# Wide enough to hold a real chunk plus the per-part instructions: a narrower
+# window would test a request no model could accept.
 _TINY_WINDOW = 400
 
 
@@ -201,7 +199,7 @@ async def test_consolidation_asks_for_a_merge_not_a_second_snapshot():
 
 @pytest.mark.asyncio
 async def test_consolidation_never_drops_an_unanswered_request(monkeypatch):
-    """The merge used to let eight messages outvote three hundred sixty-eight.
+    """The merge must not let a short newer snapshot outvote a longer request.
 
     "The newer observation wins" is right for state and wrong for a request: the
     newest snapshot is the end of the conversation, not the whole of what the user
@@ -325,11 +323,10 @@ async def test_clipping_keeps_a_tool_heavy_conversation_in_one_chunk(monkeypatch
 async def test_every_part_is_told_the_user_words_are_the_spine(
     tiny_window_model, monkeypatch
 ):
-    """The intent instruction used to reach the last chunk alone.
+    """The user-intent instruction must reach every chunk, not the last alone.
 
-    In the session that exposed it, that chunk held 8 messages of 376, while the
-    chunk holding the other 368 — including the user's opening question — was
-    summarized as a work log.
+    A chunk holding the user's opening question is otherwise summarized as a work
+    log while only the final chunk is told what the user actually asked for.
     """
     sent = _recording_summarizer(monkeypatch)
 

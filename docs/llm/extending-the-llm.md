@@ -237,7 +237,7 @@ Zrb discovers sub-agents defined in Claude-compatible `AGENT.md` or `*.agent.md`
 
 Sub-agent files are discovered from (in priority order):
 1. `~/.zrb/agents/`, `~/.claude/agents/` — user-global agents
-2. `<project>/.zrb/agents/`, `<project>/.claude/agents/` — project agents (traversed upward from cwd)
+2. `<project>/.zrb/agents/`, `<project>/.claude/agents/` — project agents (root → cwd)
 3. Plugin agent directories, from `ZRB_LLM_PLUGIN_DIRS`
 4. Paths in `CFG.LLM_BASE_SEARCH_DIRS`
 5. Paths in `ZRB_LLM_EXTRA_AGENT_DIRS`

@@ -2,7 +2,7 @@
 
 `MultiUI` broadcasts output to every child, takes the first answer, and runs a
 single turn for all of them. The rest of this package holds its parts; the
-names below are the public surface, unchanged from the module this replaced.
+names below are the public surface.
 """
 
 from zrb.llm.presentation.ui.fallback.resolution import (

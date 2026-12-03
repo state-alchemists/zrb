@@ -70,7 +70,7 @@ class LazyTask(BaseTask):
         )
 
     def on_resolve(self, configure: Callable[[AnyTask], None]) -> "LazyTask":
-        """Run *configure* on the real task: now if it is loaded, else when it is.
+        """Run *configure* on the real task: immediately, or when the task loads.
 
         A registration site that adds a tool, a hook or a policy to a built-in
         task needs the task to exist, and importing it is the cost this

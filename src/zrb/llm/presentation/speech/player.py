@@ -280,7 +280,7 @@ class Speaker:
         try:
             while True:
                 if self._queue.get_nowait() is None:
-                    # The worker's stop signal is not ours to drop either.
+                    # The worker's stop signal must survive the drain too.
                     self._queue.put_nowait(None)
                     break
         except queue.Empty:
@@ -289,7 +289,7 @@ class Speaker:
             while True:
                 entry = self._ready.get_nowait()
                 if entry is None:
-                    # The player's stop signal is not ours to drop.
+                    # The player's stop signal must survive the drain.
                     self._ready.put_nowait(None)
                     break
                 entry[0].cleanup()
@@ -949,13 +949,13 @@ def play(
                 pass
             else:
                 if not is_still_wanted():
-                    # The device is ours, and the sentence stopped being wanted
-                    # while we were taking it: an interrupt, a newer turn, a
+                    # The device is held, and the sentence stopped being wanted
+                    # while the lock was taken: an interrupt, a newer turn, a
                     # narration whose call has ended. Checking only before the
                     # take leaves exactly that window, and a sentence spoken into
                     # it is one the caller asked to drop. This second look is
-                    # inside the lock, where no other session can take the device
-                    # from under us, so it costs nothing and re-opens no gap.
+                    # inside the lock, where no other session can take the device,
+                    # so it costs nothing and re-opens no gap.
                     return
                 _speak_under_the_lock(utterance, config)
                 return

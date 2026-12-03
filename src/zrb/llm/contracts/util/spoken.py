@@ -265,7 +265,7 @@ class _MarkerScanner:
     A reply explaining the syntax writes `<spoken>` inside backticks or a fenced
     block, and that is content: read as a marker it opens a block that never
     closes, so the rest of the reply is shown as a quote and said aloud. The
-    state that tells the two apart — the fence we are in, the backticks opened on
+    state that tells the two apart — the open fence, the backticks opened on
     the line so far — is kept across calls, so the whole-reply and streaming
     copies decide with one rule.
 

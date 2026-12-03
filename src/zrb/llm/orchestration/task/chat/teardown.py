@@ -1,9 +1,9 @@
 """Releasing what an interactive chat holds, while its event loop is still alive.
 
-Six steps, and three of them release process-global singletons: the session's
-hook manager, the LSP servers, the hook executor's worker threads, and the
-shell and delegation registries. They run here rather than from an `atexit`
-backstop because those run too late for a graceful shutdown.
+The steps release process-global singletons: the session's hook manager, the
+LSP servers, the hook executor's worker threads, and the shell and delegation
+registries. They run here rather than from an `atexit` backstop because that
+runs too late for a graceful shutdown.
 
 Interactive only. The web/SSE runner reuses the non-interactive path per
 message, and tearing that down would kill work another session still needs.

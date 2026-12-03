@@ -149,8 +149,7 @@ def _write_state(known, shown, diary_key: str = "") -> None:
 
     Versions, not a timestamp: a fact recorded in the same second as the block is
     neither before nor after by a clock, and a revised claim has to be shown
-    again. This is the journal's own hard-won rule — deduplicating by slug alone
-    froze out every correction.
+    again. Deduplicating by slug alone would freeze out every correction.
     """
     path = paths.state_path(_session_key())
     try:

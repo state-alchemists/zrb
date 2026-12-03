@@ -87,12 +87,10 @@ _TOOLS_THAT_DO_NOT_ACT = {
 @pytest.mark.parametrize("name,factory", list(_TOOLS_THAT_DO_NOT_ACT.items()))
 def test_a_tool_that_does_not_act_still_offers_a_purpose(name, factory):
     """The model reads "Always fill this" once, from the shared field, and obeys
-    it on every tool — including these. When the schema left `purpose` out,
-    pydantic answered `extra_forbidden`: on 2026-11-12 that was 7 of the 13 tool
-    errors in 517 calls, 5 of them `SearchSkill`'s, each one a retried round and
-    a full context re-send. The argument is offered, not required — nothing in
-    these bodies reads it, and demanding a line from a lookup would add nothing
-    the narrator does not already speak."""
+    it on every tool — including these. When the schema leaves `purpose` out,
+    pydantic answers `extra_forbidden` and the call never runs; the argument is
+    offered, not required — nothing in these bodies reads it, and demanding a
+    line from a lookup would add nothing the narrator does not already speak."""
     schema = Tool(factory()).function_schema.json_schema
     assert "purpose" in schema["properties"], schema["properties"].keys()
     assert "purpose" not in schema.get("required", []), schema.get("required")
@@ -176,8 +174,8 @@ def _schema(fn: object) -> dict:
 def test_a_tool_a_user_wrote_still_accepts_the_line():
     """A tool that knows nothing about the narrator — no `purpose` parameter, no
     idea that a listener exists. The model fills the field anyway, because the
-    shared description tells it to on every call; before this, pydantic answered
-    `extra_forbidden` and the tool never ran."""
+    shared description tells it to on every call; without it, pydantic answers
+    `extra_forbidden` and the tool never runs."""
 
     def read_one(path: str) -> str:
         """Read one path."""

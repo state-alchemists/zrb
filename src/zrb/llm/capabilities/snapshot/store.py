@@ -229,9 +229,7 @@ class SnapshotStore:
         Whether it is one is decided by git's own pieces, never by its
         `objects` directory alone: `git init` makes the directories first and
         writes `HEAD` after them, so a process killed in between leaves a
-        store that looks set up and is not one. Under `pytest-xdist` sixteen
-        processes set one store up at once, and one that trusted `objects` went
-        straight on to fail with "not a git repository"."""
+        store that looks set up and is not one."""
         os.makedirs(self._git_dir, mode=0o700, exist_ok=True)
         if is_repository(self._git_dir):
             return

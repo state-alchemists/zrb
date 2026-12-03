@@ -268,7 +268,7 @@ def test_refresh_model_visibility_updates_completion_for_the_session(
 ):
     """`/set LLM_SHOW_OLLAMA_MODELS_ENABLED off` re-points `UIConfig`; the live completer
     copies the flag at construction, so it must be refreshed too or `/model`
-    keeps offering a source the user just turned off (round-4 review)."""
+    keeps offering a source the user just turned off."""
     completer = InputCompleter(
         history_manager=mock_history_manager,
         ui_config=_config(
@@ -316,8 +316,6 @@ def test_show_pydantic_ai_models_false_excludes_known_models(
     completion_texts = [c.text for c in completions]
     # Known models from pydantic-ai should not be present
     assert "custom-model" in completion_texts
-    # Verify no pydantic-ai known models are in the completions (they're typically prefixed)
-    # Just verify it doesn't crash and only custom-model appears (plus any ollama if installed)
     assert isinstance(completions, list)
 
 

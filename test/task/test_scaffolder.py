@@ -191,8 +191,7 @@ def test_generate_single_file_into_existing_directory_leaves_unrelated_files_alo
 ):
     """The content pass rewrites the file this task copied, nothing else.
 
-    Regression: every file under `destination_path` was transformed, so a
-    pre-existing file in the destination directory was rewritten too.
+    A pre-existing file in the destination directory keeps its content.
     """
     source = _make_single_file_template(tmp_path)
     destination = tmp_path / "out"

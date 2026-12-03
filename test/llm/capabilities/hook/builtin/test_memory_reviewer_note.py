@@ -59,16 +59,10 @@ def test_a_day_with_room_is_measured_but_not_handed_over(store_dir):
 def test_the_note_carries_the_clock_so_a_paragraph_cannot_lend_itself_one(store_dir):
     """A date and no hour is a reviewer writing night into a morning.
 
-    On 2026-11-18 three paragraphs about events between six and seven in the
-    morning said "late in the morning", "late in the evening" and "late in the
-    night": the transcript's last turn ended a conversation, and an ending reads
-    as night to a model that cannot check. The hour is stated so the guess stops.
-
-    Stated as whose hour it is, because the wording that followed made it worse in
-    the other direction. Told that the clock was the review's and not the moment's,
-    the reviewer stopped naming hours at all: nothing written on 2026-11-16, 11-19
-    or 11-20 names one, and a day without hours loses the order of an argument. The
-    note now dates the turn rather than reading out a clock.
+    The turn ended a conversation, and an ending reads as night to a model that
+    cannot check, so the note states the hour as the turn's own. Stating it as
+    the review's clock instead makes the reviewer omit hours altogether, and a
+    day without hours loses the order of an argument.
     """
     store.save_diary(Diary(id=store.today(), claim="A day.", body="Wrote it down."))
 
@@ -174,10 +168,9 @@ def test_the_days_date_is_the_turns_end_and_not_the_reviews_clock(
 def test_a_full_day_is_handed_over_with_the_call_that_makes_room(store_dir):
     """A page that is full refuses the append, and the reviewer cannot see why.
 
-    The reviewer holds one turn's transcript, so an append that comes back refused
-    is indistinguishable from a day that did not change. On 2026-11-17 the body
-    reached 7,962 of 8,000 characters at half past ten and every paragraph after
-    that was lost, which is the failure handing the page over prevents.
+    The reviewer holds one turn's transcript, so a refused append is
+    indistinguishable from a day that did not change; handing the page over lets
+    it see the body and make room.
     """
     limit = CFG.LLM_MEMORY_DIARY_MAX_CHARS
     body = "x" * (limit - 100)
@@ -201,9 +194,8 @@ def test_a_day_at_exactly_the_reserve_is_handed_over(store_dir):
     """A paragraph can outrun the reserve, so the boundary gives the page away.
 
     At exactly 600 characters below the point where the day is compacted, a
-    601-character paragraph would cross it and be refused; the note used to stop
-    one character short of handing the day over, and the reviewer was left with a
-    refusal and no page to shorten.
+    601-character paragraph would cross it and be refused. The note hands the
+    day over at that point, so the reviewer has a page to shorten.
     """
     body = "x" * (compact_at(KIND_DIARY) - _DAY_APPEND_RESERVE)
     store.save_diary(Diary(id=store.today(), claim="A long day.", body=body))
@@ -214,10 +206,11 @@ def test_a_day_at_exactly_the_reserve_is_handed_over(store_dir):
 def test_the_note_names_the_point_the_day_is_compacted_from(store_dir):
     """The reviewer fits the page to a number, so it has to be the right one.
 
-    Told to fit "under 8,000 characters", a rewrite landed at 7,980 and freed
-    nothing: the append it was making room for was refused against the same wall,
-    hour after hour. The note states the threshold the tool actually enforces, so
-    the number the reviewer writes to and the number that refuses it agree.
+    Told to fit under the page's cap rather than the threshold the tool enforces,
+    a rewrite can land just under the cap, free nothing, and have the append it
+    was making room for refused against the same wall. The note states the
+    threshold the tool actually enforces, so the number the reviewer writes to
+    and the number that refuses it agree.
     """
     at = compact_at(KIND_DIARY)
     store.save_diary(Diary(id=store.today(), claim="A day.", body="x" * (at - 600)))

@@ -106,9 +106,9 @@ class Scaffolder(BaseTask):
         """Recursively copy a file or directory, transforming paths.
 
         Returns the absolute destination paths this call wrote, so the content
-        pass rewrites exactly those files. Walking the destination instead
-        rewrote unrelated files already living there — a single file copied
-        into an existing directory, or a directory copied over one.
+        pass rewrites exactly those files. Walking the destination instead would
+        rewrite unrelated files already living there — a single file copied into
+        an existing directory, or a directory copied over one.
         """
         if os.path.isdir(source_path):
             written_paths: list[str] = []

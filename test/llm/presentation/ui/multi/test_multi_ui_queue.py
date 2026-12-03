@@ -66,9 +66,8 @@ def multi_ui(child_ui_1, child_ui_2):
 
 
 def test_a_typed_message_reaches_the_queue_with_keyboard_provenance(multi_ui):
-    """`submit_message` is what a keystroke calls, and it used to forward `None`
-    for the source — so an ordinary typed turn carried no provenance at all and
-    the silence it followed could never be reported."""
+    """`submit_message` is what a keystroke calls, and it must forward the
+    source: an ordinary typed turn carries `KEYBOARD_INPUT` provenance."""
     llm_task = MagicMock()
     llm_task.display = llm_task
     multi_ui.set_llm_task(llm_task)
@@ -102,7 +101,6 @@ async def test_submit_user_message_broadcasts(mock_child_ui):
 
     multi_ui.submit_user_message(mock_task, "Hello world")
 
-    # Verify broadcast was called
     multi_ui.append_to_output.assert_called()
 
 
@@ -111,7 +109,7 @@ def test_submit_user_message_records_once_on_the_primary_child(
 ):
     """A direct `MultiUI.submit_message`/`submit_user_message` reaches no
     child's own submit boundary, so the `MultiUI` records once, on its primary
-    child (PR #562 round-3)."""
+    child."""
     multi_ui.submit_message("hello")
 
     child_ui_1.record_submitted_message.assert_called_once_with("hello")
@@ -120,11 +118,10 @@ def test_submit_user_message_records_once_on_the_primary_child(
 
 @pytest.mark.asyncio
 async def test_multi_ui_process_messages_loop_no_busy_wait(multi_ui, monkeypatch):
-    # Regression: this loop used to busy-wait via `while ...: await
-    # asyncio.sleep(0.1)` between jobs instead of awaiting the previous task
-    # directly — the exact pattern base/ui.py's twin loop was fixed to avoid.
-    # The paste-burst merge is disabled so the two rapid submits stay two jobs
-    # (this test covers queue mechanics, not paste coalescing).
+    # The loop awaits each job directly rather than polling between jobs, as
+    # `base/ui.py`'s twin loop does. The paste-burst merge is disabled so the
+    # two rapid submits stay two jobs (this test covers queue mechanics, not
+    # paste coalescing).
     monkeypatch.setattr(CFG, "LLM_UI_PASTE_MERGE_WINDOW", 0, raising=False)
     real_sleep = asyncio.sleep
     sleep_delays = []

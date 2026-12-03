@@ -629,7 +629,7 @@ def get_web_page_response(url: str, user_agent: str) -> requests.Response:
 async def resolve_proxy_addresses(host: str, port: int) -> list[str]:
     """Addresses the loopback proxy may connect to for *host*.
 
-    The browser no longer resolves the name; this is the one lookup, and the
+    The browser does not resolve the name; this is the one lookup, and the
     proxy connects to exactly these addresses. It validates them here rather
     than trusting the answer the URL guard got a moment earlier: the proxy is
     the second resolver on the same name, and a name that answered publicly

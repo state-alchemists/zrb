@@ -11,8 +11,7 @@ class LLMLimitsMixin:
 
     def __init__(self):
         # Off by default: the governor charges the whole history to a per-minute
-        # budget, so a 100k-token context is most of a 128k window and a long
-        # session degrades to about one step per minute. Providers already
+        # budget, so a long session is paced to a crawl. Providers already
         # back-pressure with 429s, and the client retries handle that. Turn it on
         # for a free tier that needs the client to pace itself.
         self.DEFAULT_LLM_RATE_LIMIT_ENABLED: str = "off"

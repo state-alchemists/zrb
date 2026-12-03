@@ -162,10 +162,9 @@ def test_an_uncapped_capture_writes_past_the_spill_cap(monkeypatch):
 def test_a_spill_write_error_keeps_the_tail_and_stops_the_spill(monkeypatch):
     """Spilling is best effort: a full disk must not take the reader down.
 
-    The write used to be the only spill operation without a guard, so an
-    `ENOSPC` escaped `feed()` into the pipe reader. The reader died with the
-    chunk already counted but not retained, and a large-output child could then
-    block on a full pipe forever.
+    The spill write is guarded like the other spill operations; an `ENOSPC` must
+    not escape `feed()` into the pipe reader, where the chunk is already counted
+    but not retained and a large-output child can block on a full pipe forever.
     """
     from zrb.llm.capabilities.tool.shell import capture
 

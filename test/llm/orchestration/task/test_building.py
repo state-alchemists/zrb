@@ -146,9 +146,7 @@ class TestRegistration:
         ui_a, ui_b = MagicMock(), MagicMock()
         task = LLMTask(name="test-task", ui=ui_a)
         task.append_ui(ui_b)
-        # set_ui replaces the whole list
         task.set_ui(ui_a)
-        # append again to confirm list semantics
         task.append_ui(ui_b)
         assert task.get_uis() == [ui_a, ui_b]
 

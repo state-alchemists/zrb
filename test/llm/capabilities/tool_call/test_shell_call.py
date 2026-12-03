@@ -34,9 +34,9 @@ def _call(command: object = "ls", tool_name: str = "Shell") -> ToolCallPart:
 
 
 def test_a_bare_deferred_call_is_a_shell_command():
-    """The regression the review of #908 caught: a deferred `ToolCallPart`
-    carries no capability metadata, so a gate that asks `tool_capability` never
-    matches and the judge silently never runs. The name is the only handle."""
+    """A deferred `ToolCallPart` carries no capability metadata, so a gate that
+    asks `tool_capability` never matches and the judge silently never runs. The
+    name is the only handle."""
     call = _call("ls")
     assert is_shell_call(call)
     args = shell_command_args(call)

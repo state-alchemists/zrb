@@ -2,9 +2,9 @@
 
 The tail is rendered with each tool result clipped to
 `TAIL_TOOL_OUTPUT_LIMIT` characters before it goes out, so the unclipped
-messages are not what the next request pays for. Budgeting on them kept a tail
-that measured 22,614 tokens in hand and sent 5,358 — and printed the first
-number, so the banner described a handover that was never built.
+messages are not what the next request pays for. Budgeting on them keeps a tail
+that does not fit the request it is sent in, and reports a handover that was
+never built.
 
 The whole-history case is the other half: at split zero nothing is rendered, so
 the history costs its own size. Asking the rendered question there answers yes
@@ -65,17 +65,17 @@ def test_the_tail_is_counted_as_the_text_it_is_sent_as():
 def test_a_huge_tool_result_no_longer_evicts_the_tail():
     """The budget is sized to fit the clipped result, not the raw one.
 
-    This is the defect the measurement caused, in miniature: the raw result is
-    over even the retry budget, so the split kept nothing — and a compaction
-    that keeps nothing throws away every message of recency it could have had.
+    The raw result is over even the retry budget, so measuring messages would
+    make the split keep nothing — and a compaction that keeps nothing throws
+    away every message of recency it could have had.
     """
     messages = _history_with_a_huge_result()
     limiter = LLMLimiter()
     tail = count_tail_tokens(limiter, messages[-1:])
     threshold = int(tail / TAIL_BUDGET_RATIO) + 1
 
-    # The old currency would have found nothing: the newest message alone is
-    # over the loosest budget a retry may use.
+    # The raw message is over even the loosest budget a retry may use, so this
+    # only passes if the tail is counted as sent.
     assert count_history_tokens(limiter, messages[-1:]) > threshold * 0.8
 
     to_summarize, to_keep = split_history(messages, 0, limiter, threshold)

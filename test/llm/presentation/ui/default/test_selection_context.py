@@ -1,9 +1,9 @@
 """The question's context in the choice panel: shown, capped, and echoed.
 
-The panel used to show the question alone, so answering meant scrolling back to
-the conversation. The context is rendered above the question, the panel grows
-with it, and past the docked panel's height cap it is ellipsized rather than
-allowed to push the options off screen. Scrollback keeps the long form.
+The context is rendered above the question, so answering does not require
+scrolling back to the conversation. The panel grows with it, and past the
+docked panel's height cap it is ellipsized rather than allowed to push the
+options off screen. Scrollback keeps the long form.
 """
 
 from __future__ import annotations

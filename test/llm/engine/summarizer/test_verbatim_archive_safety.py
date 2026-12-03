@@ -127,10 +127,11 @@ def test_a_new_archive_is_private_to_its_owner(tmp_path):
 
 @needs_posix_modes
 def test_every_level_a_fresh_archive_creates_is_owner_only(tmp_path):
-    """`os.makedirs(mode=...)`'s mode argument only reaches the directory it
-    was given -- an intermediate level it creates along the way (here, the
-    configured history directory itself, which does not exist yet either)
-    used to be made with Python's default 0o777, masked only by the umask."""
+    """Every directory level a fresh archive creates is owner-only.
+
+    `os.makedirs(mode=...)`'s mode argument reaches only the directory it was
+    given; an intermediate level it creates along the way must be made
+    owner-only too, not from Python's default masked by the umask."""
     history_dir = tmp_path / "nested" / "history"
     path = verbatim_archive_path("private", str(history_dir))
     old_umask = os.umask(0o022)
@@ -146,9 +147,10 @@ def test_every_level_a_fresh_archive_creates_is_owner_only(tmp_path):
 
 @needs_posix_modes
 def test_an_existing_archive_is_narrowed_once(tmp_path):
-    """An archive written before the private-mode rule was readable by others.
-    It is narrowed in place on first use, and the marker keeps that from being
-    a blanket permission change on every later run."""
+    """A pre-existing archive may be readable by others; it is narrowed once.
+
+    The archive is narrowed in place on first use, and the marker keeps that
+    from being a blanket permission change on every later run."""
     from zrb.util.owner_only import marker_path
 
     path = verbatim_archive_path("old", str(tmp_path))

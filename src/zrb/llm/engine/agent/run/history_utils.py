@@ -69,11 +69,11 @@ def drop_oldest_turn(
     if turn_count > 0 and turn_count <= min_turns:
         return history
 
-    # Find the start of the second turn and drop everything before it
     for i in range(1, len(history)):
         if is_turn_start(history[i]):
             return history[i:]
-    # Only one turn (or no clear boundary) — clear all
+    # No second turn: the oldest turn is the whole history, so dropping it
+    # drops everything.
     return []
 
 

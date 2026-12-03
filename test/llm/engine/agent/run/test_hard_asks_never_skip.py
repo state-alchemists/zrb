@@ -73,7 +73,7 @@ def test_a_policy_allow_does_not_cover_the_sandbox_escape():
 
 
 def test_the_subagent_checker_never_covers_an_mcp_config_write(tmp_path, monkeypatch):
-    """The sub-agent path had the same hole, one module over.
+    """The sub-agent path must refuse an MCP config write for the same reason.
 
     The checker binds its dependencies when it is *made*, so the patches go up
     first: built outside them it reads the ambient state and passes whatever the

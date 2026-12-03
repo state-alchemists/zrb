@@ -1,10 +1,8 @@
 """Every `Remember(...)` the reviewer prompt shows is a call the tool accepts.
 
 The prompt is the model's only view of the tool surface, and a model that
-follows an example literally must not get a validation error for it. The diary
-bullet used to show an append without `id`, while `id` is required on every
-call — so every append to an existing day failed on the one argument the prose
-said was only for new ones.
+follows an example literally must not get a validation error for it. `id` is
+required on every call, including an append to an existing day.
 """
 
 import inspect
@@ -55,13 +53,13 @@ def test_the_prompt_revises_the_write_the_turn_already_made():
 
 
 def test_the_prompt_says_a_full_day_is_written_back():
-    """A day that fills its page used to stop recording at the hour it filled.
+    """A day that fills its page is still written back.
 
-    The reviewer appends without ever seeing the day, so the page being full was a
-    refusal it could not read; the hook hands the body over and the prompt has to
-    say what to do with it. "Under the point where it is compacted" and not "under
-    the cap": a rewrite asked to fit 8,000 chars landed at 7,980, freed nothing,
-    and the next append was refused against the same wall.
+    The reviewer appends without ever seeing the day, so the page being full is a
+    refusal it cannot read; the hook hands the body over and the prompt has to say
+    what to do with it. The rewrite lands under the point where the day is
+    compacted, not merely under the cap: fitting just under the cap frees nothing,
+    and the next append is refused against the same wall.
     """
     text = get_prompt("memory_reviewer")
     assert "A day is compacted before it is full" in text

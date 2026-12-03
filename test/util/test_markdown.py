@@ -72,11 +72,8 @@ def test_get_first_heading_a_tilde_info_string_may_contain_backticks():
 
 def test_demote_markdown_headers_a_fence_run_with_an_info_string_is_code():
     """An inner ```python does not close the outer block: only a fence run with
-    nothing but whitespace after it closes one.
-
-    Regression: any line starting with a fence run popped the open fence, so the
-    block closed early, its content was demoted as prose, and the heading after
-    it was left undemoted.
+    nothing but whitespace after it closes one, so a heading after it is still
+    demoted.
     """
     content = "```\n```python\n# Not a heading\n```\n# Real Title\n"
     expected = "```\n```python\n# Not a heading\n```\n## Real Title"

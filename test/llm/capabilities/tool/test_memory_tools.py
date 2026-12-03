@@ -404,7 +404,7 @@ def test_a_diary_pin_is_refused_rather_than_ignored(store_dir):
 def test_forget_refuses_an_id_that_is_a_path(store_dir):
     """`forget` is model input, and an id becomes a file name.
 
-    A traversing id used to reach a fact-formatted file outside `facts/` and write
+    A traversing id would reach a fact-formatted file outside `facts/` and write
     it back retired — disclosure and overwrite through one call.
     """
     victim = store_dir / "victim.md"

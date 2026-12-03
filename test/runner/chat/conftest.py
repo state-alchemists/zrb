@@ -39,7 +39,7 @@ def app():
         mock_root.tasks = []
         mock_root.groups = []
         mock_root.extract_node.return_value = (MagicMock(), ["llm", "chat"], [])
-        # We patch get_instance_sync before creating the app so serve_chat_api gets our mock
+        # Patch get_instance_sync before creating the app so serve_chat_api gets the mock
         with patch(
             "zrb.runner.chat.chat_api_route.ChatSessionManager.get_instance_sync",
             return_value=_mock_sm,

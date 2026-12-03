@@ -1,5 +1,5 @@
-"""Tests for runner/web_util/html.py — covers the auth-link variants and
-parent_url normalization that previously had no test."""
+"""Tests for runner/web_util/html.py: the auth-link variants and parent_url
+normalization."""
 
 from unittest.mock import MagicMock
 

@@ -1,13 +1,12 @@
 """The week note: one sentence closing a finished week.
 
-The store keeps a ladder — day, week, month — and the middle rung was the one
-nothing wrote. A session opens with the core, today's claim and the last day
-written; a month of day claims cannot ride in `## Recent`, so "what have we been
-doing" survived only for as long as the days did.
+The store keeps a ladder — day, week, month — and a session opens with the core,
+today's claim and the last day written. A month of day claims cannot ride in
+`## Recent`, so "what have we been doing" lasts only as long as the days do.
 
-A week note is that rung: one sentence, written once, from the day claims of the
-week that just ended. It costs one small-model call per week, and it runs on the
-session's first turn rather than on a schedule — a note is owed the first time
+A week note is the middle rung: one sentence, written once, from the day claims
+of the week that just ended. It costs one small-model call per week, and it runs
+on a completed turn rather than on a schedule — a note is owed the first time
 somebody is there to read it, and a cron job would spend the call whether or not
 anyone was.
 

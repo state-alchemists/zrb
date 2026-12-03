@@ -33,14 +33,13 @@ def resolve_tools_by_name(
     by *factories* (evaluated against *ctx*) for any name the registry
     doesn't cover.
 
-    The registry alone is what `SubAgentManager` has always used for a sub-
-    agent's named `tools:` list — it only holds statically-registered tools
-    (`agent/tool_seed.py`'s `seed_default_tools`). Config-gated tools such as the
-    memory ones are registered as factories instead and are invisible to a
-    registry-only lookup; passing *factories* lets a caller (a hook, for
-    example) name those too. Delegate tools are always excluded. A name that
-    matches nothing resolves to nothing, silently — the same behavior the
-    registry-only lookup already had.
+    The registry alone serves `SubAgentManager`'s named `tools:` list — it only
+    holds statically-registered tools (`agent/tool_seed.py`'s
+    `seed_default_tools`). Config-gated tools such as the memory ones are
+    registered as factories instead and are invisible to a registry-only lookup;
+    passing *factories* lets a caller (a hook, for example) name those too.
+    Delegate tools are always excluded. A name that matches nothing resolves to
+    nothing, silently.
     """
     resolved: list[Any] = []
     remaining: list[str] = []

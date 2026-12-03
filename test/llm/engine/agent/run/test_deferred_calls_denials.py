@@ -174,20 +174,15 @@ async def test_process_deferred_requests_denied_removes_from_calls():
     result_output.calls = [call]
     result_output.approvals = []
 
-    # process_deferred_requests tries to delete call.tool_call_id from current_results.calls if it exists
-    # We need to make sure current_results.calls has it.
-    # In process_deferred_requests: current_results = DeferredToolResults()
-    # Then it iterates over all_requests.
-
     with patch("pydantic_ai.DeferredToolResults", MockDeferredToolResults):
         result = await process_deferred_requests(
             result_output, tool_handler, ui, hook_manager
         )
 
     assert isinstance(result.approvals["call_1"], MockToolDenied)
-    # PostToolUseFailure no longer fires from the approval path: a denied call is
-    # a permission outcome, not an execution failure. It fires only when a tool
-    # actually raises, in SafeToolsetWrapper.call_tool.
+    # A denied call is a permission outcome, not an execution failure, so
+    # PostToolUseFailure does not fire here. It fires only when a tool raises,
+    # in SafeToolsetWrapper.call_tool.
     fired_events = [c.args[0] for c in hook_manager.execute_hooks.call_args_list]
     assert HookEvent.POST_TOOL_USE_FAILURE not in fired_events
 
@@ -201,7 +196,7 @@ async def test_noninteractive_exit_plan_mode_is_auto_approved():
     hook_manager = MagicMock(spec=HookManager)
     hook_manager.execute_hooks = AsyncMock(return_value=[])
 
-    # A CLI handler that would (wrongly) run if reached — proves we short-circuit.
+    # A CLI handler that would (wrongly) run if reached — proves the short-circuit.
     tool_handler = MagicMock(spec=ToolCallHandler)
     tool_handler.check_policies = AsyncMock(return_value=None)
     tool_handler.handle = AsyncMock(return_value=MockToolDenied("should not reach"))
@@ -321,8 +316,7 @@ async def test_pretooluse_ask_forces_prompt_over_auto_approve():
 
 @pytest.mark.asyncio
 async def test_pretooluse_hook_with_invalid_json_string_args():
-    """_as_tool_input: when call.args is a non-JSON string, it is passed to the
-    hook unchanged (lines 54-55)."""
+    """`_as_tool_input`: a non-JSON string reaches the hook unchanged."""
     ui = MagicMock(spec=AnyUI)
     hook_manager = MagicMock(spec=HookManager)
     hook_manager.execute_hooks = AsyncMock(return_value=[])
@@ -356,8 +350,7 @@ async def test_pretooluse_hook_with_invalid_json_string_args():
 
 @pytest.mark.asyncio
 async def test_hook_deny_removes_preexisting_call_entry():
-    """A PreToolUse deny drops a matching entry from current_results.calls
-    (line 108)."""
+    """A PreToolUse deny drops a matching entry from current_results.calls."""
     ui = MagicMock(spec=AnyUI)
     hook_manager = MagicMock(spec=HookManager)
     hook_result = HookExecutionResult(
@@ -390,8 +383,7 @@ async def test_hook_deny_removes_preexisting_call_entry():
 
 @pytest.mark.asyncio
 async def test_policy_deny_removes_preexisting_call_entry():
-    """A cascade DENY drops a matching entry from current_results.calls
-    (line 134)."""
+    """A cascade DENY drops a matching entry from current_results.calls."""
     ui = MagicMock(spec=AnyUI)
     hook_manager = MagicMock(spec=HookManager)
     hook_manager.execute_hooks = AsyncMock(return_value=[])

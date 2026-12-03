@@ -109,7 +109,6 @@ class TestReplaceInFileFormatter:
 
         ui = MockUI()
 
-        # Create temp file
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("This is some content")
             temp_path = f.name
@@ -137,7 +136,6 @@ class TestReplaceInFileFormatter:
 
         ui = MockUI()
 
-        # Create temp file with content
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("Hello World")
             temp_path = f.name
@@ -198,7 +196,6 @@ class TestReplaceInFileFormatter:
                     mock_render.return_value = "rendered"
 
                     result = await replace_in_file_formatter(ui, call, "")
-                    # Should parse JSON and process
                     assert result is not None
         finally:
             os.unlink(temp_path)
@@ -212,7 +209,6 @@ class TestReplaceInFileFormatter:
 
         ui = MockUI()
 
-        # Create file with multiple occurrences
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("test test test")
             temp_path = f.name
@@ -238,7 +234,6 @@ class TestReplaceInFileFormatter:
                     mock_render.return_value = "rendered"
 
                     result = await replace_in_file_formatter(ui, call, "")
-                    # Should work with count
                     mock_diff.assert_called_once()
         finally:
             os.unlink(temp_path)
@@ -266,7 +261,6 @@ class TestReplaceInFileFormatter:
             )
 
             result = await replace_in_file_formatter(ui, call, "")
-            # Content unchanged should return None
             assert result is None
         finally:
             os.unlink(temp_path)
@@ -305,7 +299,7 @@ class TestReplaceInFileFormatterEdgeCases:
         )
 
         ui = MockUI()
-        # This tests path expansion but won't actually find the file
+        # This tests path expansion; the file does not exist.
         call = _call(
             {
                 "path": "~/nonexistent_file.txt",
@@ -315,5 +309,4 @@ class TestReplaceInFileFormatterEdgeCases:
         )
 
         result = await replace_in_file_formatter(ui, call, "")
-        # Path should be expanded, but file won't exist
         assert result is None

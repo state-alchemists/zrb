@@ -108,7 +108,7 @@ def test_a_block_the_device_says_it_got_early_counts_as_an_underrun(sd, caplog):
     assert caplog.text.count("stuttered") == 1  # said once, not per block
     # The line is written at the first stutter heard, and never again, so it
     # names the count at that moment — a block counted after it was logged is
-    # not in the sentence. Reading the final count here was a race.
+    # not in the sentence. Reading the final count here is a race.
     logged = re.search(r"Speech stuttered: (\d+) block", caplog.text)
     assert logged is not None
     assert 1 <= int(logged.group(1)) <= utterance.underruns

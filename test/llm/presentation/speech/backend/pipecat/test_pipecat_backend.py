@@ -125,9 +125,9 @@ def test_a_service_that_cannot_be_built_is_reported_to_the_speaker(monkeypatch):
 
 
 def test_a_start_that_never_returns_is_given_up_on(monkeypatch):
-    """A model load that never finishes used to park every sentence behind it,
-    and the session went silent with no error. The waiting side now gives up,
-    so the speaker falls back to a voice that is audible."""
+    """A model load that never finishes must not park every sentence behind it
+    and leave the session silent with no error: the waiting side gives up, so the
+    speaker falls back to a voice that is audible."""
     entered, release = threading.Event(), threading.Event()
 
     def create_service(name: str, config: SpeechConfig) -> TTSService:

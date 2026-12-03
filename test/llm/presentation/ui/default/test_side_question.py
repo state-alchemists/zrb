@@ -385,7 +385,7 @@ def test_show_replaces_a_pending_side_question(part):
 
     assert "Usage" in _text(part)
     assert "thinking" not in _text(part)
-    # The side answer still on its way no longer owns the panel.
+    # An answer for the replaced question must not take the panel back.
     part.end("because of Rayleigh scattering", token)
     assert "Rayleigh" not in _text(part)
 

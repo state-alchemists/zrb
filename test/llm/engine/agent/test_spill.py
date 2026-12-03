@@ -148,8 +148,8 @@ def test_maybe_spill_oversized(monkeypatch, spill_store):
 def test_maybe_spill_binary_size_uses_real_byte_length(monkeypatch, spill_store):
     _enable_spill(monkeypatch, on=True)
     value = b"\x00" * 500
-    # json.dumps's escaped-repr of this value is ~2500 chars — under the old,
-    # incorrect measurement this would have (wrongly) spilled well below 500.
+    # Binary payloads are measured by real byte length, not the escaped repr
+    # `json.dumps` would produce, so 500 bytes stays under a 600-byte limit.
     out, meta = maybe_spill(value, limit=600)
     assert out == value
     assert meta == {}
@@ -169,8 +169,8 @@ def test_maybe_spill_binary_oversized_reports_real_byte_length(
 def test_maybe_spill_memoryview_measured_by_real_size(monkeypatch, spill_store):
     _enable_spill(monkeypatch, on=True)
     value = memoryview(bytearray(500))
-    # str(memoryview) is ~25 chars — under the old, incorrect measurement this
-    # large payload would never have been judged oversized.
+    # `str(memoryview)` is not the payload: measure the buffer's real size, or a
+    # large buffer is never judged oversized.
     out, meta = maybe_spill(value, limit=100)
     assert out != value
     assert meta["overflow_chars"] == 500

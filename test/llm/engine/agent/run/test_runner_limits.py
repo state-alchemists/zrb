@@ -12,7 +12,7 @@ def _run_from(agen_func):
     """Wrap an async generator function into an ``agent.run(event_stream_handler=...)`` mock.
 
     ``agen_func`` keeps yielding the same events every test already
-    constructs, ending with ``AgentRunResultEvent(result=...)`` (the old
+    constructs, ending with ``AgentRunResultEvent(result=...)`` (the
     ``run_stream_events()`` shape). Real pydantic-ai's ``event_stream_handler``
     never receives that trailing event -- it's ``run_stream_events()``'s own
     addition, synthesized by its consumer-facing iterator after the
@@ -198,8 +198,9 @@ async def test_run_agent_checkpoint_fires_at_tool_round_trip_boundaries():
         # The `sleep(0)`s are the delivery latency a real stream has: without
         # them this generator never suspends, the event loop never runs the
         # checkpoint writer between boundaries, and every snapshot coalesces
-        # into the last one (see test_runner_checkpoint_coalescing.py for that
-        # case, which is the intended behaviour when writes fall behind).
+        # into the last one — the case
+        # `test_a_stream_that_never_suspends_writes_only_the_final_history`
+        # covers, and the intended behaviour when writes fall behind.
         await asyncio.sleep(0)
         ctx.messages.append(ModelRequest(parts=[UserPromptPart(content="hi")]))
         yield _marker()

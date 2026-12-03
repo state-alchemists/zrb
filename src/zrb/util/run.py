@@ -56,7 +56,7 @@ async def gather_fail_fast(*coros: Any) -> list[Any]:
                 pending, return_when=asyncio.FIRST_COMPLETED
             )
         except BaseException:
-            # Cancellation aimed at us. Settle the children before unwinding.
+            # Cancellation aimed at this coroutine. Settle the children first.
             await cancel_and_settle(tasks)
             raise
         # FIRST_COMPLETED: FIRST_EXCEPTION treats a cancelled child as a normal

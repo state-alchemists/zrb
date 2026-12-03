@@ -143,37 +143,30 @@ def test_is_retryable_error():
     e3.status_code = 404
     assert is_retryable_error(e3) is False
 
-    # Test via response object
     e4 = Exception("Response error")
     mock_response = type("obj", (object,), {"status_code": 429})
     e4.response = mock_response
     assert is_retryable_error(e4) is True
 
-    # Test via message keywords
     assert is_retryable_error(Exception("overloaded")) is True
     assert is_retryable_error(Exception("rate_limit")) is True
 
 
 def test_get_retry_wait():
-    # Test with Retry-After header
     e = Exception("Retry")
     mock_response = type("obj", (object,), {"headers": {"retry-after": "10"}})
     e.response = mock_response
     assert get_retry_wait(e, 1, 60) == 10.0
 
-    # Test with uppercase Retry-After header
     mock_response.headers = {"Retry-After": "5"}
     assert get_retry_wait(e, 1, 60) == 5.0
 
-    # Test with invalid Retry-After header
     mock_response.headers = {"retry-after": "invalid"}
     assert get_retry_wait(e, 2, 60) == 4.0
 
-    # Test with no header
     e2 = Exception("Retry")
     assert get_retry_wait(e2, 3, 60) == 8.0
 
-    # Test max wait
     assert get_retry_wait(e2, 10, 30) == 30.0
 
 

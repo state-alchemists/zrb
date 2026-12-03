@@ -51,8 +51,8 @@ def test_a_plain_tree_is_narrowed_and_marked(tmp_path):
 
 @needs_posix_modes
 def test_a_marker_symlink_does_not_skip_the_narrowing(tmp_path):
-    """A symlink planted at the marker path used to read as "already done",
-    leaving a transcript world-readable forever."""
+    """A symlink at the marker path must not count as a completed marker, or
+    the narrowing is skipped and the transcript stays world-readable."""
     root, note = _legacy_tree(tmp_path)
     victim = tmp_path / "victim"
     victim.write_text("untouched", encoding="utf-8")
@@ -126,8 +126,8 @@ def test_a_marker_owned_by_someone_else_does_not_skip_the_narrowing(
 def test_a_symlinked_root_is_not_narrowed_or_followed(tmp_path):
     """`os.walk(directory, followlinks=False)` still visits a symlinked *top*
     directory — `followlinks` only governs recursion into a symlink found
-    during the walk — so a symlink planted at the configured path used to have
-    its target's tree silently narrowed instead of being refused."""
+    during the walk — so a symlink at the configured path must be refused, not
+    followed into its target's tree."""
     outside, outside_file = _legacy_tree(tmp_path)
     link = tmp_path / "configured-root"
     os.symlink(str(outside), str(link))
@@ -231,7 +231,7 @@ def test_a_symlink_planted_between_the_check_and_mkdir_is_caught(tmp_path):
 @needs_posix_modes
 def test_writing_an_existing_world_readable_file_narrows_its_mode(tmp_path):
     """`os.open`'s mode argument applies only when it creates the file, so an
-    existing 0644 note used to keep that mode while receiving private text."""
+    existing 0644 note must be narrowed while receiving private text."""
     note = tmp_path / "note.md"
     note.write_text("public draft", encoding="utf-8")
     os.chmod(note, 0o644)
@@ -244,8 +244,9 @@ def test_writing_an_existing_world_readable_file_narrows_its_mode(tmp_path):
 
 @needs_posix_modes
 def test_a_failed_fchmod_does_not_truncate_the_existing_file(tmp_path):
-    """`O_TRUNC` ran before the mode was narrowed, so a `fchmod` the
-    filesystem refuses destroyed the old bytes and leaked the descriptor."""
+    """`O_TRUNC` must not run before the mode is narrowed: a `fchmod` the
+    filesystem refuses would otherwise destroy the old bytes and leak the
+    descriptor."""
     note = tmp_path / "note.md"
     note.write_text("public draft", encoding="utf-8")
     os.chmod(note, 0o644)

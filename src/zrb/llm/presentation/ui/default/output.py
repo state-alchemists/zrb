@@ -535,7 +535,7 @@ class UIOutput:
     def replace_output_span(self, start: int, end: int, replacement: str) -> bool:
         """Replace ``text[start:end]`` in the output buffer.
 
-        Used to rewrite a queued message's echoed line in place after an edit.
+        This rewrites a queued message's echoed line in place after an edit.
         Every tracked offset past the span — rendered blocks, the keyed live
         lines, the open collapsible block — shifts by the length delta; see
         `TrackedSpans.replace`. Returns ``False`` when the span no longer

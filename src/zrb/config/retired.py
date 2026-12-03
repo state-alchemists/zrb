@@ -7,9 +7,7 @@ replacement settings omit the environment prefix.
 RETIRED_SETTINGS: dict[str, str] = {
     # 4.0.0: the deprecated aliases are gone. Every row in this block was read
     # until this major, with one warning naming the new setting. A rename now
-    # happens inside a major and the old name stops existing at the next one:
-    # an alias left in the tree is an example, and the example says that
-    # keeping an old name is how a rename is done here.
+    # happens inside a major, and the old name is retired at the next one.
     "ENABLE_BUILTIN_TASKS": "BUILTIN_TASKS_ENABLED",
     "ENABLE_TIKTOKEN": "TIKTOKEN_ENABLED",
     "SHOW_UNRECOMMENDED_COMMAND_WARNING": "SHOW_UNRECOMMENDED_COMMAND_WARNING_ENABLED",

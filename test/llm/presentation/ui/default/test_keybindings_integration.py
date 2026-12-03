@@ -37,7 +37,7 @@ class IntegrationUI:
         self.save_commands = ["/save"]
         self.load_commands = ["/load"]
         self.rewind_commands = ["/rewind"]
-        self.redirect_output_commands = [">"]  # non-"/" token (the regression)
+        self.redirect_output_commands = [">"]  # non-"/" token: a redirect
         self.attach_commands = ["/attach"]
         self.yolo_toggle_commands = ["/yolo"]
         self.set_model_commands = ["/model"]

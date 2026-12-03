@@ -63,7 +63,7 @@ PURPOSE_DESCRIPTION = (
 Purpose = Annotated[str, Field(description=PURPOSE_DESCRIPTION)]
 
 DECLARED_PURPOSE_KEY = "zrb_declared_purpose"
-"""Where a `ToolDefinition` we extended records that its `purpose` is ours.
+"""Where a `ToolDefinition` extended by zrb records that its `purpose` is zrb's.
 
 A toolset owns the schema for the tools it serves — an MCP server's schema is
 JSON, not a Python signature — so the declaration there is a schema edit rather

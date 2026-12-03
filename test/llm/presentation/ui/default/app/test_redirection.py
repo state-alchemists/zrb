@@ -172,7 +172,7 @@ def test_stop_returns_while_another_writer_still_holds_the_pipe():
 
 # The teardown sequence under either implementation: stop, take the snapshot,
 # print it. Probes replay it so a red run shows the wrong output, not an
-# AttributeError on a method the fix adds.
+# AttributeError on a method one implementation lacks.
 _TEARDOWN = """
 if hasattr(capture, "show_buffered_output"):
     capture.show_buffered_output()

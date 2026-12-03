@@ -151,8 +151,8 @@ async def test_a_model_that_cannot_load_ends_its_loading_line_with_a_failure(
 
     assert await _sources(session, 1) == [("hello", _heard())]
     assert "Loading the emotion model…" in caplog.text
-    # The load runs beside the microphone now, so the failure line lands a
-    # moment after the turn it did not hold up (ADR-0115).
+    # The load runs beside the microphone, so the failure line lands a moment
+    # after the turn it does not hold up (ADR-0115).
     assert await _wait_until(lambda: "❗ emotion model failed to load" in caplog.text)
 
 
@@ -209,7 +209,7 @@ def _heard(*, tone: str = "", tone_score: float = 0.0) -> InputProvenance:
     """The source one fake utterance produces.
 
     The fake listener above yields `Utterance(text, i, i + 1)`, so every one of
-    them is spoken for exactly one second — the duration a dictated turn now
+    them is spoken for exactly one second — the duration a dictated turn
     carries beside the words.
     """
     return dataclasses.replace(

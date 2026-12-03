@@ -1,8 +1,7 @@
 """One tool result, one budget: prune deterministically, point at the rest.
 
-These tests pin the replacement for the old model-written tool-result summary:
-a head, a tail, a marker, and a path to the verbatim text. Nothing here may
-call a model.
+These tests pin the shape: a head, a tail, a marker, and a path to the verbatim
+text. Nothing here may call a model.
 """
 
 import os

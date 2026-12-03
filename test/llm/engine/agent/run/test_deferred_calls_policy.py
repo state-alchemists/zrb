@@ -55,7 +55,7 @@ def _ask_policy():
 
 @pytest.mark.asyncio
 async def test_permission_policy_deny_blocks():
-    """Priority 2: a permission policy returning DENY blocks (lines 251-255)."""
+    """Priority 2: a permission policy returning DENY blocks the call."""
     from zrb.llm.capabilities.permission import DENY, Capability
     from zrb.llm.engine.agent.run.tool_capabilities import register_tool_capabilities
 
@@ -83,9 +83,9 @@ async def test_permission_policy_deny_blocks():
         result = await process_deferred_requests(result_output, None, ui, hook_manager)
 
     assert isinstance(result.approvals["call_1"], MockToolDenied)
-    # A non-JSON string coerces to {} (lines 242-243) before policy.decide, which
-    # is told the capability the run registered for that name — a deferred part
-    # carries no capability tag of its own.
+    # A non-JSON string coerces to {} before policy.decide, which is told the
+    # capability the run registered for that name — a deferred part carries no
+    # capability tag of its own.
     policy.decide.assert_called_once_with("test_tool", Capability.EDIT, {})
 
 
@@ -135,7 +135,7 @@ async def test_yolo_auto_approves_with_no_policy_opinion():
 @pytest.mark.asyncio
 async def test_approval_channel_with_invalid_json_string_args():
     """Priority 4: a non-JSON string args value yields empty tool_args on the
-    ApprovalContext (lines 330-331)."""
+    ApprovalContext."""
     ui = MagicMock(spec=AnyUI)
     hook_manager = MagicMock(spec=HookManager)
     hook_manager.execute_hooks = AsyncMock(return_value=[])
@@ -178,7 +178,7 @@ async def test_approval_channel_with_invalid_json_string_args():
 @pytest.mark.asyncio
 async def test_no_approval_mechanism_with_hard_ask_denies():
     """Fallthrough: hard-ASK policy with no approval channel and no CLI
-    confirmation denies rather than silently approving (lines 359-364)."""
+    confirmation denies rather than silently approving."""
     ui = MagicMock(spec=AnyUI)
     hook_manager = MagicMock(spec=HookManager)
     hook_manager.execute_hooks = AsyncMock(return_value=[])

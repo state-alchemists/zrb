@@ -169,9 +169,8 @@ async def test_run_async_triggers_event_loop():
     ui = MockEventUI()
     ui.submit_user_message = MagicMock()
 
-    # Let it run briefly and then cancel.
-    # asyncio.wait_for will cancel the task, and SimpleUI's run_async
-    # swallows CancelledError and returns normally.
+    # `asyncio.wait_for` cancels the task; SimpleUI's `run_async` swallows
+    # `CancelledError` and returns normally.
     await asyncio.wait_for(ui.run_async(), timeout=0.1)
 
     ui.start_mock.assert_called_once()

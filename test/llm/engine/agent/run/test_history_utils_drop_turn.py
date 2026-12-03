@@ -70,13 +70,11 @@ def test_filter_nil_content():
     # and normalizing it is the whole point. pydantic-ai >=2.54 rejects
     # `UserPromptPart(content=None)` at construction, so an empty string stands
     # in for its nil content; the other part types still accept `None`.
-    # Test ModelRequest filtering
     msg1 = ModelRequest(
         parts=[
             ToolCallPart(tool_name="tool1", args="{}"),
-            ToolCallPart(
-                tool_name="", args="{}"
-            ),  # Should be dropped if it doesn't have tool_name (actually wait, my mock tool_name isn't used, but the logic says `if part.tool_name:`
+            # An empty tool_name: the sanitizer drops a nameless call.
+            ToolCallPart(tool_name="", args="{}"),
             # pyright: ignore[reportArgumentType]
             ToolReturnPart(tool_name="tool1", content=None, tool_call_id="1"),
             ToolReturnPart(tool_name="tool1", content="result", tool_call_id="2"),
@@ -92,7 +90,6 @@ def test_filter_nil_content():
         ]
     )
 
-    # Test ModelResponse filtering
     msg2 = ModelResponse(
         parts=[
             TextPart(content=None),  # pyright: ignore[reportArgumentType]
@@ -104,7 +101,6 @@ def test_filter_nil_content():
         ]
     )
 
-    # Test Response with tool call but no text part
     msg3 = ModelResponse(parts=[ToolCallPart(tool_name="tool3", args="{}")])
 
     msg4 = UnknownMessage()

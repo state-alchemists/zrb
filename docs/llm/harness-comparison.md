@@ -46,7 +46,7 @@ Nothing in the table is a knock against any tool — they simply optimize for di
 
 ## Prompt & Context: Override Granularity
 
-How much of the agent can you change, and at what resolution? The four harnesses span a spectrum, from per-section to whole-prompt.
+How much of the agent can you change, and at what resolution? The four standalone harnesses span a spectrum, from per-section to whole-prompt.
 
 **Zrb is the most granular.** The system prompt is seven named sections — five file-backed rule sections (`persona`, `principle`, `workflow`, `example`, `profile`) and two runtime-fact sections (`system_context`, `project_context`) — each overridable on its own:
 
@@ -141,7 +141,7 @@ And the honest answer many teams land on: **they coexist.** Keep Claude Code or 
 
 ### Measuring Instead of Arguing
 
-The table above compares architecture, not results, and "which agent is better at the work" is decided by results. `./zrb-test.sh eval` runs 16 fixture repositories through the real `zrb llm chat` entry point and scores behavior — does the module import, does the suite pass, did an out-of-scope file change — with token counts per task. One of them hides its answer deep inside a 76,000-character build log, the largest tool result the suite produces, so finding it takes a search or a careful read rather than a glance at the top — and once per-result pruning lands, that same task is what shows pruning has not put the answer out of reach. Run it before and after a prompt, tool, or loop change; running the same tasks against another harness is how a head-to-head claim gets evidence. See [`test/eval/README.md`](../../test/eval/README.md).
+The table above compares architecture, not results, and "which agent is better at the work" is decided by results. `./zrb-test.sh eval` runs 16 fixture repositories through the real `zrb llm chat` entry point and scores behavior — does the module import, does the suite pass, did an out-of-scope file change — with token counts per task. One of them hides its answer deep inside a 76,000-character build log, the largest tool result the suite produces, so finding it takes a search or a careful read rather than a glance at the top — and that same task is what shows per-result pruning has not put the answer out of reach. Run it before and after a prompt, tool, or loop change; running the same tasks against another harness is how a head-to-head claim gets evidence. See [`test/eval/README.md`](../../test/eval/README.md).
 
 ---
 

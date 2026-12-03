@@ -37,7 +37,6 @@ class TestLLMTaskExecution:
         task = LLMTask(name="test-task", message="hello")
         task.append_tool(tool)
 
-        # Act & Assert
         with (
             patch(
                 "zrb.llm.orchestration.task.llm_task.create_agent"
@@ -57,11 +56,11 @@ class TestLLMTaskExecution:
     async def test_a_task_with_its_own_skip_decision_still_registers_its_map(
         self, session
     ):
-        """`dynamic_yolo` used to bypass the registration the cascade reads.
+        """`dynamic_yolo` must still register the map the cascade reads.
 
-        A bare task that only handed its callback over registered no capability
-        map, so a deferred `Edit` was looked up as UNKNOWN and the later
-        `*:allow` answered for a write the user had gated (ADR-0146).
+        A bare task that only hands its callback over registers no capability
+        map, so a deferred `Edit` is looked up as UNKNOWN and the later
+        `*:allow` answers for a write the user had gated (ADR-0146).
         """
 
         def decision(tool_def=None, args=None):
@@ -121,7 +120,6 @@ class TestLLMTaskExecution:
         task = LLMTask(name="test-task", message="hello")
         task.set_ui(ui)
 
-        # Act & Assert
         with (
             patch("zrb.llm.orchestration.task.llm_task.create_agent"),
             patch(
@@ -158,7 +156,6 @@ class TestLLMTaskExecution:
 
     @pytest.mark.asyncio
     async def test_model_getter_is_called_with_base_model(self, session):
-        # Arrange: getter receives the base model and returns a different one
         received = []
 
         def getter(m):
@@ -178,15 +175,12 @@ class TestLLMTaskExecution:
             mock_run_agent.return_value = ("Response", [])
             await task.async_run(session)
 
-        # Getter was called once
         assert len(received) == 1
-        # create_agent received the getter's return value
         _, kwargs = mock_create_agent.call_args
         assert kwargs["model"] == "overridden-model"
 
     @pytest.mark.asyncio
     async def test_model_renderer_transforms_model_passed_to_agent(self, session):
-        # Arrange: renderer wraps model name in a mock Model object
         sentinel = MagicMock()
 
         def renderer(_m):
@@ -215,7 +209,6 @@ class TestLLMTaskExecution:
 
     @pytest.mark.asyncio
     async def test_model_getter_result_updates_ui_model(self, session):
-        # Arrange: getter returns a new model name; UI should reflect it
         ui = MagicMock()
         ui.session.model = "original-model"
 
@@ -239,7 +232,6 @@ class TestLLMTaskExecution:
 
     @pytest.mark.asyncio
     async def test_getter_then_renderer_pipeline(self, session):
-        # Arrange: getter overrides, renderer wraps — final model passed to create_agent
         sentinel = MagicMock()
         task = LLMTask(
             name="test-task",
@@ -268,7 +260,6 @@ class TestLLMTaskExecution:
             name="test-task", message="summarize", summarize_commands=["summarize"]
         )
 
-        # Act & Assert
         with patch(
             "zrb.llm.orchestration.task.llm_task.summarize_history",
             new_callable=AsyncMock,
@@ -286,7 +277,6 @@ class TestLLMTaskExecution:
         task = LLMTask(name="test-task", message="hello")
         task.append_tool_factory(factory)
 
-        # Act & Assert
         with (
             patch("zrb.llm.orchestration.task.llm_task.create_agent"),
             patch(
@@ -297,7 +287,6 @@ class TestLLMTaskExecution:
             mock_run_agent.return_value = ("Response", [])
             await task.async_run(session)
 
-            # Factory should have been called with context
             factory.assert_called_once()
 
 

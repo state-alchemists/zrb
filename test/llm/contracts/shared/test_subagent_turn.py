@@ -1,10 +1,10 @@
 """The one sub-agent turn: what it hands the engine, and what it never drops.
 
-The delegate tool and a live-session continuation used to make this call each on
-their own, and drifted apart one argument at a time — a different limiter, a
-different way of passing `yolo`, and a captured grant one of them honoured and
-the other never had. These tests read the single call that replaced both, so the
-drift cannot come back unnoticed.
+The delegate tool and a live-session continuation both need this call: a
+separate call each would drift one argument at a time — a different limiter, a
+different way of passing `yolo`, a captured grant one honours and the other
+never has. These tests read the single call both go through, so the drift cannot
+come back unnoticed.
 """
 
 import pytest

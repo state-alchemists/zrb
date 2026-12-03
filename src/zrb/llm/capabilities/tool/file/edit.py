@@ -250,8 +250,7 @@ def _keep_region_line_break(
     """Give every break in *new_text* the ending the edited region uses.
 
     A two-line snippet copied from `Read` carries `\\n` inside and at the end,
-    so replacing only the trailing one wrote `A\\nB\\r\\n` into a CRLF file:
-    mixed, while the note said the edit did not mix endings.
+    so replacing only the trailing one mixes endings in a CRLF file.
     """
     kept = _LINE_BREAK.sub(file_ending, new_text)
     if _trailing_line_break(new_text) is None:

@@ -99,8 +99,8 @@ def validate_base64(ctx: AnyContext) -> bool:
     if ctx.input.url_safe:
         raw = raw.translate(bytes.maketrans(b"-_", b"+/"))
     try:
-        # `validate=True` rejects non-alphabet characters. We check that the
-        # input is well-formed base64 — NOT that it decodes to UTF-8 text, so
+        # `validate=True` rejects non-alphabet characters. This checks that the
+        # input is well-formed base64 — not that it decodes to UTF-8 text — so
         # base64 of binary data (images, gzipped blobs) validates correctly.
         base64.b64decode(raw, validate=True)
         ctx.print("Valid base64")

@@ -334,9 +334,10 @@ def test_a_sub_agent_registers_the_capabilities_of_the_tools_it_is_built_with():
     """The inheritance checker reads the ambient map by name, and the cascade
     reads it again once a call is deferred.
 
-    A sub-agent built through this path registered nothing, so its tool was
-    looked up as UNKNOWN: an `edit:ask` rule missed it and a later `*:allow`
-    answered — a write the user had gated ran unprompted.
+    A sub-agent built through this path must register the capabilities of the
+    tools it is built with. Unregistered, its tool is looked up as UNKNOWN: an
+    `edit:ask` rule misses it and a later `*:allow` answers — a write the user
+    had gated runs unprompted.
     """
     from zrb.llm.capabilities.permission import Capability
     from zrb.llm.capabilities.tool.file import write_file

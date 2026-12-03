@@ -215,9 +215,9 @@ def test_a_disabled_policy_contains_no_denied_read_root(tmp_path):
 
 # --- casing ---------------------------------------------------------------
 #
-# `os.path.normcase` is the identity on POSIX, so a spelled-once comparison let
+# `os.path.normcase` is the identity on POSIX, so a spelling-only comparison lets
 # casing defeat the deny list: on macOS's default case-insensitive volume
-# `realpath` keeps the caller's casing, and `~/.SSH/KNOWN_HOSTS` compared as
+# `realpath` keeps the caller's casing, and `~/.SSH/KNOWN_HOSTS` compares as
 # outside `~/.ssh` while being the same file. The two volumes need different
 # answers, so each test skips on the one it cannot speak about.
 

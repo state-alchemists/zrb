@@ -1,9 +1,8 @@
 """The one chat turn: what it settles, what it clears, and how it fails.
 
-`run_turn` is the sequence `BaseUI` and `MultiUI` used to write twice. These
-tests pin it on a real `BaseUI` — the display rule `last_output` follows is
-`BaseUIDisplay`'s, so a stand-in would prove nothing about the drift that put
-the turn here in the first place.
+`run_turn` is the sequence `BaseUI` and `MultiUI` share. These tests pin it on
+a real `BaseUI` — the display rule `last_output` follows is `BaseUIDisplay`'s,
+so a stand-in would prove nothing about the two drifting apart.
 """
 
 import asyncio

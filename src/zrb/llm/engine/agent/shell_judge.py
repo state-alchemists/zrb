@@ -66,8 +66,8 @@ if TYPE_CHECKING:
 # model's.
 JUDGE_TIMEOUT_SECONDS = 20.0
 
-# Past this a command is not read as a command. Claude Code prompts
-# unconditionally at the same length; so does this, and for less money.
+# Past this a command is not read as a command: the judge answers `unknown`,
+# so the call prompts. Claude Code prompts unconditionally at the same length.
 _MAX_COMMAND_CHARS = 10_000
 
 # `git status` is read to give the judge the one fact the command cannot carry:
@@ -288,7 +288,7 @@ def uncommitted_files(directory: str) -> str:
             [
                 "git",
                 # The judge runs in a model-chosen directory: `core.fsmonitor`
-                # and a hooks path there name programs git would run for us.
+                # and a hooks path there name programs git would run.
                 # Both are off for this probe, and `-c` must precede the
                 # subcommand.
                 "-c",

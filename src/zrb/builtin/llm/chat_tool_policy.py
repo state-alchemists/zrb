@@ -31,7 +31,7 @@ def approve_if_path_inside_notes_dir(args: dict[str, Any]) -> bool:
 
 
 def is_path_inside_notes_outside_memory(args: dict[str, object]) -> bool:
-    """The notes directory, minus the memory store that now lives inside it.
+    """The notes directory, minus the memory store that lives inside it.
 
     Memory has its own tools, and they enforce what a raw file write does not: a
     kebab-case id, a bounded claim, no prompt-injection marker, and the core's

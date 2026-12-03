@@ -2,7 +2,7 @@
 
 # Web UI (Graphical Interface)
 
-Zrb isn't just a command-line tool; it also provides an experimental, sleek web-based User Interface. This allows you to explore, trigger, and monitor your automation tasks from any web browser, offering a more visual experience.
+Beyond the command line, Zrb has an experimental web interface: the same tasks and groups you run from a terminal, in a browser.
 
 ---
 
@@ -75,7 +75,7 @@ Once the server is running, open your web browser and navigate to the specified 
 
 ## 3. Web Authentication (Experimental)
 
-Zrb's Web UI includes an experimental authentication system. By default, it's disabled for ease of use in local development — safe by default because the server also only binds to `127.0.0.1` unless you explicitly set `ZRB_WEB_HTTP_HOST`.
+Zrb's Web UI includes an experimental authentication system. It is off by default, which is safe because the server binds to `127.0.0.1` unless you explicitly set `ZRB_WEB_HTTP_HOST`.
 
 ### Enabling Authentication
 
@@ -197,7 +197,7 @@ You can customize the visual styling of the Web UI using environment variables.
 | `ZRB_WEB_HTTP_HOST` | `127.0.0.1` | Server bind host; non-loopback exposes the server to the network |
 | `ZRB_WEB_HTTP_PORT` | `21213` | Server port |
 | `ZRB_WEB_AUTH_ENABLED` | `off` | Enable authentication |
-| `ZRB_WEB_COLOR` | `` (empty) | Theme color |
+| `ZRB_WEB_COLOR` | — | Theme color |
 
 ---
 

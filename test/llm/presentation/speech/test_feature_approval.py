@@ -195,8 +195,8 @@ def test_the_approval_actions_are_read_from_cfg_when_left_unset(monkeypatch):
 
 
 def test_the_approval_says_what_the_call_is_for_instead_of_the_command():
-    """The approval-side half of #764: a call carrying a ``purpose`` is
-    announced by it, so the raw command is never read aloud."""
+    """A call carrying a ``purpose`` is announced by it, so the raw command is
+    never read aloud."""
     spoken = describe_tool_call(
         "Shell",
         {

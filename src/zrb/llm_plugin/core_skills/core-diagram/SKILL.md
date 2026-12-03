@@ -41,7 +41,7 @@ There is no case where an inline label is better, and two where it silently dest
 
 `A[Line1<br/>Line2]` renders as a single box reading `Line2` — **"Line1" is silently gone**, because the `>…]` asymmetric-node pattern is matched before the `[…]` rectangle pattern. Quoting (`A["Line1<br/>Line2"]`) preserves the text, but then `<br/>` prints as the literal four characters.
 
-`<br/>` becomes a real line break in exactly one place: inside a sequence-diagram `Note` or a state-diagram `note`. Everywhere else — flowchart nodes and edges, class members, state transitions, ER attributes — keep labels short and let the renderer wrap them, or split the content across nodes.
+`<br/>` becomes a real line break in exactly two places: inside a sequence-diagram `Note` or a state-diagram `note`. Everywhere else — flowchart nodes and edges, class members, state transitions, ER attributes — keep labels short and let the renderer wrap them, or split the content across nodes.
 
 ## 4. Keep every statement on one physical line
 

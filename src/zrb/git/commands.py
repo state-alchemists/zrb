@@ -49,7 +49,8 @@ def _parse_diff_file_markers(lines: list[str]) -> dict[str, dict[str, bool]]:
         is_minus = line.startswith("---")
         if not is_minus and not line.startswith("+++"):
             continue
-        # line should contains something like `--- a/some-file.txt`
+        # Only the `a/`/`b/` form names a file: a marker reads like
+        # `--- a/some-file.txt`.
         if line[4:6] not in ("a/", "b/"):
             continue
         state = diff.setdefault(line[6:], {"plus": False, "minus": False})

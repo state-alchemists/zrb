@@ -8,9 +8,8 @@ picks.
 `EmotionWorker` keeps the model in a child process instead. The spike lands
 there, the chat's own footprint stays what the transcriber and the voice already
 cost, and the child asks to be picked first if the machine still runs out
-(`make_expendable`, since address space says nothing about what torch holds: the
-chat's `VmPeak` is 8 GB while its resident set is 2 GB). A child that dies costs
-a tone, not the conversation.
+(`make_expendable`, since address space says nothing about what torch holds). A
+child that dies costs a tone, not the conversation.
 
 Why the load is not capped with `RLIMIT_AS`: torch reserves a large, mostly
 untouched address space, so a cap low enough to matter fails the import long

@@ -2,8 +2,8 @@
 
 Resolves the effective UI / tool-confirmation / yolo / approval-channel /
 hook-manager dependencies, binds run-scoped ``ContextVar``s, logs the startup
-state, and wires the print + event handlers. Extracted from ``runner.py`` so the
-run loop itself stays focused on driving ``pydantic_ai.Agent``.
+state, and wires the print + event handlers. They live here so the run loop
+itself stays focused on driving ``pydantic_ai.Agent``.
 """
 
 from __future__ import annotations

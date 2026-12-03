@@ -36,8 +36,11 @@ def test_clear_of_an_empty_queue_fires_nothing():
 
 
 def test_set_fires_one_push_that_sees_only_the_new_value():
-    """`set` replaces before it tells anyone. A push listener used to observe
-    the old values plus the new one, then watch them disappear one by one."""
+    """`set` notifies push listeners once, with only the new value in place.
+
+    A listener must not observe the old values beside the new one, nor a pop
+    for each replacement.
+    """
     xcom = Xcom(["old", "older"])
     sizes = []
     pops = []

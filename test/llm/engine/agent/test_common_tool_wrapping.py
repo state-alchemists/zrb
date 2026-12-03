@@ -113,7 +113,6 @@ async def test_wrap_toolset():
         "pydantic_ai.toolsets.WrapperToolset.call_tool", new_callable=AsyncMock
     ) as mock_call:
         mock_call.return_value = "ok"
-        # Test calling tool via wrapped toolset
         res = await wrapped_ts.call_tool("my_tool", {}, None, None)
         assert isinstance(res, ToolReturn)
         assert res.return_value == "ok"
@@ -131,10 +130,6 @@ async def test_wrap_toolset_error():
 
     ts = FunctionToolset(tools=[failing_tool])
     wrapped_ts = wrap_toolset(ts)
-
-    # Note: we need to pass a mock/real tool that will cause super().call_tool to fail
-    # or just mock the super().call_tool.
-    # Actually, the SafeToolsetWrapper.call_tool calls await super().call_tool
 
     with patch(
         "pydantic_ai.toolsets.WrapperToolset.call_tool", side_effect=ValueError("fail")
@@ -279,7 +274,6 @@ def testsafe_copy_result_list():
     result = safe_copy_result(original)
     assert result == [1, 2, 3]
     assert result is not original
-    # Modify result, original should be unchanged
     result.append(4)
     assert original == [1, 2, 3]
 
@@ -290,7 +284,6 @@ def testsafe_copy_result_dict():
     result = safe_copy_result(original)
     assert result == original
     assert result is not original
-    # Modify result, original should be unchanged
     result["key"] = "modified"
     result["nested"]["a"] = 2
     assert original["key"] == "value"
@@ -310,7 +303,6 @@ def testsafe_copy_result_nested_list():
     original = [[1, 2], [3, 4]]
     result = safe_copy_result(original)
     assert result == [[1, 2], [3, 4]]
-    # Modify nested element
     result[0].append(5)
     assert original == [[1, 2], [3, 4]]
 

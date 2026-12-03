@@ -280,7 +280,7 @@ async def test_a_turn_cancelled_with_escape_is_not_finished_aloud():
 async def test_a_progress_only_turn_cancelled_with_escape_stops_what_is_playing():
     """A cancel stops the speaker whatever it is saying. A `progress`-only
     session speaks no reply, but a progress line may be playing when the turn is
-    cancelled (review on #579)."""
+    cancelled."""
     session = _session(events=["progress"])
 
     await session.handle_stop(

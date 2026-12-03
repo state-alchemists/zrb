@@ -121,7 +121,6 @@ class TestNullApprovalChannel:
         result = await channel.request_approval(context)
 
         assert result.approved is True
-        # NullApprovalChannel returns empty message for approvals
 
     @pytest.mark.asyncio
     async def test_null_channel_notify_is_noop(self):
@@ -305,9 +304,7 @@ class TestIntegrationWithRunAgent:
         """Test that current_approval_channel is available from run_agent module."""
         from zrb.llm.engine.agent.run.runner import current_approval_channel as ctx_var
 
-        # Both should be ContextVar with same name
         assert ctx_var.name == "current_approval_channel"
-        # Should be able to get (returns None by default)
         assert ctx_var.get() is None
 
 

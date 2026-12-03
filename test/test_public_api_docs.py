@@ -8,10 +8,10 @@ told something incomplete or wrong.
    its own ``__init__`` docstring.
 
 Rule 2 exists because `inspect.getdoc` walks the MRO. Without it, `CmdTask`
-(44 parameters) silently inherits `BaseTask`'s docstring describing 21, and
-`help(CmdTask)` presents that as the complete argument list. A class that
-redefines ``__init__`` without adding parameters is exempt — inheriting the
-base description is correct there.
+silently inherits `BaseTask`'s much shorter docstring, and `help(CmdTask)`
+presents that as the complete argument list. A class that redefines
+``__init__`` without adding parameters is exempt — inheriting the base
+description is correct there.
 """
 
 import dataclasses
@@ -56,7 +56,7 @@ def _defines_init(cls: type) -> bool:
 def _params(cls: type) -> list[str]:
     try:
         signature = inspect.signature(cls.__init__)
-    except (TypeError, ValueError):  # pragma: no cover - unlikely for our classes
+    except (TypeError, ValueError):  # pragma: no cover - unlikely for these classes
         return []
     # `**kwargs: Unpack[SomeParams]` is not a parameter of its own: it names a
     # set the *parent* documents, and the subclass docstring points at that

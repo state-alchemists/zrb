@@ -55,9 +55,10 @@ def test_a_term_matches_a_word_and_not_a_slice_of_one():
 def test_the_ranker_matches_a_word_and_not_a_slice_of_one(store_dir):
     """Scoring holds the same rule the filter does.
 
-    It used to read a term out of any longer word that contained it, so `all`
-    scored every claim holding `Alloy`, `small` or `installed` — one common
-    fragment outranked the claim that was actually about the subject.
+    A term must match a word, not a slice of a longer one: reading it out of any
+    word that contains it scores `all` against `Alloy`, `small` or `installed`,
+    and one common fragment outranks the claim that is actually about the
+    subject.
     """
     _save(id="windows-artifacts", claim="Alloy ships windows-amd64 only.")
     _save(id="all-of-the-run", claim="All of the run is kept.")

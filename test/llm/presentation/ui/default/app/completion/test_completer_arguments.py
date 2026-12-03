@@ -340,7 +340,7 @@ def test_refresh_command_aliases_updates_completion_for_the_session(
 ):
     """`/set LLM_UI_COMMAND_SET /configure` re-points `UIConfig`; the live
     completer copies the aliases at construction, so it must be refreshed too or
-    the session keeps completing the old aliases (round-3 review)."""
+    the session keeps completing the old aliases."""
     completer = InputCompleter(
         history_manager=mock_history_manager,
         ui_config=_config(set_commands=["/set"]),
@@ -361,9 +361,8 @@ def test_set_command_value_completion_survives_a_malformed_config_value(
     """A malformed value already in the environment must not crash completion.
 
     `LLM_MAX_REQUEST_PER_MINUTE` has no fallback, so reading it raises when the
-    environment holds a non-number. Tab after `/set LLM_MAX_REQUEST_PER_MINUTE `
-    used to propagate that instead of simply offering no current value (round-5
-    review).
+    environment holds a non-number; Tab after `/set LLM_MAX_REQUEST_PER_MINUTE `
+    must simply offer no current value.
     """
     monkeypatch.setenv("ZRB_LLM_MAX_REQUEST_PER_MINUTE", "not-a-number")
     completer = InputCompleter(

@@ -25,8 +25,8 @@ def parse_cron_field(field: str, min_value: int, max_value: int):
                 start, end = _parse_cron_range(range_part, field, min_value, max_value)
             else:
                 start, end = int(range_part), max_value
-                # Without this, "70/5" built an empty range and silently
-                # matched nothing instead of reporting the invalid bound.
+                # Without this, "70/5" builds an empty range and silently
+                # matches nothing instead of reporting the invalid bound.
                 _check_cron_value(start, field, min_value, max_value)
             values.update(range(start, end + 1, step))
         elif "-" in part:

@@ -259,7 +259,7 @@ def test_submit_user_message_via_queue_fans_out_to_multiple_targets():
 def test_submit_user_message_via_queue_queues_instead_of_steering():
     """A submission is always queued, so it stays editable until its turn runs.
 
-    Steering at submit time is what Ctrl+G now does on request
+    Steering at submit time is what Ctrl+G does on request
     (`send_queued_messages_now`); the submit path never reaches into a live run.
     """
     queue = MessageQueue()

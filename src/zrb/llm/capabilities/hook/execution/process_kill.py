@@ -20,8 +20,8 @@ def read_process_group(process: subprocess.Popen) -> int | None:
 
     The child is spawned with ``start_new_session=True``, so its pgid equals its
     pid. Querying ``os.getpgid`` right after spawn races the child's
-    ``setsid()`` and can return our own group, which would downgrade the kill to
-    the non-atomic per-pid fallback.
+    ``setsid()`` and can return this process's group, which would downgrade the
+    kill to the non-atomic per-pid fallback.
     """
     pid = getattr(process, "pid", None)
     if not isinstance(pid, int) or not hasattr(os, "getpgid"):
@@ -85,7 +85,8 @@ def reap_killed_process(process: subprocess.Popen, pgid: int | None) -> None:
 
 def kill_process_group(pgid: int | None) -> int | None:
     """SIGKILL the whole group *pgid*, returning it, or ``None`` when nothing
-    was signalled. Refused for our own group, never per pid, never raises.
+    was signalled. Refused for this process's own group, never per pid, never
+    raises.
 
     The per-pid fallback is `kill_process_tree`'s alone: once the leader is
     reaped its pid can be reused, while a group id stays reserved for as long
@@ -128,8 +129,8 @@ def _verify_process_group(process: subprocess.Popen, pgid: int | None) -> int | 
 def _safe_tree_kill_pid(process: subprocess.Popen) -> int | None:
     """The pid to aim the per-process (psutil) tree kill at, or None if unsafe.
 
-    Returns None for a missing pid, our own pid, or a pid sharing our process
-    group — each of which would make ``kill_pid`` SIGKILL this process.
+    Returns None for a missing pid, this process's own pid, or a pid sharing its
+    process group — each of which would make ``kill_pid`` SIGKILL this process.
     """
     pid = getattr(process, "pid", None)
     if not isinstance(pid, int):
@@ -151,7 +152,7 @@ def _safe_tree_kill_pid(process: subprocess.Popen) -> int | None:
 
 
 def _safe_tree_kill_group(pgid: int | None) -> int | None:
-    """The process group to ``killpg``, or None when it is our own group."""
+    """The process group to ``killpg``, or None when it is this process's group."""
     if pgid is None:
         return None
     if not hasattr(os, "getpgid"):

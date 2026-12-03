@@ -50,15 +50,10 @@ TESTS = REPO_ROOT / "test"
 # prompt assembly, skill discovery. A package belongs here once it has a
 # measured rate; a speculative floor of 0 asserts nothing.
 #
-# Baseline at 25 mutants each: task/base 56%, cmd 48%, llm/capabilities/skill 60%,
-# llm/capabilities/prompt 56%. Each floor sits a few points under its baseline, unlike the
-# line-count budgets which are pinned exact -- an edit to a package shifts which
-# mutation sites get drawn, so the rate moves a little with no test changing.
-# The margin absorbs that drift; it is not slack for new untested code.
-#
-# cmd is measured at 39 mutants rather than 25 (see SAMPLE_SIZES): on
-# 2026-11-19 its output-buffer comparisons scored 49% there before they were
-# asserted on and 69% after, and a 25-mutant draw is too sparse to see them.
+# A floor sits a few points under its measured rate, unlike the line-count
+# budgets which are pinned exact: an edit to a package shifts which mutation
+# sites get drawn, so the rate moves a little with no test changing. The margin
+# absorbs that drift; it is not slack for untested code.
 FLOORS: dict[str, int] = {
     "task/base": 50,
     "cmd": 64,
@@ -74,7 +69,7 @@ SEED = 20260918
 # Packages whose pool of mutation sites is wide enough that the default sample
 # misses a whole family of them. `cmd` holds eight mutants in the five
 # comparisons that bound a child's output; at 25, too few are drawn to tell
-# `>` from `>=`, so its floor is measured -- and reproduced -- at 39.
+# `>` from `>=`, so it is sampled at 39.
 SAMPLE_SIZES: dict[str, int] = {"cmd": 39}
 
 # A hang is a detection, not a survival (pytest-timeout fails it), so this only

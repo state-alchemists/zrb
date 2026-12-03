@@ -106,7 +106,6 @@ class TestWriteFileFormatter:
 
         ui = MockUI()
 
-        # Create temp file
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("old content")
             temp_path = f.name

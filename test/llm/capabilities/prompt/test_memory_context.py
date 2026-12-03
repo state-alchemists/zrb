@@ -234,9 +234,9 @@ def test_a_retired_day_is_tombstoned_once(store_dir):
 def test_a_day_forgotten_before_the_block_leaves_no_line_behind(store_dir):
     """`forget` on a day is undone if the block reads the retired entry back.
 
-    Verified end to end before the fix: remember a day, forget it as `wrong`, and
-    the block still carried `- Today (...)` — so the forget existed in the file
-    and nowhere in the prompt.
+    A day remembered, then forgotten as `wrong`, must leave no `- Today (...)`
+    line in the block; otherwise the forget exists in the file and nowhere in
+    the prompt.
     """
     remember("anchor", "An anchor claim.", pin=True)
     day = store.today()
@@ -350,8 +350,8 @@ def test_a_turn_without_a_baseline_gets_the_block(store_dir):
     """No block was ever rendered, so there is no session start to diff against —
     and a turn that has no baseline is a first turn, not an empty delta.
 
-    Answering with nothing is what an upgrade looked like: a conversation resumed
-    after the restart carried no memory, and the notes were not even read.
+    Answering with nothing would leave a conversation resumed after a restart
+    with no memory, and the notes not even read.
     """
     remember("x", "X is true.", pin=True)
     delta = render_memory_delta()
@@ -363,9 +363,8 @@ def test_a_turn_without_a_baseline_gets_the_block(store_dir):
 def test_a_resumed_conversation_reads_the_notes_on_first_use(tmp_path, monkeypatch):
     """The delta path converts too, because a resumed conversation is a first use.
 
-    Conversion used to be reached only from the block, and a resumed conversation
-    takes the delta path — so an upgrade could leave the notes unread for as long
-    as that conversation kept being resumed.
+    Conversion reached only from the block would leave a resumed conversation's
+    notes unread for as long as that conversation kept being resumed.
     """
     notes = tmp_path / "llm-notes"
     category = notes / "user"

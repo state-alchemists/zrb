@@ -100,9 +100,9 @@ def test_a_synchronous_speak_still_gives_up_on_another_session(lock_file):
 
 
 def test_a_queued_sentence_waits_for_the_other_session_and_is_heard(lock_file):
-    """Another chat speaking used to cost the sentence: it waited `lock_timeout`
-    and was dropped. The lock is whose turn it is, so the sentence waits for its
-    turn instead."""
+    """Another chat speaking costs only the wait: the lock is whose turn it is,
+    so the sentence waits for its turn instead of being dropped after
+    `lock_timeout`."""
     backend = FakeBackend()
     speaker = Speaker(_config(backend, lock_file))
 

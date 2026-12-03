@@ -119,7 +119,7 @@ def create_summarizer_history_processor(
         # Pruning is deterministic and needs no agent; only compaction does.
         # A fresh conversational agent per call lets `/model small` take effect
         # immediately, and a construction failure (e.g. a provider with no
-        # credentials) now costs the summary, not the pruning.
+        # credentials) costs the summary, not the pruning.
         active_conversational_agent = conversational_agent
         if active_conversational_agent is None:
             try:

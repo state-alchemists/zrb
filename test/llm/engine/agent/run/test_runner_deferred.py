@@ -14,7 +14,7 @@ def _run_from(agen_func):
     """Wrap an async generator function into an ``agent.run(event_stream_handler=...)`` mock.
 
     ``agen_func`` keeps yielding the same events every test already
-    constructs, ending with ``AgentRunResultEvent(result=...)`` (the old
+    constructs, ending with ``AgentRunResultEvent(result=...)`` (the
     ``run_stream_events()`` shape). Real pydantic-ai's ``event_stream_handler``
     never receives that trailing event -- it's ``run_stream_events()``'s own
     addition, synthesized by its consumer-facing iterator after the
@@ -105,7 +105,7 @@ async def test_run_agent_error_history_attachment():
 
 @pytest.mark.asyncio
 async def test_run_agent_empty_message():
-    """Test run_agent with empty message (e.g. only attachments or just resuming)."""
+    """An empty message still runs the turn, e.g. attachments only or a resume."""
     agent = MagicMock()
     mock_result = MagicMock()
     mock_result.output = "Resumed"
@@ -150,7 +150,6 @@ async def test_run_agent_deferred_requests():
 
     agent.run = _run_from(_gen)
 
-    # Mock tool resolution - return proper DeferredToolResults object
     with patch(
         "zrb.llm.engine.agent.run.runner.process_deferred_requests",
         new_callable=AsyncMock,
@@ -171,16 +170,10 @@ async def test_stop_event_wrote_files_true_after_deferred_tool_approval():
     """A tool call that needed human approval (`DeferredToolRequests`) must
     still count toward `wrote_files` on the turn that eventually completes.
 
-    Regression for a real bug: the DeferredToolRequests branch reassigns
-    `current_history = run_history` before continuing, which folds the
-    approved-but-not-yet-run Write call into what the next iteration's fresh
-    `run_history[turn_baseline_len:]` slice would treat as pre-existing
-    history — silently excluding it from `wrote_files`/`turn` once Stop
-    finally fires. Caught via a live interactive session where a human
-    approved a Write and the evidence-gated hook never fired: registered,
-    no exception, but the gate was never satisfied because this slice came up
-    empty. `turn_messages_acc` (accumulated per iteration, not sliced once at
-    the end) is the fix under test here.
+    The deferred branch must commit the round before `carry_forward` turns the
+    pending Write call into prior history. Otherwise the call is sliced off as
+    pre-existing, `turn_wrote_files` never counts it, and an evidence-gated Stop
+    hook fires with the gate unsatisfied.
     """
     from pydantic_ai import DeferredToolRequests, DeferredToolResults
     from pydantic_ai.messages import (

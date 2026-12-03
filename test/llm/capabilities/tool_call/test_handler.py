@@ -167,7 +167,6 @@ async def test_handler_empty_answer_approves():
 async def test_handler_feedback_denial():
     ui = MagicMock()
     ui.input = ui.tools = ui
-    # Simulate user typing a reason
     ui.ask_user = AsyncMock(return_value="I don't think this is safe")
     call = MagicMock()
     call.tool_name = "test_tool"

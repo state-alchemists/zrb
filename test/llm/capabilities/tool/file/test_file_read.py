@@ -122,11 +122,11 @@ def test_read_file_single_line_over_budget_is_hard_cut(tmp_path):
 
 @pytest.mark.parametrize("max_chars", [0, 5, 10, 15, 16, 22, 40])
 def test_the_delivered_body_never_exceeds_the_cap(tmp_path, max_chars):
-    """A cap below the marker's own width used to overshoot it.
+    """A cap below the marker's own width must not overshoot it.
 
-    `_select_lines` reserved the marker's fifteen characters, went negative at a
-    tiny cap, and `read_file` still appended the whole marker — so the body was
-    longer than the figure the header reported.
+    `_select_lines` reserves the marker's fifteen characters; at a tiny cap that
+    goes negative, and `read_file` must not still append the whole marker,
+    leaving the body longer than the figure the header reports.
     """
     file_path = tmp_path / "many.txt"
     file_path.write_text("\n".join("abcd" for _ in range(50)) + "\n")
@@ -457,8 +457,8 @@ def test_replace_in_file_no_changes_tells_model_not_to_retry(tmp_path):
 def test_replace_in_file_identical_args_named_as_the_cause(tmp_path):
     """Identical arguments and an already-applied edit need different advice.
 
-    Here the fix is the arguments, so the message must not send the model off
-    to re-read the file as if the edit had landed.
+    The arguments are the cause, so the message must not send the model off to
+    re-read the file as if the edit had landed.
     """
     file_path = tmp_path / "test.txt"
     file_path.write_text("hello world")

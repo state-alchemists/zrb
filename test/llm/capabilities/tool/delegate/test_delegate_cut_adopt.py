@@ -370,7 +370,7 @@ async def test_a_fan_out_without_a_cut_reports_every_result_as_before(manager):
 
 @pytest.mark.asyncio
 async def test_a_cancelled_fan_out_stops_every_sibling_that_never_moved(manager):
-    """One cancel reaches every sibling, the way one `gather` used to."""
+    """One cancel reaches every sibling, the way a single `gather` would."""
     in_flight: set[str] = set()
     started, stopped = asyncio.Event(), asyncio.Event()
 

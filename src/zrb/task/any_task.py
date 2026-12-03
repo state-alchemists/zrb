@@ -59,7 +59,7 @@ class AnyTask(ABC):
     @property
     @abstractmethod
     def is_cli_only(self) -> bool:
-        """Whether the task is CLI only or not"""
+        """Whether the task is CLI only."""
         pass
 
     @property

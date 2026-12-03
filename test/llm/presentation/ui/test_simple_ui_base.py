@@ -37,7 +37,7 @@ def test_simple_ui_init(deps):
 
 
 def test_simple_ui_incomplete_methods(deps):
-    """`BaseUI` now subclasses the `AnyUI` ABC, so `SimpleUI`'s `print`/
+    """`BaseUI` subclasses the `AnyUI` ABC, so `SimpleUI`'s `print`/
     `get_input` `@abstractmethod`s are enforced at instantiation — a
     subclass missing either fails fast with `TypeError`, not at first call
     with `NotImplementedError`."""
@@ -57,10 +57,10 @@ async def test_simple_ui_append_to_output(deps):
 
 @pytest.mark.asyncio
 async def test_simple_ui_append_to_output_tracks_background_task(deps):
-    # Regression: asyncio only holds a weak reference to a scheduled task —
-    # without tracking it somewhere, it can be silently garbage-collected
-    # mid-execution. Every other fire-and-forget task in this package tracks
-    # itself in `_background_tasks`; this call site must too.
+    # asyncio holds only a weak reference to a scheduled task, so without
+    # tracking it somewhere it can be silently garbage-collected mid-execution.
+    # Every other fire-and-forget task in this package tracks itself in
+    # `_background_tasks`; this call site must too.
     ui = ConcreteSimpleUI(**deps)
     assert hasattr(ui, "_background_tasks")
 

@@ -4,8 +4,7 @@ A deferred `ToolCallPart` carries a name and its arguments and nothing else: the
 capability tag lives on the registered callable
 (`capabilities/permission/capability.py`), so `tool_capability(part)` answers
 `UNKNOWN` for every deferred call. A ruleset keyed on a capability therefore
-never matched — `edit:ask` fell through to a later `*:allow`, and a write the
-user had gated ran unprompted.
+cannot match one; the cascade reads the name map built at run start instead.
 
 The answer exists at build time: `build_capability_map` turns the run's resolved
 tools into LLM-visible name → capability — including the per-run ones a static
@@ -13,12 +12,12 @@ registry cannot know (MCP servers, sub-agents, memory). This module owns both th
 map and the builder, so every task class and the sub-agent builder register it
 the same way, and the cascade reads it by name.
 
-The map is ambient per run, in a `ContextVar` (ADR-0004). One dict shared by the
-process answered two questions wrongly: a name from a finished run stayed
-registered for the next one, and a sub-agent's build overwrote the names its
-parent still needed. Each run now registers its own map — replacing rather than
-merging, because one run's map is complete for that run — and a sub-agent's
-build, running in its own context, leaves its parent's alone. A name nobody
+The map is ambient per run, in a `ContextVar` (ADR-0004). A process-wide dict
+would answer two questions wrongly: a name from a finished run stays registered
+for the next one, and a sub-agent's build overwrites the names its parent still
+needs. Each run registers its own map — replacing rather than merging, because
+one run's map is complete for that run — and a sub-agent's build, running in its
+own context, leaves its parent's alone. A name nobody
 registered stays `UNKNOWN`, which every consumer treats conservatively.
 """
 

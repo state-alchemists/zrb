@@ -211,8 +211,7 @@ def test_only_the_configured_events_get_hooks():
 
 def test_a_progress_only_session_gets_the_stop_hook_that_drops_its_lines():
     """`handle_stop` is where a turn's queued progress lines are invalidated, so
-    a session that narrates without speaking the reply needs it too (review on
-    #579)."""
+    a session that narrates without speaking the reply needs it too."""
     manager = MagicMock()
 
     _session(events=["progress"]).register_hooks(manager)
@@ -223,8 +222,8 @@ def test_a_progress_only_session_gets_the_stop_hook_that_drops_its_lines():
 
 @pytest.mark.asyncio
 async def test_a_progress_only_session_does_not_speak_the_reply():
-    """The stop hook a `progress`-only session now gets must not make it start
-    speaking replies (review on #579)."""
+    """The stop hook a `progress`-only session gets must not make it start
+    speaking replies."""
     session = _session(events=["progress"])
 
     await session.handle_stop(_stop("the reply"))
@@ -342,7 +341,7 @@ def test_enabling_speech_again_uses_the_new_config():
 
 def test_a_task_reusing_one_manager_never_gains_a_second_set_of_hooks():
     """`execution.py` re-applies every factory on each run, so a task holding
-    one manager used to speak each reply once more per run."""
+    one manager must not gain a second set of hooks and speak each reply again."""
     chat = MagicMock()
     enable_speech(chat)
     (register_hooks,) = chat.append_hook_factory.call_args.args

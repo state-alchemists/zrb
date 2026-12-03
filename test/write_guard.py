@@ -1,7 +1,7 @@
 """Keep the test suite's writes inside temp directories.
 
 A test that writes to the developer's home or into the source tree leaves
-state nobody sees: 96 session logs per run in the real `~/.zrb/session`, and
+state nobody sees: session logs in the real `~/.zrb/session`, and
 `test-generated-*` directories (gitignored) beside the scaffolder tests.
 
 `conftest.py` enforces two layers. It points `HOME` and `USERPROFILE` at a
@@ -258,10 +258,10 @@ def _is_artifact(relative_path: str) -> bool:
 def _is_snapshot_update(relative_path: str) -> bool:
     """The public-API snapshot, rewritten in place by the documented run.
 
-    `test_public_api_contract.py` says to regenerate it with
+    `test_public_api_contract.py` regenerates it with
     `UPDATE_API_SNAPSHOT=1 pytest test/test_public_api_contract.py`. The guard
-    landed after that instruction and would otherwise refuse the write, which is
-    how an additive change to a public constructor became unfixable.
+    must allow that write, or an additive change to a public constructor
+    cannot be snapshotted.
     """
     if not os.environ.get("UPDATE_API_SNAPSHOT"):
         return False

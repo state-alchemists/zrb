@@ -97,12 +97,9 @@ class TestCallbackBehavior:
 
         await callback.async_run(mock_parent_session, mock_session)
 
-        # Assert
-        # Verify result was pushed to parent XCom
         assert "results" in mock_parent_session.shared_ctx.xcom
         assert mock_parent_session.shared_ctx.xcom["results"].pop() == "task_result"
 
-        # Verify session name was pushed to parent XCom
         assert "sessions" in mock_parent_session.shared_ctx.xcom
         assert mock_parent_session.shared_ctx.xcom["sessions"].pop() == "test_session"
 

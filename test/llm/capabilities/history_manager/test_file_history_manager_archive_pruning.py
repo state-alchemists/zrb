@@ -194,8 +194,8 @@ def test_a_sub_agent_archive_no_transcript_names_is_still_pruned(
 
 def test_an_archive_for_a_session_name_with_spaces_is_kept(history_dir, retention):
     """`safe_segment` keeps a space from a session name, so the archive is
-    literally named `verbatim/my session.md` -- the reference pattern used to
-    exclude whitespace from the captured filename and never matched it."""
+    literally named `verbatim/my session.md`; the reference pattern must not
+    exclude whitespace from the captured filename, or it never matches."""
     path = verbatim_archive_path("my session", str(history_dir))
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as stream:

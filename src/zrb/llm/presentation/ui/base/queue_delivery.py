@@ -169,10 +169,9 @@ def _steer_entries(
     stops the drain rather than being skipped. The queue is FIFO and the
     message loop drains it head-first, so steering a message past an `/exec`
     job would run that message before a command the user queued first — and a
-    follow-up like "report the command's result" most needs the command it
-    refers to to have run. The snapshot is taken from the queue itself and
-    nothing awaits while it is drained, so every entry is still queued when it
-    is removed.
+    follow-up like "report the command's result" most needs that command to
+    have run. The snapshot is taken from the queue itself and nothing awaits
+    while it is drained, so every entry is still queued when it is removed.
     """
     delivered: list[QueuedMessage] = []
     failed_enqueue = False

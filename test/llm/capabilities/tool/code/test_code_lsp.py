@@ -11,7 +11,6 @@ from zrb.llm.contracts.config.limiter import llm_limiter
 def temp_code_dir(tmp_path):
     d = tmp_path / "test_code_tool"
     d.mkdir()
-    # Create some dummy code files
     (d / "main.py").write_text("def main(): print('hello')")
     (d / "util.py").write_text("def helper(): return 42")
     return str(d)

@@ -126,7 +126,7 @@ def test_kill_pid_with_print_method():
 
 
 class TestRunCommandEdgeCases:
-    """Test edge cases in run_command for better coverage."""
+    """Assorted `run_command` and command-pattern edge cases."""
 
     @pytest.mark.asyncio
     async def test_run_command_with_register_pid(self):

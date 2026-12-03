@@ -81,12 +81,10 @@ def test_mcp_toolset_factory_instantiation(mock_fs):
             {"mcpServers": {"sse_server": {"url": "http://localhost:8080/sse"}}}, f
         )
 
-    # Mock os.path.expanduser and os.getcwd
     with (
         patch("os.path.expanduser", return_value=home_dir),
         patch("os.getcwd", return_value=sub_dir),
     ):
-
         toolsets = load_mcp_config()
 
         assert len(toolsets) == 2
@@ -103,7 +101,7 @@ def test_mcp_toolset_factory_instantiation(mock_fs):
         assert stdio_transport.args == ["hello"]
         assert stdio_transport.env == {"TEST_ENV": "value"}
 
-        # URL-based servers: FastMCP infers the transport from the URL string; we just check
+        # URL-based servers: FastMCP infers the transport from the URL string; this only checks
         # the toolset was created with the right id.
         assert by_id["sse_server"].id == "sse_server"
 

@@ -71,7 +71,7 @@ async def test_monitor_process_wait_returns_on_exit(tmp_path):
 @pytest.mark.asyncio
 async def test_monitor_process_wait_times_out_while_running(tmp_path):
     # A long command with a short wait falls through to the running status; the
-    # process keeps running (not killed) so we can still kill it explicitly.
+    # process keeps running (not killed) so the test can kill it explicitly.
     handle = await _start_bg("sleep 30", "sleeper", str(tmp_path))
     monitor = create_monitor_process_tool()
     result = await monitor(handle, wait=0.2)
@@ -243,8 +243,8 @@ async def _poll_until(registry, handle: str, needle: str, timeout: float = 10.0)
 
 @pytest.mark.asyncio
 async def test_poll_reuses_same_spill_path_across_polls(tmp_path, monkeypatch):
-    # Regression guard: a naive per-poll dump (mirroring shell.py's
-    # foreground _dump_full_output) would leak a new temp file every call.
+    # A per-poll dump, mirroring shell.py's foreground `_dump_full_output`,
+    # would leak a new temp file every call; `poll` must reuse one spill path.
     monkeypatch.setattr(CFG, "LLM_MAX_OUTPUT_CHARS", 10)
     # Two floods separated by a gate the test opens, then a sleep that outlives
     # the test. Both details are load-bearing: `poll` *consumes* the handle once

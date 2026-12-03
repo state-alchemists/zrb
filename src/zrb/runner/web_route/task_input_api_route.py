@@ -26,7 +26,7 @@ def serve_task_input_api(
         query: str = Query("{}", description="JSON encoded inputs"),
     ) -> "dict[str, str]":
         """
-        Getting input completion for path
+        Get input completion for *path*.
         """
         user = await get_user_from_request(web_auth_config, request)
         found = find_task(root_group, path)

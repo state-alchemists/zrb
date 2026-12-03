@@ -8,10 +8,10 @@ When the day's page is full it is handed the day as well, because an append it
 cannot see coming is a refusal, and a day that loses its evening is a day nobody
 wrote down.
 
-The log line is appended here rather than by the model. The journal's lesson was
-that a hook on a conversation event can describe the conversation and nothing
-else: an event log is exactly what a hook can honestly write, while the *day* is
-not, which is why the diary stays the reviewer's to author.
+The log line is appended here rather than by the model: a hook on a conversation
+event can describe the conversation and nothing else. An event log is exactly
+what a hook can honestly write, while the *day* is not, which is why the diary
+stays the reviewer's to author.
 
 The reviewer is fire-and-forget. Nothing downstream sees whether it ran, so a run
 that returns nothing is indistinguishable from a run that decided to record
@@ -291,9 +291,9 @@ def _append_event_line(context: "HookContext") -> None:
 def _write_log_line(context: "HookContext", text: str) -> None:
     """Put one event into the day's log, with the project it happened in.
 
-    Split from `_append_event_line` because a turn that was cancelled has no
-    reply to take a sentence from: its line is a fixed statement of the event,
-    and it reaches the same file through the same lock and the same commit.
+    A turn that was cancelled has no reply to take a sentence from: its line is
+    a fixed statement of the event, and it reaches the same file through the same
+    lock and the same commit as `_append_event_line`.
     """
     if injection_reason(text):
         text = WITHHELD_LOG_TEXT
@@ -316,12 +316,10 @@ def _write_log_line(context: "HookContext", text: str) -> None:
 def _without_speech_tags(line: str) -> str:
     """*line* without the `<spoken>` markers: a log line is the event, not the tags.
 
-    Which tags are markers is not this module's question, and answering it here
-    twice went wrong twice — first by stripping a quoted one, then by leaving a
-    closing delimiter behind when the sentence's own full stop came after it.
-    `split_spoken` already decides: a block is opened by `<spoken>` and closed by
-    the next `</spoken>`, and a tag inside an inline code span is a tag being
-    quoted, which stays. The log takes the shown copy of that decision.
+    Which tags are markers is not this module's question: `split_spoken` already
+    decides, opening a block at `<spoken>` and closing it at the next
+    `</spoken>`, while a tag inside an inline code span is a tag being quoted and
+    stays. The log takes the shown copy of that decision.
     """
     _spoken, shown = split_spoken(line)
     return shown.strip()
@@ -373,12 +371,10 @@ def _reviewer_note(context: "HookContext") -> str:
 def _open_loops_note() -> str:
     """The loops still open, newest first, and the one rule for closing one.
 
-    The prompt has said "when the turn finished something you owed, close it"
-    since the hook existed, and said it against a store the reviewer could not
-    see: the only way it found a loop was to search a subject it had no reason
-    to suspect was owed, so a thread finished across three turns was read by
-    three turns and closed by none. This is the list that makes that sentence a
-    decision.
+    The prompt says a loop closes on the turn's own evidence, but the reviewer
+    has no reason to suspect a loop is owed: a thread finished across three
+    turns is read by three turns and closed by none. This is the list that makes
+    that rule a decision.
     """
     loops = sorted(
         (fact for fact in store.load_facts() if fact.kind == KIND_LOOP),
@@ -467,10 +463,10 @@ def _turn_span(context: "HookContext", at: datetime) -> str:
     """When this turn ran, as one clause: its start only when the runner gave one.
 
     The Stop payload carries `turn_started_at` from the cursor, which is built
-    before the first round. Without it the note says only that the turn ended, and
-    a reviewer told only the end dates a request made at nine to ten — the failure
-    this hour was added for, one level down: an hour that is true but belongs to
-    another moment is as unchecked as an invented one.
+    before the first round. Without it the note says only that the turn ended,
+    and a reviewer told only the end dates a request made at nine to ten: an
+    hour that is true but belongs to another moment is as unchecked as an
+    invented one.
     """
     data = context.event_data if isinstance(context.event_data, dict) else {}
     started = _clock_of(data.get("turn_started_at"))

@@ -126,7 +126,7 @@ def test_the_handover_becomes_that_day_diary_entry(journal):
 
 
 def test_a_handover_over_the_old_default_survives_a_raised_cap(journal, monkeypatch):
-    """The cap is the setting, not the 700 that used to be sliced in afterwards."""
+    """The cap is the setting; the handover is not sliced at a fixed 700."""
     monkeypatch.setattr(CFG, "LLM_MEMORY_HANDOVER_MAX_CHARS", 1_000, raising=False)
     day = journal / "activity-log" / "2026" / "2026-11" / "2026-11-04.md"
     paragraph = " ".join(["blocked"] * 100)  # 799 characters: over 700, under 1,000

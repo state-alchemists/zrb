@@ -15,7 +15,7 @@ def _run_from(agen_func):
     """Wrap an async generator function into an ``agent.run(event_stream_handler=...)`` mock.
 
     ``agen_func`` keeps yielding the same events every test already
-    constructs, ending with ``AgentRunResultEvent(result=...)`` (the old
+    constructs, ending with ``AgentRunResultEvent(result=...)`` (the
     ``run_stream_events()`` shape). Real pydantic-ai's ``event_stream_handler``
     never receives that trailing event -- it's ``run_stream_events()``'s own
     addition, synthesized by its consumer-facing iterator after the
@@ -184,9 +184,8 @@ async def test_run_agent_feeds_final_result_to_event_handler():
 @pytest.mark.asyncio
 async def test_run_agent_passes_event_stream_handler_to_agent_run():
     """`_execution_loop` calls `agent.run` (not `run_stream_events`) with an
-    `event_stream_handler` kwarg, and keeps passing the same
-    `message_history`/`deferred_tool_results`/`usage_limits` kwargs
-    `run_stream_events` used to receive."""
+    `event_stream_handler` kwarg, and forwards the same
+    `message_history`/`deferred_tool_results`/`usage_limits` kwargs to it."""
     agent = MagicMock()
     mock_result = MagicMock()
     mock_result.output = "done"

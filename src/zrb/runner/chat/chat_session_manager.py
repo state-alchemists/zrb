@@ -62,7 +62,7 @@ class MessageListing(TypedDict):
     role: str
     content: str
     live_context: str | None
-    # Whatever a stored message carries; history messages carry nothing today.
+    # Whatever a live message carries; a message replayed from history has none.
     timestamp: object
 
 

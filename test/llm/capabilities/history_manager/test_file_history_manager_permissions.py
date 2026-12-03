@@ -1,8 +1,9 @@
 """Conversation transcripts are as private as the journal and the archive.
 
 `FileHistoryManager` writes the same kind of sensitive data they do (a full
-conversation, word for word) and used to create its directory and files with
-whatever mode `os.makedirs`/`open` gave them under the process umask.
+conversation, word for word) and creates its directory and files with
+owner-only modes, not whatever `os.makedirs`/`open` would give under the
+process umask.
 """
 
 import os

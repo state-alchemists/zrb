@@ -329,12 +329,12 @@ def test_settle_text_block_without_a_mark_is_a_noop():
 
 
 def test_a_text_tool_text_run_leaves_the_first_text_readable_in_full():
-    """The reported turn: text -> tool call -> text.
+    """The first text of a text -> tool call -> text turn stays readable.
 
-    The first text used to become a `💬 Response (N chars)` placeholder, so
-    reading the transcript meant scrolling up to find prose that was no longer
-    there. It is prose written before acting, not the answer — the answer is
-    the final block, which `BaseUI.stream_ai_response` renders once.
+    It is prose written before acting, not the answer — the answer is the final
+    block, which `BaseUI.stream_ai_response` renders once — so it must stay in
+    the transcript rather than collapse into a `💬 Response (N chars)`
+    placeholder.
     """
     ui = SettleUI()
     # The production wiring, exactly as `run_agent` builds it.

@@ -14,7 +14,7 @@ def _run_from(agen_func):
     """Wrap an async generator function into an ``agent.run(event_stream_handler=...)`` mock.
 
     ``agen_func`` keeps yielding the same events every test already
-    constructs, ending with ``AgentRunResultEvent(result=...)`` (the old
+    constructs, ending with ``AgentRunResultEvent(result=...)`` (the
     ``run_stream_events()`` shape). Real pydantic-ai's ``event_stream_handler``
     never receives that trailing event -- it's ``run_stream_events()``'s own
     addition, synthesized by its consumer-facing iterator after the
@@ -117,12 +117,10 @@ async def test_run_agent_stop_replace_response_false():
     """Test STOP hook with replace_response=False returns original response."""
     agent = MagicMock()
 
-    # Original response from LLM
     mock_original_result = MagicMock()
     mock_original_result.output = "Original AI response"
     mock_original_result.all_messages.return_value = []
 
-    # Extended session response (should NOT be returned)
     mock_extended_result = MagicMock()
     mock_extended_result.output = "Extended session response"
     mock_extended_result.all_messages.return_value = []
@@ -168,7 +166,6 @@ async def test_run_agent_stop_replace_response_false():
         hook_manager=manager,
     )
 
-    # Should return ORIGINAL response (replace_response=False)
     assert result == "Original AI response"
     assert call_count == 2  # Original + extended session
 
@@ -178,12 +175,10 @@ async def test_run_agent_stop_replace_response_true():
     """Test STOP hook with replace_response=True returns extended response."""
     agent = MagicMock()
 
-    # Original response from LLM
     mock_original_result = MagicMock()
     mock_original_result.output = "Original AI response"
     mock_original_result.all_messages.return_value = []
 
-    # Extended session response (should BE returned)
     mock_transformed_result = MagicMock()
     mock_transformed_result.output = "Transformed response"
     mock_transformed_result.all_messages.return_value = []
@@ -229,7 +224,6 @@ async def test_run_agent_stop_replace_response_true():
         hook_manager=manager,
     )
 
-    # Should return TRANSFORMED response (replace_response=True)
     assert result == "Transformed response"
     assert call_count == 2
 

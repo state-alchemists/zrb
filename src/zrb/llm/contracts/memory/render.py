@@ -303,8 +303,8 @@ def _today_line(today_entry: Diary | None) -> str:
     """The day as it stands, unless the store has retired it.
 
     A retired day stays on disk with its claim untouched, so the injection check
-    alone let it back into the block a moment after `forget` took it out: the
-    tools said the day was forgotten and the next prompt said it again.
+    alone cannot keep it out of the block a moment after `forget` takes it out:
+    the tools say the day was forgotten and the next prompt would say it again.
     """
     if (
         today_entry is None
@@ -394,8 +394,8 @@ def claim_key(fact: Fact) -> str:
 
     The delta compares these sets instead of timestamps. A fact recorded in the
     same second as the block went in is neither "before" nor "after" by a clock,
-    and a revision has to be shown again — the journal measured that a slug alone
-    freezes out every correction.
+    and a revision has to be shown again: a slug alone would freeze out every
+    correction.
     """
     return f"{fact.id}@{fact.updated}"
 

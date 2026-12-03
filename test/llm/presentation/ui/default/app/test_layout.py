@@ -436,10 +436,10 @@ class TestCreateLayout:
         assert badge_line.filter()
 
     def test_the_info_bar_window_is_as_tall_as_the_bar(self):
-        """A row added to the bar used to be clipped, not shown.
+        """The window is as tall as the bar, so every row added to it shows.
 
-        `Dir:` and `Git:` went missing from the screen for exactly this: the bar
-        drew four rows and the window reserved three.
+        `Dir:` and `Git:` are the rows that would be cut off if the bar drew
+        four rows and the window reserved three.
         """
         input_field, output_field = self._fields()
         bar = "one\ntwo\nthree\nfour"
