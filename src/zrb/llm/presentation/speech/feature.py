@@ -1,8 +1,9 @@
 """`enable_speech`: read replies, tool approvals and questions aloud.
 
 Everything is spoken by one background thread per session, in order, so a hook
-only queues text and returns. Of a reply, the `<spoken>` blocks are read and
-nothing else; a reply with no block is read whole. Either is read in full.
+only queues text and returns. Of a speech-enabled reply, the `spoken` field is
+read in full; a legacy `<spoken>` block is still read on replay. Either is read
+in full.
 """
 
 from __future__ import annotations
@@ -134,13 +135,12 @@ def enable_speech(
     )
 
     # Read when the agent is built, not when speech is enabled: the built-in
-    # chat registers speech during import, and `zrb_init.py` may still change
-    # the setting. The live session is asked too, so speech that is off, or
-    # switched off with `/speech`, keeps the ordinary text answer; a delegated
-    # task has no getter, so its answer stays text.
+    # chat registers speech during import, and the session may be switched on
+    # or off later. Speech on means the three-field answer; a delegated task
+    # has no getter, so its answer stays text.
     def is_structured_speech_reply_enabled() -> bool:
         session = sessions.get()
-        return bool(session.speaker.is_enabled and session.has_structured_reply)
+        return bool(CFG.HOOKS_ENABLED and session.speaker.is_enabled)
 
     setattr(
         task,
@@ -385,17 +385,12 @@ class SpeechSession:
         """Tell the model its reply is heard, while it is: a reply written to
         be read aloud opens with the answer instead of a table.
 
-        With the structured-reply setting on, the same rule is told as two
-        fields rather than a marker the model writes, so the block the harness
-        renders is always closed. A reply that already missed its block is not
-        noticed in that mode: there is no block for the model to forget.
-
-        When the last reply dropped the block, one line says so — the reply is
-        already spoken, so this is the only place the model learns of it."""
-        if self.speaker.is_enabled and "reply" in self._events:
-            if self._config.structured_reply:
-                return get_prompt("speech_structured")
-            context = get_prompt("speech_live")
+        While speech is on the reply is the three-field answer — `spoken`,
+        `body`, `emotion` — so there is no marker for the model to forget. The
+        old notice is kept for a legacy tagged reply, which only replay or a
+        hand-built Stop can still produce."""
+        if self.speaker.is_enabled and CFG.HOOKS_ENABLED and "reply" in self._events:
+            context = get_prompt("speech_structured")
             if self._missed_block:
                 return context + "\n\n" + _MISSED_BLOCK_NOTICE
             return context
@@ -442,6 +437,23 @@ class SpeechSession:
     def _say_reply_part(self, text: str) -> None:
         self._say(text, voice=self._get_voice(get_current_reply_emotion()))
 
+    def _say_structured(self, spoken: str, emotion: str) -> None:
+        """Speak the structured reply's own line, in the tone it named."""
+        text = clean_for_speech(spoken)
+        if not text:
+            return
+        self._say(text, voice=self._get_voice(emotion or get_current_reply_emotion()))
+
+    def _speak_structured_reply(self, event_data: dict) -> HookResult | None:
+        """Speak the voice turn's fields, or return None for a legacy reply."""
+        spoken = event_data.get("spoken")
+        if not isinstance(spoken, str):
+            return None
+        if self.is_streaming_reply:
+            self.streamed_reply.reset()
+        self._say_structured(spoken, str(event_data.get("emotion") or ""))
+        return HookResult(success=True)
+
     def _get_voice(self, emotion: str | None) -> str:
         """The voice for *emotion*; empty means the configured voice."""
         return (self._config.emotion_voices or {}).get(emotion or "", "")
@@ -482,6 +494,9 @@ class SpeechSession:
         if "reply" not in self._events:
             # Nothing to say here: a queued progress line is already stale.
             return HookResult(success=True)
+        structured = self._speak_structured_reply(event_data)
+        if structured is not None:
+            return structured
         reply = context.last_assistant_message
         if reply and self.speaker.is_enabled:
             self._note_reply(reply)
@@ -537,11 +552,6 @@ class SpeechSession:
     def is_streaming_reply(self) -> bool:
         """Whether the reply is spoken a sentence at a time as it is written."""
         return bool(self._config.stream)
-
-    @property
-    def has_structured_reply(self) -> bool:
-        """Whether this session asks for the two-field reply instead of a block."""
-        return bool(self._config.structured_reply)
 
     async def _say_repaired(self, reply: str) -> None:
         """Speak the line the ear should have had, for a reply that marked none.

@@ -44,7 +44,6 @@ class LLMSpeechMixin:
         self.DEFAULT_LLM_SPEECH_STREAM: str = "true"
         self.DEFAULT_LLM_SPEECH_BLOCK_NOTICE_ENABLED: str = "true"
         self.DEFAULT_LLM_SPEECH_REPAIR_ENABLED: str = "true"
-        self.DEFAULT_LLM_SPEECH_STRUCTURED_REPLY: str = "false"
         self.DEFAULT_LLM_SPEECH_REPAIR_MODEL: str = ""
         self.DEFAULT_LLM_SPEECH_REPAIR_TIMEOUT: str = "15"
         self.DEFAULT_LLM_SPEECH_PROGRESS_INTERVAL: str = "8"
@@ -213,20 +212,6 @@ class LLMSpeechMixin:
             "reply on screen is untouched; when the model fails or is late the "
             "reply is read whole, which is what would have happened anyway. "
             "Default: true."
-        ),
-    )
-
-    LLM_SPEECH_STRUCTURED_REPLY = EnvField(
-        to_boolean,
-        serialize=on_off,
-        doc=(
-            "Ask the agent for a structured reply — a `spoken` line and a "
-            "`body` — instead of a `<spoken>` block the model must close. The "
-            "harness writes the block from the two fields, so it is always "
-            "closed and the detail cannot be read aloud by a missing marker. "
-            "The price is that the reply is spoken once it is complete, not "
-            "sentence by sentence while it is written. Turn it on together "
-            "with speech. Default: false."
         ),
     )
 

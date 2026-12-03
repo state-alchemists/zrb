@@ -98,12 +98,9 @@ class TestLLMTaskExecution:
             assert kwargs["output_type"] is SpokenReply
 
     @pytest.mark.asyncio
-    async def test_the_setting_alone_does_not_change_a_delegated_task(
-        self, session, monkeypatch
-    ):
+    async def test_a_delegated_task_keeps_the_text_answer(self, session):
         """A delegated task is never the one `enable_speech` was called on, so
-        the global setting cannot put speech markup in its tool result."""
-        monkeypatch.setenv("ZRB_LLM_SPEECH_STRUCTURED_REPLY", "true")
+        it has no getter and cannot put speech fields in its tool result."""
         task = LLMTask(name="delegated", message="hello")
 
         with (

@@ -1,55 +1,39 @@
-"""`SpokenReply`: the two-field voice answer, and the block the harness writes.
+"""`SpokenReply`: the three fields a voice turn returns.
 
-The model no longer writes `<spoken>`; the harness does, from the fields. These
-pin that rendered form — including the empty spoken line, which is silence
-rather than a missing block — and the fact that the speech reader still sees
-one closed block.
+The model writes no marker: the ear's line, the screen's body and the tone are
+fields, so a forgotten close cannot read the body aloud. These pin the shape
+and the emotion names the voice map knows.
 """
 
-from zrb.llm.contracts.util.spoken import shown_text, split_spoken
-from zrb.llm.contracts.util.spoken_reply import SpokenReply, render_spoken_reply
+import pytest
+from pydantic import ValidationError
+
+from zrb.llm.contracts.util.spoken_reply import SpokenReply
 
 
-def test_a_reply_renders_as_the_block_the_speech_feature_reads():
-    rendered = render_spoken_reply(
-        SpokenReply(
-            spoken="😊 Fixed the parser.",
-            body="`_KEY_RE` needed a character after the colon.",
-        )
+def test_the_three_fields_are_carried_together():
+    reply = SpokenReply(
+        spoken="The parser is fixed.",
+        body="`_KEY_RE` needed a character after the colon.",
+        emotion="happy",
     )
 
-    assert rendered == (
-        "<spoken>😊 Fixed the parser.</spoken>\n\n"
-        "`_KEY_RE` needed a character after the colon."
-    )
-    assert split_spoken(rendered) == (
-        "😊 Fixed the parser.",
-        "😊 Fixed the parser.\n\n`_KEY_RE` needed a character after the colon.",
-    )
+    assert reply.spoken == "The parser is fixed."
+    assert reply.body == "`_KEY_RE` needed a character after the colon."
+    assert reply.emotion == "happy"
 
 
-def test_the_rendered_block_is_always_closed():
-    rendered = render_spoken_reply(SpokenReply(spoken="Done.", body="Detail."))
-
-    assert rendered.count("<spoken>") == 1
-    assert rendered.count("</spoken>") == 1
-    assert rendered.index("</spoken>") < rendered.index("Detail.")
+def test_an_empty_emotion_is_the_ordinary_voice():
+    assert SpokenReply(spoken="Done.", body="Detail.").emotion == ""
 
 
-def test_an_empty_spoken_line_renders_as_silence_not_a_missing_block():
-    rendered = render_spoken_reply(SpokenReply(spoken="", body="Only the screen."))
-
-    assert rendered == "<spoken></spoken>Only the screen."
-    assert split_spoken(rendered) == ("", "Only the screen.")
+def test_an_emotion_the_voice_map_does_not_know_is_refused():
+    with pytest.raises(ValidationError):
+        SpokenReply(spoken="Done.", body="Detail.", emotion="triumphant")
 
 
-def test_an_empty_body_renders_only_the_block():
-    rendered = render_spoken_reply(SpokenReply(spoken="Done.", body=""))
+def test_an_empty_spoken_line_is_a_value_not_a_missing_field():
+    reply = SpokenReply(spoken="", body="Only the screen.")
 
-    assert rendered == "<spoken>Done.</spoken>"
-
-
-def test_the_screen_sets_the_spoken_part_off_as_a_quote():
-    rendered = render_spoken_reply(SpokenReply(spoken="Done.", body="Detail."))
-
-    assert shown_text(rendered) == "> Done.\n\nDetail."
+    assert reply.spoken == ""
+    assert reply.body == "Only the screen."

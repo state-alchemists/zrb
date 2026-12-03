@@ -192,11 +192,11 @@ Speech starts off. Turn it on with `ZRB_LLM_SPEECH_ENABLED=on`, or with `/speech
 - "I need to write a file /tmp/a.py. I need your approval." when a tool waits for approval — not read if you answer first, and cut off if you answer while it is being read,
 - a question the agent asks you.
 
-**Speaking as it writes.** A reply is read a sentence at a time while the model is still writing it, and what it writes before a tool call ("Let me run the tests.") is read when the call starts. Code, tables and links are not read. A reply is read whole, however long it is: nothing shortens it, and a long `<spoken>` block is read in full rather than compressed. The next sentence's audio is made while the current one plays, so a cloud voice has no gap between sentences.
+**Speaking when it is complete.** While speech is on, the agent answers with three fields — `spoken` for the ear, `body` for the screen, and `emotion` for the voice's tone. The reply is spoken once, when it is complete, rather than a sentence at a time; code, tables and links stay in `body` and are never read. A forgotten `<spoken>` marker cannot read the detail aloud, because the model writes no marker and the detail is a separate field. The spoken line is read in full, however long it is. First audio waits for the whole reply; tool calls before the answer are still announced.
 
-With `ZRB_LLM_SPEECH_STREAM=off`, the reply is read once the turn ends instead, whole in one go.
+With speech off, the agent keeps the ordinary text answer and streams as before: this shape is the voice mode, not the chat mode. Older sessions and transcripts still hold `<spoken>` blocks, and their replay still reads them.
 
-With `ZRB_LLM_SPEECH_STRUCTURED_REPLY=on`, the task speech was enabled on answers with two fields — `spoken` for the ear and `body` for the screen — and the harness writes the `<spoken>` block around the first. The reply is then always spoken once it is complete, however `ZRB_LLM_SPEECH_STREAM` is set: the structured answer does not stream as text, so there is no sentence to say while the model is still writing. The marker is the harness's, not the model's, so an unclosed block cannot reach the voice; the trade is that first audio waits for the whole reply.
+With `ZRB_LLM_SPEECH_STREAM=off`, the reply is read once the turn ends; a structured reply already waits for the end, so the setting changes nothing for it.
 
 **Saying what it is doing.** A tool call that starts after 8 seconds of silence (`ZRB_LLM_SPEECH_PROGRESS_INTERVAL`) is announced: "Running a command.", "Searching the code." Nothing is announced while zrb is speaking, and an announcement still waiting when its tool finishes is dropped. Take `progress` out of `ZRB_LLM_SPEECH_EVENTS` to turn it off.
 

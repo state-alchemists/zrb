@@ -27,6 +27,11 @@ class TurnCursor:
     # The model's output: whatever the agent's `output_type` produced, which is
     # chosen at runtime, so a static type here would be a guess.
     output: Any = None
+    # A voice turn's own fields: what the ear hears and the tone it names.
+    # `None` when the turn answered in plain text, which is how the Stop hook
+    # tells the two shapes apart.
+    spoken: str | None = None
+    emotion: str = ""
     run_history: History = field(default_factory=list)
     # This whole logical turn's new messages, accumulated per `commit_round`
     # call — NOT a single slice taken at the end against a fixed baseline.
