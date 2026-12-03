@@ -30,7 +30,8 @@ def replace_output_tool_messages(
 
     A history with no such call is returned unchanged, so a `DeferredToolRequests`
     answer or an ordinary text turn passes through. The call is replaced in the
-    last response that carries it, and the return that follows it is dropped;
+    last response that carries it, and the return that answers that call is
+    removed wherever it sits — a provider may put another message after it;
     earlier tool rounds are left alone.
     """
     # lazy: zrb internal (heavy via transitive)
@@ -43,29 +44,40 @@ def replace_output_tool_messages(
     )
 
     normalized = list(messages)
-    if normalized and isinstance(normalized[-1], ModelRequest):
-        last = normalized[-1]
-        kept = [
-            part
-            for part in last.parts
-            if not (isinstance(part, ToolReturnPart) and part.tool_name == tool_name)
-        ]
-        if len(kept) != len(last.parts):
-            if kept:
-                normalized[-1] = dataclasses.replace(last, parts=kept)
-            else:
-                normalized.pop()
+    output_call_id: str | None = None
     for index in range(len(normalized) - 1, -1, -1):
         message = normalized[index]
         if not isinstance(message, ModelResponse):
             continue
-        kept = [
-            part
-            for part in message.parts
-            if not (isinstance(part, ToolCallPart) and part.tool_name == tool_name)
-        ]
+        kept = []
+        for part in message.parts:
+            if isinstance(part, ToolCallPart) and part.tool_name == tool_name:
+                output_call_id = part.tool_call_id
+                continue
+            kept.append(part)
         if len(kept) == len(message.parts):
             continue
         normalized[index] = dataclasses.replace(message, parts=[*kept, TextPart(text)])
+        break
+    if output_call_id is None:
         return normalized
-    return normalized
+
+    def is_output_return(part: object) -> bool:
+        return (
+            isinstance(part, ToolReturnPart)
+            and part.tool_name == tool_name
+            and (part.tool_call_id == output_call_id or not part.tool_call_id)
+        )
+
+    filtered: list["ModelMessage"] = []
+    for message in normalized:
+        if not isinstance(message, ModelRequest):
+            filtered.append(message)
+            continue
+        kept = [part for part in message.parts if not is_output_return(part)]
+        if len(kept) == len(message.parts):
+            filtered.append(message)
+        elif kept:
+            filtered.append(dataclasses.replace(message, parts=kept))
+        # An empty request is dropped, not left as a message with no parts.
+    return filtered

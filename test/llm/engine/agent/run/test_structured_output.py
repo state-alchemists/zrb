@@ -75,3 +75,30 @@ def test_a_history_without_the_output_call_is_left_alone():
     ]
 
     assert replace_output_tool_messages(messages, "ignored") == messages
+
+
+def test_a_message_after_the_output_return_does_not_keep_it():
+    """The return is removed by its call id, not only when it is last: a
+    provider may append a message after it, and a stale return would be an
+    unmatched tool result in the persisted history."""
+    messages = [
+        ModelRequest(parts=[UserPromptPart("hello")]),
+        ModelResponse(
+            parts=[ToolCallPart(tool_name="final_result", args={}, tool_call_id="f1")]
+        ),
+        ModelRequest(
+            parts=[
+                ToolReturnPart(
+                    tool_name="final_result", content="done", tool_call_id="f1"
+                )
+            ]
+        ),
+        ModelRequest(parts=[UserPromptPart("next")]),
+    ]
+
+    normalized = replace_output_tool_messages(messages, "The answer.")
+
+    assert len(normalized) == 3
+    assert normalized[1].parts == [TextPart("The answer.")]
+    assert isinstance(normalized[2], ModelRequest)
+    assert normalized[2].parts[0].content == "next"

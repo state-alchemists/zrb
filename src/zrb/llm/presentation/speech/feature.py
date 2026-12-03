@@ -135,9 +135,12 @@ def enable_speech(
 
     # Read when the agent is built, not when speech is enabled: the built-in
     # chat registers speech during import, and `zrb_init.py` may still change
-    # the setting. A delegated task has no getter, so its answer stays text.
+    # the setting. The live session is asked too, so speech that is off, or
+    # switched off with `/speech`, keeps the ordinary text answer; a delegated
+    # task has no getter, so its answer stays text.
     def is_structured_speech_reply_enabled() -> bool:
-        return bool((config or SpeechConfig()).resolve().structured_reply)
+        session = sessions.get()
+        return bool(session.speaker.is_enabled and session.has_structured_reply)
 
     setattr(
         task,
@@ -534,6 +537,11 @@ class SpeechSession:
     def is_streaming_reply(self) -> bool:
         """Whether the reply is spoken a sentence at a time as it is written."""
         return bool(self._config.stream)
+
+    @property
+    def has_structured_reply(self) -> bool:
+        """Whether this session asks for the two-field reply instead of a block."""
+        return bool(self._config.structured_reply)
 
     async def _say_repaired(self, reply: str) -> None:
         """Speak the line the ear should have had, for a reply that marked none.

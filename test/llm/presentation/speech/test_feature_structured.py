@@ -78,9 +78,22 @@ def test_enabling_speech_registers_a_getter_read_after_init(monkeypatch):
     task = MagicMock()
 
     enable_speech(task)
+    monkeypatch.setattr(CFG, "LLM_SPEECH_ENABLED", True)
     monkeypatch.setattr(CFG, "LLM_SPEECH_STRUCTURED_REPLY", True)
 
     assert task.structured_speech_reply_getter() is True
+
+
+def test_the_getter_stays_off_while_speech_is_off(monkeypatch):
+    """The setting is a mode of speech, not a replacement for it: with speech
+    off, the main agent keeps the ordinary text answer."""
+    task = MagicMock()
+
+    enable_speech(task)
+    monkeypatch.setattr(CFG, "LLM_SPEECH_ENABLED", False)
+    monkeypatch.setattr(CFG, "LLM_SPEECH_STRUCTURED_REPLY", True)
+
+    assert task.structured_speech_reply_getter() is False
 
 
 @pytest.mark.asyncio
