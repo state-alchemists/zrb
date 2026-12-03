@@ -1,6 +1,7 @@
 """Filling an optional feature's config from `CFG` when a session starts,
-registering a feature on a task once, and handing a feature the UI serving
-its session.
+registering a feature on a task once, handing a feature the UI serving its
+session, and reading the one answer a feature leaves on its task for another
+to read.
 
 Each field of such a config dataclass mirrors one `CFG` knob by name — field
 ``device`` of the camera config is `CFG.LLM_CAMERA_DEVICE` — and ``None``
@@ -227,6 +228,23 @@ _registered: "weakref.WeakKeyDictionary[Any, dict[str, list[tuple[str, Any]]]]" 
 _session_values: "weakref.WeakKeyDictionary[Any, dict[str, FeatureSessions[Any]]]" = (
     weakref.WeakKeyDictionary()
 )
+
+
+#: Where `enable_speech` puts the getter that says whether the turn's agent
+#: answers with `SpokenReply`. `LLMTask` declares the attribute by this name.
+STRUCTURED_REPLY_GETTER = "structured_speech_reply_getter"
+
+
+def has_structured_reply(task: object) -> bool:
+    """Whether *task*'s turn answers with a structured reply right now.
+
+    `enable_speech` writes the getter on the task it speaks for; a delegated
+    task carries none. A feature that decorates the prompt asks through here,
+    so the answer is read where a prompt or an agent is built — after
+    `zrb_init.py` and after `/speech` — rather than where speech is enabled.
+    """
+    getter = getattr(task, STRUCTURED_REPLY_GETTER, None)
+    return bool(getter is not None and getter())
 
 
 def replace_registration(

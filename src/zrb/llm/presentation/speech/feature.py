@@ -19,6 +19,7 @@ from zrb.llm.capabilities.hook.contracts.interface import HookContext, HookResul
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.contracts.shared.ambient_state import get_current_reply_emotion
 from zrb.llm.contracts.shared.feature_config import (
+    STRUCTURED_REPLY_GETTER,
     current_session_key,
     get_session_ui,
     replace_feature_sessions,
@@ -146,7 +147,7 @@ def enable_speech(
 
     setattr(
         task,
-        "structured_speech_reply_getter",
+        STRUCTURED_REPLY_GETTER,
         is_structured_speech_reply_enabled,
     )
 

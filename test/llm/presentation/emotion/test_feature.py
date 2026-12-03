@@ -147,6 +147,51 @@ def test_a_disabled_session_adds_no_capability_and_no_prompt():
     assert session.create_live_context() == ""
 
 
+def test_a_structured_reply_asks_for_no_emoji():
+    """The tone is the reply's `emotion` field, so the emoji prompt would be a
+    second rule for the same thing."""
+    task = PersistentHookTask()
+    task.structured_speech_reply_getter = lambda: True
+    enable_emotion(task, EmotionConfig(enabled=True))
+    try:
+        ((_, build),) = task.prompt_manager.get_live_contexts()
+
+        assert build(None) == ""
+    finally:
+        close_feature_sessions("")
+
+
+def test_a_text_reply_still_asks_for_the_emoji():
+    task = PersistentHookTask()
+    task.structured_speech_reply_getter = lambda: False
+    enable_emotion(task, EmotionConfig(enabled=True))
+    try:
+        ((_, build),) = task.prompt_manager.get_live_contexts()
+
+        assert "😊 happy" in build(None)
+    finally:
+        close_feature_sessions("")
+
+
+def test_the_getter_is_read_when_the_prompt_is_built():
+    """`/speech` can be switched on after `enable_emotion`, so the answer is
+    read per prompt rather than once at registration."""
+    task = PersistentHookTask()
+    is_structured = False
+    task.structured_speech_reply_getter = lambda: is_structured
+    enable_emotion(task, EmotionConfig(enabled=True))
+    try:
+        ((_, build),) = task.prompt_manager.get_live_contexts()
+
+        assert "😊 happy" in build(None)
+
+        is_structured = True
+
+        assert build(None) == ""
+    finally:
+        close_feature_sessions("")
+
+
 def test_an_enabled_session_adds_the_reply_capability():
     from zrb.llm.presentation.emotion.reply import ReplyEmotion
 
