@@ -220,7 +220,11 @@ def test_create_agent_with_callable_yolo():
 
 
 def test_create_agent_retries_fallback():
-    """Test create_agent correctly falls back to CFG.LLM_TOOL_MAX_RETRIES when retries is None."""
+    """Test create_agent gives the reply's shape the same budget as the tools.
+
+    `output` is pydantic-ai's own retry budget for a response that came back in
+    the wrong shape, and it defaults to one: a voice turn that answered in prose
+    twice died with `Exceeded maximum output retries`."""
     from unittest.mock import MagicMock, patch
 
     from zrb.llm.engine.agent.common import create_agent
@@ -240,12 +244,12 @@ def test_create_agent_retries_fallback():
             # 1. retries=None (should use CFG.LLM_TOOL_MAX_RETRIES)
             create_agent(model="test-model", retries=None, yolo=True)
             args, kwargs = mock_agent_class.call_args
-            assert kwargs.get("retries") == {"tools": 5}
+            assert kwargs.get("retries") == {"tools": 5, "output": 5}
 
             # 2. retries is specified (should override CFG)
             create_agent(model="test-model", retries=2, yolo=True)
             args, kwargs = mock_agent_class.call_args
-            assert kwargs.get("retries") == {"tools": 2}
+            assert kwargs.get("retries") == {"tools": 2, "output": 2}
 
 
 def test_create_agent_forces_sequential_for_parallel_unsupported_model():

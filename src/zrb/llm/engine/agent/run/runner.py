@@ -105,6 +105,7 @@ from zrb.llm.engine.agent.run.hook_result_extractor import (
 from zrb.llm.engine.agent.run.openai_patch import (
     patch_openai_model_response_serialization,
 )
+from zrb.llm.engine.agent.run.output_salvage import reply_to_keep
 from zrb.llm.engine.agent.run.partial_run import PartialRunAccumulator
 from zrb.llm.engine.agent.run.prompt_content import (
     get_prompt_content as _get_prompt_content,
@@ -1001,6 +1002,20 @@ async def _stream_one_round(
             await effective_event_handler(AgentRunResultEvent(result=result))
         return None
     except Exception as stream_exc:
+        kept = reply_to_keep(stream_exc, partial_run.latest_history)
+        if kept:
+            # The model never took the shape the turn asked for. Keep what it
+            # wrote, and leave the voice empty: planning written while failing
+            # to answer is not what the listener asked to hear.
+            CFG.LOGGER.warning(
+                "The model never answered in the expected shape; keeping the "
+                f"{len(kept)} characters it wrote instead of failing the turn."
+            )
+            cursor.output = kept
+            cursor.spoken = ""
+            cursor.emotion = ""
+            cursor.run_history = sanitize_history(partial_run.latest_history or [])
+            return None
         return _explain_usage_limit(stream_exc)
     finally:
         _set_active_run_context(effective_ui, None)
