@@ -5,13 +5,15 @@ reads, and an empty `spoken` field is silence — the same contract the tag mode
 has, with the marker owned by the harness instead of the model.
 """
 
+from unittest.mock import MagicMock
+
 import pytest
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.contracts.interface import HookContext
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.presentation.speech import SpeechConfig
-from zrb.llm.presentation.speech.feature import SpeechSession
+from zrb.llm.presentation.speech.feature import SpeechSession, enable_speech
 
 
 class FakeSpeaker:
@@ -67,6 +69,18 @@ def test_the_setting_is_off_by_default(monkeypatch):
     monkeypatch.delenv("ZRB_LLM_SPEECH_STRUCTURED_REPLY", raising=False)
 
     assert not CFG.LLM_SPEECH_STRUCTURED_REPLY
+
+
+def test_enabling_speech_sets_the_flag_the_agent_reads():
+    """The task that is spoken for is the only one that asks for the two-field
+    answer; a delegated task never runs through `enable_speech`."""
+    task = MagicMock()
+
+    enable_speech(task, SpeechConfig(enabled=True, structured_reply=True))
+    (register_hooks,) = task.append_hook_factory.call_args.args
+    register_hooks(MagicMock())
+
+    assert task.has_structured_speech_reply is True
 
 
 @pytest.mark.asyncio

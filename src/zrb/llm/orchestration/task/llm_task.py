@@ -71,6 +71,9 @@ if TYPE_CHECKING:
 
 class LLMTask(BaseTask):
 
+    #: Set by `enable_speech` on the task it speaks for; a delegated task keeps it False.
+    has_structured_speech_reply: bool = False
+
     def __init__(
         self,
         name: str,
@@ -802,7 +805,7 @@ class LLMTask(BaseTask):
             model_settings=self.get_model_settings(ctx),
             history_processors=self._history_processors,
             capabilities=self._capabilities,
-            output_type=SpokenReply if CFG.LLM_SPEECH_STRUCTURED_REPLY else str,
+            output_type=SpokenReply if self.has_structured_speech_reply else str,
             yolo=should_skip_approval,
             resolve_model=False,
         )

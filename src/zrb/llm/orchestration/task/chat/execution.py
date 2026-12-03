@@ -269,6 +269,12 @@ class ChatExecution:
             model_renderer=llm_chat_task.model_renderer,
             summarize_commands=summarize_commands,
         )
+        # Only the task `enable_speech` was called on carries the flag; a
+        # resumed delegated chat task has no such attribute and keeps the
+        # ordinary string answer.
+        llm_task.has_structured_speech_reply = getattr(
+            llm_chat_task, "has_structured_speech_reply", False
+        )
         llm_task.set_stream_observers(llm_chat_task.stream_observers)
         archive_manager = resolved.history.history_manager
         llm_task.append_history_processor(
