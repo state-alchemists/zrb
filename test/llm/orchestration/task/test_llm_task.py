@@ -77,6 +77,27 @@ class TestLLMTaskExecution:
             assert kwargs["output_type"] is SpokenReply
 
     @pytest.mark.asyncio
+    async def test_the_speech_getter_is_read_when_the_agent_is_built(self, session):
+        """The getter exists so a setting changed after import still counts;
+        it is read at agent build, not cached on the task."""
+        task = LLMTask(name="speech-task", message="hello")
+        task.structured_speech_reply_getter = lambda: True
+
+        with (
+            patch(
+                "zrb.llm.orchestration.task.llm_task.create_agent"
+            ) as mock_create_agent,
+            patch(
+                "zrb.llm.orchestration.task.llm_task.run_agent", new_callable=AsyncMock
+            ) as mock_run_agent,
+        ):
+            mock_run_agent.return_value = ("Response", [])
+            await task.async_run(session)
+
+            args, kwargs = mock_create_agent.call_args
+            assert kwargs["output_type"] is SpokenReply
+
+    @pytest.mark.asyncio
     async def test_the_setting_alone_does_not_change_a_delegated_task(
         self, session, monkeypatch
     ):

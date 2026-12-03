@@ -132,13 +132,17 @@ def enable_speech(
         lambda: SpeechSession((config or SpeechConfig()).resolve()),
         lambda session: session.close(),
     )
-    # Resolved now, not when the lazy session starts: `ChatExecution` builds
-    # the turn's LLMTask before that factory runs, and copies this flag. A
-    # delegated task never carries it, so its answer stays text.
+
+    # Read when the agent is built, not when speech is enabled: the built-in
+    # chat registers speech during import, and `zrb_init.py` may still change
+    # the setting. A delegated task has no getter, so its answer stays text.
+    def is_structured_speech_reply_enabled() -> bool:
+        return bool((config or SpeechConfig()).resolve().structured_reply)
+
     setattr(
         task,
-        "has_structured_speech_reply",
-        bool((config or SpeechConfig()).resolve().structured_reply),
+        "structured_speech_reply_getter",
+        is_structured_speech_reply_enabled,
     )
 
     def register_hooks(manager: "HookManager") -> None:

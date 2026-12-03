@@ -71,8 +71,11 @@ if TYPE_CHECKING:
 
 class LLMTask(BaseTask):
 
-    #: Set by `enable_speech` on the task it speaks for; a delegated task keeps it False.
+    #: A direct answer for a task built without the speech getter.
     has_structured_speech_reply: bool = False
+    #: A live answer from the speech session, read when the agent is built so
+    #: `zrb_init.py` can still change the setting after the task imports.
+    structured_speech_reply_getter: Callable[[], bool] | None = None
 
     def __init__(
         self,
@@ -796,6 +799,16 @@ class LLMTask(BaseTask):
         for ui in self._uis:
             ui.session.model = final_model
 
+        # Read here, at the agent, not when speech was enabled: the built-in
+        # chat registers speech during import, and `zrb_init.py` may still
+        # change the setting before the first turn.
+        speech_reply_getter = self.structured_speech_reply_getter
+        has_structured_speech_reply = (
+            speech_reply_getter()
+            if speech_reply_getter is not None
+            else self.has_structured_speech_reply
+        )
+
         # resolve_model=False: the model hooks already ran above.
         return create_agent(
             model=final_model,
@@ -805,7 +818,7 @@ class LLMTask(BaseTask):
             model_settings=self.get_model_settings(ctx),
             history_processors=self._history_processors,
             capabilities=self._capabilities,
-            output_type=SpokenReply if self.has_structured_speech_reply else str,
+            output_type=SpokenReply if has_structured_speech_reply else str,
             yolo=should_skip_approval,
             resolve_model=False,
         )

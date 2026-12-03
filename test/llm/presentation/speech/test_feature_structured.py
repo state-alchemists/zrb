@@ -71,14 +71,16 @@ def test_the_setting_is_off_by_default(monkeypatch):
     assert not CFG.LLM_SPEECH_STRUCTURED_REPLY
 
 
-def test_enabling_speech_sets_the_flag_the_agent_reads():
-    """The task that is spoken for is the only one that asks for the two-field
-    answer; it is set now, before the turn's inner task copies it."""
+def test_enabling_speech_registers_a_getter_read_after_init(monkeypatch):
+    """The built-in chat enables speech at import; `zrb_init.py` runs later and
+    may still set the option, so the getter must read the config when the agent
+    is built, not when the feature was registered."""
     task = MagicMock()
 
-    enable_speech(task, SpeechConfig(enabled=True, structured_reply=True))
+    enable_speech(task)
+    monkeypatch.setattr(CFG, "LLM_SPEECH_STRUCTURED_REPLY", True)
 
-    assert task.has_structured_speech_reply is True
+    assert task.structured_speech_reply_getter() is True
 
 
 @pytest.mark.asyncio
