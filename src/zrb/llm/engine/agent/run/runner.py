@@ -76,7 +76,7 @@ from zrb.llm.contracts.shared.usage_log import (
 )
 from zrb.llm.contracts.util.live_context_block import append_live_context
 from zrb.llm.contracts.util.prompt import expand_prompt
-from zrb.llm.contracts.util.spoken_reply import SpokenReply
+from zrb.llm.contracts.util.spoken_reply import SpokenReply, render_spoken_reply
 from zrb.llm.engine.agent.run.checkpoint_writer import (
     CheckpointWriter,
     create_checkpoint_writer,
@@ -972,7 +972,7 @@ async def _stream_one_round(
         # the call was, and let speech read the fields rather than a marker.
         if isinstance(cursor.output, SpokenReply):
             reply = cursor.output
-            cursor.output = reply.body.strip()
+            cursor.output = render_spoken_reply(reply)
             cursor.spoken = reply.spoken.strip()
             cursor.emotion = reply.emotion
             current_reply_emotion.set(reply.emotion)
