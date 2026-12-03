@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 
 from pydantic_ai.messages import ToolCallPart, ToolCallPartDelta, ToolReturnPart
 
+from zrb.llm.contracts.util.spoken_reply import SpokenReply
 from zrb.llm.contracts.util.stream_response import StreamEventHandler
 
 
@@ -70,3 +71,33 @@ def test_the_output_tool_return_is_not_shown_and_opens_no_block():
 
     ended.assert_not_called()
     print_fn.assert_not_called()
+
+
+def test_a_structured_body_is_rendered_at_the_run_result():
+    """The output tool's parts are hidden while they stream, so the run result
+    is where the body reaches the screen; skipping it would print usage over an
+    empty answer."""
+    print_fn = MagicMock()
+    handler = StreamEventHandler(print_fn=print_fn)
+    event = MagicMock()
+    event.result.output = SpokenReply(
+        spoken="The parser is fixed.", body="`_KEY_RE` detail.", emotion="happy"
+    )
+    usage = event.result.usage
+    usage.requests = 1
+    usage.tool_calls = 1
+    usage.total_tokens = 10
+    usage.input_tokens = 5
+    usage.input_audio_tokens = 0
+    usage.output_tokens = 5
+    usage.output_audio_tokens = 0
+    usage.cache_read_tokens = 0
+    usage.cache_write_tokens = 0
+    usage.details = {}
+
+    handler.handle_run_result(event)
+
+    printed = "".join(
+        str(call.args[0]) for call in print_fn.call_args_list if call.args
+    )
+    assert "`_KEY_RE` detail." in printed

@@ -3,7 +3,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from zrb.llm.contracts.util.spoken import SpokenSplitter
-from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME
+from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME, SpokenReply
 from zrb.llm.contracts.util.tool_args import (
     is_empty_tool_args,
     parse_tool_args_value,
@@ -639,10 +639,37 @@ class StreamEventHandler:
             self._print_toggle_line(collapsed, full, preserve_leading_newline=True)
         self._was_tool_call_delta = False
 
+    def _render_structured_body(self, event: "AgentRunResultEvent") -> None:
+        """Show the structured reply's body in the streamed copy.
+
+        The output tool's parts are hidden while they stream, so without this
+        the run ends having shown no answer at all. The durable copy is still
+        appended by the UI; this is the echo that folds into it.
+        """
+        result = getattr(event.result, "output", None)
+        if not isinstance(result, SpokenReply):
+            return
+        body = result.body.strip()
+        if not body:
+            return
+        if not self._text.is_open:
+            self._text.open(self._event_prefix)
+            self._spoken.reset()
+            marker = "💬 "
+        else:
+            marker = ""
+        shown = self._shown(body)
+        self._text.stream(
+            f"{self._event_prefix}{marker}{shown}",
+            preserve_leading_newline=True,
+            source=shown,
+        )
+
     def handle_run_result(self, event: "AgentRunResultEvent"):
         # Clear any tool that never got a result event.
         if self._on_tool_call_end is not None:
             self._on_tool_call_end(None)
+        self._render_structured_body(event)
         self._flush_text()
         self._thinking.close()
         self._text.close()
