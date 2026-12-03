@@ -584,7 +584,8 @@ def create_agent(
     # lazy: heavy third-party
     from pydantic_ai import Agent, DeferredToolRequests
 
-    # lazy: heavy third-party — the capability is a pydantic-ai class.
+    # lazy: heavy third-party — the capabilities are pydantic-ai classes.
+    from zrb.llm.capabilities.tool.answer_choice import AnswerToolChoice
     from zrb.llm.capabilities.tool.search_purpose import SearchToolPurpose
 
     _own_the_output()
@@ -626,7 +627,13 @@ def create_agent(
             # history_processors omitted (deprecated in pydantic-ai for
             # `ProcessHistory`): runner.py applies zrb's processors itself, where
             # it owns and persists the history.
-            capabilities=[*(capabilities or []), SearchToolPurpose()],
+            # The answer pin goes first: a capability the caller registered runs
+            # after it, so one that wants a different tool_choice overrides it.
+            capabilities=[
+                AnswerToolChoice(),
+                *(capabilities or []),
+                SearchToolPurpose(),
+            ],
             # `output` too: pydantic-ai defaults that budget to one, so a model
             # that answered in the wrong shape twice used it up and the whole
             # turn failed — see `output_salvage`.

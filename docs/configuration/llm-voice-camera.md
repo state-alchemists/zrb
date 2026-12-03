@@ -134,6 +134,8 @@ Older sessions and transcripts still hold `<spoken>…</spoken>` blocks. The scr
 
 While speech is on, the agent answers with three fields — `spoken`, the line for the ear; `body`, everything for the screen; and `emotion`, the voice's tone (`happy`, `sad`, `angry`, `surprised`, `relaxed` or `neutral`). The reply is drawn as the spoken line in a blockquote, a rule, then `body`, so a transcript keeps what was heard as well as what was shown. A forgotten close cannot happen because there is no marker and the detail is a separate field. The price is timing: the exchange is a structured answer, so the reply is spoken when it is complete rather than sentence by sentence while it is written, and `ZRB_LLM_SPEECH_STREAM` no longer changes when the voice starts. An empty `spoken` is silence, and only `body` is drawn. With speech off the agent keeps the ordinary text answer.
 
+The three fields are one tool call, so every request of the turn names that tool in `tool_choice` beside every tool the turn has: the model can call a tool and carry on working, or answer through the one tool that carries the shape, and it has no third way out. That is the harness, not the prompt — asking in prose for a shape the provider can enforce left the model free to answer in prose, which is a good chat reply and no field of the shape, and the turn then spent its output retries re-asking for the same words. A model whose profile cannot force a tool call, or would stop thinking to do it, is left as it was: its retries and the reply it already wrote are the floor there.
+
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `ZRB_LLM_SPEECH_ENABLED` | Speak from the start of a session; `/speech` switches it either way | `off`, or as `ZRB_LLM_VOICE` sets it |
