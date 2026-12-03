@@ -126,20 +126,19 @@ def enable_speech(
     silences it; a warning says so at session start.
     """
 
-    def create_session() -> SpeechSession:
-        session = SpeechSession((config or SpeechConfig()).resolve())
-        # The task that is spoken for asks for the two-field answer; the inner
-        # turn copies this flag, and a delegated task never carries it, so a
-        # sub-agent's answer stays text. It is set here, not before, because
-        # the session resolves its config when it starts.
-        setattr(task, "has_structured_speech_reply", session.has_structured_reply)
-        return session
-
     sessions = replace_feature_sessions(
         task,
         "speech",
-        create_session,
+        lambda: SpeechSession((config or SpeechConfig()).resolve()),
         lambda session: session.close(),
+    )
+    # Resolved now, not when the lazy session starts: `ChatExecution` builds
+    # the turn's LLMTask before that factory runs, and copies this flag. A
+    # delegated task never carries it, so its answer stays text.
+    setattr(
+        task,
+        "has_structured_speech_reply",
+        bool((config or SpeechConfig()).resolve().structured_reply),
     )
 
     def register_hooks(manager: "HookManager") -> None:
@@ -531,11 +530,6 @@ class SpeechSession:
     def is_streaming_reply(self) -> bool:
         """Whether the reply is spoken a sentence at a time as it is written."""
         return bool(self._config.stream)
-
-    @property
-    def has_structured_reply(self) -> bool:
-        """Whether this session asks for the two-field reply instead of a block."""
-        return bool(self._config.structured_reply)
 
     async def _say_repaired(self, reply: str) -> None:
         """Speak the line the ear should have had, for a reply that marked none.

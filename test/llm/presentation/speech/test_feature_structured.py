@@ -73,12 +73,10 @@ def test_the_setting_is_off_by_default(monkeypatch):
 
 def test_enabling_speech_sets_the_flag_the_agent_reads():
     """The task that is spoken for is the only one that asks for the two-field
-    answer; a delegated task never runs through `enable_speech`."""
+    answer; it is set now, before the turn's inner task copies it."""
     task = MagicMock()
 
     enable_speech(task, SpeechConfig(enabled=True, structured_reply=True))
-    (register_hooks,) = task.append_hook_factory.call_args.args
-    register_hooks(MagicMock())
 
     assert task.has_structured_speech_reply is True
 
