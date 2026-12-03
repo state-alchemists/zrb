@@ -369,9 +369,16 @@ class SpeechSession:
         """Tell the model its reply is heard, while it is: a reply written to
         be read aloud opens with the answer instead of a table.
 
+        With the structured-reply setting on, the same rule is told as two
+        fields rather than a marker the model writes, so the block the harness
+        renders is always closed. A reply that already missed its block is not
+        noticed in that mode: there is no block for the model to forget.
+
         When the last reply dropped the block, one line says so — the reply is
         already spoken, so this is the only place the model learns of it."""
         if self.speaker.is_enabled and "reply" in self._events:
+            if self._config.structured_reply:
+                return get_prompt("speech_structured")
             context = get_prompt("speech_live")
             if self._missed_block:
                 return context + "\n\n" + _MISSED_BLOCK_NOTICE

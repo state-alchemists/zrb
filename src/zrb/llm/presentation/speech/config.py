@@ -29,6 +29,13 @@ class SpeechConfig:
     picks the model (empty: the small model) and *repair_timeout* bounds the
     wait.
 
+    *structured_reply* asks the agent for a `SpokenReply` — a spoken line and a
+    body — instead of a `<spoken>` block the model must close. The harness
+    writes the block from the two fields, so the marker cannot be left open,
+    and the reply is spoken once it is complete rather than sentence by
+    sentence. The agent reads the same setting from `CFG` when it is built, so
+    a session that wants the mode sets the variable before it starts.
+
     *backend* names a built-in backend (``auto``, ``termux``, ``say``,
     ``espeak-ng``, ``openai``, ``gemini``), built from the fields here, or is
     an `AnySpeechBackend` of your own, which ignores them.
@@ -87,6 +94,7 @@ class SpeechConfig:
     repair_enabled: bool | None = None
     repair_model: str | None = None
     repair_timeout: float | None = None
+    structured_reply: bool | None = None
 
     def resolve(self) -> "SpeechConfig":
         """A copy with every ``None`` field read from `CFG`."""

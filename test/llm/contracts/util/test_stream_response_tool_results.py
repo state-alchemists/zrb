@@ -336,8 +336,10 @@ class TestStreamEventHandlerCall:
         assert handler.was_tool_call_delta is False
 
     @pytest.mark.asyncio
-    async def test_call_output_tool_call_and_result_events(self):
-        "OutputToolCallEvent/OutputToolResultEvent (final/deferred-output tool"
+    async def test_output_tool_events_are_not_drawn_as_tool_calls(self):
+        """The output tool's arguments are the answer, not a call the user
+        made: its call and return never become a tool line. The answer is
+        rendered when the run ends."""
         print_fn = MagicMock()
         handler = StreamEventHandler(print_fn=print_fn, show_tool_result=True)
         from pydantic_ai import OutputToolCallEvent, OutputToolResultEvent
@@ -349,7 +351,7 @@ class TestStreamEventHandlerCall:
             )
         )
         await handler(call_event)
-        assert "call_1" in print_fn.call_args[0][0]
+        print_fn.assert_not_called()
 
         result_event = OutputToolResultEvent(
             part=ToolReturnPart(
@@ -357,7 +359,7 @@ class TestStreamEventHandlerCall:
             )
         )
         await handler(result_event)
-        assert "Return done" in print_fn.call_args[0][0]
+        print_fn.assert_not_called()
 
 
 class TestCreateEventHandler:

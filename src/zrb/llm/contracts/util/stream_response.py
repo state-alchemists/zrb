@@ -3,6 +3,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from zrb.llm.contracts.util.spoken import SpokenSplitter
+from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME
 from zrb.llm.contracts.util.tool_args import (
     is_empty_tool_args,
     parse_tool_args_value,
@@ -268,6 +269,10 @@ class StreamEventHandler:
         # each call's prefix when its placeholder opened.
         self._tool_prepare_index_map: dict[int, str] = {}
         self._tool_prepare_prefix: dict[str, str] = {}
+        # The indexes of the output tool's own parts. Its arguments are the
+        # answer, not a tool call, so the screen neither announces nor shows
+        # them; the answer itself is rendered when the run ends.
+        self._output_tool_indexes: set[int] = set()
 
     @property
     def indentation(self) -> str:
@@ -457,6 +462,12 @@ class StreamEventHandler:
             self._settle_text()
 
         if isinstance(event.part, ToolCallPart):
+            # The output tool's arguments are the reply: a value in a field,
+            # not a call the user made. Nothing is announced or shown for it;
+            # `AgentRunResultEvent` renders the answer when the run ends.
+            if event.part.tool_name == OUTPUT_TOOL_NAME:
+                self._output_tool_indexes.add(event.index)
+                return True
             # Static placeholder; streaming providers overwrite it with the
             # spinner on the first ToolCallPartDelta, others leave it as-is.
             if not self._show_tool_call_detail:
@@ -533,6 +544,8 @@ class StreamEventHandler:
             self._was_tool_call_delta = False
             self._was_tool_call_start = False
         elif isinstance(event.delta, ToolCallPartDelta):
+            if event.index in self._output_tool_indexes:
+                return
             if self._show_tool_call_detail:
                 self.fprint(f"{event.delta.args_delta}", kind="tool_call")
                 self._was_tool_call_delta = True
@@ -575,6 +588,9 @@ class StreamEventHandler:
                 )
 
     def handle_tool_call(self, event: "ToolCallEvent"):
+        tool_name = event.part.tool_name
+        if tool_name == OUTPUT_TOOL_NAME:
+            return
         tool_call_id = event.part.tool_call_id
         if self._on_tool_call_start is not None:
             self._on_tool_call_start(event.part.tool_name, tool_call_id)
@@ -584,7 +600,6 @@ class StreamEventHandler:
         elif self._was_tool_call_delta and not self._show_tool_call_detail:
             self._print_fn("\r", "progress")
 
-        tool_name = event.part.tool_name
         if tool_call_id not in self._printed_tool_ids:
             self._printed_tool_ids.add(tool_call_id)
             # AskUserQuestion's args are rendered by the selection widget.
@@ -605,6 +620,8 @@ class StreamEventHandler:
         self._was_tool_call_delta = False
 
     def handle_tool_result(self, event: "ToolResultEvent"):
+        if event.part.tool_name == OUTPUT_TOOL_NAME:
+            return
         if self._on_tool_call_end is not None:
             self._on_tool_call_end(event.tool_call_id)
         if self._show_tool_result:

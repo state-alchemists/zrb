@@ -73,6 +73,7 @@ from zrb.llm.contracts.shared.usage_log import (
 )
 from zrb.llm.contracts.util.live_context_block import append_live_context
 from zrb.llm.contracts.util.prompt import expand_prompt
+from zrb.llm.contracts.util.spoken_reply import SpokenReply, render_spoken_reply
 from zrb.llm.engine.agent.run.checkpoint_writer import (
     CheckpointWriter,
     create_checkpoint_writer,
@@ -117,6 +118,9 @@ from zrb.llm.engine.agent.run.setup import (
     log_startup,
     resolve_context_dependencies,
     setup_print_and_events,
+)
+from zrb.llm.engine.agent.run.structured_output import (
+    replace_output_tool_messages,
 )
 from zrb.llm.engine.agent.run.turn_cursor import TurnCursor
 
@@ -952,9 +956,18 @@ async def _stream_one_round(
         CFG.LOGGER.debug(f"Run started, current_results={cursor.results}")
         result = await _do_agent_run(agent, cursor, handler, sandbox_deps, model)
         cursor.output = result.output
+        history = result.all_messages()
+        # A structured voice reply is a tool call and its return in the run's
+        # own history, which the screen, replay and every Stop hook cannot
+        # read. Render it once, and put that text back where the call was, so
+        # the rest of zrb keeps seeing an answer rather than a `final_result`.
+        if isinstance(cursor.output, SpokenReply):
+            rendered = render_spoken_reply(cursor.output)
+            cursor.output = rendered
+            history = replace_output_tool_messages(history, rendered)
         CFG.LOGGER.debug(f"Got result, result_output type: {type(cursor.output)}")
         cursor.run_history = sanitize_history(
-            result.all_messages(),
+            history,
             allow_orphaned_tool_calls=isinstance(cursor.output, DeferredToolRequests),
         )
         _record_run_usage(

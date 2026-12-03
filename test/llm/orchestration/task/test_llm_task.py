@@ -11,6 +11,7 @@ import pytest
 
 from zrb.context.shared_context import SharedContext
 from zrb.llm.contracts.shared.agent_state import get_current_small_model
+from zrb.llm.contracts.util.spoken_reply import SpokenReply
 from zrb.llm.orchestration.task.chat.task import LLMChatTask
 from zrb.llm.orchestration.task.llm_task import LLMTask
 from zrb.llm.presentation.ui.fallback.std_ui import StdUI
@@ -51,6 +52,29 @@ class TestLLMTaskExecution:
 
             args, kwargs = mock_create_agent.call_args
             assert tool in kwargs["tools"]
+
+    @pytest.mark.asyncio
+    async def test_structured_reply_is_the_output_type_when_the_knob_is_on(
+        self, session, monkeypatch
+    ):
+        """The voice answer is two fields, so the agent's output type is the
+        model that carries them rather than the default string."""
+        monkeypatch.setenv("ZRB_LLM_SPEECH_STRUCTURED_REPLY", "true")
+        task = LLMTask(name="test-task", message="hello")
+
+        with (
+            patch(
+                "zrb.llm.orchestration.task.llm_task.create_agent"
+            ) as mock_create_agent,
+            patch(
+                "zrb.llm.orchestration.task.llm_task.run_agent", new_callable=AsyncMock
+            ) as mock_run_agent,
+        ):
+            mock_run_agent.return_value = ("Response", [])
+            await task.async_run(session)
+
+            args, kwargs = mock_create_agent.call_args
+            assert kwargs["output_type"] is SpokenReply
 
     @pytest.mark.asyncio
     async def test_a_task_with_its_own_skip_decision_still_registers_its_map(
