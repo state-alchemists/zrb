@@ -5,9 +5,9 @@ return, not as text. The rest of zrb — the transcript, replay, the next reques
 and every Stop hook — reads the answer as a string, so a turn that produced a
 `SpokenReply` is rewritten here before it reaches them.
 
-Only the final output call is touched. Tool calls the turn made on the way to
-the answer keep their calls and returns, because that is what the model needs
-to see again: the work it did, then a text answer.
+A validation retry leaves an earlier invalid output call and its error return
+before the accepted one. Every output call and return goes, so the record holds
+the answer and the ordinary tool rounds, never a dead output exchange.
 """
 
 from __future__ import annotations
@@ -21,63 +21,63 @@ if TYPE_CHECKING:
     from zrb.llm.engine.agent.types import ModelMessage
 
 
+def _is_output_part(part: object, tool_name: str) -> bool:
+    """Whether *part* is the output tool's call or return."""
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.engine.agent.types import ToolCallPart, ToolReturnPart
+
+    return (
+        isinstance(part, (ToolCallPart, ToolReturnPart)) and part.tool_name == tool_name
+    )
+
+
+def _last_output_response_index(
+    messages: list["ModelMessage"], tool_name: str
+) -> int | None:
+    """The index of the last response that carries the output call, or None."""
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.engine.agent.types import ModelResponse
+
+    for index in range(len(messages) - 1, -1, -1):
+        message = messages[index]
+        if isinstance(message, ModelResponse) and any(
+            _is_output_part(part, tool_name) for part in message.parts
+        ):
+            return index
+    return None
+
+
 def replace_output_tool_messages(
     messages: list["ModelMessage"],
     text: str,
     tool_name: str = OUTPUT_TOOL_NAME,
 ) -> list["ModelMessage"]:
-    """*messages* with the `tool_name` call and return replaced by *text*.
+    """*messages* with every output-tool call and return replaced by *text*.
 
     A history with no such call is returned unchanged, so a `DeferredToolRequests`
-    answer or an ordinary text turn passes through. The call is replaced in the
-    last response that carries it, and the return that answers that call is
-    removed wherever it sits — a provider may put another message after it;
-    earlier tool rounds are left alone.
+    answer or an ordinary text turn passes through. Validation retries leave an
+    earlier invalid call and its error return before the accepted one, so every
+    output call and return is removed, not only the last; the accepted call's
+    response is the one that gets *text*. Earlier ordinary tool rounds are left
+    alone, and a message left with no parts is dropped.
     """
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import (
-        ModelRequest,
-        ModelResponse,
-        TextPart,
-        ToolCallPart,
-        ToolReturnPart,
-    )
+    from zrb.llm.engine.agent.types import ModelRequest, ModelResponse, TextPart
 
-    normalized = list(messages)
-    output_call_id: str | None = None
-    for index in range(len(normalized) - 1, -1, -1):
-        message = normalized[index]
-        if not isinstance(message, ModelResponse):
-            continue
-        kept = []
-        for part in message.parts:
-            if isinstance(part, ToolCallPart) and part.tool_name == tool_name:
-                output_call_id = part.tool_call_id
-                continue
-            kept.append(part)
-        if len(kept) == len(message.parts):
-            continue
-        normalized[index] = dataclasses.replace(message, parts=[*kept, TextPart(text)])
-        break
-    if output_call_id is None:
-        return normalized
+    output_index = _last_output_response_index(messages, tool_name)
+    if output_index is None:
+        return list(messages)
 
-    def is_output_return(part: object) -> bool:
-        return (
-            isinstance(part, ToolReturnPart)
-            and part.tool_name == tool_name
-            and (part.tool_call_id == output_call_id or not part.tool_call_id)
-        )
-
-    filtered: list["ModelMessage"] = []
-    for message in normalized:
-        if not isinstance(message, ModelRequest):
-            filtered.append(message)
+    normalized: list["ModelMessage"] = []
+    for index, message in enumerate(messages):
+        if not isinstance(message, (ModelRequest, ModelResponse)):
+            normalized.append(message)
             continue
-        kept = [part for part in message.parts if not is_output_return(part)]
-        if len(kept) == len(message.parts):
-            filtered.append(message)
-        elif kept:
-            filtered.append(dataclasses.replace(message, parts=kept))
-        # An empty request is dropped, not left as a message with no parts.
-    return filtered
+        kept = [part for part in message.parts if not _is_output_part(part, tool_name)]
+        if index == output_index:
+            kept.append(TextPart(text))
+        if kept:
+            normalized.append(dataclasses.replace(message, parts=kept))
+        # A request left with no parts, or an invalid retry response that held
+        # only the output call, is dropped.
+    return normalized

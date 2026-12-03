@@ -80,3 +80,45 @@ async def test_a_voice_reply_stop_payload_carries_its_ear_and_tone():
     assert captured["spoken"] == "The parser is fixed."
     assert captured["emotion"] == "happy"
     assert captured["output"] == "Detail."
+
+
+def _text_agent(text: str):
+    agent = MagicMock()
+    result = MagicMock()
+    result.output = text
+    result.all_messages.return_value = []
+
+    async def _gen(*args, **kwargs):
+        yield AgentRunResultEvent(result=result)
+
+    agent.run = _run_from(_gen)
+    return agent
+
+
+@pytest.mark.asyncio
+async def test_a_structured_emotion_does_not_leak_into_the_next_turn():
+    """The tone is bound for this turn; the next top-level run starts empty, so
+    a legacy reply without an emotion of its own does not inherit it."""
+    from zrb.llm.contracts.shared.ambient_state import get_current_reply_emotion
+
+    manager = HookManager(search_dirs=[])
+    await run_agent(
+        agent=_voice_agent(
+            SpokenReply(spoken="Done.", body="Detail.", emotion="happy")
+        ),
+        message="hi",
+        message_history=[],
+        limiter=LLMLimiter(),
+        hook_manager=manager,
+    )
+    assert get_current_reply_emotion() == "happy"
+
+    await run_agent(
+        agent=_text_agent("A plain turn."),
+        message="again",
+        message_history=[],
+        limiter=LLMLimiter(),
+        hook_manager=manager,
+    )
+
+    assert get_current_reply_emotion() == ""

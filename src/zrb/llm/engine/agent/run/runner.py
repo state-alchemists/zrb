@@ -229,6 +229,10 @@ async def run_agent(
 
     # Read before this run binds its own scope below.
     nested_run = bool(get_current_agent_run_scope()) if nested is None else nested
+    if not nested_run:
+        # A top-level turn starts with no reply emotion; `ReplyEmotion` or the
+        # structured result fills it. A nested run must not clear the parent's.
+        current_reply_emotion.set("")
 
     # ExitStack keeps set/reset symmetric: if a later bind raises, the vars
     # already bound are still reset, and no unset token is ever reset.

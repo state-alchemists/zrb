@@ -102,3 +102,44 @@ def test_a_message_after_the_output_return_does_not_keep_it():
     assert normalized[1].parts == [TextPart("The answer.")]
     assert isinstance(normalized[2], ModelRequest)
     assert normalized[2].parts[0].content == "next"
+
+
+def test_a_validation_retry_leaves_no_earlier_output_call():
+    """pydantic-ai answers a bad field with a retry: an invalid `final_result`
+    call and its error return sit before the accepted one. Both attempts must
+    leave the history, or an orphaned output exchange follows the answer."""
+    messages = [
+        ModelRequest(parts=[UserPromptPart("hello")]),
+        ModelResponse(
+            parts=[ToolCallPart(tool_name="final_result", args={}, tool_call_id="bad")]
+        ),
+        ModelRequest(
+            parts=[
+                ToolReturnPart(
+                    tool_name="final_result", content="invalid", tool_call_id="bad"
+                )
+            ]
+        ),
+        ModelResponse(
+            parts=[ToolCallPart(tool_name="final_result", args={}, tool_call_id="ok")]
+        ),
+        ModelRequest(
+            parts=[
+                ToolReturnPart(
+                    tool_name="final_result", content="done", tool_call_id="ok"
+                )
+            ]
+        ),
+    ]
+
+    normalized = replace_output_tool_messages(messages, "The answer.")
+
+    assert len(normalized) == 2
+    assert normalized[0].parts[0].content == "hello"
+    assert normalized[1].parts == [TextPart("The answer.")]
+    assert not any(
+        isinstance(part, (ToolCallPart, ToolReturnPart))
+        and part.tool_name == "final_result"
+        for message in normalized
+        for part in message.parts
+    )
