@@ -35,8 +35,8 @@ from zrb.llm.orchestration.common_tools import (
 def _memory_on(monkeypatch):
     """Memory on unless a test turns it off.
 
-    It is the only store now, so a test that wants to see the shipped surface
-    has to have it on: with it off the three memory tools are simply absent.
+    It is the only store, so a test that wants to see the shipped surface has to
+    have it on: with it off the three memory tools are simply absent.
     """
     monkeypatch.setenv("ZRB_LLM_MEMORY_ENABLED", "true")
 
@@ -289,11 +289,11 @@ def test_a_tool_handed_on_by_reference_carries_its_own_capability():
     """A tool reaches an agent by reference too: ``LLMTask(tools=[read_file])``.
 
     That path never resolves this registry, so a tag applied here is invisible
-    to it — the tool arrives with whatever tag its own definition carries. When
-    the tags lived in the seed instead, every tool on that path resolved to
-    `UNKNOWN`, and the sandbox checks an unknown tool's paths as writes: a read
-    of anything outside the writable roots was refused. A fresh interpreter
-    importing only the tool modules is exactly that path.
+    to it — the tool arrives with whatever tag its own definition carries. A tag
+    that lives only in the seed never reaches this path, and every tool here
+    then resolves to `UNKNOWN`; the sandbox checks an unknown tool's paths as
+    writes, so a read of anything outside the writable roots is refused. A fresh
+    interpreter importing only the tool modules is exactly that path.
     """
     result = subprocess.run(
         [sys.executable, "-c", _BY_REFERENCE_PROBE],

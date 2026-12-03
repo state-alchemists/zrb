@@ -57,7 +57,7 @@ class MockLifecycleUI:
         # The real default `UI` registers *this* bound method on
         # `after_render` (see `ui.py`); `UILifecycle.on_first_render` must
         # remove this exact object, not its own bound method, or the handler
-        # never actually unregisters (see the regression this guards against).
+        # never actually unregisters.
         self.on_first_render = MagicMock()
         self._lifecycle = UILifecycle(self)
         # Public alias so tests can reach the composed part without a
@@ -173,10 +173,9 @@ async def test_handle_first_render():
 
     ui.handle_first_render()
 
-    # Verify the *registered* handler (`ui.on_first_render`) is what gets
-    # removed — not `UILifecycle`'s own bound method — otherwise the removal
-    # is a silent no-op and the handler keeps firing on every render frame,
-    # resubmitting the initial message forever (the regression this guards).
+    # Removing `UILifecycle`'s own bound method instead of the registered
+    # handler is a silent no-op: the handler keeps firing on every render frame
+    # and resubmits the initial message forever.
     ui.application.after_render.remove_handler.assert_called_once_with(
         ui.on_first_render
     )
@@ -239,8 +238,7 @@ async def test_run_async():
 @pytest.mark.asyncio
 async def test_teardown_cleans_up_even_when_the_capture_teardown_fails():
     """Neither the background-task cleanup nor the flush may be skipped when an
-    earlier teardown step fails: a closed output pipe used to skip both
-    (review on #580)."""
+    earlier teardown step fails, such as a closed output pipe."""
     ui = MockLifecycleUI()
     ui.capture.stop.side_effect = BrokenPipeError("the output pipe is gone")
 

@@ -1,4 +1,4 @@
-"""Tests for the `SubAgentRegistry` split-out (ADR-0090).
+"""``SubAgentRegistry``: the boundary between registration and scanning (ADR-0090).
 
 A registry is the canonical sub-agent definition collection: it stores manual
 registrations and discovered definitions, merges them on query, and never scans

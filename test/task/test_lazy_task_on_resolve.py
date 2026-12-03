@@ -1,9 +1,9 @@
 """A lazy registration can be configured before it loads.
 
 The stand-in exists so a built-in task's module is not imported by every
-command. That deferral used to stop a registration site from adding anything to
-the task: the tool, the hook, the policy all need the task to exist, so the site
-imported it and paid the cost the stand-in was there to avoid.
+command. A registration site that needs the task to exist — for a tool, a
+hook, a policy — must configure it without importing the module and paying the
+cost the stand-in avoids.
 
 `on_resolve` moves the work to the task's own load. Three properties matter and
 each fails silently on its own: the callback does not run at registration, it

@@ -111,7 +111,7 @@ class TestReplaceInFileResponseHandler:
         result = await replace_in_file_response_handler(ui, call, "e", next_handler)
 
         # Result depends on whether changes were made
-        # In our case with mock, run_interactive_command won't modify the file
+        # With this mock, run_interactive_command does not modify the file
         # so it should return None
         assert result is None or hasattr(result, "override_args")
 

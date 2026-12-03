@@ -13,7 +13,6 @@ from zrb.llm.orchestration.subagent.manager.manager import (
 @pytest.fixture
 def mock_sub_agent_manager():
     manager = MagicMock(spec=SubAgentManager)
-    # Setup scan return value
     agent_def = SubAgentDefinition(
         name="test-agent",
         path="path",
@@ -288,8 +287,8 @@ async def test_delegate_runs_the_sub_agent_under_the_parent_run_limiter(
 async def test_a_failing_agent_factory_is_reported_not_raised(mock_sub_agent_manager):
     """A factory-only sub-agent whose factory raises is a delegation failure.
 
-    `create_agent` used to run before `run_agent_task`'s try, so the RuntimeError
-    escaped the tool instead of becoming the `Error:` line callers render.
+    `create_agent` must run inside `run_agent_task`'s try, or the RuntimeError
+    escapes the tool instead of becoming the `Error:` line callers render.
     """
     mock_sub_agent_manager.create_agent.side_effect = RuntimeError(
         "Sub-agent 'test-agent' could not be built: its agent factory failed: boom"
@@ -315,9 +314,9 @@ async def test_a_failing_agent_factory_is_reported_not_raised(mock_sub_agent_man
 async def test_a_failed_delegation_releases_its_live_session(mock_sub_agent_manager):
     """A turn that fails after registering must go idle.
 
-    `run_agent_task` used to clear `active_task` but leave the session
-    "running", so every later message queued behind a turn that no longer
-    existed and no continuation was ever started.
+    `run_agent_task` must clear `active_task` and mark the session idle together;
+    leaving it "running" queues every later message behind a turn that no longer
+    exists, and no continuation is ever started.
     """
     from zrb.llm.orchestration.subagent.live_session import (
         live_subagent_session_registry,

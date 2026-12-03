@@ -41,12 +41,12 @@ def test_a_rewrite_naming_the_body_it_read_is_written(store_dir):
 
 
 def test_a_rewrite_of_a_day_that_moved_is_refused_and_shows_the_day(store_dir):
-    """Two reviewers compact one day: the second read a body that no longer exists.
+    """Two reviewers compact one day: the second read a body that has since moved.
 
-    The lock serialised the writes and proved nothing about what had been read, so
-    the newer paragraph was replaced by an older copy — a turn's diary entry, gone
-    with no error anywhere. The digest makes the rewrite refusable, and the
-    refusal carries the day so the second reviewer can merge instead of guess.
+    A lock serialises the writes but proves nothing about what was read; without
+    the digest the newer paragraph is replaced by an older copy, with no error
+    anywhere. The digest makes the rewrite refusable, and the refusal carries the
+    day so the second reviewer can merge instead of guess.
     """
     remember("2026-11-07", "A day.", kind="diary", body="First light.")
     stale = digest_body(store.load_diary("2026-11-07").body)
@@ -74,13 +74,12 @@ def test_a_rewrite_of_a_day_that_moved_is_refused_and_shows_the_day(store_dir):
 
 
 def test_a_rewrite_naming_no_page_is_refused(store_dir):
-    """2026-11-23: a session's first write of a day replaced that day.
+    """A rewrite that names no page is refused.
 
-    The morning body was 6,073 characters when the evening session sent its own
-    658 as the default `body_mode="w"` with no digest, and every check passed —
-    the length rules compare a body against a threshold, and nothing compared the
-    two pages. A rewrite now names the page it read, so the first write of a day
-    adds a paragraph instead of replacing the day it never opened.
+    A session's first write of a day must add a paragraph, not replace a day it
+    never opened: the length rules compare a body against a threshold, and
+    nothing compares the two pages. Naming the page it read makes the replacement
+    refusable.
     """
     morning = "06:37 — He arrived and gave his day a shape."
     remember("2026-11-23", "A day.", kind="diary", body=morning)

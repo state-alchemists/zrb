@@ -179,7 +179,7 @@ async def test_returns_handle_immediately_without_blocking(manager):
     handle = msg.split("Handle:")[1].split(".")[0].strip()
 
     get_result = create_get_delegation_result_tool()
-    # Still running before we release it.
+    # Still running before the test releases it.
     running = await get_result(handle)
     assert "still running" in running.lower()
 

@@ -2,14 +2,12 @@
 
 A round is one `agent.run()`. The history processors run before a turn's first
 round and never inside the rounds that follow, so a turn whose tool work keeps
-the model calling can cross the token trigger and stay past it. Whether a check
-inside such a round would pay for itself is a question about how many calls are
-left after the crossing, and nothing in the logs answered it.
-
-This module answers it, and only that. It measures the boundary and the usage
-line carries the numbers; nothing here changes what is sent, and no threshold in
-it is a policy — a rule built on these rows has to prove itself on them before it
-may spend a model call.
+the model calling can cross the token trigger and stay past it. A check inside
+such a round pays for itself only if enough calls remain after the crossing, so
+this module measures the boundary and the usage line carries the numbers.
+Nothing here changes what is sent, and no threshold in it is a policy — a rule
+built on these rows has to prove itself on them before it may spend a model
+call.
 
 `history_tokens` is `count_tokens(history)`, the call the trigger itself makes,
 so it carries the provider's usage anchor where the history holds one. It is not

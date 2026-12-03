@@ -96,8 +96,8 @@ async def test_process_deferred_requests_approved_by_policy():
         tool_name="test_tool",
         tool_input={"arg1": "val1"},
     )
-    # PostToolUse no longer fires from the approval path — it fires at execution
-    # time in SafeToolsetWrapper.call_tool. So only PRE_TOOL_USE is seen here.
+    # PostToolUse fires at execution time in SafeToolsetWrapper.call_tool, not
+    # on the approval path, so only PRE_TOOL_USE is seen here.
     fired_events = [c.args[0] for c in hook_manager.execute_hooks.call_args_list]
     assert HookEvent.POST_TOOL_USE not in fired_events
 

@@ -1,9 +1,9 @@
-"""Three calls the cascade used to answer by itself.
+"""Three calls the cascade must never answer by itself.
 
 A capability-keyed `ask` is a hard ask (ADR-0062), the sandbox escape hatch is
 never auto-approved (ADR-0065, `docs/llm/sandbox.md`), and the MCP loader starts
-every server its config names — so a write to that config is a human's call. All
-three were approved with nobody asked.
+every server its config names — so a write to that config is a human's call.
+Each must reach a human rather than an approval.
 """
 
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -57,10 +57,11 @@ async def test_the_sandbox_escape_flag_is_not_approved_under_yolo():
 
 @pytest.mark.asyncio
 async def test_a_capability_keyed_ask_still_asks_after_deferral():
-    """`edit:ask` used to be invisible to the cascade.
+    """`edit:ask` stays visible to the cascade after deferral.
 
-    A deferred part carries no capability tag, so asking the part answered
-    `UNKNOWN` and the write matched the later `*:allow` instead.
+    A deferred part carries no capability tag, so the capability must come from
+    the run's name map: asking the part alone answers `UNKNOWN` and lets the
+    write match a later `*:allow`.
     """
     register_tool_capabilities({"Write": Capability.EDIT})
     call = ToolCallPart(

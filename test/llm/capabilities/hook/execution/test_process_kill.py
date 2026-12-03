@@ -100,7 +100,7 @@ def test_kill_process_tree_falls_back_to_psutil_when_killpg_fails():
 
 
 def test_kill_process_tree_survives_a_failing_psutil_walk():
-    "An error out of the psutil walk is swallowed — this runs on the"
+    "An error out of the psutil walk is swallowed; this runs on cancellation."
     killed = {"direct": False}
 
     class _Proc:
@@ -118,7 +118,7 @@ def test_kill_process_tree_survives_a_failing_psutil_walk():
 
 @posix_process_groups_only
 def test_kill_process_tree_refuses_killpg_when_os_group_does_not_match():
-    "A derived pgid that no longer matches the OS-reported group for the"
+    "A derived pgid that does not match the OS-reported group is not signalled."
     process = _KillRecordingProc(_DEAD_PID)
 
     def fake_getpgid(pid):
@@ -141,7 +141,7 @@ def test_kill_process_tree_refuses_killpg_when_os_group_does_not_match():
 
 @posix_process_groups_only
 def test_kill_process_tree_verify_group_skips_a_pidless_process():
-    "With no pid to check the OS-reported group against, the derived pgid"
+    "With no pid to check the group against, the derived pgid is signalled."
     process = _KillRecordingProc()
 
     with patch("os.killpg") as mock_killpg:
@@ -157,13 +157,14 @@ def test_read_process_group_returns_none_for_a_pidless_process():
 
 @posix_process_groups_only
 def test_read_process_group_returns_the_pid_even_for_an_already_dead_pid():
-    "The group is derived from the pid, not queried — so it is available"
+    "The group is derived from the pid, not queried, so a dead pid still has one."
     assert read_process_group(_KillRecordingProc(_DEAD_PID)) == _DEAD_PID
 
 
 @posix_process_groups_only
 def test_read_process_group_ignores_a_stale_getpgid_answer():
-    "Regression: the group must never come from a live ``getpgid`` call."
+    """The group never comes from a live ``getpgid`` call, whose stale answer
+    names the wrong group."""
     with patch("os.getpgid", return_value=os.getpgid(0)) as mock_getpgid:
         result = read_process_group(_KillRecordingProc(_DEAD_PID))
 

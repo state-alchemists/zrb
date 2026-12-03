@@ -74,7 +74,6 @@ async def test_git_add_subtree_success(session, mock_print, mock_git_commit_upst
             },
         )
 
-        # Ensure upstream git_commit was called
         assert mock_add.called
         assert mock_commit.called
 
@@ -121,7 +120,6 @@ async def test_git_pull_subtree_success(session, mock_print, mock_git_commit_ups
 
         await pull_subtree_task.async_run(session=session)
 
-        # Ensure upstream git_commit was called
         assert mock_add.called
         assert mock_commit.called
 
@@ -171,7 +169,6 @@ async def test_git_pull_subtree_no_config(
         with pytest.raises(ValueError, match="No subtrees.json"):
             await pull_subtree_task.async_run(session=session)
 
-        # Ensure upstream git_commit was called
         assert mock_add.called
         assert mock_commit.called
 
@@ -212,7 +209,6 @@ async def test_git_pull_subtree_handles_error(
         with pytest.raises(Exception, match="Pull failed"):
             await pull_subtree_task.async_run(session=session)
 
-        # Ensure upstream git_commit was called
         assert mock_add.called
         assert mock_commit.called
 
@@ -253,7 +249,6 @@ async def test_git_push_subtree_success(session, mock_print, mock_git_commit_ups
 
         await push_subtree_task.async_run(session=session)
 
-        # Ensure upstream git_commit was called
         assert mock_add.called
         assert mock_commit.called
 
@@ -303,7 +298,6 @@ async def test_git_push_subtree_no_config(
         with pytest.raises(ValueError, match="No subtrees.json"):
             await push_subtree_task.async_run(session=session)
 
-        # Ensure upstream git_commit was called
         assert mock_add.called
         assert mock_commit.called
 
@@ -344,7 +338,6 @@ async def test_git_push_subtree_handles_error(
         with pytest.raises(Exception, match="Push failed"):
             await push_subtree_task.async_run(session=session)
 
-        # Ensure upstream git_commit was called
         assert mock_add.called
         assert mock_commit.called
 

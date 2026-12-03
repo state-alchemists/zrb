@@ -775,8 +775,8 @@ class LLMTask(BaseTask):
         # Toolsets may be pre-resolved (and entered) by _exec_action.
         resolved_tools = self.get_all_tools(ctx)
         # The capability map is registered whichever decision answers: the
-        # deferred cascade looks a tool up by name, and a task that skipped this
-        # had every capability-keyed rule fall through to a later `*:allow`.
+        # deferred cascade looks a tool up by name, and a task that skips this
+        # has every capability-keyed rule fall through to a later `*:allow`.
         should_skip_approval = resolve_skip_approval(
             ctx, self._yolo, resolved_tools, self._dynamic_yolo
         )

@@ -1085,7 +1085,7 @@ def _dump_full_output(
     exit_code_str: str,
 ) -> str | None:
     """Persist untruncated output to a temp file; return its path, or None on failure."""
-    # not auto-deleted; the OS reaps its temp dir. Add cleanup only if it bloats.
+    # Not deleted here; the OS reaps its temp dir.
     try:
         fd, path = tempfile.mkstemp(prefix="zrb_shell_", suffix=".log")
         with os.fdopen(fd, "w", encoding="utf-8") as f:

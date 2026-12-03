@@ -127,8 +127,6 @@ class TestSimpleUISubclass:
 
         ui = TestSimpleUI(**simple_ui_deps)
 
-        # SimpleUI doesn't store kwargs by default, but subclasses can access them
-        # This test just verifies it doesn't crash
         assert ui is not None
 
     @pytest.mark.asyncio
@@ -179,7 +177,6 @@ class TestEventDrivenUI:
 
         ui = TestEventUI(**event_ui_deps)
 
-        # Verify UI was created successfully
         assert ui is not None
 
     def test_event_ui_get_input_blocks(self, event_ui_deps):
@@ -195,7 +192,6 @@ class TestEventDrivenUI:
 
         ui = TestEventUI(**event_ui_deps)
 
-        # Verify UI was created successfully
         assert ui is not None
 
     def test_handle_incoming_message_queues_when_waiting(self, event_ui_deps):

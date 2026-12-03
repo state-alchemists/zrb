@@ -109,8 +109,8 @@ def render_markdown(
             console.print(markdown)
 
     output = capture.get()
-    # Strip RGB background colors (e.g., 48;2;39;40;34) to ensure transparency
-    # Matches ;48;2;... or [48;2;...
+    # Strip RGB background colors (`;48;2;...` or `[48;2;...`) so the terminal
+    # background shows through.
     output = re.sub(r"(?:(?<=\[)|;)48;2;\d+;\d+;\d+", "", output)
 
     return strip_trailing_padding(output)

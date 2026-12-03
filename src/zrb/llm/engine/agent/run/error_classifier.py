@@ -338,10 +338,8 @@ def add_credential_hint(e: Exception) -> Exception:
     it. The two imports below are the heaviest in the tree, and either one can
     raise `ImportError` for reasons that have nothing to do with *e*: a shadowed
     `sys.modules` entry, or a module half-initialised while another thread
-    imports it. Letting that escape reports this helper's failure in place of
-    the real one — a CI run on Python 3.11 replaced pydantic-ai's own "install
-    the `openai` package" message with "cannot import name `OpenAIError` from
-    `openai`", and the actual cause took a log dig to find.
+    imports it. Letting that escape would report this helper's failure in place
+    of the real one.
     """
     try:
         # lazy: heavy third-party -- pydantic_ai, openai

@@ -3,8 +3,8 @@
 Most forgetting is retrieval failure rather than loss — the trace is still on
 disk and the cue is missing — so the part worth automating is the cue. A session
 already starts with the core and can reach the store with `SearchMemory`, but
-nothing reached for it on the model's behalf, so a session that never thought to
-search answered from the core alone and re-derived what it already knew.
+nothing reaches for it on the model's behalf: a session that never thinks to
+search answers from the core alone and re-derives what it already knows.
 
 This hook is that reach, and it costs no model call: a lexical pass over the
 same index `SearchMemory` reads, in-process, before the turn is built. What it

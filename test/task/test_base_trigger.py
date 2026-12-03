@@ -59,7 +59,7 @@ class TestBaseTriggerProperties:
         assert checks[0].name == "test_trigger-check"
 
     def test_readiness_checks_default_is_memoized(self):
-        """Default readiness check is the same object across reads (regression)."""
+        """Default readiness check is the same object across reads."""
         trigger = BaseTrigger(name="test_trigger")
         first = trigger.readiness_checks
         second = trigger.readiness_checks
@@ -101,7 +101,6 @@ class TestBaseTriggerXCom:
 
         trigger.push_exchange_xcom(session, "test_data")
 
-        # Verify XCom queue was created via public API
         assert "my_queue" in session.shared_ctx.xcom
 
     def test_push_exchange_xcom(self):
@@ -111,7 +110,6 @@ class TestBaseTriggerXCom:
 
         trigger.push_exchange_xcom(session, "test_data")
 
-        # Verify via public API
         xcom = session.shared_ctx.xcom["my_queue"]
         data = xcom.pop()
         assert data == "test_data"
@@ -146,7 +144,6 @@ class TestBaseTriggerXCom:
 
         trigger.push_exchange_xcom(session, "test_data")
 
-        # Verify via public API
         assert "custom_queue" in session.shared_ctx.xcom
         data = trigger.pop_exchange_xcom(session)
         assert data == "test_data"
@@ -232,9 +229,9 @@ async def test_a_trigger_used_as_an_upstream_registers_its_queue():
     """A trigger reached as another task's `upstream` answers a push made in
     its own action, and fires its callback exactly once.
 
-    Regression: only `exec_root_tasks` registered the queue, so a trigger that
-    was never a root raised `KeyError` from the documented
-    `ctx.xcom[queue_name].push(...)` form and no callback ever ran.
+    The queue is registered at registration, not only by `exec_root_tasks`, so
+    the documented `ctx.xcom[queue_name].push(...)` form works on a trigger that
+    was never a root.
     """
     sink: list = []
     trigger = BaseTrigger(

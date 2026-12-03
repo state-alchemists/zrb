@@ -57,11 +57,10 @@ async def test_an_answer_is_believed(monkeypatch):
 async def test_an_unexpected_failure_leaves_no_verdict(monkeypatch):
     """A judge that raises something nobody listed does not end the listening.
 
-    This is the shape the PR #561 review asked for: an unlisted ordinary
-    exception (the `TypeError` a model that is not a model produces, raised here
-    by the factory that turns one into an agent) used to reach the dictation
-    loop's outer handler, which stops hands-free entirely, instead of falling
-    back to the word lists.
+    An unlisted ordinary exception — the `TypeError` a model that is not a model
+    produces, raised here by the factory that turns one into an agent — falls
+    back to the word lists instead of reaching the dictation loop's outer
+    handler, which stops hands-free entirely.
     """
 
     def explode(*args, **kwargs):

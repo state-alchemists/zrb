@@ -114,8 +114,8 @@ class TestUIConfig:
 class TestModelVisibilityNames:
     """`/set` re-points the session's copy of these two flags by the name typed.
 
-    Only the current name resolves: a name a setting used to have is retired, so
-    the retired-setting report answers it before this lookup runs."""
+    Only the current name resolves: a retired name is reported by the
+    retired-setting check before this lookup runs."""
 
     def test_the_current_name_names_its_ui_field(self):
         assert model_visibility_field("LLM_SHOW_OLLAMA_MODELS_ENABLED") == (

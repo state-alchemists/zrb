@@ -125,7 +125,7 @@ async def test_post_message_defaults_attachments_to_empty_list(
 async def test_post_message_rejects_falsy_attachments_that_are_not_a_list(
     client: AsyncClient, attachments
 ):
-    """`0`, `false`, `""` and `{}` used to be swallowed into an empty list."""
+    """Falsy values that are not a list are rejected, not coerced into `[]`."""
     _mock_sm.get_session.return_value = MagicMock()
     _mock_sm.send_input = AsyncMock()
 

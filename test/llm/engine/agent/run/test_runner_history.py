@@ -225,7 +225,7 @@ async def test_run_agent_appends_live_context_to_user_turn():
 
 @pytest.mark.asyncio
 async def test_run_agent_without_live_context_leaves_message_unchanged():
-    """The default empty live_context is a no-op — legacy behaviour preserved."""
+    """An empty live_context must leave the message unchanged."""
     from zrb.llm.engine.agent.common import create_agent
 
     agent = create_agent(
@@ -293,7 +293,6 @@ async def test_run_agent_emergency_pruning():
     limiter.acquire = AsyncMock()
     limiter.fit_context_window.side_effect = lambda h, m, r, *args, **kwargs: h
 
-    # Mock history message that is too large
     msg_large = MagicMock()
 
     # 1. count_tokens(system_prompt) -> 0
@@ -317,10 +316,9 @@ async def test_run_agent_force_prune_uses_the_models_real_window():
     """A history that exceeds the flat 128k-style cap but fits a recognized
     large-context model's real window must NOT be force-pruned.
 
-    Regression for a PR review finding: `_prepare_history`'s final safety net
-    used to compare against `limiter.max_token_per_request` directly, so a
-    200k-token history valid for a 1M-window model was still discarded down
-    to its last message.
+    `_prepare_history`'s final safety net compares against the model's effective
+    context window, not `limiter.max_token_per_request`: a history valid for a
+    1M-window model is kept whole instead of discarded down to its last message.
     """
     agent = MagicMock()
     agent.model = "deepseek:deepseek-flash"
@@ -400,12 +398,10 @@ async def test_run_agent_merge_consecutive_model_requests():
             agent=agent, message="Hi", message_history=history, limiter=limiter
         )
 
-        # Check history passed to agent.run
         passed_history = mock_run.call_args[1]["message_history"]
         assert len(passed_history) == 1
         assert isinstance(passed_history[0].parts[-1], UserPromptPart)
         assert passed_history[0].parts[-1].content == "Hi"
-        # current_message should be None
         assert mock_run.call_args[0][0] is None
         # The merge must NOT mutate the caller's original message object in
         # place. The loaded ModelRequest is aliased to the caller's history (and
@@ -449,8 +445,9 @@ async def test_run_agent_error_preserves_live_history_over_stale_baseline():
 
     e = excinfo.value
     assert hasattr(e, "zrb_history")
-    # The dangling tool call survives — not silently dropped like the stale
-    # pre-turn `run_history` ([]) would have done.
+    # The dangling tool call survives even though the pre-turn `run_history`
+    # was empty; the raised exception carries the live history, not that stale
+    # baseline.
     assert len(e.zrb_history) == 1
     assert isinstance(e.zrb_history[0], ModelResponse)
     assert e.zrb_history[0].parts[0].tool_call_id == "c1"
@@ -458,14 +455,13 @@ async def test_run_agent_error_preserves_live_history_over_stale_baseline():
 
 @pytest.mark.asyncio
 async def test_a_turn_fits_the_history_once():
-    """The turn used to fit twice and count the history three times over.
+    """A turn fits the history once and sizes its request from that measurement.
 
-    `_prepare_history` fitted, then `_acquire_rate_limit` fitted the history it
-    had just been handed, and counted it once more to estimate a request the
-    first fit had already measured. Both now share one count, so the fit runs
-    once, and the request is sized from numbers it produced. The per-minute
-    budget itself is spent per request at the model boundary, where a turn's
-    tool rounds are counted too (`test_runner_pacing.py`).
+    `_prepare_history` and `_acquire_rate_limit` share one count, so the fit runs
+    once and the request is sized from numbers it produced rather than from a
+    second walk of the same history. The per-minute budget itself is spent per
+    request at the model boundary, where a turn's tool rounds are counted too
+    (`test_runner_pacing.py`).
     """
     agent = MagicMock()
     agent.model = None

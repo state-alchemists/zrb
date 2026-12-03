@@ -2,8 +2,8 @@
 
 A hook runs with no UI and outside the approval cascade: a tool call that asks
 comes back as a deferred request nobody answers, and the tool never runs. The
-`auto_approve` flag exists for exactly that, and the second test here is the
-regression it prevents — with the flag off the memory is never written.
+`auto_approve` flag exists for exactly that: with the flag off the memory is
+never written.
 """
 
 import re
@@ -85,7 +85,7 @@ async def test_the_reviewer_writes_because_it_auto_approves(store_dir):
 
 @pytest.mark.asyncio
 async def test_without_auto_approve_the_write_never_lands(store_dir):
-    """What the hook did before the flag existed: a call counted, nothing written."""
+    """Without the flag a call counts and nothing is written."""
     result = await _agent(auto_approve=False).run("record it")
     assert type(result.output).__name__ == "DeferredToolRequests"
     assert not (store_dir / "facts" / "probe-claim.md").exists()
@@ -133,12 +133,9 @@ def _compacting_reviewer(rewrite):
 async def test_the_reviewer_compacts_a_full_day_and_the_evening_lands(store_dir):
     """The note offers the day; only a real call proves room was made in it.
 
-    Until now the tests checked the note and the refusal and never a reviewer
-    writing a full page back. On 2026-11-17 the body reached 7,962 of 8,000 at
-    half past ten and the day stopped growing: every turn after that was
-    reviewed, appended, refused, and lost. This drives the reviewer's own prompt
-    and tools at the note it is handed, then appends the paragraph it made room
-    for — the whole point of the compaction, and the row that was missing.
+    A full page refuses every append, and the reviewer cannot see why. This
+    drives the reviewer's own prompt and tools at the note it is handed, then
+    appends the paragraph it made room for.
     """
     kept = [f"Moment {i}: " + "y" * 600 for i in range(10)]
     dropped = ["The weakest paragraph, dropped to make room.", "And another one."]

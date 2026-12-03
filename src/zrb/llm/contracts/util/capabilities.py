@@ -123,7 +123,7 @@ class ModelCapabilityRegistry:
 
 
 def is_known_model(model: "str | Model | None") -> bool:
-    """True when we can extract a real string identifier from *model*."""
+    """True when a real string identifier can be extracted from *model*."""
     return bool(_bare_name(model))
 
 

@@ -96,7 +96,7 @@ class InputCompleter(Completer):
 
     @property
     def cmd_history(self) -> list[str]:
-        """Shell command history used to complete `/exec` arguments."""
+        """Shell command history for completing `/exec` arguments."""
         return self._cmd_history
 
     @cmd_history.setter

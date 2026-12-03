@@ -180,7 +180,6 @@ class TestJwtErrorHandling:
                 },
             )
             assert isinstance(token, str)
-            # Verify we can decode it
             decoded = pyjwt.decode(token, "secret", algorithms=[algorithm])
             assert decoded == {"test": "value"}
 

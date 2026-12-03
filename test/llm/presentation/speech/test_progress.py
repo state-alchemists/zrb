@@ -231,7 +231,7 @@ def test_progress_lines_are_read_from_cfg_when_left_unset(monkeypatch):
 
 def test_a_turn_that_stops_while_the_line_is_being_decided_on_is_not_announced():
     """A stop landing between the silence check and the queue wins: the line
-    would otherwise be spoken after the turn had stopped (review on #579)."""
+    would otherwise be spoken after the turn had stopped."""
     said = []
     holder = {}
 
@@ -253,7 +253,7 @@ def test_a_turn_that_stops_while_the_line_is_being_decided_on_is_not_announced()
 
 def test_a_reused_call_id_does_not_resurrect_a_line_from_an_earlier_turn():
     """Clearing `_running` alone cannot invalidate a queued line: a later turn
-    may reuse the id, so the line carries its generation (review on #579)."""
+    may reuse the id, so the line carries its generation."""
     narrator, said = _narrator()
 
     narrator.handle_event(_call("Shell", "c1"))

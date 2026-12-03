@@ -483,7 +483,7 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
 
     @property
     def markdown_theme(self) -> Any:
-        """Rich theme used to render the assistant's markdown."""
+        """Rich theme for rendering the assistant's markdown."""
         return self._markdown_theme
 
     @property

@@ -55,7 +55,7 @@ def test_closing_a_session_where_no_loop_runs_still_closes_the_backend():
     """Synchronous teardown runs an async close to completion without a loop."""
     backend = ClosingBackend()
     session = DictationSession(DictationConfig(backend=backend).resolve())
-    assert session.backend is backend  # built, and now the session's to let go
+    assert session.backend is backend  # built, and the session's to let go
 
     session.close()
 

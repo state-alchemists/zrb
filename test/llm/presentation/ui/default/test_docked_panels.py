@@ -1,11 +1,11 @@
 """The three panels docked into the real layout, and what each one costs.
 
-They used to be `Float`s anchored just above the input. A float covers the
-transcript, and while it holds the focus the transcript underneath cannot even
-be scrolled — the reply the question was about could not be read. So no panel
-floats: `AskUserQuestion` and the sub-agent picker stand in the input frame's
-place (nothing typed reaches the input while either is up), and `/btw`, which
-keeps typing alive, docks above an input that stays visible.
+A panel floating just above the input covers the transcript, and while it holds
+the focus the transcript underneath cannot even be scrolled — the reply the
+question was about cannot be read. So no panel floats: `AskUserQuestion` and the
+sub-agent picker stand in the input frame's place (nothing typed reaches the
+input while either is up), and `/btw`, which keeps typing alive, docks above an
+input that stays visible.
 """
 
 from __future__ import annotations

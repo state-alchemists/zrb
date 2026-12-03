@@ -17,6 +17,7 @@ The agent's tools and what feeds them: web search, hooks, skill and agent discov
   - [Search Priority](#search-priority)
   - [Directory Structure](#directory-structure)
 - [LSP Server Selection](#lsp-server-selection)
+- [Git Worktrees](#git-worktrees)
 - [Shell Command Judge](#shell-command-judge)
 - [Sandbox Configuration](#sandbox-configuration)
 

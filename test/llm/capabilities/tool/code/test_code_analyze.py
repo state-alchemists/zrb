@@ -18,7 +18,6 @@ def _stub_agent_builder():
 def temp_code_dir(tmp_path):
     d = tmp_path / "test_code_tool"
     d.mkdir()
-    # Create some dummy code files
     (d / "main.py").write_text("def main(): print('hello')")
     (d / "util.py").write_text("def helper(): return 42")
     return str(d)
@@ -343,11 +342,11 @@ def _code_sandbox(project, deny_dir):
 
 @pytest.mark.asyncio
 async def test_analyze_code_skips_a_deny_root_under_the_directory(tmp_path):
-    """The gate judged `path=tmp_path`, which is not itself denied.
+    """The gate judges `path=tmp_path`, which is not itself denied.
 
     AnalyzeCode then reads every file beneath it with a sub-agent, so a
     deny-read root under the passed parent — and a workspace symlink into one —
-    must not reach that sub-agent. Regression: only the argument was checked.
+    must not reach that sub-agent. Checking only the argument is not enough.
     """
     from zrb.llm.capabilities.sandbox import sandbox_policy
 

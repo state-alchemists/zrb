@@ -2,10 +2,10 @@
 
 A command may leave a child running with the output pipes in hand — a server, a
 watcher, a daemon — and that child outlives the shell by design. Waiting for
-the pipes to reach EOF before reading the exit code turned that into a hang:
-the run sat for the whole `execution_timeout` (an hour by default) and the
-timeout path then killed the process group, including the very child the task
-meant to leave running.
+the pipes to reach EOF before reading the exit code makes that a hang: the run
+sits for the whole `execution_timeout` (an hour by default), and the timeout
+path then kills the process group, including the very child the task meant to
+leave running.
 
 The child here is spawned from Python rather than from a shell, so the case is
 covered on Windows too, where the suite also runs.

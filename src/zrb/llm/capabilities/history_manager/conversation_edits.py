@@ -2,13 +2,10 @@
 
 `/save` keeps the live conversation under a new name, and `/rewind` drops the
 messages a restored snapshot did not have. Both are one shape — read the stored
-messages, write a different set back — and both were spelled out inline in the
-slash-command handlers, which made two UI commands the authority on how a
-conversation is written.
-
-The operations live here, beside the store and its naming, so anything that
-holds a history manager can copy or truncate without reaching up into another
-layer. Nothing here knows about a task, a session or a UI.
+messages, write a different set back — and live here, beside the store and its
+naming, so anything that holds a history manager can copy or truncate without
+reaching up into another layer. Nothing here knows about a task, a session or a
+UI.
 """
 
 from __future__ import annotations

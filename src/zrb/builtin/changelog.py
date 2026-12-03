@@ -126,7 +126,7 @@ async def _summarize(ctx, repo_dir, template, tag, previous, model):
     from zrb.llm.engine.agent import create_agent  # lazy: pydantic_ai is a heavy extra
 
     log, stat, date = await _collect_log(ctx, repo_dir, tag, previous)
-    # Pre-fill the values we already know; the LLM fills the section details.
+    # Pre-fill the values already known; the LLM fills the section details.
     skeleton = (
         template.replace("{tag}", tag)
         .replace("{previous_tag}", previous or "(initial release)")
@@ -173,7 +173,8 @@ async def _collect_log(ctx, repo_dir, tag, previous):
         # Initial release: _EMPTY_TREE is a tree object, not a commit.
         # Space-separated (not `..`) lets git diff two tree-ish objects directly.
         stat_args = ["diff", "--stat", _EMPTY_TREE, tag, "--"]
-    # Stat is non-fatal — suppress its output since we fall back to "" on error.
+    # Stat is non-fatal: a failed run yields an "[git error..." string, which
+    # the check below replaces with "", so its output is suppressed.
     stat = await _git(ctx, repo_dir, stat_args, silent=True)
     if stat.startswith("[git error"):
         stat = ""

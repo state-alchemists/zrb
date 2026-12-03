@@ -2,9 +2,9 @@
 
 # White-labeling: Creating a Custom CLI
 
-Zrb is designed to be a flexible framework. You can package your Zrb tasks and configurations into a Python library, effectively creating a completely custom, branded command-line interface powered by the Zrb engine under the hood.
+Package your Zrb tasks and configuration into a Python library and you get a custom, branded command-line interface running on the Zrb engine.
 
-This is perfect for distributing internal tooling to your company (e.g., creating an `acme-cli` instead of users typing `zrb`).
+That is how a company distributes internal tooling: users type `acme-cli` instead of `zrb`.
 
 ---
 

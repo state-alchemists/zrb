@@ -60,8 +60,8 @@ def test_create_agent_hands_the_tool_arguments_to_a_two_argument_yolo():
 
 
 def test_create_agent_still_calls_a_single_argument_yolo_with_one_argument():
-    """The single-argument callable is the shape published before arguments
-    were passed through; it keeps working rather than raising a `TypeError`."""
+    """A single-argument `yolo` callable must keep working rather than raising a
+    `TypeError`; callers written against that signature are still supported."""
     seen = []
 
     def decide(tool_def):

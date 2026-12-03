@@ -38,10 +38,10 @@ def _patched_agent(agent_cls):
 
     The stub replaces `create_agent` at its import site in the hook executor,
     which is where the hook asks for one. Patching `sys.modules["pydantic_ai"]`
-    instead was a no-op: `agent/common.py` binds `Agent` when it is imported, so
-    a later swap of the module never reached the call — and it also took away
-    the package's `__path__`, so the `pydantic_ai.mcp` import on the way through
-    `agent/types.py` failed. Both are why this helper's tests were red.
+    instead is a no-op: `agent/common.py` binds `Agent` when it is imported, so
+    a later swap of the module never reaches the call — and the swap also takes
+    away the package's `__path__`, so the `pydantic_ai.mcp` import on the way
+    through `agent/types.py` fails.
     """
     return (
         patch("zrb.llm.capabilities.hook.execution.creator.resolve_configured_model"),
@@ -417,12 +417,10 @@ print(len(resolve_agent_hook_tools(["Read"])), "zrb.llm.orchestration.common_too
 def test_a_hook_resolves_a_built_in_tool_with_no_host_imported():
     """A hook fires outside any task run, so its lookup cannot go through a host.
 
-    The sub-agent manager was the only thing that answered "what is `Read`?",
-    and the registry behind it was seeded by `zrb.llm.orchestration.common_tools` — an
-    orchestration module a hook could reach only by importing the layer above
-    it. A fresh interpreter that never imports it is the proof that the built-in
-    set is the engine's: the hook reads `tool_registry`, which
-    `agent/tool_seed.py` fills as the hook imports it.
+    The built-in set is the engine's: the hook reads `tool_registry`, which
+    `agent/tool_seed.py` fills as the hook imports it, rather than reaching
+    `zrb.llm.orchestration.common_tools` in the layer above. A fresh interpreter
+    that never imports that module is the proof.
     """
     result = subprocess.run(
         [sys.executable, "-c", _NO_HOST_PROBE],
@@ -440,8 +438,7 @@ def test_a_hook_resolves_a_tool_a_host_registered_on_the_manager():
     """A host's own registration is part of what delegation offers.
 
     `SubAgentManager.append_tool` is public, and a hook naming such a tool in
-    its `tools:` list resolved it before this module stopped importing the
-    manager. It still does: the manager is read through
+    its `tools:` list must resolve it. The manager is read through
     `shared/delegation_api.py`, which the subagent package registers into, so
     the agent package never imports the layer above it.
     """

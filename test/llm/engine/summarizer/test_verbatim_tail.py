@@ -1,10 +1,10 @@
 """The kept tail is rendered to plain text, except a trailing deferred call.
 
-Covers the behavior ADR-0041 (revised) describes: `split_history` no longer
-avoids a tool call/return pair, because the kept tail is folded into the
-summary turn as readable text instead of being resent as separate structured
-messages. The one exception is a still-unresolved (deferred) tool call, which
-must stay in native message form for pydantic-ai to resume it.
+Per ADR-0041 (revised): `split_history` may break a tool call/return pair,
+because the kept tail is folded into the summary turn as readable text instead
+of being resent as separate structured messages. The one exception is a
+still-unresolved (deferred) tool call, which must stay in native message form
+for pydantic-ai to resume it.
 """
 
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -59,10 +59,12 @@ def _structured_parts(messages) -> list:
 
 @pytest.mark.asyncio
 async def test_a_resolved_tool_pair_spanning_almost_the_whole_history_is_still_kept():
-    """Regression: a call paired with a return near the very end used to force
-    `to_keep` to come back empty — no split was both within the tail budget
-    and safe for the pair, so the whole history summarized as one chunk. The
-    budget-only split now keeps a tail regardless, rendered as text."""
+    """A resolved pair spanning almost the whole history still leaves a kept tail.
+
+    No split is both within the tail budget and safe for the pair, so the split
+    is made on budget alone and the tail is rendered as text rather than
+    summarized into one chunk.
+    """
     call = ModelResponse(
         parts=[ToolCallPart(tool_name="read_file", args={}, tool_call_id="1")]
     )

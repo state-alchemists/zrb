@@ -1,8 +1,8 @@
 """`AnyUI`'s side-effect hooks: declared abstract, defaulted by the mixin.
 
-Callers used to ask a UI whether it had a hook before calling it. The hooks are
-declared now, so these tests pin that `AnyUI` carries no body for any of them
-and that each default in `UIStateDefaultsMixin` is what the absent hook meant.
+The hooks are declared on `AnyUI`, so these tests pin that it carries no body
+for any of them and that each default in `UIStateDefaultsMixin` is what the
+absent hook meant.
 """
 
 import pytest

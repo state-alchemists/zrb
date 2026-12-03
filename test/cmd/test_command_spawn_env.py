@@ -1,8 +1,7 @@
 """`_spawn` must treat an explicit env_map as the child's whole environment.
 
-The bug was `(env_map or os.environ)`: an empty mapping is falsy, so a caller
-that meant "this child inherits nothing" silently got the parent's whole
-environment instead.
+An empty mapping means the child inherits nothing; it must not fall back to
+`os.environ` merely because an empty mapping is falsy.
 """
 
 from unittest.mock import AsyncMock, MagicMock, patch

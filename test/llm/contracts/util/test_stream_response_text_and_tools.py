@@ -100,7 +100,8 @@ class TestStreamEventHandlerTextCollapse:
         assert "💬 Response" in collapsed_text
 
     def test_carriage_return_in_a_delta_does_not_truncate_the_full_text(self):
-        "Same regression as thinking's: `full` must be accumulated at the"
+        """A carriage return in a delta must not truncate the accumulated text:
+        both the text before it and after it stay in `full`."""
         print_fn = MagicMock()
         on_collapse = MagicMock()
         handler = StreamEventHandler(print_fn=print_fn, on_text_collapse=on_collapse)
@@ -191,8 +192,8 @@ class TestStreamEventHandlerTextCollapse:
         on_text_collapse.assert_called_once()
 
     def test_without_hooks_text_still_streams_and_nothing_raises(self):
-        """Regression guard: a UI that never opts in (std_ui, Telegram, ...)
-        behaves exactly as before — text just streams, nothing collapses."""
+        """A UI that never opts in (std_ui, Telegram, ...) behaves the same: text
+        just streams, nothing collapses."""
         print_fn = MagicMock()
         handler = StreamEventHandler(print_fn=print_fn)
         from pydantic_ai import ToolCallPart

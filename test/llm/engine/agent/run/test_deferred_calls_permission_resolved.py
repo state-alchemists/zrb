@@ -1,9 +1,9 @@
 """An approval's answer reaches the hooks, not only the question.
 
-`PermissionRequest` fires while the user is being asked and `PostToolUse` only once the tool
-has finished, so the moment the answer arrives had no event at all. These tests pin the two
-things a listener depends on: that the event arrives at all, and that "asked, nobody answered"
-does not arrive as "denied".
+`PermissionRequest` fires while the user is being asked and `PostToolUse` only
+once the tool has finished, so the moment the answer arrives needs its own
+event. These tests pin the two things a listener depends on: that the event
+arrives at all, and that "asked, nobody answered" does not arrive as "denied".
 """
 
 import json

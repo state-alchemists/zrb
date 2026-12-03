@@ -73,7 +73,6 @@ class TestSearxngSearch:
         result = searxng_search("test query", page=2, safe_search=1, language="fr")
 
         assert result == {"results": ["item"]}
-        # Verify params were passed correctly
         call_kwargs = mock_get.call_args
         assert call_kwargs[1]["params"]["pageno"] == 2
         assert call_kwargs[1]["params"]["safesearch"] == 1
@@ -280,7 +279,6 @@ class TestBraveSearch:
 
         result = brave_search("test", api_key="custom-key")
         assert result == {"results": []}
-        # Verify custom key was used
         call_kwargs = mock_get.call_args
         assert call_kwargs[1]["headers"]["x-subscription-token"] == "custom-key"
 
@@ -403,7 +401,6 @@ class TestSerpapiSearch:
 
         result = serpapi_search("test", api_key="custom-key")
         assert result == {"organic_results": []}
-        # Verify custom key was used
         call_kwargs = mock_get.call_args
         assert call_kwargs[1]["params"]["api_key"] == "custom-key"
 

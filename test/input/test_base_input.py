@@ -163,8 +163,8 @@ def test_base_input_update_shared_context_snake_case_conflict():
 
 
 def test_base_input_update_shared_context_snake_case_conflict_message():
-    """Regression: the snake_case-conflict error was missing an `f` prefix,
-    so the message showed the literal text "{snake_key}" instead of the key."""
+    """The snake_case-conflict error names the key it conflicts on, not the
+    literal text "{snake_key}"."""
     inp = ConcreteInput("my-input")  # snake_case: my_input
     shared_ctx = SharedContext()
     shared_ctx.input["my_input"] = "existing"

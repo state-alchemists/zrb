@@ -11,9 +11,8 @@ One line is not from the log: the resume line reads the session's own history
 and says what the next turn would cost to pick it back up (`read_resume`). Every
 other number here describes a turn that has already been paid for.
 
-No argument means every recorded run, not just this conversation — "what have I
-spent" is asked far more often than "what did this conversation spend", and
-`session` is one word away.
+No argument means every recorded run, not just this conversation; `session` is
+one word away.
 """
 
 from __future__ import annotations
@@ -162,10 +161,9 @@ def _component_section(records: list[UsageRecord]) -> list[str]:
 
     The table above is per model, because a model is what a provider bills for;
     this is per caller, because "the turn cost 120k" and "the memory reviewer
-    cost 40k of it" are two questions about the same money. A window where
-    everything was the conversation's own rounds gets no section — one row
-    saying so is a line to read and nothing to learn, and every log written
-    before this field existed is such a window.
+    cost 40k of it" are two questions about the same money. A window where every
+    record reads back as the conversation's own rounds gets no section: one row
+    saying so is a line to read and nothing to learn.
     """
     grouped = _group_by_component(records)
     if len(grouped) < 2:
@@ -208,7 +206,7 @@ def _group_by_component(records: list[UsageRecord]) -> dict[str, list[UsageRecor
 
 
 def _context_section(records: list[UsageRecord]) -> list[str]:
-    """Where the turns' opening requests spent their input, by our own counter.
+    """Where the turns' opening requests spent their input, by the local counter.
 
     Only the first round of a turn carries a composition — the request it
     describes is the one prepared before the loop started — so this covers the
@@ -276,9 +274,8 @@ def _fire_lines(compactions: list[UsageRecord]) -> list[str]:
     """Why each recent compaction ran — the fact its cost alone cannot show.
 
     Newest first and capped: a window can hold dozens, and what the trigger is
-    doing now is the question worth answering. A line written before this field
-    existed has no reason, and saying so is better than a reader taking it for
-    a turn that wandered in.
+    doing now is the question worth answering. A record with no reason says so,
+    rather than reading as a turn that wandered in.
     """
     ordered = sorted(compactions, key=lambda record: record.timestamp, reverse=True)
     lines = ["    fires (newest first)"]

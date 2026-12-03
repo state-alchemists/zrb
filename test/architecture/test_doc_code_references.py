@@ -385,8 +385,8 @@ def test_a_link_title_is_not_read_as_part_of_the_path():
 def test_a_link_written_in_angle_brackets_is_still_checked():
     """`[x](<a page.md>)` is a repository path spelled to hold a space.
 
-    Angle brackets used to exempt the target from the check, so a dead link
-    written this way was not resolved at all and passed silently.
+    Angle brackets must not exempt the target: a dead link written this way has
+    to be resolved like any other.
     """
     assert _link_targets_in("[x](<missing page.md>)") == ["missing page.md"]
     assert _link_targets_in("[x](<../adr/adr-0041.md>)") == ["../adr/adr-0041.md"]

@@ -341,7 +341,6 @@ class TestFileSearchTruncation:
             patch("zrb.llm.capabilities.tool.file.search.CFG") as mock_cfg,
         ):
 
-            # Create many matching files
             for i in range(20):
                 (tmp_path / f"match_{i}.txt").write_text("needle")
 
@@ -367,11 +366,11 @@ def _sandboxed(project, deny_dir):
 
 
 def test_a_deny_root_under_the_searched_parent_is_skipped(tmp_path):
-    """The gate judged `path=tmp_path`, which is not itself denied.
+    """The gate judges `path=tmp_path`, which is not itself denied.
 
     `search_files` then opens every file beneath it, so passing a parent of a
     deny-read root — `path=~` reaching `~/.ssh` — must not surface the files
-    inside that root. Regression: only the argument was checked.
+    inside that root. Checking only the argument is not enough.
     """
     project = tmp_path / "proj"
     project.mkdir()
@@ -464,8 +463,8 @@ def test_a_disabled_policy_leaves_the_scan_unchanged(tmp_path):
 
 @pytest.mark.asyncio
 async def test_grep_of_a_parent_of_a_deny_root_never_starts_ripgrep(tmp_path):
-    """`Grep(path=parent)` used to hand the whole root to rg, which matched a
-    deny-root file's content before the per-file filter could drop it."""
+    """`Grep(path=parent)` must not hand the whole root to rg, which would match
+    a deny-root file's content before the per-file filter could drop it."""
     from zrb.llm.engine.agent.common import create_safe_wrapper
 
     project = tmp_path / "proj"

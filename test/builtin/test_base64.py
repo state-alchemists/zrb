@@ -73,7 +73,7 @@ async def test_decode_base64_invalid_raises_clear_error():
 
 @pytest.mark.asyncio
 async def test_validate_base64_of_binary():
-    # Base64 of non-UTF-8 binary must validate (the old text-only check failed here).
+    # Base64 of non-UTF-8 binary must validate, not be rejected as text.
     import base64 as _b64
 
     blob = _b64.b64encode(bytes([0xFF, 0xFE, 0x00, 0x80])).decode()

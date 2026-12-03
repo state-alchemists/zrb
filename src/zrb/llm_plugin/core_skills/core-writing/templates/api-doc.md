@@ -117,7 +117,7 @@ curl -X <METHOD> https://api.example.com<path> \
 - **Document the interface, not the implementation.** Users don't care that the function uses a hash map internally; they care what they pass in and get out.
 - **Examples are mandatory.** A doc without an example is a doc nobody can use.
 - **Be specific about types.** `dict[str, int]` beats `dict`. `list[User]` beats `list`.
-- **Note errors at the boundary.** Document what makes the function raise, not what it does once it has.
+- **Note errors at the boundary.** Document what makes the function raise, not what it does once it has raised.
 - **Don't restate the signature in prose.** "This function takes a string and returns an integer" is noise — the signature already says that.
 - **Keep examples runnable.** Copy-paste should work. If it requires setup, show the setup.
 - **One-sentence summary in imperative or descriptive voice — be consistent across the file.** Pick one style and stick to it.

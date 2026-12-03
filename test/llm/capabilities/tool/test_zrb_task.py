@@ -46,7 +46,6 @@ class TestListZrbTaskTool:
         """Test that function has docstring."""
         func = create_list_zrb_task_tool()
         assert func.__doc__ is not None
-        # Check for key concepts in docstring (case-insensitive)
         doc_lower = func.__doc__.lower()
         assert "discover" in doc_lower or "lists" in doc_lower
 
@@ -63,7 +62,6 @@ class TestListZrbTaskTool:
         """Test listing tasks with a valid group."""
         func = create_list_zrb_task_tool()
 
-        # This will list tasks, may return error if group not found
         result = func(group_name="builtin")
         assert isinstance(result, str)
 
@@ -118,8 +116,6 @@ class TestRunZrbTaskTool:
 
         result = await func(task_name="nonexistent_task_xyz_123")
         assert isinstance(result, str)
-        # The task doesn't exist, should return some response (error or not found)
-        # The actual behavior depends on run_shell_command
         assert len(result) >= 0  # Just verify it returns a string
 
     @pytest.mark.asyncio
@@ -127,7 +123,6 @@ class TestRunZrbTaskTool:
         """Test running a task with args."""
         func = create_run_zrb_task_tool()
 
-        # This will fail because the task doesn't exist
         result = await func(
             task_name="nonexistent_task", args={"arg1": "value1"}, timeout=5
         )
@@ -138,8 +133,6 @@ class TestRunZrbTaskTool:
         """Test that timeout parameter is accepted."""
         func = create_run_zrb_task_tool()
 
-        # Timeout should be passed to run_shell_command
-        # Since task doesn't exist, it will fail but should accept timeout
         result = await func(task_name="test_task", timeout=10)
         assert isinstance(result, str)
 

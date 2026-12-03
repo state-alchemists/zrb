@@ -69,9 +69,10 @@ async def test_a_child_that_outlives_the_shell_can_still_be_killed():
     """The recorded shell exit does not make the handle finished while a child
     it left behind still holds the pipes.
 
-    `kill` used to read `process.returncode` alone, so it answered "already
-    exited" and never signalled the group that still had the child in it. The
-    handle then stayed registered with its readers for the life of the process.
+    `kill` reads the group, not `process.returncode` alone: answering "already
+    exited" from the returncode never signals the group that still has the child
+    in it, and the handle stays registered with its readers for the life of the
+    process.
     """
     registry = get_shell_background_registry()
     handle = await _start_bg("sleep 30 & echo SPAWNED", "leaves a child")

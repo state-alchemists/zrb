@@ -16,7 +16,7 @@ def resolve_custom_commands(
         AnyCustomCommand | Callable[[], AnyCustomCommand | list[AnyCustomCommand]]
     ],
 ) -> list[AnyCustomCommand]:
-    """Resolve custom command list, calling any callable factories."""
+    """Resolve the custom command list, calling any callable factories."""
     resolved: list[AnyCustomCommand] = []
     for cmd in raw_commands:
         if callable(cmd):
@@ -60,7 +60,7 @@ def run_custom_command(
     if match is None:
         return None
     custom_cmd, kwargs = match
-    # getattr: duck-typed commands written before `handle` existed lack it.
+    # getattr: a duck-typed command need not define `handle`.
     handle = getattr(custom_cmd, "handle", None)
     if handle is None:
         reply = None
@@ -97,7 +97,8 @@ def get_custom_command_match(
     for custom_cmd in custom_commands:
         if cmd_name == custom_cmd.command:
             provided_args = parts[1:]
-            # Join residue arguments if more provided than expected
+            # Fold residue arguments into the last one when more were provided
+            # than the command declares.
             if len(provided_args) > len(custom_cmd.args):
                 num_args = len(custom_cmd.args)
                 if num_args > 0:

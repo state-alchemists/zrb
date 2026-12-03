@@ -58,8 +58,8 @@ class TestChatSessionManagerListing:
             mock_cfg.LLM_HISTORY_DIR = str(history_dir)
             mock_cfg.WEB_SESSION_PAGE_SIZE = 10
 
-            # We must update the internal history manager to point to the new dir
-            # because the manager instance already exists.
+            # The manager instance already exists, so point its history
+            # manager at the new dir.
             original_hm = manager.history_manager
             manager.set_history_manager(
                 FileHistoryManager(history_dir=str(history_dir))

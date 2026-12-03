@@ -74,7 +74,6 @@ class TestTerminalApprovalChannelWithHandler:
 
         result = await channel.request_approval(context)
 
-        # Should be approved with override args from response handler
         assert result.approved is True
         assert result.override_args == {"new": "args"}
 

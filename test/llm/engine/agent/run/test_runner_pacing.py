@@ -3,7 +3,7 @@
 `LLM_MAX_REQUEST_PER_MINUTE` is documented as "Max API requests per minute". A
 turn with tool calls makes one request per round inside a single `agent.run()`,
 so pacing the turn once — before its first request, from the pre-tool history —
-left every round after it unrecorded and undershot the budget by that number of
+leaves every later round unrecorded and undershoots the budget by that many
 rounds. These run a whole turn against an in-memory model (`TestModel`, no
 provider) and count what the limiter was asked for.
 """
@@ -87,8 +87,8 @@ async def test_the_turn_measures_its_first_request_and_the_rounds_count_themselv
 async def test_a_request_with_no_prompt_text_is_paced_too():
     """A turn can arrive with no words of its own and still asks the model.
 
-    It used to return before `acquire` when the prompt was empty, so the
-    request it made was neither counted nor paced.
+    The request must be counted and paced rather than skipped for the empty
+    prompt.
     """
     limiter = RecordingLimiter()
     history: list[ModelMessage] = [

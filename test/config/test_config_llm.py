@@ -230,7 +230,7 @@ def test_llm_small_model(monkeypatch):
     config = Config()
     assert (
         config.SHELL == get_current_shell()
-    )  # Existing test was slightly wrong in my previous read, it seems config.SHELL defaults to get_current_shell() on Linux/Darwin
+    )  # config.SHELL defaults to get_current_shell() on Linux/Darwin
     assert config.LLM_SMALL_MODEL == "gpt-4o-mini"
 
 

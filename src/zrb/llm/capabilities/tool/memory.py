@@ -2,9 +2,7 @@
 
 There is no `log`, `diary`, `handover`, `pin` or `supersede` tool. A fact, a loop,
 a diary entry and a handover are one call with different fields, so there is one
-validation path, one refusal vocabulary and one commit rule — the journal's five
-verbs, each with its own frontmatter requirements, are what made writing cost
-attention that recall never got back.
+validation path, one refusal vocabulary and one commit rule.
 
 Writing is the *only* way a memory changes, and every write is a merge: an
 argument left out keeps its stored value. A reviewer restating a claim therefore

@@ -66,8 +66,8 @@ class _LspDiagnostic(NamedTuple):
 async def format_post_write_diagnostics(abs_path: str) -> str:
     """A ``[DIAGNOSTIC]`` block when the edit introduced errors, else ``""``.
 
-    The ``[SYSTEM SUGGESTION]`` tells the model to re-read before editing
-    again: without it, models answered the diagnostic with blind edits.
+    The ``[SYSTEM SUGGESTION]`` makes the model re-read before editing again
+    rather than editing blind.
     """
     if not os.path.isfile(abs_path):
         return ""

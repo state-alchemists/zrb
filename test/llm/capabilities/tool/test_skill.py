@@ -92,7 +92,6 @@ class TestCreateActivateSkillTool:
         func = create_activate_skill_tool(skill_manager=mock_manager)
         result = await func(skill="test-skill")
 
-        # Check header elements
         expected_dir = os.path.dirname(os.path.normpath("/test/SKILL.md"))
         assert f"Skill directory (working directory): {expected_dir}" in result
         assert "Companion files available in this directory:" in result

@@ -269,8 +269,8 @@ def test_a_run_that_cannot_list_its_messages_writes_no_request_rows(usage_dir, c
 def test_a_round_with_no_response_says_so(usage_dir, caplog):
     """A round that files nothing is not silent, so a gap can be found next time.
 
-    The round of 2026-11-22 that wrote its summed line and no request row left
-    nothing on disk to notice; this is what would have said it.
+    A round that writes its summed line and no request row must leave a warning;
+    nothing on disk would show the gap.
     """
     cursor = TurnCursor(history=[])
     sent: list[ModelMessage] = [ModelRequest(parts=[UserPromptPart(content="Hi")])]

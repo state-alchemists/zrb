@@ -4,8 +4,8 @@ A compaction does not summarize the kept tail, but it does not keep it as
 messages either: it renders the tail to one block of text, and every tool result
 in it is clipped — head and tail, the middle gone. A result under
 `LLM_MESSAGE_SUMMARIZATION_TOKEN_THRESHOLD` is never pruned to a spill file, so
-before this the middle of such a result was in neither the history nor the
-archive. The section now carries the tail whenever that render lost something.
+the clip would drop its middle from the history and from disk at once. The
+section carries the tail whenever that render lost something.
 """
 
 import os
@@ -112,10 +112,9 @@ async def test_the_archive_keeps_the_result_the_tail_only_clips(tmp_path, monkey
     """The kept tail is rendered to text, and a tool result in it is clipped.
 
     Nothing else saves that result's full text: the fat-message pass prunes only
-    what exceeds `LLM_MESSAGE_SUMMARIZATION_TOKEN_THRESHOLD`, and a result under
-    it in the tail was neither pruned nor archived — so its middle was dropped
-    from the history and from disk at the same moment, and the next session saw
-    a truncated line with nothing to open.
+    what exceeds `LLM_MESSAGE_SUMMARIZATION_TOKEN_THRESHOLD`, so a result under
+    it in the tail would be dropped from the history and from disk at the same
+    moment, and the next session sees a truncated line with nothing to open.
     """
     monkeypatch.setattr(CFG, "LLM_HISTORY_DIR", str(tmp_path), raising=False)
 
@@ -199,10 +198,9 @@ async def test_the_tail_is_aligned_when_a_pending_call_stays_structured(
     source suffix.
 
     A trailing deferred call is kept as native messages instead of being
-    rendered, and `_clipped_tail` used to receive the rendered part while
-    slicing the verbatim source by that shorter length. Every index then moved
-    by the structured part's size: the clipped result's middle was lost and the
-    turn after it — still in the history in full — was archived in its place.
+    rendered. Slicing the verbatim source by the rendered part's shorter length
+    moves every index by the structured part's size: the clipped result's middle
+    is lost and the turn after it is archived in its place.
     """
     monkeypatch.setattr(CFG, "LLM_HISTORY_DIR", str(tmp_path), raising=False)
 

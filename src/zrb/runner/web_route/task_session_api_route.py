@@ -35,7 +35,7 @@ def serve_task_session_api(  # noqa: C901 -- closure-inflated factory; radon sco
         inputs: dict[str, str],
     ) -> "NewSessionResponse":
         """
-        Creating new session
+        Create a new session for the task at *path*.
         """
         user = await get_user_from_request(web_auth_config, request)
         found = find_task(root_group, path)
@@ -68,7 +68,7 @@ def serve_task_session_api(  # noqa: C901 -- closure-inflated factory; radon sco
         limit: int = Query(default=CFG.WEB_TASK_SESSION_PAGE_SIZE, alias="limit"),
     ) -> "SessionStateLog | SessionStateLogList":
         """
-        Getting existing session or sessions
+        Get an existing session, or list the task's sessions.
         """
         user = await get_user_from_request(web_auth_config, request)
         found = find_task(root_group, path)

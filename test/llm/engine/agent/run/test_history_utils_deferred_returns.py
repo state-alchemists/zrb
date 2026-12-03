@@ -35,8 +35,8 @@ def _results(tool_call_id: str) -> DeferredToolResults:
 
 
 def test_a_legacy_retry_part_is_a_deferred_call_s_answer():
-    """Before pydantic-ai 2.60 the answer was a `RetryPromptPart`; not
-    recognizing it returns None, so the runner never commits a round that ran."""
+    """A legacy `RetryPromptPart` answers a deferred call too; not recognizing
+    it returns None, so the runner never commits a round that ran."""
     messages = [_call("d1"), _legacy_retry("d1")]
 
     assert history_through_deferred_returns(messages, _results("d1")) == messages

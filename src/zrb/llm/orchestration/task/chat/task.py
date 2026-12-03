@@ -749,12 +749,12 @@ class LLMChatTask(BaseTask):
 
     @property
     def include_default_ui(self) -> bool:
-        """Check if the default UI should be included."""
+        """Whether the default UI should be included."""
         return self._include_default_ui
 
     @include_default_ui.setter
     def include_default_ui(self, value: bool) -> None:
-        """Set if the default UI should be included."""
+        """Set whether the default UI should be included."""
         self._include_default_ui = value
 
     @property
@@ -1043,5 +1043,5 @@ class LLMChatTask(BaseTask):
     def get_ui_conversation_name(
         self, ui: "AnyUI", initial_conversation_name: str
     ) -> str:
-        """Get the current conversation name from UI or fallback to initial name."""
+        """Get the conversation name from the UI, or the initial name."""
         return self._execution.get_ui_conversation_name(ui, initial_conversation_name)

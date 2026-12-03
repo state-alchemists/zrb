@@ -145,9 +145,9 @@ async def test_a_line_longer_than_the_bound_is_cut_and_says_so(monkeypatch):
 async def test_a_long_line_is_not_counted_as_a_dropped_line(monkeypatch):
     """The cap counts lines, so one line in four pieces is still one line.
 
-    With room for a single line, the pieces used to fill the cap and push each
-    other out, so a command that printed one line was reported as having lost
-    one. A line cut for length is reported as cut, which is a different fact.
+    With room for a single line, the pieces fill that one slot rather than
+    pushing each other past the cap. A line cut for length is reported as cut,
+    a different fact from a dropped line.
     """
     monkeypatch.setattr(CFG, "CMD_BUFFER_LIMIT", 10)
 

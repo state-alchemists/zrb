@@ -230,7 +230,6 @@ class TestLLMConfigSetters:
         )
 
     def test_enable_tiktoken_setter(self, monkeypatch):
-        # Renamed from USE_TIKTOKEN (ADR-0026).
         config = Config()
         config.TIKTOKEN_ENABLED = True
         assert os.environ["ZRB_TIKTOKEN_ENABLED"] == "on"

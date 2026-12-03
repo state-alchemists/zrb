@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 
 # Events for which Claude Code injects a command hook's plain stdout into the
 # model context. For these, when a hook emits unstructured text (not the JSON
-# control protocol), we treat that text as additionalContext so a simple
+# control protocol), that text is treated as additionalContext so a simple
 # `echo "..."` hook behaves the same as in Claude Code.
 _STDOUT_CONTEXT_EVENTS = frozenset(
     {HookEvent.SESSION_START, HookEvent.USER_PROMPT_SUBMIT}
@@ -59,8 +59,8 @@ _STDOUT_CONTEXT_EVENTS = frozenset(
 
 # Per-value cap for injected CLAUDE_* env vars. The OS rejects an exec whose
 # combined args+environment exceed ARG_MAX (and a single var over MAX_ARG_STRLEN,
-# ~128 KiB). event_data can carry the whole message history, so we cap well
-# under that. stdin does not carry event_data, so a command hook can only rely
+# ~128 KiB). event_data can carry the whole message history, so the cap stays
+# well under that. stdin does not carry event_data, so a command hook can only rely
 # on the HookContext fields.
 _MAX_HOOK_ENV_BYTES = 16384
 
@@ -233,7 +233,7 @@ def _encode_stdin_payload(context: HookContext) -> bytes:
 
 
 def _resolve_hook_cwd(config: CommandHookConfig, context: HookContext) -> str | None:
-    """The directory to run the hook in, or None to inherit our own.
+    """The directory to run the hook in, or None to inherit the parent's.
 
     A "~" is expanded (the OS does not, unlike a shell) and a missing
     directory falls back to inheriting, so a display-formatted or stale cwd
@@ -317,8 +317,8 @@ def _signal_result(exit_code: int, command: str) -> HookResult:
 
     POSIX reports -N for signal N. This is almost always the terminal delivering
     SIGINT (-2, Ctrl+C) or SIGTERM (-15) to the whole process group during
-    interrupt/teardown — not a hook bug. Treat it as a quiet non-failure so a
-    normal Ctrl+C does not emit a scary "Command hook failed" error.
+    interrupt/teardown, not the hook failing. Treating it as a quiet non-failure
+    keeps a normal Ctrl+C from reporting a "Command hook failed" error.
     """
     sig_num = -exit_code
     try:

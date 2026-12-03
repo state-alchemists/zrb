@@ -32,7 +32,7 @@ def test_get_group_subcommands_with_tasks():
     mock_group.get_subtasks.return_value = ["task1", "task2"]
     mock_group.get_non_empty_subgroups.return_value = {}
 
-    # Pass empty subcommands list to ensure isolation if fix was missing
+    # A fresh list keeps this call isolated from any shared accumulator.
     subcommands = get_group_subcommands(mock_group, subcommands=[])
 
     assert len(subcommands) == 1

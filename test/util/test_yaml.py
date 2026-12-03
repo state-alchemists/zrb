@@ -138,7 +138,7 @@ def test_yaml_dump_string():
 
 
 def test_yaml_dump_scalar_trailing_dots():
-    # Some versions of PyYAML add '...\n' for scalars, our function should remove it
+    # PyYAML can end a scalar with '...\n'; `yaml_dump` must strip it.
     result = yaml_dump("test")
     assert "..." not in result
 
@@ -285,10 +285,9 @@ def test_yaml_dump_does_not_change_how_other_code_dumps_multiline_strings():
 def test_yaml_dump_multiline_with_trailing_whitespace_round_trips():
     """`yaml_dump` edits tool arguments, so it must not rewrite the value.
 
-    The block presenter used to rstrip every line and rejoin them, dropping
-    trailing spaces, a trailing tab and the final newline; the dump then read
-    back as a different string. PyYAML now falls back to a quoted (lossless)
-    scalar for content a `|` block cannot carry.
+    Content a `|` block cannot carry — trailing spaces, a tab, a blank final
+    line — falls back to a quoted, lossless scalar, so the dump reads back as
+    the same string.
     """
     obj = {"a": "line  \nnext\t\n"}
     assert yaml.safe_load(yaml_dump(obj)) == obj

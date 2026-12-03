@@ -52,9 +52,8 @@ def test_arg_pattern_matches_path():
 
 
 def test_arg_pattern_matches_worktree_path():
-    """worktree_path is salient (ADR-0061) so a custom rule can target
-    ExitWorktree's deletion target — previously invisible to arg_pattern
-    matching.
+    """`worktree_path` is salient (ADR-0061) so a custom rule can target
+    ExitWorktree's deletion target; `arg_pattern` matches against it.
     """
     policy = PermissionPolicy(
         (
@@ -133,8 +132,8 @@ def test_resolve_garbage_string_returns_none():
 def test_arg_pattern_matches_a_key_an_mcp_tool_declares(key):
     """Every shared path spelling is visible to `arg_pattern` matching.
 
-    `filePath`/`sourcePath` used to be missing, so the deny rule fell through
-    to the later allow and the call ran.
+    A spelling the matcher does not know lets the deny rule fall through to the
+    later allow and the call runs.
     """
     policy = PermissionPolicy(
         (
@@ -240,8 +239,8 @@ def test_an_unknown_action_is_refused(raw):
     """A typo must fail closed rather than fall through to YOLO.
 
     `decide` returns the first matching rule's action, and every consumer only
-    understands `allow`/`ask`/`deny`; an unrecognised string used to look like
-    "no decision" and let the call through.
+    understands `allow`/`ask`/`deny`; an unrecognised string must be refused
+    rather than read as "no decision" and let the call through.
     """
     with pytest.raises(ValueError, match="Unknown permission action"):
         resolve_policy(raw)

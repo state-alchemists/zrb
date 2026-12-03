@@ -1,6 +1,6 @@
 """AutoScreenshotBackend: the capture chain and failure hint per platform.
 
-Pillow now runs in a subprocess (`sys.executable -c`), so the subprocess mock
+Pillow runs in a subprocess (`sys.executable -c`), so the subprocess mock
 records a Pillow attempt by its argv rather than by patching `PIL.ImageGrab`
 in-process."""
 

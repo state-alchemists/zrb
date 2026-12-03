@@ -67,7 +67,6 @@ def test_content_transformer_match_fnmatch_respects_pattern():
         match="*.txt",
         transform={"old": "new"},
     )
-    # A .py file must NOT match a *.txt transformer (the old bug matched everything).
     assert transformer.match(ctx, "/path/to/file.py") is False
     assert transformer.match(ctx, "notes.txt") is True
 

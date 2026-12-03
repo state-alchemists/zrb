@@ -53,10 +53,10 @@ def test_a_floor_is_scored_by_its_prefix():
 def test_a_contract_is_scored_where_it_lives():
     """A file called `any_*.py` scores where it sits, not L0 by its name.
 
-    The glob that used to grant it L0 was a table by another name: a reader
-    could not tell from the path why a file at L4 was importable from L1. The
-    contracts a lower layer must name have moved under `contracts/` instead, so
-    these are the paths as the tree holds them.
+    A name-based glob would be a table by another name: a reader could not tell
+    from the path why a file at L4 was importable from L1. The contracts a
+    lower layer must name live under `contracts/`, so these are the paths as
+    the tree holds them.
     """
     assert _layer("presentation/ui/any_ui.py") == 4
     assert _layer("engine/agent/any_agent.py") == 2

@@ -215,13 +215,10 @@ def test_docstring_routes_file_work_to_the_file_tools():
 async def test_a_timed_out_command_leaves_its_pipes_closed(monkeypatch):
     """The timeout cancels the drain before it closes the pipes, so the tool does.
 
-    This test used to `gc.collect()` and assert the process had warned nothing
-    about an unclosed transport. `gc.collect()` breaks every unreachable cycle
-    in the process, so that assertion was never about Shell: anything opened and
-    dropped elsewhere in the session lands in it. The failure that opened this
-    issue named a `<..._SelectorSocketTransport ...>`, and nothing in the Shell
-    path opens a socket — it opens pipes. So the test asserts the only thing it
-    owns: its own transport, closed by the time the call returns.
+    The test asserts the only transport it owns: the command's pipes are closed
+    by the time the call returns. A process-wide `gc.collect()` would sweep every
+    unreachable transport in the process, not just Shell's, so it would prove
+    nothing about this path.
     """
     transports = []
     close = shell_mod.close_transport

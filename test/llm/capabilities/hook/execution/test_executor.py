@@ -87,10 +87,9 @@ async def test_executor_uses_at_most_max_workers_threads_for_a_burst():
         if thread.name.startswith("zrb-hook-")
     }
     # Two hooks ran at once above, so the pool did its job; this counts the
-    # threads it made for it. A worker beyond the pool's width would show here,
-    # while one the sampler catches mid-start only makes the count smaller —
-    # which is why it is a bound and not an equality: the equality failed on CI
-    # when a worker had not registered yet, though `started` proved it ran.
+    # threads it made. The check is a bound, not an equality: a worker the
+    # sampler catches mid-start only makes the count smaller, while one beyond
+    # the pool's width would still show here.
     assert len(hook_threads - existing_hook_threads) <= 2
 
     release.set()

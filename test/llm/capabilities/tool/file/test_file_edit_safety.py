@@ -1,14 +1,10 @@
 """An edit never leaves a working file broken.
 
-Two ways it used to. A `new_text` that omitted the newline its `old_text`
-ended with joined the following line onto the replacement, and that only
-surfaced afterwards, as a diagnostic about a file already on disk. A
-replacement that produced unparsable Python was likewise written first and
-reported second, so the caller had to repair a file it never meant to break.
-
-A third: the file was read and written with universal-newline translation, so
-on POSIX a one-line edit of a CRLF file put every one of its line endings back
-as LF. The caller asked for one line and the diff was the whole file.
+A `new_text` that omits the newline its `old_text` ended with must not join the
+following line onto the replacement, and a replacement that produces unparsable
+Python must not be written before it is reported. The file is read and written
+without universal-newline translation: on POSIX a one-line edit of a CRLF file
+must not turn every line ending back to LF.
 """
 
 import asyncio

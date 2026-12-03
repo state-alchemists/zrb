@@ -214,10 +214,8 @@ class TestChatSessionManagerCleanup:
             active_tasks = manager.get_active_tasks()
             assert len(active_tasks) == 1
             assert active_tasks[0] == task
-            # Cancel the task
             task.cancel()
             loop.run_until_complete(asyncio.sleep(0))
-            # Now task should not be in active list
             active_tasks = manager.get_active_tasks()
             assert len(active_tasks) == 0
         finally:

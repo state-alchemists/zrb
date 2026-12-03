@@ -122,9 +122,9 @@ async def test_draft_restored_on_cancel():
 
 @pytest.mark.asyncio
 async def test_a_free_text_prompt_takes_the_focus_back_from_a_panel():
-    """Regression: `/btw` grabs the focus when it opens. A free-text approval
-    that arrives afterwards must claim it back for the input, or the answer
-    would be typed into the read-only panel and never submitted."""
+    """`/btw` grabs the focus when it opens. A free-text approval that arrives
+    afterwards must claim it back for the input, or the answer would be typed
+    into the read-only panel and never submitted."""
     ui = DraftConfirmationUI()
 
     with (
@@ -174,12 +174,12 @@ async def test_no_input_field_skips_draft_stash():
 
 @pytest.mark.asyncio
 async def test_enter_answer_restores_draft():
-    """Regression: the Enter handler's buffer reset must not wipe the draft.
+    """The Enter handler's buffer reset must not wipe the draft.
 
     `handle_confirmation` clears the buffer BEFORE resolving; the answer text
     is captured first, then resolution restores the stashed draft into the same
-    buffer. Previously the reset ran after `resolve_current`, erasing the draft
-    that `_activate_next_confirmation` had just put back.
+    buffer, so the reset must not erase the draft `_activate_next_confirmation`
+    put back.
     """
     ui = DraftConfirmationUI(draft="fix the auth bug")
 
@@ -201,7 +201,7 @@ async def test_enter_answer_restores_draft():
 
 @pytest.mark.asyncio
 async def test_viewing_agent_resolves_its_own_queued_request_not_fifo_head():
-    """Regression: pressing y/n/e while viewing a sub-agent's live view must
+    """Pressing y/n/e while viewing a sub-agent's live view must
     resolve *that* agent's own pending request, even when it's not yet the
     main FIFO's current one (another agent's request arrived first)."""
     ui = ViewAwareConfirmationUI(viewing_agent_id="sub4")
@@ -284,8 +284,8 @@ async def test_viewing_agent_with_nothing_pending_does_not_steal_others_confirma
 
 @pytest.mark.asyncio
 async def test_not_viewing_any_agent_keeps_fifo_behavior():
-    """Regression guard: with no sub-agent view active, resolution is exactly
-    the pre-existing FIFO-head behavior."""
+    """With no sub-agent view active, resolution is exactly the FIFO-head
+    behavior."""
     ui = ViewAwareConfirmationUI(viewing_agent_id=None)
 
     with patch("prompt_toolkit.application.get_app"):

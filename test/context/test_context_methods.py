@@ -39,8 +39,8 @@ def test_render_types(mock_shared_ctx):
 
 
 def test_render_uses_the_task_context_not_the_shared_one(mock_shared_ctx):
-    """The task's own env is applied here, not to the shared context that
-    `Context.render` used to delegate to."""
+    """The task's own env is applied here, not to the shared context, so
+    `render` must read it here rather than delegate."""
     ctx = Context(mock_shared_ctx, "task1", 32, "icon")
     ctx.update_task_env({"MY_VAR": "hello"})
 
@@ -103,8 +103,8 @@ def test_logging_level_filtering(mock_shared_ctx):
 
 
 def test_log_warning_prints_at_default_level(mock_shared_ctx):
-    """Regression: log_warning used to compare against logging.INFO instead of
-    logging.WARNING, so it never printed at the default (WARNING) level."""
+    """`log_warning` compares against logging.WARNING, not logging.INFO, so it
+    prints at the default (WARNING) level."""
     ctx = Context(mock_shared_ctx, "task1", 32, "icon")
     mock_shared_ctx.get_logging_level.return_value = logging.WARNING
 

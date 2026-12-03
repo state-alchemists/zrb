@@ -404,7 +404,7 @@ def test_picker_render_empty_when_closed():
 
 
 def test_picker_flags_agent_with_pending_approval():
-    """Regression: with several agents in flight, the picker must show
+    """With several agents in flight, the picker must show
     *which* one has an unanswered approval request -- otherwise a user can
     pick the wrong one and think 'y' answered it (it just gets queued
     behind whichever is current instead)."""
@@ -429,14 +429,11 @@ def test_picker_flags_agent_with_pending_approval():
 
 
 def test_picker_left_arrow_closes_picker_without_touching_view():
-    """Regression: the picker can be reopened while already viewing an agent
-    (Down Arrow has no `_viewing_agent_id` guard). Left previously had no
-    binding on the picker's own control, so it fell through to the app-level
-    Left and silently exited the agent view while the picker panel stayed
-    drawn on top -- Left appeared to do nothing, and the next Escape then hit
-    the app-level handler with the view already cleared, cancelling the main
-    task instead of the sub-agent. Left on the picker's own control must only
-    close the picker, leaving whatever view was already active untouched."""
+    """The picker can be reopened while already viewing an agent (Down Arrow has
+    no `_viewing_agent_id` guard). Left on the picker's own control must only
+    close the picker, leaving whatever view was already active untouched, rather
+    than falling through to the app-level Left that exits the view and cancels
+    the main task."""
     ui = FakeUI()
     session = _session("a", buffer_text="sub-agent output")
     with patch(

@@ -154,7 +154,7 @@ async def test_llm_chat_task_non_interactive_run():
 )
 async def test_llm_chat_task_interactive_ui_trigger():
     """Test that LLMChatTask triggers UI in interactive mode."""
-    # We mock UI.run_async to avoid launching the actual terminal app
+    # Patch the terminal app so the interactive path does not open one.
     with patch(
         "zrb.llm.presentation.ui.default.ui.UI.run_async", new_callable=AsyncMock
     ) as mock_ui_run:
@@ -163,7 +163,7 @@ async def test_llm_chat_task_interactive_ui_trigger():
         shared_ctx = SharedContext()
         session = Session(shared_ctx, state_logger=MagicMock())
 
-        # We need to mock some UI attributes that might be rendered
+        # UI rendering reads attributes through `get_str_attr`; stub them.
         with patch("zrb.util.attr.get_str_attr", return_value=""):
             await task.async_run(session)
 
@@ -174,14 +174,12 @@ async def test_llm_chat_task_interactive_ui_trigger():
 async def test_llm_chat_task_tool_factories():
     """Test tool and toolset factory resolution via public execution."""
 
-    # Create a real callable function instead of MagicMock
     async def mock_tool_func():
         return "mock_tool_result"
 
     async def mock_tool_in_toolset_func():
         return "mock_toolset_result"
 
-    # Create proper mock objects with required attributes
     mock_tool = mock_tool_func
     mock_tool_in_toolset = mock_tool_in_toolset_func
 
@@ -207,7 +205,6 @@ async def test_llm_chat_task_tool_factories():
 async def test_llm_chat_task_setters():
     """Test various setter methods of LLMChatTask via public execution."""
 
-    # Create real callable functions instead of MagicMock
     async def setter_tool_func():
         return "setter_tool_result"
 
@@ -237,7 +234,6 @@ def test_llm_chat_task_approval_channels_property():
     """Test that the approval_channels property works on LLMChatTask."""
     task = LLMChatTask(name="test-task")
 
-    # Set approval channel programmatically
     channel = NullApprovalChannel()
     task.approval_channels = [channel]
 
@@ -248,7 +244,6 @@ def test_llm_chat_task_set_uis():
     """Test that set_uis works on LLMChatTask."""
     task = LLMChatTask(name="test-task")
 
-    # Set UI programmatically
     mock_ui = MagicMock(spec=AnyUI)
     task.set_uis([mock_ui])
 
@@ -259,7 +254,6 @@ def test_llm_chat_task_ui_factories_property():
     """Test that the ui_factories property works on LLMChatTask."""
     task = LLMChatTask(name="test-task")
 
-    # Set UI factory programmatically
     def mock_factory(*args, **kwargs):
         return MagicMock(spec=AnyUI)
 
@@ -302,11 +296,9 @@ def test_ordered_collection_verbs_round_trip(stem, plural):
 
 def test_a_user_can_swap_the_prompt_manager_after_the_task_is_defined():
     """Channel 3 — a per-task argument overrides one host."""
-    # Arrange — a task defined before any user config, as builtin/ does
     task = LLMChatTask(name="chat")
     replacement = PromptManager(prompt_registry=PromptRegistry())
 
-    # Act — what a zrb_init.py does
     task.prompt_manager = replacement
 
     assert task.prompt_manager is replacement
@@ -346,7 +338,6 @@ def test_llm_chat_task_init_with_approval_channel():
     channel = NullApprovalChannel()
     task = LLMChatTask(name="test-task", approval_channel=channel)
 
-    # Verify initialization works - behavior tested through async_run
     assert task.name == "test-task"
 
 
@@ -355,7 +346,6 @@ def test_llm_chat_task_init_with_ui():
     mock_ui = MagicMock(spec=AnyUI)
     task = LLMChatTask(name="test-task", ui=mock_ui)
 
-    # Verify initialization works - behavior tested through async_run
     assert task.name == "test-task"
 
 

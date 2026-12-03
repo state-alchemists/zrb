@@ -2,9 +2,10 @@
 
 `conversational_summarizer.md` is what the model is asked to produce;
 `_SUMMARY_SECTIONS` is what the machinery validates, and `_SUMMARY_DROP_ORDER`
-is the order in which it gives sections up under cap pressure. The two drifted
-silently before: the prompt asked for six sections that restated each other, and
-nothing failed when a name was changed in one place only.
+is the order in which it gives sections up under cap pressure. Nothing in the
+prompt and nothing in that validation catches a section name changed in one
+place only, and a prompt asking for sections that restate each other still
+passes.
 """
 
 import pathlib

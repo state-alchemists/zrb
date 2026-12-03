@@ -1,5 +1,4 @@
-"""Locks in three conventions AGENTS.md documents but nothing previously
-enforced mechanically, repo-wide:
+"""Locks in three conventions AGENTS.md documents, repo-wide:
 
 1. A part reaches its owner or a sibling only through a public property or
    method — never a raw `_private` attribute on another object (AGENTS.md's

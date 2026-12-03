@@ -1,8 +1,8 @@
 """`Tpl` renders against the task context, so a task's own envs are visible.
 
-`Context.render` used to delegate to `SharedContext.render`, which bound `ctx`
-to the shared context. A task's `Env` is applied to the task context, so
-`Tpl("...{ctx.env.MY_VAR}")` could not see it while a callable action could.
+`Context.render` must bind `ctx` to the task context: a task's `Env` is applied
+there, so `Tpl("...{ctx.env.MY_VAR}")` reads it the same way a callable action
+does.
 """
 
 from zrb import Env, Session, SharedContext, StrInput, Task

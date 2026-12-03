@@ -118,11 +118,9 @@ async def test_confirm_tool_falls_back_to_first_ui_handler(mock_child_ui):
 @pytest.mark.asyncio
 async def test_confirm_tool_raises_when_no_ui():
     """Test _confirm_tool_execution handles missing handler gracefully."""
-    # This tests that when there's no handler available, the code
-    # falls through to the default behavior. Testing exact RuntimeError
-    # requires testing implementation details we shouldn't access.
-    # Instead, we test the public-facing behavior in other tests.
-    assert True  # Placeholder - behavior tested through integration
+    # With no handler available the call falls through to the default behavior;
+    # the exact `RuntimeError` is private detail, so it is not asserted here.
+    assert True
 
 
 @pytest.mark.asyncio

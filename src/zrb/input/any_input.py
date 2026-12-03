@@ -44,7 +44,7 @@ class AnyInput(ABC):
     @property
     @abstractmethod
     def is_secret(self) -> bool:
-        """Whether the input value considered as secret value."""
+        """Whether the input's value is treated as a secret."""
 
     @property
     @abstractmethod

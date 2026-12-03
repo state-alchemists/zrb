@@ -47,8 +47,8 @@ def test_bool_input_get_default_str_false():
 
 
 def test_bool_input_default_str_matches_html_option_value():
-    """Regression: default_str must equal an <option value> so the web UI
-    <select> keeps its selection when handleInputUpdate assigns select.value."""
+    """default_str must equal an <option value> so the web UI <select> keeps
+    its selection when handleInputUpdate assigns select.value."""
     shared_ctx = MagicMock(spec=AnySharedContext)
     shared_ctx.input = {}
     for default, expected in ((True, "true"), (False, "false")):

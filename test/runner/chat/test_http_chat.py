@@ -164,7 +164,6 @@ class TestHTTPChatApprovalChannelMore:
 
         assert channel.has_pending_approvals()
 
-        # Cancel it
         task.cancel()
         try:
             await task

@@ -180,7 +180,7 @@ class ChatRunning:
                 llm_task_core.append_ui(ui)
 
     def _resolve_custom_commands(self) -> list["AnyCustomCommand"]:
-        """Resolve custom commands, calling any callable factories."""
+        """Resolve the custom commands, calling any callable factories."""
         return resolve_custom_commands(self._llm_chat_task.custom_commands)
 
     async def run_interactive_session(

@@ -25,7 +25,7 @@ def _is_valid_uuid(id_value: str, version: int | None = None) -> bool:
 
     The version has to be compared, not handed to the parser:
     `uuid.UUID(value, version=N)` *sets* the version bits of whatever it reads,
-    so it accepted a v4 string as a v1 one. Omit *version* to accept any.
+    so it accepts a v4 string as a v1 one. Omit *version* to accept any.
     """
     try:
         parsed = uuid.UUID(id_value)

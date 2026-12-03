@@ -1,12 +1,9 @@
 """A narration line is worth the seconds it takes to finish.
 
-The staleness check that drops a line no longer worth saying used to cut a line
-already being said, mid-sentence: two tool calls in a row chopped the voice
-twice. These tests pin both halves — a line that has started finishes, a line
-that has not is still dropped — and the wiring that asks for the first.
-
-Split out of `test_player.py` and `test_feature.py`, which are at the
-test-file budget (docs/contributing/coding-conventions.md → Tests).
+The staleness check that drops a line no longer worth saying must not cut a
+line already being said, mid-sentence: two tool calls in a row would chop the
+voice twice. These tests pin both halves — a line that has started finishes, a
+line that has not is still dropped — and the wiring that asks for the first.
 """
 
 import threading

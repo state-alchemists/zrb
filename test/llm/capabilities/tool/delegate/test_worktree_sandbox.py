@@ -84,10 +84,11 @@ async def test_enter_worktree_routes_git_calls_through_sandbox(mock_subprocess):
 async def test_a_read_only_repository_names_both_writable_paths(
     mock_subprocess, monkeypatch, outside_root
 ):
-    """git records the branch inside the repository, so the worktree root alone is not enough.
+    """git records the branch inside the repository, so the worktree root alone
+    is not enough.
 
-    A sandbox list that names the worktree root *instead of* the project used to
-    fail later, with git's own "Operation not permitted" on a `.git` lock. The
+    A sandbox list that names the worktree root instead of the project fails
+    later, with git's own "Operation not permitted" on a `.git` lock. The
     repository is judged before git runs, and the message names both roots.
     """
     repo = str(outside_root / "repo")  # a path to judge, never created

@@ -250,12 +250,12 @@ def _hook_events(manager: MagicMock) -> list:
 
 @pytest.mark.asyncio
 async def test_the_hook_is_not_told_about_a_prompt_the_judge_skips(monkeypatch):
-    """Go's report: with auto-approve on, the approval was still announced aloud.
+    """An auto-approved call must not announce a prompt the judge removed.
 
     The speech feature listens on `PermissionRequest` and reads the question
-    out, so a hook that fires for a prompt the judge removed makes a person
-    hear a question nobody is waiting to have answered. The event's own
-    contract is "now that the call will prompt".
+    out, so a hook that fires for a prompt the judge skipped makes a person hear
+    a question nobody is waiting to have answered. The event's own contract is
+    "now that the call will prompt".
     """
     from zrb.llm.capabilities.hook.contracts.types import HookEvent
 

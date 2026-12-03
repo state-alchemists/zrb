@@ -144,7 +144,6 @@ async def test_search_internet_brave_threads_page(mock_brave):
 
 @pytest.mark.asyncio
 async def test_open_web_page_playwright_success(browser_path):
-    # Mock playwright
     with patch("playwright.async_api.async_playwright") as mock_playwright_ctx:
         mock_p = AsyncMock()
         mock_browser = AsyncMock()
@@ -416,7 +415,6 @@ async def test_open_web_page_conversion_failure_is_not_mislabeled_as_fetch(
 
 @pytest.mark.asyncio
 async def test_open_web_page_with_summarization(browser_path):
-    # Mock playwright and LLM orchestrators
     with (
         patch("playwright.async_api.async_playwright") as mock_playwright_ctx,
         patch("zrb.llm.capabilities.tool.web.tools.create_agent") as mock_create_agent,
@@ -444,7 +442,6 @@ async def test_open_web_page_with_summarization(browser_path):
         mock_page.content.return_value = "<html><body><h1>Title</h1><p>Content with lots of details that should be summarized.</p></body></html>"
         mock_page.eval_on_selector_all.return_value = ["https://example.com/link"]
 
-        # Mock LLM response
         mock_run_agent.return_value = ("Concise summary", [])
 
         result = await open_web_page("https://example.com", summarize=True)

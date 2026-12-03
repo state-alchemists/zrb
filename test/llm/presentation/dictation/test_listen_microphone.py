@@ -230,12 +230,11 @@ def test_to_device_reads_an_index_out_of_the_setting(setting, expected):
 
 @pytest.mark.asyncio
 async def test_a_numeric_device_setting_reaches_portaudio_as_an_index():
-    """The index the setting documents reaches PortAudio as a number (PR #561
-    review).
+    """The index the setting documents reaches PortAudio as a number.
 
     The setting is a string, and `sounddevice` reads a string as a name to match
-    among the devices it finds — so "2" was searched for as a name and matched
-    nothing: the documented index selection never opened a device.
+    among the devices it finds, so "2" matches nothing unless it is converted:
+    the documented index selection must still open a device.
     """
     utterances, captured = await _captured_stream_options(
         _listen_config(device="2"), [_block(0.0)]
@@ -293,8 +292,7 @@ async def test_a_start_that_fails_is_tried_again():
 
 @pytest.mark.asyncio
 async def test_a_failed_stream_that_will_not_close_does_not_end_the_retries(caplog):
-    """A close that fails must not lose the retry, nor the report (PR #561
-    review).
+    """A close that fails must not lose the retry, nor the report.
 
     `open_microphone` closes the stream that never started before it tries
     another. sounddevice's `ignore_errors` default swallows PortAudio's own
@@ -374,8 +372,8 @@ async def test_a_microphone_that_will_not_start_says_which_device_it_tried():
 
 @pytest.mark.asyncio
 async def test_a_start_that_fails_after_the_wait_is_cancelled_is_still_closed():
-    """Ctrl+C while `start()` stalls leaves its stream to the thread (PR #633
-    review): a start that then fails must close it, as one that succeeds is."""
+    """Ctrl+C while `start()` stalls leaves its stream to the thread: a start
+    that then fails must close it, as one that succeeds is."""
     release = threading.Event()
     streams = []
 

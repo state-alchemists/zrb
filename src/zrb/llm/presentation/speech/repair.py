@@ -2,9 +2,8 @@
 
 A reply with no `<spoken>` block is read aloud in full — the fallback is never
 silence — so a reply built around a table is heard as a table. Nothing prevents
-that at the source: the rule is prose, and an output type cannot be required
-without losing the streaming that speaks a reply while it is written (measured;
-see issue #1004).
+that at the source: the rule is prose, and requiring an output type would lose
+the streaming that speaks a reply while it is written.
 
 So the repair happens at the other end. When a reply is about to be read whole,
 the small model is asked what the listener should have heard, and that line is

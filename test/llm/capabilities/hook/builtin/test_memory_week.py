@@ -36,10 +36,9 @@ _LAST_WEEK = "2026-W45"
 def frozen_day(monkeypatch):
     """The week hook asks the store what day it is, so this file has to pin it.
 
-    Without this the hook answered a question about today's week while the days
-    below are anchored to 2026-11-10: the file passed for as long as the
-    calendar agreed with it, then moved to W46 on its own when the ISO week
-    turned over — a red suite with no code changed.
+    Without the pin, the hook would answer about the live week while the days
+    below are anchored to 2026-11-10, and the file would change with the
+    calendar.
     """
     monkeypatch.setattr(store, "today", lambda: _TODAY)
 
@@ -199,10 +198,9 @@ def test_a_week_being_lived_through_is_not_shown(store_dir):
 def test_a_week_the_calendar_does_not_have_is_ignored(store_dir):
     """A hand-edited `2026-W54` must not take the block down with it.
 
-    Reproduced before the fix: `load_weeks` accepted the file, `latest_week_note`
-    asked `week_span` for its dates, and the `ValueError` escaped
-    `render_memory_block`, which handles only `OSError` — so one bad file failed
-    every session's first turn.
+    `load_weeks` accepts the file, and `latest_week_note` asks `week_span` for
+    its dates; that `ValueError` must not escape `render_memory_block`, which
+    handles only `OSError`, or one bad file fails every session's first turn.
     """
     _note(week="2026-W54", claim="A week that does not exist.")
     _day(store.today(), "A new day.")
@@ -219,9 +217,9 @@ async def test_a_note_written_while_the_model_thinks_is_not_overwritten(
 ):
     """The check that starts the hook runs outside the lock; the write asks again.
 
-    Reproduced before the fix: two sessions both find the week owed, both call the
-    model, and the second write replaces the first — the week would say something
-    nobody chose twice.
+    Two sessions can both find the week owed and both call the model; the second
+    write must not replace the first, or the week would say something nobody
+    chose twice.
     """
     _day("2026-11-02", "Built the recall hook.")
 
@@ -309,8 +307,8 @@ async def test_the_manager_dispatches_the_hook_and_the_note_lands(
 ):
     """Through the real manager: matcher, spawn, write, drain.
 
-    The lesson #886 taught: a hook asserted only at the callable can be wired so
-    that nothing ever reaches it. This one runs the way the runner runs it.
+    A hook asserted only at the callable can be wired so that nothing ever
+    reaches it; this one runs the way the runner runs it.
     """
     _day("2026-11-02", "Built the recall hook.")
 

@@ -5,7 +5,7 @@
 turn already reported, and `LIVE_CONTEXT_ANCHOR` is the cached system prompt's
 description of the format. The other modules here hold its parts — the
 rendering and the per-turn providers — and the names below are the public
-surface, unchanged from the module this replaced.
+surface.
 """
 
 from zrb.llm.capabilities.prompt.live_context.context import (

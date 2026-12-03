@@ -26,11 +26,6 @@ SRC = REPO_ROOT / "src" / "zrb"
 # (`_is_in_windows_dir`) counts as phrased correctly.
 _QUESTION = re.compile(r"^_?(is|has|should|can|needs)_|(_enabled|_active)$")
 
-# -2 (188->186): the slop sweep deleted `_admits` in live_context (always True,
-# no caller) and `_handle_edit_response` in http_chat (a forwarder to the
-# public `handle_edit_response`).
-# -1 (185->184): `_arg_matches` now returns `(matched, recognized)` instead of a
-# bare bool, so it is no longer an offender.
 BOOL_NAMES_NOT_PHRASED_AS_A_QUESTION = 184
 
 
@@ -45,7 +40,7 @@ def _offenders() -> list[str]:
         for node in ast.walk(tree):
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            # Dunders are named by the data model, not by us.
+            # Dunders are named by the data model, not by this check.
             if node.name.startswith("__"):
                 continue
             returns = node.returns

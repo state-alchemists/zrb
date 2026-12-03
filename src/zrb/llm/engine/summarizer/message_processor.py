@@ -45,8 +45,8 @@ async def process_message_for_summarization(
     Pruning is deterministic: no model call, no paraphrase. The verbatim text
     goes to the conversation's tool-result directory and the replacement names
     that path, so the model can read what the summary left out. `agent` and
-    `insanity_threshold` are kept for callers written against the old
-    summarizer this replaced; neither is consulted any more.
+    `insanity_threshold` are unused, and stay in the signature for callers that
+    pass them.
     """
     # lazy: zrb internal (heavy via transitive)
     from zrb.llm.engine.agent.types import ModelRequest, ToolReturnPart

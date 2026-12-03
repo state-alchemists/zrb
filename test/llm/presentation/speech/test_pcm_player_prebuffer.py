@@ -142,8 +142,8 @@ def sd():
 
 
 def test_the_wait_grows_with_the_cushion():
-    """A cushion longer than the old flat second must not be capped back to
-    it: the wait is what the cushion has to be delivered inside."""
+    """A cushion longer than a second must not be capped back to it: the wait is
+    what the cushion has to be delivered inside."""
     assert prebuffer_wait_seconds(0.1) == 1.0
     assert prebuffer_wait_seconds(0.4) == 1.0
     assert prebuffer_wait_seconds(0.6) == pytest.approx(1.2)
@@ -279,8 +279,8 @@ def test_a_longer_cushion_absorbs_a_stall_in_the_audio(sd):
         _hang_up(utterance, source, player)
         return heard
 
-    thin = underruns_with(0.1)  # the hardcoded tenth the cushion replaced
-    deep = underruns_with(0.5)  # the default the cushion now asks for
+    thin = underruns_with(0.1)  # a cushion far thinner than the default
+    deep = underruns_with(0.5)  # the default cushion
 
-    assert thin >= 1  # the stall was heard on the old cushion
-    assert deep == 0  # and absorbed on the new one
+    assert thin >= 1  # a thin cushion lets the stall be heard
+    assert deep == 0  # the default absorbs it

@@ -56,9 +56,9 @@ def test_arg_pattern_ask_is_a_hard_ask_not_a_silent_fallthrough():
 def test_a_tasks_own_decision_is_wrapped_so_a_hard_ask_still_wins():
     """`dynamic_yolo` answers last: after the map is registered and a hard ask.
 
-    A task that brought its own callback registered nothing, so the deferred
-    cascade read its tools as UNKNOWN and the later `*:allow` answered for an
-    edit the user had gated (ADR-0146).
+    A task that brings its own callback must register its map first, or the
+    deferred cascade reads its tools as UNKNOWN and a later `*:allow` answers
+    for an edit the user had gated (ADR-0146).
     """
     from zrb.llm.capabilities.permission import Capability
     from zrb.llm.capabilities.tool.file import write_file
@@ -83,9 +83,9 @@ def test_a_capability_rule_still_matches_without_arguments():
 def test_a_one_argument_callback_is_given_the_tool_definition_alone():
     """`dynamic_yolo`'s documented shape takes only the tool definition.
 
-    The wrapper called every fallback as `fallback(tool_def, args)`, so an
-    `LLMTask(dynamic_yolo=allow_reads)` raised `TypeError` on the first
-    unapproved call — before the approval decision it was there to make.
+    The wrapper must call a one-argument fallback as `fallback(tool_def)`: the
+    two-argument form raises `TypeError` on the first unapproved call, before
+    the approval decision the callback is there to make.
     """
     seen: list[str] = []
 

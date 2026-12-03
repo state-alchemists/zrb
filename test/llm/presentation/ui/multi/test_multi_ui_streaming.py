@@ -198,9 +198,9 @@ async def test_multi_ui_stream_uses_append_answer_on_main_ui(multi_ui, child_ui_
 async def test_multi_ui_stream_gives_a_child_without_the_hook_its_markdown(
     child_ui_1,
 ):
-    # A channel written before `append_answer` existed: it has its own markdown
-    # step and nothing else. Losing the layout is acceptable; losing the answer
-    # is not.
+    # A markdown-only child: it has its own markdown step and no
+    # `append_answer`, so losing the layout is acceptable; losing the answer is
+    # not.
     child_ui_2 = _MarkdownOnlyChild()
     multi_ui = MultiUI([child_ui_1, child_ui_2])
     multi_ui.append_to_output = MagicMock()
@@ -219,8 +219,8 @@ async def test_multi_ui_stream_gives_a_child_without_the_hook_its_markdown(
 @pytest.mark.asyncio
 async def test_multi_ui_stream_gives_a_bare_child_the_rendered_answer(child_ui_1):
     # A minimal UI: `append_to_output` and nothing richer. Both hooks are
-    # optional, so this shape is supported and must still get the answer --
-    # review caught it losing the text entirely.
+    # optional, so this shape is supported and must still get the answer rather
+    # than lose the text.
     child_ui_2 = _MinimalChild()
     multi_ui = MultiUI([child_ui_1, child_ui_2])
     multi_ui.append_to_output = MagicMock()

@@ -7,10 +7,9 @@ back into the prompt.
 
 Ranking is word overlap with three weights, not embeddings. A fact's claim is one
 sentence about one subject, so a term in the claim is strong evidence, a term in
-the tags is weaker, and a term only in the evidence is weakest — the journal's
-word search had to rank *prose bodies*, which is why the same approach ranked a
-note seventh. Ids are matched exactly and score highest, because an id is the
-subject and re-stating one is how a claim is revised rather than duplicated.
+the tags is weaker, and a term only in the evidence is weakest. Ids are matched
+exactly and score highest, because an id is the subject and re-stating one is
+how a claim is revised rather than duplicated.
 """
 
 from __future__ import annotations
@@ -114,7 +113,7 @@ def _word_pattern(word: str) -> re.Pattern[str]:
 def _is_word_in(word: str, surface: str) -> bool:
     """Whether *word* appears in *surface* as a word, not inside a longer one.
 
-    A plain substring test read `api` out of `capital` and `db` out of
+    A plain substring test would read `api` out of `capital` and `db` out of
     `redbrick`. That is tolerable for a search the model asked for and wrong for
     a cue it did not: an unasked claim spends context and can steer the turn.
     """
@@ -221,8 +220,8 @@ def _fact_score(
     """How well *fact* answers *wanted*, by where each word was found.
 
     A word is matched whole, the same rule `is_about_the_subject` applies: a
-    substring test read `all` out of `small` and `Alloy`, so one common fragment
-    scored every claim that happened to contain it and buried the claim that was
+    substring test would read `all` out of `small` and `Alloy`, so one common
+    fragment would score every claim that contained it and bury the claim that is
     actually about the subject.
     """
     if fact.id.lower() in wanted:

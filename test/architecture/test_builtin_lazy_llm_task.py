@@ -1,14 +1,13 @@
 """The chat task is registered without importing the stack that builds it.
 
-Every command imports `zrb.builtin`, so the chat task's module — an
-`LLMChatTask` built out of pydantic and pydantic-ai — used to be paid by every
-run: measured at ~0.21s of the ~0.30s `zrb --help` costs, and ~0.53s -> ~0.28s
-for the listing once the module is deferred.
+Every command imports `zrb.builtin`, so a module-level import of the chat
+task's module — an `LLMChatTask` built out of pydantic and pydantic-ai — would
+make every command pay for that stack.
 
 Three things have to hold at once, and each one fails silently on its own:
 
 - `import zrb.builtin` loads no `zrb.llm` module. A single module-level import
-  in any built-in module brings the whole tree back; `changelog.py` had one.
+  in any built-in module brings the whole tree back.
 - The CLI still lists the task, in the `llm` group and as the top-level alias.
   A stand-in that registers nowhere drops the group from `--help` with exit 0.
 - The stand-in agrees with the task it stands for. Its name, description and

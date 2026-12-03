@@ -117,8 +117,8 @@ async def test_validate_uuid_v5():
 async def test_validate_uuid_version_is_checked_not_rewritten():
     """A versioned validator must reject another version's UUID.
 
-    `uuid.UUID(value, version=N)` *sets* the version bits, so before this the
-    version-bearing check passed for every version.
+    `uuid.UUID(value, version=N)` *sets* the version bits, so the validator must
+    compare the version the value carries, not the one it was asked for.
     """
     u1 = str(uuid.uuid1())
     u3 = str(uuid.uuid3(uuid.NAMESPACE_DNS, "example.com"))

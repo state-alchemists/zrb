@@ -36,7 +36,7 @@ The page is a claim, not proof. SEO- and GEO-optimized pages shape content for e
 |----------|------|
 | **Always** | Technical specifications, code, version numbers, dates, named sources — each tied to its origin on the page |
 | **If relevant** | Use cases, configuration options, installation and troubleshooting steps |
-| **Omit** | Marketing claims, testimonials, company history, visual design, boilerplate, and any figure with no named source |
+| **Omit** | Marketing claims, testimonials, company history, visual design, boilerplate, and any figure with no named source relayed as fact |
 
 ---
 

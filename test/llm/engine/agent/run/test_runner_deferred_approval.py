@@ -11,7 +11,7 @@ def _run_from(agen_func):
     """Wrap an async generator function into an ``agent.run(event_stream_handler=...)`` mock.
 
     ``agen_func`` keeps yielding the same events every test already
-    constructs, ending with ``AgentRunResultEvent(result=...)`` (the old
+    constructs, ending with ``AgentRunResultEvent(result=...)`` (the
     ``run_stream_events()`` shape). Real pydantic-ai's ``event_stream_handler``
     never receives that trailing event -- it's ``run_stream_events()``'s own
     addition, synthesized by its consumer-facing iterator after the

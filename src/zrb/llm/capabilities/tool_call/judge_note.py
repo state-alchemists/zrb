@@ -22,7 +22,7 @@ JUDGE_SAFE = "safe"
 JUDGE_CAUTION = "caution"
 #: The command destroys or exfiltrates something, or asks for the sandbox.
 JUDGE_DANGEROUS = "dangerous"
-#: The judge did not finish, or answered in no shape we can read. Never safe.
+#: The judge did not finish, or answered in no shape zrb can read. Never safe.
 JUDGE_UNKNOWN = "unknown"
 
 # One reason, not a paragraph. Long enough for "deletes build/ with no undo",

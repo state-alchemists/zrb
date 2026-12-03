@@ -94,8 +94,7 @@ def test_complete_set_value_arg_normalizes_lowercase_name(monkeypatch):
 def test_complete_set_value_arg_serializes_a_list_value(monkeypatch):
     """A list-valued setting is offered as the comma-separated text its cast
     reads back, so selecting it round-trips to the same list -- not Python-list
-    syntax (``['/set']``) that the field would parse as one bracketed entry
-    (round-3 review)."""
+    syntax (``['/set']``) that the field would parse as one bracketed entry."""
     from zrb.config.config import CFG
 
     monkeypatch.setenv("ZRB_LLM_UI_COMMAND_SET", "/set, /configure")

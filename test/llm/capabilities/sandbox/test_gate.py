@@ -262,10 +262,10 @@ async def test_gate_allows_a_resume_whose_repository_is_read_only(
 ):
     """A resume lists worktrees and selects one; `cwd` is not a write there.
 
-    Regression: `cwd` was write-checked on every EnterWorktree call, so a resume
-    with an explicit writable list — the worktree allowed, the repository not —
-    was refused although nothing was going to be written. Creating a worktree is
-    judged by the tool itself, on the repository root git resolves from `cwd`.
+    A resume with an explicit writable list — the worktree allowed, the
+    repository not — must not be refused for `cwd`; nothing is going to be
+    written. Creating a worktree is judged by the tool itself, on the repository
+    root git resolves from `cwd`.
     """
     from zrb.llm.engine.agent.common import create_safe_wrapper
 

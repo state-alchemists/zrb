@@ -14,11 +14,10 @@ generated URLs use `/blob/<version>/...` rather than `/blob/v<version>/...`.
 
 `README.pypi.md` is a build artifact; it should be in `.gitignore`.
 
-Every read and write below names its encoding and newline explicitly. Without
-that, Python falls back to the locale encoding, which is cp1252 on a Windows
-runner -- and README.md's first emoji then raises UnicodeDecodeError. The
-`newline="\\n"` keeps the generated file byte-identical whichever platform
-builds it, instead of gaining CRLFs on Windows.
+Every read and write below names its encoding and newline explicitly: the
+locale default is cp1252 on a Windows runner, which cannot encode README.md's
+first emoji, and `newline="\\n"` keeps the generated file byte-identical
+whichever platform builds it.
 """
 
 from __future__ import annotations

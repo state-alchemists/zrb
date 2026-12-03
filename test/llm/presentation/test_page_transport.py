@@ -121,8 +121,8 @@ def test_a_local_transport_beside_a_named_server_is_refused(monkeypatch):
 
 
 def test_a_local_transport_is_refused_when_the_server_arrives_later(monkeypatch):
-    """`/set LLM_FACE_SERVER_URL ...` moves the voice mid-session, so the
-    registration that was fine before is the contradiction now."""
+    """`/set LLM_FACE_SERVER_URL ...` moves the voice mid-session, so a
+    registration made with no server named must be refused once one arrives."""
     _clear_url(monkeypatch)
     page_transport.use_page_transport(LocalTransport())
     _set_url(monkeypatch, REMOTE_URL)

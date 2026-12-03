@@ -91,7 +91,6 @@ class TestConfigSetters:
         assert os.environ["ZRB_BUILTIN_TASKS_ENABLED"] == "off"
 
     def test_show_unrecommended_command_warning_setter(self, monkeypatch):
-        # Renamed from WARN_UNRECOMMENDED_COMMAND (ADR-0026).
         config = Config()
         config.SHOW_UNRECOMMENDED_COMMAND_WARNING_ENABLED = True
         assert os.environ["ZRB_SHOW_UNRECOMMENDED_COMMAND_WARNING_ENABLED"] == "on"

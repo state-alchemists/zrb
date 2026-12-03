@@ -240,7 +240,7 @@ def test_the_compaction_section_names_the_limit_each_fire_answered(usage_dir):
     assert "315 of 300 message(s)" in out
     assert "prompt 54.9k" in out
     # The default window is the whole log, which is never rotated, so a stamp
-    # without the year cannot tell two same-day fires a year apart apart.
+    # without the year cannot tell two same-day fires a year apart.
     assert record.timestamp.astimezone().strftime("%Y-%m-%d %H:%M") in out
 
 
@@ -294,8 +294,8 @@ def test_a_window_spent_by_two_things_says_how_much_each(usage_dir):
 def test_the_component_header_sits_over_its_rows(usage_dir):
     """A heading owns two spaces and a section's rows own four, the header included.
 
-    The header was indented to two while its rows were indented to four, so every
-    column label sat two characters to the left of the column it named.
+    A header indented to two above rows indented to four sits two characters to
+    the left of the column it names.
     """
     records = [
         _record(component=COMPONENT_MAIN),

@@ -236,7 +236,7 @@ def _get_session_group(process: asyncio.subprocess.Process) -> int | None:
 
     Verified with the OS while *process* runs. Once it is reaped, POSIX never
     reuses a live group's id as a pid, so a process holding that pid means
-    the group has ended. Never our own group.
+    the group has ended. Never zrb's own group.
     """
     if not (hasattr(os, "killpg") and hasattr(os, "getpgid")):
         return None

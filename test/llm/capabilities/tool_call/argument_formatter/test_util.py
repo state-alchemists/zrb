@@ -74,23 +74,18 @@ class TestFormatDiff:
         old_content = "short"
         new_content = long_line
 
-        # Test with narrow terminal width
         result = format_diff(old_content, new_content, "test.txt", term_width=60)
 
-        # Should wrap the long line
         assert "```diff" in result
         assert "```" in result
-        # The line should be wrapped (multiple lines with continuation markers)
         lines = result.split("\n")
-        # Count lines with '+' marker (additions)
         plus_lines = [line for line in lines if line.startswith("+")]
-        # With wrapping, we might have multiple continuation lines
         assert len(plus_lines) >= 1
 
     def test_format_diff_auto_detects_wide_terminal(self):
         """Auto width detection must use the stdin-aware get_terminal_size.
 
-        Regression: the TUI redirects stdout/stderr fds to a capture pipe, so
+        The TUI redirects stdout/stderr fds to a capture pipe, so
         shutil.get_terminal_size() (stdout-only) falls back to 80 and long diff
         lines wrap at ~62. The robust helper recovers the real width. Patching
         it here proves format_diff reads that width (no-op if it were shutil).
@@ -133,12 +128,10 @@ class TestFormatDiff:
         new_content = "line1\nmodified2\nline3\nmodified4\nline5"
         result = format_diff(old_content, new_content, "test.txt")
 
-        # Should show both modifications
         lines = result.split("\n")
         minus_count = sum(1 for line in lines if line.startswith("-"))
         plus_count = sum(1 for line in lines if line.startswith("+"))
 
-        # Two deletions and two additions
         assert minus_count >= 2
         assert plus_count >= 2
 

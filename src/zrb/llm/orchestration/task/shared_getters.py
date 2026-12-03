@@ -147,8 +147,8 @@ def make_skip_approval_decision(
 
     *fallback* may be a task's own `dynamic_yolo`, and the documented shape of
     one takes only the tool definition. It is called with what it accepts, never
-    with the arguments it rejects: an `LLMTask` with a one-argument callback used
-    to raise `TypeError` here, before any approval decision was made.
+    with the arguments it rejects: a one-argument callback given the arguments
+    raises `TypeError` before any approval decision is made.
     """
     call_fallback: Callable[..., bool] = (
         fallback
@@ -175,14 +175,14 @@ def resolve_skip_approval(
 ) -> Callable[..., bool]:
     """The skip decision for a task whose yolo is a plain attribute.
 
-    Registers the capability map the decision reads first: a bare `LLMTask` used
-    to register none, so `edit:ask` read every tool as UNKNOWN and the later
-    `*:allow` answered instead. Yolo is snapshotted — it is a `BoolAttr` here,
-    not `LLMChatTask`'s live xcom.
+    Registers the capability map the decision reads first: without it,
+    `edit:ask` reads every tool as UNKNOWN and the later `*:allow` answers
+    instead. Yolo is snapshotted — it is a `BoolAttr` here, not
+    `LLMChatTask`'s live xcom.
 
     ``override`` is a task that brought its own decision (`dynamic_yolo`). Its
     map is registered all the same — the deferred cascade looks a tool up by
-    name, and the task that registered nothing had every capability-keyed rule
+    name, and a task that registers nothing has every capability-keyed rule
     fall through — and the override is wrapped, so a hard ask is still refused
     before it answers.
     """

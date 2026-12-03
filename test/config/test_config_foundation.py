@@ -162,9 +162,8 @@ def test_get_log_level():
 
 
 def test_enable_builtin_tasks_old_env_name_is_inert(monkeypatch):
-    # LOAD_BUILTIN was renamed to BUILTIN_TASKS_ENABLED (ADR-0026 verb-first
-    # alignment) as a clean break in 2.64.0, pre-release — the old
-    # The verb-first key is the only supported env name.
+    # The verb-first key is the only supported env name; the old one is inert
+    # (ADR-0026).
     monkeypatch.setenv("ZRB_LOAD_BUILTIN", "0")
     monkeypatch.delenv("ZRB_BUILTIN_TASKS_ENABLED", raising=False)
     config = Config()
@@ -172,8 +171,8 @@ def test_enable_builtin_tasks_old_env_name_is_inert(monkeypatch):
 
 
 def test_show_unrecommended_command_warning_old_env_name_is_inert(monkeypatch):
-    # WARN_UNRECOMMENDED_COMMAND was renamed to SHOW_UNRECOMMENDED_COMMAND_WARNING_ENABLED
-    # The verb-first key is a clean break (ADR-0026).
+    # The verb-first key is the only supported env name; the old one is inert
+    # (ADR-0026).
     monkeypatch.setenv("ZRB_WARN_UNRECOMMENDED_COMMAND", "0")
     monkeypatch.delenv("ZRB_SHOW_UNRECOMMENDED_COMMAND_WARNING_ENABLED", raising=False)
     config = Config()
@@ -241,9 +240,8 @@ def test_banner(mock_version, monkeypatch):
 def test_config_properties_access():
     from zrb.config.config import CFG
 
-    # Access all properties to boost coverage
+    # Every config getter must resolve without error.
     # LLM properties
-    # _ = CFG.LLM_PROVIDER # Removed
     _ = CFG.LLM_MODEL
     _ = CFG.LLM_BASE_URL
     _ = CFG.LLM_API_KEY
@@ -305,7 +303,6 @@ def test_config_properties_access():
 
     # UI Commands
     _ = CFG.LLM_UI_COMMAND_ATTACH
-    # _ = CFG.LLM_UI_COMMAND_CLEAR_HISTORY # Removed
     _ = CFG.LLM_UI_COMMAND_EXIT
     _ = CFG.LLM_UI_COMMAND_LOAD
     _ = CFG.LLM_UI_COMMAND_YOLO_TOGGLE

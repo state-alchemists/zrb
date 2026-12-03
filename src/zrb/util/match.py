@@ -65,9 +65,10 @@ def fuzzy_match(text: str, pattern: str) -> tuple[bool, float]:
 def _find_subsequence_range(
     hay: str, needle: str, start: int = 0
 ) -> tuple[int, int] | None:
-    """
-    Try to locate needle in hay as a subsequence starting at `start`.
-    Returns (start_index, end_index) where end_index is the index AFTER the last matched character.
+    """Locate *needle* in *hay* as a subsequence starting at *start*.
+
+    Returns `(start_index, end_index)`, where `end_index` is one past the last
+    matched character.
     """
     if not needle:
         return start, start

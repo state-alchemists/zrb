@@ -237,8 +237,8 @@ def test_start_server_reports_every_credential_problem_at_once(monkeypatch, caps
 def test_start_server_allows_every_spelling_of_loopback(monkeypatch, host):
     """Loopback is decided by parsing the address, not by string equality.
 
-    Exact matching rejected `0:0:0:0:0:0:0:1` and `127.0.0.2`, which bind to
-    loopback and nothing else, while auth was off — an availability regression
+    `0:0:0:0:0:0:0:1` and `127.0.0.2` bind to loopback and nothing else, and
+    exact matching would reject them while auth is off — an availability loss
     with no security benefit.
     """
     from zrb.runner.cli import cli

@@ -1,10 +1,10 @@
 """An open the audio service never answers must not hold the speech lock.
 
-On 2026-11-10 a wedged CoreAudio device left `Pa_OpenStream` waiting on the HAL
-mutex, and it was called while the speech lock was held: every later sentence
-waited its thirty seconds and was dropped, so the session went silent and the
-only symptom was silence. `_open_stream_in_time` gives that call a deadline,
-closes a stream that arrives after it, and reports the device unusable.
+A wedged CoreAudio device leaves `Pa_OpenStream` waiting on the HAL mutex, and
+it is called while the speech lock is held: every later sentence waits its
+thirty seconds and is dropped, so the session goes silent and the only symptom
+is silence. `_open_stream_in_time` gives that call a deadline, closes a stream
+that arrives after it, and reports the device unusable.
 """
 
 import threading

@@ -18,9 +18,9 @@ from zrb.llm.orchestration.resumed_session import create_resumed_chat_task
 
 _SRC = Path(__file__).resolve().parents[3] / "src"
 
-# What a library has: the manager, and nothing that builds the chat task. The
-# lazy import used to live inside `create_llm_chat_task` itself, so a caller
-# outside the web route got a task; it has to keep doing that.
+# What a library has: the manager, and nothing that builds the chat task. A
+# caller outside the web route must still get a task, so the lazy import stays
+# at the point of use.
 _LIBRARY_CALLER_PROBE = """
 import sys
 
@@ -63,12 +63,10 @@ def test_a_build_becomes_the_task_a_session_runs_as():
 
 
 def test_a_library_caller_resumes_with_no_chat_task_loaded_yet():
-    """The public manager method keeps its old behaviour: it loads what it needs.
+    """A process that imported only the manager still gets a task, not a refusal.
 
-    It used to import `LLMChatTask` lazily inside itself. That import is now in
-    `resumed_session.py`, one unit across, and it still happens at the same
-    moment — so a process that only ever imported the manager gets a task
-    rather than a refusal.
+    The manager loads the chat task lazily, at resume time, through
+    `resumed_session.py`, so no caller has to import the task module first.
     """
     result = subprocess.run(
         [sys.executable, "-c", _LIBRARY_CALLER_PROBE],

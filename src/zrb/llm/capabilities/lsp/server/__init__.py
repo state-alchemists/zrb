@@ -2,7 +2,7 @@
 
 `LSPServer` drives the subprocess and `LSPServerConfig` describes one. The other
 modules here hold its parts — the operations it answers — and the names below
-are the public surface, unchanged from the module this replaced.
+are the public surface.
 """
 
 from zrb.llm.capabilities.lsp.server.server import (

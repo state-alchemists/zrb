@@ -211,9 +211,10 @@ def test_every_host_answers_every_member_of_the_role_it_hands_out():
     A host that answers the aggregate answers five roles; once the aggregate
     stops inheriting a role, the only thing keeping that role's members
     reachable is each host implementing them or taking the mixin's default.
-    Nothing used to say so, and `submit_message` vanished from `StdUI` — present
-    to the type checker, missing at the call. Same shape three times, so it is
-    checked here once: every host, every accessor, every abstract member.
+    Without this check, a host can answer a role it does not fully implement:
+    `submit_message` stays present to the type checker and missing at the call.
+    So it is checked here once: every host, every accessor, every abstract
+    member.
     """
     from zrb.llm.contracts.ui.any_ui_input import AnyUIInput
     from zrb.llm.contracts.ui.any_ui_picker import AnyUIPicker

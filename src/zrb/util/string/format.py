@@ -67,8 +67,8 @@ def _render_template(template: str, eval_expr: Callable[[str], str]) -> str:
 
     A single pass is what makes `{{{x}}}` work: the first two braces are an
     escaped `{`, the last two an escaped `}`, and the expression between them is
-    evaluated. Parking each escape as a sentinel first turned that template into
-    one expression whose text ended in the sentinel, which raised.
+    evaluated. Parking each escape as a sentinel instead would make that
+    template one expression whose text ends in the sentinel.
     """
     rendered: list[str] = []
     index = 0
@@ -87,8 +87,7 @@ def _render_template(template: str, eval_expr: Callable[[str], str]) -> str:
             close = template.find("}", index + 1)
             expression = template[index + 1 : close] if close != -1 else ""
             # `{}` and an unclosed `{` stay literal, as do nested braces: an
-            # expression is a single brace-free span, the same rule the regex
-            # this replaced enforced.
+            # expression is a single brace-free span.
             if close != -1 and expression and "{" not in expression:
                 rendered.append(eval_expr(expression))
                 index = close + 1

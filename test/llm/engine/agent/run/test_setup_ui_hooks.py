@@ -1,8 +1,8 @@
 """`setup_print_and_events` against a UI that never implemented an optional hook.
 
-The stream handler used to be wired only to the hooks a UI had. They are
-declared on `AnyUI` now, so every one is wired; for a UI that implemented none,
-the transcript must be exactly what it was with no hook wired.
+Every optional hook is declared on `AnyUI`, so the stream handler wires all of
+them; for a UI that implements none, the transcript must be exactly what it was
+with no hook wired.
 """
 
 import asyncio

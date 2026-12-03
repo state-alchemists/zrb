@@ -305,10 +305,10 @@ async def test_a_cap_the_notes_alone_would_break_drops_the_notes_not_the_summary
 
 @pytest.mark.asyncio
 async def test_a_dropped_memory_block_leaves_a_line_saying_so(monkeypatch):
-    """Silence was the bug: the session answered as though the store held nothing.
+    """A dropped memory block must leave a line saying so.
 
     The block still yields to the snapshot, but the model is told it was left
-    out, so it can search instead of assuming there is nothing to search for.
+    out, so it can search instead of assuming the store held nothing.
     """
     cap = summary_cap(8000)
     journal_index = "J" * 2000 * CHARS_PER_TOKEN

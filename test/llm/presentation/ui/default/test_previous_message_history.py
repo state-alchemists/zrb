@@ -132,8 +132,7 @@ class TestPreviousMessageHistory:
     def test_unencodable_message_is_recorded_without_raising(self, tmp_path):
         """A message the UTF-8 write cannot encode (an unpaired surrogate) is
         best-effort: persistence fails silently and the in-memory entry stays
-        recallable, so a chat turn never dies on a history write (PR #562
-        round-3)."""
+        recallable, so a chat turn never dies on a history write."""
         history = PreviousMessageHistory(history_dir=str(tmp_path))
         text = "bad \ud800 surrogate"
 

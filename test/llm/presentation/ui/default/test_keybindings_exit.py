@@ -77,7 +77,8 @@ def test_ctrl_c_without_a_running_turn_claims_no_cancellation(mock_ui, setup_bin
 def test_ctrl_d_cancelling_a_running_turn_goes_through_cancel_current_turn(
     mock_ui, setup_bindings
 ):
-    """Ctrl+D used to cut a turn and say nothing: the day lost the event."""
+    """Ctrl+D on a running turn cancels it through `cancel_current_turn`, so the
+    day records the event."""
     event = create_mock_event("")
     mock_task = MagicMock()
     mock_task.done.return_value = False

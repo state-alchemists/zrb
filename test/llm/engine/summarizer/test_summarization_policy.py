@@ -155,9 +155,10 @@ def test_the_message_window_is_a_backstop_for_short_messages():
 
 
 def test_a_split_no_longer_needs_to_avoid_a_tool_pair():
-    """The kept tail is rendered to text by the caller, not resent as
-    structured messages, so a split landing inside a tool call/return pair is
-    no longer special-cased: it is purely a token-budget cut."""
+    """A split may land inside a tool call/return pair.
+
+    The kept tail is rendered to text by the caller, not resent as structured
+    messages, so the cut is purely a token-budget decision."""
     limiter = FixedLimiter(per_message=10)
     call = ModelResponse(
         parts=[ToolCallPart(tool_name="read_file", args={}, tool_call_id="1")]
@@ -173,9 +174,9 @@ def test_a_split_no_longer_needs_to_avoid_a_tool_pair():
         result,
         ModelResponse(parts=[]),
     ]
-    # Trigger 50 -> budget 20 (2 messages): the boundary lands inside the pair
-    # (the call at index 3, its result at index 4), which the old splitter
-    # refused and snapped forward past instead.
+    # Trigger 50 -> budget 20 (2 messages): the boundary lands inside the call
+    # at index 3 / result at index 4 pair, and the split takes it rather than
+    # snapping forward to keep the pair together.
     to_summarize, to_keep = split_history(
         messages, summary_window=300, limiter=limiter, conversational_token_threshold=50
     )
@@ -186,10 +187,11 @@ def test_a_split_no_longer_needs_to_avoid_a_tool_pair():
 
 
 def test_a_tool_pair_spanning_almost_the_whole_history_still_keeps_a_tail():
-    """Regression guard: a call paired with a return near the very end used to
-    force the whole history into one chunk (`to_keep` came back empty, no
-    split was both within budget and pairing-safe). The budget-only split
-    keeps whatever the tail budget affords regardless of the pair."""
+    """A call paired with a return near the end still leaves a tail.
+
+    The split is made on budget alone, so whatever the tail budget affords is
+    kept; a pairing-safe split would come back empty and summarize the whole
+    history as one chunk."""
     limiter = FixedLimiter(per_message=10)
     call = ModelResponse(
         parts=[ToolCallPart(tool_name="read_file", args={}, tool_call_id="1")]
@@ -242,8 +244,8 @@ def test_a_smaller_budget_also_shrinks_the_retry():
 
     Threshold 100 and ratio 0.2 give a budget of 20, while the newest message
     alone is 25: the split therefore falls to the retry. Twice the ratio is 40
-    and keeps that one message; the old fixed 80% would have kept the 55-token
-    message before it as well.
+    and keeps that one message; a fixed 80% retry would keep the 55-token
+    message before it as well, undoing the smaller budget.
     """
     limiter = TextLimiter()
     messages: list = [_user("a" * 30), _user("b" * 55), _user("c" * 25)]
@@ -413,10 +415,11 @@ async def test_a_project_default_trigger_is_not_recomputed_away(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_the_split_is_printed_so_a_tail_is_never_a_guess(tmp_path, monkeypatch):
-    """The old banner printed the limits and the result, and neither said
-    whether a tail had been kept: `chunk 1/1 (366 messages)` only means "no
-    tail" if you already know that count is the summarized half. The split is
-    printed when it is decided, on both sides of it."""
+    """The split is printed when it is decided, on both sides of it.
+
+    A banner that prints only the limits and the result does not say whether a
+    tail was kept, and "1/1 chunk" means "no tail" only to a reader who already
+    knows that count is the summarized half."""
     from unittest.mock import AsyncMock, MagicMock, patch
 
     monkeypatch.setattr(CFG, "LLM_HISTORY_DIR", str(tmp_path), raising=False)

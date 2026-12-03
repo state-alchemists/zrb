@@ -174,9 +174,9 @@ class _BackgroundRegistry:
     def cancel_all(self, owner: str = "") -> None:
         """Cancel outstanding background tasks: every one, or only *owner*'s.
 
-        Session teardown passes the chat session that is ending. Without that,
-        one session leaving the process cancelled every other session's work
-        too, and a handle it still held answered "Unknown handle".
+        Session teardown passes the chat session that is ending, so one
+        session's exit cancels only its own delegations; another session's
+        handles stay reachable.
         """
         mine = [
             handle

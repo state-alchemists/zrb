@@ -1,8 +1,7 @@
 """MultiUI against a child that never implemented an optional hook.
 
 The hooks are declared on `AnyUI` with defaults, so MultiUI calls them on every
-child directly. A child that implements none of them must see exactly what the
-old probe-and-skip dispatch gave it.
+child directly. A child that implements none of them must still see each call.
 """
 
 from unittest.mock import MagicMock

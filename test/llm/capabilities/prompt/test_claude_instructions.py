@@ -135,9 +135,9 @@ def test_instructions_budget_truncates_the_nearest_file(tmp_path):
 def test_no_instructions_are_inlined_when_the_budget_cannot_fit_the_nearest(tmp_path):
     """A budget too small for the nearest file must not admit a broader one.
 
-    Regression: the loop used to `continue` past an over-budget nearest file, so
-    a small parent AGENTS.md could still be inlined — handing the model broader
-    rules while withholding the rules for the directory being edited.
+    The nearest file is the directory being edited. Inlining a small parent
+    AGENTS.md instead would hand the model broader rules while withholding the
+    rules for that directory.
     """
     parent = tmp_path / "project"
     child = parent / "service"
@@ -193,10 +193,9 @@ def test_inlining_stops_at_the_first_file_that_does_not_fit(tmp_path):
 def test_include_only_file_does_not_pay_for_its_target_twice(tmp_path):
     """CLAUDE.md holding `@AGENTS.md` must not buy AGENTS.md a second time.
 
-    Regression: the include was inlined verbatim, and `expand_prompt` — run over
-    the composed prompt when the agent is built — turned it into an Appendix
-    carrying the whole target. The project's rules rode in twice and the byte
-    budget accounted for the eleven bytes of the pointer, not the file behind it.
+    `expand_prompt` runs over the composed prompt when the agent is built, so a
+    verbatim include becomes an Appendix carrying the whole target: the project's
+    rules ride in twice, and the byte budget counts only the pointer.
     """
     from zrb.llm.contracts.util.prompt import expand_prompt
 
@@ -223,11 +222,10 @@ def test_include_only_file_does_not_pay_for_its_target_twice(tmp_path):
 def test_a_pointer_in_a_subdirectory_is_skipped_too(tmp_path):
     """A pointer more specific than its target must still be recognised.
 
-    Regression: the pointer was judged against what had been inlined so far, and
-    the walk goes most specific first — so `app/CLAUDE.md` naming `@../AGENTS.md`
-    was inlined (the parent had not been reached yet) and the parent's rules
-    arrived twice. That is the layout an agent runs in whenever it starts from a
-    subdirectory.
+    The walk goes most specific first, so `app/CLAUDE.md` naming `@../AGENTS.md`
+    is reached before the parent; judging the pointer against what has been
+    inlined so far lets the parent's rules arrive twice. That is the layout an
+    agent runs in whenever it starts from a subdirectory.
     """
     root = tmp_path / "project"
     app = root / "app"
@@ -251,10 +249,10 @@ def test_a_pointer_in_a_subdirectory_is_skipped_too(tmp_path):
 def test_a_pointer_whose_target_was_dropped_is_still_inlined(tmp_path):
     """Skipping a pointer must not cut the last route to its target's rules.
 
-    Regression: the redundancy check ran against every instruction candidate
-    rather than against what the prompt actually carries, so a pointer at a
-    parent file the byte budget then dropped was skipped anyway — and the
-    parent's rules reached the prompt by no route at all.
+    The redundancy check runs against what the prompt actually carries, not
+    against every instruction candidate: a pointer at a parent file the byte
+    budget then drops must stay inlined, or the parent's rules reach the prompt
+    by no route at all.
     """
     parent = tmp_path / "project"
     child = parent / "service"
@@ -392,9 +390,9 @@ def test_a_path_with_an_at_sign_is_not_a_second_reference(tmp_path, monkeypatch)
 
     `expand_prompt` runs over the composed system prompt and resolves every
     `@path` it finds with no budget and no project boundary. A project under
-    `@scope` used to have its own listing re-read as a reference to `<cwd>/scope`
-    — a different file, appended to the prompt with nothing in the user's view
-    to show it happened.
+    `@scope` must not have its own listing re-read as a reference to
+    `<cwd>/scope` — a different file, appended to the prompt with nothing in the
+    user's view to show it happened.
     """
     project = tmp_path / "@scope"
     project.mkdir()

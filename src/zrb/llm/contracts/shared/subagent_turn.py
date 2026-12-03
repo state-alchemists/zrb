@@ -1,10 +1,10 @@
 """One sub-agent turn, run one way.
 
 A delegated sub-agent is asked to work from two places: the delegate tool starts
-a turn, and a live session continues one after a human writes into it. Both are
-the same call into the engine under the same grant, and they had drifted — a
-different limiter, a different way of passing `yolo`, and a captured authority
-that one of them honoured and the other never had. The drift cannot be kept in
+a turn, and a live session continues one after a human writes into it. Both must
+be the same call into the engine under the same grant. Two hand-written paths
+drift — a different limiter, a different way of passing `yolo`, a captured
+authority one honours and the other does not — and that drift cannot be kept in
 step by hand, so the call exists once, here.
 
 It sits at L0 because both sides need it and neither may import the other: the

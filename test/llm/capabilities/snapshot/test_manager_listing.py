@@ -180,7 +180,7 @@ async def test_restore_snapshot_returns_false_when_no_snapshots_exist(manager):
 
 @pytest.mark.asyncio
 async def test_git_directory_in_workdir_is_preserved_after_restore(manager, workdir):
-    "Regression: empty dirs inside .git must not be deleted during sync."
+    "Empty dirs inside .git must not be deleted during sync."
     git_dir = os.path.join(workdir, ".git")
     heads_dir = os.path.join(git_dir, "refs", "heads")
     pack_dir = os.path.join(git_dir, "objects", "pack")

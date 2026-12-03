@@ -16,9 +16,9 @@ code sample all satisfy it. The floor below is a scan sanity check, not a
 ratchet — knobs are removed as well as added.
 
 Only the **canonical** key is required. This check walks `env_key`, the write
-key, so a name a setting used to have (`config/retired.py`) is deliberately
-outside it: the page names what a user should set, not every spelling the
-setting once answered to (R13).
+key, so a retired name (`config/retired.py`) is deliberately outside it: the
+page names what a user should set, not every spelling the setting once answered
+to (R13).
 """
 
 import pathlib

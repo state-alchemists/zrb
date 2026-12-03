@@ -8,9 +8,10 @@ checks that set first, above every rule, and no rule can stop it.
 Others are the harness's own defaults. Their blast radius is bounded, and a
 prompt on every call is friction that trains a user to answer without reading —
 memory writes, re-reading a tool result the user already approved producing,
-messaging a sub-agent we just started. Those register as default-approved: the
-cascade checks that set *after* the permission policy, so a user's ``ask`` or
-``deny`` rule still wins and a PreToolUse ``ask`` still forces the prompt.
+messaging a sub-agent the harness just started. Those register as
+default-approved: the cascade checks that set *after* the permission policy, so
+a user's ``ask`` or ``deny`` rule still wins and a PreToolUse ``ask`` still
+forces the prompt.
 
 Tools register next to the surface that ships them (``common_tools.py``), so
 nothing here has to know which host is running. Kept dependency-free to avoid

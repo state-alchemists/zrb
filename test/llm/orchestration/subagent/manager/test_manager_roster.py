@@ -81,12 +81,10 @@ def test_sub_agent_manager_create_agent_config():
 def test_sub_agent_manager_filter_delegate_tools():
     manager = SubAgentManager()
 
-    # 1. Create a regular tool
     def regular_tool():
         """Regular tool"""
         return "ok"
 
-    # 2. Create a delegate tool
     def delegate_tool():
         """Delegate tool"""
         return "nested"
@@ -95,7 +93,6 @@ def test_sub_agent_manager_filter_delegate_tools():
 
     manager.append_tool(regular_tool, delegate_tool)
 
-    # 3. Setup an agent definition that uses both
     agent_def = SubAgentDefinition(
         name="test-agent",
         path=".",
@@ -105,7 +102,6 @@ def test_sub_agent_manager_filter_delegate_tools():
     )
     manager.add_agent(agent_def)
 
-    # 4. Create the agent and check tools
     with patch(
         "zrb.llm.orchestration.subagent.building.create_agent"
     ) as mock_create_agent:
@@ -114,7 +110,6 @@ def test_sub_agent_manager_filter_delegate_tools():
         call_kwargs = mock_create_agent.call_args.kwargs
         resolved_tools = call_kwargs["tools"]
 
-        # Verify only regular_tool is present
         assert regular_tool in resolved_tools
         assert delegate_tool not in resolved_tools
 
@@ -210,8 +205,7 @@ def test_sub_agent_manager_filter_delegate_tools_from_factory():
 
 def test_sub_agent_manager_get_agent_definition_not_found():
     manager = SubAgentManager()
-    # manager has some default tools but no default agents registered unless scanned
-    # Since we didn't scan, it should be empty
+    # Defaults ship tools, not agents: without a scan the registry is empty.
     assert manager.get_agent_definition("non-existent") is None
 
 

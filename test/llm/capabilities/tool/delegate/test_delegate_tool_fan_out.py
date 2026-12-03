@@ -28,7 +28,6 @@ def clean_registry():
 @pytest.fixture
 def mock_sub_agent_manager():
     manager = MagicMock(spec=SubAgentManager)
-    # Setup scan return value
     agent_def = SubAgentDefinition(
         name="test-agent",
         path="path",

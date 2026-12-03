@@ -261,9 +261,9 @@ class FileHistoryManager(AnyHistoryManager):
 
         file_path, current_mtime = self._resolve_read_path(conversation_name)
 
-        # Serve from cache only while the on-disk file hasn't changed since we
-        # last synced. A differing mtime (incl. the file appearing/disappearing)
-        # means the cache is stale and we must re-read — except for dirty
+        # Serve from cache only while the on-disk file hasn't changed since the
+        # last sync. A differing mtime (incl. the file appearing/disappearing)
+        # means the cache is stale and must be re-read — except for dirty
         # entries: their content exists only in memory and is NEWER than any
         # disk state, so an external write landing between update() and save()
         # must not make load() discard it.
@@ -372,8 +372,8 @@ class FileHistoryManager(AnyHistoryManager):
                 # entry dirty and its mtime unrefreshed so it's never mistaken
                 # for safely persisted and evicted from the cache.
                 return
-            # Refresh the sync point so our own write doesn't look like an
-            # out-of-band change on the next load().
+            # Refresh the sync point so the manager's own write doesn't look like
+            # an out-of-band change on the next load().
             self._cache_mtime[conversation_name] = self._file_mtime(file_path)
             # Disk now matches the cache: the entry is evictable again.
             self._dirty.discard(conversation_name)

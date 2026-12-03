@@ -15,10 +15,10 @@ _BASH = get_windows_posix_shell() or "bash"
 
 
 class TestKillPidWithChildren:
-    """Tests for kill_pid with child processes to cover lines 210-211."""
+    """`kill_pid` terminates a process and the children it spawned."""
 
     def test_kill_pid_with_child_processes(self):
-        """Test kill_pid on a process that has child processes."""
+        """A shell's children die with it."""
         import subprocess
 
         # Start a shell that spawns a child process
@@ -40,11 +40,11 @@ class TestKillPidWithChildren:
 
 
 class TestRunCommandGracefulKill:
-    """Tests for run_command timeout/cancellation that hit the graceful kill path."""
+    """The timeout kill path when the child ignores SIGINT."""
 
     @pytest.mark.asyncio
     async def test_run_command_timeout_triggers_graceful_kill(self, monkeypatch):
-        """Test that a timeout on a stubborn process triggers forceful kill path (lines 132-139)."""
+        """A process that ignores SIGINT is force-killed after the grace window."""
         # Use a script that ignores SIGINT to force the graceful kill timeout
         # The process catches SIGINT but doesn't exit, causing TimeoutError in wait_for
         cmd = [
@@ -68,24 +68,23 @@ class TestRunCommandGracefulKill:
 
 
 class TestReadStreamPrintFallback:
-    """Tests for the print fallback path in __read_stream (lines 188-189)."""
+    """The `__read_stream` print fallback when the print method takes no kwargs."""
 
     @pytest.mark.asyncio
     async def test_run_command_with_print_method_no_end_kwarg(self):
-        """Test run_command where print method doesn't accept 'end' keyword (line 188-189)."""
+        """A print method without `**kwargs` must not break the run."""
 
         def print_no_kwargs(msg):
             # Does not accept keyword arguments - triggers the except branch
             pass
 
         cmd = ["printf", "hello\\nworld"]
-        # This should not raise even if print_method doesn't accept end=
         result, return_code = await run_command(cmd, print_method=print_no_kwargs)
         assert return_code == 0
 
 
 class TestTerminateProcessTree:
-    """Cover terminate_process branches that depend on psutil/process state."""
+    """`terminate_process` branches that depend on psutil's view of the tree."""
 
     @pytest.mark.asyncio
     async def test_terminate_process_pid_snapshot_no_such_process(self):
@@ -114,7 +113,7 @@ class TestTerminateProcessTree:
 
     @pytest.mark.asyncio
     async def test_terminate_process_grace_timeout_then_force_kills_survivors(self):
-        """A process that won't exit within grace is force-killed via kill_pid (lines 119-123)."""
+        """A process still alive after the grace window is force-killed via kill_pid."""
         proc = MagicMock()
         proc.returncode = None
         proc.pid = 5555
@@ -142,7 +141,7 @@ class TestTerminateProcessTree:
 
 
 class TestTerminatePidErrors:
-    """Cover the generic-exception branch in terminate_pid (lines 145-148)."""
+    """Unexpected errors and vanished children while terminating."""
 
     def test_terminate_pid_reports_unexpected_termination_error(self):
         """A non-NoSuchProcess error while terminating a child is reported, not raised."""
@@ -161,7 +160,7 @@ class TestTerminatePidErrors:
         assert any("Failed to terminate process 777" in m for m in printed)
 
     def test_terminate_pid_child_already_gone_is_ignored(self):
-        """A child that disappears mid-terminate (NoSuchProcess) is silently skipped (line 146)."""
+        """A child that disappears mid-terminate (NoSuchProcess) is skipped silently."""
         child = MagicMock()
         child.pid = 888
         child.terminate.side_effect = psutil.NoSuchProcess(888)
@@ -179,7 +178,7 @@ class TestTerminatePidErrors:
 
 
 class TestRunCommandKillFallbacks:
-    """Cover run_command cleanup branches (lines 230-237)."""
+    """`run_command` cleanup fallbacks when the graceful wait fails."""
 
     @pytest.mark.skipif(
         os.name != "posix", reason="os.killpg (the branch under test) is POSIX-only"
@@ -216,7 +215,7 @@ class TestRunCommandKillFallbacks:
     )
     @pytest.mark.asyncio
     async def test_timeout_killpg_raises_is_swallowed(self):
-        """If os.killpg itself raises (e.g. process already gone), it is swallowed (line 236-237)."""
+        """An `os.killpg` that raises (the process is already gone) is swallowed."""
         printed = []
         with patch("zrb.cmd.command.os.killpg", side_effect=ProcessLookupError()):
             cmd = ["sleep", "5"]
@@ -225,7 +224,7 @@ class TestRunCommandKillFallbacks:
 
 
 class TestGetCmdStdinInteractive:
-    """Cover the interactive-stdin branch (line 247) via run_command."""
+    """The interactive branch: with a tty, the child shares the real stdin."""
 
     @pytest.mark.asyncio
     async def test_interactive_uses_real_stdin_when_tty(self):
@@ -398,9 +397,8 @@ class TestBackgroundChildren:
     async def test_a_child_holding_the_pipes_does_not_hold_the_run(self):
         """The shell exits at once while its background child keeps the output
         open. The run ends with the shell — exit code and all — and leaves that
-        child running, which is what the command asked for. The old assertion
-        here was a TimeoutError: it only held because the timeout was shorter
-        than the drain grace, i.e. it tested the hang this fix removes."""
+        child running, which is what the command asked for; the open pipes must
+        not extend the run."""
         printed = []
         started_at = asyncio.get_running_loop().time()
         result, return_code = await run_command(

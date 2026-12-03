@@ -6,10 +6,10 @@ message is sent, though, the reply being waited for is the one to show — so th
 pane returns to the bottom, and the first chunk of the reply is read where the
 new text actually is.
 
-Two things were needed for that and only one was there. `resume()` marks the
-pane as following, but the append path decides "was the reader at the tail?"
-from the cursor on every chunk, so a flag alone is undone by the first chunk;
-and the hook lived on `submit_message`, which a keyboard Enter never reaches.
+Two things have to hold. `resume()` marks the pane as following, but the
+append path decides "was the reader at the tail?" from the cursor on every
+chunk, so a flag alone is undone by the first chunk; and the hook has to sit
+where a keyboard Enter reaches it, not only on `submit_message`.
 """
 
 import dataclasses
@@ -41,7 +41,6 @@ def test_sending_a_message_brings_the_pane_back_to_the_tail(mock_ui_deps):
     assert ui.output_follow.following is True
     assert _is_at_tail(ui)
 
-    # The reply's first chunk is what used to freeze the pane again.
     ui.append_to_output("the reply's first chunk\n")
     assert ui.output_follow.following is True
     assert _is_at_tail(ui)

@@ -1,11 +1,11 @@
 """Reading and writing the store.
 
 Every write runs in one transaction: take the lock, then read, then merge, then
-render, then write, then commit. The order is the point. The journal's write path
-read a note before it took its lock, so two sessions revising one subject could
-each read the old claim and the second would silently drop the first's revision —
-and with one memory directory shared by every session, worktree and install on a
-machine, that is the normal case rather than a corner.
+render, then write, then commit. The order is the point: reading before taking
+the lock lets two sessions revising one subject each read the old claim, and the
+second silently drops the first's revision. One memory directory is shared by
+every session, worktree and install on a machine, so that is the normal case
+rather than a corner.
 
 A read needs no lock: files are replaced atomically, so a reader sees the old
 document or the new one and never half of either.
@@ -455,8 +455,8 @@ def write_core(facts: list[Fact] | None = None) -> str:
 _MANAGED_PATHS = (CORE_FILE, FACTS_DIR, DIARY_DIR, WEEK_DIR, LOG_DIR, GITIGNORE_FILE)
 
 # Written inside `.git` when *this* store created the repository. A `.git` without
-# it belongs to somebody else, and adding our commits to their history is not
-# ours to do.
+# it belongs to somebody else, and this store must not add its commits to that
+# history.
 _OWNED_MARKER = os.path.join(".git", "zrb-memory")
 
 

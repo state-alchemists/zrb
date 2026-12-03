@@ -72,13 +72,12 @@ def test_documented_level_builds_through_create_ui_factory(ui_class):
 @pytest.mark.parametrize("ui_class", LEVELS, ids=lambda c: c.__name__)
 def test_documented_level_needs_no_further_overrides(ui_class):
     """A level's documented method set is the *whole* requirement."""
-    # Arrange / Act / Assert
     assert ui_class.__abstractmethods__ == frozenset()
 
 
 @pytest.mark.parametrize("ui_class", LEVELS, ids=lambda c: c.__name__)
 def test_ui_config_reaches_every_level(ui_class):
-    """`ui_config` is the keyword every UI takes — the one that broke before."""
+    """`ui_config` is the keyword every UI takes."""
     ui = build(ui_class, ui_config=UIConfig(assistant_name="Ada"))
     assert ui.assistant_name == "Ada"
 

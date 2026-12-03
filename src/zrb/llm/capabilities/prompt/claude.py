@@ -170,10 +170,9 @@ INSTRUCTION_FILENAMES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
 _MIN_INLINE_BYTES = 512
 
 # How many pointer files a chain may cross before it counts as unresolved.
-# A chain that long is a broken layout, not a route to rules — and following it
-# recursively once took prompt composition down with a `RecursionError` on a
-# tree of a thousand nested `CLAUDE.md` files. Treating it as unresolved keeps
-# the pointer inlined, which costs a line and never loses the only route.
+# A chain that long is a broken layout, not a route to rules. Treating it as
+# unresolved keeps the pointer inlined, which costs a line and never loses the
+# only route.
 MAX_POINTER_DEPTH = 16
 
 

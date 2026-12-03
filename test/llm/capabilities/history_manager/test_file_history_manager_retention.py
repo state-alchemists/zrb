@@ -88,11 +88,10 @@ def test_an_orphaned_auto_named_backup_set_is_pruned_only_when_stale(
 ):
     """A transcript renamed or removed outside the manager orphans its backup set.
 
-    Retention read only the root `.json` files, so nothing ever collected
-    `backups/<name>/` once its live file was gone. The set is now collected by
-    the same cutoff — its own newest backup decides the age — and kept while it
-    is fresh. A user-named conversation is never pruned, so its backup set is
-    not retention's to delete either.
+    Retention collects `backups/<name>/` by the same cutoff as its live file —
+    the set's own newest backup decides the age — and keeps it while fresh. A
+    user-named conversation is never pruned, so its backup set is not
+    retention's to delete either.
     """
     retention.LLM_HISTORY_BACKUP_RETAIN = 1
     manager = FileHistoryManager(str(history_dir))

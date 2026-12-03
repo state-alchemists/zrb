@@ -3,9 +3,9 @@
 A deferred `ToolCallPart` offers one handle on what the model asked for: the
 tool's name. It carries no capability tag, because the tag lives on the
 registered callable, so every part of the run that has to recognise a shell
-command compares the name itself. Three did — the approval formatter, the
-read-only auto-approve policy and the shell judge — and each then reached into
-the arguments for the command and the sandbox flag on its own, which is three
+command compares the name itself. Three need to — the approval formatter, the
+read-only auto-approve policy and the shell judge — and each would otherwise
+read the command and the sandbox flag from the arguments on its own: three
 readings of one shape and three places to update when it moves.
 
 This module is that shape, once: the tool's runtime name, the argument that

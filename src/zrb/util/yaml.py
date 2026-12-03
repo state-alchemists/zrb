@@ -97,9 +97,9 @@ def _multiline_string_presenter(dumper, data):
 
     The value is passed through unchanged, and `|` is only a request: PyYAML
     drops the block style for a quoted scalar by itself when the content cannot
-    survive a block losslessly (trailing spaces, a trailing tab). The lines used
-    to be rstripped and rejoined first, which ate trailing whitespace and the
-    final newline of a value `yaml_dump` is also used to edit.
+    survive a block losslessly (trailing spaces, a trailing tab). Rstripping and
+    rejoining the lines first would eat trailing whitespace and the final
+    newline of a value, which `yaml_dump` is also used to edit.
     """
     if "\n" in data:
         return dumper.represent_scalar("tag:yaml.org,2002:str", data, style="|")

@@ -198,9 +198,8 @@ async def test_kill_pid():
     assert psutil.pid_exists(pid)
 
     kill_pid(pid)
-    proc.wait()  # Fix ResourceWarning by waiting for it to fully terminate
+    proc.wait()  # Reap the child; skipping this leaves a ResourceWarning.
 
-    # Wait for process to terminate
     for _ in range(10):
         if not psutil.pid_exists(pid):
             break

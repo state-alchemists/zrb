@@ -229,8 +229,9 @@ class EmotionDetector:
                     self._create_classify()
                 except MODEL_ERRORS as exc:
                     if self._is_closed:
-                        # The session ended while the model loaded: nothing is
-                        # off, there is just no tone left to hear.
+                        # The session ended while the model loaded: do not mark
+                        # the detector unavailable; there is just no tone left
+                        # to hear.
                         return None
                     # Keep dictating, without tones.
                     self._unavailable_reason = _why_unavailable(exc)

@@ -35,7 +35,7 @@ async def test_handle_stream_error_transient():
 
 @pytest.mark.asyncio
 async def test_handle_stream_error_prompt_too_long():
-    # We need to mock drop_oldest_turn
+    # `drop_oldest_turn` must be observed: it is the only path that frees room.
     state = RetryState(context_retry_count=0, max_context_retries=2)
     exc = Exception("Prompt too long")
     current_history = ["turn1_user", "turn1_model", "turn2_user"]
@@ -225,7 +225,7 @@ async def test_handle_stream_error_invalid_tool_call_without_string_message():
     run_history = ["msg0"]
     print_fn = MagicMock()
 
-    # We need to mock ModelRequest and UserPromptPart
+    # The explainer is assembled from `pydantic_ai.messages`, so patch there.
     with (
         patch("pydantic_ai.messages.ModelRequest") as mock_req,
         patch("pydantic_ai.messages.UserPromptPart") as mock_part,

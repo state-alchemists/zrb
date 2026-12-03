@@ -155,8 +155,7 @@ def test_multi_ui_record_tool_call_block_uses_child_recorder_when_supported(
 ):
     """A toggle-capable child (the default TUI) gets real tracking; a child
     without that support (Telegram/SSE-shaped) still gets the collapsed line
-    via a plain append_to_output — exactly what it would have received via
-    `fprint` before this feature existed."""
+    through a plain `append_to_output`."""
     child_ui_1.record_tool_call_block = MagicMock()
     del child_ui_2.record_tool_call_block
 
@@ -174,8 +173,7 @@ def test_multi_ui_record_tool_call_block_falls_back_when_no_child_supports_it(
 ):
     """Dual-mode with no toggle-capable child at all (e.g. paired with a
     non-default UI): every child must still receive the collapsed line, not
-    silence — this is the regression the fan-out-or-fallback design exists
-    to prevent."""
+    silence."""
     del child_ui_1.record_tool_call_block
     del child_ui_2.record_tool_call_block
 

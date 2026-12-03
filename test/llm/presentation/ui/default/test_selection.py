@@ -114,7 +114,7 @@ def test_choice_window_wraps_long_question_and_bars(ui):
 def test_render_keeps_entire_long_question_and_description(ui):
     """The widget wraps the question and descriptions at word boundaries and
     never drops a word — compared on normalized whitespace, since the wrap
-    now happens here rather than at paint time."""
+    happens here rather than at paint time."""
     long_q = (
         "Which of these deployment providers best matches your compliance, "
         "latency and budget requirements for this brand-new data pipeline? "

@@ -428,7 +428,8 @@ async def run_readiness_check(session: AnySession, check: "AnyTask") -> None:
     if session.is_allowed_to_run(check) or not status.is_started:
         await run_async(check.exec_chain(session))
         return
-    # Polls; switch to a per-task completion event if shared checks get hot.
+    # Polling is enough while shared checks are rare; a per-task completion
+    # event is the next step if they get hot.
     while not (
         status.is_completed
         or status.is_permanently_failed

@@ -21,9 +21,9 @@ def patch_openai_model_response_serialization():
         # lazy: heavy third-party
         from pydantic_ai.models.openai import OpenAIChatModel
 
-        # Verify the exact attribute we are about to overwrite actually exists.
-        # A rename upstream would otherwise let us install a patch on a new/
-        # unrelated attribute (or no-op) without anyone noticing.
+        # Verify the exact attribute being overwritten exists. A rename
+        # upstream would otherwise let the patch land on a new/unrelated
+        # attribute (or no-op) without anyone noticing.
         ctx_cls = getattr(OpenAIChatModel, "_MapModelResponseContext", None)
         if ctx_cls is None or not hasattr(ctx_cls, "_into_message_param"):
             CFG.LOGGER.warning(

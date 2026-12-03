@@ -12,17 +12,6 @@ SRC = REPO_ROOT / "src" / "zrb"
 
 _BROAD = {"Exception", "BaseException"}
 
-# -9 (312->303): the RAG tool's registration loop and its config mixin were removed.
-# +1 (303->304): the speech player's audio callback must survive a listener's
-# bug of any type (a raise there would kill playback), so it cannot be narrowed.
-# -3 (304->301): three handlers around code that cannot raise were removed (a
-# wrapper around `summarize_messages`, which already catches everything; the
-# construction of a `ModelRequest`; `os.path.isdir`).
-# -1 (301->300): the two prompt-file reads share one handler.
-# -1 (299->298): the plugin scan catches `OSError`, which is what a root
-# directory, a marketplace directory and the installed-plugin index raise.
-# +1 (296->297): `retry_if` is user-supplied, so a predicate bug of any type
-# must mean "not retryable" instead of replacing the action's error.
 SWALLOWED_BROAD_EXCEPTS = 297
 
 

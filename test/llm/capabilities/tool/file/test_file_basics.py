@@ -68,12 +68,10 @@ def test_write_and_read_file(temp_dir):
     file_path = os.path.join(temp_dir, "test.txt")
     content = "hello world"
 
-    # Test write_file
     res = _w(file_path, content)
     assert "Successfully wrote to" in res
     assert os.path.exists(file_path)
 
-    # Test read_file
     read_res = _rd(file_path)
     assert content in read_res
 
@@ -214,9 +212,8 @@ def test_search_files(temp_dir):
 
 
 def test_search_files_pattern_is_keyword(temp_dir):
-    # Grep's parameter is `pattern` (matches Glob and the model's "Grep" prior),
-    # not `regex` — guards the regression where the agent's `pattern=` calls
-    # failed schema validation.
+    # Grep's parameter is `pattern` (matching Glob and the model's "Grep" prior),
+    # not `regex`: `pattern=` calls must not fail schema validation.
     with open(os.path.join(temp_dir, "f.txt"), "w") as f:
         f.write("needle here")
     res = search_files(pattern="needle", path=temp_dir)

@@ -25,7 +25,7 @@ from zrb.llm.contracts.shared.usage_log import UsageRecord
 REMEMBER = "Remember"
 FORGET = "Forget"
 SEARCH = "SearchMemory"
-# The journal section's column: an eight-character label, then a space.
+# The Memory section's column: an eight-character label, then a space.
 _LABEL_WIDTH = 9
 
 
@@ -119,7 +119,7 @@ def _window_lines(records: list[UsageRecord]) -> list[str]:
     """What the window did to the store, from the usage log's tool counts.
 
     A window that wrote nothing has no `writes` line rather than a `0 written`,
-    the way the journal section omitted a line whose events it did not hold.
+    the way the Memory section omits a line whose events it does not hold.
     """
     written = _calls(records, REMEMBER)
     forgotten = _calls(records, FORGET)

@@ -18,10 +18,8 @@ class TestTodoManager:
     def test_get_todo_file_sanitization(self, tmp_path):
         """Test that session names are sanitized for filesystem."""
         manager = TodoManager()
-        # Reset the todo directory for testing
         manager.todo_dir = tmp_path
 
-        # Test sanitization of special characters
         file_path = manager.get_todo_file("test/session:name*?.txt")
         assert "test" not in str(file_path) or "_" in str(file_path)
         assert "session" not in str(file_path) or "_" in str(file_path)
@@ -43,7 +41,6 @@ class TestTodoManager:
         manager.todos["test_session"] = todos_data
         manager.save_todos("test_session")
 
-        # Clear cache and reload
         manager.todos = {}
         loaded = manager.get_todos("test_session")
 
@@ -79,7 +76,6 @@ class TestTodoManager:
         assert result["in_progress"] == 1  # Task 2
         assert result["completed"] == 0
 
-        # Check auto-assigned IDs
         assert result["todos"][0]["id"] == "1"
         assert result["todos"][1]["id"] == "2"
         assert result["todos"][2]["id"] == "custom_id"
@@ -90,23 +86,19 @@ class TestTodoManager:
         manager.todo_dir = tmp_path
         manager.todos = {}
 
-        # Write initial todos
         initial_todos = [
             {"id": "1", "content": "Task 1", "status": "pending"},
             {"id": "2", "content": "Task 2", "status": "pending"},
         ]
         manager.write_todos("test_session", initial_todos)
 
-        # Merge with update
         merge_todos = [
             {"id": "1", "content": "Task 1 Updated", "status": "completed"},
             {"id": "3", "content": "Task 3", "status": "pending"},
         ]
         result = manager.write_todos("test_session", merge_todos, replace=False)
 
-        # Should have 3 todos (merged)
         assert result["total"] == 3
-        # Task 1 should be updated
         task1 = next(t for t in result["todos"] if t["id"] == "1")
         assert task1["content"] == "Task 1 Updated"
         assert task1["status"] == "completed"
@@ -180,7 +172,6 @@ class TestTodoManager:
         manager.todo_dir = tmp_path
         manager.todos = {}
 
-        # Create todos with mixed ID types
         todos = [
             {"id": "10", "content": "Task 10"},
             {"id": "2", "content": "Task 2"},
@@ -188,7 +179,6 @@ class TestTodoManager:
         ]
         result = manager.write_todos("test_session", todos)
 
-        # Numeric IDs should be sorted numerically
         assert result["todos"][0]["id"] == "1"
         assert result["todos"][1]["id"] == "2"
         assert result["todos"][2]["id"] == "10"
@@ -219,7 +209,6 @@ class TestTodoManagerErrorHandling:
         manager = TodoManager()
         manager.todo_dir = tmp_path
 
-        # This should work without errors
         manager.write_todos("test_session", [{"content": "Task 1"}])
 
 
@@ -298,7 +287,6 @@ class TestAsyncFunctions:
         manager.todo_dir = tmp_path
         manager.todos = {}
 
-        # Write initial with explicit IDs
         await write_todos(
             [{"id": "1", "content": "Task 1"}],
             session="merge_session_replace",
@@ -310,21 +298,18 @@ class TestAsyncFunctions:
 
         unique_session = f"merge_{uuid.uuid4().hex[:8]}"
 
-        # First write with explicit IDs
         await write_todos(
             [{"id": "1", "content": "Task 1", "status": "pending"}],
             session=unique_session,
             replace=True,
         )
 
-        # Second write with merge - add a new task
         result = await write_todos(
             [{"id": "2", "content": "Task 2", "status": "pending"}],
             session=unique_session,
             replace=False,
         )
 
-        # Verify both tasks are present (merged)
         assert result is not None
         assert "Task 2" in result
 

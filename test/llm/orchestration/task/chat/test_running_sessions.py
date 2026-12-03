@@ -167,9 +167,9 @@ async def test_run_non_interactive_session_answers_through_append_answer(runner)
     """A UI with the column-aware hook finalizes through it, not the margin one.
 
     The interactive path finalizes through `append_answer`, which is where a UI
-    that lays a run's output out in a column puts the answer. Finalizing a
-    non-interactive turn through `append_markdown` instead drew the same answer
-    at the margin.
+    that lays a run's output out in a column puts the answer. A non-interactive
+    turn must use the same hook rather than drawing the answer at the margin
+    through `append_markdown`.
     """
     ctx = MagicMock()
     ctx.shared_print = MagicMock()

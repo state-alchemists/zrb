@@ -160,9 +160,7 @@ def test_a_second_streak_in_the_same_turn_is_not_reminded_again():
 
     The reminder belongs to the turn that caused it: a model that answers it
     with three more single lookups is not told again, which is what the module
-    means by saying it once rather than every round after. Replayed over 645
-    saved conversations, the walk as it stood put 23 of its 80 reminders into a
-    stretch that had none since the reminder before it.
+    means by saying it once rather than every round after.
     """
     messages = [_prompt(), *_serial_rounds(["a.py", "b.py", "c.py"])]
     nudged = _process(messages)

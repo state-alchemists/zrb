@@ -219,13 +219,13 @@ def _thresholds(rng: random.Random, limiter: LLMLimiter, messages: list) -> list
 
 
 def _linear_budget_split(messages, limiter, budget):
-    """The pre-shortcut scan: the earliest split whose tail fits, counting each.
+    """The reference scan: the earliest split whose tail fits, counting each.
 
-    Verbatim from the code the bisected scan replaced, kept as the oracle — with
-    the measurement the splitter makes (`count_tail_tokens`), so an anchor on
-    the newest response cannot make the two disagree about what fits.
-    Returns `len(messages)` (keep nothing) rather than ``None`` when nothing
-    fits, matching `_earliest_split_within_budget`'s own contract.
+    A linear reference for the bisected implementation, using the same
+    measurement the splitter makes (`count_tail_tokens`), so an anchor on the
+    newest response cannot make the two disagree about what fits. Returns
+    `len(messages)` (keep nothing) rather than ``None`` when nothing fits,
+    matching `_earliest_split_within_budget`'s own contract.
     """
     first_fit = None
     for split_idx in range(1, len(messages)):
@@ -473,8 +473,8 @@ def test_a_usage_anchor_does_not_zero_the_tail():
     That report is the request the provider charged for, so it covers every
     message before it; read as the size of a *suffix* it means no suffix ever
     fits a budget that the history itself exceeded, and every compaction
-    replaced everything with its summary. On a real 414-message history that
-    was keep 0 versus keep 62 messages / 23,977 tokens.
+    replaces everything with its summary. The suffix must be measured on the
+    messages themselves, not on that anchor.
     """
     limiter = LLMLimiter()
     messages = _history_with_whole_history_usage(12, usage_tokens=100_000)

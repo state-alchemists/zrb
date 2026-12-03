@@ -372,7 +372,8 @@ class ChatExecution:
     def get_ui_conversation_name(
         self, ui: "AnyUI", initial_conversation_name: str
     ) -> str:
-        """Get the current conversation name from UI or fallback to initial name."""
+        """Get the current conversation name from the UI, or fall back to the
+        initial name."""
         return ui.session.conversation_session_name or initial_conversation_name
 
     def get_model(self, ctx: AnyContext) -> str | Model:

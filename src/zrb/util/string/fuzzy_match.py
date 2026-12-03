@@ -2,7 +2,10 @@
 
 
 def find_fuzzy_match(content: str, old_text: str) -> str | None:
-    """Try relaxed matching strategies in order. Returns the actual content substring or None."""
+    """Try relaxed matching strategies in order.
+
+    Returns the actual content substring, or `None`.
+    """
     for strategy in (_match_line_trimmed, _match_indentation_flexible):
         result = strategy(content, old_text)
         if result is not None:
@@ -11,7 +14,7 @@ def find_fuzzy_match(content: str, old_text: str) -> str | None:
 
 
 def _match_line_trimmed(content: str, old_text: str) -> str | None:
-    """Return actual content substring matching old_text after stripping trailing whitespace per line."""
+    """Return the content substring matching *old_text* after rstripping each line."""
     old_lines = old_text.splitlines()
     if not old_lines:
         return None
@@ -26,7 +29,8 @@ def _match_line_trimmed(content: str, old_text: str) -> str | None:
 
 
 def _match_indentation_flexible(content: str, old_text: str) -> str | None:
-    """Return actual content substring matching old_text after removing common indentation."""
+    """Return the content substring matching *old_text* after removing common
+    indentation."""
     old_lines = old_text.splitlines()
     if len(old_lines) < 2:
         return None  # single-line indent shifts are too ambiguous

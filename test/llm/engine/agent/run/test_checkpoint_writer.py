@@ -1,11 +1,9 @@
 """A checkpoint write is replaceable work: newest snapshot wins, one at a time.
 
-The runner used to spawn one write per tool round and gather them all when the
-turn ended — 19 ms and 4.3 MB of serialization each on a 406-message history,
-twenty of them for a twenty-round turn, every one writing a history that the
-next one immediately superseded. What a resumed process wants is the most recent
-complete history, so an older snapshot that a newer one has replaced can be
-dropped as long as the last one is always written.
+What a resumed process wants is the most recent complete history, so an older
+snapshot that a newer one has replaced can be dropped as long as the last one is
+always written. Writing every round's history separately spends serialization on
+snapshots the next write immediately supersedes.
 """
 
 import asyncio
@@ -134,11 +132,11 @@ async def test_a_snapshot_submitted_after_the_writer_went_idle_is_still_written(
 
 @pytest.mark.asyncio
 async def test_a_synchronous_checkpoint_failure_is_reported_at_drain(caplog):
-    """A raise from the checkpointer call used to kill the writer task.
+    """A synchronous raise from the checkpointer must be reported at `drain`.
 
-    `_in_flight` was cleared in a `finally`, so `drain` had nothing to await:
-    the failure reached only the event loop's garbage collector and the
-    snapshot was lost.
+    `_in_flight` stays set until the failure has been handled, so `drain` has
+    the work to await and reports it; a snapshot lost to the event loop's
+    garbage collector is never retried.
     """
     calls: list[list] = []
     written: list[list] = []
@@ -166,7 +164,10 @@ async def test_a_synchronous_checkpoint_failure_is_reported_at_drain(caplog):
 
 @pytest.mark.asyncio
 async def test_a_non_awaitable_checkpoint_return_is_reported_and_retried(caplog):
-    """A `checkpoint_fn` that returns None crashed `gather` the same way."""
+    """A `checkpoint_fn` that returns no awaitable is a failure, not a write.
+
+    The return is reported and the snapshot retried, like a raise.
+    """
     calls: list[list] = []
     written: list[list] = []
 

@@ -156,19 +156,17 @@ async def test_a_resolver_that_blocks_while_the_agent_is_built_still_gives_up(
 
     A resolver that blocks before the model's first `await` — a local model
     warming up, provider setup — holds the thread it runs in, not the event
-    loop. The turn then falls back to reading the reply whole, which is the
-    only outcome a missing block ever had, instead of waiting for the resolver
-    to come back.
+    loop. The turn then falls back to reading the reply whole, the outcome any
+    missing block has, instead of waiting for the resolver to come back.
 
     The resolver is held by this test and not by a sleep, so the claim is an
     ordering rather than a duration: the deadline ended the wait while the
     resolver was still inside its block, whatever the runner's clock did.
 
-    That the loop kept running meanwhile is the same kind of claim, and the one
-    a bound on elapsed time used to carry by accident. The resolver announces
-    itself on the loop from its own thread; that callback runs only if the loop
-    is free, and `returned` is still unset when it does, so a build that had
-    taken the loop could not satisfy both.
+    That the loop kept running meanwhile is the same kind of claim: the resolver
+    announces itself on the loop from its own thread; that callback runs only if
+    the loop is free, and `returned` is still unset when it does, so a build
+    that had taken the loop could not satisfy both.
     """
     loop = asyncio.get_running_loop()
     released = threading.Event()

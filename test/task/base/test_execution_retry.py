@@ -30,7 +30,7 @@ async def test_execute_action_with_retry_success():
     with patch.object(task, "get_ctx", return_value=ctx):
         # Fix: Use a MagicMock that behaves like a dict but also has methods if needed
         xcom_mock = MagicMock(spec=Xcom)
-        # Configure ctx.xcom.get to return our mock xcom
+        # Configure ctx.xcom.get to return the mock xcom
         ctx.xcom = MagicMock()
         ctx.xcom.get.return_value = xcom_mock
 

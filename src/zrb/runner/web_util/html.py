@@ -6,7 +6,7 @@ from zrb.task.any_task import AnyTask
 
 # Every builder here returns markup that the page templates insert with
 # `| safe`, so each interpolated value is escaped on the way in: names,
-# descriptions and usernames come from user code or a login form, not from us.
+# descriptions and usernames come from user code or a login form, not from zrb.
 
 
 def get_html_auth_link(user: User) -> str:

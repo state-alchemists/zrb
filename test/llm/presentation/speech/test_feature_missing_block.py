@@ -1,9 +1,9 @@
 """A reply that should have opened a `<spoken>` block and did not.
 
-The rule is prose in the prompt, and nothing else observed the reply, so
-leaving the block out used to be silent both ways: the listener heard the
-whole reply — table, code, paths — and the writer was never told. These pin
-the check and the notice it carries to the next turn.
+The rule is prose in the prompt, and nothing else observes the reply, so a
+missing block would be silent both ways: the listener hears the whole reply —
+table, code, paths — and the writer is never told. These pin the check and the
+notice it carries to the next turn.
 """
 
 import pytest

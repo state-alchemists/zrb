@@ -101,9 +101,9 @@ def test_a_side_effect_extension_after_a_block_returns_the_continuation():
     """block -> continuation -> systemMessage(replace_response=False).
 
     The continuation the block asked for is the answer. The side-effect
-    extension used to overwrite `return_extended` while the pre-continuation
-    pair stayed in `original_*`, so the final return resurrected the answer
-    from before the continuation.
+    extension records its acknowledgement without overwriting `return_extended`,
+    so the final return keeps the continuation rather than resurrecting the
+    answer from before it.
     """
     state = ExtensionState()
     pre_continuation_history = ["pre-continuation message"]
@@ -167,8 +167,8 @@ def test_a_replacing_extension_returns_the_current_pair():
 def test_two_side_effect_extensions_keep_the_first_answer():
     """side-effect -> side-effect must not freeze the first acknowledgement.
 
-    Each non-replacing extension used to refresh the frozen pair, so the second
-    one returned the first side-effect run's reply instead of the answer the
+    Each non-replacing extension must leave the frozen pair alone, or the second
+    one returns the first side-effect run's reply instead of the answer the
     user actually received.
     """
     state = ExtensionState()
@@ -204,8 +204,8 @@ def test_two_side_effect_extensions_keep_a_frozen_none_answer():
     """A nullable output's `None` is an answer, not "nothing captured yet".
 
     The first side-effect extension freezes `None`; the second must return that
-    `None` rather than its own acknowledgement, which is what `is None` as the
-    "not captured" marker used to replace it with.
+    `None` rather than its own acknowledgement, so `answer_captured` — not
+    `is None` — records that the pair was frozen.
     """
     state = ExtensionState()
     answer_history = ["the user's answer"]

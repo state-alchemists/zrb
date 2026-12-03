@@ -138,7 +138,11 @@ async def test_the_context_is_fitted_around_and_prepended_after():
 
 @pytest.mark.asyncio
 async def test_a_trim_cannot_drop_the_hook_s_context():
-    """The first finding: the context was the first message, so the trim took it first."""
+    """A trim keeps the hook's injected context even when the context is oldest.
+
+    The context is the first message, so a trim that keeps only the newest turn
+    would take it first.
+    """
 
     def fit(history, new_message, reserved_tokens=0, model=None):
         return list(history) if reserved_tokens == 0 else list(history[-1:])
@@ -155,7 +159,7 @@ async def test_a_trim_cannot_drop_the_hook_s_context():
 
 @pytest.mark.asyncio
 async def test_a_first_turn_still_sends_the_hook_s_context():
-    """The second finding: with no history, an empty fit is not a verdict on the context.
+    """With no history, an empty fit is not a verdict on the context.
 
     `fit_context_window` returns an empty history unchanged, so answering "does
     the context fit" with that answer drops what a hook injected on every first

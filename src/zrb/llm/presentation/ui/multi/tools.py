@@ -3,7 +3,8 @@
 `AnyUITools` asks a UI to open and close a call, to carry the live shell
 output, and to get a decision out of the human. Each child keeps its own
 running-tool timer and its own approval prompt, so this module forwards the
-first three and resolves the fourth by the priority `MultiUI` has always used.
+first three and resolves the fourth in the priority order
+`confirm_tool_execution` sets.
 """
 
 from typing import Any
