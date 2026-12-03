@@ -194,6 +194,8 @@ Speech starts off. Turn it on with `ZRB_LLM_SPEECH_ENABLED=on`, or with `/speech
 
 **Speaking when it is complete.** While speech is on, the agent answers with three fields — `spoken` for the ear, `body` for the screen, and `emotion` for the voice's tone. The reply is spoken once, when it is complete, rather than a sentence at a time; code, tables and links stay in `body` and are never read. A forgotten `<spoken>` marker cannot read the detail aloud, because the model writes no marker and the detail is a separate field. The spoken line is read in full, however long it is. First audio waits for the whole reply; tool calls before the answer are still announced.
 
+The screen keeps both halves: the reply is drawn as the spoken line in a blockquote, a rule, then `body` — so what was heard is still there to read back, and the transcript, `/save` and replay carry the same shape.
+
 With speech off, the agent keeps the ordinary text answer and streams as before: this shape is the voice mode, not the chat mode. Older sessions and transcripts still hold `<spoken>` blocks, and their replay still reads them.
 
 With `ZRB_LLM_SPEECH_STREAM=off`, the reply is read once the turn ends; a structured reply already waits for the end, so the setting changes nothing for it.

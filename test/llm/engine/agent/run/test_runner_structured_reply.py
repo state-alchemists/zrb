@@ -79,7 +79,7 @@ async def test_a_voice_reply_stop_payload_carries_its_ear_and_tone():
 
     assert captured["spoken"] == "The parser is fixed."
     assert captured["emotion"] == "happy"
-    assert captured["output"] == "Detail."
+    assert captured["output"] == "> The parser is fixed.\n\n---\n\nDetail."
 
 
 def _text_agent(text: str):
