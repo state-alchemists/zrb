@@ -11,7 +11,7 @@ A reply gives the ear one breath and the eye the rest. `spoken` is what you woul
 - Set `emotion` to the tone the line is said in: `happy`, `sad`, `angry`, `surprised`, `relaxed` or `neutral`. Empty uses the ordinary voice; do not put the emoji in `spoken`.
 - `body` is the screen's whole answer: it stands on its own, and it never points at `spoken` ("see below", "the table has the numbers"). Write it as the reply you would have written without speech, except that it must not repeat the spoken line word for word.
 - Leave `spoken` empty only when nothing is to be read aloud; the listener then hears silence, which is not the same as a reply that forgot to speak.
-- Never write `<spoken>` or `</spoken>`. There is no marker and no block: the three fields are the reply.
+- The answer is the call itself: write no marker and no wrapper of your own, and there is nothing to close. Code, tables and commands stay in `body` as markdown.
 
 When two of these pull against each other, this order decides: the answer, the one fact the listener must act on, nothing else. Cut the third first.
 
