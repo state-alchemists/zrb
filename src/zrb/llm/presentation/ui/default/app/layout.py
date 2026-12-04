@@ -256,17 +256,17 @@ def create_layout(
             )
         )
 
-    # The status badges (each a feature's one-line state) on a line of their
-    # own, shown only while a feature has one.
+    # The status badges (each a feature's one-line state) get a row of their
+    # own above the status bar, and the row is always there. A container that
+    # hides while nothing is shown changes the transcript's height by one line
+    # every time a feature or a hook starts and stops, and a pane that shifts
+    # under the reader reads as flicker.
     if badge_bar_text is not None:
         extra_children.append(
-            ConditionalContainer(
-                Window(
-                    height=1,
-                    content=FormattedTextControl(badge_bar_text),
-                    style="class:bottom-toolbar",
-                ),
-                filter=Condition(lambda: bool(badge_bar_text())),
+            Window(
+                height=1,
+                content=FormattedTextControl(badge_bar_text),
+                style="class:bottom-toolbar",
             )
         )
 

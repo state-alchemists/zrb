@@ -254,11 +254,12 @@ def test_at_24_rows_a_twenty_option_choice_is_capped_and_the_transcript_keeps_th
         _measure(app, ui.selection_part.choice_window, ui.output_field.window)
     )
 
-    assert panel_rows == 24 // 3 - 1
-    # The panel's 9 rows (7 of content plus its border) come out of the
-    # transcript, which keeps the rest: 24 minus the panel, the title and info
-    # bars, both spacers, the hint line and the status bar.
-    assert transcript_rows == 24 - 10 - 10
+    assert panel_rows == 6
+    # The panel stands in the input frame's place, so its framed height (content
+    # plus border) replaces those rows: what the screen spends above the
+    # transcript is the title bar (2), the info bar (4), both spacers (2), the
+    # hint line (1), the badge line (1) and the status bar (2).
+    assert transcript_rows == 24 - (panel_rows + 2) - 12
 
 
 def test_at_40_rows_a_normal_question_shows_in_full(mock_ui_deps):
@@ -282,8 +283,9 @@ def test_a_closed_btw_panel_spends_no_rows(mock_ui_deps):
     (transcript_rows,) = asyncio.run(_measure(app, ui.output_field.window))
 
     # 24 rows of screen minus the title bar (2), the info bar (4), both spacers,
-    # the input frame (3), the hint line (1) and the status bar (2).
-    assert transcript_rows == 24 - 14
+    # the input frame (3), the hint line (1), the badge line (1) and the status
+    # bar (2).
+    assert transcript_rows == 24 - 15
 
 
 def test_the_btw_panel_measures_the_same_cap(mock_ui_deps):

@@ -130,7 +130,7 @@ def test_no_room_for_context_still_shows_the_options(ui, terminal_rows):
     """On a screen too short for both, the options win: the context is dropped,
     not clipped into the option rows, and the cursor's own row is never sliced
     away."""
-    terminal_rows(18)
+    terminal_rows(19)
     spec = _spec([{"label": "Postgres"}, {"label": "SQLite"}])
     spec["context"] = _long_context()
     ui.begin_choice(spec)
