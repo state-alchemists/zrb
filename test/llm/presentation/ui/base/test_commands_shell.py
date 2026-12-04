@@ -61,14 +61,15 @@ async def test_run_shell_command_reports_discarded_background_output(ui):
 
 
 @pytest.mark.asyncio
-async def test_run_shell_command_captures_a_line_longer_than_the_default_limit(ui):
-    """A single long line must not fail the reader and kill the command."""
+async def test_run_shell_command_captures_a_line_longer_than_the_reader_limit(ui):
+    """A single long line must not fail the reader or lose its prefix."""
     python = shlex.quote(Path(sys.executable).as_posix())
-    await ui.run_shell_command(f"{python} -c 'print(\"x\" * 100000)'")
+    chars = 8 * 1024 * 1024 + 1024
+    await ui.run_shell_command(f"{python} -c 'print(\"x\" * {chars})'")
 
     output = "".join(ui.outputs)
     assert "Command finished successfully" in output
-    assert output.count("x") >= 100000
+    assert output.count("x") >= chars
 
 
 @pytest.mark.asyncio

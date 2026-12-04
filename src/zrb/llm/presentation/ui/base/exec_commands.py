@@ -6,6 +6,7 @@ Each `handle_*` returns ``True`` if the input was consumed.
 from __future__ import annotations
 
 import asyncio
+import codecs
 import time
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -36,12 +37,6 @@ from zrb.util.exception import exception_summary
 if TYPE_CHECKING:
     from zrb.llm.orchestration.task.llm_task import LLMTask
     from zrb.llm.presentation.ui.base.ui import BaseUI
-
-
-# A user command's line can be arbitrarily long. The reader's default 64 KiB
-# limit raises `ValueError` mid-line; the Shell tool uses the same bound so a
-# single capture cannot grow without end.
-_PIPE_LIMIT = 8 * 1024 * 1024
 
 
 class BaseUIExecCommands:
@@ -100,28 +95,23 @@ class BaseUIExecCommands:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 start_new_session=True,
-                limit=_PIPE_LIMIT,
             )
 
             async def read_stream(stream):
+                # Read bounded chunks, not lines: readline() clears its buffer
+                # when a line overruns the reader limit, losing the prefix of a
+                # command that writes megabytes without a newline.
+                decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
                 while True:
-                    try:
-                        line = await stream.readline()
-                    except ValueError:
-                        # A line outran its reader limit. Emit the buffered
-                        # bytes and keep draining; a failed reader would stop
-                        # the command and discard everything it wrote.
-                        chunk = await stream.read(65536)
-                        if not chunk:
-                            break
-                        self._base_ui.append_to_output(
-                            chunk.decode("utf-8", errors="replace"), end=""
-                        )
-                        continue
-                    if not line:
+                    chunk = await stream.read(65536)
+                    if not chunk:
+                        tail = decoder.decode(b"", final=True)
+                        if tail:
+                            self._base_ui.append_to_output(tail, end="")
                         break
-                    decoded_line = line.decode("utf-8", errors="replace")
-                    self._base_ui.append_to_output(decoded_line, end="")
+                    text = decoder.decode(chunk)
+                    if text:
+                        self._base_ui.append_to_output(text, end="")
 
             readers = asyncio.gather(
                 read_stream(process.stdout),
