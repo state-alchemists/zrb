@@ -1,9 +1,11 @@
+import os
 import sys
 from typing import Any
 
 from zrb.config.config import CFG
 from zrb.config.web_auth_config import web_auth_config
 from zrb.context.any_context import AnyContext
+from zrb.context.any_shared_context import AnySharedContext
 from zrb.context.shared_context import SharedContext
 from zrb.group.any_group import AnyGroup
 from zrb.group.group import Group
@@ -73,7 +75,10 @@ class Cli(Group):
                 print(result)
             return result
         finally:
-            run_command = self._get_run_command(node, node_path, task_str_kwargs)
+            shared_ctx = session.shared_ctx if session is not None else None
+            run_command = self._get_run_command(
+                node, node_path, task_str_kwargs, shared_ctx
+            )
             self._print_run_command(run_command)
             self.print_conversation_name(node, session)
 
@@ -107,20 +112,33 @@ class Cli(Group):
         task: AnyTask,
         node_path: list[str],
         task_str_kwargs: dict[str, str],
+        shared_ctx: AnySharedContext | None = None,
     ) -> str:
         parts = [self.name] + node_path
-        shared_ctx = SharedContext()
+        # A default may read a sibling input or an environment variable, so
+        # resolve it against the completed run when there is one. The fallback
+        # keeps those inputs too: this helper only runs when the task already
+        # resolved, and the hint must not be able to fail the run it describes.
+        context = shared_ctx or SharedContext(
+            input=dict(task_str_kwargs), env=dict(os.environ)
+        )
         # Secrets never echo; an empty value whose default is also empty says
         # nothing, while an empty value overriding a real default must stay.
-        omitted = {
-            task_input.name
-            for task_input in task.inputs
-            if task_input.is_secret
-            or (
-                task_str_kwargs.get(task_input.name) == ""
-                and task_input.get_default_str(shared_ctx) == ""
-            )
-        }
+        omitted = set()
+        for task_input in task.inputs:
+            if task_input.is_secret:
+                omitted.add(task_input.name)
+                continue
+            if task_str_kwargs.get(task_input.name) != "":
+                continue
+            try:
+                default = task_input.get_default_str(context)
+            except (AttributeError, KeyError, TypeError, ValueError):
+                # The run took the explicit empty value and never evaluated
+                # this default. Keep the empty value so the hint reproduces it.
+                continue
+            if default == "":
+                omitted.add(task_input.name)
         parts += [
             self.get_run_command_param(key, val)
             for key, val in task_str_kwargs.items()
