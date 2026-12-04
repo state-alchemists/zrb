@@ -103,20 +103,21 @@ _LIGHT: dict[str, str] = {
     "LLM_UI_STYLE_MARKDOWN_LINK_URL": "italic blue underline",
     "LLM_UI_STYLE_MARKDOWN_H1": "bold magenta",
     "LLM_UI_STYLE_MARKDOWN_CODE": "bold #af005f",
-    # CLI semantic colors/styles — avoid pale yellow/cyan on white.
-    "CLI_COLOR_WARNING": "dark_orange",
+    # CLI semantic colors/styles — ANSI names only; avoid pale yellow/cyan
+    # on white.
+    "CLI_COLOR_WARNING": "red",
     "CLI_STYLE_WARNING": "bold",
     "CLI_COLOR_ERROR": "red",
     "CLI_STYLE_ERROR": "bold",
     "CLI_COLOR_SUCCESS": "green",
     "CLI_STYLE_SUCCESS": "",
-    "CLI_COLOR_HIGHLIGHT": "dark_orange",
+    "CLI_COLOR_HIGHLIGHT": "blue",
     "CLI_STYLE_HIGHLIGHT": "bold",
     "CLI_COLOR_INFO": "blue",
     "CLI_STYLE_INFO": "",
     "CLI_COLOR_MUTED": "",
     "CLI_STYLE_MUTED": "faint",
-    "CLI_COLOR_TODO_PROJECT": "dark_orange",
+    "CLI_COLOR_TODO_PROJECT": "magenta",
     "CLI_COLOR_TODO_CONTEXT": "blue",
     "CLI_COLOR_TODO_KEYVAL": "magenta",
 }
