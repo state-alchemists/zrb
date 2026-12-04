@@ -48,6 +48,14 @@ current_hook_state_observer: ContextVar["Callable[[str, bool], None] | None"] = 
     ContextVar("current_hook_state_observer", default=None)
 )
 
+# Draws a turn's finished answer the moment its text exists, which is before
+# the Stop hooks run: a judge reading the turn for half a minute must not hold
+# the answer off the screen. Bound by the UI running the turn, so an engine run
+# with no surface to draw on leaves it unset and nothing happens.
+current_answer_presenter: ContextVar["Callable[[str], None] | None"] = ContextVar(
+    "current_answer_presenter", default=None
+)
+
 # Propagates the approval channel to nested agents. Defined here, not in
 # `approval/`, so this layer-0 module imports nothing from a higher one.
 current_approval_channel: ContextVar["AnyApprovalChannel | None"] = ContextVar(
@@ -153,6 +161,7 @@ def get_current_multimodal_model() -> "str | Model | None":
 __all__ = [
     "current_ui",
     "current_hook_state_observer",
+    "current_answer_presenter",
     "current_tool_confirmation",
     "current_yolo",
     "current_approval_channel",

@@ -28,11 +28,13 @@ from zrb.llm.capabilities.permission.state import (
     get_current_agent_mode,
     set_current_agent_mode,
 )
+from zrb.llm.contracts.shared.agent_state import current_answer_presenter
 from zrb.llm.contracts.util.spoken import shown_text
 from zrb.llm.presentation.ui.base.paint_timing import paint_timing
 from zrb.llm.presentation.ui.turn_snapshot import take_pre_turn_snapshot
 from zrb.session.session import Session
 from zrb.util.cli.style import stylize_muted
+from zrb.util.contextvar_scope import scoped
 from zrb.util.exception import exception_summary
 
 if TYPE_CHECKING:
@@ -68,6 +70,30 @@ async def run_turn(
     # Clear a stale running-tool timer left by a cancelled turn.
     ui.end_tool_call()
     ui.set_thinking(True)
+    drawn: list[str] = []
+
+    def draw_answer(answer: str) -> None:
+        """Show the answer as soon as the run has it, ahead of its Stop hooks.
+
+        The hooks run inside the run and may read the answer for a long time —
+        the finish-nudge judge took forty seconds on 2026-12-04 — so the
+        caller's own append is only reached after them. This is that append,
+        moved to where the text first exists.
+
+        Not under `append_answer`: every UI that draws one overrides that
+        method and the terminal one does, so a probe there reports on none of
+        them. A blocking Stop hook re-runs the turn, and the next round draws
+        its own replacement the same way.
+        """
+        ui.last_result_data = answer
+        ui.append_to_output("\n")
+        # The answer keeps its `<spoken>` markers for speech; the surface
+        # shows the whole reply without them.
+        shown = shown_text(answer)
+        paint_timing.note_answer_appended(len(shown))
+        ui.display.append_answer(shown)
+        drawn.append(answer)
+
     try:
         timestamp = datetime.now().strftime("%H:%M")
         await take_pre_turn_snapshot(
@@ -91,22 +117,16 @@ async def run_turn(
             )
             llm_task.set_ui(ui)
             llm_task.tool_confirmation = cast(Any, ui.confirm_tool_execution)
-            result_data = await llm_task.async_run(session)
+            with scoped(current_answer_presenter, draw_answer):
+                result_data = await llm_task.async_run(session)
         finally:
             exit_agent_mode_scope(mode_token, parent_mode_state)
         # Tools like EnterPlanMode change the mode in-run; keep the badge in step.
         ui.plan_mode_active = get_current_agent_mode() == AgentMode.PLAN
-        if isinstance(result_data, str):
-            ui.last_result_data = result_data
-            ui.append_to_output("\n")
-            # The answer keeps its `<spoken>` markers for speech; the surface
-            # shows the whole reply without them.
-            shown = shown_text(result_data)
-            # Timed here, not in `append_answer`: every UI that draws one
-            # overrides that method, and the terminal one does, so a probe
-            # under it would report on none of them.
-            paint_timing.note_answer_appended(len(shown))
-            ui.display.append_answer(shown)
+        # A run that ended without drawing — a failure, an empty reply — still
+        # has its answer written down here, through the same path.
+        if isinstance(result_data, str) and result_data not in drawn:
+            draw_answer(result_data)
         conversation = ui.conversation
         if conversation is not None:
             conversation.schedule_auto_name(user_message)
