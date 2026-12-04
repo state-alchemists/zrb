@@ -656,14 +656,10 @@ def _warn_when_the_split_kept_nothing(
     """Say so when the split kept nothing although the newest message fits.
 
     Keeping nothing is the right answer when the newest message alone overruns
-    even the looser retry budget. It is impossible otherwise, and impossible is
-    what a broken measurement looks like: compaction runs only once the history
-    is over the threshold, so a tail measured against a request-sized usage
-    anchor overflows the budget for every suffix and keeps nothing every time —
-    silently, because a zero printed in the banner's own style is otherwise
-    indistinguishable from a deliberately small tail. Measured with the content
-    counter directly, so a regression inside the tail measurement cannot hide
-    here as well.
+    even the looser retry budget, and wrong otherwise: a zero printed in the
+    banner's own style is indistinguishable from a deliberately small tail.
+    Measured with the content counter directly, so a regression inside the tail
+    measurement cannot hide here as well.
     """
     if to_keep or not messages or type(limiter) is not LLMLimiter:
         return

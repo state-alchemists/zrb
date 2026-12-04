@@ -397,6 +397,9 @@ async def get_todos(
 ) -> str:
     """
     Returns the current todo list and progress summary.
+
+    Re-read it before reporting progress or choosing the next step; the list is
+    the plan, not the conversation's memory of it.
     """
     session_name = session or get_current_tool_session()
 

@@ -110,10 +110,9 @@ def render_usage(
     the store: the table describes runs, and the store needs none to exist.
 
     *resume* is the one line about the next turn instead of the last, and the
-    only one read from the session rather than the log. It sits directly under
-    the footer, where a `/usage` typed after a break asks its question before
-    the per-tool and per-store detail below it; the reader decides whether to
-    continue, not how a past turn broke down.
+    only one read from the session rather than the log; it sits directly under
+    the footer because the reader decides whether to continue, not how a past
+    turn broke down.
 
     Compaction lines stay out of the table and the footer. A compaction is not a
     turn: it is a separate charge, it is often carried by the small model

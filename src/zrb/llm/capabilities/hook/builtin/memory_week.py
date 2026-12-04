@@ -10,9 +10,8 @@ on a completed turn rather than on a schedule — a note is owed the first time
 somebody is there to read it, and a cron job would spend the call whether or not
 anyone was.
 
-The trigger is the week boundary, not a model's judgement about one: this is the
-half of remembering that happens *to* you, and a reviewer looking at a single
-turn cannot see a week.
+The trigger is the week boundary: a reviewer looking at one turn cannot see a
+week.
 """
 
 from __future__ import annotations

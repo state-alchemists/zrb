@@ -49,7 +49,7 @@ class BufferedOutputMixin:
 
     @property
     def buffer(self) -> list[str]:
-        """Get the current buffer contents (read-only view)."""
+        """A copy of the buffer's chunks; mutating it leaves the buffer alone."""
         return list(self._buffer)
 
     @property

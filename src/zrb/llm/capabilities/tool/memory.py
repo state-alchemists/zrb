@@ -430,14 +430,10 @@ def _remember_fact_locked(
     fact.updated = store.now()
     active = _with_fact(fact)
     occupied = fact.pin or fact.kind == KIND_LOOP
-    # The cap is a promise about the block the model is handed, and that block
-    # dates a loop that has gone untouched — and a line only grows with age. The
-    # day-free text would accept a write the injection then has to cut; today's
-    # dated render is barely better, since a claim written now carries no marker
-    # yet and is cut once it has one. `render_widest_core` draws every marker at
-    # the width it will reach, so the room kept here is still there when the
-    # claim has aged. `write_core` still writes the day-free copy: the file
-    # records the claim, the block reports its age.
+    # Capped on the widest render, not today's: a claim only grows a date marker
+    # with age, so room kept now is still there when it has one. `write_core`
+    # still writes the day-free copy: the file records the claim, the block
+    # reports its age.
     core = render.render_widest_core(active)
     if occupied and len(core) > CFG.LLM_MEMORY_CORE_MAX_CHARS:
         return _over_core(fact, core)

@@ -16,9 +16,10 @@ def move_file(
     purpose: Purpose = "",
 ) -> str:
     """
-    Moves or renames a file or directory. Missing parent directories of dst are
-    created; overwriting an existing dst is refused unless this session has
-    Read it, or List/Glob'd its parent directory, first.
+    Moves or renames a file or directory. Use it instead of Shell `mv`.
+    Missing parent directories of dst are created; overwriting an existing dst
+    is refused unless this session has Read it, or List/Glob'd its parent
+    directory, first.
     """
     abs_src = os.path.abspath(os.path.expanduser(src))
     abs_dst = os.path.abspath(os.path.expanduser(dst))

@@ -17,7 +17,7 @@ Plan Mode is a read-only discovery state that allows LLM agents to safely explor
 
 ## Overview
 
-When an agent is in Plan Mode, it is restricted by the `PLAN_MODE_POLICY`. This policy permits all `READ`, `NETWORK`, and `META` (harness control, e.g. `TodoWrite`) operations — except `ExitPlanMode`, which always asks (see [The Strict ASK Gate](#security-the-strict-ask-gate)) — but strictly denies `EDIT`, `EXECUTE`, and `DELEGATE` capabilities — and any untagged (`UNKNOWN`) tool, such as an MCP tool.
+When an agent is in Plan Mode, it is restricted by the `PLAN_MODE_POLICY`. This policy permits all `READ`, `NETWORK`, and `META` (harness control, e.g. `TodoWrite`) operations — except `ExitPlanMode`, which always asks (see [The Strict ASK Gate](#security-the-strict-ask-gate)) — and denies `EDIT`, `EXECUTE` and `DELEGATE` capabilities and any untagged (`UNKNOWN`) tool, such as an MCP tool.
 
 This ensures that the agent can read files, search the internet, and analyze code, but cannot:
 -   Write or Edit files

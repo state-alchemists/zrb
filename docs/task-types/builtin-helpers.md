@@ -2,7 +2,7 @@
 
 # Built-in Helper Tasks
 
-Zrb comes with a suite of pre-packaged, ready-to-use tasks for common developer operations. You don't need to write these from scratch — by default (`CFG.BUILTIN_TASKS_ENABLED`, env var `ZRB_BUILTIN_TASKS_ENABLED`, is `on`), simply `import zrb` and every built-in group is auto-registered and ready to run with zero extra code. You can still import individual tasks and bind them to your own `cli` group if you want custom grouping.
+Zrb ships built-in tasks for common developer operations. By default (`CFG.BUILTIN_TASKS_ENABLED`, env var `ZRB_BUILTIN_TASKS_ENABLED`, is `on`), `import zrb` registers every built-in group. You can also import individual tasks and bind them to your own `cli` group.
 
 These are organized into conceptual modules within `zrb.builtin`.
 

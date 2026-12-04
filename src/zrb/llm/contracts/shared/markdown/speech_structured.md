@@ -15,7 +15,7 @@ A reply gives the ear one breath and the eye the rest. `spoken` is what you woul
 
 When two of these pull against each other, this order decides: the answer, the one fact the listener must act on, nothing else. Cut the third first.
 
-Worked once — a reply that fixed a parser and ran the tests:
+Worked example — a reply that fixed a parser and ran the tests:
 
 `emotion`: "happy"
 `spoken`: "The parser is fixed and all the tests pass. The cause was a bare colon inside a quoted value, and nothing is left for you to decide."

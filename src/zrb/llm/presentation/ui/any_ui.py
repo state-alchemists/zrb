@@ -21,7 +21,7 @@ its meters — and `input` and `tools` are its own queue and question, its own
 tool surface. A wrapper forwarding to that state would keep it in two places,
 the cost `replay_history`'s `super()` chain already pays for, which is why the
 state is not moved. A backend that needs a real part for one of the three adds
-it there, and this paragraph is what says it happened.
+it there.
 
 This module adds only what belongs to the whole: the shared writer
 `append_to_output`, `run_async`, `is_local`, and the `MultiUI` parent link. A UI

@@ -85,8 +85,9 @@ class Rule:
             return
         raise ValueError(
             f"Unknown permission action {self.action!r}; a rule's action must be "
-            f"{ALLOW!r}, {ASK!r} or {DENY!r}. A mistyped action used to fall "
-            "through to the next rule, or to YOLO, and silently loosen the policy."
+            f"{ALLOW!r}, {ASK!r} or {DENY!r}. An unknown action would otherwise "
+            "fall through to the next rule, or to YOLO, and silently loosen the "
+            "policy."
         )
 
 

@@ -2,7 +2,7 @@
 
 # User Inputs (Input)
 
-Inputs make your tasks interactive and dynamic. They allow you to pass parameters to your tasks, whether from a user typing on the command line or from another task.
+Inputs let you pass parameters to your tasks, whether from a user typing on the command line or from another task.
 
 Inputs are distinct from environment variables; think of them as function arguments for your tasks, designed for values that change with each run.
 
@@ -69,7 +69,7 @@ A double-dash flag takes the next argument as its value whenever that argument d
 
 ### 2. Positional Arguments
 
-By default (`allow_positional_parsing=True`, the default on every input), you can also supply values positionally, in the order the inputs were declared — no flag names needed.
+By default (`allow_positional_parsing=True` on every input), you can also supply values positionally, in the order the inputs were declared — no flag names needed.
 
 ```bash
 zrb hello Edward Mr.

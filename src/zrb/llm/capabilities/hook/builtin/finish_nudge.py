@@ -5,10 +5,9 @@ job? A fresh-context judge reads what the user asked, the answer given, and a
 digest of what the turn actually did, then answers `done`, `unfinished` or
 `not-mine`. `unfinished` blocks the Stop once, naming the missing step.
 
-The decision is the judge's alone, not a regex: a regex reads English only, and
-it matches only the shapes someone thought to list. One judge reading the turn
-costs more, and answers the question in whatever language the turn was written
-in.
+The decision is the judge's alone: a regex reads English only and matches only
+the shapes someone listed, while one judge reading the turn costs more and
+answers in the turn's own language.
 """
 
 import asyncio

@@ -705,7 +705,7 @@ class LLMChatTask(BaseTask):
 
     @property
     def history_manager(self) -> AnyHistoryManager | None:
-        """Get the history manager."""
+        """The history manager, or None for the default file-backed store."""
         return self._history_manager
 
     @history_manager.setter
@@ -729,7 +729,7 @@ class LLMChatTask(BaseTask):
 
     @property
     def ui_factories(self) -> "list[Callable[..., AnyUI]]":
-        """Get the UI factories."""
+        """Factories that build this task's UI backends, in order."""
         return self._ui_factories
 
     @ui_factories.setter
@@ -739,7 +739,7 @@ class LLMChatTask(BaseTask):
 
     @property
     def approval_channels(self) -> "list[AnyApprovalChannel]":
-        """Get the approval channels."""
+        """Channels that ask a human to approve a call, in order."""
         return self._approval_channels
 
     @approval_channels.setter

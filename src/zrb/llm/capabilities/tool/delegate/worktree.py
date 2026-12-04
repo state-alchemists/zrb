@@ -420,6 +420,9 @@ async def _delete_branch_line(
 async def list_worktrees(purpose: Purpose = "") -> str:
     """
     Lists all active git worktrees for the current repository (path, branch, commit).
+
+    Call it before EnterWorktree to avoid a duplicate, and before ExitWorktree
+    to get a path exactly as this tool reports it.
     """
     cwd = os.getcwd()
 

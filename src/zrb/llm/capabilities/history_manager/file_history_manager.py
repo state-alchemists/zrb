@@ -233,9 +233,8 @@ class FileHistoryManager(AnyHistoryManager):
         # Prune expired auto-named conversations on the first save.
         self._has_pruned = False
         makedirs_owner_only(self._history_dir)
-        # A history directory written before the private-mode rule keeps its
-        # old modes; this narrows only zrb's own entries in it, once, and is a
-        # no-op on every later call.
+        # Narrow only zrb's own entries, once; a directory that already exists
+        # keeps whatever modes it had.
         tighten_once(self._history_dir, owned_entries=_is_zrb_owned_history_entry)
 
     @property

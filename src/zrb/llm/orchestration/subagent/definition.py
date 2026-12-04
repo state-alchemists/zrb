@@ -53,8 +53,5 @@ class SubAgentDefinition:
         self.disallowed_tools = disallowed_tools if disallowed_tools is not None else []
         self.agent_instance = agent_instance
         self.agent_factory = agent_factory
-        # Inherit named PromptManager sections from the main-agent composition
-        # (persona, workflow, examples, system_context, project_context).
-        # None = no inheritance (only the body + tool guidance).
-        # Use ``[]`` to explicitly opt out while documenting the intent.
+        # ``[]`` opts out explicitly; None inherits the default set (see Args).
         self.inherit_sections = inherit_sections

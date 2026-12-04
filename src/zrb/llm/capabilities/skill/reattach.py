@@ -56,9 +56,9 @@ def _blocks(text: str) -> list[tuple[str, str]]:
     ends at the last closing tag before the next such boundary (or at the last
     one in the text when that window is empty).
 
-    New text needs none of this: the rendering side neutralises the delimiters
-    inside a body (`zrb.llm.capabilities.skill.activation`). This is for history written
-    before that, where the tags are genuinely ambiguous.
+    The renderer neutralises the delimiters inside a body
+    (`zrb.llm.capabilities.skill.activation`); this parsing covers stored text
+    that still carries them, where the tags are genuinely ambiguous.
 
     The name comes back unescaped, because that is what the registry knows it
     by: the renderer HTML-escapes the attribute, so `r&d` is written

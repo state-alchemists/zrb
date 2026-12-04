@@ -29,7 +29,6 @@ class EventDrivenUI(SimpleUI):
                 await self.bot.send_message(self.chat_id, text)
 
             async def start_event_loop(self):
-                # Register handler that calls handle_incoming_message()
                 self.bot.add_handler(MessageHandler(filters.TEXT, self._on_msg))
 
             async def _on_msg(self, update, context):

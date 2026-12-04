@@ -31,8 +31,7 @@ _SAFE_BUILTINS: dict[str, Any] = {
 
 
 def fstring_format(template: str, data: dict[str, Any]) -> str:
-    """
-    Format a string template using f-string-like syntax with data from a dictionary.
+    """Format a string template using f-string-like syntax with data from a dictionary.
 
     Expressions within curly braces `{}` are evaluated using the provided data.
     A doubled brace is a literal one (`{{` → `{`, `}}` → `}`), so `{{{x}}}`

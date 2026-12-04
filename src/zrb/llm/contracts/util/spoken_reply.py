@@ -1,16 +1,15 @@
 """The reply a voice session returns: the ear's line, the screen's body, a tone.
 
-Speech used to be a `<spoken>` block inside one string, and the model had to
-close it. A forgotten close read the detail aloud. When speech is on the agent
-returns this model instead, so the three parts cannot be missing from a reply
-the turn accepts: `spoken` is heard, `body` is shown, and `emotion` names the
-voice. A field may still be empty — that is the model saying there is nothing
-to say, or no tone to name, and `spoken=""` is silence rather than a block that
-was never closed. The run passes `spoken` and `emotion` to the Stop hook and
-renders the reply where the answer was; no marker is written or parsed on the
-live path.
+A voice turn returns this model rather than a `<spoken>` marker inside one
+string, so the three parts cannot be missing from a reply the turn accepts:
+`spoken` is heard, `body` is shown, and `emotion` names the voice. A marker
+would let an unclosed block read the detail aloud. A field may still be empty
+— that is the model saying there is nothing to say, or no tone to name, and
+`spoken=""` is silence rather than a block that was never closed. The run
+passes `spoken` and `emotion` to the Stop hook and renders the reply where the
+answer was; no marker is written or parsed on the live path.
 
-Old sessions and transcripts still hold `<spoken>` blocks. `split_spoken` and
+Older sessions and transcripts still hold `<spoken>` blocks. `split_spoken` and
 `shown_text` keep reading them for replay; this module is only for new replies.
 """
 
@@ -181,17 +180,15 @@ def spoken_line_from_body(body: str) -> str:
     """The opening of a prose reply, as the line the ear is given.
 
     A voice turn that answered in prose wrote no line for the ear, and silence
-    is not the fallback such a reply has ever had: before the shape existed the
-    reply was read whole, tables and paths along with its prose. Reading the
-    opening keeps the answer heard, and stops the voice at a paragraph boundary
-    so a table or a code block at the top of a reply is not spelled out.
+    is not the fallback: reading the opening keeps the answer heard, and stops
+    the voice at a paragraph boundary so a table or a code block at the top of
+    a reply is not spelled out.
 
     A paragraph is skipped when the cleaning the voice gives it would leave
     nothing to say — a rule, a bare URL — and when its cut leaves nothing either,
     so the line returned is one that will reach the ear rather than a string the
     speaker finds empty. A body with no such paragraph answers `""`, and the
-    caller leaves the voice fields unset, which is where every reply without a
-    line was read before the shape.
+    caller leaves the voice fields unset.
     """
     for paragraph in body.split("\n\n"):
         if paragraph.lstrip("\n").startswith(_INDENTED_STARTS):

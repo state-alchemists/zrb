@@ -2,7 +2,7 @@
 
 # CLI Integration & Grouping
 
-Zrb is fundamentally designed for the command line. You don't just build a pipeline; you build a fully functional CLI application for your team. Every task you create can be instantly invoked from your terminal.
+Zrb is built for the command line: every task you create is also a CLI command, so a pipeline doubles as a CLI application for your team.
 
 ---
 

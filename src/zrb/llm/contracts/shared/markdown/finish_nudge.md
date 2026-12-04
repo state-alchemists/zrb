@@ -4,7 +4,7 @@ You are judging a turn another assistant just finished. You did not write it, an
 
 Answer one question: did this turn finish the job the user asked for?
 
-- `done` — the answer does what was asked, and everything it claims to have done, the tool calls show it did.
+- `done` — the answer does what was asked, and the tool calls show it did everything it claims to have done.
 - `unfinished` — the turn stops short: a step the request needed was not taken, a failure it reported was left unaddressed, or the answer claims work the tool calls do not show. Name the one missing step.
 - `not-mine` — there was no job to finish: the turn answered a question, asked one, or is waiting on the user.
 

@@ -25,14 +25,11 @@ there because the description says "Always fill this", and a schema whose
 properties are all required stays eligible for a provider's strict mode.
 
 One tool on the surface is neither: `search_tools`, which pydantic-ai emits for
-the tools marked `defer_loading`. Its schema is built from
-`pydantic_ai.toolsets._tool_search._SEARCH_TOOL_SCHEMA`, one required property
-`queries`, and it is assembled inside the framework's `ToolSearchToolset` —
-around the toolsets this module has already been applied to. The request is the
-seam: `zrb.llm.capabilities.tool.search_purpose.SearchToolPurpose` gives the
-definition handed to the model the same required `purpose`, and takes it out
-again before the framework validates the call, so `search_tools` asks for the
-line like every other tool and never receives it.
+the tools marked `defer_loading` and whose schema the framework builds itself.
+`zrb.llm.capabilities.tool.search_purpose.SearchToolPurpose` adds the required
+`purpose` to the definition handed to the model and takes it out again before
+the framework validates the call, so `search_tools` asks for the line like
+every other tool and never receives it.
 
 The wording lives here because it is folded into every declaring tool's schema,
 so editing it changes what the model is asked for everywhere at once. Which

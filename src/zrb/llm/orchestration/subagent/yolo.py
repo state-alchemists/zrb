@@ -10,12 +10,7 @@ from zrb.llm.capabilities.permission import ALLOW, ASK, DENY
 
 
 def make_yolo_inheritance_checker() -> Callable[..., bool]:  # noqa: C901 -- factory
-    """Return a callable that reports the current effective YOLO mode.
-
-    mccabe sums the nested closure into this function's score while radon scores
-    each function separately (near-trivial on its own), so the factory carries
-    `# noqa: C901` rather than the ratchet being raised for it.
-    """
+    """Return a callable that reports the current effective YOLO mode."""
     # lazy: tests patch `zrb.llm.contracts.shared.agent_state.get_current_*` and
     # rely on the patch taking effect inside the closure. Hoisting would
     # bind these names at module-load and bypass the mocks.

@@ -35,7 +35,7 @@ class TerminalApprovalChannel(AnyApprovalChannel):
         self,
         context: ApprovalContext,
     ) -> ApprovalResult:
-        """Request approval via terminal."""
+        """Ask through the terminal UI and return the user's decision."""
         CFG.LOGGER.debug(
             f"TerminalApprovalChannel START request_approval for {context.tool_name}"
         )

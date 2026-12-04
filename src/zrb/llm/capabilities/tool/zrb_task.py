@@ -90,7 +90,6 @@ def create_run_zrb_task_tool():
         ] = 30,
         purpose: Purpose = "",
     ) -> str:
-        """Run an automation task by name with optional --key value args."""
         # Quote every part so values cannot be word-split or injected.
         zrb_cmd = CFG.ROOT_GROUP_NAME
         cmd_parts = [zrb_cmd] + task_name.split()
