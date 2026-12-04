@@ -1,12 +1,9 @@
 """Recall by cue: a prompt that names something stored surfaces the claim.
 
-Most forgetting is retrieval failure rather than loss — the trace is still on
-disk and the cue is missing — so the part worth automating is the cue. A session
-already starts with the core and can reach the store with `SearchMemory`, but
-nothing reaches for it on the model's behalf: a session that never thinks to
+Nothing reaches the store on the model's behalf: a session that never thinks to
 search answers from the core alone and re-derives what it already knows.
 
-This hook is that reach, and it costs no model call: a lexical pass over the
+This hook reaches for it, and costs no model call: a lexical pass over the
 same index `SearchMemory` reads, in-process, before the turn is built. What it
 finds rides in front of the user's own words as `additionalContext`, which is
 context rather than an instruction — the result carries the same "data, not

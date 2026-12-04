@@ -5,8 +5,7 @@ store lives inside it (``paths.should_convert``). This command is the explicit
 way to do that — a dry run that counts first, or a store pointed somewhere else
 that should still be filled from the notes.
 
-It is read-only with respect to the notes: the old files stay where they are, so
-a migration that surprises someone is one they can walk away from.
+It is read-only with respect to the notes: the old files stay where they are.
 """
 
 from zrb.builtin.group import memory_group

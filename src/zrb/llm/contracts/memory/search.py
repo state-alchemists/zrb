@@ -181,9 +181,7 @@ def suggest(query: str, limit: int = MAX_SUGGESTIONS) -> list[str]:
     """Ids sharing a word with *query*, most shared first.
 
     Word overlap rather than whole-string similarity: a question is longer than
-    any id, and the journal measured `difflib` scoring a six-letter query against
-    a ninety-character title at about 0.12 against its own 0.6 bar, so it never
-    fired for a realistic query.
+    any id, so whole-string scoring answers below any useful bar.
     """
     wanted = terms(query)
     if not wanted:

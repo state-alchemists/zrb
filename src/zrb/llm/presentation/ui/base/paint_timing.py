@@ -3,9 +3,9 @@
 `append_answer` runs on the turn's own task and only marks the output buffer;
 the text reaches the terminal when prompt_toolkit next repaints, on a pass of
 its own. Two debug lines — one at each end — are what tell a late answer from a
-late screen: an answer appended at 18:22:20 and painted at 18:25:46 was never
-late to be written, and a screen that went minutes without painting at all says
-the process never reached its render pass.
+late screen: one when the answer is appended, one when the screen paints, so a
+screen that stayed unpainted for long says the process never reached its
+render pass.
 
 The probe costs one comparison per render and one line per answer, so it is
 left in place rather than switched on: at `WARNING` — the default level —
@@ -15,8 +15,8 @@ One record, one screen: this is a module singleton, so two terminals rendering
 in one process share the record and the second one's paint goes unreported.
 Keying it by UI would not repair that — a `MultiUI` runs the turn with its own
 fan-out object while each target renders its own status bar, so the two call
-sites would never name the same key and the probe would go silent, the failure
-it already had once. Single-screen `zrb chat` is what it measures.
+sites would never name the same key and the probe would go silent. Single-screen
+`zrb chat` is what it measures.
 """
 
 from __future__ import annotations

@@ -27,7 +27,7 @@ Inside `llm/`:
 The five-directory layout (`contracts/ capabilities/ engine/ orchestration/
 presentation/`) is complete: those five are the whole of `llm/`, and a path
 states its layer. The ratchet reads a unit's layer from the directory it sits
-in, and the table that once scored an unmoved unit is empty.
+in, and no unit is left to move.
 
 | Path | What is in it |
 | --- | --- |
@@ -48,7 +48,7 @@ in, and the table that once scored an unmoved unit is empty.
 | `capabilities/prompt/` | System-prompt composition — `manager.py`, `profile.py`, `live_context/`. The text it composes comes from `shared/prompt_text.py`, which reads a section by name and fills its placeholders; that half is L0, because a tool building its own small agent needs a system prompt and `tool/` may not import `prompt/` |
 | `capabilities/skill/` | Skill discovery and activation |
 | `orchestration/task/` | `llm_task.py` (`LLMTask`) and `task/chat/` (`LLMChatTask`) — both `BaseTask` subclasses that build pydantic-ai agents internally |
-| `capabilities/tool/` | Agent-callable tools, grouped by domain: `file/`, `delegate/`, `shell/`, `plan/`, `web/` and `code/` are packages whose `__init__` re-exports the names their flat module used to export; a tool that is one module stays a module |
+| `capabilities/tool/` | Agent-callable tools, grouped by domain: `file/`, `delegate/`, `shell/`, `plan/`, `web/` and `code/` are packages whose `__init__` re-exports their public names; a tool that is one module stays a module |
 | `capabilities/tool_call/` | Tool-call rendering, argument formatting, and tool policies |
 | `contracts/util/` | LLM-side helpers: streaming, PDF/clipboard capture, history formatting, model capabilities. A leaf: it imports nothing from `zrb.llm` at runtime but the `agent/types.py` contract, so `shared/` can depend on it without a cycle |
 | `orchestration/common_tools.py` | Registers the shared baseline used by `LLMChatTask`, `LLMTask` and `SubAgentManager` |

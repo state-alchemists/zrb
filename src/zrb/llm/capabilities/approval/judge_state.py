@@ -42,10 +42,8 @@ def is_shell_judge_auto_approve_enabled_for(ui: object) -> bool:
     flag: it writes both settings for the run, so a session that never touched
     `/judge` keeps the answer it started with.
 
-    Both settings are read because the second is meaningless without the first:
-    a deployment that turned consultation off has no verdict to skip a prompt
-    with, and a badge that said otherwise would be describing a grant nothing
-    can use.
+    Both settings are read: with consultation off there is no verdict to skip a
+    prompt with.
     """
     if judge_override_of(ui) is not None:
         return False

@@ -359,8 +359,8 @@ def append_log(text: str, tags: str = "", day: str | None = None) -> str:
 
     A day file is one line per event, with the day's header on the first line and
     no blank line between any two. Joining whole lines is what keeps that true:
-    the file already ends with a newline, so pasting another one in front of the
-    event left a gap under every appended line. A blank line an older writer or a
+    the file already ends with a newline, so writing one before the event would
+    leave a gap under every appended line. A blank line an older writer or a
     hand edit left is dropped on the way out, so an old day heals as it grows.
 
     The read is strict, because this write returns the whole day: a day the store

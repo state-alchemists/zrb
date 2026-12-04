@@ -200,8 +200,8 @@ def count_tail_tokens(limiter: LLMLimiter, messages: "list[ModelMessage]") -> in
     Two things the obvious measurement gets wrong. The shipped counter answers
     with the usage anchor on the newest response — the size of the request that
     produced it, which covered the *whole* history — so no tail including that
-    response could fit a budget below the history's size, and compaction, which
-    only runs once the history is at the threshold, kept nothing every time.
+    response fits a budget below the history's size, and a split that only runs
+    at the threshold keeps nothing.
 
     The other is the clip. A kept tail is rendered to text with each tool result
     cut to `TAIL_TOOL_OUTPUT_LIMIT` characters, so the unclipped messages are not

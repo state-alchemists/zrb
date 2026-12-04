@@ -19,7 +19,9 @@ def remove_file(
     purpose: Purpose = "",
 ) -> str:
     """
-    Removes a file or directory. Irreversible — there is no trash; the bytes are gone.
+    Removes a file or directory. Use it instead of Shell `rm`: the listed-path
+    check and the sandbox apply. Irreversible — there is no trash; the bytes are
+    gone.
 
     Refused unless this session has Read the file, or List/Glob'd its parent
     directory (or, for `recursive=True`, List/Glob'd the directory itself) —

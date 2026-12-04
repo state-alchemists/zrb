@@ -32,10 +32,8 @@ _PREFIX_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,62}")
 # config path -> digest of the bytes this process vouched for. `None` until the
 # first `load_mcp_config` call, which is what sets the baseline.
 _loaded_config_digests: dict[str, str] | None = None
-# Guards the baseline decision and every write to the map above. Reading the map,
-# deciding whether this is the first load, and filling it in are one step: two
-# loads racing at startup could otherwise both enter between the read and the
-# write, and both call a config they found on disk their own baseline.
+# Guards the baseline decision and every write to the map above: reading it,
+# deciding whether this is the first load, and filling it in are one step.
 _provenance_lock = threading.Lock()
 
 

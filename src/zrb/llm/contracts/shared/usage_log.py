@@ -229,10 +229,9 @@ class ContextComposition:
 class RoundBudget:
     """What the compaction trigger would have seen at a round boundary.
 
-    Written on every round and read by nobody yet: a dry run, kept so that a rule
-    which re-checks the trigger inside a running turn can be decided on measured
-    rounds rather than on a guess. Nothing on a line with this field changed what
-    was sent.
+    Written on every round and acted on by nothing: it records what the trigger
+    would have seen at this boundary. Nothing on a line with this field changed
+    what was sent.
 
     `history_tokens` is zrb's own count of the history, the number the trigger
     compares against its threshold less the system prompt — not the record's

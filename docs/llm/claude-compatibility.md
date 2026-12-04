@@ -2,7 +2,7 @@
 
 # Claude Code Compatibility
 
-Zrb is designed to be highly compatible with **Claude Code** configurations. This allows you to leverage your existing Claude skills, agents, and hooks within Zrb's automated workflows.
+Zrb is compatible with **Claude Code** configurations: your existing Claude skills, agents and hooks work inside Zrb's automated workflows.
 
 > 💡 Weighing zrb against Claude Code and other harnesses (opencode, DeepSeek Harness, Pi)? See [Choosing Between Agent Harnesses](harness-comparison.md).
 

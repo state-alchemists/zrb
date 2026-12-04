@@ -5,9 +5,7 @@ PortAudio has no portable callback for a device being plugged in, unplugged,
 or made the default, so the portable signal for a change is what it says now
 next to what it said a moment ago; `DeviceWatcher` snapshots that. It reaches
 only as far as PortAudio reads the devices again at all, which on macOS it does
-not: PortAudio 19.7 listed the one device it had found when it was started for
-four minutes, while a headset was plugged in and made the default. So the
-machine's own default output is read from CoreAudio
+not, so the machine's own default output is read from CoreAudio
 (`read_system_default_output`), which is what moves on a plug or an unplug.
 """
 

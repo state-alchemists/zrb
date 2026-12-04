@@ -12,7 +12,7 @@ class LSPError(Exception):
 
 
 class LSPTimeoutError(LSPError):
-    """Error when LSP request times out."""
+    """A request that did not answer before the server's timeout."""
 
 
 class LSPServerError(LSPError):

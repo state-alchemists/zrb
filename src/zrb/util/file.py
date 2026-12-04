@@ -19,14 +19,10 @@ def delete_file_quietly(file_path: str) -> None:
 
 
 def read_file(file_path: str, replace_map: dict[str, str] | None = None) -> str:
-    """Reads a file and optionally replaces content based on a map.
+    """Read *file_path* as text, then apply *replace_map* to the result.
 
-    Args:
-        file_path: The path to the file.
-        replace_map: A dictionary of strings to replace.
-
-    Returns:
-        The content of the file with replacements applied.
+    A PDF is read as its extracted text; any file that does not decode as UTF-8
+    comes back base64-encoded instead of raising.
     """
     if replace_map is None:
         replace_map = {}
@@ -84,12 +80,9 @@ def write_file(
     content: str | list[str],
     mode: Literal["w", "wt", "tw", "a", "at", "ta", "x", "xt", "tx"] = "w",
 ):
-    """Writes content to a file.
+    """Write *content* to *file_path* as UTF-8 in *mode*, creating its directory.
 
-    Args:
-        file_path: The path to the file.
-        content: The content to write, either a string or a list of strings.
-        mode: Writing mode (by default "w")
+    A list of lines is joined with newlines; trailing newlines collapse to one.
     """
     if isinstance(content, list):
         content = "\n".join([line for line in content if line is not None])

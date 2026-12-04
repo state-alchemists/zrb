@@ -2,7 +2,7 @@
 
 # Programming the Agent
 
-`zrb llm chat` is a turnkey AI coding assistant — file tools, an interactive TUI, permission prompts, and conversation history all work out of the box. But Zrb does not stop at configuration. Every behavior of the agent is a value you can supply or a Python callable you can register, **in the same file where you define the rest of your automation** — no separate SDK, no plugin runtime, no JSON schema.
+`zrb llm chat` works out of the box: file tools, an interactive TUI, permission prompts and conversation history. Every behavior of the agent is also a value you can supply or a Python callable you can register, **in the same file where you define the rest of your automation**.
 
 This page is the map. Each capability links to its dedicated guide; the two that have no other home — **dynamic prompts** and **history processors** — are documented in full below.
 

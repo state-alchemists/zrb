@@ -187,11 +187,8 @@ async def _require_auth(
 
     Returns ``None`` when allowed, or when no chat task is registered at all.
 
-    A task that exists but is kept off the web is **forbidden**, not absent. The
-    endpoints exist whatever the task's visibility, so reading "not served to
-    browsers" as "no chat task here" skipped the access check on all of them —
-    listing sessions, reading messages, uploading attachments — for every
-    caller. Restricted is an authorisation answer, and this is where it is given.
+    A task that exists but is kept off the web is **forbidden**, not absent:
+    restricted is an authorisation answer, and this is where it is given.
     """
     # lazy: heavy third-party
     from fastapi.responses import JSONResponse

@@ -9,8 +9,7 @@ ADR-0112.
 The model is loaded on a thread of its own, without holding up the microphone
 (ADR-0115): a tone heard a couple of turns later is worth more than a
 microphone that opens twenty seconds late. An utterance spoken while it loads
-carries no tone, which is exactly what an utterance spoken before the model
-loaded always got.
+carries no tone.
 """
 
 from __future__ import annotations
@@ -92,8 +91,8 @@ class EmotionDetector:
         A session schedules the load and opens the microphone without waiting
         for either, so the first utterance can arrive before the loading thread
         exists. Without this mark, that utterance takes the load lock first and
-        waits out the whole 8–20 s load, which is what the microphone was moved
-        off in the first place (ADR-0115)."""
+        waits out the whole model load — the wait ADR-0115 keeps off the
+        microphone."""
         with self._state:
             if not self._is_closed:
                 self._is_preparing = True

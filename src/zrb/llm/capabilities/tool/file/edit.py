@@ -41,7 +41,9 @@ async def replace_in_file(
     purpose: Purpose = "",
 ) -> str:
     """
-    Replaces text in a file. Always Read the file first to get exact text.
+    Replaces text in a file. Use it to change part of an existing file; Write
+    creates or replaces a whole one. Always Read the file first to get exact
+    text.
 
     Read prefixes every line with its number (`cat -n` style: six columns, then
     a tab). That prefix is not in the file — strip it from old_text and
@@ -224,10 +226,8 @@ def _keep_line_break(actual_old: str, new_text: str) -> tuple[str, str]:
     """Give `new_text` the line breaks `actual_old` uses.
 
     `str.replace` splices text and knows nothing about lines: replacing
-    `"first = 1\\n"` with `"first = 100"` yields `"first = 100second = 2"`, a
-    file that no longer parses, broken by an edit that looked local. Almost
-    every such call means to keep the break, so it is restored and the result
-    says so rather than leaving the caller to notice.
+    `"first = 1\\n"` with `"first = 100"` joins two lines into a file that no
+    longer parses. The break is restored and the result says so.
 
     A replacement arrives with `\\n` whatever the file uses, because that is how
     `Read` shows every line — the breaks on the inside of it included. So the

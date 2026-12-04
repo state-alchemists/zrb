@@ -22,7 +22,13 @@ async def analyze_file(
     purpose: Purpose = "",
 ) -> str:
     """
-    Deep semantic analysis of a file via LLM sub-agent. Slow and resource-intensive.
+    Answers a question about one file using an LLM sub-agent. Slow and
+    resource-intensive: it reads the file and runs its own model call.
+
+    Use it when the answer needs the whole file and neither Grep nor a range of
+    Read can give it; when you can name the lines, Read them. The answer is a
+    lead, not evidence — confirm it against the file. Images are refused; Read
+    one instead.
     """
     abs_path = os.path.abspath(os.path.expanduser(path))
     if not os.path.exists(abs_path):

@@ -320,7 +320,7 @@ async def _apply_tool_policies(
     An approval here speaks for an ordinary call. A write to the MCP loader's
     config is a hard ASK (ADR-0146), so that approval is dropped and the cascade
     below asks a human; a denial still stands, because refusing is always safe.
-    Without this, `auto_approve("Write")` wrote the config with nobody asked.
+    Without this, an approval would write the config with nobody asked.
     """
     handler = None
     if isinstance(effective_tool_confirmation, ToolCallHandler):

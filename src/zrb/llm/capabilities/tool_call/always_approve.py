@@ -5,13 +5,11 @@ before one would ask the user to approve talking to the user, so they register
 as always-approved: the approval cascade (``agent/run/deferred_calls.py``)
 checks that set first, above every rule, and no rule can stop it.
 
-Others are the harness's own defaults. Their blast radius is bounded, and a
-prompt on every call is friction that trains a user to answer without reading —
-memory writes, re-reading a tool result the user already approved producing,
-messaging a sub-agent the harness just started. Those register as
-default-approved: the cascade checks that set *after* the permission policy, so
-a user's ``ask`` or ``deny`` rule still wins and a PreToolUse ``ask`` still
-forces the prompt.
+Others are the harness's own bounded defaults — memory writes, re-reading a
+tool result the user already approved producing, messaging a sub-agent the
+harness just started. They register as default-approved: the cascade checks
+that set *after* the permission policy, so a user's ``ask`` or ``deny`` rule
+still wins and a PreToolUse ``ask`` still forces the prompt.
 
 Tools register next to the surface that ships them (``common_tools.py``), so
 nothing here has to know which host is running. Kept dependency-free to avoid

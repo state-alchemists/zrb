@@ -1,12 +1,9 @@
 """The memory reviewer: a Stop hook that writes what the turn taught.
 
-The foreground model is busy answering; a fact that cost the turn to learn is
-worth recording after the answer exists, off the critical path. The reviewer sees
-one completed turn's transcript and the three memory tools, so "nothing durable"
-costs one small-model call and changes nothing — which is the normal outcome.
-When the day's page is full it is handed the day as well, because an append it
-cannot see coming is a refusal, and a day that loses its evening is a day nobody
-wrote down.
+The reviewer reads one completed turn's transcript and the three memory tools,
+off the critical path, so "nothing durable" is the normal outcome. It is handed
+the day too when the page is full, because an append it cannot foresee is
+refused.
 
 The log line is appended here rather than by the model: a hook on a conversation
 event can describe the conversation and nothing else. An event log is exactly

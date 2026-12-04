@@ -296,6 +296,9 @@ def create_get_delegation_result_tool():
     ) -> str:
         """Return the result of a background delegation, or a 'still running'
         status. Once a completed result is collected, the handle is consumed.
+
+        Call it with the handle a background delegation returned, and poll while
+        the status says running; pass `kill=True` to cancel instead.
         """
         if kill:
             return await _registry.cancel(handle)

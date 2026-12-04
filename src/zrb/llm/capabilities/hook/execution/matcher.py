@@ -118,9 +118,9 @@ def get_field_value(context: HookContext, field_path: str) -> object:
 
 
 def evaluate_matchers(matchers: list[MatcherConfig], context: HookContext) -> bool:
-    """Evaluate all matchers against the given context.
+    """Whether every matcher passes against the context.
 
-    Returns True if ALL matchers pass, False otherwise.
+    An empty matcher list passes; an unknown operator fails.
     """
     if not matchers:
         return True

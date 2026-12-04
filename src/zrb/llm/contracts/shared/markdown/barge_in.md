@@ -13,4 +13,4 @@ You are given the words heard over the assistant's voice, with the wake word the
 
 ## Output
 
-Answer with the verdict alone, and put the reason — under ten words — in `reason`.
+Put the verdict in `intent` and the reason — under ten words — in `reason`.

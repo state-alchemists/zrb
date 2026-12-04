@@ -106,8 +106,7 @@ def render_memory_delta() -> str | None:
     if state is None:
         # No baseline: this turn is a first turn too — a conversation resumed after
         # a restart, or one whose state was never written. It gets the block, which
-        # is also what reads an unconverted notes directory on the first turn after
-        # an upgrade.
+        # also converts a notes directory the store has not read yet.
         return render_memory_block()
     known, shown, diary = state
     # Retired included: this is the path that has to be able to report a forget.
@@ -257,8 +256,8 @@ def _read_state() -> tuple[list[str], list[str], str] | None:
     if not isinstance(known, list):
         return None
     shown = payload.get("shown")
-    # A state file written before `shown` existed names its known ids only, so
-    # every fact the store held counts as shown.
+    # A state file without `shown` names its known ids only, so every fact the
+    # store held counts as shown.
     if not isinstance(shown, list):
         shown = [render.id_of(item) for item in known if isinstance(item, str)]
     diary = payload.get("diary")

@@ -336,13 +336,12 @@ def _inline_instructions(
     file therefore inlines nothing and lists everything.
 
     A file that is only a pointer (`CLAUDE.md` holding `@AGENTS.md`) is skipped
-    when its target is in the prompt — what it names arrives in the target's own
+    when its target is in the prompt: what it names arrives in the target's own
     block, and its own bytes are all it contributes. A pointer whose target the
-    budget drops is kept: it is then the only route to those rules. Unless
-    skipping the pointer is what lets the target fit, which is why the plan is
-    taken with *every* pointer skipped: thirteen bytes of `@../AGENTS.md` must
-    not starve the 1,490-byte file it points at. A cycle names no file and can
-    never be a route, so it is skipped too.
+    budget drops is kept, because it is then the only route to those rules. The
+    plan is taken with every pointer skipped, so skipping one can be what lets
+    its target fit. A cycle names no file and can never be a route, so it is
+    skipped too.
 
     The plan is the roomiest walk there is, so a pointer the plan kept can still
     cost its target when it comes back: every claim is checked against the final
@@ -536,8 +535,7 @@ def _neutralize_references(text: str) -> str:
 def _listing_note(path: Path, inlined: set[Path], pointers: dict[Path, Path]) -> str:
     """How the file listing marks a doc whose content is already in the prompt.
 
-    A pointer file is called what it is: its eleven bytes are `@AGENTS.md`, and
-    a listing that just says "read this" invites a wasted read.
+    A pointer names its target, so the listing does not invite a wasted read.
     """
     if path in inlined:
         return " — inlined above"

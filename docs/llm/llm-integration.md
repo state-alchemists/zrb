@@ -27,7 +27,7 @@ This page covers the end-user surface: the interactive TUI and embedding `LLMTas
 
 ## Interactive Chat (`zrb llm chat`)
 
-The primary way to interact with AI Assistant is through an interactive terminal user interface (TUI).
+The primary way to interact with the AI assistant is through the terminal user interface (TUI).
 
 ```bash
 zrb llm chat "Can you help me refactor the user authentication service?"

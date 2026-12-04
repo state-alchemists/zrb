@@ -26,8 +26,10 @@ async def enter_plan_mode(
     """
     Switch to read-only PLAN mode for safe discovery.
 
-    While in PLAN mode, file edits, shell commands, and delegation are blocked;
-    reading, searching, analysis, and web research stay available.
+    Enter it when the user asks for a plan before changes, or when a multi-step
+    change should be agreed before anything is edited. While in PLAN mode, file
+    edits, shell commands, and delegation are blocked; reading, searching,
+    analysis, and web research stay available.
     """
     set_current_agent_mode(AgentMode.PLAN)
     suffix = f" Reason: {reason}" if reason else ""

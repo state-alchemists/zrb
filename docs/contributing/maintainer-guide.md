@@ -16,8 +16,8 @@ For developers who contribute to or maintain Zrb itself: environment, tests, doc
 - [Testing Strategies](#testing-strategies)
   - [Process-wide state and pytest-xdist](#process-wide-state-and-pytest-xdist)
 - [Architecture & Philosophy](#architecture--philosophy)
-- [Context Propagation Internals](#context-propagation-internals) (moved to technical specs)
-- [LLM History Sanitization Layer](#llm-history-sanitization-layer) (moved to technical specs)
+- [Context Propagation Internals](#context-propagation-internals)
+- [LLM History Sanitization Layer](#llm-history-sanitization-layer)
 - [Where the rest lives](#where-the-rest-lives)
 
 > 💡 **First time tracing a chat request?** Start with [LLM Chat Request Lifecycle](../llm/llm-chat-lifecycle.md), which walks `zrb llm chat "..."` from CLI to UI streaming with file paths at each step. This guide goes deeper on individual internals.
@@ -42,7 +42,7 @@ source .venv/bin/activate && poetry install
 
 Run `poetry lock` only after editing dependencies in `pyproject.toml`; it re-resolves and rewrites `poetry.lock`.
 
-Poetry **2.2 or newer** is what installs this project. Its name, version, description and authors are declared in `[project]` (PEP 621), and `[tool.poetry]` holds only the exclusions; a Poetry 1.x does not read `[project]`, so it reports those four fields as missing and installs nothing. `source ./project.sh` checks the version after activating the venv and installs a 2 there when it finds anything else.
+Poetry **2.2 or newer** is what installs this project. Its name, version, description and authors are declared in `[project]` (PEP 621), and `[tool.poetry]` holds only the exclusions; Poetry 1.x does not read `[project]`, so it reports those four fields as missing and installs nothing. `source ./project.sh` checks the version after activating the venv and installs a 2 there when it finds anything else.
 
 ### Running Tests
 

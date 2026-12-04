@@ -63,7 +63,7 @@ class LSPServerConfig:
     timeout: int = 30  # seconds
 
     def matches_file(self, file_path: str) -> bool:
-        """Check if this server handles the given file."""
+        """Whether the file's extension is one this server declares."""
         ext = Path(file_path).suffix.lower()
         return ext in self.file_extensions
 
