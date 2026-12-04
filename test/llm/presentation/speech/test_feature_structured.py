@@ -88,7 +88,7 @@ def _stop(
     )
 
 
-def test_the_prompt_asks_for_the_three_fields_instead_of_a_marker():
+def test_the_prompt_asks_for_the_three_fields_and_never_names_the_marker():
     session = _session()
 
     context = session.create_live_context()
@@ -96,9 +96,8 @@ def test_the_prompt_asks_for_the_three_fields_instead_of_a_marker():
     assert "`spoken`" in context
     assert "`body`" in context
     assert "`emotion`" in context
-    assert "There is no marker" in context
-    assert "Never write `<spoken>`" in context
-    assert "no `<spoken>` block" not in context
+    assert "no marker" in context
+    assert "<spoken>" not in context
 
 
 def test_enabling_speech_registers_a_getter_read_after_init(monkeypatch):
