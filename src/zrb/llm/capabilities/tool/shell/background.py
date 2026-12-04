@@ -107,6 +107,10 @@ class _BackgroundProcess:
     # Whether the session has been told, so the two ways an ending is noticed
     # (the exit wait and the deadline stop) cannot both tell it.
     wake_sent: bool = False
+    # The wrapper's PID file, when this process was adopted at a timeout. The
+    # wrapper appends its background PIDs when it exits, so the caller must not
+    # delete the file before then; this entry removes it once the write is done.
+    pid_file: str = ""
 
 
 class _ShellBackgroundRegistry:
@@ -164,6 +168,7 @@ class _ShellBackgroundRegistry:
         command: str,
         stdout_cap: StreamCapture,
         stderr_cap: StreamCapture,
+        pid_file: str | None = None,
     ) -> str:
         """Take over a process its caller stopped waiting on, under a new handle.
 
@@ -184,6 +189,7 @@ class _ShellBackgroundRegistry:
             description=command,
             owner_session_id=get_current_chat_session_id(),
             ui=get_current_ui(),
+            pid_file=pid_file or "",
         )
         handle = self._register(bp)
         self._arm_deadline(handle, bp)
@@ -324,6 +330,7 @@ class _ShellBackgroundRegistry:
             if readers:
                 await asyncio.wait(readers)
             self._wake_session(handle, bp)
+            _remove_pid_file(bp.pid_file)
 
     def _wake_session(self, handle: str, bp: _BackgroundProcess) -> None:
         """Tell the session that started *bp* that it ended, once.
@@ -473,6 +480,7 @@ class _ShellBackgroundRegistry:
         bp.stop_requested = True
         await _stop_process(bp)
         self._procs.pop(handle, None)
+        _remove_pid_file(bp.pid_file)
         return f"Killed process '{handle}'."
 
     async def cancel_all(self) -> None:
@@ -480,6 +488,7 @@ class _ShellBackgroundRegistry:
         for bp in list(self._procs.values()):
             bp.stop_requested = True
             await _stop_process(bp)
+            _remove_pid_file(bp.pid_file)
         self._procs.clear()
 
     async def cancel_for_session(self, session_id: str) -> None:
@@ -493,6 +502,7 @@ class _ShellBackgroundRegistry:
             bp.stop_requested = True
             await _stop_process(bp)
             self._procs.pop(handle, None)
+            _remove_pid_file(bp.pid_file)
 
     def force_kill_all(self) -> None:
         """Synchronously SIGKILL any running background process.
@@ -507,6 +517,7 @@ class _ShellBackgroundRegistry:
                 kill_pid(bp.process.pid, print_method=CFG.LOGGER.debug)
             except Exception:  # noqa: BLE001 - atexit backstop, must never raise
                 pass
+            _remove_pid_file(bp.pid_file)
         self._procs.clear()
 
 
@@ -661,3 +672,15 @@ def create_monitor_process_tool():
     monitor_process.__name__ = "MonitorProcess"
     tag(monitor_process, Capability.EXECUTE)
     return monitor_process
+
+
+def _remove_pid_file(path: str) -> None:
+    """Remove an adopted command's PID file once its wrapper has written it."""
+    if not path:
+        return
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        CFG.LOGGER.debug(f"Could not remove the adopted PID file: {e}")

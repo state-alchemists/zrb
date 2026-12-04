@@ -19,6 +19,7 @@ from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.shell import command as shell_mod
 from zrb.llm.capabilities.tool.shell import run_shell_command
 from zrb.llm.capabilities.tool.shell.background import get_shell_background_registry
+from zrb.llm.capabilities.tool.shell.capture import StreamCapture
 
 _PYTHON = shlex.quote(Path(sys.executable).as_posix())
 
@@ -308,3 +309,34 @@ async def test_the_deadline_notice_names_the_configured_cli(tmp_path, monkeypatc
 
     assert "[acme] killed after 1s in the background" in status
     assert "[zrb]" not in status
+
+
+@pytest.mark.asyncio
+async def test_an_adopted_command_removes_its_pid_file(tmp_path):
+    """The wrapper writes its PIDs when it exits; the registry owns the file."""
+    pid_file = tmp_path / "zrb_pids_adopted"
+    pid_file.write_text("123\n", encoding="utf-8")
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        "pass",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+    )
+    registry = get_shell_background_registry()
+    handle = await registry.adopt(
+        process,
+        "test",
+        StreamCapture(1000, 0),
+        StreamCapture(1000, 0),
+        pid_file=str(pid_file),
+    )
+
+    for _ in range(100):
+        if not pid_file.exists():
+            break
+        await asyncio.sleep(0.05)
+
+    assert not pid_file.exists()
+    await registry.collect(handle)

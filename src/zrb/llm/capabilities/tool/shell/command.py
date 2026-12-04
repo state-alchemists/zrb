@@ -202,12 +202,15 @@ async def run_shell_command(
                 timeout,
                 drain_notices,
                 allow_adopt=allow_adopt,
+                temp_pid_file=temp_pid_file,
             )
         finally:
             if live_ui is not None:
                 _finish_shell_output(live_ui, output_key, stdout_cap, stderr_cap)
 
-        bg_pids = _collect_background_pids(temp_pid_file, process.pid)
+        bg_pids = _collect_background_pids(
+            temp_pid_file, process.pid, delete=handle is None
+        )
 
         result = _format_output(
             command,
@@ -578,7 +581,9 @@ def _feed_text(
         on_chunk()
 
 
-def _collect_background_pids(temp_pid_file: str | None, process_pid: int) -> list[int]:
+def _collect_background_pids(
+    temp_pid_file: str | None, process_pid: int, delete: bool = True
+) -> list[int]:
     """Read background PIDs from the temp file and remove it.
 
     Excludes the first line (the shell's ``$$``), ``process_pid``, this
@@ -596,7 +601,8 @@ def _collect_background_pids(temp_pid_file: str | None, process_pid: int) -> lis
             for pid in pids[1:]:
                 if pid not in (1, process_pid, shell_pid, os.getpid()):
                     bg_pids.append(pid)
-            os.remove(temp_pid_file)
+            if delete:
+                os.remove(temp_pid_file)
         except Exception as e:
             CFG.LOGGER.debug(f"Failed to parse background PIDs: {e}")
     return bg_pids
@@ -627,6 +633,7 @@ async def _wait_for_exit_or_adopt(
     timeout: int,
     drain_notices: list[str],
     allow_adopt: bool = True,
+    temp_pid_file: str | None = None,
 ) -> "tuple[str, str | None]":
     """Wait for the command; report what ended the wait and its handle.
 
@@ -671,7 +678,12 @@ async def _wait_for_exit_or_adopt(
             if not done:
                 await _stop(drain)
                 handle = await _adopt_or_none(
-                    process, command, stdout_cap, stderr_cap, allow_adopt=allow_adopt
+                    process,
+                    command,
+                    stdout_cap,
+                    stderr_cap,
+                    allow_adopt=allow_adopt,
+                    temp_pid_file=temp_pid_file,
                 )
                 if handle is None:
                     await terminate_process(
@@ -691,7 +703,13 @@ async def _wait_for_exit_or_adopt(
                 cut_wait = None
                 continue
             await _stop(drain)
-            handle = await _adopt_process(process, command, stdout_cap, stderr_cap)
+            handle = await _adopt_process(
+                process,
+                command,
+                stdout_cap,
+                stderr_cap,
+                temp_pid_file=temp_pid_file,
+            )
             return MOVE_CUT, handle
     finally:
         await _stop(cut_wait)
@@ -731,11 +749,14 @@ async def _adopt_or_none(
     stdout_cap: StreamCapture,
     stderr_cap: StreamCapture,
     allow_adopt: bool = True,
+    temp_pid_file: str | None = None,
 ) -> "str | None":
     """Move the process to the background, unless `_can_adopt` says no."""
     if not _can_adopt(command, allow_adopt=allow_adopt):
         return None
-    return await _adopt_process(process, command, stdout_cap, stderr_cap)
+    return await _adopt_process(
+        process, command, stdout_cap, stderr_cap, temp_pid_file=temp_pid_file
+    )
 
 
 async def _adopt_process(
@@ -743,6 +764,7 @@ async def _adopt_process(
     command: str,
     stdout_cap: StreamCapture,
     stderr_cap: StreamCapture,
+    temp_pid_file: str | None = None,
 ) -> str:
     """Keep a process the caller stopped waiting for, under a background handle.
 
@@ -754,7 +776,11 @@ async def _adopt_process(
     from zrb.llm.capabilities.tool.shell.background import get_shell_background_registry
 
     return await get_shell_background_registry().adopt(
-        process, command, stdout_cap, stderr_cap
+        process,
+        command,
+        stdout_cap,
+        stderr_cap,
+        pid_file=temp_pid_file,
     )
 
 
