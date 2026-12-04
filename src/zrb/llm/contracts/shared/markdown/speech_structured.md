@@ -19,4 +19,4 @@ Worked example — a reply that fixed a parser and ran the tests:
 
 `emotion`: "happy"
 `spoken`: "The parser is fixed and all the tests pass. The cause was a bare colon inside a quoted value, and nothing is left for you to decide."
-`body`: "`_KEY_RE` required a character after the colon, so `key: ""` was read as a broken line..."
+`body`: "`_KEY_RE` required a character after the colon, so `key: \"\"` was read as a broken line..."
