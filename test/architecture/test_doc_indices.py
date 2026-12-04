@@ -1,4 +1,4 @@
-"""Every record is reachable from its index, and carries one name and one number.
+r"""Every record is reachable from its index, and carries one name and one number.
 
 Two directories grow one file at a time and are read only through an index:
 `docs/adr/` and `docs/changelog/`. A record that nobody links is invisible to
