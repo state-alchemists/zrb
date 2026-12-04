@@ -39,6 +39,15 @@ else:
 
 current_ui: ContextVar["AnyUI | None"] = ContextVar("current_ui", default=None)
 
+# Told which hook holds the turn, by name, as it starts and finishes. A ContextVar
+# rather than state on the manager: a manager can be shared by concurrent runs,
+# and a per-run observer stored on it would report one session's hooks to
+# another session's status line. A UI binds this for its turn and nothing else
+# sees it.
+current_hook_state_observer: ContextVar["Callable[[str, bool], None] | None"] = (
+    ContextVar("current_hook_state_observer", default=None)
+)
+
 # Propagates the approval channel to nested agents. Defined here, not in
 # `approval/`, so this layer-0 module imports nothing from a higher one.
 current_approval_channel: ContextVar["AnyApprovalChannel | None"] = ContextVar(
@@ -143,6 +152,7 @@ def get_current_multimodal_model() -> "str | Model | None":
 
 __all__ = [
     "current_ui",
+    "current_hook_state_observer",
     "current_tool_confirmation",
     "current_yolo",
     "current_approval_channel",

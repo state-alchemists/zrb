@@ -44,6 +44,7 @@ from zrb.llm.capabilities.hook.manager.loading import HookManagerLoading
 from zrb.llm.capabilities.hook.registry import HookRegistry, hook_registry
 from zrb.llm.capabilities.hook.skill_frontmatter import register_skill_frontmatter_hooks
 from zrb.llm.contracts.shared.agent_state import (
+    current_hook_state_observer,
     get_current_hook_manager,
     is_current_run_nested,
 )
@@ -294,6 +295,8 @@ class HookManager(HookManagerLoading):
             # No running loop (rare sync caller) — fall through to the
             # executor so the hook still runs, just synchronously.
 
+        name = config.name if config is not None else getattr(hook, "__name__", "hook")
+        self._report_hook_state(name, True)
         try:
             result = await self._dispatch_hook(hook, context, config, timeout)
         except Exception as e:
@@ -302,6 +305,8 @@ class HookManager(HookManagerLoading):
                 exc_info=True,
             )
             return HookExecutionResult(success=False, error=str(e), exit_code=1), False
+        finally:
+            self._report_hook_state(name, False)
 
         # A block (exit code 2) halts the chain only for blockable events,
         # matching Claude Code.
@@ -322,6 +327,19 @@ class HookManager(HookManagerLoading):
             return result, True
 
         return result, False
+
+    def _report_hook_state(self, name: str, running: bool) -> None:
+        """Tell the run's observer a hook started (*running*) or finished.
+
+        Read from the ContextVar rather than from the manager: a manager can be
+        shared by concurrent runs, and an observer stored on it would report
+        one run's hooks to another run's status line. Only awaited hooks
+        report — a background one outlives the turn, so its badge would
+        describe something no longer happening.
+        """
+        observer = current_hook_state_observer.get()
+        if observer is not None:
+            observer(name, running)
 
     async def _dispatch_hook(
         self,

@@ -33,6 +33,7 @@ from zrb.llm.contracts.shared.agent_state import (
     AnyToolConfirmation,
     current_agent_run_scope,
     current_hook_manager,
+    current_hook_state_observer,
     current_llm_limiter,
     current_model,
     current_multimodal_model,
@@ -240,6 +241,13 @@ async def run_agent(
     stack = ExitStack()
     try:
         bind_contextvar(stack, current_ui, effective_ui)
+        # A hook that holds the turn says so in the status line. A ContextVar,
+        # not state on the manager: one manager can serve concurrent runs, and
+        # an observer stored on it would report one run's hooks to another
+        # run's screen.
+        bind_contextvar(
+            stack, current_hook_state_observer, _hook_status_badge(effective_ui)
+        )
         bind_contextvar(stack, current_tool_confirmation, effective_tool_confirmation)
         bind_contextvar(stack, current_yolo, effective_yolo)
         bind_contextvar(stack, current_hook_manager, effective_hook_manager)
@@ -1265,6 +1273,40 @@ def is_memory_due_for_turn() -> bool:
     reads the same flag, and its own switch decides whether it joins.
     """
     return bool(CFG.LLM_MEMORY_ENABLED)
+
+
+_HOOK_BADGE_KEY_PREFIX = "hook:"
+
+
+def _hook_status_badge(ui: "AnyUI") -> Callable[[str, bool], None]:
+    """Make the status line name the hook holding the turn.
+
+    The Stop chain runs after the answer is complete, so a judge reading it
+    for half a minute is a screen that has stopped talking with no sign of
+    why. Nothing is drawn for a background hook: it outlives the turn, and a
+    badge for it would describe something no longer happening.
+
+    The key names the run, not the feature: two runs can share one screen — a
+    turn and the sub-agent it delegated — and a shared key would let whichever
+    finished first clear the other's name while its hook was still running.
+
+    Scheduled on the loop rather than called where the hook is about to run: a
+    status line must never be able to fail a hook chain, and a callback that
+    raises is reported to the loop's handler instead of unwinding through the
+    hook.
+    """
+
+    def report(name: str, running: bool) -> None:
+        text = name if running else None
+        key = _HOOK_BADGE_KEY_PREFIX + get_current_agent_run_scope()
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            # No loop, no turn to break — and no live screen to draw on.
+            return
+        loop.call_soon(ui.display.set_status_badge, key, text)
+
+    return report
 
 
 async def _finish_turn(
