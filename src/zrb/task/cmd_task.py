@@ -27,6 +27,10 @@ class CmdTaskError(RuntimeError):
     """A shell command exited non-zero; `return_code` becomes zrb's exit code."""
 
     def __init__(self, task_name: str, return_code: int) -> None:
+        # POSIX reports a signal-killed child as a negative return code. zrb's
+        # exit code follows the shell convention, 128 + the signal number.
+        if return_code < 0:
+            return_code = 128 - return_code
         super().__init__(f"Process {task_name} exited ({return_code})")
         self.return_code = return_code
 
