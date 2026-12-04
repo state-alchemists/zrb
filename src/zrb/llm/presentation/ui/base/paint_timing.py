@@ -10,6 +10,13 @@ the process never reached its render pass.
 The probe costs one comparison per render and one line per answer, so it is
 left in place rather than switched on: at `WARNING` — the default level —
 nothing is written at all.
+
+One record, one screen: this is a module singleton, so two terminals rendering
+in one process share the record and the second one's paint goes unreported.
+Keying it by UI would not repair that — a `MultiUI` runs the turn with its own
+fan-out object while each target renders its own status bar, so the two call
+sites would never name the same key and the probe would go silent, the failure
+it already had once. Single-screen `zrb chat` is what it measures.
 """
 
 from __future__ import annotations
