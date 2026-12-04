@@ -45,9 +45,13 @@ def test_rendered_row_count_counts_the_rows_a_paint_covers():
 
 
 def test_the_cap_is_a_third_of_the_screen(terminal_rows):
-    """CI runs 24 rows and a developer's terminal is taller, so pin both."""
+    """CI runs 24 rows and a developer's terminal is taller, so pin both.
+
+    On 24 rows the third (8) is not the bound — the rows the layout keeps for
+    itself are — so the two numbers come from different rules and both matter.
+    """
     terminal_rows(24)
-    assert panel_row_cap(_BareUI()) == 7
+    assert panel_row_cap(_BareUI()) == 6
     terminal_rows(40)
     assert panel_row_cap(_BareUI()) == 13
 

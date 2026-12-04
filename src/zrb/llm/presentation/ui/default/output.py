@@ -934,7 +934,9 @@ class UIOutput:
     def get_badge_bar_text(self) -> "AnyFormattedText":
         """The status badges — each a feature's one-line state — on a line of
         their own above the status bar, so they stay put while the status bar
-        changes; empty (the line hidden) when there are none."""
+        changes; empty while no feature has one, and the row stays blank
+        rather than closing up, because a row that opens and closes moves the
+        transcript by a line each time."""
         badges = self._ui.status_badges
         if not badges:
             return []

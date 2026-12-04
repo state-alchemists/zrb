@@ -68,8 +68,8 @@ def test_a_twenty_option_question_is_capped_at_a_third_of_the_screen(ui, termina
     """Twenty options must not take the rows the transcript needs to be read."""
     terminal_rows(24)
     ui.begin_choice(_spec(_options(20)))
-    assert ui.panel_rows() == panel_row_cap(ui) == 7
-    assert _rendered(ui).count("\n") == 7
+    assert ui.panel_rows() == panel_row_cap(ui) == 6
+    assert _rendered(ui).count("\n") == 6
 
 
 def test_five_and_twenty_options_paint_the_same_height(ui, terminal_rows):
@@ -93,8 +93,12 @@ def test_the_painted_rows_follow_the_cursor_past_the_cap(ui, terminal_rows):
 
 
 def test_the_highlighted_row_survives_the_tightest_slice(ui, terminal_rows):
-    """Two painted rows still hold the option the cursor is on."""
-    terminal_rows(18)
+    """Two painted rows still hold the option the cursor is on.
+
+    19 rows is the shortest screen that shows a panel at all: the layout keeps
+    18 for itself, the badge line among them.
+    """
+    terminal_rows(19)
     ui.begin_choice(_spec(_options(20)))
     ui.move_choice_cursor(10)
 
@@ -152,7 +156,7 @@ def test_the_hint_and_its_legend_survive_the_cap(ui, terminal_rows):
 
 def test_a_short_screen_drops_the_context_and_keeps_the_option_row(ui, terminal_rows):
     """The options matter more than the context, and scrollback keeps the rest."""
-    terminal_rows(18)
+    terminal_rows(19)
     ui.begin_choice(
         _spec(_options(2), context="Sentence 0 explains one fact at length. " * 8)
     )

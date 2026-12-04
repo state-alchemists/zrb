@@ -407,7 +407,14 @@ class TestCreateLayout:
         ]
         assert len(panel) == 1
 
-    def test_the_badge_line_sits_just_above_the_status_bar_while_shown(self):
+    def test_the_badge_line_keeps_its_row_while_nothing_is_shown(self):
+        """The row is always there, blank when no feature has a badge.
+
+        It sits above the status bar and below the input, so a row that opens
+        and closes takes a line off the transcript every time a feature or a
+        hook starts and gives it back when it stops: the pane shifts under the
+        reader twice a turn, which is the flicker this reserves against.
+        """
         input_field, output_field = self._fields()
         badges: list = []
 
@@ -428,12 +435,14 @@ class TestCreateLayout:
         )
         children = layout.container.content.children
         badge_line, status_bar = children[-2], children[-1]
-        assert isinstance(badge_line, ConditionalContainer)
-        assert badge_line.content.content.text is badge_text
+        assert not isinstance(badge_line, ConditionalContainer)
+        assert isinstance(badge_line, Window)
+        assert badge_line.height == 1
+        assert badge_line.content.text is badge_text
         assert status_bar.content.text is status_text
-        assert not badge_line.filter()
+        assert badge_line.content.text() == []
         badges.append(("", " 🎤 listening "))
-        assert badge_line.filter()
+        assert badge_line.content.text() == [("", " 🎤 listening ")]
 
     def test_the_info_bar_window_is_as_tall_as_the_bar(self):
         """The window is as tall as the bar, so every row added to it shows.
