@@ -100,6 +100,27 @@ def test_the_prompt_asks_for_the_three_fields_and_never_names_the_marker():
     assert "<spoken>" not in context
 
 
+@pytest.mark.asyncio
+async def test_the_notice_after_a_miss_is_written_in_the_terms_of_the_fields():
+    """The notice is appended to the same live context the prompt fills, so it
+    has to speak the same shape: the reply is told to write `spoken`, not to
+    open a marker the prompt no longer has. The payload here is the one the
+    notice belongs to — a Stop carrying no voice fields at all."""
+    session = _session()
+
+    await session.handle_stop(
+        _stop(
+            message="Where things stand:\n\n| item | cost |\n| --- | --- |\n| a | 1 |"
+        )
+    )
+
+    context = session.create_live_context()
+
+    assert "did not end with a line for the ear" in context
+    assert "`spoken`" in context
+    assert "<spoken>" not in context
+
+
 def test_enabling_speech_registers_a_getter_read_after_init(monkeypatch):
     """The built-in chat enables speech at import; `zrb_init.py` runs later and
     may still turn speech on, so the getter must read the live session when the
@@ -131,7 +152,7 @@ async def test_a_structured_reply_is_spoken_from_its_field():
 
     assert session.speaker.said == ["The parser is fixed."]
     assert session.speaker.voices == ["alloy"]
-    assert "no `<spoken>` block" not in session.create_live_context()
+    assert "did not end with a line for the ear" not in session.create_live_context()
 
 
 @pytest.mark.asyncio
@@ -141,7 +162,7 @@ async def test_an_empty_spoken_field_is_silence_not_a_missing_block():
     await session.handle_stop(_stop(spoken=""))
 
     assert session.speaker.said == []
-    assert "no `<spoken>` block" not in session.create_live_context()
+    assert "did not end with a line for the ear" not in session.create_live_context()
 
 
 @pytest.mark.asyncio

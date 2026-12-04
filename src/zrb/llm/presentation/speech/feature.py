@@ -65,14 +65,14 @@ _QUESTION_NOTIFICATIONS = ("elicitation_dialog",)
 _HOOK_NAMES = ("handle_stop", "handle_permission_request", "handle_notification")
 # What one `+` or `-` moves the speech volume by, in percentage points.
 _VOLUME_STEP_PERCENT = 10
-# What the model is told the turn after it left the block out. It states the
+# What the model is told the turn after it gave the ear no line. It states the
 # omission and the rule, and nothing about what was heard: a reply can be
 # repaired, cut by a barge-in or muted between being written and being
 # listened to, and a notice that names a delivery would be wrong in some of those.
-_MISSED_BLOCK_NOTICE = (
-    "Your last reply opened no `<spoken>` block, or left one open. While "
-    "speech is on, every reply opens with one, before anything else, and "
-    "closes it before the detail."
+_MISSED_LINE_NOTICE = (
+    "Your last reply did not end with a line for the ear. While speech is on, "
+    "the answer is the `final_result` call: write the line they hear in "
+    "`spoken`, and keep the detail in `body`."
 )
 
 
@@ -391,12 +391,15 @@ class SpeechSession:
 
         While speech is on the reply is the three-field answer — `spoken`,
         `body`, `emotion` — so there is no marker for the model to forget. The
-        old notice is kept for a legacy tagged reply, which only replay or a
-        hand-built Stop can still produce."""
+        notice below belongs to a Stop that arrives with no such fields: a
+        plain text turn, or a prose reply the run could not cut a line from. It
+        speaks in their terms because that is the shape the next answer takes.
+        A structured reply whose `spoken` was empty is logged and counted
+        instead, since silence and a forgotten line read the same from here."""
         if self.speaker.is_enabled and CFG.HOOKS_ENABLED and "reply" in self._events:
             context = get_prompt("speech_structured")
             if self._missed_block:
-                return context + "\n\n" + _MISSED_BLOCK_NOTICE
+                return context + "\n\n" + _MISSED_LINE_NOTICE
             return context
         return ""
 
@@ -675,11 +678,11 @@ class SpeechSession:
         self._say(text, voice=self._get_voice(get_current_reply_emotion()))
 
     def _note_reply(self, reply: str) -> None:
-        """Record whether *reply* wanted a block and opened none, and log it.
+        """Record whether *reply* left anything for the ear, and log it.
 
         The caller checks that speech is on first: a reply nobody hears has no
         ear to write for. ``_wanting_block`` is kept apart from the notice,
-        because speaking for a missed block has its own switch: one is a line in
+        because speaking for a missed line has its own switch: one is a line in
         the next request, the other is what this turn is heard as. A notice
         switched off also clears one already standing, so turning it off is not
         a promise about the next turn.
@@ -689,8 +692,7 @@ class SpeechSession:
         self._missed_block = wanted and bool(self._config.block_notice_enabled)
         if self._missed_block:
             logger.warning(
-                f"The reply opened no `<spoken>` block, or left one open "
-                f"({len(reply)} characters)."
+                f"The reply did not end with a line for the ear ({len(reply)} characters)."
             )
 
 

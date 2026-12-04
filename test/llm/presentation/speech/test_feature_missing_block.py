@@ -1,9 +1,10 @@
-"""A reply that should have opened a `<spoken>` block and did not.
+"""A reply that did not end with a line for the ear, and the notice that says so.
 
-The rule is prose in the prompt, and nothing else observes the reply, so a
-missing block would be silent both ways: the listener hears the whole reply —
-table, code, paths — and the writer is never told. These pin the check and the
-notice it carries to the next turn.
+Nothing else observes the reply, so a miss would be silent both ways: the
+listener hears the whole reply — table, code, paths — and the writer is never
+told. These pin the check and the notice it carries to the next turn, which is
+written in the terms of the three fields because that is the shape the next
+turn answers in.
 """
 
 import pytest
@@ -62,8 +63,10 @@ async def test_a_reply_that_wanted_a_block_is_told_about_it_next_turn(caplog):
         _stop("Where things stand:\n\n| item | cost |\n| --- | --- |\n| a | 1 |")
     )
 
-    assert "no `<spoken>` block" in session.create_live_context()
-    assert any("opened no `<spoken>` block" in r.getMessage() for r in caplog.records)
+    assert "did not end with a line for the ear" in session.create_live_context()
+    assert any(
+        "did not end with a line for the ear" in r.getMessage() for r in caplog.records
+    )
 
 
 @pytest.mark.asyncio
@@ -76,7 +79,7 @@ async def test_a_reply_that_leaves_its_block_open_is_told_about_it_next_turn():
         _stop("<spoken>The parser is fixed.\n\nThe detail nobody wants read out.")
     )
 
-    assert "no `<spoken>` block" in session.create_live_context()
+    assert "did not end with a line for the ear" in session.create_live_context()
 
 
 @pytest.mark.asyncio
@@ -89,18 +92,18 @@ async def test_a_reply_that_marked_a_block_is_not_told_off():
         _stop("<spoken>Done.</spoken>\n\n| item | cost |\n| --- | --- |\n| a | 1 |")
     )
 
-    assert "no `<spoken>` block" not in session.create_live_context()
+    assert "did not end with a line for the ear" not in session.create_live_context()
 
 
 @pytest.mark.asyncio
 async def test_the_notice_goes_when_the_next_reply_marks_a_block():
     session = _session()
     await session.handle_stop(_stop("A long enough answer. " * 20))
-    assert "no `<spoken>` block" in session.create_live_context()
+    assert "did not end with a line for the ear" in session.create_live_context()
 
     await session.handle_stop(_stop("<spoken>Done.</spoken>"))
 
-    assert "no `<spoken>` block" not in session.create_live_context()
+    assert "did not end with a line for the ear" not in session.create_live_context()
 
 
 @pytest.mark.asyncio
@@ -110,7 +113,7 @@ async def test_a_short_reply_without_a_block_is_left_alone():
 
     await session.handle_stop(_stop("Yes."))
 
-    assert "no `<spoken>` block" not in session.create_live_context()
+    assert "did not end with a line for the ear" not in session.create_live_context()
 
 
 @pytest.mark.asyncio
@@ -121,7 +124,7 @@ async def test_a_streamed_reply_that_claimed_the_turn_is_still_checked():
 
     await session.handle_stop(_stop("A long enough answer. " * 20))
 
-    assert "no `<spoken>` block" in session.create_live_context()
+    assert "did not end with a line for the ear" in session.create_live_context()
 
 
 @pytest.mark.asyncio
@@ -132,7 +135,7 @@ async def test_a_subagents_reply_is_not_the_users_and_is_not_checked():
 
     await session.handle_stop(_stop("A long enough answer. " * 20, nested=True))
 
-    assert "no `<spoken>` block" not in session.create_live_context()
+    assert "did not end with a line for the ear" not in session.create_live_context()
 
 
 @pytest.mark.asyncio
@@ -145,7 +148,7 @@ async def test_the_notice_claims_nothing_about_what_was_heard():
     await session.handle_stop(_stop("A long enough answer. " * 20))
 
     context = session.create_live_context()
-    assert "no `<spoken>` block" in context
+    assert "did not end with a line for the ear" in context
     assert "whole reply" not in context
     assert "summary" not in context
     assert "repaired" not in context
@@ -160,19 +163,19 @@ async def test_a_reply_while_speech_is_off_is_not_noticed():
     await session.handle_stop(_stop("A long enough answer. " * 20))
 
     session.speaker.is_enabled = True
-    assert "no `<spoken>` block" not in session.create_live_context()
+    assert "did not end with a line for the ear" not in session.create_live_context()
 
 
 @pytest.mark.asyncio
 async def test_turning_speech_off_forgets_a_notice_already_standing():
     session = _session()
     await session.handle_stop(_stop("A long enough answer. " * 20))
-    assert "no `<spoken>` block" in session.create_live_context()
+    assert "did not end with a line for the ear" in session.create_live_context()
 
     session.toggle({}, None)
     session.toggle({}, None)
 
-    assert "no `<spoken>` block" not in session.create_live_context()
+    assert "did not end with a line for the ear" not in session.create_live_context()
 
 
 @pytest.mark.asyncio
@@ -181,11 +184,11 @@ async def test_a_turn_that_says_nothing_replaces_the_note():
     nothing for it to be about, so an older miss does not carry over."""
     session = _session()
     await session.handle_stop(_stop("A long enough answer. " * 20))
-    assert "no `<spoken>` block" in session.create_live_context()
+    assert "did not end with a line for the ear" in session.create_live_context()
 
     await session.handle_stop(_stop(""))
 
-    assert "no `<spoken>` block" not in session.create_live_context()
+    assert "did not end with a line for the ear" not in session.create_live_context()
 
 
 @pytest.mark.asyncio
@@ -196,7 +199,7 @@ async def test_the_notice_can_be_switched_off():
 
     await session.handle_stop(_stop("A long enough answer. " * 20))
 
-    assert "no `<spoken>` block" not in session.create_live_context()
+    assert "did not end with a line for the ear" not in session.create_live_context()
 
 
 @pytest.mark.asyncio
@@ -206,9 +209,9 @@ async def test_the_notice_is_on_by_default_and_the_knob_reads_cfg(monkeypatch, c
 
     await session.handle_stop(_stop("A long enough answer. " * 20))
 
-    assert "no `<spoken>` block" not in session.create_live_context()
+    assert "did not end with a line for the ear" not in session.create_live_context()
     assert not any(
-        "opened no `<spoken>` block" in r.getMessage() for r in caplog.records
+        "did not end with a line for the ear" in r.getMessage() for r in caplog.records
     )
 
 
@@ -218,7 +221,7 @@ async def test_a_cancelled_turn_replaces_the_note():
     turn, reached through the hook's `reason`."""
     session = _session()
     await session.handle_stop(_stop("A long enough answer. " * 20))
-    assert "no `<spoken>` block" in session.create_live_context()
+    assert "did not end with a line for the ear" in session.create_live_context()
 
     await session.handle_stop(
         HookContext(
@@ -228,4 +231,4 @@ async def test_a_cancelled_turn_replaces_the_note():
         )
     )
 
-    assert "no `<spoken>` block" not in session.create_live_context()
+    assert "did not end with a line for the ear" not in session.create_live_context()
