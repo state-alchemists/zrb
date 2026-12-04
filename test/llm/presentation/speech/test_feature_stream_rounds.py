@@ -63,22 +63,21 @@ def _delta(content: str):
     )
 
 
-def _tool_call():
-    return SimpleNamespace(
-        event_kind="part_start", part=SimpleNamespace(part_kind="tool-call")
-    )
+def _tool_run():
+    """A tool call the run is about to execute: it proves the response was kept."""
+    return SimpleNamespace(event_kind="function_tool_call")
 
 
 @pytest.mark.asyncio
 async def test_the_answer_written_after_a_spoken_block_is_read_at_stop():
     """The block before the tool call was heard; the answer after it was not, and
-    no block marks it — so Stop has to read it. It is the answer to the turn, and
-    the whole turn went unspoken without it."""
+    no block marks it — so it is held as it streams and read at Stop. The claim is
+    the response's, so the block said earlier does not silence it."""
     session = _session(stream=True)
     answer = "The parser had one bug. It is fixed now."
 
     session.handle_stream_event(_text("<spoken>Let me check the file.</spoken>"))
-    session.handle_stream_event(_tool_call())
+    session.handle_stream_event(_tool_run())
     session.handle_stream_event(_text(""))
     session.handle_stream_event(_delta(answer))
 
@@ -95,7 +94,7 @@ async def test_the_response_that_spoke_its_block_is_not_read_again():
     reply = "<spoken>Let me check the file.</spoken>"
 
     session.handle_stream_event(_text(reply))
-    session.handle_stream_event(_tool_call())
+    session.handle_stream_event(_tool_run())
 
     await session.handle_stop(_stop(reply))
 

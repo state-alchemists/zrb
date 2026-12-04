@@ -20,10 +20,7 @@ from zrb.config.config import CFG
 from zrb.llm.capabilities.approval.approval_channel import current_approval_channel
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
-from zrb.llm.capabilities.hook.turn_evidence import (
-    turn_changed_paths,
-    turn_wrote_files,
-)
+from zrb.llm.capabilities.hook.turn_evidence import turn_changed_paths, turn_wrote_files
 from zrb.llm.capabilities.permission.state import (
     current_permission_policy,
     enter_agent_mode_scope,
@@ -128,9 +125,7 @@ from zrb.llm.engine.agent.run.setup import (
     resolve_context_dependencies,
     setup_print_and_events,
 )
-from zrb.llm.engine.agent.run.structured_output import (
-    replace_output_tool_messages,
-)
+from zrb.llm.engine.agent.run.structured_output import replace_output_tool_messages
 from zrb.llm.engine.agent.run.turn_cursor import TurnCursor
 
 if TYPE_CHECKING:
@@ -966,6 +961,7 @@ async def _stream_one_round(
     started_at = time.monotonic()
     cursor.spoken = None
     cursor.emotion = ""
+    cursor.spoken_from_body = False
     try:
         # Docs: https://ai.pydantic.dev/agents/#streaming-all-events
         CFG.LOGGER.debug(f"Run started, current_results={cursor.results}")
@@ -1010,6 +1006,7 @@ async def _stream_one_round(
             # every reply without a line has taken: read, or repaired into one.
             cursor.spoken = spoken_line or None
             cursor.emotion = ""
+            cursor.spoken_from_body = True
             current_reply_emotion.set("")
             read = (
                 f"its opening ({len(spoken_line)} characters) is read in place "
@@ -1292,6 +1289,7 @@ async def _finish_turn(
             # of parsing a marker. Both are absent on a plain text turn.
             "spoken": cursor.spoken,
             "emotion": cursor.emotion,
+            "spoken_from_body": cursor.spoken_from_body,
             "history": cursor.run_history,
             "turn": cursor.accumulated,
             "wrote_files": wrote_files,

@@ -5,6 +5,7 @@ in the voice the third names; an empty `spoken` is silence, because there is no
 marker for a model to forget.
 """
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -39,6 +40,24 @@ class FakeSpeaker:
         pass
 
 
+def _text_start(content: str):
+    return SimpleNamespace(
+        event_kind="part_start", part=SimpleNamespace(part_kind="text", content=content)
+    )
+
+
+def _text_delta(content: str):
+    return SimpleNamespace(
+        event_kind="part_delta",
+        delta=SimpleNamespace(part_delta_kind="text", content_delta=content),
+    )
+
+
+def _tool_run():
+    """A tool call the run is about to execute: it proves the response was kept."""
+    return SimpleNamespace(event_kind="function_tool_call")
+
+
 def _session(**config) -> SpeechSession:
     config.setdefault("enabled", True)
     config.setdefault("events", ["reply"])
@@ -48,11 +67,18 @@ def _session(**config) -> SpeechSession:
 
 
 def _stop(
-    message: str = "", spoken: str | None = None, emotion: str = ""
+    message: str = "",
+    spoken: str | None = None,
+    emotion: str = "",
+    spoken_from_body: bool = False,
 ) -> HookContext:
     event_data = {}
     if spoken is not None:
-        event_data = {"spoken": spoken, "emotion": emotion}
+        event_data = {
+            "spoken": spoken,
+            "emotion": emotion,
+            "spoken_from_body": spoken_from_body,
+        }
     return HookContext(
         event=HookEvent.STOP,
         event_data=event_data,
@@ -118,6 +144,24 @@ async def test_an_empty_spoken_field_is_silence_not_a_missing_block():
 
 
 @pytest.mark.asyncio
+async def test_a_structured_line_is_cut_at_the_length_the_voice_can_take():
+    """`ZRB_LLM_SPEECH_CHUNK_MAX_CHARS` is the longest run one clip may hold, and
+    the structured line is cut at it as the streamed reply is: a local engine
+    drops words past its own token window, so a clip longer than the setting is
+    words the listener never hears."""
+    session = _session(stream=False, chunk_max_chars=30)
+
+    await session.handle_stop(
+        _stop(
+            message="The parser is fixed and the suite is green.",
+            spoken="The parser is fixed and the suite is green.",
+        )
+    )
+
+    assert session.speaker.said == ["The parser is fixed and the", "suite is green."]
+
+
+@pytest.mark.asyncio
 async def test_speech_switched_off_before_stop_keeps_silence():
     """`/speech` can run while the reply is being written; the payload was
     built before the toggle, so the live speaker decides whether it is heard."""
@@ -137,3 +181,86 @@ def test_progress_only_speech_keeps_the_text_answer():
     enable_speech(task, SpeechConfig(enabled=True, events=["progress"]))
 
     assert task.structured_speech_reply_getter() is False
+
+
+@pytest.mark.asyncio
+async def test_a_structured_reply_is_said_a_sentence_at_a_time():
+    """One queued line is one clip: it is made whole before its first word is
+    heard, and captioned whole. Cut at the sentence ends, so the voice starts on
+    the first sentence and the caption steps with it."""
+    session = _session()
+
+    await session.handle_stop(
+        _stop(
+            spoken="The parser is fixed and the suite is green. Two tests cover "
+            "the change. Nothing else moved."
+        )
+    )
+
+    assert session.speaker.said == [
+        "The parser is fixed and the suite is green.",
+        "Two tests cover the change.",
+        "Nothing else moved.",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_prose_answer_is_read_once_as_its_opening():
+    """A prose answer is not said while it streams: only its opening is the ear's,
+    and the line is cut from the whole answer. The run says so with
+    `spoken_from_body`, and the hook says it once."""
+    session = _session(stream=True)
+
+    session.handle_stream_event(_text_start(""))
+    session.handle_stream_event(
+        _text_delta("The parser is fixed and the suite is green. Two tests cover it.")
+    )
+    await session.handle_stop(
+        _stop(
+            message="The parser is fixed and the suite is green. Two tests cover it.",
+            spoken="The parser is fixed and the suite is green.",
+            spoken_from_body=True,
+        )
+    )
+
+    assert session.speaker.said == ["The parser is fixed and the suite is green."]
+
+
+@pytest.mark.asyncio
+async def test_a_prose_answer_talked_over_is_not_read_at_stop():
+    """A user who talked over the answer being written hears no more of it, even
+    though the line is cut from the whole answer after the fact."""
+    session = _session(stream=True)
+
+    session.handle_stream_event(_text_start(""))
+    session.handle_stream_event(
+        _text_delta("The parser is fixed and the suite is green. ")
+    )
+    session.interrupt()
+
+    await session.handle_stop(
+        _stop(
+            message="The parser is fixed and the suite is green.",
+            spoken="The parser is fixed and the suite is green.",
+            spoken_from_body=True,
+        )
+    )
+
+    assert session.speaker.said == []
+
+
+@pytest.mark.asyncio
+async def test_the_line_of_a_call_is_said_after_a_preamble():
+    """Words written before a tool call are heard while the model works. The
+    answer's line arrives in the call's arguments, which never stream as text,
+    so the hook still owes it."""
+    session = _session(stream=True)
+
+    session.handle_stream_event(_text_start("Let me check the build first. "))
+    session.handle_stream_event(_tool_run())
+    await session.handle_stop(_stop(spoken="The build is fixed.", emotion="happy"))
+
+    assert session.speaker.said == [
+        "Let me check the build first.",
+        "The build is fixed.",
+    ]
