@@ -138,6 +138,17 @@ async def test_pid_tracking_wrapper_preserves_exit_code():
 
 
 @pytest.mark.asyncio
+async def test_pid_tracking_wrapper_preserves_success_under_errexit():
+    """`set -e` must not let the wrapper's own pgrep decide the exit status.
+
+    The user's errexit survives the brace group, so a pgrep that finds no
+    matching process would end the wrapper before its `exit $__code`.
+    """
+    res = await run_shell_command("set -e; true")
+    assert "Exit Code: 0" in res
+
+
+@pytest.mark.asyncio
 async def test_empty_command_is_a_no_op_not_a_syntax_error():
     """Empty commands skip the wrapper and succeed."""
     res = await run_shell_command("   ")

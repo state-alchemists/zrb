@@ -462,7 +462,7 @@ def _prepare_command(command: str, use_pid_tracking: bool) -> tuple[str, str | N
         f"{{\n{command}\n}}\n"
         f"__code=$?\n"
         f"pgrep -g $(ps -o pgid= -p $$ 2>/dev/null || echo $$) "
-        f">> {temp_pid_file} 2>/dev/null\n"
+        f">> {temp_pid_file} 2>/dev/null || :\n"
         f"exit $__code"
     )
     return wrapper_command, temp_pid_file
