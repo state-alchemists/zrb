@@ -203,8 +203,14 @@ def test_where_the_voice_is_the_page_nothing_here_says_the_sentence(
     """`LLM_FACE_SERVER_URL` is the one setting that moves the voice, and it
     moves it whole: a backend that made no audio zrb could post has no stand-in
     on this machine, so the sentence goes unsaid rather than out of a speaker
-    here — which would say it in a second room."""
-    monkeypatch.setenv(f"{CFG.ENV_PREFIX}_LLM_FACE_SERVER_URL", "http://127.0.0.1:7777")
+    here — which would say it in a second room.
+
+    The page named here is on a port with no listener on purpose. Pointing at
+    the usual `127.0.0.1:7777` is what a machine running zrb's own face server
+    listens on, and this test *speaks*: the sentence was posted to the live page
+    and said aloud in the room, once per test run.
+    """
+    monkeypatch.setenv(f"{CFG.ENV_PREFIX}_LLM_FACE_SERVER_URL", "http://127.0.0.1:1")
     backend = FakeBackend()
     speaker = Speaker(_config(backend, lock_file))
 
@@ -217,7 +223,7 @@ def test_where_the_voice_is_the_page_nothing_here_says_the_sentence(
 def test_where_the_voice_is_the_page_it_is_played_in_process(lock_file, monkeypatch):
     """Even with a player program asked for, the page's speaker is where the
     voice goes: a program here would play it a second time."""
-    monkeypatch.setenv(f"{CFG.ENV_PREFIX}_LLM_FACE_SERVER_URL", "http://127.0.0.1:7777")
+    monkeypatch.setenv(f"{CFG.ENV_PREFIX}_LLM_FACE_SERVER_URL", "http://127.0.0.1:1")
     speaker = Speaker(_config(FakeBackend(), lock_file))  # player: command
 
     assert speaker.is_playing_in_process

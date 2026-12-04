@@ -279,6 +279,7 @@ model_capabilities.register(
 | `context_window` | `int \| None` | Model's token window when known; the rate limiter caps the per-request budget at the smaller of this and `LLM_MAX_TOKEN_PER_REQUEST`. `None` keeps the configured budget |
 | `supports_thinking_summary` | `bool` | Model always reasons but returns a readable summary only when asked (e.g. Gemini 2.5/3); makes `thinking` default to `True` when `LLM_THINKING` is unset |
 | `supports_parallel_tool_calls` | `bool \| None` | Tri-state: `True` known-good, `False` known-malforms parallel calls (zrb sets `parallel_tool_calls=False` at the provider level), `None` unknown — pass through |
+| `supports_forced_tool_choice` | `bool \| None` | Tri-state: `False` means the endpoint accepts a forced tool choice and ignores it (the Ollama cloud tier), so a voice turn also accepts a reply written as prose instead of only the structured one; `None` unknown and treated as obeyed |
 
 Field names mirror LiteLLM's `supports_*` conventions.
 

@@ -1,11 +1,13 @@
 """`enable_emotion`: read the emotion of the user's prompt and the model's
 reply, and fire the `Emotion` hook with each.
 
-The model's emotion is an emoji it is asked to open its reply with; a
-capability (`reply.ReplyEmotion`) takes it out of the reply before anything
-shows or keeps it, and keeps it as `current_reply_emotion` instead. The
-user's is the tone dictation heard the prompt said in
-(`InputProvenance.tone`), which the model reads in the live context. A hook
+The model's emotion arrives by one of two paths. A text reply is asked to open
+with an emoji; a capability (`reply.ReplyEmotion`) takes it out before anything
+shows or keeps it, and fires it. A voice reply has no text part to read: it
+names its tone in the `emotion` field, and this session fires it from the Stop
+payload instead. Either way the tone lands as `current_reply_emotion`, which
+speech and hooks read. The user's is the tone dictation heard the prompt said
+in (`InputProvenance.tone`), which the model reads in the live context. A hook
 passes both on, e.g. to an avatar.
 
 The prompt's tone is read by a `UserPromptSubmit` hook, which runs on a pool
@@ -79,6 +81,7 @@ class EmotionSession:
         self.is_enabled = bool(config.enabled)
         # Bound once, so `remove_hook` gets the same object `add_hook` got.
         self._prompt_hook = self.handle_user_prompt_submit
+        self._structured_hook = self.handle_structured_emotion
         self._managers: "weakref.WeakSet[HookManager]" = weakref.WeakSet()
         # The user's tone, stored by the prompt hook (on a pool thread) and
         # fired when the reply starts streaming (on the event loop).
@@ -89,16 +92,18 @@ class EmotionSession:
         self._starts_turn = True
 
     def register_hooks(self, manager: "HookManager") -> None:
-        """Add this session's prompt hook to *manager*, once."""
+        """Add this session's two hooks to *manager*, once."""
         self.unregister_hooks(manager)
         if self.is_enabled:
             manager.add_hook(self._prompt_hook, events=[HookEvent.USER_PROMPT_SUBMIT])
+            manager.add_hook(self._structured_hook, events=[HookEvent.STOP])
             self._managers.add(manager)
 
     def unregister_hooks(self, manager: "HookManager") -> None:
-        """Take this session's prompt hook back out of *manager*."""
+        """Take this session's hooks back out of *manager*."""
         if manager in self._managers:
             manager.remove_hook(self._prompt_hook)
+            manager.remove_hook(self._structured_hook)
             self._managers.discard(manager)
 
     def close(self) -> None:
@@ -150,6 +155,22 @@ class EmotionSession:
     async def handle_reply_emotion(self, emotion: str) -> None:
         """Fire the emotion the reply opens with."""
         await _fire([("assistant", emotion)])
+
+    async def handle_structured_emotion(self, context: HookContext) -> HookResult:
+        """Fire the tone a voice reply names in its `emotion` field.
+
+        A turn that answers as `final_result` produces no text part, so the
+        capability has no emoji to read: without this the tone would reach the
+        voice and nothing else — not the avatar, not any other Emotion hook. A
+        text turn carries an empty `emotion`, and its emoji already fired. A
+        delegated run is not the user's reply, and its answer is text anyway.
+        """
+        event_data = context.event_data if isinstance(context.event_data, dict) else {}
+        emotion = event_data.get("emotion")
+        if event_data.get("nested_run") or not emotion:
+            return HookResult()
+        await self.handle_reply_emotion(str(emotion))
+        return HookResult()
 
 
 async def _fire(emotions: list[tuple[str, str]]) -> None:

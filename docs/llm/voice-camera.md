@@ -238,7 +238,7 @@ With emotion on, zrb's replies carry how it feels, which picks the voice they ar
 ZRB_LLM_EMOTION_ENABLED=on ZRB_LLM_DICTATION_DETECT_EMOTION_ENABLED=on ZRB_LLM_DICTATION_BACKEND=sensevoice zrb llm chat
 ```
 
-`ZRB_LLM_DICTATION_DETECT_EMOTION_ENABLED` has emotion2vec+ hear your tone in each hands-free utterance while it is transcribed, locally and with any backend (`pip install funasr torch`). Your words stay as you said them: the tone rides on the turn, and the model reads it in its live context as how you sounded and how sure the detector is. Zaruba's own emotion is the emoji it opens its reply with. Each, yours and its, fires the `Emotion` hook, which an avatar such as zrb-face listens to ([Hooks → Emotion](hooks.md#emotion)). Recognition is reliable for happy, angry and sad, and rough beyond that. The model downloads from Hugging Face on first use and is read from the local cache afterwards, with no network needed.
+`ZRB_LLM_DICTATION_DETECT_EMOTION_ENABLED` has emotion2vec+ hear your tone in each hands-free utterance while it is transcribed, locally and with any backend (`pip install funasr torch`). Your words stay as you said them: the tone rides on the turn, and the model reads it in its live context as how you sounded and how sure the detector is. Zaruba's own emotion is the emoji it opens its reply with, or — while speech is on — the tone its reply's `emotion` field names. Each, yours and its, fires the `Emotion` hook, which an avatar such as zrb-face listens to ([Hooks → Emotion](hooks.md#emotion)). Recognition is reliable for happy, angry and sad, and rough beyond that. The model downloads from Hugging Face on first use and is read from the local cache afterwards, with no network needed.
 
 ## Configuring in code
 

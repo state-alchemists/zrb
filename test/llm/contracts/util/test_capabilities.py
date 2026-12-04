@@ -173,6 +173,27 @@ def test_parallel_tool_calls_known_unsupported_models(model_name):
 @pytest.mark.parametrize(
     "model_name",
     [
+        "ollama:minimax-m2.7:cloud",
+        "ollama:glm-4.7:cloud",
+        "ollama:deepseek-v4.1-flash:cloud",
+    ],
+)
+def test_forced_tool_choice_is_known_to_be_ignored_on_the_cloud_tier(model_name):
+    """The tier takes `tool_choice` and answers in prose anyway, which is what
+    lets a voice turn accept text instead of generating the reply twice."""
+    assert model_capabilities.get(model_name).supports_forced_tool_choice is False
+
+
+def test_forced_tool_choice_unknown_for_general_models():
+    assert model_capabilities.get("openai:gpt-4o").supports_forced_tool_choice is None
+    assert (
+        model_capabilities.get("ollama:qwen2.5:7b").supports_forced_tool_choice is None
+    )
+
+
+@pytest.mark.parametrize(
+    "model_name",
+    [
         "google-gla:gemini-2.5-flash",
         "google-gla:gemini-2.5-pro",
         "google-vertex:gemini-3-pro-preview",

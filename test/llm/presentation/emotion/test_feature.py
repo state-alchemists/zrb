@@ -140,6 +140,44 @@ async def test_a_tone_a_turn_never_streamed_is_not_given_to_the_next(fired):
     assert fired == []
 
 
+def _stop(event_data: dict) -> HookContext:
+    return HookContext(event=HookEvent.STOP, event_data=event_data, prompt="")
+
+
+@pytest.mark.asyncio
+async def test_the_tone_a_voice_reply_names_fires_at_the_stop(fired):
+    """A `final_result` reply has no text part to read an emoji from, so its
+    `emotion` field is the only thing that can reach the Emotion hook."""
+    session = EmotionSession(EmotionConfig(enabled=True))
+
+    await session.handle_structured_emotion(_stop({"emotion": "happy"}))
+
+    assert _fired(fired) == [("assistant", "happy")]
+
+
+@pytest.mark.asyncio
+async def test_a_text_turn_fires_no_tone_at_the_stop(fired):
+    """Its emoji fired while the reply streamed; the payload carries an empty
+    field, and firing that would tell a hook the reply had no feeling."""
+    session = EmotionSession(EmotionConfig(enabled=True))
+
+    await session.handle_structured_emotion(_stop({"emotion": ""}))
+    await session.handle_structured_emotion(_stop({}))
+
+    assert fired == []
+
+
+@pytest.mark.asyncio
+async def test_a_sub_agents_tone_does_not_reach_the_users_avatar(fired):
+    session = EmotionSession(EmotionConfig(enabled=True))
+
+    await session.handle_structured_emotion(
+        _stop({"emotion": "angry", "nested_run": True})
+    )
+
+    assert fired == []
+
+
 def test_a_disabled_session_adds_no_capability_and_no_prompt():
     session = EmotionSession(EmotionConfig(enabled=False))
 
@@ -214,13 +252,15 @@ def test_enable_emotion_twice_registers_once():
         close_feature_sessions("")
 
 
-def test_closing_takes_the_prompt_hook_back_out():
+def test_closing_takes_the_hooks_back_out():
     manager = HookManager(search_dirs=[])
     session = EmotionSession(EmotionConfig(enabled=True))
     session.register_hooks(manager)
     session.register_hooks(manager)
     assert len(manager.registry.get_hooks(HookEvent.USER_PROMPT_SUBMIT)) == 1
+    assert len(manager.registry.get_hooks(HookEvent.STOP)) == 1
 
     session.close()
 
     assert manager.registry.get_hooks(HookEvent.USER_PROMPT_SUBMIT) == []
+    assert manager.registry.get_hooks(HookEvent.STOP) == []

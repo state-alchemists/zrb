@@ -43,6 +43,12 @@ class ModelCapabilities:
     # OpenAI), kept separate in case a provider diverges.
     supports_document_input: bool = False
     supports_parallel_tool_calls: bool | None = None
+    # Tri-state like the flag above. ``False`` means the endpoint accepts a
+    # forced tool choice and then ignores it (the Ollama cloud tier, measured on
+    # `minimax-m2.7` and `glm-4.7`), so a turn whose answer must take a shape has
+    # to accept plain text as well — the ask is not something the model can be
+    # made to obey. ``None`` is unknown and treated as honoured.
+    supports_forced_tool_choice: bool | None = None
     # Maximum combined input/output tokens, when zrb knows the model's context
     # window. ``None`` preserves the configured budget for unknown models.
     context_window: int | None = None
@@ -271,6 +277,16 @@ _NO_PARALLEL_TOOL_CALLS = (
     r"glm-4\.7",
 )
 
+# Models whose endpoint takes `tool_choice` and then ignores it. Every request
+# pydantic-ai sends for a shaped output already says "required"; these are the
+# ones measured to answer with prose anyway, so the reply has to be accepted as
+# text rather than generated a second time. Only an endpoint that *ignores* the
+# ask belongs here — one that cannot take it at all is a different case, and
+# pydantic-ai falls back for it on its own.
+#
+# The Ollama cloud tier tags its models `:cloud`; the bare name keeps that tag.
+_IGNORES_FORCED_TOOL_CHOICE = (r":cloud$",)
+
 # Mirrors `supports_thinking` in pydantic-ai's `google_model_profile`: Gemini 2.5
 # thinks through `thinking_budget`, Gemini 3 and later through `thinking_level`,
 # and Gemma and Gemini 1.x/2.0 do not think at all.
@@ -322,6 +338,7 @@ def _resolve_from_patterns(name: str) -> ModelCapabilities:
         supports_video_input=_matches_any(name, _VIDEO_PATTERNS),
         supports_document_input=_resolve_document(name),
         supports_parallel_tool_calls=_resolve_parallel_tool_calls(name),
+        supports_forced_tool_choice=_resolve_forced_tool_choice(name),
         context_window=_resolve_context_window(name),
         supports_thinking_summary=_matches_any(name, _THINKING_SUMMARY_PATTERNS),
     )
@@ -341,6 +358,12 @@ def _resolve_document(name: str) -> bool:
 
 def _resolve_parallel_tool_calls(name: str) -> bool | None:
     if _matches_any(name, _NO_PARALLEL_TOOL_CALLS):
+        return False
+    return None
+
+
+def _resolve_forced_tool_choice(name: str) -> bool | None:
+    if _matches_any(name, _IGNORES_FORCED_TOOL_CHOICE):
         return False
     return None
 

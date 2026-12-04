@@ -96,6 +96,115 @@ def _text_agent(text: str):
 
 
 @pytest.mark.asyncio
+async def test_a_voice_turn_that_answers_in_prose_is_read_from_its_opening():
+    """Text is a legal output beside the shape, so a prose reply is the answer.
+
+    It names no line for the ear, so the turn reads its opening — the fallback a
+    reply without a block has always had — and the screen keeps the text once.
+    """
+    captured: dict = {}
+
+    async def rec(context: HookContext) -> HookResult:
+        if context.event == HookEvent.STOP:
+            captured.update(context.event_data)
+        return HookResult()
+
+    manager = HookManager(search_dirs=[])
+    manager.add_hook(rec, events=[HookEvent.STOP])
+
+    agent = _text_agent("Main is clean and green.\n\nNothing to do.")
+    agent.output_type = SpokenReply | str
+    await run_agent(
+        agent=agent,
+        message="hi",
+        message_history=[],
+        limiter=LLMLimiter(),
+        hook_manager=manager,
+    )
+
+    assert captured["spoken"] == "Main is clean and green."
+    assert captured["emotion"] == ""
+    assert captured["output"] == "Main is clean and green.\n\nNothing to do."
+
+
+@pytest.mark.asyncio
+async def test_a_blank_prose_reply_is_retried_not_failed_inside_the_round():
+    """A whitespace-only text is what an overloaded provider returns, and the
+    loop already has a recovery for it: the empty-completion retry, which
+    regenerates the turn a bounded number of times and then fails it naming the
+    provider. Raising inside the round would reach the stream-error path
+    instead, which regenerates nothing."""
+    manager = HookManager(search_dirs=[])
+
+    agent = _text_agent("   ")
+    agent.output_type = SpokenReply | str
+    with pytest.raises(RuntimeError, match="empty response"):
+        await run_agent(
+            agent=agent,
+            message="hi",
+            message_history=[],
+            limiter=LLMLimiter(),
+            hook_manager=manager,
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_prose_reply_with_no_prose_paragraph_leaves_the_voice_to_the_hook():
+    """A reply that is all table or code names no opening. The voice fields stay
+    unset rather than carrying an empty line, so the hook reads the reply the way
+    it read every reply before the shape — silence is not a fallback."""
+    captured: dict = {}
+
+    async def rec(context: HookContext) -> HookResult:
+        if context.event == HookEvent.STOP:
+            captured.update(context.event_data)
+        return HookResult()
+
+    manager = HookManager(search_dirs=[])
+    manager.add_hook(rec, events=[HookEvent.STOP])
+
+    agent = _text_agent("| file | change |\n| --- | --- |")
+    agent.output_type = SpokenReply | str
+    await run_agent(
+        agent=agent,
+        message="hi",
+        message_history=[],
+        limiter=LLMLimiter(),
+        hook_manager=manager,
+    )
+
+    assert captured["spoken"] is None
+    assert captured["output"] == "| file | change |\n| --- | --- |"
+
+
+@pytest.mark.asyncio
+async def test_a_text_turn_carries_no_voice_fields():
+    """`str` alone is a text turn: its string is the answer, not a silent reply."""
+    captured: dict = {}
+
+    async def rec(context: HookContext) -> HookResult:
+        if context.event == HookEvent.STOP:
+            captured.update(context.event_data)
+        return HookResult()
+
+    manager = HookManager(search_dirs=[])
+    manager.add_hook(rec, events=[HookEvent.STOP])
+
+    agent = _text_agent("A plain turn.")
+    agent.output_type = str
+    await run_agent(
+        agent=agent,
+        message="hi",
+        message_history=[],
+        limiter=LLMLimiter(),
+        hook_manager=manager,
+    )
+
+    assert captured["spoken"] is None
+    assert captured["output"] == "A plain turn."
+
+
+@pytest.mark.asyncio
 async def test_a_structured_emotion_does_not_leak_into_the_next_turn():
     """The tone is bound for this turn; the next top-level run starts empty, so
     a legacy reply without an emotion of its own does not inherit it."""
