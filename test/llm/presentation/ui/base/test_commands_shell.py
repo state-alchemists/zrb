@@ -1,7 +1,10 @@
 import asyncio
 import os
 import re
+import shlex
 import signal
+import sys
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -55,6 +58,17 @@ async def test_run_shell_command_reports_discarded_background_output(ui):
     output = "".join(ui.outputs)
     assert "[zrb] output not fully captured" in output
     assert "Command finished successfully" in output
+
+
+@pytest.mark.asyncio
+async def test_run_shell_command_captures_a_line_longer_than_the_default_limit(ui):
+    """A single long line must not fail the reader and kill the command."""
+    python = shlex.quote(Path(sys.executable).as_posix())
+    await ui.run_shell_command(f"{python} -c 'print(\"x\" * 100000)'")
+
+    output = "".join(ui.outputs)
+    assert "Command finished successfully" in output
+    assert output.count("x") >= 100000
 
 
 @pytest.mark.asyncio

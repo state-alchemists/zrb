@@ -38,6 +38,12 @@ if TYPE_CHECKING:
     from zrb.llm.presentation.ui.base.ui import BaseUI
 
 
+# A user command's line can be arbitrarily long. The reader's default 64 KiB
+# limit raises `ValueError` mid-line; the Shell tool uses the same bound so a
+# single capture cannot grow without end.
+_PIPE_LIMIT = 8 * 1024 * 1024
+
+
 class BaseUIExecCommands:
     """Shell-exec / side-question / custom-command handlers for BaseUI."""
 
@@ -94,11 +100,24 @@ class BaseUIExecCommands:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 start_new_session=True,
+                limit=_PIPE_LIMIT,
             )
 
             async def read_stream(stream):
                 while True:
-                    line = await stream.readline()
+                    try:
+                        line = await stream.readline()
+                    except ValueError:
+                        # A line outran its reader limit. Emit the buffered
+                        # bytes and keep draining; a failed reader would stop
+                        # the command and discard everything it wrote.
+                        chunk = await stream.read(65536)
+                        if not chunk:
+                            break
+                        self._base_ui.append_to_output(
+                            chunk.decode("utf-8", errors="replace"), end=""
+                        )
+                        continue
                     if not line:
                         break
                     decoded_line = line.decode("utf-8", errors="replace")
