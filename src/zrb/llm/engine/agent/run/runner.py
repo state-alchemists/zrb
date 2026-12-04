@@ -32,6 +32,7 @@ from zrb.llm.contracts.config.model_resolver import resolve_configured_multimoda
 from zrb.llm.contracts.shared.agent_state import (
     AnyToolConfirmation,
     current_agent_run_scope,
+    current_answer_presenter,
     current_hook_manager,
     current_hook_state_observer,
     current_llm_limiter,
@@ -1309,6 +1310,28 @@ def _hook_status_badge(ui: "AnyUI") -> Callable[[str, bool], None]:
     return report
 
 
+def _present_answer(cursor: TurnCursor, nested_run: bool) -> None:
+    """Draw the turn's answer now, before its Stop hooks read it.
+
+    The presenter is bound by the UI running the turn (`turn_execution.py`),
+    so an engine run with no surface — a CLI one-shot, a test — draws nothing.
+    A nested run draws nothing either: its answer belongs to the delegating
+    tool, which decides what the surface sees.
+
+    A blocking Stop hook re-runs the turn, and the next round presents its own
+    answer the same way: the replacement lands under the answer it replaces,
+    which is what the nudge message already tells the user.
+    """
+    if nested_run:
+        return
+    presenter = current_answer_presenter.get()
+    if presenter is None:
+        return
+    answer = cursor.output
+    if isinstance(answer, str) and answer.strip():
+        presenter(answer)
+
+
 async def _finish_turn(
     cursor: TurnCursor,
     extension_state: ExtensionState,
@@ -1323,6 +1346,11 @@ async def _finish_turn(
     its own Stop). Returns `(output, history)`, or `None` for another round.
     """
     wrote_files = turn_wrote_files(cursor.accumulated)
+    # Before the hooks, not after: they run inside the run, so the caller's
+    # append happens only once every one of them has finished. A Stop judge
+    # reading the turn for forty seconds otherwise holds the answer off the
+    # screen for forty seconds, with the voice already finished.
+    _present_answer(cursor, nested_run)
     stop_results = await effective_hook_manager.execute_hooks(
         HookEvent.STOP,
         {
