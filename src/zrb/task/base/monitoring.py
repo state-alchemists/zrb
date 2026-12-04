@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from zrb.session.any_session import AnySession
 from zrb.task.any_task import AnyTask
 from zrb.task.base.execution import run_readiness_check
-from zrb.util.run import gather_fail_fast, run_async
+from zrb.util.run import gather_fail_fast, gather_isolated, run_async
 from zrb.xcom.xcom import Xcom
 
 if TYPE_CHECKING:
@@ -179,6 +179,19 @@ class BaseTaskMonitoring:
         if task_status.is_completed:
             ctx.log_info("Marked as ready")
             task_status.mark_as_ready()
+            # `reset()` cleared ready while this action ran. A sibling upstream
+            # that completed in that window visited the downstream, found this
+            # task unready, and left; nothing else will visit it once this
+            # chain ends, so re-run the downstream traversal here.
+            if not session.is_terminated:
+                nexts = session.get_next_tasks(task)
+                if nexts:
+                    await gather_isolated(
+                        *(
+                            run_async(next_task.exec_chain(session))
+                            for next_task in nexts
+                        )
+                    )
         return result
 
     def get_readiness_config(self) -> tuple[list[AnyTask], float, int, float]:
