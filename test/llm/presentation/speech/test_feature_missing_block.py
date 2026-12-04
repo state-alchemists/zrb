@@ -44,10 +44,12 @@ def _session(**config) -> SpeechSession:
     return session
 
 
-def _stop(message: str, nested: bool = False) -> HookContext:
+def _stop(message: str, nested: bool = False, **event_data: object) -> HookContext:
+    data: dict = {"nested_run": True} if nested else {}
+    data.update(event_data)
     return HookContext(
         event=HookEvent.STOP,
-        event_data={"nested_run": True} if nested else {},
+        event_data=data,
         last_assistant_message=message,
     )
 
@@ -231,4 +233,83 @@ async def test_a_cancelled_turn_replaces_the_note():
         )
     )
 
+    assert "did not end with a line for the ear" not in session.create_live_context()
+
+
+@pytest.mark.asyncio
+async def test_a_line_cut_from_the_body_is_told_about_it_next_turn(caplog):
+    """A prose answer reaches the hook already shaped: the run fills `spoken`
+    from the body, so `_note_reply` never runs. That line was not the model's to
+    write, and `spoken_from_body` is what tells it from one that was."""
+    session = _session()
+
+    await session.handle_stop(
+        _stop(
+            "The parser is fixed and the tests pass.",
+            spoken="The parser is fixed and the tests pass.",
+            spoken_from_body=True,
+            output="The parser is fixed and the tests pass.",
+            emotion="",
+        )
+    )
+
+    assert "did not end with a line for the ear" in session.create_live_context()
+    assert any(
+        "did not end with a line for the ear" in r.getMessage() for r in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_line_the_model_wrote_is_not_told_about():
+    """The shape was answered, so there is no miss to report."""
+    session = _session()
+
+    await session.handle_stop(
+        _stop(
+            "The parser is fixed.",
+            spoken="The parser is fixed.",
+            spoken_from_body=False,
+            output="The parser is fixed.",
+            emotion="",
+        )
+    )
+
+    assert "did not end with a line for the ear" not in session.create_live_context()
+
+
+@pytest.mark.asyncio
+async def test_a_cut_line_is_not_noticed_when_the_notice_is_switched_off(caplog):
+    session = _session(block_notice_enabled=False)
+
+    await session.handle_stop(
+        _stop(
+            "The parser is fixed.",
+            spoken="The parser is fixed.",
+            spoken_from_body=True,
+            output="The parser is fixed.",
+        )
+    )
+
+    assert "did not end with a line for the ear" not in session.create_live_context()
+    assert not any(
+        "did not end with a line for the ear" in r.getMessage() for r in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_cut_line_while_speech_is_off_is_not_noticed():
+    """Nobody heard it, so there is nothing to tell the model about it."""
+    session = _session()
+    session.speaker.is_enabled = False
+
+    await session.handle_stop(
+        _stop(
+            "The parser is fixed.",
+            spoken="The parser is fixed.",
+            spoken_from_body=True,
+            output="The parser is fixed.",
+        )
+    )
+
+    session.speaker.is_enabled = True
     assert "did not end with a line for the ear" not in session.create_live_context()
