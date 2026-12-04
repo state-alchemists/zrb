@@ -189,12 +189,14 @@ class LLMSpeechMixin:
         to_boolean,
         serialize=on_off,
         doc=(
-            "Tell the model, on the turn after one, that its last reply opened "
-            "no `<spoken>` block. The notice costs the next request a line and "
-            "nothing else, and it is the only place a writer learns the reply "
-            "went out whole — speech already said it, so no tool result carries "
-            "the news. It never fires for a short answer, for a reply while "
-            "speech is off, or for a sub-agent's words. Default: true."
+            "Tell the model, on the turn after one, that its last reply did not "
+            "end with a line for the ear. The notice is one line in the next "
+            "request, and the only place a writer learns it: speech has already "
+            "dealt with the reply, so no tool result carries the news. It states "
+            "the omission and the rule, never what was heard — the same reply may "
+            "have been repaired into a line, or read whole. It never fires for a "
+            "short answer, for a reply while speech is off, or for a sub-agent's "
+            "words. Default: true."
         ),
     )
 
