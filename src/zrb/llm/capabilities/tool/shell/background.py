@@ -512,6 +512,7 @@ class _ShellBackgroundRegistry:
         """
         for bp in list(self._procs.values()):
             if bp.process.returncode is not None:
+                _remove_pid_file(bp.pid_file)
                 continue
             try:
                 kill_pid(bp.process.pid, print_method=CFG.LOGGER.debug)
