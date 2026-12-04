@@ -10,6 +10,7 @@ A real `SimpleUI` rather than a stand-in, because the display rule the answer
 lands under — `BaseUIDisplay`'s — is what the assertion reads.
 """
 
+import asyncio
 from unittest.mock import MagicMock
 
 import pytest
@@ -99,3 +100,82 @@ async def test_a_run_that_draws_nothing_still_gets_its_answer_written():
     await run_turn(ui, task, "hello")
 
     assert "".join(ui.written).count("Hello, Go.") == 1
+
+
+@pytest.mark.asyncio
+async def test_the_returned_answer_settles_last_output_after_a_side_effect_round():
+    """A non-replacing extension returns the earlier answer, not the last
+    acknowledgement that reached the presenter."""
+    ui = _ui()
+    task = MagicMock()
+    task.set_ui = MagicMock()
+
+    async def async_run(session) -> str:
+        presenter = current_answer_presenter.get()
+        presenter("Original answer")
+        presenter("Side-effect acknowledgment")
+        return "Original answer"
+
+    task.async_run = async_run
+
+    await run_turn(ui, task, "hello")
+
+    assert ui.display.last_output == "Original answer"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_turn_after_presentation_leaves_no_answer():
+    """A displayed round is provisional until the run returns."""
+    ui = _ui()
+    task = MagicMock()
+    task.set_ui = MagicMock()
+
+    async def async_run(session) -> str:
+        current_answer_presenter.get()("Partial answer")
+        raise RuntimeError("continuation failed")
+
+    task.async_run = async_run
+
+    await run_turn(ui, task, "hello")
+
+    assert ui.display.last_output == ""
+    assert ui.last_result_data is None
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_turn_after_presentation_leaves_no_answer():
+    ui = _ui()
+    task = MagicMock()
+    task.set_ui = MagicMock()
+
+    async def async_run(session) -> str:
+        current_answer_presenter.get()("Rejected answer")
+        raise asyncio.CancelledError()
+
+    task.async_run = async_run
+
+    with pytest.raises(asyncio.CancelledError):
+        await run_turn(ui, task, "hello")
+
+    assert ui.display.last_output == ""
+    assert ui.last_result_data is None
+
+
+@pytest.mark.asyncio
+async def test_a_post_processed_answer_is_not_drawn_twice():
+    """The presenter records what it drew; the run returns the processed text,
+    so the two need not compare equal."""
+    ui = _ui()
+    task = MagicMock()
+    task.set_ui = MagicMock()
+
+    async def async_run(session) -> str:
+        current_answer_presenter.get()("\x1b[31mHello\x1b[0m, Go.")
+        return "Hello, Go."
+
+    task.async_run = async_run
+
+    await run_turn(ui, task, "hello")
+
+    assert "".join(ui.written).count("Hello") == 1
+    assert ui.display.last_output == "Hello, Go."
