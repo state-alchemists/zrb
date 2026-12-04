@@ -112,12 +112,17 @@ async def _run_turn(session: SpeechSession, reply: str = REPLY):
 
 
 @pytest.mark.asyncio
-async def test_a_blockless_reply_is_read_whole_when_the_turn_ends():
+async def test_a_blockless_reply_is_heard_in_full():
+    """A reply that opens no block is spoken as it streams, a sentence at a time;
+    nothing of it is left for the stop hook to read."""
     session, speaker = _session()
 
     await _run_turn(session)
 
-    assert speaker.said == [REPLY]
+    assert speaker.said == [
+        "The wardrobe is pushed.",
+        "Two things I noticed while checking.",
+    ]
 
 
 @pytest.mark.asyncio
@@ -145,4 +150,7 @@ async def test_a_hush_before_the_turn_does_not_silence_the_reply():
 
     await _run_turn(session)
 
-    assert speaker.said == [REPLY]
+    assert speaker.said == [
+        "The wardrobe is pushed.",
+        "Two things I noticed while checking.",
+    ]

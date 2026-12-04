@@ -28,6 +28,7 @@ from zrb.llm.contracts.shared.feature_config import (
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 from zrb.llm.contracts.util.spoken import split_spoken
 from zrb.llm.orchestration.custom_command.action_command import ActionCommand
+from zrb.llm.presentation.speech.chunker import SpeechChunker
 from zrb.llm.presentation.speech.config import SpeechConfig
 from zrb.llm.presentation.speech.player import IsStale, Speaker, is_speaking
 from zrb.llm.presentation.speech.progress import (
@@ -441,11 +442,27 @@ class SpeechSession:
         self._say(text, voice=self._get_voice(get_current_reply_emotion()))
 
     def _say_structured(self, spoken: str, emotion: str) -> None:
-        """Speak the structured reply's own line, in the tone it named."""
+        """Speak the structured reply's own line, in the tone it named, a
+        sentence at a time: the voice starts on the first sentence, and the
+        avatar's caption steps with it instead of holding the whole line."""
         text = clean_for_speech(spoken)
         if not text:
             return
-        self._say(text, voice=self._get_voice(emotion or get_current_reply_emotion()))
+        self._say_sentences(
+            text, voice=self._get_voice(emotion or get_current_reply_emotion())
+        )
+
+    def _say_sentences(self, text: str, voice: str = "") -> None:
+        """Say *text* one sentence at a time, cleaned by the chunker.
+
+        Each queued line is one clip: it is made whole before its first word is
+        heard, and captioned whole. Cut where the reply's own stream would cut
+        it, so a reply written as a field sounds the way one written as prose
+        does.
+        """
+        chunker = SpeechChunker()
+        for chunk in [*chunker.feed(text), *chunker.flush()]:
+            self._say(chunk, voice=voice)
 
     def _speak_structured_reply(self, event_data: dict) -> HookResult | None:
         """Speak the voice turn's fields, or return None for a legacy reply."""
@@ -456,10 +473,24 @@ class SpeechSession:
             # `/speech` may be switched off while the reply is being written;
             # the payload was built before the toggle, so read the live state.
             return HookResult(success=True)
+        if event_data.get("spoken_from_body") and self._has_streamed_reply_been_said():
+            # A prose answer: the stream read it as it was written, and `spoken`
+            # is that answer's opening cut down to a line. Saying the field too
+            # would repeat what the listener just heard.
+            return HookResult(success=True)
         if self.is_streaming_reply:
             self.streamed_reply.reset()
         self._say_structured(spoken, str(event_data.get("emotion") or ""))
         return HookResult(success=True)
+
+    def _has_streamed_reply_been_said(self) -> bool:
+        """Whether the stream read this reply aloud, after flushing what it held."""
+        if not self.is_streaming_reply:
+            return False
+        self.streamed_reply.flush()
+        has_claimed = self.streamed_reply.has_claimed_turn
+        self.streamed_reply.reset()
+        return has_claimed
 
     def _get_voice(self, emotion: str | None) -> str:
         """The voice for *emotion*; empty means the configured voice."""

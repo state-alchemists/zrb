@@ -174,19 +174,20 @@ async def test_a_reply_with_no_block_is_read_whole_as_before():
     assert session.speaker.said == [reply]
 
 
-def test_prose_before_a_block_is_never_said():
-    """Nothing outside a block reaches the ear, before it or after it: the
-    stream says only what a block marks."""
+def test_prose_before_a_block_is_said_and_the_text_after_it_is_not():
+    """Prose in front of a block is what the model says while it works, so it is
+    heard; once the block opens, the reply has named what the ear gets, and what
+    follows is the detail."""
     session = _session(stream=True)
 
     session.handle_stream_event(_text_start(""))
-    session.handle_stream_event(_text_delta("Let me check. "))
-    assert session.speaker.said == []
+    session.handle_stream_event(_text_delta("Let me check the log first. "))
+    assert session.speaker.said == ["Let me check the log first."]
 
     session.handle_stream_event(_text_delta("<spoken>Done.</spoken>"))
     session.handle_stream_event(_tool_call_start())
 
-    assert session.speaker.said == ["Done."]
+    assert session.speaker.said == ["Let me check the log first.", "Done."]
 
 
 def test_a_block_does_not_cost_a_reply_its_emotions_voice():

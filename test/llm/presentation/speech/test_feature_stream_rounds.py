@@ -72,8 +72,8 @@ def _tool_call():
 @pytest.mark.asyncio
 async def test_the_answer_written_after_a_spoken_block_is_read_at_stop():
     """The block before the tool call was heard; the answer after it was not, and
-    no block marks it — so Stop has to read it. It is the answer to the turn, and
-    the whole turn went unspoken without it."""
+    no block marks it — so it is said as it streams, a sentence at a time. The
+    claim it makes keeps Stop from reading it again."""
     session = _session(stream=True)
     answer = "The parser had one bug. It is fixed now."
 
@@ -84,7 +84,11 @@ async def test_the_answer_written_after_a_spoken_block_is_read_at_stop():
 
     await session.handle_stop(_stop(answer))
 
-    assert session.speaker.said == ["Let me check the file.", answer]
+    assert session.speaker.said == [
+        "Let me check the file.",
+        "The parser had one bug.",
+        "It is fixed now.",
+    ]
 
 
 @pytest.mark.asyncio

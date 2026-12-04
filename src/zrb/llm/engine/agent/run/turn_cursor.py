@@ -32,6 +32,11 @@ class TurnCursor:
     # tells the two shapes apart.
     spoken: str | None = None
     emotion: str = ""
+    # Whether `spoken` was cut from the text answer rather than named by the
+    # reply's own field. A prose answer is spoken as it streams, so the hook must
+    # not say its opening again; a reply that answered in a call wrote no text,
+    # so its line is still owed.
+    spoken_from_body: bool = False
     run_history: History = field(default_factory=list)
     # This whole logical turn's new messages, accumulated per `commit_round`
     # call — NOT a single slice taken at the end against a fixed baseline.
