@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 from collections.abc import Callable
+from contextvars import ContextVar
 from pathlib import Path
 from typing import cast
 
@@ -45,6 +46,7 @@ from zrb.llm.capabilities.hook.registry import HookRegistry, hook_registry
 from zrb.llm.capabilities.hook.skill_frontmatter import register_skill_frontmatter_hooks
 from zrb.llm.contracts.shared.agent_state import (
     current_hook_state_observer,
+    get_current_agent_run_scope,
     get_current_hook_manager,
     is_current_run_nested,
 )
@@ -59,6 +61,15 @@ _IGNORE_DIRS: list[str] = []
 # pending ceiling drops new hooks once the backlog is full.
 _MAX_CONCURRENT_BG_HOOKS = 4
 _MAX_PENDING_BG_HOOKS = 64
+
+# The run scopes currently inside `execute_hooks`. A hook can fire another
+# chain in the same run (an agent hook's tool call is a PreToolUse chain), and
+# a background hook inherits its spawning chain's context. Only the outermost
+# chain shows a name: an inner chain's completion would otherwise clear the
+# name of the hook that is still holding the turn.
+_active_hook_scopes: ContextVar[frozenset[str]] = ContextVar(
+    "active_hook_scopes", default=frozenset()
+)
 
 # Stand-in (priority 0) for hooks with no config, e.g. manually registered.
 # Never mutated, so one shared instance is safe.
@@ -244,13 +255,22 @@ class HookManager(HookManagerLoading):
 
         hooks_to_run = self._sort_hooks_by_priority(hooks_to_run)
 
-        # Sequential, not concurrent: a hook may block or stop the chain.
-        for i, hook in enumerate(hooks_to_run):
-            result, stop = await self._run_one_hook(i, hook, event, context)
-            if result is not None:
-                results.append(result)
-            if stop:
-                return results
+        scope = get_current_agent_run_scope()
+        active_scopes = _active_hook_scopes.get()
+        reports = scope not in active_scopes
+        token = _active_hook_scopes.set(active_scopes | {scope})
+        try:
+            # Sequential, not concurrent: a hook may block or stop the chain.
+            for i, hook in enumerate(hooks_to_run):
+                result, stop = await self._run_one_hook(
+                    i, hook, event, context, reports
+                )
+                if result is not None:
+                    results.append(result)
+                if stop:
+                    return results
+        finally:
+            _active_hook_scopes.reset(token)
 
         return results
 
@@ -270,6 +290,7 @@ class HookManager(HookManagerLoading):
         hook: HookCallable,
         event: HookEvent,
         context: HookContext,
+        report_state: bool = True,
     ) -> tuple[HookExecutionResult | None, bool]:
         """Run one hook and return `(result, stop)`."""
         config = self._registry.get_hook_config(hook)
@@ -296,7 +317,8 @@ class HookManager(HookManagerLoading):
             # executor so the hook still runs, just synchronously.
 
         name = config.name if config is not None else getattr(hook, "__name__", "hook")
-        self._report_hook_state(name, True)
+        if report_state:
+            self._report_hook_state(name, True)
         try:
             result = await self._dispatch_hook(hook, context, config, timeout)
         except Exception as e:
@@ -306,7 +328,8 @@ class HookManager(HookManagerLoading):
             )
             return HookExecutionResult(success=False, error=str(e), exit_code=1), False
         finally:
-            self._report_hook_state(name, False)
+            if report_state:
+                self._report_hook_state(name, False)
 
         # A block (exit code 2) halts the chain only for blockable events,
         # matching Claude Code.
@@ -333,9 +356,9 @@ class HookManager(HookManagerLoading):
 
         Read from the ContextVar rather than from the manager: a manager can be
         shared by concurrent runs, and an observer stored on it would report
-        one run's hooks to another run's status line. Only awaited hooks
-        report — a background one outlives the turn, so its badge would
-        describe something no longer happening.
+        one run's hooks to another run's status line. Only the outermost chain
+        in a run reports: a nested chain is work the named hook started, and a
+        background hook's chain outlives the turn.
         """
         observer = current_hook_state_observer.get()
         if observer is not None:
