@@ -5,6 +5,7 @@ in the voice the third names; an empty `spoken` is silence, because there is no
 marker for a model to forget.
 """
 
+import logging
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -78,6 +79,7 @@ def _stop(
             "spoken": spoken,
             "emotion": emotion,
             "spoken_from_body": spoken_from_body,
+            "output": message,
         }
     return HookContext(
         event=HookEvent.STOP,
@@ -141,6 +143,21 @@ async def test_an_empty_spoken_field_is_silence_not_a_missing_block():
 
     assert session.speaker.said == []
     assert "no `<spoken>` block" not in session.create_live_context()
+
+
+@pytest.mark.asyncio
+async def test_a_reply_that_names_no_line_for_the_ear_is_written_down(caplog):
+    """Silence the model asked for and a line it forgot read the same from here,
+    and one that is never written down cannot be counted: this line is the
+    denominator the ADR's miss rate needs."""
+    session = _session()
+    caplog.set_level(logging.INFO, logger="zrb.llm.presentation.speech.feature")
+
+    await session.handle_stop(_stop(spoken="", message="Only the screen." * 10))
+
+    assert session.speaker.said == []
+    assert "named no line for the ear" in caplog.text
+    assert "160 characters" in caplog.text
 
 
 @pytest.mark.asyncio

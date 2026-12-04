@@ -476,6 +476,15 @@ class SpeechSession:
             # `/speech` may be switched off while the reply is being written;
             # the payload was built before the toggle, so read the live state.
             return HookResult(success=True)
+        if not spoken.strip():
+            # Silence the model asked for and a line it forgot look the same
+            # from here, and one that is never written down cannot be counted:
+            # this is the denominator the ADR's miss rate needs.
+            shown = str(event_data.get("output") or "")
+            logger.info(
+                "The reply named no line for the ear: "
+                f"{len(shown)} characters are shown and nothing is said."
+            )
         if event_data.get("spoken_from_body") and self._has_streamed_reply_been_said():
             # A prose answer, and the stream has already claimed the turn: the
             # user talked over it, so it is not read now either. Its `spoken` is

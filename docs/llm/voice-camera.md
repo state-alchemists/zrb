@@ -257,7 +257,7 @@ You can also set environment variables (`os.environ`), but direct assignment to 
 
 - **Words it listens for:** wake words, approve and deny words, stop words, and the polite words a yes or a no may carry. The defaults are English; set them for your language.
 - **What it says:** the approval request and each tool's action in it, every progress line and the tools it keeps quiet about, the question notice, and the note after a cut reply. The two per-tool tables are JSON objects of tool-name patterns (`{"Read": "Membaca berkas.", "*": "Memakai {tool}."}`).
-- **Prompts:** the transcription instruction for `google` and `multimodal`, Gemini's reading prompts, and the prompt files `speech_live` and `multimodal_audio` (through `ZRB_LLM_PROMPT_DIR`).
+- **Prompts:** the transcription instruction for `google` and `multimodal`, Gemini's reading prompts, and the prompt files `speech_structured`, `speech_repair` and `multimodal_audio` (through `ZRB_LLM_PROMPT_DIR`).
 - **Timing:** every listening duration, the microphone block size, playback block and read-ahead, and timeouts.
 
 ## Your own backend

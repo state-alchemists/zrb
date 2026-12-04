@@ -692,7 +692,10 @@ class StreamEventHandler:
             marker = "💬 "
         else:
             marker = ""
-        shown = self._shown(body)
+        # A structured reply's body carries no marker, so it is shown as it was
+        # written: through the splitter, a `<spoken>` the body quotes in prose
+        # would lose the tag here while the transcript kept it.
+        shown = body
         self._text.stream(
             f"{self._event_prefix}{marker}{shown}",
             preserve_leading_newline=True,

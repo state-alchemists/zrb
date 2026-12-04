@@ -2,10 +2,13 @@
 
 Speech used to be a `<spoken>` block inside one string, and the model had to
 close it. A forgotten close read the detail aloud. When speech is on the agent
-returns this model instead, so the three parts are fields the model cannot
-leave half-written: `spoken` is heard, `body` is shown, and `emotion` names the
-voice. The run passes `spoken` and `emotion` to the Stop hook and renders the
-reply where the answer was; no marker is written or parsed on the live path.
+returns this model instead, so the three parts cannot be missing from a reply
+the turn accepts: `spoken` is heard, `body` is shown, and `emotion` names the
+voice. A field may still be empty — that is the model saying there is nothing
+to say, or no tone to name, and `spoken=""` is silence rather than a block that
+was never closed. The run passes `spoken` and `emotion` to the Stop hook and
+renders the reply where the answer was; no marker is written or parsed on the
+live path.
 
 Old sessions and transcripts still hold `<spoken>` blocks. `split_spoken` and
 `shown_text` keep reading them for replay; this module is only for new replies.
@@ -13,18 +16,25 @@ Old sessions and transcripts still hold `<spoken>` blocks. `split_spoken` and
 
 from __future__ import annotations
 
+import logging
 import re
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, get_args
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from zrb.llm.contracts.util.capabilities import model_capabilities
 
 if TYPE_CHECKING:
     from zrb.llm.engine.agent.types import Model
 
+logger = logging.getLogger(__name__)
+
 #: The emotion2vec labels the voice map and the avatar know.
 SpokenEmotion = Literal["", "happy", "sad", "angry", "surprised", "relaxed", "neutral"]
+
+#: The same labels as values. Read from the type, so the schema the model is
+#: offered and the set the validator accepts cannot drift apart.
+_EMOTIONS = frozenset(get_args(SpokenEmotion))
 
 #: The tool pydantic-ai names a single model-valued output. The screen hides it,
 #: and the run rewrites it into the answer the ear and the screen read.
@@ -63,6 +73,30 @@ class SpokenReply(BaseModel):
             "Empty uses the reply's ordinary voice."
         ),
     )
+
+    @field_validator("emotion", mode="before")
+    @classmethod
+    def _keep_a_known_emotion(cls, value: object) -> object:
+        """A tone the voice map does not know is no tone, not a failed reply.
+
+        The tone is cosmetic — the voice, the avatar's expression — so a word
+        outside the six must not gate the answer. Left to the type, "joy" or
+        "worried" fails validation, and the cost of that is the whole reply
+        generated a second time, prompt and all. The word is dropped to the
+        ordinary voice and written down, because a model that keeps naming one
+        is a prompt to fix rather than a reply to pay for twice.
+        """
+        if not isinstance(value, str):
+            return value
+        word = value.strip().lower()
+        if word in _EMOTIONS:
+            return word
+        if word:
+            logger.warning(
+                "The reply named a tone the voice map does not know "
+                f"({value!r}); the ordinary voice is used."
+            )
+        return ""
 
 
 #: How much of a prose reply's opening the ear is given. Long enough for the

@@ -130,7 +130,7 @@ See [Voice and Camera → Your own backend](voice-camera.md#your-own-backend) fo
 | Spoken response | Which events are spoken and the words used for approvals, questions, and progress | `SpeechConfig` and its phrase mappings |
 | Audio rendering | Voice, rate, provider, playback, and pause/interruption behavior | `SpeechConfig` and `AnySpeechBackend` |
 
-The model prompt is a fourth, related concern. `system_prompt` and `PromptManager` program what the agent thinks and does; the `speech_live` prompt only tells the model that its response will be heard aloud, so it opens with a spoken answer before code and tables. It does not choose the TTS voice or rewrite every response.
+The model prompt is a fourth, related concern. `system_prompt` and `PromptManager` program what the agent thinks and does; the `speech_structured` prompt only tells the model that its answer will be heard, so it names the line for the ear before code and tables. It does not choose the TTS voice or rewrite every response.
 
 ## Program voice input
 
@@ -202,7 +202,7 @@ The available speech events are:
 
 `approval_message` supports `{action}` and `{target}`. The action and progress maps use tool-name patterns, with `*` and `?` wildcards; the first matching pattern wins. These are templates for fixed UI events, not additional model calls, so they are predictable and inexpensive.
 
-For a response's general tone and structure, use the agent's `system_prompt` or the `speech_live` prompt. `approval_message`, `approval_actions`, `progress_phrases` and `question_message` control words zrb composes itself, so they take effect exactly as written. They do not rewrite an existing question: a question that carries text is read as the agent or UI wrote it, and only an empty one falls back to `question_message`. To change those words, change the message where it is produced, or intercept it with a hook.
+For a response's general tone and structure, use the agent's `system_prompt` or the `speech_structured` prompt. `approval_message`, `approval_actions`, `progress_phrases` and `question_message` control words zrb composes itself, so they take effect exactly as written. They do not rewrite an existing question: a question that carries text is read as the agent or UI wrote it, and only an empty one falls back to `question_message`. To change those words, change the message where it is produced, or intercept it with a hook.
 
 ## Program audio rendering
 

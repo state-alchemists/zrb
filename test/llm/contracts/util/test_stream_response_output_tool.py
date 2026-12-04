@@ -101,3 +101,34 @@ def test_a_structured_body_is_rendered_at_the_run_result():
         str(call.args[0]) for call in print_fn.call_args_list if call.args
     )
     assert "`_KEY_RE` detail." in printed
+
+
+def test_a_body_that_names_a_marker_is_shown_as_it_was_written():
+    """A structured body carries no block, so the marker splitter must not run
+    over it: a body explaining the old format lost the tag on screen — "a reply
+    used to open  and never close it" — while the transcript kept it."""
+    print_fn = MagicMock()
+    handler = StreamEventHandler(print_fn=print_fn)
+    event = MagicMock()
+    event.result.output = SpokenReply(
+        spoken="Done.",
+        body="A reply used to open <spoken> and never close it.",
+    )
+    usage = event.result.usage
+    usage.requests = 1
+    usage.tool_calls = 1
+    usage.total_tokens = 10
+    usage.input_tokens = 5
+    usage.input_audio_tokens = 0
+    usage.output_tokens = 5
+    usage.output_audio_tokens = 0
+    usage.cache_read_tokens = 0
+    usage.cache_write_tokens = 0
+    usage.details = {}
+
+    handler.handle_run_result(event)
+
+    printed = "".join(
+        str(call.args[0]) for call in print_fn.call_args_list if call.args
+    )
+    assert "open <spoken> and never close it" in printed
