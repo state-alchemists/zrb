@@ -322,6 +322,52 @@ def test_run_command_omits_an_empty_value_whose_default_is_empty(capsys):
     assert cli.get_run_command_param("suffix", "") in err
 
 
+def test_run_command_resolves_a_default_against_a_sibling_input(capsys):
+    """The hint must not resolve an input default against an empty context.
+
+    A task that succeeded with an explicitly empty input still has to print a
+    rerun hint; a default reading `ctx.input.a` must see the value the run
+    used, not a fresh context with no inputs.
+    """
+    cli = Cli()
+    cli.add_task(
+        Task(
+            name="demo",
+            input=[
+                StrInput("a", default="alpha"),
+                StrInput("b", default=Tpl("{ctx.input.a}-suffix")),
+            ],
+            action="ok",
+        )
+    )
+
+    assert cli.run(str_args=["demo", "--a", "alpha", "--b="]) == "ok"
+
+    err = capsys.readouterr().err
+    assert "--a alpha" in err
+    assert cli.get_run_command_param("b", "") in err
+
+
+def test_run_command_keeps_an_explicit_empty_value_when_its_default_raises(capsys):
+    """The hint is cosmetic; a default the run skipped must not fail it."""
+    cli = Cli()
+    cli.add_task(
+        Task(
+            name="demo",
+            input=[
+                StrInput("a", default="alpha"),
+                StrInput("b", default=Tpl("{ctx.input.missing}-suffix")),
+            ],
+            action="ok",
+        )
+    )
+
+    assert cli.run(str_args=["demo", "--a", "alpha", "--b="]) == "ok"
+
+    err = capsys.readouterr().err
+    assert cli.get_run_command_param("b", "") in err
+
+
 def test_an_interrupted_run_reaches_the_shell_as_keyboard_interrupt():
     """`Task.run()` absorbs Ctrl+C for library callers; the CLI must not."""
     import asyncio
