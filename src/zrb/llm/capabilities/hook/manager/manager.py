@@ -44,6 +44,7 @@ from zrb.llm.capabilities.hook.manager.loading import HookManagerLoading
 from zrb.llm.capabilities.hook.registry import HookRegistry, hook_registry
 from zrb.llm.capabilities.hook.skill_frontmatter import register_skill_frontmatter_hooks
 from zrb.llm.contracts.shared.agent_state import (
+    current_hook_state_observer,
     get_current_hook_manager,
     is_current_run_nested,
 )
@@ -109,12 +110,6 @@ class HookManager(HookManagerLoading):
         self._background_task_hook: dict[asyncio.Task, HookCallable] = {}
         # Created lazily inside the running loop (see _run_background_hook).
         self._bg_semaphore: asyncio.Semaphore | None = None
-        # Told which hook holds the turn, by name, as it starts and finishes.
-        # A UI sets this to put the name in its status line: a Stop judge
-        # reading a finished answer for half a minute otherwise looks like a
-        # frozen screen. Only awaited hooks report — a background one outlives
-        # the turn, so its badge would describe something no longer happening.
-        self.hook_state_observer: Callable[[str, bool], None] | None = None
 
     @property
     def registry(self) -> HookRegistry:
@@ -334,13 +329,15 @@ class HookManager(HookManagerLoading):
         return result, False
 
     def _report_hook_state(self, name: str, running: bool) -> None:
-        """Tell the observer a hook started (*running*) or finished.
+        """Tell the run's observer a hook started (*running*) or finished.
 
-        Called inline on the turn, so the observer must not raise: a status
-        line is not worth a hook chain, and the broad handler that would make
-        it safe is the kind the ratchet exists to keep out.
+        Read from the ContextVar rather than from the manager: a manager can be
+        shared by concurrent runs, and an observer stored on it would report
+        one run's hooks to another run's status line. Only awaited hooks
+        report — a background one outlives the turn, so its badge would
+        describe something no longer happening.
         """
-        observer = self.hook_state_observer
+        observer = current_hook_state_observer.get()
         if observer is not None:
             observer(name, running)
 

@@ -32,6 +32,7 @@ from zrb.llm.contracts.config.model_resolver import resolve_configured_multimoda
 from zrb.llm.contracts.shared.agent_state import (
     AnyToolConfirmation,
     current_agent_run_scope,
+    current_hook_state_observer,
     current_hook_manager,
     current_llm_limiter,
     current_model,
@@ -210,11 +211,6 @@ async def run_agent(
         ui, tool_confirmation, yolo, approval_channel, hook_manager
     )
 
-    # A hook that holds the turn says so in the status line. The Stop chain
-    # runs after the answer is written, so a judge reading it for half a
-    # minute is a screen that has stopped talking with nothing to say why.
-    effective_hook_manager.hook_state_observer = _hook_status_badge(effective_ui)
-
     log_startup(
         tool_confirmation,
         effective_tool_confirmation,
@@ -245,6 +241,13 @@ async def run_agent(
     stack = ExitStack()
     try:
         bind_contextvar(stack, current_ui, effective_ui)
+        # A hook that holds the turn says so in the status line. A ContextVar,
+        # not state on the manager: one manager can serve concurrent runs, and
+        # an observer stored on it would report one run's hooks to another
+        # run's screen.
+        bind_contextvar(
+            stack, current_hook_state_observer, _hook_status_badge(effective_ui)
+        )
         bind_contextvar(stack, current_tool_confirmation, effective_tool_confirmation)
         bind_contextvar(stack, current_yolo, effective_yolo)
         bind_contextvar(stack, current_hook_manager, effective_hook_manager)
@@ -1282,10 +1285,21 @@ def _hook_status_badge(ui: "AnyUI") -> Callable[[str, bool], None]:
     for half a minute is a screen that has stopped talking with no sign of
     why. Nothing is drawn for a background hook: it outlives the turn, and a
     badge for it would describe something no longer happening.
+
+    Scheduled on the loop rather than called where the hook is about to run: a
+    status line must never be able to fail a hook chain, and a callback that
+    raises is reported to the loop's handler instead of unwinding through the
+    hook.
     """
 
     def report(name: str, running: bool) -> None:
-        ui.display.set_status_badge(_HOOK_BADGE_KEY, name if running else None)
+        text = name if running else None
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            # No loop, no turn to break — and no live screen to draw on.
+            return
+        loop.call_soon(ui.display.set_status_badge, _HOOK_BADGE_KEY, text)
 
     return report
 
