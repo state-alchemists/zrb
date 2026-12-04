@@ -474,9 +474,9 @@ class SpeechSession:
             # the payload was built before the toggle, so read the live state.
             return HookResult(success=True)
         if event_data.get("spoken_from_body") and self._has_streamed_reply_been_said():
-            # A prose answer: the stream read it as it was written, and `spoken`
-            # is that answer's opening cut down to a line. Saying the field too
-            # would repeat what the listener just heard.
+            # A prose answer, and the stream has already claimed the turn: the
+            # user talked over it, so it is not read now either. Its `spoken` is
+            # that answer's opening, cut down to a line.
             return HookResult(success=True)
         if self.is_streaming_reply:
             self.streamed_reply.reset()

@@ -83,6 +83,24 @@ def is_table_line(line: str) -> bool:
     return bool(_TABLE_ROW_RE.match(line) or _TABLE_SEPARATOR_RE.match(line))
 
 
+def is_quote_line(line: str) -> bool:
+    """Whether *line* opens a blockquote."""
+    return bool(_QUOTE_START_RE.match(line))
+
+
+def is_quote_continuation(line: str) -> bool:
+    """Whether *line* is pulled into the quote above it rather than beginning
+    anything of its own: prose, with no marker, that the paragraph swallows."""
+    stripped = line.lstrip(" \t")
+    if not stripped or stripped.startswith(("```", "~~~")):
+        return False
+    if _QUOTE_START_RE.match(line) or _HEADING_RE.match(line):
+        return False
+    if _LIST_ITEM_RE.match(line) or _BULLET_RE.match(line):
+        return False
+    return not _RULE_RE.match(line)
+
+
 def without_blockquotes(text: str) -> str:
     """*text* with the paragraphs it quoted taken out.
 
@@ -103,7 +121,7 @@ def without_blockquotes(text: str) -> str:
         if _QUOTE_START_RE.match(line):
             is_quoted = True
             continue
-        if is_quoted and _is_quote_continuation(line):
+        if is_quoted and is_quote_continuation(line):
             continue
         is_quoted = False
         kept.append(line)
@@ -144,19 +162,6 @@ def _has_eye_only_structure(text: str) -> bool:
     if any(is_table_line(line) for line in lines):
         return True
     return any(line.lstrip(" \t").startswith(("```", "~~~")) for line in lines)
-
-
-def _is_quote_continuation(line: str) -> bool:
-    """Whether *line* is pulled into the quote above it rather than beginning
-    anything of its own: prose, with no marker, that the paragraph swallows."""
-    stripped = line.lstrip(" \t")
-    if not stripped or stripped.startswith(("```", "~~~")):
-        return False
-    if _QUOTE_START_RE.match(line) or _HEADING_RE.match(line):
-        return False
-    if _LIST_ITEM_RE.match(line) or _BULLET_RE.match(line):
-        return False
-    return not _RULE_RE.match(line)
 
 
 def _strip_tables(text: str) -> str:

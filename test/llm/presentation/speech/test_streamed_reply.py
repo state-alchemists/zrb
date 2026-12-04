@@ -20,22 +20,34 @@ def _delta(delta_kind, content):
     return SimpleNamespace(part_delta_kind=delta_kind, content_delta=content)
 
 
-def test_prose_outside_a_block_is_said_while_streaming():
-    """A line written while the model works is meant to be heard. It is what the
-    model says before a tool call, and the chunker says it as it completes."""
+def test_a_line_before_a_tool_call_is_said_when_the_call_starts():
+    """A line written while the model works is meant to be heard before the work
+    it introduces. It is held until the response goes on to call a tool, which is
+    what proves the run kept it."""
     reply, said = _reply()
     reply.handle_event(_event("part_start", part=_part("text", "Short")))
     reply.handle_event(_event("part_end", part=_part("text")))
+
+    assert said == []
+    assert not reply.has_claimed_turn
+
+    reply.handle_event(_event("part_start", part=_part("tool-call")))
+
     assert said == ["Short"]
     assert reply.has_claimed_turn
 
 
-def test_a_block_is_said_in_full_when_the_text_part_ends():
+def test_a_response_that_calls_no_tool_is_left_to_the_stop_hook():
+    """A response that makes no tool call is the turn's answer, or a draft the run
+    rejected and will write again. Neither is said from here: the stop hook knows
+    how much of the answer the ear gets, and a draft is never said once per
+    attempt."""
     reply, said = _reply()
     reply.handle_event(_event("part_delta", delta=_delta("text", "<spoken>One")))
     reply.handle_event(_event("part_end", part=_part("text")))
-    assert said == ["One"]
-    assert reply.has_claimed_turn
+    reply.flush()
+    assert said == []
+    assert not reply.has_claimed_turn
 
 
 def test_a_tool_call_speaks_the_block_that_was_open():
@@ -57,14 +69,29 @@ def test_thinking_and_tool_argument_text_is_never_spoken():
     assert said == []
 
 
+def test_a_draft_the_run_rejects_is_not_said_once_per_attempt():
+    """A voice turn asks for the three fields, so a response written in prose is
+    rejected and asked again. Nothing is said while a response is unproven, and
+    one that makes no tool call leaves its words to the stop hook: the listener
+    hears the answer once, not the rejected draft per attempt."""
+    reply, said = _reply()
+    for _ in range(3):
+        reply.handle_event(
+            _event("part_start", index=0, part=_part("text", "The parser is fixed. "))
+        )
+        reply.handle_event(_event("part_end", part=_part("text")))
+    reply.flush()
+    assert said == []
+
+
 def test_reset_starts_the_next_turn_fresh():
     reply, said = _reply()
     reply.handle_event(_event("part_delta", delta=_delta("text", "<spoken>Hello")))
-    reply.flush()
+    reply.handle_event(_event("part_start", part=_part("tool-call")))
     reply.reset()
     assert not reply.has_claimed_turn
     reply.handle_event(_event("part_delta", delta=_delta("text", "<spoken>Again")))
-    reply.flush()
+    reply.handle_event(_event("part_start", part=_part("tool-call")))
     assert said == ["Hello", "Again"]
 
 
@@ -87,7 +114,7 @@ def test_a_muted_response_is_silent_until_the_next_response_starts():
     assert reply.has_claimed_turn
 
     reply.handle_event(_event("part_start", index=0, part=_part("text", "<spoken>New")))
-    reply.flush()
+    reply.handle_event(_event("part_start", index=1, part=_part("tool-call")))
     assert said == ["New"]
 
 
@@ -100,7 +127,7 @@ def test_a_hush_before_the_response_starts_does_not_silence_it():
     reply.handle_event(
         _event("part_start", index=0, part=_part("text", "prose only. "))
     )
-    reply.flush()
+    reply.handle_event(_event("part_start", index=1, part=_part("tool-call")))
     assert said == ["prose only."]
     assert reply.has_claimed_turn
 
@@ -110,12 +137,12 @@ def test_a_new_response_says_its_prose_as_well_as_its_block():
     in one turn is a new message and says its own prose."""
     reply, said = _reply()
     reply.handle_event(_event("part_delta", delta=_delta("text", "<spoken>One")))
-    reply.handle_event(_event("part_end", part=_part("text")))
+    reply.handle_event(_event("part_start", part=_part("tool-call")))
     reply.handle_event(
         _event("part_start", index=0, part=_part("text", "Checking the log now. "))
     )
     reply.handle_event(_event("part_delta", delta=_delta("text", "<spoken>Two")))
-    reply.flush()
+    reply.handle_event(_event("part_start", index=1, part=_part("tool-call")))
     assert said == ["One", "Checking the log now.", "Two"]
 
 
@@ -136,5 +163,6 @@ def test_words_said_before_a_tool_call_do_not_silence_the_answer_after_it():
     reply.handle_event(_event("part_end", part=_part("text")))
     reply.flush()
 
-    assert said == ["Let me look.", "It was one bug."]
-    assert reply.has_claimed_turn
+    assert said == ["Let me look."]
+    # The answer itself is not the stream's: Stop reads it.
+    assert not reply.has_claimed_turn

@@ -53,6 +53,25 @@ def test_table_rows_are_never_spoken():
     assert chunks == ["Results follow.", "All good."]
 
 
+def test_a_quoted_paragraph_is_never_spoken():
+    """A quote is typography: shown and never said, the rule `without_blockquotes`
+    holds the reply read at `Stop` to. Quoting a failing log is not asking to have
+    the log read out."""
+    chunker = SpeechChunker(min_chars=5)
+    text = "Let me look.\n> error: the parser blew up on line four.\n\nI will fix it. "
+    chunks = _feed_all(chunker, _stream(text)) + chunker.flush()
+    assert chunks == ["Let me look.", "I will fix it."]
+
+
+def test_a_quoted_paragraph_swallows_the_lines_under_it():
+    """A quoted paragraph keeps the lines under it that carry no `>`, the way
+    markdown's lazy continuation works, so half a quote is not said either."""
+    chunker = SpeechChunker(min_chars=5)
+    text = "> the parser blew up\non line four.\n\nIt is fixed. "
+    chunks = _feed_all(chunker, _stream(text)) + chunker.flush()
+    assert chunks == ["It is fixed."]
+
+
 def test_a_line_opening_with_inline_code_is_prose():
     chunker = SpeechChunker(min_chars=5)
     chunks = _feed_all(chunker, _stream("`zrb` is ready now. Next"))

@@ -188,10 +188,10 @@ async def test_a_structured_reply_is_said_a_sentence_at_a_time():
 
 
 @pytest.mark.asyncio
-async def test_a_prose_answer_said_as_it_streamed_is_not_said_again():
-    """`spoken_from_body` marks a line cut from the text answer, and the stream
-    already read that answer: the hook keeps quiet rather than repeating the
-    reply's opening a second time."""
+async def test_a_prose_answer_is_read_once_as_its_opening():
+    """A prose answer is not said while it streams: only its opening is the ear's,
+    and the line is cut from the whole answer. The run says so with
+    `spoken_from_body`, and the hook says it once."""
     session = _session(stream=True)
 
     session.handle_stream_event(_text_start(""))
@@ -206,10 +206,30 @@ async def test_a_prose_answer_said_as_it_streamed_is_not_said_again():
         )
     )
 
-    assert session.speaker.said == [
-        "The parser is fixed and the suite is green.",
-        "Two tests cover it.",
-    ]
+    assert session.speaker.said == ["The parser is fixed and the suite is green."]
+
+
+@pytest.mark.asyncio
+async def test_a_prose_answer_talked_over_is_not_read_at_stop():
+    """A user who talked over the answer being written hears no more of it, even
+    though the line is cut from the whole answer after the fact."""
+    session = _session(stream=True)
+
+    session.handle_stream_event(_text_start(""))
+    session.handle_stream_event(
+        _text_delta("The parser is fixed and the suite is green. ")
+    )
+    session.interrupt()
+
+    await session.handle_stop(
+        _stop(
+            message="The parser is fixed and the suite is green.",
+            spoken="The parser is fixed and the suite is green.",
+            spoken_from_body=True,
+        )
+    )
+
+    assert session.speaker.said == []
 
 
 @pytest.mark.asyncio

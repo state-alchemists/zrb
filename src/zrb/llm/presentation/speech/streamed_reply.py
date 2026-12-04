@@ -1,10 +1,12 @@
 """Speaking a reply a sentence at a time, while the model writes it.
 
-Every sentence the reply means for the ear is said as it completes — a
-`<spoken>` block's own words, and, in a reply that opens none, its prose. Text
-written before a tool call is spoken when the call starts, so "Let me run the
-tests." is heard before the tests run. Once a block opens, only what the block
-holds is said: the prose around it is for the eye.
+A sentence the reply means for the ear is said as soon as the response writing
+it is known to be kept, which a tool call in that same response proves: "Let me
+run the tests." is heard before the tests run. A response that makes no call is
+either the turn's answer, which the stop hook reads where it knows how much of
+it the ear gets, or a draft the run rejected and will write again — neither is
+said from here. Once a block opens, only what the block holds is said: the
+prose around it is for the eye.
 
 A reply that streams nothing is read when the turn ends, by the stop hook, and
 a reply that answered as a tool call — the three-field shape — has its line in
@@ -25,13 +27,18 @@ from zrb.llm.presentation.speech.chunker import SpeechChunker
 
 
 class StreamedReply:
-    """The part of one turn's last response already spoken, and what is left.
+    """What one turn's responses have said, and what is still owed the ear.
 
-    Every sentence the response means for the ear is said as it completes, and
-    the response claims the turn once one has been said: the stop hook must not
-    read it again. A claim made by an earlier response in the same turn is not
-    carried into this one (`_reset_spoken`), so words spoken before a tool call
-    do not silence the answer written after it. A session that summarizes long
+    A response's sentences are held until the response is known to be kept. A
+    tool call in the same response proves it: the run does not run a call out of
+    a draft it rejected. A response that makes none is the turn's answer or a
+    draft written again, and the stop hook says what there is to say — it knows
+    whether the answer is the three fields or prose, and how much of the prose
+    is the ear's.
+
+    A claim made by an earlier response in the same turn is not carried into
+    this one (`_reset_spoken`), so words spoken before a tool call do not
+    silence the answer written after it. A session that summarizes long
     replies does not stream them (`SpeechSession`).
 
     *max_chars*, when given, is the longest run of prose said as one piece:
@@ -49,9 +56,11 @@ class StreamedReply:
             SpeechChunker() if max_chars is None else SpeechChunker(max_chars=max_chars)
         )
         self._spoken = SpokenSplitter()
-        # Prose outside a block is said too: it is what the model writes while it
-        # works, and a line before a tool call is meant to be heard before the
-        # call runs. Once a block opens, only the block is said.
+        # A response's sentences wait here until the response is kept: a tool
+        # call in the same response releases them, and one that makes no call
+        # leaves them to the stop hook. Nothing is said while they wait, so a
+        # draft the run rejects is never heard once per attempt.
+        self._held: list[str] = []
         self._has_spoken = False
         self._is_muted = False
         self._was_muted = False
@@ -65,7 +74,8 @@ class StreamedReply:
         return self._has_spoken or self._was_muted
 
     def handle_event(self, event: Any) -> None:
-        """Speak whatever sentences *event* completes."""
+        """Take *event*: say what it completes of a response that is kept, and
+        hold the rest until that response is known to be kept."""
         with self._lock:
             if self._is_muted and not _is_response_start(event):
                 return
@@ -81,7 +91,11 @@ class StreamedReply:
                 # for the response the user actually talked over, and that one
                 # has already started (its `part_start` came before the hush).
                 self._was_muted = False
-            self._speak(self._read(event))
+            chunks = self._read(event)
+            if _is_response_kept(event):
+                self._speak(self._take_held() + chunks)
+            else:
+                self._held += chunks
 
     def mute_response(self) -> None:
         """Say nothing more of the response being written, for a user who
@@ -96,10 +110,12 @@ class StreamedReply:
             self._is_muted = self._was_muted = True
 
     def flush(self) -> None:
-        """Speak what is left of the turn, however short; it has ended."""
+        """Drop what the turn still held, however short: it has ended, so a
+        response still holding sentences made no tool call and is the stop
+        hook's to read."""
         with self._lock:
-            if not self._is_muted:
-                self._speak(self._flush())
+            self._held = []
+            self._chunker.reset()
 
     def reset(self) -> None:
         """Drop the turn without speaking the rest of it."""
@@ -112,13 +128,14 @@ class StreamedReply:
         self._is_muted = self._was_muted = False
 
     def _reset_spoken(self) -> None:
-        """A fresh message: a new splitter, and no claim yet.
+        """A fresh message: a new splitter, nothing held, and no claim yet.
 
         The claim is the *response's*, not the turn's. A block said in an earlier
         response has already been heard and says nothing about this one, so
         leaving `_has_spoken` set would mark the turn spoken from its first block
         and lose the words the last response still owes the ear."""
         self._spoken.reset()
+        self._held = []
         self._has_spoken = False
 
     def _read(self, event: Any) -> list[str]:
@@ -151,10 +168,16 @@ class StreamedReply:
         return self._spoken.feed(text)[1]
 
     def _flush(self) -> list[str]:
-        """Every sentence still held: the text, or the reply, ends here."""
+        """Every chunk the chunker still owes: the text, or the reply, ends
+        here."""
         said_so_far = self._spoken.flush()[1]
         chunks = self._chunker.feed(said_so_far) if said_so_far else []
         return chunks + self._chunker.flush()
+
+    def _take_held(self) -> list[str]:
+        """The sentences waiting for their response to be kept, in order."""
+        held, self._held = self._held, []
+        return held
 
     def _speak(self, chunks: list[str]) -> None:
         for chunk in chunks:
@@ -167,4 +190,23 @@ def _is_response_start(event: Any) -> bool:
     return (
         getattr(event, "event_kind", None) == "part_start"
         and getattr(event, "index", None) == 0
+    )
+
+
+def _is_response_kept(event: object) -> bool:
+    """Whether *event* shows that the response being written was kept, which a
+    tool call in that response does: the run does not execute a call out of a
+    draft it rejected.
+
+    Nothing else says so early enough to be worth the risk. A response that
+    makes no call is either the turn's answer — read at `Stop`, where the hook
+    knows how much of it the ear gets — or a draft pydantic-ai answers again, and
+    the ear must not hear that draft once per attempt."""
+    kind = getattr(event, "event_kind", None)
+    if kind == "function_tool_call":
+        return True
+    part = getattr(event, "part", None)
+    return kind == "part_start" and getattr(part, "part_kind", None) in (
+        "tool-call",
+        "builtin-tool-call",
     )

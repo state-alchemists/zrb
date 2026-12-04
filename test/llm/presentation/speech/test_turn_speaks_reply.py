@@ -113,29 +113,24 @@ async def _run_turn(session: SpeechSession, reply: str = REPLY):
 
 @pytest.mark.asyncio
 async def test_a_blockless_reply_is_heard_in_full():
-    """A reply that opens no block is spoken as it streams, a sentence at a time;
-    nothing of it is left for the stop hook to read."""
+    """A reply that opens no block is read at Stop, whole: the stream holds a
+    response that makes no tool call, so nothing of it is said twice and nothing
+    of it is lost."""
     session, speaker = _session()
 
     await _run_turn(session)
 
-    assert speaker.said == [
-        "The wardrobe is pushed.",
-        "Two things I noticed while checking.",
-    ]
+    assert speaker.said == [REPLY]
 
 
 @pytest.mark.asyncio
-async def test_a_spoken_block_is_read_while_it_streams_and_not_again():
+async def test_a_spoken_block_is_read_and_the_detail_behind_it_is_not():
     session, speaker = _session()
     block = f"<spoken>{REPLY}</spoken>\n\n```\nrunner.py:880\n```"
 
     await _run_turn(session, block)
 
-    assert speaker.said == [
-        "The wardrobe is pushed.",
-        "Two things I noticed while checking.",
-    ]
+    assert speaker.said == [REPLY]
 
 
 @pytest.mark.asyncio
@@ -150,7 +145,4 @@ async def test_a_hush_before_the_turn_does_not_silence_the_reply():
 
     await _run_turn(session)
 
-    assert speaker.said == [
-        "The wardrobe is pushed.",
-        "Two things I noticed while checking.",
-    ]
+    assert speaker.said == [REPLY]

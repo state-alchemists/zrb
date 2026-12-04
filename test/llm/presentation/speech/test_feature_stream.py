@@ -94,11 +94,13 @@ async def test_a_streamed_reply_is_spoken_a_sentence_at_a_time():
     session.handle_stream_event(_text_start("<spoken>"))
     for i in range(0, len(first), 4):
         session.handle_stream_event(_text_delta(first[i : i + 4]))
-
-    assert session.speaker.said == ["I will check the test suite first."]
-
     for i in range(0, len(rest), 4):
         session.handle_stream_event(_text_delta(rest[i : i + 4]))
+
+    # Held: a response that makes no tool call is the stop hook's to read.
+    assert session.speaker.said == []
+
+    session.handle_stream_event(_tool_call_start())
 
     assert session.speaker.said == [
         "I will check the test suite first.",
@@ -176,13 +178,13 @@ async def test_a_reply_with_no_block_is_read_whole_as_before():
 
 def test_prose_before_a_block_is_said_and_the_text_after_it_is_not():
     """Prose in front of a block is what the model says while it works, so it is
-    heard; once the block opens, the reply has named what the ear gets, and what
-    follows is the detail."""
+    heard when the tool call starts; once the block opens, the reply has named
+    what the ear gets, and what follows is the detail."""
     session = _session(stream=True)
 
     session.handle_stream_event(_text_start(""))
     session.handle_stream_event(_text_delta("Let me check the log first. "))
-    assert session.speaker.said == ["Let me check the log first."]
+    assert session.speaker.said == []
 
     session.handle_stream_event(_text_delta("<spoken>Done.</spoken>"))
     session.handle_stream_event(_tool_call_start())

@@ -5,17 +5,22 @@ each run of whole sentences as soon as it is complete, cleaned for speech, so
 the first sentence can be spoken while the model is still writing the rest.
 
 Block markup is decided a line at a time: a code fence and everything inside
-it, and table rows, are never spoken. A line is held back only while its
-first characters could still open one of those (a backtick, a tilde, a pipe);
-any other line is prose from its first character, so a sentence is spoken
-without waiting for its line to end.
+it, table rows, and a quoted paragraph are never spoken. A line is held back
+only while its first characters could still open one of those (a backtick, a
+tilde, a pipe); any other line is prose from its first character, so a sentence
+is spoken without waiting for its line to end.
 """
 
 from __future__ import annotations
 
 import re
 
-from zrb.llm.presentation.speech.text import clean_for_speech, is_table_line
+from zrb.llm.presentation.speech.text import (
+    clean_for_speech,
+    is_quote_continuation,
+    is_quote_line,
+    is_table_line,
+)
 
 # A sentence end: punctuation followed by space, so "main.py" and "e.g." do
 # not end one but "I." does. A blank line ends one too.
@@ -48,6 +53,7 @@ class SpeechChunker:
         self._line = ""  # the current, unfinished line
         self._line_taken = 0  # how much of `_line` is already in `_prose`
         self._in_fence = False
+        self._in_quote = False
 
     def feed(self, delta: str) -> list[str]:
         """Take *delta*, returning every chunk it completed."""
@@ -74,6 +80,7 @@ class SpeechChunker:
             self._prose += line[taken:]
         self._line, self._line_taken = "", 0
         self._in_fence = False
+        self._in_quote = False
         return self._drain(force=True)
 
     def _take_line(self, line: str, taken: int) -> None:
@@ -84,7 +91,11 @@ class SpeechChunker:
         self._prose += line[taken:] + "\n"
 
     def _take_partial_line(self) -> None:
-        if self._in_fence or self._is_ambiguous(self._line):
+        # A line that could still be markup is not filed yet; a quote ends at
+        # the line that opens it, and no quote is ever said.
+        if self._in_fence or self._in_quote or is_quote_line(self._line):
+            return
+        if self._is_ambiguous(self._line):
             return
         self._prose += self._line[self._line_taken :]
         self._line_taken = len(self._line)
@@ -104,7 +115,25 @@ class SpeechChunker:
         return len(stripped) < 3 or stripped.startswith(_FENCE_MARKERS)
 
     def _is_prose_line(self, line: str) -> bool:
+        """Whether *line* is prose rather than markup the ear never gets: a
+        table row, or part of a quote, which `without_blockquotes` keeps off
+        the voice at `Stop`. A quoted paragraph keeps absorbing the lines under
+        it that carry no `>`, so those go too."""
+        if self._is_quoted_line(line):
+            return False
         return not is_table_line(line)
+
+    def _is_quoted_line(self, line: str) -> bool:
+        """Whether *line* belongs to a quote: the line that opens one, or a line
+        its paragraph swallows. Remembers a quote still open at the next line."""
+        if self._in_quote:
+            if is_quote_continuation(line):
+                return True
+            self._in_quote = False
+        if is_quote_line(line):
+            self._in_quote = True
+            return True
+        return False
 
     def _drain(self, force: bool) -> list[str]:
         chunks: list[str] = []
@@ -113,11 +142,14 @@ class SpeechChunker:
             if end is None:
                 break
             chunk = clean_for_speech(self._prose[:end])
-            self._prose = self._prose[end:]
+            # The break that ended the chunk stays with it: one chunk is one clip,
+            # so the pause between two is already there, and carried into the next
+            # chunk's first word it is heard as a stray period.
+            self._prose = self._prose[end:].lstrip()
             if chunk:
                 chunks.append(chunk)
         if force:
-            rest = clean_for_speech(self._prose)
+            rest = clean_for_speech(self._prose.lstrip())
             self._prose = ""
             if rest:
                 chunks.append(rest)
