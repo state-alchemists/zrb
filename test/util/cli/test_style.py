@@ -148,6 +148,16 @@ def test_physical_color_helpers_always_use_their_named_color(fn, color):
     assert fn("x") == stylize("x", color=color)
 
 
+def test_the_light_theme_cli_colors_are_resolvable(monkeypatch):
+    """Every built-in light-theme color must name a color the CLI can emit."""
+    monkeypatch.setenv("ZRB_THEME", "light")
+    monkeypatch.setenv("FORCE_COLOR", "1")
+
+    assert stylize_warning("x") == stylize("x", color=RED, style=BOLD)
+    assert stylize_highlight("x") == stylize("x", color=BLUE, style=BOLD)
+    assert stylize_todo_project("x") == stylize("x", color=MAGENTA)
+
+
 @pytest.mark.parametrize(
     "fn,color_key,style_key",
     [
