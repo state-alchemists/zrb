@@ -26,6 +26,21 @@ async def test_list_sessions(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_list_sessions_clamps_a_non_positive_limit(client: AsyncClient):
+    """A zero page size must not divide by zero; it asks for one session."""
+    _mock_sm.get_sessions.return_value = []
+    _mock_sm.get_sessions_count.return_value = 3
+
+    response = await client.get("/api/v1/chat/sessions?limit=0")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["limit"] == 1
+    assert data["total_pages"] == 3
+    _mock_sm.get_sessions.assert_called_with(page=1, limit=1)
+
+
+@pytest.mark.asyncio
 async def test_create_session(client: AsyncClient):
     mock_session = MagicMock()
     mock_session.session_id = "test-s"

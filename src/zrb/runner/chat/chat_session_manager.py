@@ -256,6 +256,11 @@ class ChatSessionManager:
     ) -> list[SessionListing]:
         if limit is None:
             limit = CFG.WEB_SESSION_PAGE_SIZE
+        # Both values can come from settings or a query string; neither has a
+        # lower bound there. A non-positive limit would otherwise slice with a
+        # negative step and report an empty page.
+        page = max(1, page)
+        limit = max(1, limit)
         listing = self._session_listing()
         start = (page - 1) * limit
         return listing[start : start + limit]
