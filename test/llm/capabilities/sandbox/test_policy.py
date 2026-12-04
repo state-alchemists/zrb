@@ -54,6 +54,18 @@ def test_env_enables_sandbox(monkeypatch):
     assert policy.allow_escape is False
 
 
+def test_env_fallback_is_normalized(monkeypatch):
+    monkeypatch.setenv("ZRB_LLM_SANDBOX_FALLBACK", " Deny ")
+    policy = resolve_sandbox_policy_from_config()
+    assert policy.fallback == "deny"
+
+
+def test_env_fallback_rejects_an_unknown_choice(monkeypatch):
+    monkeypatch.setenv("ZRB_LLM_SANDBOX_FALLBACK", "denied")
+    with pytest.raises(ValueError, match="warn, deny"):
+        resolve_sandbox_policy_from_config()
+
+
 def test_env_writable_paths_path_list_expands_user(monkeypatch):
     monkeypatch.setenv(
         "ZRB_LLM_SANDBOX_WRITABLE_PATHS", os.pathsep.join(["~/proj", "/var/data"])

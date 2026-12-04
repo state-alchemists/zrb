@@ -8,6 +8,20 @@ from __future__ import annotations
 from zrb.config.env_field import EnvField, expanduser_path_list, on_off, path_list_join
 from zrb.util.string.conversion import to_boolean
 
+
+def to_sandbox_fallback(raw: str) -> str:
+    """Normalize the fallback choice, rejecting anything that is not a choice.
+
+    A security control must not lose its meaning to case or whitespace: an
+    unrecognized value would otherwise reach the resolver and take whichever
+    branch the comparison happened to miss.
+    """
+    fallback = raw.strip().lower()
+    if fallback not in ("warn", "deny"):
+        raise ValueError(f"unknown sandbox fallback {raw!r}; use one of: warn, deny")
+    return fallback
+
+
 # Shared by the config default and sandbox resolver; missing paths are skipped.
 DEFAULT_LLM_SANDBOX_DENY_READ_PATHS: tuple[str, ...] = (
     "~/.ssh",
@@ -83,6 +97,7 @@ class LLMSandboxMixin:
     )
 
     LLM_SANDBOX_FALLBACK = EnvField(
+        to_sandbox_fallback,
         doc=(
             "Behavior when no OS-level sandbox mechanism exists (Windows, or "
             "Linux without bwrap):\n"
