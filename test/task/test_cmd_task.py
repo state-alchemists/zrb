@@ -116,9 +116,11 @@ async def test_cmd_task_exec_signal_killed(mock_session):
         mock_session.register_task(task)
 
         with pytest.raises(
-            RuntimeError, match="Process test_cmd_killed exited \\(-9\\)"
-        ):
+            RuntimeError, match="Process test_cmd_killed exited \\(137\\)"
+        ) as raised:
             await task.exec(mock_session)
+
+        assert raised.value.return_code == 137
     finally:
         zrb.task.cmd_task.run_command = original_run_command
 
