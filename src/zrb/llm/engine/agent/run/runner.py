@@ -210,6 +210,11 @@ async def run_agent(
         ui, tool_confirmation, yolo, approval_channel, hook_manager
     )
 
+    # A hook that holds the turn says so in the status line. The Stop chain
+    # runs after the answer is written, so a judge reading it for half a
+    # minute is a screen that has stopped talking with nothing to say why.
+    effective_hook_manager.hook_state_observer = _hook_status_badge(effective_ui)
+
     log_startup(
         tool_confirmation,
         effective_tool_confirmation,
@@ -1265,6 +1270,24 @@ def is_memory_due_for_turn() -> bool:
     reads the same flag, and its own switch decides whether it joins.
     """
     return bool(CFG.LLM_MEMORY_ENABLED)
+
+
+_HOOK_BADGE_KEY = "hook"
+
+
+def _hook_status_badge(ui: "AnyUI") -> Callable[[str, bool], None]:
+    """Make the status line name the hook holding the turn.
+
+    The Stop chain runs after the answer is complete, so a judge reading it
+    for half a minute is a screen that has stopped talking with no sign of
+    why. Nothing is drawn for a background hook: it outlives the turn, and a
+    badge for it would describe something no longer happening.
+    """
+
+    def report(name: str, running: bool) -> None:
+        ui.display.set_status_badge(_HOOK_BADGE_KEY, name if running else None)
+
+    return report
 
 
 async def _finish_turn(
