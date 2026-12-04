@@ -467,7 +467,9 @@ class SpeechSession:
         chunker = (
             SpeechChunker() if max_chars is None else SpeechChunker(max_chars=max_chars)
         )
-        for chunk in [*chunker.feed(text), *chunker.flush()]:
+        chunks = [*chunker.feed(text), *chunker.flush()]
+        logger.debug(f"Speech queued: {len(chunks)} clip(s), {len(text)} characters")
+        for chunk in chunks:
             self._say(chunk, voice=voice)
 
     def _speak_structured_reply(self, event_data: dict) -> HookResult | None:

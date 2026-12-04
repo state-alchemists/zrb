@@ -31,6 +31,7 @@ from zrb.llm.contracts.util.stream_response import (
     TEXT_BLOCK_LABEL,
     icon_indentation,
 )
+from zrb.llm.presentation.ui.base.paint_timing import paint_timing
 from zrb.llm.presentation.ui.default.app.follow import OutputFollow
 from zrb.util.cli.help_panel import render_help_panel
 from zrb.util.cli.markdown import render_markdown
@@ -840,6 +841,7 @@ class UIOutput:
         return frags[:-1]  # drop trailing newline so height == line count
 
     def get_status_bar_text(self) -> "AnyFormattedText":
+        paint_timing.note_screen_painted()
         if self._ui.confirmation.current is not None:
             dots = getattr(self, "_confirmation_dots", 0)
             next_dots = (dots + 1) % 4
