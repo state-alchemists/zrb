@@ -187,10 +187,11 @@ def spoken_line_from_body(body: str) -> str:
     so a table or a code block at the top of a reply is not spelled out.
 
     A paragraph is skipped when the cleaning the voice gives it would leave
-    nothing to say — a rule, a bare URL — so the line returned is one that will
-    reach the ear rather than a string the speaker finds empty. A body with no
-    such paragraph answers `""`, and the caller leaves the voice fields unset,
-    which is where every reply without a line was read before the shape.
+    nothing to say — a rule, a bare URL — and when its cut leaves nothing either,
+    so the line returned is one that will reach the ear rather than a string the
+    speaker finds empty. A body with no such paragraph answers `""`, and the
+    caller leaves the voice fields unset, which is where every reply without a
+    line was read before the shape.
     """
     for paragraph in body.split("\n\n"):
         if paragraph.lstrip("\n").startswith(_INDENTED_STARTS):
@@ -200,7 +201,9 @@ def spoken_line_from_body(body: str) -> str:
             continue
         if not _is_speakable(text):
             continue
-        return _cut_at_sentence(text, SPOKEN_FROM_BODY_MAX_CHARS)
+        line = _cut_at_sentence(text, SPOKEN_FROM_BODY_MAX_CHARS)
+        if line:
+            return line
     return ""
 
 
@@ -214,7 +217,10 @@ def _cut_at_sentence(text: str, limit: int) -> str:
 
     At the last sentence end that fits inside *limit*; failing that, at the last
     word that fits, because a voice cut mid-word says a syllable that is not a
-    word. A run with neither — no stop and no space — is cut at the limit.
+    word. A run with neither — no stop and no space — is cut at the limit. The
+    word cut can strip to nothing when everything before its last space is
+    punctuation, and then this answers `""`: there is no line here, which is not
+    the same as a line of spaces.
     """
     if len(text) <= limit:
         return text

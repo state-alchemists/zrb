@@ -188,6 +188,16 @@ def test_a_long_opening_without_a_sentence_end_stops_at_a_word():
     assert line.endswith("alpha")
 
 
+def test_a_cut_that_strips_to_nothing_tries_the_next_paragraph():
+    """The word cut trims punctuation off its tail, and a head that is all
+    punctuation trims to nothing. A guard rather than a common reply: it takes a
+    word running past the limit behind a punctuation-only opening. Left unread,
+    the turn reports no prose in the body and reads the whole reply aloud."""
+    body = ", ; : " + "x" * 450 + "\n\nMain is clean and green."
+
+    assert spoken_line_from_body(body) == "Main is clean and green."
+
+
 def test_a_body_with_nothing_to_read_is_silent():
     assert spoken_line_from_body("| file | change |") == ""
 
