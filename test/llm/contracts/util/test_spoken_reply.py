@@ -56,6 +56,16 @@ def test_a_known_emotion_is_kept_whatever_case_it_arrives_in():
     assert reply.emotion == "happy"
 
 
+def test_no_tone_at_all_is_the_ordinary_voice():
+    """`null` is how a model writes "no tone" when nothing constrains its
+    decoding, and it must not cost a second generation either."""
+    reply = SpokenReply.model_validate(
+        {"spoken": "Done.", "body": "Detail.", "emotion": None}
+    )
+
+    assert reply.emotion == ""
+
+
 def test_the_emotion_schema_still_offers_the_six_words():
     """Dropping an unknown word is not the same as asking for any word: the model
     is still told which ones the voice map can use."""

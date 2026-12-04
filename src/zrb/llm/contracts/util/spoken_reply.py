@@ -79,15 +79,26 @@ class SpokenReply(BaseModel):
     def _keep_a_known_emotion(cls, value: object) -> object:
         """A tone the voice map does not know is no tone, not a failed reply.
 
-        The tone is cosmetic — the voice, the avatar's expression — so a word
-        outside the six must not gate the answer. Left to the type, "joy" or
-        "worried" fails validation, and the cost of that is the whole reply
-        generated a second time, prompt and all. The word is dropped to the
-        ordinary voice and written down, because a model that keeps naming one
-        is a prompt to fix rather than a reply to pay for twice.
+        The tone is cosmetic — the voice, the avatar's expression — so nothing
+        written here may gate the answer. Left to the type, `"joy"` or
+        `"worried"` fails validation, and the cost of that is the whole reply
+        generated a second time, prompt and all; `null` fails the same way,
+        which is how a model writes "no tone" when nothing constrains its
+        decoding. Any other value at all is dropped too: the field has one
+        job, and a reply is never worth a second generation for it.
+
+        A word the map does not know is written down, because a model that
+        keeps naming one is a prompt to fix; `null` is not, since it already
+        says what the empty field says.
         """
+        if value is None:
+            return ""
         if not isinstance(value, str):
-            return value
+            logger.warning(
+                "The reply named its tone as "
+                f"{value!r}; the ordinary voice is used."
+            )
+            return ""
         word = value.strip().lower()
         if word in _EMOTIONS:
             return word
