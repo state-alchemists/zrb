@@ -71,6 +71,11 @@ _active_hook_scopes: ContextVar[frozenset[str]] = ContextVar(
     "active_hook_scopes", default=frozenset()
 )
 
+
+def _ignore_hook_state(name: str, running: bool) -> None:
+    """The reporter a nested chain uses: it does not touch the status line."""
+
+
 # Stand-in (priority 0) for hooks with no config, e.g. manually registered.
 # Never mutated, so one shared instance is safe.
 _DEFAULT_HOOK_CONFIG = HookConfig(
@@ -257,13 +262,17 @@ class HookManager(HookManagerLoading):
 
         scope = get_current_agent_run_scope()
         active_scopes = _active_hook_scopes.get()
-        reports = scope not in active_scopes
+        reporter = (
+            self._report_hook_state
+            if scope not in active_scopes
+            else _ignore_hook_state
+        )
         token = _active_hook_scopes.set(active_scopes | {scope})
         try:
             # Sequential, not concurrent: a hook may block or stop the chain.
             for i, hook in enumerate(hooks_to_run):
                 result, stop = await self._run_one_hook(
-                    i, hook, event, context, reports
+                    i, hook, event, context, reporter
                 )
                 if result is not None:
                     results.append(result)
@@ -290,7 +299,7 @@ class HookManager(HookManagerLoading):
         hook: HookCallable,
         event: HookEvent,
         context: HookContext,
-        report_state: bool = True,
+        report_state: Callable[[str, bool], None],
     ) -> tuple[HookExecutionResult | None, bool]:
         """Run one hook and return `(result, stop)`."""
         config = self._registry.get_hook_config(hook)
@@ -317,8 +326,7 @@ class HookManager(HookManagerLoading):
             # executor so the hook still runs, just synchronously.
 
         name = config.name if config is not None else getattr(hook, "__name__", "hook")
-        if report_state:
-            self._report_hook_state(name, True)
+        report_state(name, True)
         try:
             result = await self._dispatch_hook(hook, context, config, timeout)
         except Exception as e:
@@ -328,8 +336,7 @@ class HookManager(HookManagerLoading):
             )
             return HookExecutionResult(success=False, error=str(e), exit_code=1), False
         finally:
-            if report_state:
-                self._report_hook_state(name, False)
+            report_state(name, False)
 
         # A block (exit code 2) halts the chain only for blockable events,
         # matching Claude Code.
