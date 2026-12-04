@@ -4,8 +4,8 @@ The observer lives on the run's context, not on the manager: one manager can
 serve concurrent runs, and an observer stored on it would report one run's
 hooks to another run's screen.
 
-Only awaited hooks report: a background hook is spawned and forgotten, so a
-badge for it would describe work the turn has already moved past.
+Only the outermost chain in a run reports: a nested chain is work the named
+hook started, and a background hook's chain outlives the turn.
 """
 
 import pytest
@@ -75,6 +75,86 @@ async def test_a_background_hook_reports_nothing(observed):
     await manager.shutdown(grace_seconds=5.0, drain=True)
 
     assert observed == []
+
+
+@pytest.mark.asyncio
+async def test_a_background_chain_reports_no_nested_hooks(observed):
+    """A detached hook inherits the spawning chain's context, so its own tool
+    hooks must stay off the status line too."""
+    manager = HookManager(search_dirs=[])
+
+    async def reviewer(context: HookContext) -> HookResult:
+        await manager.execute_hooks(HookEvent.PRE_TOOL_USE, {})
+        return HookResult(success=True)
+
+    async def inner(context: HookContext) -> HookResult:
+        return HookResult(success=True)
+
+    manager.add_hook(
+        reviewer,
+        events=[HookEvent.STOP],
+        config=HookConfig(
+            name="memory-reviewer",
+            events=[HookEvent.STOP],
+            type=HookType.AGENT,
+            config=AgentHookConfig(system_prompt="reviewer"),
+            is_async=True,
+        ),
+    )
+    manager.add_hook(
+        inner,
+        events=[HookEvent.PRE_TOOL_USE],
+        config=HookConfig(
+            name="inner",
+            events=[HookEvent.PRE_TOOL_USE],
+            type=HookType.AGENT,
+            config=AgentHookConfig(system_prompt="inner"),
+        ),
+    )
+
+    await manager.execute_hooks(HookEvent.STOP, {})
+    await manager.shutdown(grace_seconds=5.0, drain=True)
+
+    assert observed == []
+
+
+@pytest.mark.asyncio
+async def test_a_nested_chain_does_not_clear_the_outer_hooks_name(observed):
+    """An agent hook's tool call starts another chain in the same run. Its
+    completion must not take the hook's own name off the line."""
+    manager = HookManager(search_dirs=[])
+
+    async def outer(context: HookContext) -> HookResult:
+        await manager.execute_hooks(HookEvent.PRE_TOOL_USE, {})
+        return HookResult(success=True)
+
+    async def inner(context: HookContext) -> HookResult:
+        return HookResult(success=True)
+
+    manager.add_hook(
+        outer,
+        events=[HookEvent.STOP],
+        config=HookConfig(
+            name="outer",
+            events=[HookEvent.STOP],
+            type=HookType.AGENT,
+            config=AgentHookConfig(system_prompt="outer"),
+        ),
+    )
+    manager.add_hook(
+        inner,
+        events=[HookEvent.PRE_TOOL_USE],
+        config=HookConfig(
+            name="inner",
+            events=[HookEvent.PRE_TOOL_USE],
+            type=HookType.AGENT,
+            config=AgentHookConfig(system_prompt="inner"),
+        ),
+    )
+
+    await manager.execute_hooks(HookEvent.STOP, {})
+
+    assert observed == [("outer", True), ("outer", False)]
 
 
 @pytest.mark.asyncio
