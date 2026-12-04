@@ -95,8 +95,7 @@ class SpokenReply(BaseModel):
             return ""
         if not isinstance(value, str):
             logger.warning(
-                "The reply named its tone as "
-                f"{value!r}; the ordinary voice is used."
+                f"The reply named its tone as {value!r}; the ordinary voice is used."
             )
             return ""
         word = value.strip().lower()
