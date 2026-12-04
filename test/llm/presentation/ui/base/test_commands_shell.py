@@ -65,7 +65,7 @@ async def test_run_shell_command_captures_a_line_longer_than_the_reader_limit(ui
     """A single long line must not fail the reader or lose its prefix."""
     python = shlex.quote(Path(sys.executable).as_posix())
     chars = 8 * 1024 * 1024 + 1024
-    await ui.run_shell_command(f"{python} -c 'print(\"x\" * {chars})'")
+    await ui.run_shell_command(f"{python} -c \"print('x' * {chars})\"")
 
     output = "".join(ui.outputs)
     assert "Command finished successfully" in output
