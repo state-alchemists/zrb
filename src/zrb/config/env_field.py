@@ -14,8 +14,6 @@ import os
 from collections.abc import Callable, Sequence
 from typing import Any, Generic, TypeVar, overload
 
-from zrb.config.helper import get_env
-
 T = TypeVar("T")
 _UNSET = object()
 _LOGGER = logging.getLogger(__name__)
@@ -227,13 +225,14 @@ class EnvField(Generic[T]):
 
     def _read_raw(self, obj: Any) -> str:
         default = self._resolve_default(obj)
-        if self._no_prefix:
-            for name in self._read_names:
-                value = os.getenv(name, None)
-                if value is not None:
-                    return value
-            return default
-        return get_env(self._read_names, default, obj.ENV_PREFIX)
+        # An empty alias is unset, not a value: continue to the next alias
+        # instead of letting the empty string shadow a set lower-priority name.
+        for name in self._read_names:
+            key = name if self._no_prefix else f"{obj.ENV_PREFIX}_{name}"
+            value = os.getenv(key, None)
+            if value:
+                return value
+        return default
 
     def _resolve_default(self, obj: Any) -> str:
         if self._default_factory is not None:
