@@ -32,8 +32,8 @@ from zrb.llm.contracts.config.model_resolver import resolve_configured_multimoda
 from zrb.llm.contracts.shared.agent_state import (
     AnyToolConfirmation,
     current_agent_run_scope,
-    current_hook_state_observer,
     current_hook_manager,
+    current_hook_state_observer,
     current_llm_limiter,
     current_model,
     current_multimodal_model,
@@ -1275,7 +1275,7 @@ def is_memory_due_for_turn() -> bool:
     return bool(CFG.LLM_MEMORY_ENABLED)
 
 
-_HOOK_BADGE_KEY = "hook"
+_HOOK_BADGE_KEY_PREFIX = "hook:"
 
 
 def _hook_status_badge(ui: "AnyUI") -> Callable[[str, bool], None]:
@@ -1286,6 +1286,10 @@ def _hook_status_badge(ui: "AnyUI") -> Callable[[str, bool], None]:
     why. Nothing is drawn for a background hook: it outlives the turn, and a
     badge for it would describe something no longer happening.
 
+    The key names the run, not the feature: two runs can share one screen — a
+    turn and the sub-agent it delegated — and a shared key would let whichever
+    finished first clear the other's name while its hook was still running.
+
     Scheduled on the loop rather than called where the hook is about to run: a
     status line must never be able to fail a hook chain, and a callback that
     raises is reported to the loop's handler instead of unwinding through the
@@ -1294,12 +1298,13 @@ def _hook_status_badge(ui: "AnyUI") -> Callable[[str, bool], None]:
 
     def report(name: str, running: bool) -> None:
         text = name if running else None
+        key = _HOOK_BADGE_KEY_PREFIX + get_current_agent_run_scope()
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             # No loop, no turn to break — and no live screen to draw on.
             return
-        loop.call_soon(ui.display.set_status_badge, _HOOK_BADGE_KEY, text)
+        loop.call_soon(ui.display.set_status_badge, key, text)
 
     return report
 
