@@ -146,10 +146,14 @@ async def run_turn(
         # stand in for a completed turn.
         ui.last_result_data = None
         ui.append_to_output("\n[Cancelled]\n")
+        if presented:
+            ui.append_to_output("[The provisional answer above was not completed.]\n")
         raise
     except Exception as e:
         ui.last_result_data = None
         ui.append_to_output(f"\n[Error: {exception_summary(e)}]\n")
+        if presented:
+            ui.append_to_output("[The provisional answer above was not completed.]\n")
     finally:
         # Flag, then system info, then repaint, so the status bar never paints
         # a stale value.

@@ -143,7 +143,9 @@ async def test_a_failed_turn_after_presentation_leaves_no_answer():
     # The provisional line stays in an append-only transcript; the failure
     # marker immediately after it is the invalidation.
     written = "".join(ui.written)
-    assert written.index("Partial answer") < written.index("[Error: RuntimeError")
+    assert written.index("Partial answer") < written.index(
+        "[The provisional answer above was not completed.]"
+    )
 
 
 @pytest.mark.asyncio
@@ -164,7 +166,9 @@ async def test_a_cancelled_turn_after_presentation_leaves_no_answer():
     assert ui.display.last_output == ""
     assert ui.last_result_data is None
     written = "".join(ui.written)
-    assert written.index("Rejected answer") < written.index("[Cancelled]")
+    assert written.index("Rejected answer") < written.index(
+        "[The provisional answer above was not completed.]"
+    )
 
 
 @pytest.mark.asyncio
