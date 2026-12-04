@@ -111,12 +111,27 @@ def test_a_bad_value_names_the_alias_that_supplied_it(host, monkeypatch):
         host.ALIASED
 
 
+def test_a_bad_lower_alias_names_the_alias_that_supplied_it(host, monkeypatch):
+    """An empty earlier alias must not take the blame for a later bad value."""
+    monkeypatch.setenv("TESTCFG_NEW_NAME", "")
+    monkeypatch.setenv("TESTCFG_OLD_NAME", "nope")
+    with pytest.raises(ValueError, match="TESTCFG_OLD_NAME='nope'"):
+        host.ALIASED
+
+
 def test_alias_read_order(host, monkeypatch):
     monkeypatch.setenv("TESTCFG_OLD_NAME", "5")
     assert host.ALIASED == 5
     # First alias wins over the second.
     monkeypatch.setenv("TESTCFG_NEW_NAME", "8")
     assert host.ALIASED == 8
+
+
+def test_an_empty_alias_does_not_shadow_a_set_lower_priority_alias(host, monkeypatch):
+    """An empty variable is unset, so the next alias must still be read."""
+    monkeypatch.setenv("TESTCFG_NEW_NAME", "")
+    monkeypatch.setenv("TESTCFG_OLD_NAME", "5")
+    assert host.ALIASED == 5
 
 
 def test_setter_writes_attribute_name_by_default(host):
