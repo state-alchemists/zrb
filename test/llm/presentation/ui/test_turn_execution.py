@@ -6,6 +6,7 @@ so a stand-in would prove nothing about the two drifting apart.
 """
 
 import asyncio
+import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -127,6 +128,19 @@ async def test_a_finished_turn_keeps_the_markers_and_shows_the_plain_answer():
     assert ui.display.last_output == "<spoken>Hello, Go.</spoken>"
     assert "Hello, Go." in "".join(ui.written)
     assert "<spoken>" not in "".join(ui.written)
+
+
+@pytest.mark.asyncio
+async def test_a_finished_turn_says_when_its_answer_was_written(caplog):
+    """The other end of the paint probe, and the end that has to live here:
+    every UI that draws an answer overrides `display.append_answer` — the
+    terminal one does — so a probe under that method measures none of them."""
+    ui = _ui()
+
+    with caplog.at_level(logging.DEBUG):
+        await run_turn(ui, _task(result="Hello, Go."), "hello")
+
+    assert "Answer appended: 10 characters" in caplog.text
 
 
 @pytest.mark.asyncio
