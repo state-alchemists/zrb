@@ -551,6 +551,7 @@ class SpeechSession:
             return HookResult(success=True)
         structured = self._speak_structured_reply(event_data)
         if structured is not None:
+            self._note_body_cut_line(event_data)
             return structured
         reply = context.last_assistant_message
         if reply and self.speaker.is_enabled:
@@ -678,6 +679,25 @@ class SpeechSession:
             without_blockquotes(reply) if spoken is None else spoken
         )
         self._say(text, voice=self._get_voice(get_current_reply_emotion()))
+
+    def _note_body_cut_line(self, event_data: dict) -> None:
+        """Carry the miss notice for a reply whose line the run cut from its body.
+
+        A voice turn that answers in prose is wrapped in the three fields before
+        this hook sees it: the run cuts the ear's line from the body, so the Stop
+        arrives with `spoken` filled and `_note_reply` is never reached. The line
+        exists, but the model wrote none, which is the miss the notice is for,
+        and `spoken_from_body` is the only mark that tells the two apart.
+        """
+        if not self.speaker.is_enabled or not event_data.get("spoken_from_body"):
+            return
+        self._missed_block = bool(self._config.block_notice_enabled)
+        if self._missed_block:
+            shown = str(event_data.get("output") or "")
+            logger.warning(
+                "The reply did not end with a line for the ear; "
+                f"the one read was cut from its body ({len(shown)} characters)."
+            )
 
     def _note_reply(self, reply: str) -> None:
         """Record whether *reply* left anything for the ear, and log it.
