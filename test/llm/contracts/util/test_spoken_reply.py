@@ -7,10 +7,12 @@ and the emotion names the voice map knows.
 
 from unittest.mock import MagicMock
 
-import pytest
-from pydantic import ValidationError
+from pydantic_ai import Agent
+from pydantic_ai.messages import ToolCallPart
+from pydantic_ai.models.test import TestModel
 
 from zrb.llm.contracts.util.spoken_reply import (
+    OUTPUT_TOOL_NAME,
     SPOKEN_FROM_BODY_MAX_CHARS,
     SpokenReply,
     render_spoken_reply,
@@ -35,9 +37,67 @@ def test_an_empty_emotion_is_the_ordinary_voice():
     assert SpokenReply(spoken="Done.", body="Detail.").emotion == ""
 
 
-def test_an_emotion_the_voice_map_does_not_know_is_refused():
-    with pytest.raises(ValidationError):
-        SpokenReply(spoken="Done.", body="Detail.", emotion="triumphant")
+def test_an_emotion_the_voice_map_does_not_know_is_the_ordinary_voice():
+    """The tone is cosmetic, so a word outside the six must not gate the answer:
+    left to the type it fails validation, and the cost is the whole reply
+    generated a second time, prompt and all."""
+    reply = SpokenReply.model_validate(
+        {"spoken": "Done.", "body": "Detail.", "emotion": "triumphant"}
+    )
+
+    assert reply.emotion == ""
+
+
+def test_a_known_emotion_is_kept_whatever_case_it_arrives_in():
+    reply = SpokenReply.model_validate(
+        {"spoken": "Done.", "body": "Detail.", "emotion": " Happy "}
+    )
+
+    assert reply.emotion == "happy"
+
+
+def test_no_tone_at_all_is_the_ordinary_voice():
+    """`null` is how a model writes "no tone" when nothing constrains its
+    decoding, and it must not cost a second generation either."""
+    reply = SpokenReply.model_validate(
+        {"spoken": "Done.", "body": "Detail.", "emotion": None}
+    )
+
+    assert reply.emotion == ""
+
+
+def test_the_emotion_schema_still_offers_the_six_words():
+    """Dropping an unknown word is not the same as asking for any word: the model
+    is still told which ones the voice map can use."""
+    schema = SpokenReply.model_json_schema()
+
+    assert schema["properties"]["emotion"]["enum"] == [
+        "",
+        "happy",
+        "sad",
+        "angry",
+        "surprised",
+        "relaxed",
+        "neutral",
+    ]
+
+
+def test_the_output_call_pydantic_ai_makes_is_the_one_zrb_hides():
+    """zrb hides the `final_result` call and rewrites it into the answer. The
+    name is pydantic-ai's, not zrb's, so it is checked against a real run: a
+    rename there would silently un-hide the call and leave the answer in the
+    history as a tool exchange."""
+    agent = Agent(TestModel(), output_type=SpokenReply)
+
+    result = agent.run_sync("Say hello.")
+
+    calls = [
+        part.tool_name
+        for message in result.all_messages()
+        for part in getattr(message, "parts", [])
+        if isinstance(part, ToolCallPart)
+    ]
+    assert calls == [OUTPUT_TOOL_NAME]
 
 
 def test_an_empty_spoken_line_is_a_value_not_a_missing_field():
