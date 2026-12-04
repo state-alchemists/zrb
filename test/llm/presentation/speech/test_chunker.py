@@ -72,6 +72,15 @@ def test_a_quoted_paragraph_swallows_the_lines_under_it():
     assert chunks == ["It is fixed."]
 
 
+def test_a_fence_ends_the_quote_above_it():
+    """A quoted block is not a quote for what follows: prose after its fence is
+    said, as `without_blockquotes` keeps it when the reply is read at `Stop`."""
+    chunker = SpeechChunker(min_chars=5)
+    text = "> the parser blew up\n```\nboom\n```\nIt is fixed. "
+    chunks = _feed_all(chunker, _stream(text)) + chunker.flush()
+    assert chunks == ["It is fixed."]
+
+
 def test_a_line_opening_with_inline_code_is_prose():
     chunker = SpeechChunker(min_chars=5)
     chunks = _feed_all(chunker, _stream("`zrb` is ready now. Next"))

@@ -20,6 +20,11 @@ def _delta(delta_kind, content):
     return SimpleNamespace(part_delta_kind=delta_kind, content_delta=content)
 
 
+def _tool_run(**fields):
+    """A tool call the run is about to execute: what proves a response was kept."""
+    return _event("function_tool_call", **fields)
+
+
 def test_a_line_before_a_tool_call_is_said_when_the_call_starts():
     """A line written while the model works is meant to be heard before the work
     it introduces. It is held until the response goes on to call a tool, which is
@@ -31,7 +36,7 @@ def test_a_line_before_a_tool_call_is_said_when_the_call_starts():
     assert said == []
     assert not reply.has_claimed_turn
 
-    reply.handle_event(_event("part_start", part=_part("tool-call")))
+    reply.handle_event(_tool_run())
 
     assert said == ["Short"]
     assert reply.has_claimed_turn
@@ -53,8 +58,36 @@ def test_a_response_that_calls_no_tool_is_left_to_the_stop_hook():
 def test_a_tool_call_speaks_the_block_that_was_open():
     reply, said = _reply()
     reply.handle_event(_event("part_delta", delta=_delta("text", "<spoken>One")))
-    reply.handle_event(_event("function_tool_call"))
+    reply.handle_event(_tool_run())
     assert said == ["One"]
+
+
+def test_a_call_the_run_reports_as_invalid_proves_nothing():
+    """A tool call whose arguments failed validation sends the model back for
+    better ones without running anything, so it is no proof that the response was
+    kept — while a call the run goes on to make is."""
+    reply, said = _reply()
+    reply.handle_event(
+        _event("part_start", part=_part("text", "The parser is fixed. "))
+    )
+    reply.handle_event(_tool_run(args_valid=False))
+    assert said == []
+    reply.handle_event(_tool_run())
+    assert said == ["The parser is fixed."]
+
+
+def test_the_output_tool_s_call_is_not_the_proof_a_response_was_kept():
+    """The output tool's call is the answer, not work: pydantic-ai reports it as
+    `output_tool_call`, and whether it was accepted is known only once the turn
+    ends. A response that only answers is the stop hook's."""
+    reply, said = _reply()
+    reply.handle_event(
+        _event("part_start", part=_part("text", "The parser is fixed. "))
+    )
+    reply.handle_event(_event("part_start", part=_part("tool-call")))
+    reply.handle_event(_event("output_tool_call"))
+    reply.flush()
+    assert said == []
 
 
 def test_thinking_and_tool_argument_text_is_never_spoken():
@@ -87,11 +120,11 @@ def test_a_draft_the_run_rejects_is_not_said_once_per_attempt():
 def test_reset_starts_the_next_turn_fresh():
     reply, said = _reply()
     reply.handle_event(_event("part_delta", delta=_delta("text", "<spoken>Hello")))
-    reply.handle_event(_event("part_start", part=_part("tool-call")))
+    reply.handle_event(_tool_run())
     reply.reset()
     assert not reply.has_claimed_turn
     reply.handle_event(_event("part_delta", delta=_delta("text", "<spoken>Again")))
-    reply.handle_event(_event("part_start", part=_part("tool-call")))
+    reply.handle_event(_tool_run())
     assert said == ["Hello", "Again"]
 
 
@@ -108,13 +141,13 @@ def test_a_muted_response_is_silent_until_the_next_response_starts():
     reply.handle_event(_event("part_delta", delta=_delta("text", "<spoken>Half of it")))
     reply.mute_response()
     reply.handle_event(_event("part_delta", delta=_delta("text", " and more.")))
-    reply.handle_event(_event("part_start", index=1, part=_part("tool-call")))
+    reply.handle_event(_tool_run())
     reply.flush()
     assert said == []
     assert reply.has_claimed_turn
 
     reply.handle_event(_event("part_start", index=0, part=_part("text", "<spoken>New")))
-    reply.handle_event(_event("part_start", index=1, part=_part("tool-call")))
+    reply.handle_event(_tool_run())
     assert said == ["New"]
 
 
@@ -127,7 +160,7 @@ def test_a_hush_before_the_response_starts_does_not_silence_it():
     reply.handle_event(
         _event("part_start", index=0, part=_part("text", "prose only. "))
     )
-    reply.handle_event(_event("part_start", index=1, part=_part("tool-call")))
+    reply.handle_event(_tool_run())
     assert said == ["prose only."]
     assert reply.has_claimed_turn
 
@@ -137,12 +170,12 @@ def test_a_new_response_says_its_prose_as_well_as_its_block():
     in one turn is a new message and says its own prose."""
     reply, said = _reply()
     reply.handle_event(_event("part_delta", delta=_delta("text", "<spoken>One")))
-    reply.handle_event(_event("part_start", part=_part("tool-call")))
+    reply.handle_event(_tool_run())
     reply.handle_event(
         _event("part_start", index=0, part=_part("text", "Checking the log now. "))
     )
     reply.handle_event(_event("part_delta", delta=_delta("text", "<spoken>Two")))
-    reply.handle_event(_event("part_start", index=1, part=_part("tool-call")))
+    reply.handle_event(_tool_run())
     assert said == ["One", "Checking the log now.", "Two"]
 
 
@@ -156,7 +189,7 @@ def test_words_said_before_a_tool_call_do_not_silence_the_answer_after_it():
             "part_start", index=0, part=_part("text", "<spoken>Let me look.</spoken>")
         )
     )
-    reply.handle_event(_event("part_start", index=1, part=_part("tool-call")))
+    reply.handle_event(_tool_run())
     reply.handle_event(
         _event("part_start", index=0, part=_part("text", "It was one bug. "))
     )

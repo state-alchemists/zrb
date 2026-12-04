@@ -53,10 +53,9 @@ def _text_delta(content: str):
     )
 
 
-def _tool_call_start():
-    return SimpleNamespace(
-        event_kind="part_start", part=SimpleNamespace(part_kind="tool-call")
-    )
+def _tool_run():
+    """A tool call the run is about to execute: it proves the response was kept."""
+    return SimpleNamespace(event_kind="function_tool_call")
 
 
 def _session(**config) -> SpeechSession:
@@ -142,6 +141,24 @@ async def test_an_empty_spoken_field_is_silence_not_a_missing_block():
 
     assert session.speaker.said == []
     assert "no `<spoken>` block" not in session.create_live_context()
+
+
+@pytest.mark.asyncio
+async def test_a_structured_line_is_cut_at_the_length_the_voice_can_take():
+    """`ZRB_LLM_SPEECH_CHUNK_MAX_CHARS` is the longest run one clip may hold, and
+    the structured line is cut at it as the streamed reply is: a local engine
+    drops words past its own token window, so a clip longer than the setting is
+    words the listener never hears."""
+    session = _session(stream=False, chunk_max_chars=30)
+
+    await session.handle_stop(
+        _stop(
+            message="The parser is fixed and the suite is green.",
+            spoken="The parser is fixed and the suite is green.",
+        )
+    )
+
+    assert session.speaker.said == ["The parser is fixed and the", "suite is green."]
 
 
 @pytest.mark.asyncio
@@ -240,7 +257,7 @@ async def test_the_line_of_a_call_is_said_after_a_preamble():
     session = _session(stream=True)
 
     session.handle_stream_event(_text_start("Let me check the build first. "))
-    session.handle_stream_event(_tool_call_start())
+    session.handle_stream_event(_tool_run())
     await session.handle_stop(_stop(spoken="The build is fixed.", emotion="happy"))
 
     assert session.speaker.said == [

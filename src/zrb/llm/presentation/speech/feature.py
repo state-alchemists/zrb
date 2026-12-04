@@ -457,10 +457,13 @@ class SpeechSession:
 
         Each queued line is one clip: it is made whole before its first word is
         heard, and captioned whole. Cut where the reply's own stream would cut
-        it, so a reply written as a field sounds the way one written as prose
-        does.
+        it — the same length limit — so a reply written as a field sounds the way
+        one written as prose does.
         """
-        chunker = SpeechChunker()
+        max_chars = self._config.chunk_max_chars
+        chunker = (
+            SpeechChunker() if max_chars is None else SpeechChunker(max_chars=max_chars)
+        )
         for chunk in [*chunker.feed(text), *chunker.flush()]:
             self._say(chunk, voice=voice)
 

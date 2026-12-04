@@ -63,10 +63,9 @@ def _delta(content: str):
     )
 
 
-def _tool_call():
-    return SimpleNamespace(
-        event_kind="part_start", part=SimpleNamespace(part_kind="tool-call")
-    )
+def _tool_run():
+    """A tool call the run is about to execute: it proves the response was kept."""
+    return SimpleNamespace(event_kind="function_tool_call")
 
 
 @pytest.mark.asyncio
@@ -78,7 +77,7 @@ async def test_the_answer_written_after_a_spoken_block_is_read_at_stop():
     answer = "The parser had one bug. It is fixed now."
 
     session.handle_stream_event(_text("<spoken>Let me check the file.</spoken>"))
-    session.handle_stream_event(_tool_call())
+    session.handle_stream_event(_tool_run())
     session.handle_stream_event(_text(""))
     session.handle_stream_event(_delta(answer))
 
@@ -95,7 +94,7 @@ async def test_the_response_that_spoke_its_block_is_not_read_again():
     reply = "<spoken>Let me check the file.</spoken>"
 
     session.handle_stream_event(_text(reply))
-    session.handle_stream_event(_tool_call())
+    session.handle_stream_event(_tool_run())
 
     await session.handle_stop(_stop(reply))
 

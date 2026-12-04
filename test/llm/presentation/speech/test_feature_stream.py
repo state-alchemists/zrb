@@ -79,10 +79,10 @@ def _text_delta(content: str):
     )
 
 
-def _tool_call_start():
-    return SimpleNamespace(
-        event_kind="part_start", part=SimpleNamespace(part_kind="tool-call")
-    )
+def _tool_run():
+    """A tool call the run is about to execute: it proves the response was kept,
+    so the line written before it is said then."""
+    return SimpleNamespace(event_kind="function_tool_call")
 
 
 @pytest.mark.asyncio
@@ -100,7 +100,7 @@ async def test_a_streamed_reply_is_spoken_a_sentence_at_a_time():
     # Held: a response that makes no tool call is the stop hook's to read.
     assert session.speaker.said == []
 
-    session.handle_stream_event(_tool_call_start())
+    session.handle_stream_event(_tool_run())
 
     assert session.speaker.said == [
         "I will check the test suite first.",
@@ -118,11 +118,11 @@ async def test_a_reply_is_read_in_the_voice_of_the_emotion_it_opens_with():
         session.handle_stream_event(
             _text_start("<spoken>The build failed. Again.</spoken>")
         )
-        session.handle_stream_event(_tool_call_start())
+        session.handle_stream_event(_tool_run())
     finally:
         current_reply_emotion.reset(token)
     session.handle_stream_event(_text_start("<spoken>I will look.</spoken>"))
-    session.handle_stream_event(_tool_call_start())
+    session.handle_stream_event(_tool_run())
 
     assert session.speaker.said == ["The build failed. Again.", "I will look."]
     assert session.speaker.voices == ["sad.wav", ""]
@@ -148,7 +148,7 @@ def test_only_the_spoken_block_is_read_aloud_while_it_streams():
     session.handle_stream_event(_text_start("<spoken>"))
     session.handle_stream_event(_text_delta("The build failed. Again."))
     session.handle_stream_event(_text_delta("</spoken> Here is the log."))
-    session.handle_stream_event(_tool_call_start())
+    session.handle_stream_event(_tool_run())
 
     assert session.speaker.said == ["The build failed. Again."]
 
@@ -187,7 +187,7 @@ def test_prose_before_a_block_is_said_and_the_text_after_it_is_not():
     assert session.speaker.said == []
 
     session.handle_stream_event(_text_delta("<spoken>Done.</spoken>"))
-    session.handle_stream_event(_tool_call_start())
+    session.handle_stream_event(_tool_run())
 
     assert session.speaker.said == ["Let me check the log first.", "Done."]
 
@@ -202,7 +202,7 @@ def test_a_block_does_not_cost_a_reply_its_emotions_voice():
         session.handle_stream_event(_text_start("<spoken>"))
         session.handle_stream_event(_text_delta("The build failed. Again."))
         session.handle_stream_event(_text_delta("</spoken> The log is long."))
-        session.handle_stream_event(_tool_call_start())
+        session.handle_stream_event(_tool_run())
     finally:
         current_reply_emotion.reset(token)
 
@@ -218,7 +218,7 @@ def test_a_streamed_chunk_stops_at_the_length_the_voice_can_take():
 
     session.handle_stream_event(_text_start("<spoken>"))
     session.handle_stream_event(_text_delta(reply))
-    session.handle_stream_event(_tool_call_start())
+    session.handle_stream_event(_tool_run())
 
     assert session.speaker.said[0] == "one two three four,"
 
@@ -227,7 +227,7 @@ def test_a_block_before_a_tool_call_is_spoken_when_the_call_starts():
     session = _session(stream=True)
 
     session.handle_stream_event(_text_start("<spoken>Let me look.</spoken>"))
-    session.handle_stream_event(_tool_call_start())
+    session.handle_stream_event(_tool_run())
 
     assert session.speaker.said == ["Let me look."]
 
@@ -242,7 +242,7 @@ async def test_a_streamed_turn_is_spoken_whole_however_long_it_is():
     session.handle_stream_event(_text_start("<spoken>"))
     for _ in range(4):
         session.handle_stream_event(_text_delta(sentence))
-    session.handle_stream_event(_tool_call_start())
+    session.handle_stream_event(_tool_run())
 
     assert session.speaker.said == [sentence.strip()] * 4
 
@@ -383,7 +383,7 @@ def test_a_tool_call_right_after_its_spoken_intro_is_not_announced(monkeypatch):
     session = _session(stream=True, events=["reply", "progress"], progress_interval=5)
 
     session.handle_stream_event(_text_start("<spoken>Let me run the tests.</spoken>"))
-    session.handle_stream_event(_tool_call_start())
+    session.handle_stream_event(_tool_run())
     session.handle_stream_event(_tool_call("Shell"))
 
     assert session.speaker.said == ["Let me run the tests."]

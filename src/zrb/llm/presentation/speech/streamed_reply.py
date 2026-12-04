@@ -1,12 +1,12 @@
 """Speaking a reply a sentence at a time, while the model writes it.
 
 A sentence the reply means for the ear is said as soon as the response writing
-it is known to be kept, which a tool call in that same response proves: "Let me
-run the tests." is heard before the tests run. A response that makes no call is
-either the turn's answer, which the stop hook reads where it knows how much of
+it is known to be kept, which a tool call the run goes on to make proves: "Let me
+run the tests." is heard before the tests run. A response that makes no such call
+is either the turn's answer, which the stop hook reads where it knows how much of
 it the ear gets, or a draft the run rejected and will write again — neither is
-said from here. Once a block opens, only what the block holds is said: the
-prose around it is for the eye.
+said from here. Once a block opens, only what the block holds is said: the prose
+around it is for the eye.
 
 A reply that streams nothing is read when the turn ends, by the stop hook, and
 a reply that answered as a tool call — the three-field shape — has its line in
@@ -30,11 +30,11 @@ class StreamedReply:
     """What one turn's responses have said, and what is still owed the ear.
 
     A response's sentences are held until the response is known to be kept. A
-    tool call in the same response proves it: the run does not run a call out of
-    a draft it rejected. A response that makes none is the turn's answer or a
-    draft written again, and the stop hook says what there is to say — it knows
-    whether the answer is the three fields or prose, and how much of the prose
-    is the ear's.
+    tool call the run goes on to make proves it: the run does not execute a call
+    out of a draft it rejected. A response that makes none is the turn's answer
+    or a draft written again, and the stop hook says what there is to say — it
+    knows whether the answer is the three fields or prose, and how much of the
+    prose is the ear's.
 
     A claim made by an earlier response in the same turn is not carried into
     this one (`_reset_spoken`), so words spoken before a tool call do not
@@ -194,19 +194,20 @@ def _is_response_start(event: Any) -> bool:
 
 
 def _is_response_kept(event: object) -> bool:
-    """Whether *event* shows that the response being written was kept, which a
-    tool call in that response does: the run does not execute a call out of a
-    draft it rejected.
+    """Whether *event* shows that the response being written was kept.
 
-    Nothing else says so early enough to be worth the risk. A response that
-    makes no call is either the turn's answer — read at `Stop`, where the hook
-    knows how much of it the ear gets — or a draft pydantic-ai answers again, and
-    the ear must not hear that draft once per attempt."""
+    A function tool the run is about to execute was not called out of a draft the
+    run rejected — except a call whose arguments failed validation, which sends
+    the model back for better ones without running anything. A builtin call is
+    the provider's own, with no second attempt to distinguish. The output tool is
+    neither: its call *is* the answer, pydantic-ai reports it as
+    `output_tool_call`, and whether it was accepted is known only once the turn
+    ends — so a response that only answers is the stop hook's, which knows how
+    much of it the ear gets."""
     kind = getattr(event, "event_kind", None)
     if kind == "function_tool_call":
-        return True
+        return getattr(event, "args_valid", True) is not False
     part = getattr(event, "part", None)
-    return kind == "part_start" and getattr(part, "part_kind", None) in (
-        "tool-call",
-        "builtin-tool-call",
+    return kind == "part_start" and (
+        getattr(part, "part_kind", None) == "builtin-tool-call"
     )

@@ -63,8 +63,11 @@ class SpeechChunker:
             line, self._line = self._line.split("\n", 1)
             taken, self._line_taken = self._line_taken, 0
             if not taken and line.strip().startswith(_FENCE_MARKERS):
-                # A fence opening or closing ends the prose before it.
+                # A fence opening or closing ends the prose before it, and the
+                # quote above it: a quoted block is not a quote for the text
+                # after it.
                 self._in_fence = not self._in_fence
+                self._in_quote = False
                 chunks += self._drain(force=True)
             else:
                 self._take_line(line, taken)
