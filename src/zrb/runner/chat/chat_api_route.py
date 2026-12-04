@@ -252,8 +252,12 @@ async def _handle_list_chat_sessions(
     # lazy: heavy third-party
     from fastapi.responses import JSONResponse
 
-    if limit is None:
-        limit = CFG.WEB_API_PAGE_SIZE
+    # A page size of zero or less cannot describe a page: the route accepts
+    # it from the query string and the config fields accept it from the
+    # environment. Clamp rather than divide by zero or slice with a negative
+    # step.
+    page = max(1, page)
+    limit = max(1, CFG.WEB_API_PAGE_SIZE if limit is None else limit)
     sessions = session_manager.get_sessions(page=page, limit=limit)
     total = session_manager.get_sessions_count()
     return JSONResponse(
