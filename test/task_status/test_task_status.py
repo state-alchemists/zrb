@@ -210,7 +210,21 @@ class TestTaskStatusReset:
         assert status.is_skipped is False
         assert status.is_failed is False
         assert status.is_permanently_failed is False
+        assert status.is_terminated is False
         assert status.history[-1][0] == TASK_RESET
+
+    def test_reset_clears_a_terminated_status(self):
+        """A reset task must be runnable again, including its downstream."""
+        from zrb.task_status.task_status import TaskStatus
+
+        status = TaskStatus()
+        status.mark_as_ready()
+        status.mark_as_terminated()
+        status.reset()
+        status.mark_as_ready()
+
+        assert status.is_terminated is False
+        assert status.allow_run_downstream is True
 
     def test_reset_history(self):
         """Test reset_history method."""
