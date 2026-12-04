@@ -37,6 +37,7 @@ class TaskStatus:
         self._is_skipped = False
         self._is_failed = False
         self._is_permanently_failed = False
+        self._is_terminated = False
         self._record(TASK_RESET)
 
     def mark_as_started(self):
