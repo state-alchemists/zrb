@@ -70,21 +70,27 @@ async def run_turn(
     # Clear a stale running-tool timer left by a cancelled turn.
     ui.end_tool_call()
     ui.set_thinking(True)
-    drawn: list[str] = []
+    presented = False
 
     def draw_answer(answer: str) -> None:
         """Show the answer as soon as the run has it, ahead of its Stop hooks.
 
-        The hooks run inside the run and may read the answer for a long time —
-        the finish-nudge judge took forty seconds on 2026-12-04 — so the
-        caller's own append is only reached after them. This is that append,
-        moved to where the text first exists.
+        The hooks run inside the run, so the caller's own append is reached
+        only after them; a judge reading the turn for a long time must not hold
+        the answer off the screen. This is that append, moved to where the text
+        first exists.
 
         Not under `append_answer`: every UI that draws one overrides that
-        method and the terminal one does, so a probe there reports on none of
-        them. A blocking Stop hook re-runs the turn, and the next round draws
-        its own replacement the same way.
+        method and the terminal one does, so a probe there would report on none
+        of them. The provisional result is committed here so a reader of
+        `last_output` sees the answer while the hooks run; the turn settles it
+        below.
+
+        A blocking Stop hook re-runs the turn, and the next round draws its own
+        replacement the same way. A side-effect continuation, whose output the
+        engine will not return, is never handed here.
         """
+        nonlocal presented
         ui.last_result_data = answer
         ui.append_to_output("\n")
         # The answer keeps its `<spoken>` markers for speech; the surface
@@ -92,7 +98,7 @@ async def run_turn(
         shown = shown_text(answer)
         paint_timing.note_answer_appended(len(shown))
         ui.display.append_answer(shown)
-        drawn.append(answer)
+        presented = True
 
     try:
         timestamp = datetime.now().strftime("%H:%M")
@@ -123,18 +129,31 @@ async def run_turn(
             exit_agent_mode_scope(mode_token, parent_mode_state)
         # Tools like EnterPlanMode change the mode in-run; keep the badge in step.
         ui.plan_mode_active = get_current_agent_mode() == AgentMode.PLAN
-        # A run that ended without drawing — a failure, an empty reply — still
-        # has its answer written down here, through the same path.
-        if isinstance(result_data, str) and result_data not in drawn:
-            draw_answer(result_data)
+        # The run's answer settles the field even when a round already
+        # presented a different string: a non-replacing extension returns an
+        # earlier answer, and the last drawn round is only its acknowledgement.
+        if isinstance(result_data, str):
+            ui.last_result_data = result_data
+            if not presented:
+                draw_answer(result_data)
+        else:
+            ui.last_result_data = None
         conversation = ui.conversation
         if conversation is not None:
             conversation.schedule_auto_name(user_message)
     except asyncio.CancelledError:
+        # The final answer never arrived; do not let an intermediate round
+        # stand in for a completed turn.
+        ui.last_result_data = None
         ui.append_to_output("\n[Cancelled]\n")
+        if presented:
+            ui.append_to_output("[The provisional answer above was not completed.]\n")
         raise
     except Exception as e:
+        ui.last_result_data = None
         ui.append_to_output(f"\n[Error: {exception_summary(e)}]\n")
+        if presented:
+            ui.append_to_output("[The provisional answer above was not completed.]\n")
     finally:
         # Flag, then system info, then repaint, so the status bar never paints
         # a stale value.

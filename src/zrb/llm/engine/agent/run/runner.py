@@ -1310,7 +1310,9 @@ def _hook_status_badge(ui: "AnyUI") -> Callable[[str, bool], None]:
     return report
 
 
-def _present_answer(cursor: TurnCursor, nested_run: bool) -> None:
+def _present_answer(
+    cursor: TurnCursor, nested_run: bool, extension_state: ExtensionState
+) -> None:
     """Draw the turn's answer now, before its Stop hooks read it.
 
     The presenter is bound by the UI running the turn (`turn_execution.py`),
@@ -1318,11 +1320,15 @@ def _present_answer(cursor: TurnCursor, nested_run: bool) -> None:
     A nested run draws nothing either: its answer belongs to the delegating
     tool, which decides what the surface sees.
 
-    A blocking Stop hook re-runs the turn, and the next round presents its own
-    answer the same way: the replacement lands under the answer it replaces,
-    which is what the nudge message already tells the user.
+    A continuation a non-replacing extension asked for is not the answer: the
+    extension froze the earlier output and `resolve_extended_return` will
+    return it. Presenting the continuation would leave its acknowledgement as
+    the last thing drawn and as `last_output`. A blocking or replacing
+    extension does return the continuation, so that one is presented.
     """
     if nested_run:
+        return
+    if extension_state.answer_captured and not extension_state.return_extended:
         return
     presenter = current_answer_presenter.get()
     if presenter is None:
@@ -1350,7 +1356,7 @@ async def _finish_turn(
     # append happens only once every one of them has finished. A Stop judge
     # reading the turn for forty seconds otherwise holds the answer off the
     # screen for forty seconds, with the voice already finished.
-    _present_answer(cursor, nested_run)
+    _present_answer(cursor, nested_run, extension_state)
     stop_results = await effective_hook_manager.execute_hooks(
         HookEvent.STOP,
         {

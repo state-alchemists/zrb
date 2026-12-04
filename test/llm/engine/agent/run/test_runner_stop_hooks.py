@@ -7,6 +7,7 @@ from zrb.llm.capabilities.hook.contracts.interface import HookContext, HookResul
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.contracts.config.limiter import LLMLimiter
+from zrb.llm.contracts.shared.agent_state import current_answer_presenter
 from zrb.llm.engine.agent.run.runner import run_agent
 
 
@@ -158,16 +159,24 @@ async def test_run_agent_stop_replace_response_false():
     manager = HookManager(search_dirs=[])
     manager.add_hook(OnceHook(), events=[HookEvent.STOP])
 
-    result, history = await run_agent(
-        agent=agent,
-        message="Test message",
-        message_history=[],
-        limiter=LLMLimiter(),
-        hook_manager=manager,
-    )
+    presented: list[str] = []
+    token = current_answer_presenter.set(presented.append)
+    try:
+        result, history = await run_agent(
+            agent=agent,
+            message="Test message",
+            message_history=[],
+            limiter=LLMLimiter(),
+            hook_manager=manager,
+        )
+    finally:
+        current_answer_presenter.reset(token)
 
     assert result == "Original AI response"
     assert call_count == 2  # Original + extended session
+    assert presented == [
+        "Original AI response"
+    ], "the side-effect continuation is not the answer and must not be drawn"
 
 
 @pytest.mark.asyncio
