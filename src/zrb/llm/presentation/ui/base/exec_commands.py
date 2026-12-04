@@ -6,6 +6,7 @@ Each `handle_*` returns ``True`` if the input was consumed.
 from __future__ import annotations
 
 import asyncio
+import codecs
 import time
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -97,12 +98,20 @@ class BaseUIExecCommands:
             )
 
             async def read_stream(stream):
+                # Read bounded chunks, not lines: readline() clears its buffer
+                # when a line overruns the reader limit, losing the prefix of a
+                # command that writes megabytes without a newline.
+                decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
                 while True:
-                    line = await stream.readline()
-                    if not line:
+                    chunk = await stream.read(65536)
+                    if not chunk:
+                        tail = decoder.decode(b"", final=True)
+                        if tail:
+                            self._base_ui.append_to_output(tail, end="")
                         break
-                    decoded_line = line.decode("utf-8", errors="replace")
-                    self._base_ui.append_to_output(decoded_line, end="")
+                    text = decoder.decode(chunk)
+                    if text:
+                        self._base_ui.append_to_output(text, end="")
 
             readers = asyncio.gather(
                 read_stream(process.stdout),
