@@ -223,16 +223,16 @@ class EnvField(Generic[T]):
         serializes through :func:`on_off`)."""
         return self._serialize is on_off
 
-    def _read_raw(self, obj: Any) -> str:
-        default = self._resolve_default(obj)
+    def _read_raw(self, obj: Any) -> tuple[str, str | None]:
+        """The raw value and the key that supplied it, or the default and None."""
         # An empty alias is unset, not a value: continue to the next alias
         # instead of letting the empty string shadow a set lower-priority name.
         for name in self._read_names:
             key = name if self._no_prefix else f"{obj.ENV_PREFIX}_{name}"
             value = os.getenv(key, None)
             if value:
-                return value
-        return default
+                return value, key
+        return self._resolve_default(obj), None
 
     def _resolve_default(self, obj: Any) -> str:
         if self._default_factory is not None:
@@ -250,7 +250,7 @@ class EnvField(Generic[T]):
     def __get__(self, obj: Any, objtype: type | None = None) -> Any:
         if obj is None:
             return self
-        raw = self._read_raw(obj)
+        raw, source_key = self._read_raw(obj)
         if self._nullable and not raw:
             return None
         if not raw:
@@ -263,7 +263,7 @@ class EnvField(Generic[T]):
             if self._fallback is not _UNSET:
                 return self._fallback
             keys = self.get_read_keys(obj.ENV_PREFIX)
-            key = next((k for k in keys if k in os.environ), keys[0])
+            key = source_key or next((k for k in keys if k in os.environ), keys[0])
             raise ValueError(f"{key}={raw!r}: {e}") from e
         if self._transform is not None:
             value = self._transform(value, obj)
