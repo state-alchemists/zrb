@@ -9,12 +9,19 @@ from unittest.mock import MagicMock
 
 import pytest
 from pydantic_ai import AgentRunResultEvent
+from pydantic_ai.messages import (
+    ModelRequest,
+    ModelResponse,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
 
 from zrb.llm.capabilities.hook.contracts.interface import HookContext, HookResult
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.contracts.config.limiter import LLMLimiter
-from zrb.llm.contracts.util.spoken_reply import SpokenReply
+from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME, SpokenReply
 from zrb.llm.engine.agent.run.runner import run_agent
 
 
@@ -42,11 +49,11 @@ def _run_from(agen_func):
     return fake_run
 
 
-def _voice_agent(reply: SpokenReply):
+def _voice_agent(reply: SpokenReply, history: list | None = None):
     agent = MagicMock()
     result = MagicMock()
     result.output = reply
-    result.all_messages.return_value = []
+    result.all_messages.return_value = [] if history is None else history
 
     async def _gen(*args, **kwargs):
         yield AgentRunResultEvent(result=result)
@@ -79,7 +86,10 @@ async def test_a_voice_reply_stop_payload_carries_its_ear_and_tone():
 
     assert captured["spoken"] == "The parser is fixed."
     assert captured["emotion"] == "happy"
-    assert captured["output"] == "> The parser is fixed.\n\n---\n\nDetail."
+    assert captured["output"] == (
+        'final_result({"spoken": "The parser is fixed.", "body": "Detail.", '
+        '"emotion": "happy"})'
+    )
 
 
 def _text_agent(text: str):
@@ -231,3 +241,46 @@ async def test_a_structured_emotion_does_not_leak_into_the_next_turn():
     )
 
     assert get_current_reply_emotion() == ""
+
+
+@pytest.mark.asyncio
+async def test_a_voice_turn_keeps_the_output_call_it_made():
+    """The record keeps what the model wrote: the answer is the call's
+    arguments, and a rendered copy beside it would be a second thing to keep in
+    step with the first."""
+    args = {"spoken": "The parser is fixed.", "body": "`_KEY_RE` was wrong."}
+    history = [
+        ModelRequest(parts=[UserPromptPart("hi")]),
+        ModelResponse(
+            parts=[
+                ToolCallPart(tool_name=OUTPUT_TOOL_NAME, args=args, tool_call_id="f1")
+            ]
+        ),
+        ModelRequest(
+            parts=[
+                ToolReturnPart(
+                    tool_name=OUTPUT_TOOL_NAME,
+                    content="Final result processed.",
+                    tool_call_id="f1",
+                )
+            ]
+        ),
+    ]
+
+    _, new_history = await run_agent(
+        agent=_voice_agent(SpokenReply(**args), history),
+        message="hi",
+        message_history=[],
+        limiter=LLMLimiter(),
+        hook_manager=HookManager(search_dirs=[]),
+    )
+
+    calls = [
+        part
+        for message in new_history
+        for part in message.parts
+        if getattr(part, "tool_name", None) == OUTPUT_TOOL_NAME
+        and getattr(part, "part_kind", None) == "tool-call"
+    ]
+    assert len(calls) == 1
+    assert calls[0].args == args

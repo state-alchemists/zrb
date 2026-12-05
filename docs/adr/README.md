@@ -224,6 +224,7 @@ Delete a record when its decision no longer applies anywhere — do not leave a 
 - **ADR-0145** — [A reply that forgot its spoken block is repaired at the ear, and the record is left alone](adr-0145.md)
 - **ADR-0148** — [The page's voice and text box are one registered transport, and its routes are not settings](adr-0148.md)
 - **ADR-0149** — [A voice reply is three fields, not a marker the model has to close](adr-0149.md)
+- **ADR-0150** — [The record keeps the call the model wrote, and only the screen renders it](adr-0150.md)
 
 ### Fleet administration
 

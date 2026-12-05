@@ -15,6 +15,8 @@ from zrb.llm.contracts.util.spoken_reply import (
     OUTPUT_TOOL_NAME,
     SPOKEN_FROM_BODY_MAX_CHARS,
     SpokenReply,
+    describe_output_call,
+    render_output_call,
     render_spoken_reply,
     spoken_line_from_body,
     voice_output_type,
@@ -138,6 +140,54 @@ def test_an_empty_body_renders_the_quote_alone():
 
 def test_both_empty_render_nothing():
     assert render_spoken_reply(SpokenReply(spoken="", body="")) == ""
+
+
+def test_a_stored_output_call_renders_as_the_answer_it_carried():
+    """A voice turn's record holds the call, so a reader that shows the answer
+    reads its arguments rather than a `content` a call part does not have."""
+    rendered = render_output_call(
+        {"spoken": "The parser is fixed.", "body": "`_KEY_RE` was wrong."}
+    )
+
+    assert rendered == "> The parser is fixed.\n\n---\n\n`_KEY_RE` was wrong."
+
+
+def test_stored_arguments_streamed_as_json_render_the_same_answer():
+    """A provider streams the call's arguments as text, and a stored part may
+    keep them that way."""
+    rendered = render_output_call('{"spoken": "Done.", "body": "Detail."}')
+
+    assert rendered == "> Done.\n\n---\n\nDetail."
+
+
+def test_a_stored_silent_reply_renders_the_body_alone():
+    assert render_output_call({"spoken": "", "body": "Detail."}) == "Detail."
+
+
+def test_a_call_naming_no_reply_field_is_not_an_answer():
+    """The reader draws such a call as the tool call it is rather than as an
+    empty answer."""
+    assert render_output_call({"path": "src/zrb"}) is None
+    assert render_output_call("not json") is None
+    assert render_output_call(None) is None
+
+
+def test_a_stored_call_with_every_field_empty_is_an_empty_answer():
+    """The model may say there is nothing to say; that reply is an answer with
+    no text, not a tool call to draw."""
+    assert render_output_call({"spoken": "", "body": "", "emotion": ""}) == ""
+
+
+def test_a_stored_call_is_described_as_the_call_it_was():
+    """Nothing outside the screen reads a rendering: a Stop hook and a snapshot
+    are told the answer was sent as `final_result`."""
+    described = describe_output_call(
+        {"spoken": "Done.", "body": "Detail.", "emotion": "happy"}
+    )
+
+    assert described == (
+        'final_result({"spoken": "Done.", "body": "Detail.", "emotion": "happy"})'
+    )
 
 
 def test_a_prose_reply_is_read_from_its_opening():

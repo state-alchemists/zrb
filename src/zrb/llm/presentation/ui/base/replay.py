@@ -13,6 +13,7 @@ from zrb.llm.contracts.util.history_formatter import (
 )
 from zrb.llm.contracts.util.live_context_block import split_live_context
 from zrb.llm.contracts.util.spoken import shown_text
+from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME, render_output_call
 from zrb.llm.presentation.ui.base.user_echo import echo_user_message
 
 if TYPE_CHECKING:
@@ -51,7 +52,10 @@ class BaseUIReplay:
         for part in parts:
             pkind = getattr(part, "part_kind", None)
             if pkind == "tool-return":
-                self._replay_tool_return(part, pending_tool_calls)
+                # The output call's return is the tool's acknowledgement, not the
+                # answer; a live screen hides it, and so does a reload.
+                if getattr(part, "tool_name", None) != OUTPUT_TOOL_NAME:
+                    self._replay_tool_return(part, pending_tool_calls)
             elif pkind == "user-prompt":
                 raw_content = getattr(part, "content", "") or ""
                 if isinstance(raw_content, str):
@@ -102,7 +106,18 @@ class BaseUIReplay:
                     # screen of run prose takes the run's column.
                     self._base_ui.display.append_answer(shown_text(content))
             elif pkind == "tool-call":
-                self._replay_tool_call(part, pending_tool_calls)
+                answer = self._replay_answer_text(part)
+                if answer is None:
+                    self._replay_tool_call(part, pending_tool_calls)
+                elif answer:
+                    self._base_ui.append_to_output("\n")
+                    self._base_ui.display.append_answer(answer)
+
+    def _replay_answer_text(self, part) -> str | None:
+        """The answer a stored output call carries; None when it is not one."""
+        if getattr(part, "tool_name", None) != OUTPUT_TOOL_NAME:
+            return None
+        return render_output_call(getattr(part, "args", None))
 
     def _replay_tool_call(self, part, pending_tool_calls: dict[str, str]) -> None:
         """Render a single replayed tool call."""

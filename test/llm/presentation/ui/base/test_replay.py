@@ -22,6 +22,9 @@ class MockUI:
     def append_markdown(self, markdown_text):
         self.calls.append((markdown_text, "markdown"))
 
+    def append_answer(self, text):
+        self.calls.append((text, "answer"))
+
     def _get_output_field_width(self):
         return 80
 
@@ -118,3 +121,84 @@ def test_the_display_replays_through_the_host():
     BaseUIDisplay(host).replay_history(["m"])
 
     host.replay_history.assert_called_once_with(["m"])
+
+
+def _voice_answer_messages():
+    call = SimpleNamespace(
+        part_kind="tool-call",
+        tool_name="final_result",
+        tool_call_id="f1",
+        args={"spoken": "The parser is fixed.", "body": "`_KEY_RE` was wrong."},
+    )
+    tool_return = SimpleNamespace(
+        part_kind="tool-return",
+        tool_name="final_result",
+        tool_call_id="f1",
+        content="Final result processed.",
+    )
+    return [
+        SimpleNamespace(kind="response", timestamp=None, parts=[call]),
+        SimpleNamespace(kind="request", timestamp=None, parts=[tool_return]),
+    ]
+
+
+def test_replay_draws_a_stored_voice_answer_as_the_answer_it_was():
+    """A voice turn's record holds the model's `final_result` call, and a call
+    part has no content for the transcript to read; replay renders its fields
+    the way the live screen did."""
+    ui = MockUI()
+    ui.replay_history(_voice_answer_messages())
+
+    answers = [text for text, kind in ui.calls if kind == "answer"]
+    assert answers == ["> The parser is fixed.\n\n---\n\n`_KEY_RE` was wrong."]
+
+
+def test_replay_hides_the_output_tool_from_the_transcript():
+    """The call is the answer, so it is not also drawn as a tool call, and its
+    return is the tool's acknowledgement rather than a second answer."""
+    ui = MockUI()
+    ui.replay_history(_voice_answer_messages())
+
+    rendered = " ".join(text for text, _kind in ui.calls)
+    assert "🧰" not in rendered
+    assert "Final result processed." not in rendered
+
+
+def test_replay_draws_an_empty_voice_answer_as_no_tool_call():
+    """A reply that names every field empty is an answer with nothing in it, so
+    replay draws no tool call in its place."""
+    ui = MockUI()
+    call = SimpleNamespace(
+        part_kind="tool-call",
+        tool_name="final_result",
+        tool_call_id="f1",
+        args={"spoken": "", "body": "", "emotion": ""},
+    )
+    tool_return = SimpleNamespace(
+        part_kind="tool-return",
+        tool_name="final_result",
+        tool_call_id="f1",
+        content="Final result processed.",
+    )
+    ui.replay_history(
+        [
+            SimpleNamespace(kind="response", timestamp=None, parts=[call]),
+            SimpleNamespace(kind="request", timestamp=None, parts=[tool_return]),
+        ]
+    )
+
+    rendered = " ".join(text for text, _kind in ui.calls)
+    assert "🧰" not in rendered
+    assert "final_result" not in rendered
+
+
+def test_replay_still_draws_an_ordinary_tool_call():
+    ui = MockUI()
+    call = SimpleNamespace(
+        part_kind="tool-call", tool_name="Read", tool_call_id="r1", args={"path": "x"}
+    )
+    ui.replay_history([SimpleNamespace(kind="response", timestamp=None, parts=[call])])
+
+    rendered = " ".join(text for text, _kind in ui.calls)
+    assert "🧰" in rendered
+    assert "Read" in rendered
