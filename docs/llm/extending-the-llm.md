@@ -202,7 +202,7 @@ from pydantic_ai import Tool
 my_chat_task.append_tool(Tool(get_weather, defer_loading=True))
 ```
 
-The trade-off is discovery: a deferred tool is invisible until searched for, so give it a name the model would think to search. This is how zrb ships its own rarely-used tools (`analyze_code`, worktree/LSP tools, `MonitorProcess`, MCP toolsets, …). Tools that are useless in a given environment are better *unregistered* than deferred — zrb skips the LSP tools when no language server is installed, the worktree tools outside a git repo, and the memory tools when `ZRB_LLM_MEMORY_ENABLED` is off.
+The trade-off is discovery: a deferred tool is invisible until searched for, so give it a name the model would think to search. This is how zrb ships its own rarely-used tools (`analyze_code`, worktree/LSP tools, MCP toolsets, …). A tool that only makes sense beside one every turn can already see should not be behind that search: `MonitorProcess` reads the handle `Shell(background=True)` returns, and `Shell` is seeded loaded, so the reader is seeded loaded too — otherwise the answer to a background command is one search away from the process it is meant to wait on. Tools that are useless in a given environment are better *unregistered* than deferred — zrb skips the LSP tools when no language server is installed, the worktree tools outside a git repo, and the memory tools when `ZRB_LLM_MEMORY_ENABLED` is off.
 
 Note that `defer_loading` (a per-turn *token*-cost lever) is unrelated to import cost: `from pydantic_ai import Tool` at module scope eagerly imports `pydantic_ai` (~1.7s). To keep that off the `zrb` startup path, do the import and the `Tool(...)` wrap inside a factory, which runs only when the task first executes:
 
