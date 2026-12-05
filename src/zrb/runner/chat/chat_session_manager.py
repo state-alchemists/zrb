@@ -334,21 +334,9 @@ class ChatSessionManager:
                 role = "user" if msg.kind == "request" else "assistant"
             else:
                 role = "unknown"
-            content = ""
-            if hasattr(msg, "parts"):
-                for part in msg.parts:
-                    if getattr(part, "tool_name", None) == OUTPUT_TOOL_NAME:
-                        # A voice answer is the call's arguments; the return
-                        # beside it only says the call was processed.
-                        if getattr(part, "part_kind", None) == "tool-call":
-                            content += render_output_call(getattr(part, "args", None))
-                        continue
-                    if hasattr(part, "content"):
-                        part_content = getattr(part, "content")
-                        if isinstance(part_content, str):
-                            content += part_content
-                        else:
-                            content += str(part_content)
+            content = _shown_content(msg)
+            if content is None:
+                continue
             live_context = None
             if role == "user":
                 content, live_context = split_live_context(content)
@@ -445,3 +433,28 @@ class ChatSessionManager:
             handled = approval_channel.handle_response(response)
             return {"handled": handled, "type": "approval"}
         return {"handled": False, "error": "No pending approvals"}
+
+
+def _shown_content(msg: object) -> str | None:
+    """A stored message's transcript text; None when it has nothing to show."""
+    parts = getattr(msg, "parts", None)
+    if not parts:
+        return ""
+    content = ""
+    shown = False
+    for part in parts:
+        if getattr(part, "tool_name", None) == OUTPUT_TOOL_NAME:
+            # A voice answer is the call's arguments; the return beside it only
+            # says the call was processed.
+            if getattr(part, "part_kind", None) == "tool-call":
+                content += render_output_call(getattr(part, "args", None))
+                shown = True
+            continue
+        if hasattr(part, "content"):
+            part_content = getattr(part, "content")
+            if isinstance(part_content, str):
+                content += part_content
+            else:
+                content += str(part_content)
+            shown = True
+    return content if shown else None
