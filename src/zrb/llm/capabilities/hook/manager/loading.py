@@ -46,6 +46,7 @@ class HookManagerLoading:
             hook: "HookCallable",
             events: list[HookEvent] | None = None,
             config: HookConfig | None = None,
+            index: int | None = None,
         ) -> None: ...
 
     def _load_from_path(self, path: str | Path) -> None:

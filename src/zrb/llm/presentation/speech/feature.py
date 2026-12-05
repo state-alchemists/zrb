@@ -299,12 +299,13 @@ class SpeechSession:
             # The Stop hook goes ahead of the rest. It only queues a line and returns, while
             # what can follow it is a judge: the finish-nudge reads the turn with a
             # fresh-context model call, and on 2026-12-05 one took seven to forty seconds per
-            # turn after the answer was already on screen. Order is the order they run in, so
-            # the ear waits for nothing on that account -- it says the answer the screen is
-            # showing. A Stop hook that blocks the turn is answered by the continuation, which
-            # queues behind this line exactly as it prints below the one on screen.
+            # turn after the answer was already on screen. At equal priority the list is the
+            # run order, so the ear waits for nothing on that account -- it says the answer the
+            # screen is showing. A Stop hook that blocks the turn is answered by the
+            # continuation, which queues behind this line exactly as it prints below the one on
+            # screen.
             if HookEvent.STOP in events:
-                manager.prepend_hook(hook, events=events)
+                manager.add_hook(hook, events=events, index=0)
             else:
                 manager.add_hook(hook, events=events)
         self._hooks[manager] = hooks

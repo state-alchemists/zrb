@@ -80,7 +80,7 @@ def test_register_hook_multiple_events(manager, registry):
     assert registry.get_hooks(HookEvent.SESSION_END) == [hook]
 
 
-def test_a_prepended_hook_runs_ahead_of_the_hooks_registered_before_it(
+def test_a_hook_added_at_index_zero_runs_ahead_of_the_hooks_registered_before_it(
     manager, registry
 ):
     """Order is the order they run in, and a hook without a config has no priority to say it with.
@@ -89,7 +89,7 @@ def test_a_prepended_hook_runs_ahead_of_the_hooks_registered_before_it(
     """
     judge, speech = _hook("judge"), _hook("speech")
     manager.add_hook(judge, events=[HookEvent.STOP])
-    manager.prepend_hook(speech, events=[HookEvent.STOP])
+    manager.add_hook(speech, events=[HookEvent.STOP], index=0)
     assert registry.get_hooks(HookEvent.STOP) == [speech, judge]
     manager.remove_hook(speech)
     assert registry.get_hooks(HookEvent.STOP) == [
@@ -97,10 +97,10 @@ def test_a_prepended_hook_runs_ahead_of_the_hooks_registered_before_it(
     ], "removing a hook that was put in front left it behind, or took another with it"
 
 
-def test_a_prepended_global_hook_runs_ahead_of_the_others(manager, registry):
+def test_a_global_hook_added_at_index_zero_runs_ahead_of_the_others(manager, registry):
     front, rest = _hook("front"), _hook("rest")
     manager.add_hook(rest)
-    manager.prepend_hook(front)
+    manager.add_hook(front, index=0)
     assert registry.get_global_hooks() == [front, rest]
 
 

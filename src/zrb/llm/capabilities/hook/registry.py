@@ -32,53 +32,47 @@ class HookRegistry:
         hook: HookCallable,
         events: list[HookEvent] | None = None,
         config: HookConfig | None = None,
+        index: int | None = None,
     ) -> None:
-        """Register *hook* for *events*, or globally when *events* is empty."""
-        self._register(hook, events, config, at_front=False)
+        """Register *hook* for *events*, or globally when *events* is empty.
 
-    def prepend_hook(
-        self,
-        hook: HookCallable,
-        events: list[HookEvent] | None = None,
-        config: HookConfig | None = None,
-    ) -> None:
-        """Register *hook* ahead of the hooks already in *events*, or in the global list.
+        *index* is a slot in the stored list, counted from 0 — `0` puts the hook ahead of the
+        ones already there, a negative index counts from the end, and leaving it out appends.
+        A place, not a promise: a higher `priority` still runs first, and every global hook
+        still runs ahead of every event hook. That is why it is an index and not a `first`
+        flag — `first` would claim a run order this cannot give.
 
-        Ahead of those of its own `priority`: a higher `priority` still runs first, and a global
-        hook still runs ahead of every event hook. It is a place in the list, not a guarantee of
-        being the first to run -- which is why it is not called `first`.
-
-        Speech uses it. Its Stop hook only queues a sentence and returns, while a Stop judge can
-        read the whole turn with a model call; registered behind the judge, the voice began
-        seconds after the answer it was saying was already on screen.
+        Speech asks for `index=0`. Its Stop hook only queues a sentence and returns, while a
+        Stop judge can read the whole turn with a model call; behind the judge, the voice
+        began seconds after the answer it was saying was already on screen.
         """
-        self._register(hook, events, config, at_front=True)
+        self._register(hook, events, config, index)
 
     def _register(
         self,
         hook: HookCallable,
         events: list[HookEvent] | None,
         config: HookConfig | None,
-        at_front: bool,
+        index: int | None,
     ) -> None:
         """Record *config* and put *hook* in the list for each event, or the global one."""
         if config:
             self._hook_to_config[hook] = config
         if events:
             for event in events:
-                self._insert_hook(self._hooks[event], hook, at_front)
+                self._insert_hook(self._hooks[event], hook, index)
         else:
-            self._insert_hook(self._global_hooks, hook, at_front)
+            self._insert_hook(self._global_hooks, hook, index)
 
     @staticmethod
     def _insert_hook(
-        hooks: list[HookCallable], hook: HookCallable, at_front: bool
+        hooks: list[HookCallable], hook: HookCallable, index: int | None
     ) -> None:
-        """Put *hook* at the front of *hooks*, or at its end."""
-        if at_front:
-            hooks.insert(0, hook)
-        else:
+        """Put *hook* at *index* in *hooks*, or at its end when *index* is None."""
+        if index is None:
             hooks.append(hook)
+        else:
+            hooks.insert(index, hook)
 
     def remove_hook(self, hook: HookCallable) -> None:
         """Drop *hook* from every event and the global list."""
