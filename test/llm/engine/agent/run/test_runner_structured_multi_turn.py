@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from pydantic_ai import Agent, AgentRunResultEvent
-from pydantic_ai.messages import TextPart, UserPromptPart
+from pydantic_ai.messages import TextPart, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import (
     AgentInfo,
     DeltaToolCall,
@@ -231,6 +231,79 @@ async def test_text_only_turn_after_voice_turn_flattens_undeclared_output_calls(
         and getattr(part, "tool_name", None) == OUTPUT_TOOL_NAME
         for part in stored_parts
     )
+
+
+@pytest.mark.asyncio
+async def test_a_voice_turn_after_a_text_only_turn_is_sent_the_stored_call():
+    """Text-only flattening is send-only, so a voice turn later in the same
+    conversation is sent its earlier `final_result` call rather than the
+    rendered prose, and both prompts survive the text-only turn."""
+    seen_messages: list = []
+
+    async def voice_again_stream(messages, info: AgentInfo):
+        seen_messages.extend(messages)
+        payload = json.dumps({"spoken": "Third.", "body": "", "emotion": ""})
+        yield DeltaToolCalls(
+            {
+                0: DeltaToolCall(
+                    name=OUTPUT_TOOL_NAME, json_args=payload, tool_call_id="t1"
+                )
+            }
+        )
+
+    async def text_stream(messages, info: AgentInfo):
+        yield "Plain follow-up."
+
+    voice_agent = Agent(
+        FunctionModel(
+            stream_function=_voice_stream(
+                lambda _: {"spoken": "Done.", "body": "Detail.", "emotion": "happy"}
+            )
+        ),
+        output_type=SpokenReply,
+    )
+    text_agent = Agent(FunctionModel(stream_function=text_stream), output_type=str)
+    voice_again_agent = Agent(
+        FunctionModel(stream_function=voice_again_stream), output_type=SpokenReply
+    )
+    manager = HookManager(search_dirs=[])
+
+    _, voice_history = await run_agent(
+        agent=voice_agent,
+        message="first",
+        message_history=[],
+        limiter=LLMLimiter(),
+        hook_manager=manager,
+    )
+    _, text_history = await run_agent(
+        agent=text_agent,
+        message="second",
+        message_history=voice_history,
+        limiter=LLMLimiter(),
+        hook_manager=manager,
+    )
+    await run_agent(
+        agent=voice_again_agent,
+        message="third",
+        message_history=text_history,
+        limiter=LLMLimiter(),
+        hook_manager=manager,
+    )
+
+    sent_parts = [part for msg in seen_messages for part in msg.parts]
+    assert any(
+        isinstance(part, ToolCallPart) and part.tool_name == OUTPUT_TOOL_NAME
+        for part in sent_parts
+    ), "the voice turn was sent the rendered text instead of the stored call"
+    assert not any(
+        isinstance(part, TextPart) and part.content == "> Done.\n\n---\n\nDetail."
+        for part in sent_parts
+    )
+    sent_prompts = [
+        str(part.content) for part in sent_parts if isinstance(part, UserPromptPart)
+    ]
+    assert any("second" in prompt for prompt in sent_prompts)
+    assert any("third" in prompt for prompt in sent_prompts)
 
 
 @pytest.mark.asyncio
