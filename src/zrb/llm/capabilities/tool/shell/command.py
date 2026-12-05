@@ -817,6 +817,17 @@ def _is_operator(token: str) -> bool:
     return bool(token) and set(token) <= _SEPARATOR_CHARACTERS
 
 
+def _runs_a_command(token: str) -> bool:
+    """Whether *token* is a command substitution the shell would run.
+
+    Quoting is gone by the time the token is read, so `"$(x)"` and `'$(x)'` look
+    alike while only the first runs a command. A token that could be either counts
+    as work: a wait moved to the background costs a handle, and a substitution
+    killed with the wait costs what it was doing.
+    """
+    return "$(" in token or "`" in token
+
+
 def _is_deliberate_wait(command: str) -> bool:
     """True when the whole command is a `sleep`, not a wait plus work.
 
@@ -839,7 +850,7 @@ def _is_deliberate_wait(command: str) -> bool:
     index = 1
     while index < len(tokens):
         token = tokens[index]
-        if _is_operator(token):
+        if _is_operator(token) or _runs_a_command(token):
             return False
         if token in _REDIRECT_OPERATORS:
             index += 1
