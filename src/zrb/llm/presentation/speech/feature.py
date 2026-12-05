@@ -303,7 +303,10 @@ class SpeechSession:
             # the ear waits for nothing on that account -- it says the answer the screen is
             # showing. A Stop hook that blocks the turn is answered by the continuation, which
             # queues behind this line exactly as it prints below the one on screen.
-            manager.add_hook(hook, events=events, first=HookEvent.STOP in events)
+            if HookEvent.STOP in events:
+                manager.prepend_hook(hook, events=events)
+            else:
+                manager.add_hook(hook, events=events)
         self._hooks[manager] = hooks
 
     def unregister_hooks(self, manager: "HookManager") -> None:

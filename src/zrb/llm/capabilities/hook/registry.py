@@ -32,29 +32,53 @@ class HookRegistry:
         hook: HookCallable,
         events: list[HookEvent] | None = None,
         config: HookConfig | None = None,
-        first: bool = False,
     ) -> None:
-        """Register *hook* for *events*, or globally when *events* is empty.
+        """Register *hook* for *events*, or globally when *events* is empty."""
+        self._register(hook, events, config, at_front=False)
 
-        *first* puts it ahead of the hooks already registered for those events. Order is the
-        order they run in, and a blocking event stops at the hook that blocks: a hook that
-        only starts something -- speech, which queues a line and returns -- would otherwise
-        wait behind a Stop judge that reads the turn for half a minute.
+    def prepend_hook(
+        self,
+        hook: HookCallable,
+        events: list[HookEvent] | None = None,
+        config: HookConfig | None = None,
+    ) -> None:
+        """Register *hook* ahead of the hooks already in *events*, or in the global list.
+
+        Ahead of those of its own `priority`: a higher `priority` still runs first, and a global
+        hook still runs ahead of every event hook. It is a place in the list, not a guarantee of
+        being the first to run -- which is why it is not called `first`.
+
+        Speech uses it. Its Stop hook only queues a sentence and returns, while a Stop judge can
+        read the whole turn with a model call; registered behind the judge, the voice began
+        seconds after the answer it was saying was already on screen.
         """
+        self._register(hook, events, config, at_front=True)
+
+    def _register(
+        self,
+        hook: HookCallable,
+        events: list[HookEvent] | None,
+        config: HookConfig | None,
+        at_front: bool,
+    ) -> None:
+        """Record *config* and put *hook* in the list for each event, or the global one."""
         if config:
             self._hook_to_config[hook] = config
-
-        if not events:
-            if first:
-                self._global_hooks.insert(0, hook)
-            else:
-                self._global_hooks.append(hook)
-        else:
+        if events:
             for event in events:
-                if first:
-                    self._hooks[event].insert(0, hook)
-                else:
-                    self._hooks[event].append(hook)
+                self._insert_hook(self._hooks[event], hook, at_front)
+        else:
+            self._insert_hook(self._global_hooks, hook, at_front)
+
+    @staticmethod
+    def _insert_hook(
+        hooks: list[HookCallable], hook: HookCallable, at_front: bool
+    ) -> None:
+        """Put *hook* at the front of *hooks*, or at its end."""
+        if at_front:
+            hooks.insert(0, hook)
+        else:
+            hooks.append(hook)
 
     def remove_hook(self, hook: HookCallable) -> None:
         """Drop *hook* from every event and the global list."""

@@ -205,8 +205,9 @@ def test_only_the_configured_events_get_hooks():
 
     _session(events=["reply"]).register_hooks(manager)
 
-    (call,) = manager.add_hook.call_args_list
+    (call,) = manager.prepend_hook.call_args_list
     assert call.kwargs["events"] == [HookEvent.STOP]
+    assert manager.add_hook.call_args_list == []
 
 
 def test_a_progress_only_session_gets_the_stop_hook_that_drops_its_lines():
@@ -216,7 +217,7 @@ def test_a_progress_only_session_gets_the_stop_hook_that_drops_its_lines():
 
     _session(events=["progress"]).register_hooks(manager)
 
-    (call,) = manager.add_hook.call_args_list
+    (call,) = manager.prepend_hook.call_args_list
     assert call.kwargs["events"] == [HookEvent.STOP]
 
 
@@ -277,7 +278,8 @@ def test_enable_speech_reads_cfg_when_a_session_starts(monkeypatch, enabled):
     command = _by_alias(create_commands(), "/talk")
 
     # Offered either way, so speech that starts off can be switched on.
-    events = {call.kwargs["events"][0] for call in manager.add_hook.call_args_list}
+    calls = [*manager.add_hook.call_args_list, *manager.prepend_hook.call_args_list]
+    events = {call.kwargs["events"][0] for call in calls}
     assert events == {
         HookEvent.STOP,
         HookEvent.PERMISSION_REQUEST,
