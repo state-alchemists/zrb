@@ -255,6 +255,19 @@ async def test_a_sleep_still_dies_at_its_timeout():
 
 
 @pytest.mark.asyncio
+async def test_a_sleep_guarding_work_is_adopted_at_its_timeout():
+    """The delay and the work it guards are one process, in the order they
+    were written: moving all of it reorders nothing, so a poll is not exempt."""
+    result = await run_shell_command("sleep 3; echo done", timeout=1)
+
+    handle = _handle(result)
+    try:
+        assert "(moved to background after 1s)" in result
+    finally:
+        await get_shell_background_registry().kill(handle)
+
+
+@pytest.mark.asyncio
 async def test_adoption_can_be_switched_off(tmp_path, monkeypatch):
     monkeypatch.setattr(CFG, "LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS", 0)
 

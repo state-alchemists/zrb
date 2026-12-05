@@ -137,6 +137,30 @@ async def test_a_cut_leaves_a_deliberate_wait_alone(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_a_cut_moves_a_sleep_that_guards_later_work():
+    """The wait and the work it guards were written as one command, so moving
+    all of it changes the order of nothing — and the user asked for the turn."""
+    signal = ShellCutSignal()
+    token = current_shell_cut_signal.set(signal)
+    try:
+        running = asyncio.ensure_future(
+            run_shell_command("sleep 5; echo done", timeout=60)
+        )
+        await asyncio.sleep(0.5)
+        signal.cut()
+        result = await asyncio.wait_for(running, 10)
+    finally:
+        current_shell_cut_signal.reset(token)
+
+    handle = _handle(result)
+    try:
+        assert "(moved to background so the turn could continue)" in result
+        assert "instead of holding the turn" in result
+    finally:
+        await get_shell_background_registry().kill(handle)
+
+
+@pytest.mark.asyncio
 async def test_a_cut_from_before_the_call_does_not_move_it(tmp_path):
     """The key was pressed during an earlier tool call; this command was not
     running then and must be left alone."""
