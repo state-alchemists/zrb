@@ -77,6 +77,7 @@ from zrb.llm.contracts.util.live_context_block import append_live_context
 from zrb.llm.contracts.util.prompt import expand_prompt
 from zrb.llm.contracts.util.spoken_reply import (
     SpokenReply,
+    describe_output_call,
     render_spoken_reply,
     reply_from_body,
     spoken_line_from_body,
@@ -127,7 +128,7 @@ from zrb.llm.engine.agent.run.setup import (
     resolve_context_dependencies,
     setup_print_and_events,
 )
-from zrb.llm.engine.agent.run.structured_output import replace_output_tool_messages
+from zrb.llm.engine.agent.run.structured_output import drop_rejected_output_calls
 from zrb.llm.engine.agent.run.turn_cursor import TurnCursor
 
 if TYPE_CHECKING:
@@ -971,23 +972,24 @@ async def _stream_one_round(
     cursor.spoken = None
     cursor.emotion = ""
     cursor.spoken_from_body = False
+    cursor.answer = ""
     try:
         # Docs: https://ai.pydantic.dev/agents/#streaming-all-events
         CFG.LOGGER.debug(f"Run started, current_results={cursor.results}")
         result = await _do_agent_run(agent, cursor, handler, sandbox_deps, model)
         cursor.output = result.output
         history = result.all_messages()
-        # A structured voice reply is a tool call and its return in the run's
-        # own history, which the screen, replay and every Stop hook cannot
-        # read. Keep its two voice fields on the turn, render the body where
-        # the call was, and let speech read the fields rather than a marker.
+        # A structured voice reply arrives as the output tool's call and its
+        # return. The record keeps that exchange as the model produced it — the
+        # call is the reply — while the turn renders it for the screen and
+        # carries the call itself for everything that is not the screen.
         if isinstance(cursor.output, SpokenReply):
             reply = cursor.output
             cursor.output = render_spoken_reply(reply)
+            cursor.answer = describe_output_call(reply.model_dump())
             cursor.spoken = reply.spoken.strip()
             cursor.emotion = reply.emotion
             current_reply_emotion.set(reply.emotion)
-            history = replace_output_tool_messages(history, cursor.output)
         elif (
             isinstance(cursor.output, str)
             and cursor.output.strip()
@@ -1028,7 +1030,7 @@ async def _stream_one_round(
             )
         CFG.LOGGER.debug(f"Got result, result_output type: {type(cursor.output)}")
         cursor.run_history = sanitize_history(
-            history,
+            drop_rejected_output_calls(history),
             allow_orphaned_tool_calls=isinstance(cursor.output, DeferredToolRequests),
         )
         _record_run_usage(
@@ -1360,7 +1362,10 @@ async def _finish_turn(
     stop_results = await effective_hook_manager.execute_hooks(
         HookEvent.STOP,
         {
-            "output": cursor.output,
+            # The answer as a reader that is not the screen gets it: a structured
+            # reply is the `final_result` call it was sent as, a text turn its
+            # text. The rendered quote and rule belong to the screen alone.
+            "output": cursor.answer or cursor.output,
             # The voice turn's fields: the Stop speech hook reads these instead
             # of parsing a marker. Both are absent on a plain text turn.
             "spoken": cursor.spoken,

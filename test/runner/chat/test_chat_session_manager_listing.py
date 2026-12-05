@@ -297,6 +297,36 @@ class TestChatSessionManagerListing:
             messages = manager.get_messages("assistant-live-context-test")
         assert messages[0]["live_context"] is None
 
+    @pytest.mark.asyncio
+    async def test_get_messages_renders_a_stored_voice_answer_from_its_call(self):
+        """A voice turn stores the `final_result` call, so the transcript has no
+        `content` to read and must render the call's arguments as the answer."""
+        from zrb.runner.chat.chat_session_manager import ChatSessionManager
+
+        manager = await ChatSessionManager.get_instance()
+        await manager.create_session(session_id="voice-answer-test")
+
+        call = MagicMock()
+        call.part_kind = "tool-call"
+        call.tool_name = "final_result"
+        call.tool_call_id = "f1"
+        call.args = {"spoken": "The parser is fixed.", "body": "`_KEY_RE` was wrong."}
+        tool_return = MagicMock()
+        tool_return.part_kind = "tool-return"
+        tool_return.tool_name = "final_result"
+        tool_return.content = "Final result processed."
+        msg = MagicMock()
+        msg.kind = "response"
+        msg.parts = [call, tool_return]
+        msg.timestamp = None
+
+        with patch.object(manager.history_manager, "load", return_value=[msg]):
+            messages = manager.get_messages("voice-answer-test")
+
+        assert messages[0]["content"] == (
+            "> The parser is fixed.\n\n---\n\n`_KEY_RE` was wrong."
+        )
+
     def test_scan_sessions_empty_when_no_history_dir(self):
         """Without LLM_HISTORY_DIR set, the scan returns []."""
         from zrb.runner.chat.chat_session_manager import ChatSessionManager

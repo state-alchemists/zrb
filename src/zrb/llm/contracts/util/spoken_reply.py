@@ -15,6 +15,7 @@ Older sessions and transcripts still hold `<spoken>` blocks. `split_spoken` and
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from typing import TYPE_CHECKING, Literal, get_args
@@ -243,11 +244,70 @@ def render_spoken_reply(reply: SpokenReply) -> str:
     writes only the quote. A blank line before the rule keeps a markdown
     renderer from reading it as a heading underline.
     """
-    spoken = reply.spoken.strip()
-    body = reply.body.strip()
+    return _render_spoken_parts(reply.spoken, reply.body)
+
+
+def render_output_call(args: object) -> str:
+    """The answer a stored output call carries, as the screen reads it.
+
+    A voice turn's record holds the model's `final_result` call, and a call part
+    has no `content` for a reader to show. Its arguments are the reply:
+    `spoken` is the line above the rule and `body` the text below it, laid out
+    exactly as a live turn laid it out.
+
+    Arguments arrive as a mapping, or as the JSON text a provider streamed. A
+    call naming neither field is not an answer and renders as empty, so the
+    reader draws the tool call it is instead of an answer that says nothing.
+    """
+    fields = _output_call_fields(args)
+    if fields is None:
+        return ""
+    return _render_spoken_parts(*fields)
+
+
+def describe_output_call(args: object, tool_name: str = OUTPUT_TOOL_NAME) -> str:
+    """The output call as the tool call it is, for a reader that is not the screen.
+
+    The screen renders a reply; everything else reads the call, so a Stop hook
+    or a snapshot can tell that the answer was sent as `final_result` rather
+    than written as prose. The arguments are compact JSON, the shape the model
+    wrote them in.
+    """
+    written = json.dumps(args, ensure_ascii=False, default=str)
+    return f"{tool_name}({written})"
+
+
+def _render_spoken_parts(spoken: str, body: str) -> str:
+    """The two reply fields as one text: the line quoted above a rule, the body below."""
+    spoken = spoken.strip()
+    body = body.strip()
     if not spoken:
         return body
     quote = "\n".join(f"> {line}" if line else ">" for line in spoken.split("\n"))
     if not body:
         return quote
     return f"{quote}\n\n---\n\n{body}"
+
+
+def _output_call_fields(args: object) -> "tuple[str, str] | None":
+    """The `spoken` and `body` an output call names, or None when it names neither."""
+    mapping = _output_call_mapping(args)
+    if mapping is None:
+        return None
+    spoken, body = mapping.get("spoken"), mapping.get("body")
+    if not isinstance(spoken, str) and not isinstance(body, str):
+        return None
+    return (
+        spoken if isinstance(spoken, str) else "",
+        body if isinstance(body, str) else "",
+    )
+
+
+def _output_call_mapping(args: object) -> "dict[str, object] | None":
+    """*args* as a mapping, whether they arrive mapped or as streamed JSON text."""
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except json.JSONDecodeError:
+            return None
+    return args if isinstance(args, dict) else None

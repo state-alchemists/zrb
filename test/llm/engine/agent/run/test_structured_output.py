@@ -1,16 +1,15 @@
-"""Rewriting pydantic-ai's output tool call into the answer zrb reads.
+"""The output tool's call in the run's history.
 
-An `output_type` answer is a `final_result` call and its return in the run's
-history, not text. The screen, replay and Stop hooks read a string, so the run
-renders the answer and puts it back where the call was; these pin that shape,
-including the tool rounds the turn made on the way there.
+An `output_type` answer is a `final_result` call and its return, and the record
+keeps that exchange: the call is what the model wrote. A validation retry answers
+an invalid call by asking for the reply again; these pin that only the accepted
+exchange survives into the stored history.
 """
 
 from pydantic_ai import Agent
 from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
-    TextPart,
     ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
@@ -18,128 +17,135 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.test import TestModel
 
 from zrb.llm.contracts.util.spoken_reply import SpokenReply
-from zrb.llm.engine.agent.run.structured_output import replace_output_tool_messages
+from zrb.llm.engine.agent.run.structured_output import drop_rejected_output_calls
+
+ARGS = {"spoken": "Done.", "body": "Detail."}
 
 
-def test_the_output_call_and_its_return_become_one_text_answer():
-    agent = Agent(TestModel(), output_type=SpokenReply, instructions="x")
-    messages = agent.run_sync("hello").all_messages()
-
-    normalized = replace_output_tool_messages(messages, "<spoken>Done.</spoken>")
-
-    assert len(normalized) == 2
-    assert isinstance(normalized[0], ModelRequest)
-    assert isinstance(normalized[1], ModelResponse)
-    assert normalized[1].parts == [TextPart("<spoken>Done.</spoken>")]
-    assert not any(
-        isinstance(part, (ToolCallPart, ToolReturnPart))
-        and part.tool_name == "final_result"
-        for message in normalized
-        for part in message.parts
+def _call(call_id: str) -> ModelResponse:
+    return ModelResponse(
+        parts=[ToolCallPart(tool_name="final_result", args=ARGS, tool_call_id=call_id)]
     )
 
 
-def test_an_earlier_tool_round_survives_the_rewrite():
+def _return(call_id: str) -> ModelRequest:
+    return ModelRequest(
+        parts=[
+            ToolReturnPart(
+                tool_name="final_result",
+                content="Final result processed.",
+                tool_call_id=call_id,
+            )
+        ]
+    )
+
+
+def _tool_names(messages: list) -> list:
+    return [
+        getattr(part, "tool_name", None)
+        for message in messages
+        for part in message.parts
+    ]
+
+
+def test_a_real_run_keeps_the_call_it_made():
+    """The accepted exchange is what the model produced, so nothing is removed
+    from the history a real run returns."""
+    agent = Agent(TestModel(), output_type=SpokenReply, instructions="x")
+    messages = agent.run_sync("hello").all_messages()
+
+    kept = drop_rejected_output_calls(messages)
+
+    assert kept == messages
+    assert _tool_names(kept) == [None, "final_result", "final_result"]
+
+
+def test_a_rejected_call_and_its_retry_return_are_removed():
+    """pydantic-ai answers an invalid call with a return whose outcome is
+    `retried`, asking for the reply again. Only the call holding an answer is
+    the exchange a request can replay."""
     messages = [
-        ModelRequest(parts=[UserPromptPart("read it")]),
+        ModelRequest(parts=[UserPromptPart("hello")]),
+        _call("bad"),
+        ModelRequest(
+            parts=[
+                ToolReturnPart(
+                    tool_name="final_result",
+                    content="body is required",
+                    tool_call_id="bad",
+                    outcome="retried",
+                )
+            ]
+        ),
+        _call("ok"),
+        _return("ok"),
+    ]
+
+    kept = drop_rejected_output_calls(messages)
+
+    assert len(kept) == 3
+    assert kept[0].parts[0].content == "hello"
+    assert _tool_names(kept) == [None, "final_result", "final_result"]
+    assert kept[1].parts[0].tool_call_id == "ok"
+
+
+def test_a_call_no_return_answered_is_removed():
+    """An interrupted call and the answer a run never finished: the record
+    keeps no exchange a request cannot follow."""
+    messages = [
+        ModelRequest(parts=[UserPromptPart("hello")]),
+        _call("lost"),
+    ]
+
+    kept = drop_rejected_output_calls(messages)
+
+    assert len(kept) == 1
+    assert kept[0].parts[0].content == "hello"
+
+
+def test_an_earlier_turns_answer_is_left_alone():
+    """Every stored turn keeps its own call, not only the last one: dropping the
+    earlier exchange would delete the answer from the record it lives in."""
+    messages = [
+        ModelRequest(parts=[UserPromptPart("first")]),
+        _call("f1"),
+        _return("f1"),
+        ModelRequest(parts=[UserPromptPart("second")]),
+        _call("f2"),
+        _return("f2"),
+    ]
+
+    kept = drop_rejected_output_calls(messages)
+
+    assert kept == messages
+
+
+def test_a_history_without_an_output_call_is_left_alone():
+    messages = [
+        ModelRequest(parts=[UserPromptPart("hello")]),
         ModelResponse(
             parts=[ToolCallPart(tool_name="Read", args={}, tool_call_id="r1")]
         ),
         ModelRequest(
             parts=[ToolReturnPart(tool_name="Read", content="ok", tool_call_id="r1")]
         ),
-        ModelResponse(
-            parts=[ToolCallPart(tool_name="final_result", args={}, tool_call_id="f1")]
-        ),
-        ModelRequest(
-            parts=[
-                ToolReturnPart(
-                    tool_name="final_result", content="done", tool_call_id="f1"
-                )
-            ]
-        ),
     ]
 
-    normalized = replace_output_tool_messages(messages, "The answer.")
-
-    assert len(normalized) == 4
-    assert normalized[1].parts[0].tool_name == "Read"
-    assert normalized[2].parts[0].tool_name == "Read"
-    assert normalized[3].parts == [TextPart("The answer.")]
+    assert drop_rejected_output_calls(messages) == messages
 
 
-def test_a_history_without_the_output_call_is_left_alone():
+def test_a_message_left_with_only_a_rejected_call_is_dropped():
+    """The invalid call is often alone in its response, and a message with no
+    parts would be a request with nothing to say."""
     messages = [
         ModelRequest(parts=[UserPromptPart("hello")]),
-        ModelResponse(parts=[TextPart("Hi.")]),
+        _call("bad"),
+        _call("ok"),
+        _return("ok"),
     ]
 
-    assert replace_output_tool_messages(messages, "ignored") == messages
+    kept = drop_rejected_output_calls(messages)
 
-
-def test_a_message_after_the_output_return_does_not_keep_it():
-    """The return is removed by its call id, not only when it is last: a
-    provider may append a message after it, and a stale return would be an
-    unmatched tool result in the persisted history."""
-    messages = [
-        ModelRequest(parts=[UserPromptPart("hello")]),
-        ModelResponse(
-            parts=[ToolCallPart(tool_name="final_result", args={}, tool_call_id="f1")]
-        ),
-        ModelRequest(
-            parts=[
-                ToolReturnPart(
-                    tool_name="final_result", content="done", tool_call_id="f1"
-                )
-            ]
-        ),
-        ModelRequest(parts=[UserPromptPart("next")]),
-    ]
-
-    normalized = replace_output_tool_messages(messages, "The answer.")
-
-    assert len(normalized) == 3
-    assert normalized[1].parts == [TextPart("The answer.")]
-    assert isinstance(normalized[2], ModelRequest)
-    assert normalized[2].parts[0].content == "next"
-
-
-def test_a_validation_retry_leaves_no_earlier_output_call():
-    """pydantic-ai answers a bad field with a retry: an invalid `final_result`
-    call and its error return sit before the accepted one. Both attempts must
-    leave the history, or an orphaned output exchange follows the answer."""
-    messages = [
-        ModelRequest(parts=[UserPromptPart("hello")]),
-        ModelResponse(
-            parts=[ToolCallPart(tool_name="final_result", args={}, tool_call_id="bad")]
-        ),
-        ModelRequest(
-            parts=[
-                ToolReturnPart(
-                    tool_name="final_result", content="invalid", tool_call_id="bad"
-                )
-            ]
-        ),
-        ModelResponse(
-            parts=[ToolCallPart(tool_name="final_result", args={}, tool_call_id="ok")]
-        ),
-        ModelRequest(
-            parts=[
-                ToolReturnPart(
-                    tool_name="final_result", content="done", tool_call_id="ok"
-                )
-            ]
-        ),
-    ]
-
-    normalized = replace_output_tool_messages(messages, "The answer.")
-
-    assert len(normalized) == 2
-    assert normalized[0].parts[0].content == "hello"
-    assert normalized[1].parts == [TextPart("The answer.")]
-    assert not any(
-        isinstance(part, (ToolCallPart, ToolReturnPart))
-        and part.tool_name == "final_result"
-        for message in normalized
-        for part in message.parts
-    )
+    assert len(kept) == 3
+    assert isinstance(kept[1], ModelResponse)
+    assert kept[1].parts[0].tool_call_id == "ok"

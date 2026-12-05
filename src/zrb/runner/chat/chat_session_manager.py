@@ -15,6 +15,7 @@ from zrb.llm.contracts.shared.feature_config import close_feature_sessions
 from zrb.llm.contracts.shared.input_source import WEB_INPUT, InputProvenance
 from zrb.llm.contracts.util.live_context_block import split_live_context
 from zrb.llm.contracts.util.spoken import shown_text
+from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME, render_output_call
 
 # Re-exported for chat_api_route.py and tests.
 from zrb.llm.contracts.util.subagent_session_naming import (
@@ -336,6 +337,12 @@ class ChatSessionManager:
             content = ""
             if hasattr(msg, "parts"):
                 for part in msg.parts:
+                    if getattr(part, "tool_name", None) == OUTPUT_TOOL_NAME:
+                        # A voice answer is the call's arguments; the return
+                        # beside it only says the call was processed.
+                        if getattr(part, "part_kind", None) == "tool-call":
+                            content += render_output_call(getattr(part, "args", None))
+                        continue
                     if hasattr(part, "content"):
                         part_content = getattr(part, "content")
                         if isinstance(part_content, str):

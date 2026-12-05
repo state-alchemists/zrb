@@ -27,6 +27,10 @@ class TurnCursor:
     # The model's output: whatever the agent's `output_type` produced, which is
     # chosen at runtime, so a static type here would be a guess.
     output: Any = None
+    # The answer for a reader that is not the screen: a structured reply as the
+    # `final_result` call it was sent as, a text turn as its text. Empty until a
+    # round produces an answer, and the payload falls back to `output`.
+    answer: str = ""
     # A voice turn's own fields: what the ear hears and the tone it names.
     # `None` when the turn answered in plain text, which is how the Stop hook
     # tells the two shapes apart.
