@@ -122,8 +122,10 @@ async def run_shell_command(
 
     A command that outruns its ``timeout`` is not killed: it moves to the
     background and the result carries a handle, so the work it already did is
-    not lost and no second copy has to be started. A command that begins with
-    ``sleep`` is the exception — a delay is the work, so it is still killed.
+    not lost and no second copy has to be started. A command that is only a
+    ``sleep`` is the exception — a delay is the work, so it is still killed. A
+    ``sleep`` that guards later work in the same call (``sleep 240; gh pr
+    checks``) is a poll, not a delay, and moves like any other command.
     While the Linux sandbox gives a command its own PID namespace, background
     shells are refused, a timed-out command is killed instead, and its
     namespace-local PIDs are not reported as background PIDs (they are not
@@ -733,8 +735,8 @@ def _can_adopt(command: str, allow_adopt: bool = True) -> bool:
     """Whether this command may be moved out of the foreground.
 
     Adoption turned off (``LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS`` is 0) leaves
-    nowhere to move it, a deliberate wait (`_is_deliberate_wait`) is never
-    moved, and `allow_adopt` false says the sandbox makes it untrackable.
+    nowhere to move it, a bare wait (`_is_deliberate_wait`) is never moved, and
+    `allow_adopt` false says the sandbox makes it untrackable.
     """
     return (
         allow_adopt
@@ -784,17 +786,130 @@ async def _adopt_process(
     )
 
 
-def _is_deliberate_wait(command: str) -> bool:
-    """True for a command whose whole job is to wait: a `sleep`.
+_SEPARATOR_CHARS = "\n;&|"
 
-    The delay is the work, so moving it to the background would only let the
-    next command run before the wait it was waiting for was over.
+#: A `#` after one of these starts a word, and a word-starting `#` is a comment.
+_COMMENT_DELIMITERS = " \t\n;&|()<>"
+
+
+def _previous_non_space(command: str, index: int) -> str:
+    """The last non-space character before *index*, or '' at the start."""
+    for position in range(index - 1, -1, -1):
+        if not command[position].isspace():
+            return command[position]
+    return ""
+
+
+def _is_redirection(command: str, index: int) -> bool:
+    """Whether the `&` or `|` at *index* belongs to a redirection.
+
+    `&>`/`&>>` must touch, but descriptor duplication allows a space after the
+    operator (`2>& 1`, `1<& 0`), so the character before `&` is found past
+    whitespace. `>|` is the noclobber override.
     """
+    if command[index] == "&":
+        if index + 1 < len(command) and command[index + 1] == ">":
+            return True
+        return _previous_non_space(command, index) in (">", "<")
+    return _previous_non_space(command, index) == ">"
+
+
+def _is_comment_start(command: str, index: int) -> bool:
+    """Whether the `#` at *index* opens a comment rather than a word.
+
+    A `#` comments out its line whenever it starts a word, so the separator or
+    redirection before it counts as a delimiter too (`sleep 30;# done`).
+    """
+    return index == 0 or command[index - 1] in _COMMENT_DELIMITERS
+
+
+def _skip_quoted(command: str, index: int) -> int:
+    """The index just past the quoted run that opens at *index*."""
+    quote = command[index]
+    position = index + 1
+    while position < len(command):
+        char = command[position]
+        if char == "\\" and quote == '"':
+            position += 2
+            continue
+        if char == quote:
+            return position + 1
+        position += 1
+    return len(command)
+
+
+def _skip_comment(command: str, index: int) -> int:
+    """The newline that ends the comment at *index*, else the end of the text."""
+    newline = command.find("\n", index)
+    return len(command) if newline == -1 else newline
+
+
+def _is_compound_command(command: str) -> bool:
+    """Whether *command* runs more than one command.
+
+    Scanned as text, not through `shlex` tokens: tokenization loses adjacency,
+    and adjacency is what tells `cmd &> file` (one redirection) from
+    `cmd & > file` (a background command, then a redirect). A quoted separator
+    belongs to its argument, a backslash escapes the next character, and a `#`
+    at the start of a word comments out its line — so an apostrophe in a
+    comment opens no quote. A separator counts only once a command follows it,
+    so a trailing comment or a comment-only line does not turn one command into
+    a script.
+    """
+    seen_command = False
+    seen_separator = False
+    index = 0
+    while index < len(command):
+        char = command[index]
+        if char in "'\"":
+            if seen_separator:
+                return True
+            seen_command = True
+            index = _skip_quoted(command, index)
+            continue
+        if char == "\\":
+            if seen_separator:
+                return True
+            seen_command = True
+            index += 2
+            continue
+        if char == "#" and _is_comment_start(command, index):
+            index = _skip_comment(command, index)
+            continue
+        if char in _SEPARATOR_CHARS and not _is_redirection(command, index):
+            if seen_command:
+                seen_separator = True
+                seen_command = False
+            index += 1
+            continue
+        if not char.isspace():
+            if seen_separator:
+                return True
+            seen_command = True
+        index += 1
+    return False
+
+
+def _is_deliberate_wait(command: str) -> bool:
+    """True when the whole command is a `sleep`, not a wait plus work.
+
+    A bare `sleep` is the delay the caller wrote on purpose: moving it out of
+    the foreground would let the next command run before the wait it was
+    waiting for was over, and nothing would be gained, because the delay is
+    the work. A compound command (`sleep 240; gh pr checks`) is a poll instead:
+    the delay and the work it guards run in the same process, in the order they
+    were written, so moving all of it reorders nothing — and a send-now is the
+    user asking for the turn. A redirection is part of the command, not a
+    second one.
+    """
+    stripped = command.strip().rstrip(";").rstrip()
     try:
-        tokens = shlex.split(command)
+        tokens = shlex.split(stripped, comments=True)
     except ValueError:
-        tokens = command.split()
-    return bool(tokens) and os.path.basename(tokens[0]) == "sleep"
+        tokens = stripped.split()
+    if not tokens or os.path.basename(tokens[0]) != "sleep":
+        return False
+    return not _is_compound_command(stripped)
 
 
 def _moved_to_background_note(handle: str, timeout: int, reason: str) -> str:

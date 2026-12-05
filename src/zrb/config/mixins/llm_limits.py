@@ -186,8 +186,10 @@ class LLMLimitsMixin:
             "the background before the CLI kills it. The command is not killed at "
             "the timeout itself, so the work it already did survives and the "
             "model gets a handle to monitor. 0 disables this and restores the "
-            "kill-at-timeout behaviour. A command whose first word is `sleep` "
-            "is always killed: a delay is the work, not a job to finish later."
+            "kill-at-timeout behaviour. A command that is only a `sleep` is "
+            "always killed: a delay is the work, not a job to finish later. A "
+            "`sleep` guarding later work in the same command is a poll, not a "
+            "delay, and moves to the background like any other command."
         ),
     )
 
