@@ -61,6 +61,25 @@ _MAX_CACHED_CONVERSATIONS = 8
 # reading every file in the directory.
 _EMPTY_HISTORY_MAX_BYTES = 2
 
+# On Windows, concurrent `os.replace` calls targeting the same file can fail
+# transiently with `PermissionError` (`WinError 5` / `WinError 32`) while the
+# competing `MoveFileExW` finishes.
+_WINDOWS_REPLACE_ATTEMPTS = 8
+_WINDOWS_REPLACE_BASE_DELAY_SECONDS = 0.01
+
+
+def _replace_file(source: str, target: str) -> None:
+    """Replace *target* with *source*, retrying transient Windows sharing errors."""
+    attempts = _WINDOWS_REPLACE_ATTEMPTS if os.name == "nt" else 1
+    for attempt in range(attempts):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt + 1 >= attempts:
+                raise
+            time.sleep(_WINDOWS_REPLACE_BASE_DELAY_SECONDS * (attempt + 1))
+
 
 def default_history_manager() -> "FileHistoryManager":
     """The file-backed history manager used wherever no explicit one is
@@ -650,7 +669,7 @@ class FileHistoryManager(AnyHistoryManager):
             )
             with os.fdopen(descriptor, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
-            os.replace(tmp_path, file_path)
+            _replace_file(tmp_path, file_path)
             tmp_path = None
             return True
         except OSError as e:
