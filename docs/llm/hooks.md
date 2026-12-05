@@ -511,6 +511,18 @@ Hooks run sequentially, higher `priority` first (default `0`), so critical hooks
 ]
 ```
 
+Equal priorities keep the order they were registered in, and a hook registered from code can ask
+to be first among them with `add_hook(..., first=True)` — the only order a hook without a
+`HookConfig` can ask for:
+
+```python
+hook_manager.add_hook(queue_the_line, events=[HookEvent.STOP], first=True)
+```
+
+Speech uses it. Its Stop hook only queues a sentence and returns, while a Stop judge reads the
+whole turn with a model call; registered behind the judge, the voice began seconds after the
+answer it was saying was already on screen.
+
 ---
 
 ## Blocking Decisions

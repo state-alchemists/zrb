@@ -7,7 +7,7 @@ import pytest
 
 from zrb.config.config import CFG
 from zrb.contextvars import current_chat_session_id
-from zrb.llm.capabilities.hook.contracts.interface import HookContext
+from zrb.llm.capabilities.hook.contracts.interface import HookContext, HookResult
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.capabilities.prompt.manager import PromptManager
@@ -218,6 +218,26 @@ def test_a_progress_only_session_gets_the_stop_hook_that_drops_its_lines():
 
     (call,) = manager.add_hook.call_args_list
     assert call.kwargs["events"] == [HookEvent.STOP]
+
+
+def test_the_stop_hook_is_registered_ahead_of_the_hooks_that_judge_the_turn():
+    """Speech only queues a line and returns; what follows on Stop can be a judge. The
+    finish-nudge reads the turn with a fresh-context model call -- one took seven to forty
+    seconds per turn on 2026-12-05 -- and the ear waited behind it while the answer was
+    already on screen. Order is the order hooks run in, so this one goes first."""
+    manager = HookManager()
+
+    async def judge(ctx):
+        return HookResult(success=True, output="fine")
+
+    manager.add_hook(judge, [HookEvent.STOP])
+    _session(events=["reply"]).register_hooks(manager)
+
+    first = manager.registry.get_hooks(HookEvent.STOP)[0]
+    assert getattr(first, "__name__", "") == "handle_stop", (
+        "a hook that reads the turn runs before speech, so the voice starts when the judge "
+        "is done"
+    )
 
 
 @pytest.mark.asyncio
