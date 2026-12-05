@@ -184,6 +184,18 @@ class HookManager(HookManagerLoading):
         """Register a global hook or one restricted to *events*."""
         self._registry.add_hook(hook, events, config)
 
+    def prepend_hook(
+        self,
+        hook: HookCallable,
+        events: list[HookEvent] | None = None,
+        config: HookConfig | None = None,
+    ):
+        """Register a global hook or one restricted to *events*, ahead of its neighbours.
+
+        See `HookRegistry.prepend_hook` for what that does and does not guarantee.
+        """
+        self._registry.prepend_hook(hook, events, config)
+
     def remove_hook(self, hook: HookCallable) -> None:
         """Unregister *hook* from every event and the global list."""
         self._registry.remove_hook(hook)

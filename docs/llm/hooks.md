@@ -511,6 +511,21 @@ Hooks run sequentially, higher `priority` first (default `0`), so critical hooks
 ]
 ```
 
+Equal priorities keep the order they were registered in, and a hook registered from code can put
+itself at the front of that order with `prepend_hook` — the only place a hook without a
+`HookConfig` can ask for:
+
+```python
+hook_manager.prepend_hook(queue_the_line, events=[HookEvent.STOP])
+```
+
+A place, not a promise: a higher `priority` still runs first, and every global hook runs ahead of
+every event hook. `prepend_hook` is honest about that; a `first=True` flag would not be.
+
+Speech uses it. Its Stop hook only queues a sentence and returns, while a Stop judge reads the
+whole turn with a model call; registered behind the judge, the voice began seconds after the
+answer it was saying was already on screen.
+
 ---
 
 ## Blocking Decisions

@@ -80,6 +80,30 @@ def test_register_hook_multiple_events(manager, registry):
     assert registry.get_hooks(HookEvent.SESSION_END) == [hook]
 
 
+def test_a_prepended_hook_runs_ahead_of_the_hooks_registered_before_it(
+    manager, registry
+):
+    """Order is the order they run in, and a hook without a config has no priority to say it with.
+    Speech's Stop hook is one: it queues a line and returns, and it must not wait behind a
+    judge that reads the turn for half a minute (see `register_hooks` in the speech feature).
+    """
+    judge, speech = _hook("judge"), _hook("speech")
+    manager.add_hook(judge, events=[HookEvent.STOP])
+    manager.prepend_hook(speech, events=[HookEvent.STOP])
+    assert registry.get_hooks(HookEvent.STOP) == [speech, judge]
+    manager.remove_hook(speech)
+    assert registry.get_hooks(HookEvent.STOP) == [
+        judge
+    ], "removing a hook that was put in front left it behind, or took another with it"
+
+
+def test_a_prepended_global_hook_runs_ahead_of_the_others(manager, registry):
+    front, rest = _hook("front"), _hook("rest")
+    manager.add_hook(rest)
+    manager.prepend_hook(front)
+    assert registry.get_global_hooks() == [front, rest]
+
+
 def test_hook_with_config_recorded(manager, registry):
     hook = _hook()
     config = _config(HookEvent.NOTIFICATION, priority=5)
