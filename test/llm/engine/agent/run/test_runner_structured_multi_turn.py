@@ -124,6 +124,7 @@ async def test_stop_hook_continuation_after_voice_turn_keeps_prompt_in_turn():
     )
 
     assert len(captured) == 2
+    assert len(captured[1]["turn"]) == 5
     turn_user_texts = [
         part.content
         for msg in captured[1]["turn"]
@@ -205,7 +206,7 @@ async def test_text_only_turn_after_voice_turn_flattens_undeclared_output_calls(
         limiter=LLMLimiter(),
         hook_manager=manager,
     )
-    output, _ = await run_agent(
+    output, text_history = await run_agent(
         agent=text_agent,
         message="second",
         message_history=voice_history,
@@ -221,4 +222,55 @@ async def test_text_only_turn_after_voice_turn_flattens_undeclared_output_calls(
     assert any(
         isinstance(part, TextPart) and part.content == "> Done.\n\n---\n\nDetail."
         for part in sent_parts
+    )
+    # The flatten is send-only: stored history retains Turn 1's verbatim call so
+    # turning speech back on later still shows the model its own past call.
+    stored_parts = [part for msg in text_history for part in msg.parts]
+    assert any(
+        getattr(part, "part_kind", None) == "tool-call"
+        and getattr(part, "tool_name", None) == OUTPUT_TOOL_NAME
+        for part in stored_parts
+    )
+
+
+@pytest.mark.asyncio
+async def test_list_typed_text_only_agent_also_flattens_on_send():
+    """`Agent(..., output_type=[str])` stores a list rather than a union; it
+    still flattens stored `final_result` calls on send."""
+    voice_stream = _voice_stream(
+        lambda _: {"spoken": "Done.", "body": "Detail.", "emotion": "happy"}
+    )
+    seen_messages: list = []
+
+    async def text_stream(messages, info: AgentInfo):
+        seen_messages.extend(messages)
+        yield "List output follow-up."
+
+    voice_agent = Agent(
+        FunctionModel(stream_function=voice_stream), output_type=SpokenReply
+    )
+    list_text_agent = Agent(
+        FunctionModel(stream_function=text_stream), output_type=[str]
+    )
+    manager = HookManager(search_dirs=[])
+
+    _, voice_history = await run_agent(
+        agent=voice_agent,
+        message="first",
+        message_history=[],
+        limiter=LLMLimiter(),
+        hook_manager=manager,
+    )
+    output, _ = await run_agent(
+        agent=list_text_agent,
+        message="second",
+        message_history=voice_history,
+        limiter=LLMLimiter(),
+        hook_manager=manager,
+    )
+
+    assert output == "List output follow-up."
+    sent_parts = [part for msg in seen_messages for part in msg.parts]
+    assert not any(
+        getattr(part, "tool_name", None) == OUTPUT_TOOL_NAME for part in sent_parts
     )

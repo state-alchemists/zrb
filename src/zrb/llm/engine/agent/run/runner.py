@@ -779,6 +779,7 @@ async def _do_agent_run(
     handler: "EventStreamHandler[None]",
     sandbox_deps: "SandboxPolicy | None",
     model: "Model | None" = None,
+    send_history: History | None = None,
 ) -> Any:
     """Call `agent.run()` outside `_execution_loop`'s loop.
 
@@ -787,13 +788,16 @@ async def _do_agent_run(
 
     *model* is the paced wrapper the run spends its per-minute budget through;
     `None` leaves the agent's own model, which is what a mocked agent has.
+    *send_history* overrides `cursor.history` only for the outbound provider
+    request (for example, flattening undeclared `final_result` calls on a
+    text-only turn without mutating the stored record).
     """
     # lazy: heavy third-party
     from pydantic_ai import UsageLimits
 
     return await agent.run(
         cursor.message,
-        message_history=cursor.history,
+        message_history=cursor.history if send_history is None else send_history,
         deferred_tool_results=cursor.results,
         usage_limits=UsageLimits(request_limit=_request_limit()),
         event_stream_handler=handler,
@@ -967,12 +971,14 @@ async def _stream_one_round(
     # lazy: heavy third-party
     from pydantic_ai import AgentRunResultEvent, DeferredToolRequests
 
+    send_history, unflatten_prefix = _prepare_send_history(agent, cursor.history)
     handler = _build_event_stream_handler(
         effective_ui,
         effective_event_handler,
         partial_run,
         checkpoint_writer=checkpoint_writer,
-        baseline_len=cursor.round_baseline,
+        baseline_len=len(send_history),
+        unflatten_prefix=unflatten_prefix,
     )
     started_at = time.monotonic()
     cursor.spoken = None
@@ -982,9 +988,11 @@ async def _stream_one_round(
     try:
         # Docs: https://ai.pydantic.dev/agents/#streaming-all-events
         CFG.LOGGER.debug(f"Run started, current_results={cursor.results}")
-        result = await _do_agent_run(agent, cursor, handler, sandbox_deps, model)
+        result = await _do_agent_run(
+            agent, cursor, handler, sandbox_deps, model, send_history=send_history
+        )
         cursor.output = result.output
-        history = result.all_messages()
+        history = _restore_unflattened_history(result.all_messages(), unflatten_prefix)
         # A structured voice reply arrives as the output tool's call and its
         # return. The record keeps that exchange as the model produced it — the
         # call is the reply — while the turn renders it for the screen and
@@ -1077,6 +1085,19 @@ async def _stream_one_round(
         _set_active_run_context(effective_ui, None)
 
 
+def _output_type_members(agent: "Agent[None, Any]") -> tuple[object, ...]:
+    """The concrete member types declared on *agent*'s `output_type`."""
+    output_type = getattr(agent, "output_type", None)
+    if output_type is None:
+        return ()
+    if isinstance(output_type, (list, tuple)):
+        return tuple(output_type)
+    members = getattr(output_type, "__args__", None)
+    if isinstance(members, tuple):
+        return members
+    return (output_type,)
+
+
 def _has_spoken_reply_output(agent: "Agent[None, Any]") -> bool:
     """Whether the turn may answer with `SpokenReply`, alone or beside text.
 
@@ -1084,11 +1105,7 @@ def _has_spoken_reply_output(agent: "Agent[None, Any]") -> bool:
     legal answer and not a rejected draft. A text turn's is `str` alone, where
     a string is simply the answer and nothing about it is a voice reply.
     """
-    output_type = getattr(agent, "output_type", None)
-    members = getattr(output_type, "__args__", None)
-    if not isinstance(members, tuple):
-        members = (output_type,)
-    return any(member is SpokenReply for member in members)
+    return any(member is SpokenReply for member in _output_type_members(agent))
 
 
 def _is_text_only_output(agent: "Agent[None, Any]") -> bool:
@@ -1103,15 +1120,37 @@ def _is_text_only_output(agent: "Agent[None, Any]") -> bool:
     # lazy: heavy third-party
     from pydantic_ai import DeferredToolRequests
 
-    output_type = getattr(agent, "output_type", None)
-    if output_type is None:
-        return False
-    members = getattr(output_type, "__args__", None)
-    if not isinstance(members, tuple):
-        members = (output_type,)
+    members = _output_type_members(agent)
     return bool(members) and all(
         member in (str, DeferredToolRequests) for member in members
     )
+
+
+def _prepare_send_history(
+    agent: "Agent[None, Any]", history: History
+) -> tuple[History, tuple[History, int] | None]:
+    """Build the send-only history for *agent*, plus a restore handle if flattened.
+
+    Keeping flattening send-only preserves stored `final_result` exchanges when
+    speech is toggled off for a single turn and switched back on later.
+    """
+    if not _is_text_only_output(agent):
+        return history, None
+    flattened = flatten_output_tool_calls(history)
+    if flattened == history:
+        return history, None
+    return flattened, (list(history), len(flattened))
+
+
+def _restore_unflattened_history(
+    messages: History,
+    unflatten_prefix: tuple[History, int] | None,
+) -> History:
+    """Re-attach the unflattened prefix ahead of messages produced by a text run."""
+    if unflatten_prefix is None or not isinstance(messages, list):
+        return messages
+    stored_prefix, flattened_len = unflatten_prefix
+    return [*stored_prefix, *messages[flattened_len:]]
 
 
 def _prepare_opening_turn(
@@ -1119,11 +1158,9 @@ def _prepare_opening_turn(
     history: History,
     prompt_content: PromptMessage,
 ) -> tuple[History, PromptMessage, History]:
-    """Flatten undeclared voice calls on text runs, merge same-role prompts, and
-    return any prompt folded into `history[-1]` so `TurnCursor.accumulated` keeps it."""
-    current_history = (
-        flatten_output_tool_calls(history) if _is_text_only_output(agent) else history
-    )
+    """Merge same-role prompts and return any prompt folded into `history[-1]`
+    so `TurnCursor.accumulated` keeps it."""
+    current_history = history
     tail_parts_before_merge = (
         len(getattr(current_history[-1], "parts", None) or ()) if current_history else 0
     )
@@ -1513,6 +1550,7 @@ def _build_event_stream_handler(
     partial_run: PartialRunAccumulator,
     checkpoint_writer: CheckpointWriter | None = None,
     baseline_len: int = 0,
+    unflatten_prefix: tuple[History, int] | None = None,
 ) -> "EventStreamHandler[None]":
     """Build the `event_stream_handler` for one `agent.run()` call.
 
@@ -1531,7 +1569,9 @@ def _build_event_stream_handler(
         async for event in events:
             partial_run.record_event(event)
             # Live reference for the crash/cancel fallback in `_execution_loop`.
-            partial_run.latest_history = ctx.messages
+            partial_run.latest_history = _restore_unflattened_history(
+                ctx.messages, unflatten_prefix
+            )
             if effective_event_handler:
                 await effective_event_handler(event)
             if _is_checkpoint_boundary(ctx.messages, last_checkpoint_len):
@@ -1542,7 +1582,11 @@ def _build_event_stream_handler(
                 _deliver_queued_messages(effective_ui)
                 if checkpoint_writer is not None:
                     # Copy now: the source list keeps growing.
-                    checkpoint_writer.submit(list(ctx.messages))
+                    checkpoint_writer.submit(
+                        list(
+                            _restore_unflattened_history(ctx.messages, unflatten_prefix)
+                        )
+                    )
 
     return _handler
 

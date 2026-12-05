@@ -129,9 +129,19 @@ class TurnCursor:
                 and len(parts) > self.round_tail_parts
                 and is_dataclass(tail)
             ):
-                self.accumulated.append(
-                    replace(tail, parts=list(parts[self.round_tail_parts :]))
-                )
+                extra = list(parts[self.round_tail_parts :])
+                prev = self.accumulated[-1] if self.accumulated else None
+                prev_parts = getattr(prev, "parts", None)
+                if (
+                    prev is not None
+                    and type(prev) is type(tail)
+                    and is_dataclass(prev)
+                    and isinstance(prev_parts, (list, tuple))
+                    and len(prev_parts) == self.round_tail_parts
+                ):
+                    self.accumulated[-1] = replace(prev, parts=[*prev_parts, *extra])
+                else:
+                    self.accumulated.append(replace(tail, parts=extra))
         self.accumulated.extend(self.run_history[self.round_baseline :])
 
     def carry_forward(self) -> None:

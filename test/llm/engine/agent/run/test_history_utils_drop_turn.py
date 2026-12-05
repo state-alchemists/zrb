@@ -438,24 +438,28 @@ def test_strip_to_text_only_never_puts_textpart_in_modelrequest():
                 assert not isinstance(p, TextPart)
 
 
+def _output_ack(call_id: str) -> ToolReturnPart:
+    return ToolReturnPart(
+        tool_name="final_result",
+        content="Final result processed.",
+        tool_call_id=call_id,
+    )
+
+
+def _output_call(call_id: str) -> ModelResponse:
+    return ModelResponse(
+        parts=[ToolCallPart(tool_name="final_result", args={}, tool_call_id=call_id)]
+    )
+
+
 def test_drop_oldest_turn_drops_only_first_voice_turn_and_strips_orphan_return():
     """Voice turns merge Turn 2's prompt onto Turn 1's `final_result` return."""
-    ack = lambda cid: ToolReturnPart(
-        tool_name="final_result", content="Final result processed.", tool_call_id=cid
-    )
-    call = lambda cid: ModelResponse(
-        parts=[
-            ToolCallPart(
-                tool_name="final_result", args={"spoken": cid}, tool_call_id=cid
-            )
-        ]
-    )
     history = [
         ModelRequest(parts=[UserPromptPart(content="q1")]),
-        call("f1"),
-        ModelRequest(parts=[ack("f1"), UserPromptPart(content="q2")]),
-        call("f2"),
-        ModelRequest(parts=[ack("f2")]),
+        _output_call("f1"),
+        ModelRequest(parts=[_output_ack("f1"), UserPromptPart(content="q2")]),
+        _output_call("f2"),
+        ModelRequest(parts=[_output_ack("f2")]),
     ]
     kept = drop_oldest_turn(history, min_turns=1)
     assert len(kept) == 3
@@ -467,16 +471,14 @@ def test_drop_oldest_turn_drops_only_first_voice_turn_and_strips_orphan_return()
 def test_history_without_trailing_response_drops_trailing_output_exchange():
     """A voice turn ends with `(ModelResponse, ModelRequest([final_result return]))`."""
     req = ModelRequest(parts=[UserPromptPart(content="hi")])
-    resp = ModelResponse(
-        parts=[ToolCallPart(tool_name="final_result", args={}, tool_call_id="f1")]
-    )
-    ack = ModelRequest(
-        parts=[
-            ToolReturnPart(
-                tool_name="final_result",
-                content="Final result processed.",
-                tool_call_id="f1",
-            )
-        ]
-    )
-    assert history_without_trailing_response([req, resp, ack]) == [req]
+    ack = ModelRequest(parts=[_output_ack("f1")])
+    assert history_without_trailing_response([req, _output_call("f1"), ack]) == [req]
+
+
+def test_history_without_trailing_response_keeps_merged_next_turn_prompt():
+    """A trailing request holding a user prompt beside the output return
+    belongs to the next turn and must not be dropped."""
+    req = ModelRequest(parts=[UserPromptPart(content="hi")])
+    merged = ModelRequest(parts=[_output_ack("f1"), UserPromptPart(content="q2")])
+    history = [req, _output_call("f1"), merged]
+    assert history_without_trailing_response(history) == history
