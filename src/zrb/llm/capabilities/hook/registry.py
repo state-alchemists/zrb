@@ -32,16 +32,29 @@ class HookRegistry:
         hook: HookCallable,
         events: list[HookEvent] | None = None,
         config: HookConfig | None = None,
+        first: bool = False,
     ) -> None:
-        """Register *hook* for *events*, or globally when *events* is empty."""
+        """Register *hook* for *events*, or globally when *events* is empty.
+
+        *first* puts it ahead of the hooks already registered for those events. Order is the
+        order they run in, and a blocking event stops at the hook that blocks: a hook that
+        only starts something -- speech, which queues a line and returns -- would otherwise
+        wait behind a Stop judge that reads the turn for half a minute.
+        """
         if config:
             self._hook_to_config[hook] = config
 
         if not events:
-            self._global_hooks.append(hook)
+            if first:
+                self._global_hooks.insert(0, hook)
+            else:
+                self._global_hooks.append(hook)
         else:
             for event in events:
-                self._hooks[event].append(hook)
+                if first:
+                    self._hooks[event].insert(0, hook)
+                else:
+                    self._hooks[event].append(hook)
 
     def remove_hook(self, hook: HookCallable) -> None:
         """Drop *hook* from every event and the global list."""
