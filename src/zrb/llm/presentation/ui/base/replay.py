@@ -107,16 +107,16 @@ class BaseUIReplay:
                     self._base_ui.display.append_answer(shown_text(content))
             elif pkind == "tool-call":
                 answer = self._replay_answer_text(part)
-                if answer:
+                if answer is None:
+                    self._replay_tool_call(part, pending_tool_calls)
+                elif answer:
                     self._base_ui.append_to_output("\n")
                     self._base_ui.display.append_answer(answer)
-                else:
-                    self._replay_tool_call(part, pending_tool_calls)
 
-    def _replay_answer_text(self, part) -> str:
-        """The answer a stored output call carries; empty for any other call."""
+    def _replay_answer_text(self, part) -> str | None:
+        """The answer a stored output call carries; None when it is not one."""
         if getattr(part, "tool_name", None) != OUTPUT_TOOL_NAME:
-            return ""
+            return None
         return render_output_call(getattr(part, "args", None))
 
     def _replay_tool_call(self, part, pending_tool_calls: dict[str, str]) -> None:

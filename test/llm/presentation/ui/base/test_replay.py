@@ -164,6 +164,34 @@ def test_replay_hides_the_output_tool_from_the_transcript():
     assert "Final result processed." not in rendered
 
 
+def test_replay_draws_an_empty_voice_answer_as_no_tool_call():
+    """A reply that names every field empty is an answer with nothing in it, so
+    replay draws no tool call in its place."""
+    ui = MockUI()
+    call = SimpleNamespace(
+        part_kind="tool-call",
+        tool_name="final_result",
+        tool_call_id="f1",
+        args={"spoken": "", "body": "", "emotion": ""},
+    )
+    tool_return = SimpleNamespace(
+        part_kind="tool-return",
+        tool_name="final_result",
+        tool_call_id="f1",
+        content="Final result processed.",
+    )
+    ui.replay_history(
+        [
+            SimpleNamespace(kind="response", timestamp=None, parts=[call]),
+            SimpleNamespace(kind="request", timestamp=None, parts=[tool_return]),
+        ]
+    )
+
+    rendered = " ".join(text for text, _kind in ui.calls)
+    assert "🧰" not in rendered
+    assert "final_result" not in rendered
+
+
 def test_replay_still_draws_an_ordinary_tool_call():
     ui = MockUI()
     call = SimpleNamespace(

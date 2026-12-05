@@ -247,7 +247,7 @@ def render_spoken_reply(reply: SpokenReply) -> str:
     return _render_spoken_parts(reply.spoken, reply.body)
 
 
-def render_output_call(args: object) -> str:
+def render_output_call(args: object) -> str | None:
     """The answer a stored output call carries, as the screen reads it.
 
     A voice turn's record holds the model's `final_result` call, and a call part
@@ -256,12 +256,13 @@ def render_output_call(args: object) -> str:
     exactly as a live turn laid it out.
 
     Arguments arrive as a mapping, or as the JSON text a provider streamed. A
-    call naming neither field is not an answer and renders as empty, so the
-    reader draws the tool call it is instead of an answer that says nothing.
+    call naming neither field is not an answer, so it is `None` and the reader
+    draws the tool call it is. A call naming both empty is an answer with
+    nothing in it: the empty text, and no tool call beside it.
     """
     fields = _output_call_fields(args)
     if fields is None:
-        return ""
+        return None
     return _render_spoken_parts(*fields)
 
 

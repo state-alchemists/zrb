@@ -167,9 +167,15 @@ def test_a_stored_silent_reply_renders_the_body_alone():
 def test_a_call_naming_no_reply_field_is_not_an_answer():
     """The reader draws such a call as the tool call it is rather than as an
     empty answer."""
-    assert render_output_call({"path": "src/zrb"}) == ""
-    assert render_output_call("not json") == ""
-    assert render_output_call(None) == ""
+    assert render_output_call({"path": "src/zrb"}) is None
+    assert render_output_call("not json") is None
+    assert render_output_call(None) is None
+
+
+def test_a_stored_call_with_every_field_empty_is_an_empty_answer():
+    """The model may say there is nothing to say; that reply is an answer with
+    no text, not a tool call to draw."""
+    assert render_output_call({"spoken": "", "body": "", "emotion": ""}) == ""
 
 
 def test_a_stored_call_is_described_as_the_call_it_was():

@@ -344,6 +344,9 @@ class ChatSessionManager:
                 # History keeps the `<spoken>` markers, because speech reads the
                 # same text at stop; a transcript is a screen and shows none.
                 content = shown_text(content)
+            if not content and not live_context:
+                # Nothing to show: an empty answer leaves no blank row behind it.
+                continue
             result.append(
                 {
                     "role": role,
@@ -445,10 +448,13 @@ def _shown_content(msg: object) -> str | None:
     for part in parts:
         if getattr(part, "tool_name", None) == OUTPUT_TOOL_NAME:
             # A voice answer is the call's arguments; the return beside it only
-            # says the call was processed.
+            # says the call was processed. A call naming no reply field is no
+            # answer, and a transcript has nothing to show for it.
             if getattr(part, "part_kind", None) == "tool-call":
-                content += render_output_call(getattr(part, "args", None))
-                shown = True
+                answer = render_output_call(getattr(part, "args", None))
+                if answer is not None:
+                    content += answer
+                    shown = True
             continue
         if hasattr(part, "content"):
             part_content = getattr(part, "content")

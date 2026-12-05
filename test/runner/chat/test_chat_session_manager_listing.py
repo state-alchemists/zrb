@@ -336,6 +336,40 @@ class TestChatSessionManagerListing:
             "> The parser is fixed.\n\n---\n\n`_KEY_RE` was wrong."
         )
 
+    @pytest.mark.asyncio
+    async def test_get_messages_leaves_no_row_for_an_empty_answer(self):
+        """A reply that names every field empty is an answer with nothing in it,
+        so the transcript draws neither the call nor a blank row."""
+        from zrb.runner.chat.chat_session_manager import ChatSessionManager
+
+        manager = await ChatSessionManager.get_instance()
+        await manager.create_session(session_id="empty-answer-test")
+
+        call = MagicMock()
+        call.part_kind = "tool-call"
+        call.tool_name = "final_result"
+        call.tool_call_id = "f1"
+        call.args = {"spoken": "", "body": "", "emotion": ""}
+        answer = MagicMock()
+        answer.kind = "response"
+        answer.parts = [call]
+        answer.timestamp = None
+        tool_return = MagicMock()
+        tool_return.part_kind = "tool-return"
+        tool_return.tool_name = "final_result"
+        tool_return.content = "Final result processed."
+        acknowledgement = MagicMock()
+        acknowledgement.kind = "request"
+        acknowledgement.parts = [tool_return]
+        acknowledgement.timestamp = None
+
+        with patch.object(
+            manager.history_manager, "load", return_value=[answer, acknowledgement]
+        ):
+            messages = manager.get_messages("empty-answer-test")
+
+        assert messages == []
+
     def test_scan_sessions_empty_when_no_history_dir(self):
         """Without LLM_HISTORY_DIR set, the scan returns []."""
         from zrb.runner.chat.chat_session_manager import ChatSessionManager
