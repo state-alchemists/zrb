@@ -2,8 +2,8 @@ import asyncio
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, replace
+from typing import Any, TypeVar
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.shared.agent_state import get_current_llm_limiter
@@ -24,16 +24,61 @@ def is_pinned(value: int | None, env_key: str) -> bool:
     return value is not None or CFG.is_env_set(env_key)
 
 
+_MessageT = TypeVar("_MessageT")
+
+
 def is_turn_start(msg: Any) -> bool:
-    """Identify start of a new user interaction (User Prompt without Tool Return)."""
+    """Identify start of a new user interaction (User Prompt without non-output Tool Return).
+
+    A voice turn ends with the `final_result` acknowledgement request, so the
+    next turn's prompt is merged into that request to keep roles alternating.
+    That acknowledgement closes the prior turn rather than carrying a mid-turn
+    tool result, so a request holding only output-tool returns beside a user
+    prompt still starts a turn.
+    """
     # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME
     from zrb.llm.engine.agent.types import ModelRequest, ToolReturnPart, UserPromptPart
 
     if not isinstance(msg, ModelRequest):
         return False
     has_user = any(isinstance(p, UserPromptPart) for p in msg.parts)
-    has_return = any(isinstance(p, ToolReturnPart) for p in msg.parts)
-    return has_user and not has_return
+    has_non_output_return = any(
+        isinstance(p, ToolReturnPart)
+        and getattr(p, "tool_name", None) != OUTPUT_TOOL_NAME
+        for p in msg.parts
+    )
+    return has_user and not has_non_output_return
+
+
+def remove_leading_output_returns(messages: list[_MessageT]) -> list[_MessageT]:
+    """Strip output-tool acknowledgements from the opening message of a sliced history.
+
+    When trimming or dropping oldest turns lands on a merged voice-turn
+    boundary, the new opening request still carries the dropped turn's
+    `final_result` return ahead of the kept turn's prompt. Removing it keeps
+    the slice free of an orphaned tool return before any sanitizer runs.
+    """
+    if not messages:
+        return messages
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME
+    from zrb.llm.engine.agent.types import ModelRequest, ToolReturnPart
+
+    head = messages[0]
+    if not isinstance(head, ModelRequest):
+        return messages
+    kept = [
+        part
+        for part in head.parts
+        if not (
+            isinstance(part, ToolReturnPart)
+            and getattr(part, "tool_name", None) == OUTPUT_TOOL_NAME
+        )
+    ]
+    if not kept or len(kept) == len(head.parts):
+        return messages
+    return [replace(head, parts=kept), *messages[1:]]
 
 
 @dataclass(frozen=True)
@@ -193,7 +238,9 @@ class LLMLimiter:
 
         costs = self._history_token_costs(history)
         start = self._first_fitting_turn(history, costs, new_msg_tokens, available)
-        return history[start:]
+        if start <= 0:
+            return history
+        return remove_leading_output_returns(history[start:])
 
     def _first_fitting_turn(
         self,

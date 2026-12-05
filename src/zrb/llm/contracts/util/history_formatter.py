@@ -31,18 +31,30 @@ def outcome_icon(outcome: object) -> str:
 
 
 def extract_last_response_text(messages: "Sequence[ModelMessage]") -> str:
-    """Return the text of the most recent assistant response with any text,
-    or ``""``. Recovers the last response for export after a session load."""
+    """Return the text of the most recent assistant response with any answer,
+    or ``""``. Recovers the last response for export after a session load,
+    rendering a stored `final_result` voice call the way the screen does."""
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME, render_output_call
+
     for msg in reversed(messages):
         if getattr(msg, "kind", None) != "response":
             continue
-        parts = getattr(msg, "parts", [])
-        texts = [
-            str(getattr(p, "content", ""))
-            for p in parts
-            if getattr(p, "part_kind", None) == "text"
-        ]
-        text = "\n".join(t for t in texts if t)
+        texts: list[str] = []
+        for part in getattr(msg, "parts", []):
+            pkind = getattr(part, "part_kind", None)
+            if pkind == "text":
+                content = str(getattr(part, "content", ""))
+                if content:
+                    texts.append(content)
+            elif (
+                pkind == "tool-call"
+                and getattr(part, "tool_name", None) == OUTPUT_TOOL_NAME
+            ):
+                rendered = render_output_call(getattr(part, "args", None))
+                if rendered:
+                    texts.append(rendered)
+        text = "\n".join(texts)
         if text.strip():
             return text
     return ""

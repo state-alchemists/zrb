@@ -104,3 +104,91 @@ def test_truncate_conversation_never_grows_a_conversation():
 
     assert manager.conversations["conv"] == stored
     assert manager.saved == []
+
+
+def test_truncate_conversation_strips_prompt_merged_onto_voice_acknowledgement():
+    """Rewinding to before Turn 2 must remove Turn 2's prompt that was merged
+    onto Turn 1's `final_result` acknowledgement request."""
+    from pydantic_ai.messages import (
+        ModelRequest,
+        ModelResponse,
+        ToolCallPart,
+        ToolReturnPart,
+        UserPromptPart,
+    )
+
+    stored = [
+        ModelRequest(parts=[UserPromptPart("q1")]),
+        ModelResponse(
+            parts=[
+                ToolCallPart(
+                    tool_name="final_result",
+                    args={"spoken": "a1", "body": "b1"},
+                    tool_call_id="f1",
+                )
+            ]
+        ),
+        ModelRequest(
+            parts=[
+                ToolReturnPart(
+                    tool_name="final_result",
+                    content="Final result processed.",
+                    tool_call_id="f1",
+                ),
+                UserPromptPart("q2"),
+            ]
+        ),
+        ModelResponse(
+            parts=[
+                ToolCallPart(
+                    tool_name="final_result",
+                    args={"spoken": "a2", "body": "b2"},
+                    tool_call_id="f2",
+                )
+            ]
+        ),
+        ModelRequest(
+            parts=[
+                ToolReturnPart(
+                    tool_name="final_result",
+                    content="Final result processed.",
+                    tool_call_id="f2",
+                )
+            ]
+        ),
+    ]
+    manager = _MemoryHistoryManager({"conv": stored})
+
+    truncate_conversation(manager, "conv", 3)
+
+    rewound = manager.conversations["conv"]
+    assert len(rewound) == 3
+    assert [type(p).__name__ for p in rewound[-1].parts] == ["ToolReturnPart"]
+    assert manager.saved == ["conv"]
+
+
+def test_truncate_conversation_cleans_merged_prompt_even_at_exact_keep_length():
+    """If Turn 2 was cancelled after merging its prompt onto Turn 1's return,
+    `len(messages) == keep` still strips the merged prompt."""
+    from pydantic_ai.messages import ModelRequest, ToolReturnPart, UserPromptPart
+
+    stored = [
+        ModelRequest(
+            parts=[
+                ToolReturnPart(
+                    tool_name="final_result",
+                    content="Final result processed.",
+                    tool_call_id="f1",
+                ),
+                UserPromptPart("aborted q2"),
+            ]
+        )
+    ]
+    manager = _MemoryHistoryManager({"conv": stored})
+
+    truncate_conversation(manager, "conv", 1)
+
+    assert [type(p).__name__ for p in manager.conversations["conv"][0].parts] == [
+        "ToolReturnPart"
+    ]
+    assert manager.saved == ["conv"]

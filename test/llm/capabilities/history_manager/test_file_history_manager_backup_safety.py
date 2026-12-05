@@ -314,3 +314,53 @@ def test_two_backups_in_the_same_second_are_both_kept(tmp_path):
     backups = sorted((tmp_path / "backups" / "same-second").glob("*.json"))
     assert len(backups) == 2
     assert backups[0].name != backups[1].name
+
+
+def test_windows_transient_replace_permission_error_is_retried(tmp_path, monkeypatch):
+    """Concurrent `os.replace` calls on Windows can hit transient `WinError 5`
+    access-denied errors; retrying succeeds and clears the dirty flag."""
+    manager = FileHistoryManager(str(tmp_path))
+    manager.update("shared", [ModelRequest(parts=[UserPromptPart(content="hi")])])
+
+    real_replace = os.replace
+    attempts = 0
+
+    def flaky_replace(src, dst):
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            raise PermissionError("Access is denied")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(history_module.os, "name", "nt")
+    monkeypatch.setattr(history_module.os, "replace", flaky_replace)
+    monkeypatch.setattr(history_module.time, "sleep", lambda _: None)
+
+    manager.save("shared", write_backup=False)
+
+    assert attempts == 3
+    assert not manager.is_dirty("shared")
+    assert (tmp_path / "shared.json").exists()
+    assert not [name for name in os.listdir(tmp_path) if name.endswith(".tmp")]
+
+
+def test_windows_persistent_replace_permission_error_fails_and_cleans_tmp(
+    tmp_path, monkeypatch
+):
+    """A persistent `PermissionError` still fails after retries and removes its
+    temporary file rather than looping forever."""
+    manager = FileHistoryManager(str(tmp_path))
+    manager.update("locked", [ModelRequest(parts=[UserPromptPart(content="hi")])])
+
+    def always_denied(src, dst):
+        raise PermissionError("Access is denied")
+
+    monkeypatch.setattr(history_module.os, "name", "nt")
+    monkeypatch.setattr(history_module.os, "replace", always_denied)
+    monkeypatch.setattr(history_module.time, "sleep", lambda _: None)
+
+    manager.save("locked", write_backup=False)
+
+    assert manager.is_dirty("locked")
+    assert not (tmp_path / "locked.json").exists()
+    assert not [name for name in os.listdir(tmp_path) if name.endswith(".tmp")]

@@ -467,3 +467,21 @@ def test_user_prompt_with_binary_content():
     ]
     result = format_history_as_text(messages)
     assert "[Binary Content: audio/wav]" in result
+
+
+def test_extract_last_response_text_renders_stored_voice_call():
+    """Resumed voice sessions keep answers as `final_result` tool calls; export
+    recovers the rendered answer rather than an earlier text reply or empty."""
+    messages = [
+        ModelResponse(parts=[TextPart(content="older text answer")]),
+        ModelResponse(
+            parts=[
+                ToolCallPart(
+                    tool_name="final_result",
+                    args={"spoken": "Done.", "body": "Detail."},
+                    tool_call_id="f1",
+                )
+            ]
+        ),
+    ]
+    assert extract_last_response_text(messages) == "> Done.\n\n---\n\nDetail."

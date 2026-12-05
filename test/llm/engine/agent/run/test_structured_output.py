@@ -10,6 +10,8 @@ from pydantic_ai import Agent
 from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
+    TextPart,
+    ThinkingPart,
     ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
@@ -17,7 +19,10 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.test import TestModel
 
 from zrb.llm.contracts.util.spoken_reply import SpokenReply
-from zrb.llm.engine.agent.run.structured_output import drop_rejected_output_calls
+from zrb.llm.engine.agent.run.structured_output import (
+    drop_rejected_output_calls,
+    flatten_output_tool_calls,
+)
 
 ARGS = {"spoken": "Done.", "body": "Detail."}
 
@@ -149,3 +154,101 @@ def test_a_message_left_with_only_a_rejected_call_is_dropped():
     assert len(kept) == 3
     assert isinstance(kept[1], ModelResponse)
     assert kept[1].parts[0].tool_call_id == "ok"
+
+
+def test_a_rejected_call_with_thinking_drops_the_thinking_response_whole():
+    """Leaving a thinking-only response behind lets `filter_nil_content` invent
+    `TextPart('(tool call)')` and merge it into the accepted answer."""
+    messages = [
+        ModelRequest(parts=[UserPromptPart("hello")]),
+        ModelResponse(
+            parts=[
+                ThinkingPart("drafting bad reply"),
+                ToolCallPart(tool_name="final_result", args={}, tool_call_id="bad"),
+            ]
+        ),
+        ModelRequest(
+            parts=[
+                ToolReturnPart(
+                    tool_name="final_result",
+                    content="body is required",
+                    tool_call_id="bad",
+                    outcome="retried",
+                )
+            ]
+        ),
+        _call("ok"),
+        _return("ok"),
+    ]
+
+    kept = drop_rejected_output_calls(messages)
+
+    assert len(kept) == 3
+    assert isinstance(kept[1], ModelResponse)
+    assert [type(p).__name__ for p in kept[1].parts] == ["ToolCallPart"]
+    assert kept[1].parts[0].tool_call_id == "ok"
+
+
+def test_flatten_output_tool_calls_renders_voice_exchanges_for_text_runs():
+    """A text-only turn does not declare `final_result`, so stored voice calls
+    flatten to rendered text while ordinary tool exchanges stay untouched."""
+    messages = [
+        ModelRequest(parts=[UserPromptPart("first")]),
+        ModelResponse(
+            parts=[
+                ToolCallPart(tool_name="Read", args={"path": "a.py"}, tool_call_id="r1")
+            ]
+        ),
+        ModelRequest(
+            parts=[ToolReturnPart(tool_name="Read", content="code", tool_call_id="r1")]
+        ),
+        _call("f1"),
+        ModelRequest(
+            parts=[
+                ToolReturnPart(
+                    tool_name="final_result",
+                    content="Final result processed.",
+                    tool_call_id="f1",
+                ),
+                UserPromptPart("second"),
+            ]
+        ),
+        ModelResponse(
+            parts=[
+                ToolCallPart(
+                    tool_name="final_result",
+                    args={"spoken": "", "body": "", "emotion": ""},
+                    tool_call_id="f2",
+                )
+            ]
+        ),
+        _return("f2"),
+    ]
+
+    flattened = flatten_output_tool_calls(messages)
+
+    assert _tool_names(flattened) == [None, "Read", "Read", None, None]
+    assert isinstance(flattened[3], ModelResponse)
+    assert flattened[3].parts == [TextPart("> Done.\n\n---\n\nDetail.")]
+    assert isinstance(flattened[4], ModelRequest)
+    assert [type(p).__name__ for p in flattened[4].parts] == ["UserPromptPart"]
+    assert flattened[4].parts[0].content == "second"
+
+
+def test_flatten_output_tool_calls_describes_malformed_output_calls():
+    messages = [
+        ModelRequest(parts=[UserPromptPart("hi")]),
+        ModelResponse(
+            parts=[
+                ToolCallPart(
+                    tool_name="final_result", args={"unexpected": 1}, tool_call_id="f1"
+                )
+            ]
+        ),
+        _return("f1"),
+    ]
+
+    flattened = flatten_output_tool_calls(messages)
+
+    assert len(flattened) == 2
+    assert flattened[1].parts == [TextPart('final_result({"unexpected": 1})')]

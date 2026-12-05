@@ -14,7 +14,10 @@ from enum import IntEnum
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from zrb.config.config import CFG
-from zrb.llm.contracts.config.limiter import is_turn_start
+from zrb.llm.contracts.config.limiter import (
+    is_turn_start,
+    remove_leading_output_returns,
+)
 from zrb.llm.contracts.shared.message import (
     EMPTY_CONTENT_PLACEHOLDER,
     TOOL_CALL_PLACEHOLDER,
@@ -71,7 +74,7 @@ def drop_oldest_turn(
 
     for i in range(1, len(history)):
         if is_turn_start(history[i]):
-            return history[i:]
+            return remove_leading_output_returns(history[i:])
     # No second turn: the oldest turn is the whole history, so dropping it
     # drops everything.
     return []
@@ -84,10 +87,7 @@ def strip_thinking_parts(messages: list[ModelMessage]) -> list[ModelMessage]:
     ThinkingParts pydantic-ai sends none.
     """
     from pydantic_ai.messages import ModelResponse  # lazy: heavy third-party
-    from pydantic_ai.messages import (
-        TextPart,
-        ThinkingPart,
-    )
+    from pydantic_ai.messages import TextPart, ThinkingPart
 
     result: list[ModelMessage] = []
     for msg in messages:
@@ -213,10 +213,7 @@ _SANITIZE_STEPS: tuple[Callable[[list[ModelMessage]], list[ModelMessage]], ...] 
 def _detect_problems(messages: list[ModelMessage]) -> list[str]:
     """Invariant violations providers enforce but pydantic-ai does not check."""
     from pydantic_ai.messages import ModelResponse  # lazy: heavy third-party
-    from pydantic_ai.messages import (
-        TextPart,
-        ToolCallPart,
-    )
+    from pydantic_ai.messages import TextPart, ToolCallPart
 
     problems: list[str] = []
     prev_type: type | None = None
@@ -281,10 +278,7 @@ def strip_to_text_only(history: list[ModelMessage]) -> list[ModelMessage]:
     Large tool results are truncated to ``_TOOL_RESULT_MAX_CHARS``.
     """
     from pydantic_ai.messages import ModelRequest  # lazy: heavy third-party
-    from pydantic_ai.messages import (
-        ModelResponse,
-        TextPart,
-    )
+    from pydantic_ai.messages import ModelResponse, TextPart
 
     result: list[ModelMessage] = []
     for msg in history:
@@ -512,11 +506,39 @@ def history_through_deferred_returns(
 def history_without_trailing_response(
     run_history: list[ModelMessage],
 ) -> list[ModelMessage]:
-    """Drop the trailing ModelResponse so an empty completion can be regenerated."""
-    from pydantic_ai.messages import ModelResponse  # lazy: heavy third-party
+    """Drop the trailing assistant reply so an empty completion can be regenerated.
 
-    if run_history and isinstance(run_history[-1], ModelResponse):
+    A text turn ends on a `ModelResponse`; a structured voice turn ends on that
+    response followed by its `final_result` acknowledgement request.
+    """
+    from pydantic_ai.messages import ModelRequest  # lazy: heavy third-party
+    from pydantic_ai.messages import (
+        ModelResponse,
+        ToolReturnPart,
+    )
+
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME
+
+    if not run_history:
+        return run_history
+    if isinstance(run_history[-1], ModelResponse):
         trimmed = run_history[:-1]
+        if trimmed:
+            return trimmed
+        return run_history
+    if (
+        len(run_history) >= 2
+        and isinstance(run_history[-1], ModelRequest)
+        and isinstance(run_history[-2], ModelResponse)
+        and run_history[-1].parts
+        and all(
+            isinstance(part, ToolReturnPart)
+            and getattr(part, "tool_name", None) == OUTPUT_TOOL_NAME
+            for part in run_history[-1].parts
+        )
+    ):
+        trimmed = run_history[:-2]
         if trimmed:
             return trimmed
     return run_history
