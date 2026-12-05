@@ -198,3 +198,54 @@ async def test_the_gate_is_registered_by_the_manager_only_while_it_is_on(
 
     assert blocked(off) == []
     assert len(blocked(on)) == 1
+
+
+@pytest.mark.asyncio
+async def test_preamble_text_beside_final_result_does_not_mask_the_call(
+    gate, stop, blocked
+):
+    """When a response carries preamble text alongside `final_result`, the judge
+    still receives the `final_result(...)` call rather than only the preamble."""
+    with gate(report="done") as (seen, _):
+        manager = HookManager(search_dirs=[])
+        turn = [
+            _asked("Check the build."),
+            ModelResponse(
+                parts=[
+                    TextPart(content="Wrapping up."),
+                    ToolCallPart(
+                        tool_name="final_result",
+                        args={
+                            "spoken": "All green.",
+                            "body": "12 passed.",
+                            "emotion": "happy",
+                        },
+                        tool_call_id="f1",
+                    ),
+                ]
+            ),
+            ModelRequest(
+                parts=[
+                    ToolReturnPart(
+                        tool_name="final_result",
+                        content="Final result processed.",
+                        tool_call_id="f1",
+                    )
+                ]
+            ),
+        ]
+        results = await stop(
+            manager,
+            turn=turn,
+            output='final_result({"spoken": "All green.", "body": "12 passed.", "emotion": "happy"})',
+            turn_id="t-voice",
+        )
+
+    assert seen, "the judge ran"
+    request = seen[0].event_data
+    assert "Wrapping up." in request
+    assert (
+        'final_result({"spoken": "All green.", "body": "12 passed.", "emotion": "happy"})'
+        in request
+    )
+    assert blocked(results) == []

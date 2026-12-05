@@ -14,6 +14,7 @@ from pydantic_ai.messages import (
 from zrb.llm.engine.agent.run.history_utils import (
     drop_oldest_turn,
     filter_nil_content,
+    history_without_trailing_response,
     strip_to_text_only,
 )
 
@@ -435,3 +436,47 @@ def test_strip_to_text_only_never_puts_textpart_in_modelrequest():
                 ), f"illegal part type {type(p).__name__} in ModelRequest"
                 # And specifically: no TextPart inside ModelRequest, ever.
                 assert not isinstance(p, TextPart)
+
+
+def test_drop_oldest_turn_drops_only_first_voice_turn_and_strips_orphan_return():
+    """Voice turns merge Turn 2's prompt onto Turn 1's `final_result` return."""
+    ack = lambda cid: ToolReturnPart(
+        tool_name="final_result", content="Final result processed.", tool_call_id=cid
+    )
+    call = lambda cid: ModelResponse(
+        parts=[
+            ToolCallPart(
+                tool_name="final_result", args={"spoken": cid}, tool_call_id=cid
+            )
+        ]
+    )
+    history = [
+        ModelRequest(parts=[UserPromptPart(content="q1")]),
+        call("f1"),
+        ModelRequest(parts=[ack("f1"), UserPromptPart(content="q2")]),
+        call("f2"),
+        ModelRequest(parts=[ack("f2")]),
+    ]
+    kept = drop_oldest_turn(history, min_turns=1)
+    assert len(kept) == 3
+    assert isinstance(kept[0], ModelRequest)
+    assert [type(p).__name__ for p in kept[0].parts] == ["UserPromptPart"]
+    assert kept[0].parts[0].content == "q2"
+
+
+def test_history_without_trailing_response_drops_trailing_output_exchange():
+    """A voice turn ends with `(ModelResponse, ModelRequest([final_result return]))`."""
+    req = ModelRequest(parts=[UserPromptPart(content="hi")])
+    resp = ModelResponse(
+        parts=[ToolCallPart(tool_name="final_result", args={}, tool_call_id="f1")]
+    )
+    ack = ModelRequest(
+        parts=[
+            ToolReturnPart(
+                tool_name="final_result",
+                content="Final result processed.",
+                tool_call_id="f1",
+            )
+        ]
+    )
+    assert history_without_trailing_response([req, resp, ack]) == [req]

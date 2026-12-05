@@ -301,3 +301,25 @@ async def test_the_line_of_a_call_is_said_after_a_preamble():
         "Let me check the build first.",
         "The build is fixed.",
     ]
+
+
+@pytest.mark.asyncio
+async def test_silent_reply_logs_rendered_shown_length_not_call_json_wrapper(caplog):
+    """`event_data['output']` holds the `final_result({...})` call; the miss-rate
+    log measures `last_assistant_message`, which is what the screen showed."""
+    session = _session()
+    caplog.set_level(logging.INFO, logger="zrb.llm.presentation.speech.feature")
+
+    context = HookContext(
+        event=HookEvent.STOP,
+        event_data={
+            "spoken": "",
+            "emotion": "",
+            "spoken_from_body": False,
+            "output": 'final_result({"spoken": "", "body": "", "emotion": ""})',
+        },
+        last_assistant_message="",
+    )
+    await session.handle_stop(context)
+
+    assert "0 characters are shown" in caplog.text

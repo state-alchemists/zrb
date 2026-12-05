@@ -12,7 +12,7 @@ import time
 import uuid
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, is_dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
 
@@ -128,7 +128,10 @@ from zrb.llm.engine.agent.run.setup import (
     resolve_context_dependencies,
     setup_print_and_events,
 )
-from zrb.llm.engine.agent.run.structured_output import drop_rejected_output_calls
+from zrb.llm.engine.agent.run.structured_output import (
+    drop_rejected_output_calls,
+    flatten_output_tool_calls,
+)
 from zrb.llm.engine.agent.run.turn_cursor import TurnCursor
 
 if TYPE_CHECKING:
@@ -340,9 +343,9 @@ async def run_agent(
             # stored record must not present that as the user's words.
             typed_prompt=message or "",
         )
-        current_history = prepared.history
-
-        current_message = merge_consecutive_messages(current_history, prompt_content)
+        current_history, current_message, merged_opening = _prepare_opening_turn(
+            agent, prepared.history, prompt_content
+        )
 
         # The budget is spent per request, not per turn: every tool round asks the
         # model again, so the model is where it is spent.
@@ -366,6 +369,7 @@ async def run_agent(
             # the history against the same allowance the trigger used.
             system_tokens=prepared.reserved_tokens,
             model=paced_model,
+            initial_accumulated=merged_opening,
         )
     finally:
         stack.close()
@@ -816,6 +820,7 @@ async def _execution_loop(
     composition: "ContextComposition | None" = None,
     system_tokens: int = 0,
     model: "Model | None" = None,
+    initial_accumulated: Sequence[object] = (),
 ) -> AgentRunOutput:
     # lazy: heavy third-party
     from pydantic_ai import DeferredToolRequests
@@ -824,6 +829,7 @@ async def _execution_loop(
         history=current_history,
         message=current_message,
         run_history=current_history,
+        accumulated=list(cast("History", initial_accumulated)),
         composition=composition,
     )
     retry_state = RetryState()
@@ -902,7 +908,7 @@ async def _execution_loop(
 
             # Weak or overloaded providers sometimes return no text and no
             # tool call; regenerate a bounded number of times.
-            if is_empty_completion(cursor.output):
+            if _is_empty_turn_output(cursor):
                 _retry_empty_completion(retry_state, cursor, print_fn)
                 reason = REASON_RETRY
                 continue
@@ -1083,6 +1089,87 @@ def _has_spoken_reply_output(agent: "Agent[None, Any]") -> bool:
     if not isinstance(members, tuple):
         members = (output_type,)
     return any(member is SpokenReply for member in members)
+
+
+def _is_text_only_output(agent: "Agent[None, Any]") -> bool:
+    """Whether *agent* declares no structured output tool (`str`, alone or with
+    `DeferredToolRequests`).
+
+    When speech is switched off mid-session, or a delegated task inherits a
+    parent's voice history, the next request does not offer `final_result` as a
+    tool. Only an explicit text-only `output_type` answers True, so a mocked
+    agent without a configured `output_type` is left untouched.
+    """
+    # lazy: heavy third-party
+    from pydantic_ai import DeferredToolRequests
+
+    output_type = getattr(agent, "output_type", None)
+    if output_type is None:
+        return False
+    members = getattr(output_type, "__args__", None)
+    if not isinstance(members, tuple):
+        members = (output_type,)
+    return bool(members) and all(
+        member in (str, DeferredToolRequests) for member in members
+    )
+
+
+def _prepare_opening_turn(
+    agent: "Agent[None, Any]",
+    history: History,
+    prompt_content: PromptMessage,
+) -> tuple[History, PromptMessage, History]:
+    """Flatten undeclared voice calls on text runs, merge same-role prompts, and
+    return any prompt folded into `history[-1]` so `TurnCursor.accumulated` keeps it."""
+    current_history = (
+        flatten_output_tool_calls(history) if _is_text_only_output(agent) else history
+    )
+    tail_parts_before_merge = (
+        len(getattr(current_history[-1], "parts", None) or ()) if current_history else 0
+    )
+    current_message = merge_consecutive_messages(current_history, prompt_content)
+    merged_opening = _extract_merged_opening(
+        current_history,
+        tail_parts_before_merge,
+        was_merged=(prompt_content is not None and current_message is None),
+    )
+    return current_history, current_message, merged_opening
+
+
+def _is_empty_turn_output(cursor: TurnCursor) -> bool:
+    """Whether *cursor* produced a blank prose completion worth regenerating.
+
+    A structured `final_result` call sets `cursor.answer`, so an explicit empty
+    voice reply is accepted rather than retried as a blank provider completion.
+    """
+    return not cursor.answer and is_empty_completion(cursor.output)
+
+
+def _extract_merged_opening(
+    history: History,
+    prior_tail_parts: int,
+    *,
+    was_merged: bool,
+) -> History:
+    """The turn's opening prompt when `merge_consecutive_messages` folded it into `history[-1]`.
+
+    A voice turn ends with a `ModelRequest` carrying the `final_result`
+    acknowledgement, so the next turn's `UserPromptPart` is appended to that
+    request rather than placed in a new message. Seeding `TurnCursor.accumulated`
+    with the appended part keeps Stop hooks (`finish-nudge`, `memory-reviewer`)
+    seeing what the user asked on Turn 2 and beyond.
+    """
+    if not was_merged or not history:
+        return []
+    tail = history[-1]
+    parts = getattr(tail, "parts", None)
+    if (
+        not isinstance(parts, (list, tuple))
+        or len(parts) <= prior_tail_parts
+        or not is_dataclass(tail)
+    ):
+        return []
+    return [replace(tail, parts=list(parts[prior_tail_parts:]))]
 
 
 def _record_run_usage(

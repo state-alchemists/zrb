@@ -190,6 +190,14 @@ def test_a_stored_call_is_described_as_the_call_it_was():
     )
 
 
+def test_streamed_json_args_are_described_without_double_encoding():
+    """A provider may store `args` as JSON text; describing it yields the same
+    compact JSON object rather than a quoted string inside quotes."""
+    described = describe_output_call('{"spoken": "Done.", "body": "Detail."}')
+
+    assert described == 'final_result({"spoken": "Done.", "body": "Detail."})'
+
+
 def test_a_prose_reply_is_read_from_its_opening():
     """A reply written as prose names no line for the ear; the fallback is what a
     reply without a block has always had, not silence."""

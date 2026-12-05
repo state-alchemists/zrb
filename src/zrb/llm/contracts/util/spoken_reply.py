@@ -272,9 +272,11 @@ def describe_output_call(args: object, tool_name: str = OUTPUT_TOOL_NAME) -> str
     The screen renders a reply; everything else reads the call, so a Stop hook
     or a snapshot can tell that the answer was sent as `final_result` rather
     than written as prose. The arguments are compact JSON, the shape the model
-    wrote them in.
+    wrote them in; streamed JSON text is decoded first so it is not quoted twice.
     """
-    written = json.dumps(args, ensure_ascii=False, default=str)
+    mapping = _output_call_mapping(args)
+    payload = mapping if mapping is not None else args
+    written = json.dumps(payload, ensure_ascii=False, default=str)
     return f"{tool_name}({written})"
 
 

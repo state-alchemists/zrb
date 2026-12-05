@@ -4,7 +4,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from zrb.llm.contracts.config.limiter import LLMLimiter
+from zrb.llm.contracts.config.limiter import (
+    LLMLimiter,
+    is_turn_start,
+    remove_leading_output_returns,
+)
 
 
 class TestLLMLimiterTruncate:
@@ -203,3 +207,109 @@ class TestLLMLimiterAcquireWithNotifier:
 
         await acquire_with_timeout()
         assert notifier.called
+
+
+class TestVoiceTurnBoundaries:
+    """A voice turn ends with a `final_result` return merged ahead of the next
+    turn's prompt; trimming must still recognize that turn boundary."""
+
+    def test_merged_output_return_still_starts_a_turn(self):
+        from pydantic_ai.messages import ModelRequest, ToolReturnPart, UserPromptPart
+
+        merged = ModelRequest(
+            parts=[
+                ToolReturnPart(
+                    tool_name="final_result",
+                    content="Final result processed.",
+                    tool_call_id="f1",
+                ),
+                UserPromptPart(content="next question"),
+            ]
+        )
+        mid_turn = ModelRequest(
+            parts=[
+                ToolReturnPart(tool_name="Read", content="ok", tool_call_id="r1"),
+                UserPromptPart(content="mid-turn steer"),
+            ]
+        )
+
+        assert is_turn_start(merged) is True
+        assert is_turn_start(mid_turn) is False
+
+    def test_fit_context_window_drops_oldest_voice_turn_and_cleans_head(self):
+        from pydantic_ai.messages import (
+            ModelRequest,
+            ModelResponse,
+            ToolCallPart,
+            ToolReturnPart,
+            UserPromptPart,
+        )
+
+        limiter = LLMLimiter()
+        limiter.max_token_per_request = 120
+
+        history = [
+            ModelRequest(parts=[UserPromptPart(content="first " * 40)]),
+            ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="final_result",
+                        args={"spoken": "one", "body": "detail " * 40, "emotion": ""},
+                        tool_call_id="f1",
+                    )
+                ]
+            ),
+            ModelRequest(
+                parts=[
+                    ToolReturnPart(
+                        tool_name="final_result",
+                        content="Final result processed.",
+                        tool_call_id="f1",
+                    ),
+                    UserPromptPart(content="second"),
+                ]
+            ),
+            ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="final_result",
+                        args={"spoken": "two", "body": "short", "emotion": ""},
+                        tool_call_id="f2",
+                    )
+                ]
+            ),
+            ModelRequest(
+                parts=[
+                    ToolReturnPart(
+                        tool_name="final_result",
+                        content="Final result processed.",
+                        tool_call_id="f2",
+                    )
+                ]
+            ),
+        ]
+
+        fitted = limiter.fit_context_window(history, "third")
+
+        assert len(fitted) == 3
+        assert [type(p).__name__ for p in fitted[0].parts] == ["UserPromptPart"]
+        assert fitted[0].parts[0].content == "second"
+
+    def test_remove_leading_output_returns_leaves_unrelated_messages_alone(self):
+        from pydantic_ai.messages import ModelRequest, ToolReturnPart, UserPromptPart
+
+        only_return = [
+            ModelRequest(
+                parts=[
+                    ToolReturnPart(
+                        tool_name="final_result",
+                        content="Final result processed.",
+                        tool_call_id="f1",
+                    )
+                ]
+            )
+        ]
+        assert remove_leading_output_returns([]) == []
+        assert remove_leading_output_returns(only_return) == only_return
+        plain = [ModelRequest(parts=[UserPromptPart(content="hi")])]
+        assert remove_leading_output_returns(plain) == plain

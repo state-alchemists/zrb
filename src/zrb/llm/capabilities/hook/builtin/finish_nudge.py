@@ -143,10 +143,19 @@ async def _judge(context: HookContext, payload: dict[str, object]) -> str | None
 
 
 def _final_text(turn: object) -> str:
-    """The turn's last assistant text, or "" when it has none."""
+    """The turn's last assistant answer, or "" when it has none.
+
+    Includes both text parts and a stored `final_result` call so preamble prose
+    beside an output call never masks the structured answer itself.
+    """
+    from zrb.llm.contracts.util.spoken_reply import (  # lazy: zrb internal (heavy via transitive)
+        OUTPUT_TOOL_NAME,
+        describe_output_call,
+    )
     from zrb.llm.engine.agent.types import (  # lazy: zrb internal (heavy via transitive)
         ModelResponse,
         TextPart,
+        ToolCallPart,
     )
 
     if not isinstance(turn, (list, tuple)):
@@ -154,11 +163,15 @@ def _final_text(turn: object) -> str:
     for message in reversed(turn):
         if not isinstance(message, ModelResponse):
             continue
-        texts = [
-            part.content
-            for part in getattr(message, "parts", [])
-            if isinstance(part, TextPart) and isinstance(part.content, str)
-        ]
+        texts: list[str] = []
+        for part in getattr(message, "parts", []):
+            if isinstance(part, TextPart) and isinstance(part.content, str):
+                texts.append(part.content)
+            elif (
+                isinstance(part, ToolCallPart)
+                and getattr(part, "tool_name", None) == OUTPUT_TOOL_NAME
+            ):
+                texts.append(describe_output_call(part.args, OUTPUT_TOOL_NAME))
         return "\n".join(texts).strip()
     return ""
 

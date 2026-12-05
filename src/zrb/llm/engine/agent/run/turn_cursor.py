@@ -6,7 +6,7 @@ multi-round history; other fields are mutated directly by the loop."""
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, is_dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -47,6 +47,12 @@ class TurnCursor:
     # See `commit_round`'s docstring for why that distinction matters.
     accumulated: History = field(default_factory=list)
     round_baseline: int = field(default=0, repr=False)
+    # Parts already on `history[-1]` when `begin_round` snapshots the baseline.
+    # If `ensure_alternating_roles` merges this round's opening prompt into that
+    # trailing request (e.g. a Stop-hook continuation after a `final_result`
+    # acknowledgement), `commit_round` extracts the newly appended parts so
+    # `accumulated` still carries the round's prompt.
+    round_tail_parts: int = field(default=0, repr=False)
     # Names this turn — one `_execution_loop`, every round a Stop hook adds
     # included — for a hook keeping per-turn state (the Stop payload's
     # `turn_id`). Unique, unlike the run scope, which is the conversation's
@@ -97,6 +103,11 @@ class TurnCursor:
         record its length as this round's baseline for `commit_round`."""
         self.history = sanitized_history
         self.round_baseline = len(sanitized_history)
+        self.round_tail_parts = (
+            len(getattr(sanitized_history[-1], "parts", None) or ())
+            if sanitized_history
+            else 0
+        )
 
     def commit_round(self) -> None:
         """Fold this round's own new messages (since `begin_round`) into the
@@ -110,6 +121,17 @@ class TurnCursor:
         earlier round of a multi-round turn — exactly the turn a human had
         to approve a `Write` in.
         """
+        if self.round_baseline > 0 and len(self.run_history) >= self.round_baseline:
+            tail = self.run_history[self.round_baseline - 1]
+            parts = getattr(tail, "parts", None)
+            if (
+                isinstance(parts, (list, tuple))
+                and len(parts) > self.round_tail_parts
+                and is_dataclass(tail)
+            ):
+                self.accumulated.append(
+                    replace(tail, parts=list(parts[self.round_tail_parts :]))
+                )
         self.accumulated.extend(self.run_history[self.round_baseline :])
 
     def carry_forward(self) -> None:

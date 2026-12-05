@@ -472,7 +472,9 @@ class SpeechSession:
         for chunk in chunks:
             self._say(chunk, voice=voice)
 
-    def _speak_structured_reply(self, event_data: dict) -> HookResult | None:
+    def _speak_structured_reply(
+        self, event_data: dict, shown_reply: str | None = None
+    ) -> HookResult | None:
         """Speak the voice turn's fields, or return None for a legacy reply."""
         spoken = event_data.get("spoken")
         if not isinstance(spoken, str):
@@ -485,7 +487,11 @@ class SpeechSession:
             # Silence the model asked for and a line it forgot look the same
             # from here, and one that is never written down cannot be counted:
             # this is the denominator the ADR's miss rate needs.
-            shown = str(event_data.get("output") or "")
+            shown = (
+                shown_reply
+                if shown_reply is not None
+                else str(event_data.get("output") or "")
+            )
             logger.info(
                 "The reply named no line for the ear: "
                 f"{len(shown)} characters are shown and nothing is said."
@@ -549,7 +555,9 @@ class SpeechSession:
         if "reply" not in self._events:
             # Nothing to say here: a queued progress line is already stale.
             return HookResult(success=True)
-        structured = self._speak_structured_reply(event_data)
+        structured = self._speak_structured_reply(
+            event_data, shown_reply=context.last_assistant_message
+        )
         if structured is not None:
             self._note_body_cut_line(event_data)
             return structured
