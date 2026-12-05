@@ -163,8 +163,10 @@ class TestHookManagerRegistration:
         assert results[1].message == "P10"
 
     @pytest.mark.asyncio
-    async def test_a_prepended_hook_still_runs_behind_a_higher_priority(self, manager):
-        """A place in the list, not a promise: prepending is what a hook with no config has."""
+    async def test_a_hook_added_at_index_zero_still_runs_behind_a_higher_priority(
+        self, manager
+    ):
+        """A place in the list, not a promise: an index is what a hook with no config has."""
 
         async def prepended(ctx):
             return HookResult(success=True, output="prepended")
@@ -172,7 +174,7 @@ class TestHookManagerRegistration:
         async def high(ctx):
             return HookResult(success=True, output="high")
 
-        manager.prepend_hook(prepended, events=[HookEvent.SESSION_START])
+        manager.add_hook(prepended, events=[HookEvent.SESSION_START], index=0)
         manager.add_hook(
             high,
             config=HookConfig(
