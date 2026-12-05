@@ -786,108 +786,46 @@ async def _adopt_process(
     )
 
 
-_SEPARATOR_CHARS = "\n;&|"
+_SEPARATOR_CHARACTERS = set(";|&()\n")
 
-#: A `#` after one of these starts a word, and a word-starting `#` is a comment.
-_COMMENT_DELIMITERS = " \t\n;&|()<>"
-
-
-def _previous_non_space(command: str, index: int) -> str:
-    """The last non-space character before *index*, or '' at the start."""
-    for position in range(index - 1, -1, -1):
-        if not command[position].isspace():
-            return command[position]
-    return ""
+#: Operators that take a target, so the word after one belongs to them.
+_REDIRECT_OPERATORS = {">", ">>", "<", ">&", "<&", "&>", "&>>", ">|", "<<", "<<<"}
 
 
-def _is_redirection(command: str, index: int) -> bool:
-    """Whether the `&` or `|` at *index* belongs to a redirection.
+def _lex_command(command: str) -> list[str]:
+    """*command* as words and operators, quoted and commented the way a shell reads them.
 
-    `&>`/`&>>` must touch, but descriptor duplication allows a space after the
-    operator (`2>& 1`, `1<& 0`), so the character before `&` is found past
-    whitespace. `>|` is the noclobber override.
+    `shlex` in punctuation mode joins adjacent operators into one token, so `&>`
+    stays the redirect it is while `& >` is two, and it drops a comment to the end
+    of its line. The newline ending that comment goes with it, so a `;` is written
+    after every newline to keep the line boundary visible — a `sleep`, a comment,
+    and a command on the next line are three things, not one. A backslash-newline
+    is a continuation, joined before any of that.
     """
-    if command[index] == "&":
-        if index + 1 < len(command) and command[index + 1] == ">":
-            return True
-        return _previous_non_space(command, index) in (">", "<")
-    return _previous_non_space(command, index) == ">"
+    joined = command.replace("\\\n", " ")
+    lexer = shlex.shlex(
+        joined.replace("\n", "\n;"), posix=True, punctuation_chars="();<>|&\n"
+    )
+    lexer.whitespace = " \t"
+    lexer.whitespace_split = True
+    lexer.commenters = "#"
+    return list(lexer)
 
 
-def _is_comment_start(command: str, index: int) -> bool:
-    """Whether the `#` at *index* opens a comment rather than a word.
+def _is_operator(token: str) -> bool:
+    """Whether *token* is a control operator, not a word and not a redirection."""
+    return bool(token) and set(token) <= _SEPARATOR_CHARACTERS
 
-    A `#` comments out its line whenever it starts a word, so the separator or
-    redirection before it counts as a delimiter too (`sleep 30;# done`).
+
+def _has_command_substitution(token: str) -> bool:
+    """Whether *token* contains a command substitution the shell would run.
+
+    Quoting is gone by the time the token is read, so `"$(x)"` and `'$(x)'` look
+    alike while only the first runs a command. A token that could be either counts
+    as work: a wait moved to the background costs a handle, and a substitution
+    killed with the wait costs what it was doing.
     """
-    return index == 0 or command[index - 1] in _COMMENT_DELIMITERS
-
-
-def _skip_quoted(command: str, index: int) -> int:
-    """The index just past the quoted run that opens at *index*."""
-    quote = command[index]
-    position = index + 1
-    while position < len(command):
-        char = command[position]
-        if char == "\\" and quote == '"':
-            position += 2
-            continue
-        if char == quote:
-            return position + 1
-        position += 1
-    return len(command)
-
-
-def _skip_comment(command: str, index: int) -> int:
-    """The newline that ends the comment at *index*, else the end of the text."""
-    newline = command.find("\n", index)
-    return len(command) if newline == -1 else newline
-
-
-def _is_compound_command(command: str) -> bool:
-    """Whether *command* runs more than one command.
-
-    Scanned as text, not through `shlex` tokens: tokenization loses adjacency,
-    and adjacency is what tells `cmd &> file` (one redirection) from
-    `cmd & > file` (a background command, then a redirect). A quoted separator
-    belongs to its argument, a backslash escapes the next character, and a `#`
-    at the start of a word comments out its line — so an apostrophe in a
-    comment opens no quote. A separator counts only once a command follows it,
-    so a trailing comment or a comment-only line does not turn one command into
-    a script.
-    """
-    seen_command = False
-    seen_separator = False
-    index = 0
-    while index < len(command):
-        char = command[index]
-        if char in "'\"":
-            if seen_separator:
-                return True
-            seen_command = True
-            index = _skip_quoted(command, index)
-            continue
-        if char == "\\":
-            if seen_separator:
-                return True
-            seen_command = True
-            index += 2
-            continue
-        if char == "#" and _is_comment_start(command, index):
-            index = _skip_comment(command, index)
-            continue
-        if char in _SEPARATOR_CHARS and not _is_redirection(command, index):
-            if seen_command:
-                seen_separator = True
-                seen_command = False
-            index += 1
-            continue
-        if not char.isspace():
-            if seen_separator:
-                return True
-            seen_command = True
-        index += 1
-    return False
+    return "$(" in token or "`" in token
 
 
 def _is_deliberate_wait(command: str) -> bool:
@@ -902,14 +840,25 @@ def _is_deliberate_wait(command: str) -> bool:
     user asking for the turn. A redirection is part of the command, not a
     second one.
     """
-    stripped = command.strip().rstrip(";").rstrip()
-    try:
-        tokens = shlex.split(stripped, comments=True)
-    except ValueError:
-        tokens = stripped.split()
+    tokens = _lex_command(command)
+    while tokens and _is_operator(tokens[0]):
+        tokens.pop(0)
+    while tokens and _is_operator(tokens[-1]):
+        tokens.pop()
     if not tokens or os.path.basename(tokens[0]) != "sleep":
         return False
-    return not _is_compound_command(stripped)
+    index = 1
+    while index < len(tokens):
+        token = tokens[index]
+        if _is_operator(token) or _has_command_substitution(token):
+            return False
+        if token in _REDIRECT_OPERATORS:
+            index += 1
+            if index < len(tokens) and not _is_operator(tokens[index]):
+                index += 1
+            continue
+        index += 1
+    return True
 
 
 def _moved_to_background_note(handle: str, timeout: int, reason: str) -> str:

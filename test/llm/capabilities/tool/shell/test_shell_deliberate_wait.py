@@ -47,6 +47,7 @@ def adoption_enabled(monkeypatch):
         "sleep 30;",
         "sleep 30 ; ",
         "sleep 30\n",
+        "sleep 30 \\\n2>&1",
     ],
 )
 def test_a_command_that_is_only_a_sleep_is_a_deliberate_wait(command):
@@ -71,6 +72,10 @@ def test_a_command_that_is_only_a_sleep_is_a_deliberate_wait(command):
         "sleep 240 2>&1 | cat",
         "gh pr checks",
         "printf 'sleep 10;'",
+        "sleep 30 $(cat delay)",
+        'sleep 30 "$(sleep 600)"',
+        "sleep 30 $(sleep 600)",
+        "sleep 30 `date`",
         "",
         "   ",
     ],
