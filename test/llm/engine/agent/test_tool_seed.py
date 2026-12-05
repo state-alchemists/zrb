@@ -58,6 +58,27 @@ def test_a_config_written_between_two_runs_is_not_started(tmp_path):
         assert _count_toolsets(toolset_factories) == 0
 
 
+def test_monitor_process_is_seeded_visible():
+    """A handle is only useful to a model that can see the call that reads it.
+
+    `Shell` is seeded loaded, and the handle comes from `Shell(background=True)`
+    in the same turn. Deferred, `MonitorProcess` sat on the far side of a
+    `search_tools` round: the model started a command, could not see the tool
+    that waits on it, and searched for what it already had.
+    """
+    factories, _ = seed_tool_factories()
+
+    tools = [tool for factory in factories for tool in _as_list(factory(None))]
+    by_name = {getattr(tool, "name", ""): tool for tool in tools}
+
+    assert by_name["MonitorProcess"].defer_loading is False
+
+
+def _as_list(built):
+    """A factory may answer with one tool or a list of them."""
+    return built if isinstance(built, list) else [built]
+
+
 def _count_toolsets(toolset_factories) -> int:
     """How many toolsets the seed's per-run factories build.
 

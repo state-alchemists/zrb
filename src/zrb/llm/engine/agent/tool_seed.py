@@ -146,7 +146,11 @@ def seed_tool_factories() -> tuple[list, list]:
         lambda ctx: create_activate_skill_tool(),
         # SearchSkill reaches the part of the catalogue the prompt truncates.
         lambda ctx: create_search_skill_tool(),
-        lambda ctx: Tool(create_monitor_process_tool(), defer_loading=True),
+        # Seeded visible, like `Shell` above: a handle is only worth having to a
+        # turn that can read it, and the handle comes from `Shell(background=True)`
+        # in that same turn. Deferred, the reader was one `search_tools` round
+        # behind the process it was meant to wait on.
+        lambda ctx: Tool(create_monitor_process_tool(), defer_loading=False),
     ]
     toolset_factories: list["Callable[[AnyContext], Any]"] = [
         # Reloaded per run. The loader honours only a config this process has
