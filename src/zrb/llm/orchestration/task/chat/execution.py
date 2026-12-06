@@ -247,8 +247,9 @@ class ChatExecution:
             system_prompt=llm_chat_task.system_prompt,
             prompt_manager=llm_chat_task.prompt_manager,
             active_skills=llm_chat_task.active_skills,
-            tools=resolved_tools,
+            tools=[],
             toolsets=resolved_toolsets,
+            tool_factories=[_chat_tool_surface(llm_chat_task, ctx)],
             history_processors=llm_chat_task.history_processors,
             capabilities=capabilities,
             llm_limiter=llm_chat_task.llm_limiter,
@@ -386,6 +387,17 @@ class ChatExecution:
     def get_model(self, ctx: AnyContext) -> str | Model:
         """Resolve the model for this run, falling back to `CFG.LLM_MODEL`."""
         return resolve_model(ctx, self._llm_chat_task.model)
+
+
+def _chat_tool_surface(
+    llm_chat_task: "LLMChatTask", ctx: AnyContext
+) -> "Callable[[AnyContext], list[Tool | ToolFuncEither]]":
+    """The chat's tool surface, resolved again for every turn against the chat's context."""
+
+    def _surface(_turn_ctx: AnyContext) -> "list[Tool | ToolFuncEither]":
+        return resolve_all_tools(ctx, llm_chat_task.tools, llm_chat_task.tool_factories)
+
+    return _surface
 
 
 def _make_should_skip_approval(ctx, llm_chat_task, cap_by_name):
