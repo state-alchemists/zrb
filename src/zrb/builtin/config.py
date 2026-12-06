@@ -15,7 +15,7 @@ _INDENT = "    "
 _MIN_WIDTH = 60
 
 
-class _Entry(NamedTuple):
+class _ConfigEntry(NamedTuple):
     env_var: str
     value: str
     default: str
@@ -24,12 +24,86 @@ class _Entry(NamedTuple):
     description: str
 
 
-def _terminal_width() -> int:
-    """Usable width, floored so a narrow or unknown terminal still reads."""
-    return max(shutil.get_terminal_size(fallback=(100, 24)).columns, _MIN_WIDTH)
+@make_task(
+    name="explain",
+    description="📖 Show configuration reference",
+    input=StrInput(
+        name="keyword",
+        description="Filter by name or description (optional)",
+        prompt="Keyword to filter (leave empty for all)",
+        default="",
+        always_prompt=False,
+    ),
+    retries=0,
+    group=config_group,
+    alias="explain",
+)
+def explain_config(ctx: AnyContext) -> None:
+    entries = _get_entries(ctx.input.keyword)
+    if not entries:
+        ctx.print("No matching configuration entries found.")
+        return
+    if len(entries) == 1:
+        ctx.print(_render_detail(entries[0]), plain=True)
+        return
+    ctx.print(_render_entries(entries), plain=True)
 
 
-def _render_entries(entries: list[_Entry]) -> str:
+def _get_entries(keyword: str) -> list[_ConfigEntry]:
+    """Every config field whose name or description matches *keyword*."""
+    entries: list[_ConfigEntry] = []
+    seen: set[str] = set()
+    normalized = keyword.lower()
+    for cls in type(CFG).__mro__:
+        for name, field in vars(cls).items():
+            if not isinstance(field, EnvField) or name in seen:
+                continue
+            seen.add(name)
+            entry = _get_entry(name, field)
+            if _should_include_entry(entry, normalized):
+                entries.append(entry)
+    return sorted(entries, key=lambda entry: entry.env_var)
+
+
+def _get_entry(name: str, field: EnvField) -> _ConfigEntry:
+    value, default = _get_display_value(name, field)
+    description = (field.__doc__ or "").replace("{ENV_PREFIX}", CFG.ENV_PREFIX)
+    return _ConfigEntry(
+        env_var=field.env_key(CFG.ENV_PREFIX),
+        value=value,
+        default=default,
+        is_set=_has_env_value(field),
+        is_secret=field.secret,
+        description=description,
+    )
+
+
+def _get_display_value(name: str, field: EnvField) -> tuple[str, str]:
+    """A field's display value and default, or ``("(error)", "")`` if unreadable."""
+    try:
+        raw = getattr(CFG, name)
+        if field.secret:
+            return ("[set]" if raw not in (None, "") else "[unset]"), ""
+        value = "" if raw is None else field.serialize(raw)
+        return value, field.get_default(CFG)
+    except (ValueError, TypeError):
+        return "(error)", ""
+
+
+def _has_env_value(field: EnvField) -> bool:
+    """Whether a non-empty env var chose this setting; empty reads as default."""
+    return any(os.environ.get(key) for key in field.get_read_keys(CFG.ENV_PREFIX))
+
+
+def _should_include_entry(entry: _ConfigEntry, keyword: str) -> bool:
+    return (
+        not keyword
+        or keyword in entry.env_var.lower()
+        or keyword in entry.description.lower()
+    )
+
+
+def _render_entries(entries: list[_ConfigEntry]) -> str:
     """Render entries as a definition list, one knob per block::
 
         ENV_PREFIX_LLM_MODEL = openai:gpt-5.6-luna (set)
@@ -41,24 +115,15 @@ def _render_entries(entries: list[_Entry]) -> str:
     Names run to 52 characters, too wide for columns. Each description line
     wraps independently, preserving bulleted lists.
     """
-    width = _terminal_width()
-    truncated_any = False
+    width = _get_terminal_width()
     blocks: list[str] = []
+    truncated = False
     for entry in entries:
-        source = _source_label(entry)
-        flat, was_truncated = _one_line_value(
-            entry.value, width - len(entry.env_var) - len(source) - 4
-        )
-        truncated_any = truncated_any or was_truncated
-        header = stylize_cyan(entry.env_var)
-        if flat:
-            header = f"{header} = {stylize_green(flat)}"
-        header = f"{header} {stylize_muted(source)}"
-        lines = [header]
-        lines.extend(_wrap_description(entry.description, width))
-        blocks.append("\n".join(lines))
+        block, was_truncated = _render_entry(entry, width)
+        blocks.append(block)
+        truncated = truncated or was_truncated
     rendered = "\n\n".join(blocks)
-    if truncated_any:
+    if truncated:
         rendered += "\n\n" + stylize_muted(
             f"Some values are shortened. Run `{CFG.ROOT_GROUP_NAME} config explain <NAME>` "
             "for one knob to see its full value."
@@ -66,35 +131,47 @@ def _render_entries(entries: list[_Entry]) -> str:
     return rendered
 
 
-def _render_detail(entry: _Entry) -> str:
+def _render_entry(entry: _ConfigEntry, width: int) -> tuple[str, bool]:
+    source = _get_source_label(entry)
+    value, was_truncated = _get_one_line_value(
+        entry.value, width - len(entry.env_var) - len(source) - 4
+    )
+    header = stylize_cyan(entry.env_var)
+    if value:
+        header = f"{header} = {stylize_green(value)}"
+    header = f"{header} {stylize_muted(source)}"
+    lines = [header, *_wrap_description(entry.description, width)]
+    return "\n".join(lines), was_truncated
+
+
+def _render_detail(entry: _ConfigEntry) -> str:
     """Full, untruncated view of a single knob.
 
     Shown when a filter narrows to one entry; value lines are verbatim, so a
     multi-line value such as ``ENV_PREFIX_BANNER`` keeps its shape.
     """
     lines = [stylize_cyan(entry.env_var), ""]
-    lines.append(stylize_muted(f"Value {_source_label(entry)}:"))
-    lines.extend(_verbatim_lines(entry.value))
+    lines.append(stylize_muted(f"Value {_get_source_label(entry)}:"))
+    lines.extend(_get_verbatim_lines(entry.value))
     if entry.is_set and not entry.is_secret:
         lines.extend(["", stylize_muted("Default:")])
-        lines.extend(_verbatim_lines(entry.default))
+        lines.extend(_get_verbatim_lines(entry.default))
     if entry.description.strip():
         lines.extend(["", stylize_muted("Description:")])
-        lines.extend(_wrap_description(entry.description, _terminal_width()))
+        lines.extend(_wrap_description(entry.description, _get_terminal_width()))
     return "\n".join(lines)
 
 
-def _verbatim_lines(value: str) -> list[str]:
-    if value == "":
-        return [f"{_INDENT}{stylize_muted('(empty)')}"]
-    return [f"{_INDENT}{stylize_green(line)}" for line in value.splitlines()]
+def _get_terminal_width() -> int:
+    """Usable width, floored so a narrow or unknown terminal still reads."""
+    return max(shutil.get_terminal_size(fallback=(100, 24)).columns, _MIN_WIDTH)
 
 
-def _source_label(entry: _Entry) -> str:
+def _get_source_label(entry: _ConfigEntry) -> str:
     return "(set)" if entry.is_set else "(default)"
 
 
-def _one_line_value(value: str, budget: int) -> tuple[str, bool]:
+def _get_one_line_value(value: str, budget: int) -> tuple[str, bool]:
     """Collapse *value* to a single line within *budget*, flagging truncation."""
     flat = " ".join(value.split())
     budget = max(budget, 20)
@@ -122,65 +199,7 @@ def _wrap_description(description: str, width: int) -> list[str]:
     return out
 
 
-def _collect_entries(keyword: str) -> list[_Entry]:
-    seen: set[str] = set()
-    entries: list[_Entry] = []
-    kw = keyword.lower()
-
-    for cls in type(CFG).__mro__:
-        for attr_name, attr_val in vars(cls).items():
-            if not isinstance(attr_val, EnvField) or attr_name in seen:
-                continue
-            seen.add(attr_name)
-            env_var = attr_val.env_key(CFG.ENV_PREFIX)
-            default = ""
-            try:
-                raw = getattr(CFG, attr_name)
-                if attr_val.secret:
-                    # Never display a secret; only whether it is configured.
-                    value = "[set]" if raw not in (None, "") else "[unset]"
-                else:
-                    value = "" if raw is None else attr_val.serialize(raw)
-                    default = attr_val.get_default(CFG)
-            except Exception:
-                value = "(error)"
-            description = (attr_val.__doc__ or "").replace(
-                "{ENV_PREFIX}", CFG.ENV_PREFIX
-            )
-            if kw and kw not in env_var.lower() and kw not in description.lower():
-                continue
-            # An empty value reads as the default, so it is not a choice.
-            is_set = any(
-                os.environ.get(key) for key in attr_val.get_read_keys(CFG.ENV_PREFIX)
-            )
-            entries.append(
-                _Entry(env_var, value, default, is_set, attr_val.secret, description)
-            )
-
-    return sorted(entries, key=lambda entry: entry.env_var)
-
-
-@make_task(
-    name="explain",
-    description="📖 Show configuration reference",
-    input=StrInput(
-        name="keyword",
-        description="Filter by name or description (optional)",
-        prompt="Keyword to filter (leave empty for all)",
-        default="",
-        always_prompt=False,
-    ),
-    retries=0,
-    group=config_group,
-    alias="explain",
-)
-def explain_config(ctx: AnyContext) -> None:
-    entries = _collect_entries(ctx.input.keyword)
-    if not entries:
-        ctx.print("No matching configuration entries found.")
-        return
-    # One match: show it in full, nothing elided.
-    if len(entries) == 1:
-        ctx.print(_render_detail(entries[0]), plain=True)
-        return
-    ctx.print(_render_entries(entries), plain=True)
+def _get_verbatim_lines(value: str) -> list[str]:
+    if value == "":
+        return [f"{_INDENT}{stylize_muted('(empty)')}"]
+    return [f"{_INDENT}{stylize_green(line)}" for line in value.splitlines()]
