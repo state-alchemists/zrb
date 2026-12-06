@@ -4,9 +4,11 @@ A browser is expensive to open and worth keeping: the cookies, the signed-in tab
 and the page a previous call navigated to are the state the next call builds on.
 One session is opened on the first tool call and held until the process exits, on
 a thread of its own — a tool call runs on the agent's event loop, and a second
-run in the same process would break a browser bound to the first. An action
-crosses to that thread through `run_page_action`, which is synchronous on
-purpose: a tool awaits it via `run_blocking`, so the agent's loop stays free.
+run in the same process would break a browser bound to the first. A window that
+was closed under it is not the end of the session: the next call opens a
+replacement. An action crosses to that thread through `run_page_action`, which
+is synchronous on purpose: a tool awaits it via `run_blocking`, so the agent's
+loop stays free.
 
 The browser is a Chromium zrb launches with the persistent profile under
 `CFG.LLM_BROWSER_PROFILE_DIR`. Every connection is pinned through the loopback
@@ -67,6 +69,22 @@ def _browser_errors() -> tuple[type[BaseException], ...]:
     except ImportError:
         return (OSError, ValueError)
     return (Error, OSError, ValueError)
+
+
+def _is_page_closed(page: "Page") -> bool:
+    """Whether *page* is gone: a tab closed, or a browser closed under it.
+
+    A connector that is not Playwright need not answer `is_closed` at all, and an
+    unknown answer counts as alive: relaunching on every action would cost the
+    session's cookies, tabs and login for no failure to report.
+    """
+    is_closed = getattr(page, "is_closed", None)
+    if not callable(is_closed):
+        return False
+    try:
+        return bool(is_closed())
+    except _browser_errors():
+        return True
 
 
 def get_browser_profile_dir() -> Path:
@@ -210,14 +228,41 @@ class BrowserSession:
         return self._action_lock
 
     async def _get_page(self) -> "Page":
-        """The page to act on, launching the browser once when it is not up yet."""
-        if self._handle is None:
-            if self._launch_lock is None:
-                self._launch_lock = asyncio.Lock()
-            async with self._launch_lock:
-                if self._handle is None:
-                    self._handle = await self._open_page()
-        return self._handle.page
+        """The page to act on, launching the browser when there is none or its page is gone.
+
+        A person closing the window is not a failure the session has to live with:
+        the page under the handle is checked before it is handed out, so the next
+        action opens a browser of its own instead of driving a closed one forever.
+        """
+        handle = self._live_handle()
+        if handle is not None:
+            return handle.page
+        if self._launch_lock is None:
+            self._launch_lock = asyncio.Lock()
+        async with self._launch_lock:
+            handle = self._live_handle()
+            if handle is None:
+                await self._forget_dead_handle()
+                handle = await self._open_page()
+                self._handle = handle
+        return handle.page
+
+    def _live_handle(self) -> BrowserPageHandle | None:
+        """The handle whose page can still be driven, or `None`."""
+        handle = self._handle
+        if handle is None or _is_page_closed(handle.page):
+            return None
+        return handle
+
+    async def _forget_dead_handle(self) -> None:
+        """Close what a dead browser left behind, then let go of it."""
+        handle, self._handle = self._handle, None
+        if handle is None:
+            return
+        try:
+            await handle.close()
+        except (*_browser_errors(), RuntimeError):
+            CFG.LOGGER.debug("A closed browser did not close again", exc_info=True)
 
     def _join_close(self, loop: asyncio.AbstractEventLoop, handle: BrowserPageHandle):
         """Close *handle* on *loop*, and give up rather than wedge on exit."""
@@ -337,11 +382,26 @@ def _owned_close(
     """How the agent's own browser is closed: the profile, the proxy, the driver."""
 
     async def _close() -> None:
-        await context.close()
-        await proxy.close()
-        await playwright.stop()
+        await _close_all(context.close, proxy.close, playwright.stop)
 
     return _close
+
+
+async def _close_all(*closers: Callable[[], Awaitable[None]]) -> None:
+    """Close every resource, and report the first failure only after the last try.
+
+    A browser that closed under its context makes `context.close()` raise, and
+    the proxy and the driver behind it belong to the same launch: stopping at the
+    first failure would leave both running for the rest of the session.
+    """
+    failure: BaseException | None = None
+    for close in closers:
+        try:
+            await close()
+        except (*_browser_errors(), RuntimeError) as error:
+            failure = failure or error
+    if failure is not None:
+        raise failure
 
 
 async def _first_page(context: "BrowserContext") -> "Page":

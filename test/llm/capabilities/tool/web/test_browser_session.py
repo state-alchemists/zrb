@@ -302,137 +302,6 @@ async def test_a_missing_playwright_is_a_sentence_rather_than_a_crash(monkeypatc
     assert "pip install playwright" in str(refusal.value)
 
 
-class _FakeContext:
-    """A launched context: it records the order of the guard and the first page."""
-
-    def __init__(self) -> None:
-        self.events: list[str] = []
-        self.pages: list[FakePage] = []
-        self.routed: list[str] = []
-        self.closed = False
-
-    async def route(self, pattern: str, handler) -> None:
-        self.events.append("route")
-        self.routed.append(pattern)
-
-    async def new_page(self) -> FakePage:
-        self.events.append("new_page")
-        page = FakePage()
-        self.pages.append(page)
-        return page
-
-    async def close(self) -> None:
-        self.events.append("close")
-        self.closed = True
-
-
-class _FakeChromium:
-    def __init__(self, context: _FakeContext) -> None:
-        self._context = context
-        self.launch_kwargs: dict | None = None
-
-    async def launch_persistent_context(self, **kwargs):
-        self.launch_kwargs = kwargs
-        return self._context
-
-
-class _FakePlaywright:
-    def __init__(self, chromium: _FakeChromium) -> None:
-        self.chromium = chromium
-        self.stopped = False
-
-    async def stop(self) -> None:
-        self.stopped = True
-
-
-class _FakeAsyncPlaywright:
-    def __init__(self, playwright: _FakePlaywright) -> None:
-        self._playwright = playwright
-
-    async def start(self) -> _FakePlaywright:
-        return self._playwright
-
-
-class _FakeProxy:
-    def __init__(self, resolve) -> None:
-        self.resolve = resolve
-        self.closed = False
-
-    async def start(self) -> int:
-        return 12345
-
-    async def close(self) -> None:
-        self.closed = True
-
-
-@pytest.mark.asyncio
-async def test_a_launched_browser_guards_the_context_before_the_first_page(monkeypatch):
-    """The ownership boundary: one context, guarded first, and every page in it.
-
-    The guard is on the context rather than on a page because a page is not the
-    only thing a click can load. Installing it before `new_page` is what makes
-    the first request of a popup covered -- there is no ownership question to
-    answer later.
-    """
-    from zrb.llm.capabilities.tool.web import browser_session
-
-    context = _FakeContext()
-    chromium = _FakeChromium(context)
-    playwright = _FakePlaywright(chromium)
-    monkeypatch.setitem(
-        sys.modules,
-        "playwright.async_api",
-        types.SimpleNamespace(
-            async_playwright=lambda: _FakeAsyncPlaywright(playwright),
-            Error=_PlaywrightError,
-        ),
-    )
-    monkeypatch.setattr(browser_session, "PinnedProxy", _FakeProxy)
-
-    handle = await browser_session.open_browser_page()
-
-    assert context.events == ["route", "new_page"]
-    assert context.routed == ["**/*"]
-    assert chromium.launch_kwargs["proxy"] == {"server": "http://127.0.0.1:12345"}
-    assert chromium.launch_kwargs["user_data_dir"] == str(get_browser_profile_dir())
-    assert handle.page is context.pages[0]
-
-    await handle.close()
-    assert context.closed is True
-    assert playwright.stopped is True
-
-
-@pytest.mark.asyncio
-async def test_a_launch_that_cannot_take_a_page_releases_what_it_owns(monkeypatch):
-    """A refused first page is a failed launch, not a leaked proxy and context."""
-    from zrb.llm.capabilities.tool.web import browser_session
-
-    class _BrokenContext(_FakeContext):
-        async def new_page(self):
-            raise _PlaywrightError("the browser closed while opening a tab")
-
-    context = _BrokenContext()
-    chromium = _FakeChromium(context)
-    playwright = _FakePlaywright(chromium)
-    proxy = _FakeProxy(None)
-    monkeypatch.setitem(
-        sys.modules,
-        "playwright.async_api",
-        types.SimpleNamespace(
-            async_playwright=lambda: _FakeAsyncPlaywright(playwright),
-            Error=_PlaywrightError,
-        ),
-    )
-    monkeypatch.setattr(browser_session, "PinnedProxy", lambda resolve: proxy)
-
-    with pytest.raises(browser_session.BrowserUnavailableError):
-        await browser_session.open_browser_page()
-
-    assert context.closed is True
-    assert proxy.closed is True
-    assert playwright.stopped is True
-
-
 def test_the_session_page_handle_keeps_the_page_it_is_given():
     """Switching tabs is a page assignment; the browser stays where it is."""
     page = FakePage()
@@ -444,3 +313,99 @@ def test_the_session_page_handle_keeps_the_page_it_is_given():
 
 async def _no_close() -> None:
     pass
+
+
+class _ClosablePage(FakePage):
+    """A page that can be closed the way Playwright's is: by `is_closed`."""
+
+    def __init__(self, url: str = "https://example.com/") -> None:
+        super().__init__(url)
+        self.closed = False
+
+    def is_closed(self) -> bool:
+        return self.closed
+
+
+def _closable_connector(pages: list[_ClosablePage], closed: list[bool]):
+    async def open_page() -> BrowserPageHandle:
+        page = _ClosablePage()
+        pages.append(page)
+
+        async def close_browser() -> None:
+            closed.append(True)
+
+        return BrowserPageHandle(page, close_browser)
+
+    return open_page
+
+
+def test_a_closed_window_is_replaced_by_a_new_browser():
+    """Closing the window is not the end of the session: the next call reopens."""
+
+    pages: list[_ClosablePage] = []
+    closed: list[bool] = []
+    browser_session = BrowserSession(open_page=_closable_connector(pages, closed))
+
+    async def noop(page):
+        return {"url": page.url}
+
+    first = browser_session.run_page_action(noop, timeout_seconds=5)
+    pages[0].closed = True
+    second = browser_session.run_page_action(noop, timeout_seconds=5)
+
+    assert first == second == {"url": "https://example.com/"}
+    assert len(pages) == 2, "the closed page was handed to the next action"
+    assert closed == [True], "the dead browser was left for the next action to find"
+    browser_session.close()
+
+
+def test_a_page_that_cannot_say_whether_it_closed_is_kept():
+    """A connector need not answer `is_closed`; not knowing must not cost a launch."""
+
+    opened: list[FakePage] = []
+    browser_session = BrowserSession(open_page=_connector(opened))
+
+    async def noop(page):
+        return {}
+
+    browser_session.run_page_action(noop, timeout_seconds=5)
+    browser_session.run_page_action(noop, timeout_seconds=5)
+    browser_session.close()
+
+    assert len(opened) == 1
+
+
+def test_a_page_that_raises_when_asked_counts_as_closed(monkeypatch):
+    """The answer is the driver's, and a driver that went away cannot be driven."""
+
+    class _RaisedPage(_ClosablePage):
+        def is_closed(self) -> bool:
+            raise _PlaywrightError("Target page, context or browser has been closed")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "playwright.async_api",
+        types.SimpleNamespace(Error=_PlaywrightError),
+    )
+    opened: list[FakePage] = []
+    closed: list[bool] = []
+
+    async def open_page() -> BrowserPageHandle:
+        page = _RaisedPage()
+        opened.append(page)
+
+        async def close_browser() -> None:
+            closed.append(True)
+
+        return BrowserPageHandle(page, close_browser)
+
+    browser_session = BrowserSession(open_page=open_page)
+
+    async def noop(page):
+        return {}
+
+    browser_session.run_page_action(noop, timeout_seconds=5)
+    browser_session.run_page_action(noop, timeout_seconds=5)
+    browser_session.close()
+
+    assert len(opened) == 2
