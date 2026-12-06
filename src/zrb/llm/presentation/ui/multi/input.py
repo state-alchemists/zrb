@@ -169,7 +169,7 @@ class MultiUIInput(MultiUIStreaming, MultiUITurnControl):
         """Process jobs from shared queue sequentially."""
         while True:
             try:
-                entry = await self._message_queue.get()
+                entry = await self._message_queue.get_ready()
                 try:
                     await settle_previous_job(self._running_llm_task)
                     await self._run_job(entry)

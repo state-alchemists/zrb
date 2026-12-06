@@ -168,8 +168,8 @@ async def test_multi_ui_submit_message_and_stream(multi_ui):
     # Start message processor loop manually for test
     task = asyncio.create_task(multi_ui.process_messages_loop())
 
-    # Wait for processing
-    await asyncio.sleep(0.05)
+    # Wait for processing (past the paste-merge settle window)
+    await asyncio.wait_for(multi_ui.message_queue.join(), timeout=5)
 
     # _last_result_data is internal, but last_output property should reflect it
     # We'll check via mock side effect or just by calling it

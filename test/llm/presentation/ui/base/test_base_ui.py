@@ -33,14 +33,15 @@ async def test_submit_user_message_processing(base_ui):
         # Start the loop task
         task = asyncio.create_task(base_ui.process_messages_loop())
 
-        # Wait for the job to be picked up
-        for _ in range(10):
-            if mock_stream.called:
-                break
-            await asyncio.sleep(0.01)
+        # Wait for the job to be picked up (past the paste-merge settle window)
+        await asyncio.wait_for(base_ui.effective_message_queue.join(), timeout=5)
 
         assert mock_stream.called
         task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 
 @pytest.mark.asyncio
