@@ -14,6 +14,7 @@ from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.shell import capture as capture_mod
 from zrb.llm.capabilities.tool.shell import command as shell_mod
 from zrb.llm.capabilities.tool.shell import run_shell_command
+from zrb.llm.capabilities.tool.shell.background import get_shell_background_registry
 
 # The interpreter running the suite, spelled for a POSIX shell: Windows has no
 # `python3` on PATH, and its executable path is full of backslashes the shell
@@ -271,12 +272,19 @@ async def test_run_shell_command_dump_failure_is_best_effort(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_run_shell_command_timeout():
-    # A command that outruns its timeout is terminated; the result reports the
-    # timeout, the "(timed out)" exit code, and a follow-up suggestion.
+    # A command that outruns its timeout moves to the background; the result
+    # names the handle and tells the model not to start a second copy. The
+    # kill-at-timeout path is pinned in test_shell_output.py, with adoption off.
     res = await run_shell_command("sleep 5", timeout=1)
-    assert "timed out" in res
-    assert "(timed out)" in res
-    assert "[SYSTEM SUGGESTION]" in res
+    handle_line = re.search(r"Handle: (\S+)", res)
+    assert handle_line is not None, "the adopted command reported no handle"
+    handle = handle_line.group(1)
+    try:
+        assert "(moved to background after 1s)" in res
+        assert "[SYSTEM SUGGESTION]" in res
+        assert "Do not run the command again" in res
+    finally:
+        await get_shell_background_registry().kill(handle)
 
 
 @pytest.mark.asyncio

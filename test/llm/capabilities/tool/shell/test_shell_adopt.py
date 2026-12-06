@@ -245,13 +245,16 @@ async def test_an_adopted_flood_keeps_one_complete_spill_file(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_a_sleep_still_dies_at_its_timeout():
-    """A delay is the work: backgrounding it would let the next command run
-    before the wait it was waiting for was over."""
+async def test_a_sleep_is_adopted_at_its_timeout():
+    """A delay gets no exception: killing it returned nothing and let the next
+    command run early anyway, while the adopted process hands back a handle."""
     result = await run_shell_command("sleep 30", timeout=1)
 
-    assert "(timed out)" in result
-    assert "Handle:" not in result
+    handle = _handle(result)
+    try:
+        assert "(moved to background after 1s)" in result
+    finally:
+        await get_shell_background_registry().kill(handle)
 
 
 @pytest.mark.asyncio
