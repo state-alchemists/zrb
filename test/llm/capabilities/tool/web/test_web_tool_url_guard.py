@@ -9,8 +9,8 @@ from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.web import open_web_page
 from zrb.llm.capabilities.tool.web.tools import (
     UnsafeWebUrlError,
-    _install_page_request_guard,
     get_web_page_response,
+    install_request_guard,
     refuse_unsafe_web_url,
 )
 
@@ -265,7 +265,7 @@ async def test_open_web_page_refuses_a_public_to_private_redirect_on_the_pinned_
 async def test_browser_page_guard_aborts_private_requests_and_allows_public_ones():
     page = MagicMock()
     page.route = AsyncMock()
-    await _install_page_request_guard(page)
+    await install_request_guard(page)
     guard = page.route.call_args.args[1]
 
     private_route = _FakeRoute("http://169.254.169.254/latest/meta-data/")
@@ -286,7 +286,7 @@ async def test_browser_page_guard_revalidates_a_host_whose_dns_answer_changes():
     answers a private address instead of reusing the first verdict."""
     page = MagicMock()
     page.route = AsyncMock()
-    await _install_page_request_guard(page)
+    await install_request_guard(page)
     guard = page.route.call_args.args[1]
 
     def answer(address: str):
