@@ -138,9 +138,19 @@ async def test_skip_sandbox_escape_hatch_works(tmp_path, outside_dir):
 @pytest.mark.asyncio
 @needs_any_sandbox
 async def test_timeout_kill_still_terminates_under_sandbox(tmp_path):
+    """Only a private PID namespace forces the kill.
+
+    There adoption is off because the sandbox's processes die with it and their
+    PIDs are not host PIDs, so a timeout has nowhere to move the command. A
+    sandbox that keeps host PIDs — sandbox-exec on macOS — adopts like any
+    other run, and this test has nothing to assert.
+    """
     proj = tmp_path / "proj"
     proj.mkdir()
-    token = current_sandbox_policy.set(_policy(tmp_path))
+    policy = _policy(tmp_path)
+    if not has_private_pid_namespace(policy):
+        pytest.skip("this sandbox keeps host PIDs, so a timeout adopts instead")
+    token = current_sandbox_policy.set(policy)
     try:
         result = await run_shell_command("sleep 30", timeout=2)
     finally:

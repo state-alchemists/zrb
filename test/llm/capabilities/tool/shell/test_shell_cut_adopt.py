@@ -119,21 +119,25 @@ async def test_the_report_says_the_turn_needs_the_command_out_of_the_way(tmp_pat
 
 
 @pytest.mark.asyncio
-async def test_a_cut_leaves_a_deliberate_wait_alone(tmp_path):
-    """`sleep` is a delay the caller wrote on purpose: there is nothing to move
-    it aside for, and killing it would throw the wait away."""
+async def test_a_cut_moves_a_bare_sleep_too():
+    """A delay is the one command with nothing to throw away, so the turn comes
+    back the moment the user asks for it and the sleep keeps running."""
     signal = ShellCutSignal()
     token = current_shell_cut_signal.set(signal)
     try:
-        running = asyncio.ensure_future(run_shell_command("sleep 1.2", timeout=60))
+        running = asyncio.ensure_future(run_shell_command("sleep 5", timeout=60))
         await asyncio.sleep(0.3)
         signal.cut()
-        result = await asyncio.wait_for(running, 20)
+        result = await asyncio.wait_for(running, 10)
     finally:
         current_shell_cut_signal.reset(token)
 
-    assert "Handle:" not in result
-    assert "0" in result
+    handle = _handle(result)
+    try:
+        assert "(moved to background so the turn could continue)" in result
+        assert "instead of holding the turn" in result
+    finally:
+        await get_shell_background_registry().kill(handle)
 
 
 @pytest.mark.asyncio

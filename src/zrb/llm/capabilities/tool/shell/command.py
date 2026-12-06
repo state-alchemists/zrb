@@ -2,7 +2,6 @@ import asyncio
 import codecs
 import os
 import platform
-import shlex
 import tempfile
 import time
 from collections.abc import Callable
@@ -122,10 +121,10 @@ async def run_shell_command(
 
     A command that outruns its ``timeout`` is not killed: it moves to the
     background and the result carries a handle, so the work it already did is
-    not lost and no second copy has to be started. A command that is only a
-    ``sleep`` is the exception — a delay is the work, so it is still killed. A
-    ``sleep`` that guards later work in the same call (``sleep 240; gh pr
-    checks``) is a poll, not a delay, and moves like any other command.
+    not lost and no second copy has to be started. A delay moves the same way —
+    to wait for something, start it with ``background=True`` and call
+    ``MonitorProcess(wait=N)``, because a ``sleep`` past the timeout buys a
+    handle and waits for nothing.
     While the Linux sandbox gives a command its own PID namespace, background
     shells are refused, a timed-out command is killed instead, and its
     namespace-local PIDs are not reported as background PIDs (they are not
@@ -694,13 +693,14 @@ async def _wait_for_exit_or_adopt(
                         print_method=CFG.LOGGER.warning,
                     )
                 return MOVE_TIMEOUT, handle
-            if not _can_adopt(command, allow_adopt=allow_adopt):
-                # Nothing to step aside for: the wait is the work, or adoption
-                # is off. Killing it is not what the user asked for, so keep
-                # waiting — the deadline still applies. `done` holds something
-                # that is not the drain, and the cut wait is the only other
-                # waiter, so the cut is what ended this round: drop it and wait
-                # for the next one. `_stop` takes a None cut as nothing to stop.
+            if not _can_adopt(allow_adopt=allow_adopt):
+                # Nothing to step aside for: adoption is off, or the sandbox
+                # makes an adopted process untrackable. Killing it is not what
+                # the user asked for, so keep waiting — the deadline still
+                # applies. `done` holds something that is not the drain, and
+                # the cut wait is the only other waiter, so the cut is what
+                # ended this round: drop it and wait for the next one.
+                # `_stop` takes a None cut as nothing to stop.
                 await _stop(cut_wait)
                 cut_wait = None
                 continue
@@ -731,18 +731,17 @@ async def _stop(task: "asyncio.Future[T] | None") -> None:
     await asyncio.gather(task, return_exceptions=True)
 
 
-def _can_adopt(command: str, allow_adopt: bool = True) -> bool:
-    """Whether this command may be moved out of the foreground.
+def _can_adopt(allow_adopt: bool = True) -> bool:
+    """Whether a command may be moved out of the foreground.
 
     Adoption turned off (``LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS`` is 0) leaves
-    nowhere to move it, a bare wait (`_is_deliberate_wait`) is never moved, and
-    `allow_adopt` false says the sandbox makes it untrackable.
+    nowhere to move it, and `allow_adopt` false says the sandbox makes it
+    untrackable. Nothing about the command itself rules it out: a delay that
+    outlives its timeout is moved like any other process, since killing it would
+    hand back neither the wait nor the work and would let the next command run
+    early anyway.
     """
-    return (
-        allow_adopt
-        and CFG.LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS > 0
-        and not _is_deliberate_wait(command)
-    )
+    return allow_adopt and CFG.LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS > 0
 
 
 async def _adopt_or_none(
@@ -754,7 +753,7 @@ async def _adopt_or_none(
     temp_pid_file: str | None = None,
 ) -> "str | None":
     """Move the process to the background, unless `_can_adopt` says no."""
-    if not _can_adopt(command, allow_adopt=allow_adopt):
+    if not _can_adopt(allow_adopt=allow_adopt):
         return None
     return await _adopt_process(
         process, command, stdout_cap, stderr_cap, temp_pid_file=temp_pid_file
@@ -784,81 +783,6 @@ async def _adopt_process(
         stderr_cap,
         pid_file=temp_pid_file,
     )
-
-
-_SEPARATOR_CHARACTERS = set(";|&()\n")
-
-#: Operators that take a target, so the word after one belongs to them.
-_REDIRECT_OPERATORS = {">", ">>", "<", ">&", "<&", "&>", "&>>", ">|", "<<", "<<<"}
-
-
-def _lex_command(command: str) -> list[str]:
-    """*command* as words and operators, quoted and commented the way a shell reads them.
-
-    `shlex` in punctuation mode joins adjacent operators into one token, so `&>`
-    stays the redirect it is while `& >` is two, and it drops a comment to the end
-    of its line. The newline ending that comment goes with it, so a `;` is written
-    after every newline to keep the line boundary visible — a `sleep`, a comment,
-    and a command on the next line are three things, not one. A backslash-newline
-    is a continuation, joined before any of that.
-    """
-    joined = command.replace("\\\n", " ")
-    lexer = shlex.shlex(
-        joined.replace("\n", "\n;"), posix=True, punctuation_chars="();<>|&\n"
-    )
-    lexer.whitespace = " \t"
-    lexer.whitespace_split = True
-    lexer.commenters = "#"
-    return list(lexer)
-
-
-def _is_operator(token: str) -> bool:
-    """Whether *token* is a control operator, not a word and not a redirection."""
-    return bool(token) and set(token) <= _SEPARATOR_CHARACTERS
-
-
-def _has_command_substitution(token: str) -> bool:
-    """Whether *token* contains a command substitution the shell would run.
-
-    Quoting is gone by the time the token is read, so `"$(x)"` and `'$(x)'` look
-    alike while only the first runs a command. A token that could be either counts
-    as work: a wait moved to the background costs a handle, and a substitution
-    killed with the wait costs what it was doing.
-    """
-    return "$(" in token or "`" in token
-
-
-def _is_deliberate_wait(command: str) -> bool:
-    """True when the whole command is a `sleep`, not a wait plus work.
-
-    A bare `sleep` is the delay the caller wrote on purpose: moving it out of
-    the foreground would let the next command run before the wait it was
-    waiting for was over, and nothing would be gained, because the delay is
-    the work. A compound command (`sleep 240; gh pr checks`) is a poll instead:
-    the delay and the work it guards run in the same process, in the order they
-    were written, so moving all of it reorders nothing — and a send-now is the
-    user asking for the turn. A redirection is part of the command, not a
-    second one.
-    """
-    tokens = _lex_command(command)
-    while tokens and _is_operator(tokens[0]):
-        tokens.pop(0)
-    while tokens and _is_operator(tokens[-1]):
-        tokens.pop()
-    if not tokens or os.path.basename(tokens[0]) != "sleep":
-        return False
-    index = 1
-    while index < len(tokens):
-        token = tokens[index]
-        if _is_operator(token) or _has_command_substitution(token):
-            return False
-        if token in _REDIRECT_OPERATORS:
-            index += 1
-            if index < len(tokens) and not _is_operator(tokens[index]):
-                index += 1
-            continue
-        index += 1
-    return True
 
 
 def _moved_to_background_note(handle: str, timeout: int, reason: str) -> str:

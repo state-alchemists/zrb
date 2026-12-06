@@ -189,8 +189,13 @@ async def test_a_flooded_command_that_times_out_is_moved_not_called_hung(monkeyp
 
 @pytest.mark.asyncio
 async def test_timeout_without_output_still_reads_as_a_possible_hang(monkeypatch):
-    """The quiet timeout keeps the original diagnosis — nothing was produced."""
+    """The quiet timeout keeps the original diagnosis — nothing was produced.
+
+    Adoption is off here because that is the only way a timeout still kills:
+    with it on, every command that outlives its timeout is moved instead.
+    """
     monkeypatch.setattr(shell_mod, "terminate_process", AsyncMock())
+    monkeypatch.setattr(CFG, "LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS", 0)
 
     res = await run_shell_command("sleep 5", timeout=1)
 
@@ -228,6 +233,8 @@ async def test_a_timed_out_command_leaves_its_pipes_closed(monkeypatch):
         transports.append(getattr(process, "_transport", None))
 
     monkeypatch.setattr(shell_mod, "close_transport", recording_close)
+    # Only a run with adoption turned off still kills at the timeout.
+    monkeypatch.setattr(CFG, "LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS", 0)
 
     await run_shell_command("sleep 5", timeout=1)
 
