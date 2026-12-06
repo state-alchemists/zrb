@@ -382,11 +382,26 @@ def _owned_close(
     """How the agent's own browser is closed: the profile, the proxy, the driver."""
 
     async def _close() -> None:
-        await context.close()
-        await proxy.close()
-        await playwright.stop()
+        await _close_all(context.close, proxy.close, playwright.stop)
 
     return _close
+
+
+async def _close_all(*closers: Callable[[], Awaitable[None]]) -> None:
+    """Close every resource, and report the first failure only after the last try.
+
+    A browser that closed under its context makes `context.close()` raise, and
+    the proxy and the driver behind it belong to the same launch: stopping at the
+    first failure would leave both running for the rest of the session.
+    """
+    failure: BaseException | None = None
+    for close in closers:
+        try:
+            await close()
+        except (*_browser_errors(), RuntimeError) as error:
+            failure = failure or error
+    if failure is not None:
+        raise failure
 
 
 async def _first_page(context: "BrowserContext") -> "Page":

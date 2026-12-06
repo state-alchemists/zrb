@@ -540,3 +540,35 @@ def test_a_page_that_raises_when_asked_counts_as_closed(monkeypatch):
     browser_session.close()
 
     assert len(opened) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_close_that_fails_still_releases_the_proxy_and_the_driver(monkeypatch):
+    """A browser closed under its context must not leave the proxy and driver running."""
+    from zrb.llm.capabilities.tool.web import browser_session
+
+    class _GoneContext(_FakeContext):
+        async def close(self) -> None:
+            self.events.append("close")
+            raise _PlaywrightError("Target page, context or browser has been closed")
+
+    context = _GoneContext()
+    chromium = _FakeChromium(context)
+    playwright = _FakePlaywright(chromium)
+    proxy = _FakeProxy(None)
+    monkeypatch.setitem(
+        sys.modules,
+        "playwright.async_api",
+        types.SimpleNamespace(
+            async_playwright=lambda: _FakeAsyncPlaywright(playwright),
+            Error=_PlaywrightError,
+        ),
+    )
+    monkeypatch.setattr(browser_session, "PinnedProxy", lambda resolve: proxy)
+
+    handle = await browser_session.open_browser_page()
+    with pytest.raises(_PlaywrightError):
+        await handle.close()
+
+    assert proxy.closed is True, "the proxy of a dead browser was left running"
+    assert playwright.stopped is True, "the driver of a dead browser was left running"
