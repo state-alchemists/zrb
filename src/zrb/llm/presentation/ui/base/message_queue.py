@@ -128,6 +128,49 @@ class MessageQueue(asyncio.Queue):
         # a wake-up starts can start another command, which wakes it again; this
         # is what `submit_user_message_via_queue` counts to stop that loop.
         self.unattended_wakes: int = 0
+        # Signals `get_ready` when an entry arrives without popping it early.
+        self._has_items = asyncio.Event()
+
+    def _put(self, item: QueuedMessage) -> None:
+        super()._put(item)
+        self._has_items.set()
+
+    def _get(self) -> QueuedMessage:
+        item = super()._get()
+        if not self._queue:
+            self._has_items.clear()
+        return item
+
+    async def get_ready(self) -> QueuedMessage:
+        """Pop the oldest entry once any active paste-merge window settles.
+
+        An idle message loop calling `get()` pops the opening line of a
+        multi-line unbracketed paste on the next event-loop tick — before
+        trailing lines arrive from stdin — defeating `LLM_UI_PASTE_MERGE_WINDOW`.
+        Waiting out the remaining window while the head is still the newest
+        editable keyboard entry lets trailing lines merge into it first.
+        """
+        while True:
+            while not self._queue:
+                self._has_items.clear()
+                await self._has_items.wait()
+            delay = self._get_paste_settle_delay(self._queue[0])
+            if delay <= 0:
+                return self.get_nowait()
+            await asyncio.sleep(delay)
+
+    def _get_paste_settle_delay(self, entry: QueuedMessage) -> float:
+        """Seconds left before *entry* is past the paste-merge window."""
+        window_ms = CFG.LLM_UI_PASTE_MERGE_WINDOW
+        if window_ms <= 0 or not entry.is_editable or entry.submitted_at is None:
+            return 0.0
+        if entry.source is None or entry.source.channel != KEYBOARD_INPUT.channel:
+            return 0.0
+        # Only the newest entry can absorb a paste burst (`_merge_candidate`).
+        if self._queue[-1] is not entry:
+            return 0.0
+        elapsed_ms = (datetime.now() - entry.submitted_at).total_seconds() * 1000
+        return max(0.0, (window_ms - elapsed_ms) / 1000)
 
     def peek_latest(self) -> "QueuedMessage | None":
         """The newest not-yet-started entry, or None."""
@@ -223,6 +266,8 @@ class MessageQueue(asyncio.Queue):
         reaches `task_done`, and the freed slot wakes the next producer.
         """
         self._queue.remove(entry)
+        if not self._queue:
+            self._has_items.clear()
         self._unfinished_tasks -= 1
         if self._unfinished_tasks == 0:
             self._finished.set()
@@ -348,8 +393,6 @@ def submit_user_message_via_queue(
         )
         entry.echo_marker = marker
         entry.echo_timestamp = timestamp
-        entry.submitted_at = now
-        entry.queued_at = time.monotonic()
         if echo:
             for target in echo_targets:
                 target.display.track_echo_span(entry, echo)
@@ -359,6 +402,10 @@ def submit_user_message_via_queue(
             # header and recovers the span from the block the renderer wrote.
             for target in echo_targets:
                 target.display.track_rendered_echo(entry, header)
+        # Stamp after echoing so slow Markdown rendering does not consume the
+        # paste-merge window before the next pasted line arrives.
+        entry.submitted_at = datetime.now()
+        entry.queued_at = time.monotonic()
         queue.put_nowait(entry)
         return
 
@@ -373,7 +420,6 @@ def submit_user_message_via_queue(
         previous,
         text=user_message,
         attachments=attachments,
-        now=now,
         header=header,
         echo_targets=echo_targets,
         append_markdown=append_markdown,
@@ -410,7 +456,6 @@ def _merge_into(
     *,
     text: str,
     attachments: list[Any],
-    now: datetime,
     header: str,
     echo_targets: Sequence[AnyUI],
     append_markdown: Callable[[str], Any] | None,
@@ -419,13 +464,15 @@ def _merge_into(
     combined = f"{entry.text}\n{text}"
     entry.text = combined
     entry.attachments += attachments
-    entry.submitted_at = now
-    # A line just typed is as young as a fresh submission: the grace restarts.
-    entry.queued_at = time.monotonic()
     # Selects the fallback for a target that cannot splice its echo.
     rendered = append_markdown is not None and should_render_user_markdown(combined)
     for target in echo_targets:
         _reflect_merged(target, entry, header, text, rendered=rendered)
+    # Refresh after redrawing so slow Markdown rendering does not expire the
+    # merge window before the next pasted line arrives.
+    entry.submitted_at = datetime.now()
+    # A line just typed is as young as a fresh submission: the grace restarts.
+    entry.queued_at = time.monotonic()
 
 
 def _collect_attachments(attachment_sources: Sequence[AnyUI]) -> list[Any]:

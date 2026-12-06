@@ -1,6 +1,11 @@
+import asyncio
+import time
 from datetime import datetime, timedelta
 
+import pytest
+
 from zrb.config.config import CFG
+from zrb.llm.contracts.shared.input_source import DICTATION_INPUT
 from zrb.llm.presentation.ui.base.message_queue import (
     MessageQueue,
     QueuedMessage,
@@ -178,3 +183,110 @@ def test_submit_via_queue_merge_preserves_pasted_whitespace(monkeypatch):
     entry = queue.peek_latest()
     assert queue.qsize() == 1
     assert entry.text == "def foo():\n    print(1)\n        n += 1\n"
+
+
+@pytest.mark.asyncio
+async def test_get_ready_waits_for_paste_window_so_idle_loop_merges_burst(monkeypatch):
+    """When the queue is idle, `get_ready` holds a fresh keyboard submission
+    through `LLM_UI_PASTE_MERGE_WINDOW` so trailing pasted lines still merge."""
+    monkeypatch.setattr(CFG, "LLM_UI_PASTE_MERGE_WINDOW", 80, raising=False)
+    target = BurstTarget()
+    queue = MessageQueue()
+
+    reader = asyncio.create_task(queue.get_ready())
+    await asyncio.sleep(0)
+
+    submit_burst(queue, target, "line 1")
+    await asyncio.sleep(0.015)
+    assert not reader.done()
+    submit_burst(queue, target, "line 2")
+    await asyncio.sleep(0.015)
+    assert not reader.done()
+    submit_burst(queue, target, "line 3")
+
+    entry = await asyncio.wait_for(reader, timeout=2)
+    queue.task_done()
+    assert entry.text == "line 1\nline 2\nline 3"
+    assert queue.qsize() == 0
+
+
+@pytest.mark.asyncio
+async def test_get_ready_does_not_wait_for_non_keyboard_or_non_tail_entries(
+    monkeypatch,
+):
+    """An `/exec` job, non-keyboard input, or entry already followed by another
+    cannot absorb a paste burst and pops without sleeping the merge window."""
+    monkeypatch.setattr(CFG, "LLM_UI_PASTE_MERGE_WINDOW", 60_000, raising=False)
+    target = BurstTarget()
+    queue = MessageQueue()
+
+    submit_user_message_via_queue(
+        append_to_output=target.append_to_output,
+        stream_ai_response=_stub_stream_ai_response,
+        queue=queue,
+        attachment_sources=[target],
+        echo_targets=[target],
+        llm_task=object(),
+        user_message="spoken",
+        marker="💬",
+        source=DICTATION_INPUT,
+    )
+    spoken = await asyncio.wait_for(queue.get_ready(), timeout=0.5)
+    queue.task_done()
+    assert spoken.text == "spoken"
+
+    submit_burst(queue, target, "first")
+    queue.put_nowait(make_entry("ls", kind="exec"))
+    first = await asyncio.wait_for(queue.get_ready(), timeout=0.5)
+    queue.task_done()
+    assert first.text == "first"
+    exec_job = await asyncio.wait_for(queue.get_ready(), timeout=0.5)
+    queue.task_done()
+    assert exec_job.text == "ls"
+
+
+@pytest.mark.asyncio
+async def test_get_ready_handles_entry_removed_during_settle_window(monkeypatch):
+    """Deleting a queued entry during the settle wait leaves `get_ready`
+    waiting cleanly for the next submission."""
+    monkeypatch.setattr(CFG, "LLM_UI_PASTE_MERGE_WINDOW", 60, raising=False)
+    target = BurstTarget()
+    queue = MessageQueue()
+
+    reader = asyncio.create_task(queue.get_ready())
+    await asyncio.sleep(0)
+
+    submit_burst(queue, target, "dropped")
+    await asyncio.sleep(0.01)
+    entry = queue.peek_latest()
+    assert entry is not None
+    queue.remove(entry)
+
+    await asyncio.sleep(0.08)
+    assert not reader.done()
+
+    submit_burst(queue, target, "kept")
+    kept = await asyncio.wait_for(reader, timeout=2)
+    queue.task_done()
+    assert kept.text == "kept"
+
+
+def test_slow_redraw_does_not_expire_paste_merge_window(monkeypatch):
+    """Echo/redraw rendering time is excluded from the inter-line window so a
+    long Markdown paste does not split mid-paste when redraws get slow."""
+    monkeypatch.setattr(CFG, "LLM_UI_PASTE_MERGE_WINDOW", 50, raising=False)
+
+    class SlowTarget(BurstTarget):
+        def redraw_echo(self, entry):
+            time.sleep(0.07)
+            return super().redraw_echo(entry)
+
+    target = SlowTarget()
+    queue = MessageQueue()
+
+    submit_burst(queue, target, "# heading")
+    submit_burst(queue, target, "- item one")
+    submit_burst(queue, target, "- item two")
+
+    assert queue.qsize() == 1
+    assert queue.peek_latest().text == "# heading\n- item one\n- item two"
