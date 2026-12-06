@@ -444,3 +444,99 @@ def test_the_session_page_handle_keeps_the_page_it_is_given():
 
 async def _no_close() -> None:
     pass
+
+
+class _ClosablePage(FakePage):
+    """A page that can be closed the way Playwright's is: by `is_closed`."""
+
+    def __init__(self, url: str = "https://example.com/") -> None:
+        super().__init__(url)
+        self.closed = False
+
+    def is_closed(self) -> bool:
+        return self.closed
+
+
+def _closable_connector(pages: list[_ClosablePage], closed: list[bool]):
+    async def open_page() -> BrowserPageHandle:
+        page = _ClosablePage()
+        pages.append(page)
+
+        async def close_browser() -> None:
+            closed.append(True)
+
+        return BrowserPageHandle(page, close_browser)
+
+    return open_page
+
+
+def test_a_closed_window_is_replaced_by_a_new_browser():
+    """Closing the window is not the end of the session: the next call reopens."""
+
+    pages: list[_ClosablePage] = []
+    closed: list[bool] = []
+    browser_session = BrowserSession(open_page=_closable_connector(pages, closed))
+
+    async def noop(page):
+        return {"url": page.url}
+
+    first = browser_session.run_page_action(noop, timeout_seconds=5)
+    pages[0].closed = True
+    second = browser_session.run_page_action(noop, timeout_seconds=5)
+
+    assert first == second == {"url": "https://example.com/"}
+    assert len(pages) == 2, "the closed page was handed to the next action"
+    assert closed == [True], "the dead browser was left for the next action to find"
+    browser_session.close()
+
+
+def test_a_page_that_cannot_say_whether_it_closed_is_kept():
+    """A connector need not answer `is_closed`; not knowing must not cost a launch."""
+
+    opened: list[FakePage] = []
+    browser_session = BrowserSession(open_page=_connector(opened))
+
+    async def noop(page):
+        return {}
+
+    browser_session.run_page_action(noop, timeout_seconds=5)
+    browser_session.run_page_action(noop, timeout_seconds=5)
+    browser_session.close()
+
+    assert len(opened) == 1
+
+
+def test_a_page_that_raises_when_asked_counts_as_closed(monkeypatch):
+    """The answer is the driver's, and a driver that went away cannot be driven."""
+
+    class _RaisedPage(_ClosablePage):
+        def is_closed(self) -> bool:
+            raise _PlaywrightError("Target page, context or browser has been closed")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "playwright.async_api",
+        types.SimpleNamespace(Error=_PlaywrightError),
+    )
+    opened: list[FakePage] = []
+    closed: list[bool] = []
+
+    async def open_page() -> BrowserPageHandle:
+        page = _RaisedPage()
+        opened.append(page)
+
+        async def close_browser() -> None:
+            closed.append(True)
+
+        return BrowserPageHandle(page, close_browser)
+
+    browser_session = BrowserSession(open_page=open_page)
+
+    async def noop(page):
+        return {}
+
+    browser_session.run_page_action(noop, timeout_seconds=5)
+    browser_session.run_page_action(noop, timeout_seconds=5)
+    browser_session.close()
+
+    assert len(opened) == 2
