@@ -10,6 +10,7 @@ To find a setting:
 - LLM UI styles/commands/intervals          -> mixins/llm_ui.py, which
   itself stitches together (not imported here directly) llm_ui_styles.py,
   llm_ui_commands.py and llm_ui_runtime.py
+- Agent's own browser                        -> mixins/llm_browser.py
 - Camera / dictation / speech / voice preset -> mixins/llm_camera.py,
   llm_dictation.py, llm_speech.py, llm_voice.py
 - Emotion read from prompts and replies      -> mixins/llm_emotion.py
@@ -36,6 +37,7 @@ from zrb.config.mixins.cli_style import CLIStyleMixin
 from zrb.config.mixins.foundation import FoundationMixin
 from zrb.config.mixins.hooks import HooksMixin
 from zrb.config.mixins.internet_search import InternetSearchMixin
+from zrb.config.mixins.llm_browser import LLMBrowserMixin
 from zrb.config.mixins.llm_camera import LLMCameraMixin
 from zrb.config.mixins.llm_content import LLMContentMixin
 from zrb.config.mixins.llm_core import LLMCoreMixin
@@ -96,6 +98,7 @@ class Config(
     WebMixin,
     LLMCoreMixin,
     LLMUIMixin,
+    LLMBrowserMixin,
     LLMCameraMixin,
     LLMScreenshotMixin,
     LLMDictationMixin,

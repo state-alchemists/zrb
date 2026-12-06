@@ -680,7 +680,7 @@ async def _fetch_via_browser(url: str, user_agent: str) -> tuple:
             )
             page = await browser.new_page()
             await page.set_extra_http_headers({"User-Agent": user_agent})
-            await _install_page_request_guard(page)
+            await install_request_guard(page)
             response = await page.goto(
                 url, wait_until="networkidle", timeout=CFG.LLM_WEB_PAGE_TIMEOUT
             )
@@ -708,14 +708,17 @@ async def _fetch_via_browser(url: str, user_agent: str) -> tuple:
         await proxy.close()
 
 
-async def _install_page_request_guard(page) -> None:
-    """Abort every browser request whose URL the fetch guard refuses.
+async def install_request_guard(target) -> None:
+    """Abort every request *target* makes whose URL the web guard refuses.
 
-    Chromium resolves, redirects, and loads subresources on its own, so the URL
-    handed to `page.goto` is not necessarily a URL finally fetched. Routing every
-    request through the same guard closes that gap for the main frame (a redirect
-    or an iframe) and for subresources. A guard that cannot answer aborts rather
-    than lets the request through.
+    *target* is a `Page` or a `BrowserContext`: both expose `route`. A page is
+    the narrow form `WebFetch` uses for the one page it reads; a context is the
+    form a browsing session uses, because a page is not the only thing a click
+    can load. Chromium resolves, redirects and loads subresources on its own, so
+    the URL handed to `goto` is not necessarily a URL finally fetched. Routing
+    every request through the same guard closes that gap for the main frame (a
+    redirect or an iframe), for subresources, and for a tab a click opens -- all
+    of which are in the context before the guard has to know about them.
 
     Every request is checked: a `scheme://host` that passed once is not
     remembered, because DNS rebinding can later point the same name at a
@@ -738,7 +741,7 @@ async def _install_page_request_guard(page) -> None:
             return
         await route.continue_()
 
-    await page.route("**/*", guard)
+    await target.route("**/*", guard)
 
 
 def fetch_page_fallback(url: str, user_agent: str) -> tuple:

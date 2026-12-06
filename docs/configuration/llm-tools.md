@@ -12,6 +12,7 @@ The agent's tools and what feeds them: web search, hooks, skill and agent discov
   - [Brave Search](#brave-search)
   - [SearXNG (Self-hosted)](#searxng-self-hosted)
 - [Web Fetch Configuration](#web-fetch-configuration)
+- [Browser Tool Configuration](#browser-tool-configuration)
 - [LLM Hooks Configuration](#llm-hooks-configuration)
 - [Skill & Agent Search Configuration](#skill--agent-search-configuration)
   - [Search Priority](#search-priority)
@@ -75,6 +76,28 @@ By default `WebFetch` does not use the browser. Chromium resolves hostnames with
 ```bash
 export ZRB_LLM_WEB_ALLOW_PRIVATE_HOSTS=on
 ```
+
+## Browser Tool Configuration
+
+`BrowserNavigate`, `BrowserSnapshot`, `BrowserClick`, `BrowserType` and `BrowserScreenshot` let the agent drive a browser of its own: open a page, read a numbered outline of it, click and type by the number the outline printed, and save a png. The session opens on the first call and stays open until the process exits, so cookies, tabs and the page it is on carry from one call to the next. It is a different tool from `WebFetch`, which reads a page's text once and keeps nothing.
+
+The switch is the whole namespace. With `ZRB_LLM_BROWSER_ENABLED=off` no browser is launched and none of the five tools exists — a browser is a window on your screen and can type into whatever it is pointed at, so it waits to be asked for.
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `ZRB_LLM_BROWSER_ENABLED` | Give the agent the five browser tools and the session behind them. | `off` |
+| `ZRB_LLM_BROWSER_HEADLESS` | Run the agent's browser without a window. Off shows it, so you can watch what the agent does. | `off` |
+| `ZRB_LLM_BROWSER_PROFILE_DIR` | Where the agent's browser keeps its profile — cookies, logins, local storage. Persistent, so a login made in that window survives a restart. | `~/.zrb/browser-profile` |
+
+```bash
+export ZRB_LLM_BROWSER_ENABLED=on
+```
+
+The browser obeys the same URL guard as `WebFetch`, in both halves: `BrowserNavigate` refuses an `http`/`https` URL whose host resolves to a private address (unless `ZRB_LLM_WEB_ALLOW_PRIVATE_HOSTS=on`), and every request the browser makes afterwards — a redirect, a subresource, an iframe, a tab a click opened — is checked again, because a name that answered publicly once can answer privately later. Chromium also reaches the network through the same loopback proxy `WebFetch` uses, so the browser's own resolver never decides where a connection goes. `BrowserClick` and `BrowserType` are `execute`, so plan mode denies them; the two reading tools and the screenshot stay available.
+
+The profile is the session knob. The browser zrb launches is the only browser it drives; sign in once in that window and the cookies survive the next run. To keep the agent's logins apart from a profile you already use, point `ZRB_LLM_BROWSER_PROFILE_DIR` at a dedicated directory, or at a copy of a profile you have signed in to. Treat that directory as a credential store: it holds the session cookies of every site the agent visited.
+
+A screenshot is written to `~/.zrb/browser/screenshots/`, beside the browser profile, so the project it is looking at never has its working tree dirtied by one.
 
 ## LLM Hooks Configuration
 

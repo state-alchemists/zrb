@@ -113,6 +113,13 @@ def seed_tool_factories() -> tuple[list, list]:
         create_activate_skill_tool,
         create_search_skill_tool,
     )
+    from zrb.llm.capabilities.tool.web.browser_tools import (
+        capture_browser_screenshot,
+        click_browser_target,
+        get_browser_snapshot,
+        navigate_browser,
+        type_browser_text,
+    )
     from zrb.llm.capabilities.tool.zrb_task import (
         create_list_zrb_task_tool,
         create_run_zrb_task_tool,
@@ -151,6 +158,21 @@ def seed_tool_factories() -> tuple[list, list]:
         # in that same turn. Deferred, the reader was one `search_tools` round
         # behind the process it was meant to wait on.
         lambda ctx: Tool(create_monitor_process_tool(), defer_loading=False),
+        # A browser is a window on the screen and can type into what it is
+        # pointed at, so the whole family waits behind one switch. Gated, the
+        # five ship visible: a person who asked for a browser wants the model to
+        # reach for it, not to search for a schema it never saw.
+        lambda ctx: (
+            [
+                navigate_browser,
+                get_browser_snapshot,
+                click_browser_target,
+                type_browser_text,
+                capture_browser_screenshot,
+            ]
+            if CFG.LLM_BROWSER_ENABLED
+            else []
+        ),
     ]
     toolset_factories: list["Callable[[AnyContext], Any]"] = [
         # Reloaded per run. The loader honours only a config this process has
