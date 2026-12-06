@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import asyncio
 import os
+import select
+from collections import deque
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
@@ -416,6 +418,15 @@ class UIKeybindings:
 
     def _on_enter(self, event: Any, llm_task: "AnyTask") -> None:
         ui = self._ui
+        # An unbracketed multi-line paste sends each newline as Enter while the
+        # remaining bytes are already waiting in the key queue or on stdin.
+        # Turn those embedded Enters into newlines so the paste stays one draft.
+        if event.app.layout.has_focus(ui.input_field) and self._has_queued_paste_input(
+            event
+        ):
+            self._insert_pasted_newline(event)
+            return
+
         # Enter closes the `/btw` panel wherever the focus is, before the draft
         # can use the key. A prompt waiting for an answer is the exception: the
         # command check runs before `handle_confirmation`, so the panel check
@@ -455,6 +466,44 @@ class UIKeybindings:
 
     def _on_cycle_mode(self, event: Any) -> None:
         self._ui.cycle_mode()
+
+    def _has_queued_paste_input(self, event: "KeyPressEvent") -> bool:
+        """Whether more pasted bytes are already queued behind this Enter."""
+        if self._get_queued_keys(event) is not None:
+            return True
+        return self._has_unread_stdin(event)
+
+    def _get_queued_keys(self, event: "KeyPressEvent") -> "deque[object] | None":
+        key_processor = getattr(event.app, "key_processor", None)
+        input_queue = getattr(key_processor, "input_queue", None)
+        if isinstance(input_queue, deque) and len(input_queue) > 0:
+            return input_queue
+        return None
+
+    def _has_unread_stdin(self, event: "KeyPressEvent") -> bool:
+        """Whether POSIX stdin still holds unread bytes past the current chunk."""
+        if os.name == "nt":
+            return False
+        app_input = getattr(event.app, "input", None)
+        stdin_reader = getattr(app_input, "stdin_reader", None)
+        if stdin_reader is None or getattr(stdin_reader, "closed", True):
+            return False
+        stdin_fd = getattr(stdin_reader, "stdin_fd", None)
+        if not isinstance(stdin_fd, int) or stdin_fd < 0:
+            return False
+        try:
+            readable, _, _ = select.select([stdin_fd], [], [], 0)
+        except (OSError, ValueError):
+            return False
+        return bool(readable)
+
+    def _insert_pasted_newline(self, event: "KeyPressEvent") -> None:
+        """Insert one newline for an embedded paste Enter, collapsing CRLF."""
+        queued = self._get_queued_keys(event)
+        if queued is not None and _is_linefeed_key(queued[0]):
+            # The paired LF follows on the `c-j` binding and inserts `\n`.
+            return
+        event.current_buffer.insert_text("\n")
 
     def _handle_multiline(self, event) -> bool:
         """A trailing backslash with the cursor at the end becomes a newline."""
@@ -529,3 +578,11 @@ class UIKeybindings:
         ui.submit_user_message(llm_task, text)
         buff.reset()
         ui.reset_previous_recall()
+
+
+def _is_linefeed_key(key_press: object) -> bool:
+    """Whether *key_press* is the LF half of a CRLF sequence."""
+    return (
+        getattr(key_press, "data", None) == "\n"
+        or getattr(key_press, "key", None) == "c-j"
+    )

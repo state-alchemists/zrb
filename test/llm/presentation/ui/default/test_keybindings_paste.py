@@ -9,10 +9,16 @@ while focus sits on the read-only output pane. Neither path is allowed to leak
 a paste into the buffer that had focus.
 """
 
+import asyncio
+import io
+import os
+from collections import deque
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.key_binding.key_processor import KeyPress
+from prompt_toolkit.keys import Keys
 
 from .keybindings_support import MockUI, create_mock_event, trigger_binding
 
@@ -175,3 +181,141 @@ def test_bracketed_paste_of_an_image_queued_by_attach_is_not_added(
 
     assert mock_ui.pending_attachments == [str(image)]
     assert any("Already attached: photo.png" in o for o in mock_ui.outputs)
+
+
+def test_enter_with_queued_paste_keys_inserts_newline_instead_of_submitting(
+    mock_ui, setup_bindings
+):
+    event = create_mock_event("line one")
+    event.app.key_processor.input_queue = deque([KeyPress("l", "l")])
+
+    trigger_binding(setup_bindings, "c-m", event)
+
+    event.current_buffer.insert_text.assert_called_once_with("\n")
+    mock_ui.submit_user_message.assert_not_called()
+
+
+def test_enter_before_queued_linefeed_defers_newline_to_crlf_pair(
+    mock_ui, setup_bindings
+):
+    event = create_mock_event("line one")
+    event.app.key_processor.input_queue = deque(
+        [KeyPress(Keys.ControlJ, "\n"), KeyPress("l", "l")]
+    )
+
+    trigger_binding(setup_bindings, "c-m", event)
+
+    # The paired `c-j` keypress inserts the single `\n`; CR does not double it.
+    event.current_buffer.insert_text.assert_not_called()
+    mock_ui.submit_user_message.assert_not_called()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="select on pipe fd is POSIX-only")
+def test_enter_with_unread_stdin_inserts_newline_instead_of_submitting(
+    mock_ui, setup_bindings
+):
+    read_fd, write_fd = os.pipe()
+    try:
+        os.write(write_fd, b"rest of paste")
+        event = create_mock_event("chunk one")
+        event.app.key_processor.input_queue = deque()
+        event.app.input.stdin_reader.closed = False
+        event.app.input.stdin_reader.stdin_fd = read_fd
+
+        trigger_binding(setup_bindings, "c-m", event)
+
+        event.current_buffer.insert_text.assert_called_once_with("\n")
+        mock_ui.submit_user_message.assert_not_called()
+    finally:
+        os.close(read_fd)
+        os.close(write_fd)
+
+
+@pytest.mark.asyncio
+async def test_unbracketed_multiline_paste_stays_one_message_in_real_app(monkeypatch):
+    from prompt_toolkit import Application
+    from prompt_toolkit.data_structures import Size
+    from prompt_toolkit.input import create_pipe_input
+    from prompt_toolkit.lexers import SimpleLexer
+    from prompt_toolkit.output.vt100 import Vt100_Output
+
+    from zrb.config.config import CFG
+    from zrb.context.context import Context
+    from zrb.context.shared_context import SharedContext
+    from zrb.llm.presentation.ui.default.ui import UI
+
+    monkeypatch.setattr(CFG, "LLM_UI_PASTE_MERGE_WINDOW", 60, raising=False)
+    ctx = Context(SharedContext(), "test", 0, "")
+    llm_task = MagicMock(hook_manager=None, active_hook_manager=None)
+    history_manager = MagicMock()
+    history_manager.search.return_value = []
+    ui = UI(
+        ctx=ctx,
+        output_lexer=SimpleLexer(),
+        llm_task=llm_task,
+        history_manager=history_manager,
+    )
+    received: list[str] = []
+    got_message = asyncio.Event()
+
+    async def fake_stream(task, msg, attachments=None):
+        received.append(msg)
+        got_message.set()
+
+    ui.stream_ai_response = fake_stream
+    out = Vt100_Output(io.StringIO(), lambda: Size(rows=40, columns=100))
+
+    with (
+        patch("prompt_toolkit.output.create_output", return_value=out),
+        create_pipe_input() as inp,
+    ):
+        app = Application(
+            layout=ui.application.layout,
+            key_bindings=ui.application.key_bindings,
+            input=inp,
+            output=out,
+            full_screen=True,
+        )
+        loop_task = asyncio.create_task(ui.process_messages_loop())
+        app_task = asyncio.create_task(app.run_async())
+        try:
+            await asyncio.sleep(0.05)
+
+            # 1. Single-chunk paste without trailing CR stays one editable draft.
+            inp.send_text("first\r\rsecond\r/help\rthird")
+            await asyncio.sleep(0.1)
+            assert received == []
+            assert ui.input_field.text == "first\n\nsecond\n/help\nthird"
+
+            # Submitting that draft sends one message.
+            got_message.clear()
+            inp.send_text("\r")
+            await asyncio.wait_for(got_message.wait(), timeout=5)
+            assert received == ["first\n\nsecond\n/help\nthird"]
+            received.clear()
+
+            # 2. CRLF paste does not double newlines.
+            inp.send_text("alpha\r\nbeta\r\ngamma")
+            await asyncio.sleep(0.1)
+            assert received == []
+            assert ui.input_field.text == "alpha\nbeta\ngamma"
+            ui.input_field.buffer.reset()
+
+            # 3. Paced line-by-line paste while idle merges into one turn.
+            got_message.clear()
+            inp.send_text("part 1\r")
+            await asyncio.sleep(0.01)
+            inp.send_text("part 2\r")
+            await asyncio.sleep(0.01)
+            inp.send_text("part 3\r")
+            await asyncio.wait_for(got_message.wait(), timeout=5)
+            await asyncio.sleep(0.08)
+            assert received == ["part 1\npart 2\npart 3"]
+        finally:
+            loop_task.cancel()
+            app.exit()
+            await app_task
+            try:
+                await loop_task
+            except asyncio.CancelledError:
+                pass

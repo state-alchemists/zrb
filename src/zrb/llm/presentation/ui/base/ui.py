@@ -1114,7 +1114,7 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
         """Process jobs from queue, ensuring only one job runs at a time."""
         while True:
             try:
-                entry = await self._message_queue.get()
+                entry = await self._message_queue.get_ready()
                 try:
                     await settle_previous_job(self._running_llm_task)
                     await self._run_queued_job(entry)
