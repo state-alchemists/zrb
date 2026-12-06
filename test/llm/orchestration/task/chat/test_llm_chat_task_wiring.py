@@ -358,3 +358,42 @@ async def test_a_capability_factory_adds_its_capabilities_to_each_run():
 
     assert len(seen_contexts) == 1
     assert mock_create_agent.call_args.kwargs["capabilities"] == [static, built]
+
+
+@pytest.mark.asyncio
+async def test_the_agent_builds_from_the_chat_factories_not_the_session_snapshot():
+    """The turn's tools are resolved at build time, so `/set` lands on the next one."""
+
+    def gated_tool() -> str:
+        """Offered by a factory the session snapshot does not have yet."""
+        return "gated"
+
+    task = LLMChatTask(
+        name="tool-refresh-task",
+        message="Hello",
+        interactive=False,
+        tool_factories=[lambda ctx: [gated_tool]],
+    )
+    seen: list[list] = []
+
+    def fake_create_agent(**kwargs):
+        seen.append(kwargs["tools"])
+        return MagicMock()
+
+    with (
+        patch(
+            "zrb.llm.orchestration.task.chat.execution.ChatExecution.get_all_tools",
+            return_value=[],
+        ),
+        patch(
+            "zrb.llm.orchestration.task.llm_task.create_agent",
+            side_effect=fake_create_agent,
+        ),
+        patch(
+            "zrb.llm.orchestration.task.llm_task.run_agent", new_callable=AsyncMock
+        ) as mock_run_agent,
+    ):
+        mock_run_agent.return_value = ("Done", [])
+        await task.async_run(Session(SharedContext(), state_logger=MagicMock()))
+
+    assert seen == [[gated_tool]]

@@ -313,6 +313,8 @@ class BaseUIConversationCommands:
 
         self._snapshot_main_persona_once()
         self._base_ui.llm_task.tools = resolved.tools
+        # Already resolved; the chat's factories would re-add the main tools.
+        self._base_ui.llm_task.tool_factories = []
         self._base_ui.llm_task.toolsets = resolved.toolsets
         self._base_ui.llm_task.prompt_manager = PromptManager(
             prompts=[resolved.system_prompt] if resolved.system_prompt else [],
@@ -330,6 +332,7 @@ class BaseUIConversationCommands:
         if snapshot is None:
             return
         self._base_ui.llm_task.tools = snapshot["tools"]
+        self._base_ui.llm_task.tool_factories = snapshot["tool_factories"]
         self._base_ui.llm_task.toolsets = snapshot["toolsets"]
         self._base_ui.llm_task.prompt_manager = snapshot["prompt_manager"]
         self._base_ui.model = snapshot["model"]
@@ -348,6 +351,7 @@ class BaseUIConversationCommands:
             return
         self._base_ui.persona.original_snapshot = {
             "tools": list(self._base_ui.llm_task.tools),
+            "tool_factories": list(self._base_ui.llm_task.tool_factories),
             "toolsets": list(self._base_ui.llm_task.toolsets),
             "prompt_manager": self._base_ui.llm_task.prompt_manager,
             "model": self._base_ui.model,
@@ -357,6 +361,7 @@ class BaseUIConversationCommands:
         """Snapshot every piece of state a persona swap mutates, for rollback."""
         return {
             "tools": self._base_ui.llm_task.tools,
+            "tool_factories": self._base_ui.llm_task.tool_factories,
             "toolsets": self._base_ui.llm_task.toolsets,
             "prompt_manager": self._base_ui.llm_task.prompt_manager,
             "model": self._base_ui.model,
@@ -366,6 +371,7 @@ class BaseUIConversationCommands:
 
     def _apply_persona_state(self, state: dict[str, Any]) -> None:
         self._base_ui.llm_task.tools = state["tools"]
+        self._base_ui.llm_task.tool_factories = state["tool_factories"]
         self._base_ui.llm_task.toolsets = state["toolsets"]
         self._base_ui.llm_task.prompt_manager = state["prompt_manager"]
         self._base_ui.model = state["model"]
