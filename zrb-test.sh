@@ -108,7 +108,17 @@ export COVERAGE_FILE="${COVERAGE_DIR}/.coverage"
 # `-n auto` reads this; one per core (10 here) at ~300 MB each ran a 6.6 GB WSL
 # out of memory, and the OOM killer took the zrb chat beside it. A bare
 # `pytest -n auto` is not capped: export the variable for that.
-export PYTEST_XDIST_AUTO_NUM_WORKERS="${PYTEST_XDIST_AUTO_NUM_WORKERS:-4}"
+#
+# That OOM was measured on Linux in 6.6 GB, so the low number stays the default
+# there. macOS is where this suite is developed, and it reports 10 logical cores
+# — 4 performance, 6 efficiency — so ten workers is what this machine is asked
+# for; the four-worker gate took 4m09s here. `PYTEST_XDIST_AUTO_NUM_WORKERS`
+# overrides both, for a quieter machine or a bigger one.
+case "$(uname -s)" in
+    Darwin) default_workers=10 ;;
+    *) default_workers=4 ;;
+esac
+export PYTEST_XDIST_AUTO_NUM_WORKERS="${PYTEST_XDIST_AUTO_NUM_WORKERS:-$default_workers}"
 pytest \
     -n auto \
     --ignore-glob="**/template/**" \
