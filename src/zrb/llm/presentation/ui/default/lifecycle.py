@@ -102,6 +102,9 @@ class UILifecycle:
         try:
             ui.capture.start()
             await ui.update_system_info()
+            keybindings = getattr(ui, "keybindings_part", None)
+            if keybindings is not None:
+                keybindings.attach_to_application(ui.application)
             return await ui.application.run_async()
         finally:
             # Nested `finally`s: the capture teardown, the buffered output and

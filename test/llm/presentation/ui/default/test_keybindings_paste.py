@@ -183,16 +183,51 @@ def test_bracketed_paste_of_an_image_queued_by_attach_is_not_added(
     assert any("Already attached: photo.png" in o for o in mock_ui.outputs)
 
 
-def test_enter_with_queued_paste_keys_inserts_newline_instead_of_submitting(
+def test_enter_with_multiline_queued_paste_keys_inserts_newline(
     mock_ui, setup_bindings
 ):
     event = create_mock_event("line one")
-    event.app.key_processor.input_queue = deque([KeyPress("l", "l")])
+    event.app.key_processor.input_queue = deque(
+        [KeyPress("l", "l"), KeyPress(Keys.ControlM, "\r"), KeyPress("x", "x")]
+    )
 
     trigger_binding(setup_bindings, "c-m", event)
 
     event.current_buffer.insert_text.assert_called_once_with("\n")
     mock_ui.submit_user_message.assert_not_called()
+
+
+def test_enter_with_single_line_typeahead_still_submits(mock_ui, setup_bindings):
+    # Ordinary typeahead (`first` + Enter + `second`) is not a paste payload.
+    event = create_mock_event("first")
+    event.app.key_processor.input_queue = deque([KeyPress(ch, ch) for ch in "second"])
+
+    trigger_binding(setup_bindings, "c-m", event)
+
+    event.current_buffer.insert_text.assert_not_called()
+    mock_ui.submit_user_message.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "queued_key",
+    [
+        KeyPress(Keys.Vt100MouseEvent, "\x1b[<0;1;1M"),
+        KeyPress(Keys.CPRResponse, "\x1b[1;1R"),
+        KeyPress(Keys.Up, "\x1b[A"),
+        KeyPress(Keys.Escape, "\x1b"),
+        KeyPress(Keys.ControlC, "\x03"),
+    ],
+)
+def test_enter_with_non_paste_queued_key_still_submits(
+    mock_ui, setup_bindings, queued_key
+):
+    event = create_mock_event("hello")
+    event.app.key_processor.input_queue = deque([queued_key])
+
+    trigger_binding(setup_bindings, "c-m", event)
+
+    event.current_buffer.insert_text.assert_not_called()
+    mock_ui.submit_user_message.assert_called_once()
 
 
 def test_enter_before_queued_linefeed_defers_newline_to_crlf_pair(
@@ -211,21 +246,21 @@ def test_enter_before_queued_linefeed_defers_newline_to_crlf_pair(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="select on pipe fd is POSIX-only")
-def test_enter_with_unread_stdin_inserts_newline_instead_of_submitting(
+def test_enter_with_unread_stdin_outside_paste_batch_still_submits(
     mock_ui, setup_bindings
 ):
     read_fd, write_fd = os.pipe()
     try:
-        os.write(write_fd, b"rest of paste")
-        event = create_mock_event("chunk one")
+        os.write(write_fd, b"\x1b[<0;1;1M")
+        event = create_mock_event("hello")
         event.app.key_processor.input_queue = deque()
         event.app.input.stdin_reader.closed = False
         event.app.input.stdin_reader.stdin_fd = read_fd
 
         trigger_binding(setup_bindings, "c-m", event)
 
-        event.current_buffer.insert_text.assert_called_once_with("\n")
-        mock_ui.submit_user_message.assert_not_called()
+        event.current_buffer.insert_text.assert_not_called()
+        mock_ui.submit_user_message.assert_called_once()
     finally:
         os.close(read_fd)
         os.close(write_fd)
@@ -244,7 +279,8 @@ async def test_unbracketed_multiline_paste_stays_one_message_in_real_app(monkeyp
     from zrb.context.shared_context import SharedContext
     from zrb.llm.presentation.ui.default.ui import UI
 
-    monkeypatch.setattr(CFG, "LLM_UI_PASTE_MERGE_WINDOW", 60, raising=False)
+    # Wide enough to tolerate CI scheduling jitter between paced chunks.
+    monkeypatch.setattr(CFG, "LLM_UI_PASTE_MERGE_WINDOW", 400, raising=False)
     ctx = Context(SharedContext(), "test", 0, "")
     llm_task = MagicMock(hook_manager=None, active_hook_manager=None)
     history_manager = MagicMock()
@@ -276,12 +312,20 @@ async def test_unbracketed_multiline_paste_stays_one_message_in_real_app(monkeyp
             output=out,
             full_screen=True,
         )
+        ui.keybindings_part.attach_to_application(app)
         loop_task = asyncio.create_task(ui.process_messages_loop())
         app_task = asyncio.create_task(app.run_async())
         try:
             await asyncio.sleep(0.05)
 
-            # 1. Single-chunk paste without trailing CR stays one editable draft.
+            # 1. Two-line unbracketed paste stays one editable draft.
+            inp.send_text("line one\rline two")
+            await asyncio.sleep(0.1)
+            assert received == []
+            assert ui.input_field.text == "line one\nline two"
+            ui.input_field.buffer.reset()
+
+            # 2. Multi-line paste with blank lines and slash text stays one draft.
             inp.send_text("first\r\rsecond\r/help\rthird")
             await asyncio.sleep(0.1)
             assert received == []
@@ -294,14 +338,34 @@ async def test_unbracketed_multiline_paste_stays_one_message_in_real_app(monkeyp
             assert received == ["first\n\nsecond\n/help\nthird"]
             received.clear()
 
-            # 2. CRLF paste does not double newlines.
+            # 3. Ordinary typeahead (`first`, then Enter+`second`) still submits
+            # `first` and leaves `second` as the next draft.
+            got_message.clear()
+            inp.send_text("first")
+            await asyncio.sleep(0.05)
+            inp.send_text("\rsecond")
+            await asyncio.wait_for(got_message.wait(), timeout=5)
+            assert received == ["first"]
+            assert ui.input_field.text == "second"
+            ui.input_field.buffer.reset()
+            received.clear()
+
+            # 4. CRLF paste does not double newlines.
             inp.send_text("alpha\r\nbeta\r\ngamma")
             await asyncio.sleep(0.1)
             assert received == []
             assert ui.input_field.text == "alpha\nbeta\ngamma"
             ui.input_field.buffer.reset()
 
-            # 3. Paced line-by-line paste while idle merges into one turn.
+            # 5. >1024-byte paste with CR right at byte 1024 stays one message.
+            got_message.clear()
+            big = ("a" * 1023 + "\r") + ("b" * 300 + "\r")
+            inp.send_text(big)
+            await asyncio.wait_for(got_message.wait(), timeout=5)
+            assert received == ["a" * 1023 + "\n" + "b" * 300]
+            received.clear()
+
+            # 6. Paced line-by-line paste while idle merges into one turn.
             got_message.clear()
             inp.send_text("part 1\r")
             await asyncio.sleep(0.01)
@@ -309,7 +373,7 @@ async def test_unbracketed_multiline_paste_stays_one_message_in_real_app(monkeyp
             await asyncio.sleep(0.01)
             inp.send_text("part 3\r")
             await asyncio.wait_for(got_message.wait(), timeout=5)
-            await asyncio.sleep(0.08)
+            await asyncio.sleep(0.05)
             assert received == ["part 1\npart 2\npart 3"]
         finally:
             loop_task.cancel()

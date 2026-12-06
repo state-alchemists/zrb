@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import os
 import select
+import unicodedata
 from collections import deque
 from typing import TYPE_CHECKING
 
@@ -31,7 +32,9 @@ from zrb.util.cli.style import remove_style, stylize_error, stylize_muted
 if TYPE_CHECKING:
     from typing import Any
 
+    from prompt_toolkit import Application
     from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent
+    from prompt_toolkit.key_binding.key_processor import KeyProcessor
 
     from zrb.llm.presentation.ui.default.ui import UI
     from zrb.task.any_task import AnyTask
@@ -42,6 +45,35 @@ class UIKeybindings:
 
     def __init__(self, ui: "UI") -> None:
         self._ui = ui
+        self._in_unbracketed_paste_batch = False
+
+    def attach_to_application(self, app: "Application") -> None:
+        """Observe key batches so unbracketed pastes are told from typeahead."""
+        app.key_processor.before_key_press.add_handler(self._on_before_key_press)
+        app.key_processor.after_key_press.add_handler(self._on_after_key_press)
+
+    def _on_before_key_press(self, key_processor: "KeyProcessor") -> None:
+        queued = self._get_queue_from_processor(key_processor)
+        if queued is None or not _is_paste_key_sequence(queued):
+            return
+        # lazy: heavy third-party
+        from prompt_toolkit.application import get_app
+
+        if any(_is_newline_key(kp) for kp in queued) or self._has_unread_stdin(
+            get_app()
+        ):
+            self._in_unbracketed_paste_batch = True
+
+    def _on_after_key_press(self, key_processor: "KeyProcessor") -> None:
+        if not self._in_unbracketed_paste_batch:
+            return
+        # lazy: heavy third-party
+        from prompt_toolkit.application import get_app
+
+        if self._get_queue_from_processor(
+            key_processor
+        ) is None and not self._has_unread_stdin(get_app()):
+            self._in_unbracketed_paste_batch = False
 
     def setup_app_keybindings(  # noqa: C901 -- closure-inflated factory; radon score <= 4
         self, app_keybindings: "KeyBindings", llm_task: "AnyTask"
@@ -468,23 +500,39 @@ class UIKeybindings:
         self._ui.cycle_mode()
 
     def _has_queued_paste_input(self, event: "KeyPressEvent") -> bool:
-        """Whether more pasted bytes are already queued behind this Enter."""
-        if self._get_queued_keys(event) is not None:
-            return True
-        return self._has_unread_stdin(event)
+        """Whether this Enter is embedded inside an unbracketed paste payload.
 
-    def _get_queued_keys(self, event: "KeyPressEvent") -> "deque[object] | None":
-        key_processor = getattr(event.app, "key_processor", None)
+        Ordinary typeahead (`first`, Enter, `second`) and non-text terminal
+        events (mouse, CPR, arrows, Ctrl keys) stay untouched: Enter only
+        becomes a newline when remaining queued keys are exclusively pasteable
+        text and either include another newline/LF or belong to an active
+        multi-key paste batch (including across POSIX stdin read boundaries).
+        """
+        queued = self._get_queued_keys(event.app)
+        if queued is not None:
+            if not _is_paste_key_sequence(queued):
+                return False
+            if any(_is_newline_key(kp) for kp in queued):
+                return True
+            return self._in_unbracketed_paste_batch
+        return self._in_unbracketed_paste_batch and self._has_unread_stdin(event.app)
+
+    def _get_queued_keys(self, app: object) -> "deque[object] | None":
+        return self._get_queue_from_processor(getattr(app, "key_processor", None))
+
+    def _get_queue_from_processor(
+        self, key_processor: object
+    ) -> "deque[object] | None":
         input_queue = getattr(key_processor, "input_queue", None)
         if isinstance(input_queue, deque) and len(input_queue) > 0:
             return input_queue
         return None
 
-    def _has_unread_stdin(self, event: "KeyPressEvent") -> bool:
+    def _has_unread_stdin(self, app: object) -> bool:
         """Whether POSIX stdin still holds unread bytes past the current chunk."""
         if os.name == "nt":
             return False
-        app_input = getattr(event.app, "input", None)
+        app_input = getattr(app, "input", None)
         stdin_reader = getattr(app_input, "stdin_reader", None)
         if stdin_reader is None or getattr(stdin_reader, "closed", True):
             return False
@@ -499,7 +547,7 @@ class UIKeybindings:
 
     def _insert_pasted_newline(self, event: "KeyPressEvent") -> None:
         """Insert one newline for an embedded paste Enter, collapsing CRLF."""
-        queued = self._get_queued_keys(event)
+        queued = self._get_queued_keys(event.app)
         if queued is not None and _is_linefeed_key(queued[0]):
             # The paired LF follows on the `c-j` binding and inserts `\n`.
             return
@@ -586,3 +634,28 @@ def _is_linefeed_key(key_press: object) -> bool:
         getattr(key_press, "data", None) == "\n"
         or getattr(key_press, "key", None) == "c-j"
     )
+
+
+def _is_newline_key(key_press: object) -> bool:
+    """Whether *key_press* is CR or LF."""
+    return (
+        _is_linefeed_key(key_press)
+        or getattr(key_press, "data", None) == "\r"
+        or getattr(key_press, "key", None) == "c-m"
+    )
+
+
+def _is_paste_key(key_press: object) -> bool:
+    """Whether *key_press* can appear in an unbracketed text paste."""
+    key = getattr(key_press, "key", None)
+    data = getattr(key_press, "data", None)
+    if not isinstance(key, str) or not isinstance(data, str) or not data:
+        return False
+    if key in ("c-m", "c-j", "c-i"):
+        return data in ("\r", "\n", "\t")
+    return len(key) == 1 and key == data and unicodedata.category(data) != "Cc"
+
+
+def _is_paste_key_sequence(keys: "deque[object]") -> bool:
+    """Whether every queued keypress is pasteable text (no mouse/control keys)."""
+    return bool(keys) and all(_is_paste_key(kp) for kp in keys)
