@@ -196,3 +196,17 @@ async def test_explain_config_treats_an_empty_value_as_default(
     )
 
     assert "Value (default):" in _printed_text(mock_print)
+
+
+@pytest.mark.asyncio
+async def test_explain_config_reports_an_unreadable_value(
+    session, mock_print, monkeypatch
+):
+    monkeypatch.setenv("ZRB_WEB_HTTP_PORT", "not-a-port")
+    await config_module.explain_config.async_run(
+        session=session, kwargs={"keyword": "ZRB_WEB_HTTP_PORT"}
+    )
+
+    printed = _printed_text(mock_print)
+    assert "Value (set):" in printed
+    assert "(error)" in printed

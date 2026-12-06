@@ -12,7 +12,7 @@ SRC = REPO_ROOT / "src" / "zrb"
 
 _BROAD = {"Exception", "BaseException"}
 
-SWALLOWED_BROAD_EXCEPTS = 297
+SWALLOWED_BROAD_EXCEPTS = 296
 
 
 def _is_broad(handler: ast.ExceptHandler) -> bool:
