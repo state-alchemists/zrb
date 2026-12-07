@@ -3,7 +3,7 @@
 # Changelog
 
 - [4.7.2](v4/4.7.2.md) — December 6, 2026
-- [4.7.1](v4/4.7.1.md) — December 6, 2026
+- [4.7.1](v4/4.7.1.md) — December 7, 2026
 - [4.7.0](v4/4.7.0.md) — December 6, 2026
 - [4.6.0](v4/4.6.0.md) — December 6, 2026
 - [4.5.0–4.5.3](v4/4.5.0-4.5.3.md) — December 4, 2026–December 5, 2026
