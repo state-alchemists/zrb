@@ -56,9 +56,13 @@ dependencies = [
     # reopened by name, so a planted symlink or journal makes the lock's owner
     # overwrite or unlink its own files; plus GHSA-9vhv-jxww-xfm5 and
     # GHSA-567q-5qvw-pf92 (low, Windows side files and an oplock that defeats the
-    # stale break). All three patched in 4.2.1. filelock arrives via
-    # huggingface-hub, which asks only for >=3.10.0.
-    "filelock>=4.2.1,<5.0",
+    # stale break). All three patched in 4.2.1. The floor is 4.3.0 because the
+    # SoftFileLock and ReadWriteLock recovery paths took thirty further advisories
+    # after it - overlapping holders admitted through a live break name, a moved
+    # tree, a foreign-owned record, a directory swap, a Windows oplock, inode
+    # reuse - and that release is where all of them are closed. filelock arrives
+    # via huggingface-hub, which asks only for >=3.10.0.
+    "filelock>=4.3.0,<5.0",
     # Security fix: CVE-2026-114603 - unbounded tracestate parsing. This floor used
     # to sit on the `rag` extra, carried there by chromadb's OTLP exporter; the extra
     # is gone but the package is not: pydantic-ai-slim (>=1.28.0) and mistralai
