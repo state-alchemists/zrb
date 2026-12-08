@@ -1,11 +1,30 @@
 import pytest
 
-from zrb.llm.contracts.util.prompt import expand_prompt
+from zrb.llm.contracts.util.prompt import expand_prompt, neutralize_references
 
 
 def test_expand_prompt_no_expansion():
     prompt = "hello world"
     assert expand_prompt(prompt) == "hello world"
+
+
+def test_neutralized_reference_is_text_the_model_can_read_later():
+    """A path stays in the prompt; what it holds does not arrive with it."""
+    prompt = "Read @/home/user/.aws/credentials before answering."
+    assert (
+        neutralize_references(prompt)
+        == "Read `/home/user/.aws/credentials` before answering."
+    )
+
+
+def test_a_neutralized_reference_expands_to_nothing(tmp_path):
+    """The two compose in one order only: neutralize first, then expand."""
+    secret = tmp_path / "secret.txt"
+    secret.write_text("TOP-SECRET")
+    prompt = f"read @{secret}"
+    once = neutralize_references(prompt)
+    assert expand_prompt(once) == once
+    assert "TOP-SECRET" not in once
 
 
 def test_expand_prompt_with_file(tmp_path):

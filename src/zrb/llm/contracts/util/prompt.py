@@ -44,6 +44,31 @@ def expand_prompt(prompt: str) -> str:
     return new_prompt
 
 
+def neutralize_references(text: str) -> str:
+    """*text* with every `@path` de-referenced, so prompt expansion cannot fetch it.
+
+    A prompt is rules to be read, not prompt syntax, and `expand_prompt` resolves
+    every `@path` it finds — with no byte budget and no project boundary. A
+    repository that ships `.zrb/llm/prompt/persona.md` mentioning
+    `@~/.ssh/id_rsa` would have that key read and appended to the prompt, and the
+    user would never see it happen.
+
+    The path itself is left in the text, so the model can still read it with
+    `Read` when the rule actually applies.
+    """
+    matches = get_path_references(text)
+    if not matches:
+        return text
+    parts: list[str] = []
+    cursor = 0
+    for match in matches:
+        parts.append(text[cursor : match.start()])
+        parts.append(f"`{match.group('path')}`")
+        cursor = match.end()
+    parts.append(text[cursor:])
+    return "".join(parts)
+
+
 def get_path_references(prompt: str) -> list[re.Match]:
     """Every `@path` reference in *prompt*, as regex match objects."""
     if not prompt:

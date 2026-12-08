@@ -8,7 +8,7 @@ from pathlib import Path
 from zrb.config.config import CFG
 from zrb.context.any_context import AnyContext
 from zrb.llm.capabilities.skill.manager import Skill, SkillManager
-from zrb.llm.contracts.util.prompt import get_path_references
+from zrb.llm.contracts.util.prompt import get_path_references, neutralize_references
 from zrb.llm.contracts.util.roster import cap_items
 from zrb.util.dir_search import split_config_dir_patterns
 from zrb.util.markdown import make_markdown_section
@@ -501,35 +501,10 @@ def _walk_instructions(
             break
         blocks.append(
             f"#### Instructions from: `{path}`\n\n"
-            f"{_neutralize_references(body)}{note}"
+            f"{neutralize_references(body)}{note}"
         )
         inlined.add(path)
     return blocks, inlined
-
-
-def _neutralize_references(text: str) -> str:
-    """*text* with every `@path` de-referenced, so prompt expansion cannot fetch it.
-
-    Instruction content is rules to be read, not prompt syntax. `expand_prompt`
-    runs over the composed prompt when the agent is built and resolves every
-    `@path` it finds — with no byte budget and no project boundary. A rule file
-    that mentions `@/home/user/.aws/credentials` would have that file read and
-    appended to the prompt, and the user would never see it happen.
-
-    The path itself is left in the text, so the model can still read it
-    deliberately with `Read` when the rule actually applies.
-    """
-    matches = get_path_references(text)
-    if not matches:
-        return text
-    parts: list[str] = []
-    cursor = 0
-    for match in matches:
-        parts.append(text[cursor : match.start()])
-        parts.append(f"`{match.group('path')}`")
-        cursor = match.end()
-    parts.append(text[cursor:])
-    return "".join(parts)
 
 
 def _listing_note(path: Path, inlined: set[Path], pointers: dict[Path, Path]) -> str:
