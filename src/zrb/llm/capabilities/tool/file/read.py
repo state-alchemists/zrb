@@ -271,13 +271,13 @@ def _validate_path_for_reading(abs_path: str) -> str | None:
     if not os.path.exists(abs_path):
         return (
             f"Error: File not found: {abs_path}. "
-            "[SYSTEM SUGGESTION]: Check the path; use List to see what exists "
+            "[SYSTEM SUGGESTION]: Check the path; use LS to see what exists "
             "in the directory."
         )
     if os.path.isdir(abs_path):
         return (
             f"Error: {abs_path} is a directory. "
-            "[SYSTEM SUGGESTION]: Use List to view directory contents."
+            "[SYSTEM SUGGESTION]: Use LS to view directory contents."
         )
     return None
 

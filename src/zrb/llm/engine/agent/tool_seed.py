@@ -144,10 +144,15 @@ def seed_tool_factories() -> tuple[list, list]:
 
     factories: list["Callable[[AnyContext], Any]"] = [
         # Plan-mode and AskUserQuestion need a human: interactive sessions only.
+        # Both are visible, not deferred: the plan-mode line in the live context
+        # and the permission gate's own refusal both say "call ExitPlanMode", and
+        # a tool named in an instruction the model must obey this round cannot be
+        # one search away. They exist only where a person is present, so the two
+        # schemas cost nothing in a one-shot run.
         lambda ctx: (
             [
-                Tool(enter_plan_mode, defer_loading=True),
-                Tool(exit_plan_mode, defer_loading=True),
+                Tool(enter_plan_mode, defer_loading=False),
+                Tool(exit_plan_mode, defer_loading=False),
             ]
             if _resolve_interactive(ctx)
             else []
