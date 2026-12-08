@@ -29,6 +29,11 @@ from zrb.util.string.conversion import to_safe_filename
 GoalStatus = Literal["open", "complete", "blocked"]
 GoalUpdate = Literal["complete", "blocked", "resume"]
 
+#: The tools that write and read the contract itself. A turn whose only calls
+#: are these has set a goal, not started its work, so there is nothing for the
+#: gate to continue.
+GOAL_TOOL_NAMES = frozenset({"CreateGoal", "UpdateGoal", "ReadGoal"})
+
 DEFAULT_GOAL_SESSION = "default"
 DEFAULT_GOAL_ROUNDS = 3
 MIN_GOAL_ROUNDS = 1
@@ -56,6 +61,12 @@ class Goal(TypedDict):
     max_rounds: int
     rounds_used: int
     blocked_reason: str
+    #: The turn that owns the contract — the one it was created in, or the last
+    #: one a round was charged to. Empty until the first Stop after creation
+    #: stamps it. A continuation of that turn keeps the id, and the user's next
+    #: message gets a new one, which is how the gate tells "the harness is still
+    #: working on it" from "the conversation has moved on".
+    turn_id: str
     created_at: str
     updated_at: str
 
@@ -197,6 +208,7 @@ class GoalManager:
             "max_rounds": _clamp_rounds(max_rounds),
             "rounds_used": 0,
             "blocked_reason": "",
+            "turn_id": "",
             "created_at": now,
             "updated_at": now,
         }
@@ -225,6 +237,10 @@ class GoalManager:
                 status="open",
                 rounds_used=0,
                 blocked_reason="",
+                # A reopened goal belongs to the turn that reopened it: the old
+                # owner's turn is over and can never charge it again, so leaving
+                # the id there would make `resume` a no-op.
+                turn_id="",
                 updated_at=datetime.now().isoformat(),
             )
         else:
@@ -240,11 +256,13 @@ class GoalManager:
         self._goals[session_name] = updated
         return updated
 
-    def increment_rounds(self, session_name: str) -> Goal | None:
+    def increment_rounds(self, session_name: str, turn_id: str = "") -> Goal | None:
         """Charge one held round to the open goal; None past its budget.
 
-        A round the store cannot record is not charged: the caller (the finish
-        gate) then falls through to the judge instead of holding the turn again.
+        *turn_id* becomes the goal's owner, so the turns that follow can tell
+        whether they are continuing this one. A round the store cannot record is
+        not charged: the caller (the finish gate) then falls through to the judge
+        instead of holding the turn again.
         """
         session_name = normalize_goal_session(session_name)
         goal = self.get_open_goal(session_name)
@@ -253,7 +271,35 @@ class GoalManager:
         updated = _copy_goal(
             goal,
             rounds_used=goal["rounds_used"] + 1,
+            turn_id=turn_id or goal["turn_id"],
             updated_at=datetime.now().isoformat(),
+        )
+        try:
+            _write_goal(self.get_goal_file(session_name), updated)
+        except OSError as e:
+            zrb_print(
+                f"Warning: Failed to save goal for {session_name}: {e}", plain=True
+            )
+            return None
+        self._goals[session_name] = updated
+        return updated
+
+    def set_turn(self, session_name: str, turn_id: str) -> Goal | None:
+        """Record which turn owns the open goal, without charging a round.
+
+        The first Stop after a goal is created stamps it. Without the stamp a
+        goal has no owner, and an ownerless goal cannot be told from one this
+        turn wrote — the lenience that let an abandoned contract hold an
+        unrelated conversation an hour later. A store that cannot be written
+        leaves the goal unowned, and the turn then falls through to the judge,
+        which is what this gate does whenever it knows nothing.
+        """
+        session_name = normalize_goal_session(session_name)
+        goal = self.get_open_goal(session_name)
+        if goal is None or goal["turn_id"] == turn_id:
+            return goal
+        updated = _copy_goal(
+            goal, turn_id=turn_id, updated_at=datetime.now().isoformat()
         )
         try:
             _write_goal(self.get_goal_file(session_name), updated)
@@ -349,6 +395,7 @@ def _as_goal(data: object) -> Goal | None:
         "max_rounds": max_rounds,
         "rounds_used": _clamp_used(data.get("rounds_used"), max_rounds),
         "blocked_reason": str(data.get("blocked_reason") or ""),
+        "turn_id": str(data.get("turn_id") or ""),
         "created_at": str(data.get("created_at") or ""),
         "updated_at": str(data.get("updated_at") or ""),
     }

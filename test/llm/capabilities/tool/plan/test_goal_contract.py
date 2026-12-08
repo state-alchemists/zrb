@@ -454,3 +454,53 @@ def test_saving_without_a_home_directory_raises(manager, monkeypatch):
 
     with pytest.raises(OSError):
         manager.save_goal("goal-test")
+
+
+def test_a_round_records_the_turn_that_charged_it(manager):
+    """The goal belongs to the turn the gate held, so a later turn can tell."""
+    manager.create_goal("goal-test", "Ship it", "the tests pass")
+
+    charged = manager.increment_rounds("goal-test", "turn-a")
+
+    assert charged is not None
+    assert charged["turn_id"] == "turn-a"
+    assert manager.get_goal("goal-test")["turn_id"] == "turn-a"
+
+
+def test_set_turn_stamps_an_unowned_goal_without_charging(manager):
+    """The first Stop after creation names its turn, and no round is spent on it."""
+    manager.create_goal("goal-test", "Ship it", "the tests pass")
+
+    stamped = manager.set_turn("goal-test", "turn-a")
+
+    assert stamped is not None
+    assert stamped["turn_id"] == "turn-a"
+    assert stamped["rounds_used"] == 0
+
+
+def test_a_goal_file_without_a_turn_reads_as_ownerless(manager):
+    """A goal written before the turn binding is read, not rejected."""
+    manager.create_goal("goal-test", "Ship it", "the tests pass")
+    goal_file = manager.get_goal_file("goal-test")
+    data = json.loads(goal_file.read_text(encoding="utf-8"))
+    del data["turn_id"]
+    goal_file.write_text(json.dumps(data), encoding="utf-8")
+    manager.goals = {}
+
+    goal = manager.get_goal("goal-test")
+
+    assert goal is not None
+    assert goal["turn_id"] == ""
+
+
+def test_resuming_a_goal_clears_its_owner(manager):
+    """A reopened contract belongs to the turn that reopened it."""
+    manager.create_goal("goal-test", "Ship it", "the tests pass")
+    manager.increment_rounds("goal-test", "turn-a")
+    manager.update_goal("goal-test", "complete")
+
+    resumed = manager.update_goal("goal-test", "resume")
+
+    assert resumed is not None
+    assert resumed["turn_id"] == ""
+    assert resumed["rounds_used"] == 0

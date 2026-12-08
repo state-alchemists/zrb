@@ -26,7 +26,12 @@ from zrb.llm.capabilities.hook.contracts.interface import (
 from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig, HookConfig
 from zrb.llm.capabilities.hook.contracts.types import HookEvent, HookType
 from zrb.llm.contracts.shared.ambient_state import get_current_tool_session
-from zrb.llm.contracts.shared.goal_store import Goal, goal_manager, goal_text_line
+from zrb.llm.contracts.shared.goal_store import (
+    GOAL_TOOL_NAMES,
+    Goal,
+    goal_manager,
+    goal_text_line,
+)
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 
 if TYPE_CHECKING:
@@ -80,6 +85,14 @@ def create_finish_nudge_hook() -> HookCallable:
         payload = context.event_data if isinstance(context.event_data, dict) else {}
         if payload.get("nested_run"):
             return HookResult()
+        # The goal is asked before the turn is looked up in `nudged`, and its
+        # answer is returned without being recorded there: its rounds are its
+        # own budget, and the once-per-turn rule below is the judge's. Two rounds
+        # in one turn are what `max_rounds` means; a judge that must insist twice
+        # is what the rule is for.
+        goal_block = _block_for_open_goal(payload)
+        if goal_block is not None:
+            return goal_block
         turn = str(payload.get("turn_id") or payload.get("run_scope") or "")
         if turn and turn in nudged:
             return HookResult()
@@ -94,10 +107,7 @@ def create_finish_nudge_hook() -> HookCallable:
 
 
 async def _nudge(context: HookContext, payload: dict[str, object]) -> HookResult:
-    """Nudge the turn in *payload* for the goal's contract, or the judge's verdict."""
-    goal_block = _block_for_open_goal()
-    if goal_block is not None:
-        return goal_block
+    """Nudge the turn in *payload* for the judge's verdict, else pass."""
     report = await _judge(context, payload)
     verdict, detail = _verdict(report)
     if verdict != "unfinished":
@@ -108,13 +118,25 @@ async def _nudge(context: HookContext, payload: dict[str, object]) -> HookResult
     return HookResult.block(f"{_BLOCK_PREFIX}\n\n{detail or report}")
 
 
-def _block_for_open_goal() -> HookResult | None:
+def _block_for_open_goal(payload: dict[str, object]) -> HookResult | None:
     """Hold the turn to this session's open goal, or None to let the judge decide.
 
     An open goal inside its round budget is a completion contract a program can
     read: the turn continues without a fresh-context model call. Once the goal
     is complete, blocked, or out of rounds, the judge is the only reader left,
     so the gate falls through to it unchanged.
+
+    A goal holds one turn and its continuations, not the session. The payload's
+    `turn_id` is the runner's own cursor for the turn, so a hook's block keeps
+    it and the user's next message gets a new one — which is what keeps a goal
+    abandoned at round one of three from taking a turn that starts on something
+    else an hour later. The first Stop after the goal was written stamps it with
+    its own turn; an ownerless goal is otherwise indistinguishable from one this
+    turn wrote.
+
+    A turn whose whole work was writing or reading the contract is let through
+    too: there is nothing yet to continue, and holding it would ask the model to
+    carry on with a job it was only asked to write down.
     """
     # The key the goal tools and the live-context line use, not the payload's
     # `run_scope`: that names the conversation, which a one-shot task leaves as
@@ -123,10 +145,57 @@ def _block_for_open_goal() -> HookResult | None:
     goal = goal_manager.get_open_goal(session_name)
     if goal is None or goal["rounds_used"] >= goal["max_rounds"]:
         return None
-    charged = goal_manager.increment_rounds(session_name)
+    turn_id = _turn_id(payload)
+    if goal["turn_id"] and turn_id and goal["turn_id"] != turn_id:
+        return None
+    if not goal["turn_id"] and turn_id:
+        goal_manager.set_turn(session_name, turn_id)
+    if _turn_only_wrote_the_goal(payload):
+        return None
+    charged = goal_manager.increment_rounds(session_name, turn_id)
     if charged is None:
         return None
     return HookResult.block(_goal_block_reason(charged))
+
+
+def _turn_id(payload: dict[str, object]) -> str:
+    """The payload's turn id, or "" when it carries none.
+
+    The payload is not trusted: a missing or non-string id leaves the goal's
+    ownership alone rather than binding it to whatever sat in the slot.
+    """
+    value = payload.get("turn_id")
+    return value if isinstance(value, str) else ""
+
+
+def _turn_only_wrote_the_goal(payload: dict[str, object]) -> bool:
+    """Whether the turn's whole work was the contract itself.
+
+    `CreateGoal` alone is a turn that answered "what will you do", not one that
+    started doing it. A turn that both wrote the goal and called anything else
+    is work in progress and is held as before.
+    """
+    names = _turn_tool_names(payload.get("turn"))
+    return bool(names) and names <= GOAL_TOOL_NAMES
+
+
+def _turn_tool_names(turn: object) -> set[str]:
+    """The names of the tools the turn called."""
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.engine.agent.types import ModelResponse, ToolCallPart
+
+    if not isinstance(turn, (list, tuple)):
+        return set()
+    names: set[str] = set()
+    for message in turn:
+        if not isinstance(message, ModelResponse):
+            continue
+        for part in getattr(message, "parts", []):
+            if isinstance(part, ToolCallPart):
+                name = getattr(part, "tool_name", "")
+                if isinstance(name, str) and name:
+                    names.add(name)
+    return names
 
 
 def _goal_block_reason(goal: Goal) -> str:
@@ -252,7 +321,7 @@ def _create_request(payload: dict[str, object]) -> str:
     calls = _tool_digest(turn)
     digest = "\n".join(calls) if calls else "No tool was called this turn."
     changed = _changed_paths(payload.get("changed_paths"))
-    goal = _open_goal_for_judge()
+    goal = _open_goal_for_judge(payload)
     goal_section = f"The goal this turn is held to:\n\n{goal}\n\n" if goal else ""
     return (
         f"The user asked:\n\n{asked}\n\n"
@@ -263,10 +332,20 @@ def _create_request(payload: dict[str, object]) -> str:
     )
 
 
-def _open_goal_for_judge() -> str:
-    """The open goal the verdict compares against, or "" when there is none."""
+def _open_goal_for_judge(payload: dict[str, object]) -> str:
+    """The open goal the verdict compares against, or "" when it is not this turn's.
+
+    A goal from another turn is a contract the user has moved past, and showing
+    it here is how a stale objective turns an unrelated answer into "unfinished".
+    The same rule as the gate above, for the same reason.
+    """
     goal = goal_manager.get_open_goal(get_current_tool_session())
     if goal is None:
+        return ""
+    turn_id = _turn_id(payload)
+    if goal["turn_id"] and turn_id and goal["turn_id"] != turn_id:
+        return ""
+    if _turn_only_wrote_the_goal(payload):
         return ""
     return (
         f"- Objective: {goal_text_line(goal['objective'])}\n"
