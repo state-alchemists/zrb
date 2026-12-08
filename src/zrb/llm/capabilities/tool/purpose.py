@@ -1,40 +1,16 @@
 """The ``purpose`` argument a tool call carries, in one place.
 
-A listener hears a short line when a tool starts, and a call's own ``purpose``
-is the best of those lines: it says what the call is *for*, which a tool name
-and its arguments only imply. **No tool body reads it** — it is the spoken
-frame around the work, read by the narrator from the call's arguments before
-the tool runs.
+The narrator reads it from a call's arguments before the tool runs and speaks it
+in place of the tool's own phrase; no tool body reads it. `requires_purpose` makes
+it required in the schema of a tool zrb builds, whether the call acts or only
+looks; `add_optional_purpose` gives it to a wrapped tool that never asked for one;
+`with_declared_purpose` adds it to a schema zrb does not own; and
+`search_purpose.SearchToolPurpose` covers `search_tools`, whose schema pydantic-ai
+builds itself.
 
-A tool that acts declares one through `requires_purpose`, so the model must
-write the line. A tool that does not act declares it too, with a default: the
-description is a standing instruction a model fills on every call, and a schema
-that leaves the argument out turns that instruction into a validation error
-instead of the work.
-
-Naming the tools one by one does not close it: a tool a user writes, or a
-plugin's, never heard of the narrator, and the instruction it never read is
-still obeyed. `add_optional_purpose` gives every wrapped tool an optional
-`purpose`, so obeying it can never be wrong, and `create_safe_wrapper` applies
-it to every tool zrb builds.
-
-A toolset that owns its own schema is not built here. An MCP server publishes
-JSON, not a Python signature, so `with_declared_purpose` adds the argument to
-its schema and drops it again before the call is forwarded. It is required
-there because the description says "Always fill this", and a schema whose
-properties are all required stays eligible for a provider's strict mode.
-
-One tool on the surface is neither: `search_tools`, which pydantic-ai emits for
-the tools marked `defer_loading` and whose schema the framework builds itself.
-`zrb.llm.capabilities.tool.search_purpose.SearchToolPurpose` adds the required
-`purpose` to the definition handed to the model and takes it out again before
-the framework validates the call, so `search_tools` asks for the line like
-every other tool and never receives it.
-
-The wording lives here because it is folded into every declaring tool's schema,
-so editing it changes what the model is asked for everywhere at once. Which
-tools must declare one is
-`test_every_tool_outside_the_harness_says_what_the_call_is_for` in
+`PURPOSE_DESCRIPTION` is folded into every declaring tool's schema, so editing it
+changes what the model is asked for everywhere at once. Which tools must declare
+one is `test_every_tool_outside_the_harness_says_what_the_call_is_for` in
 `test/llm/orchestration/test_common_tools.py`.
 """
 
@@ -62,27 +38,20 @@ Purpose = Annotated[str, Field(description=PURPOSE_DESCRIPTION)]
 DECLARED_PURPOSE_KEY = "zrb_declared_purpose"
 """Where a `ToolDefinition` extended by zrb records that its `purpose` is zrb's.
 
-A toolset owns the schema for the tools it serves — an MCP server's schema is
-JSON, not a Python signature — so the declaration there is a schema edit rather
-than `add_optional_purpose`, and this marker is how the forwarding step knows
-the argument may be dropped again. A server that declares `purpose` itself means
-it: that one is left alone and its value is forwarded.
+The forwarding step drops the argument again on any schema carrying it. A server
+that declares `purpose` itself is left alone and its value is forwarded.
 """
 
 
 def with_declared_purpose(schema: Mapping[str, object]) -> "ObjectJsonSchema | None":
     """*schema* with a required ``purpose``, or ``None`` to leave it alone.
 
-    The JSON-Schema half of `add_optional_purpose`, for a tool whose parameters
-    are declared by someone else. Required, not optional, for two reasons: the
-    instruction above reads "Always fill this", and a schema whose properties are
-    all required stays eligible for a provider's strict mode, which an optional
-    one would turn off for the whole tool.
+    The JSON-Schema half of `add_optional_purpose`. Required so the schema keeps
+    every property required, which a provider's strict mode needs.
 
     Left alone when it cannot be extended safely: not an object schema (a
-    ``$ref`` or a union, where a property has no single home), properties that
-    are not a mapping, or a ``purpose`` the schema already declares — that one is
-    the owner's own parameter, and the model's line is not what it means.
+    ``$ref`` or a union), properties that are not a mapping, or a ``purpose`` the
+    schema already declares.
     """
     if not isinstance(schema, Mapping) or schema.get("type") != "object":
         return None
@@ -107,15 +76,10 @@ _Tool = TypeVar("_Tool", bound=Callable[..., object])
 def requires_purpose(fn: _Tool) -> _Tool:
     """Make ``purpose`` required in the schema a model reads.
 
-    A keyword with a default is an invitation to skip it, and a skipped
-    ``purpose`` is narrated as "Editing llmtask.py." — true of every call and
-    of none. pydantic-ai builds a tool's schema from `inspect.signature`, so
-    moving the parameter first without a default is enough: the model must
-    write the line, while a Python caller (a test, another tool) may still
-    leave it out, because nothing in the body reads it.
-
-    A function that does not take ``purpose``, or takes it already required, is
-    returned unchanged.
+    pydantic-ai builds the schema from `inspect.signature`, so moving the
+    parameter first without a default is enough; a Python caller may still leave
+    it out, since nothing in the body reads it. A function that does not take
+    ``purpose``, or takes it already required, is returned unchanged.
     """
     signature = inspect.signature(fn)
     purpose = signature.parameters.get("purpose")
@@ -132,24 +96,19 @@ def has_purpose(fn: Callable[..., object]) -> bool:
     try:
         return "purpose" in inspect.signature(fn).parameters
     except (TypeError, ValueError):
-        # A builtin or C callable: its signature cannot be read, so it can be
-        # neither read nor extended. Leave it exactly as it is.
+        # A builtin or C callable: neither readable nor extendable.
         return True
 
 
 def add_optional_purpose(signature: inspect.Signature) -> inspect.Signature:
     """The same signature with an optional ``purpose`` added.
 
-    For a tool that never asked for one — a user's own, a plugin's, anything
-    written without the narrator in mind. The model reads "Always fill this" once
-    and obeys it on every call it makes, so a schema that has nowhere to put the
-    line does not get a call without it: pydantic answers `extra_forbidden`, the
-    work never runs, and the round is spent again with the whole context re-sent.
+    For a tool that never asked for one: a user's own, a plugin's. The model obeys
+    "Always fill this" on every call, so a schema with nowhere to put the line
+    answers `extra_forbidden` and the round is spent again.
 
-    It is optional on purpose. A tool that does not act has nothing to require
-    the line for, and nothing in its body reads it; the narrator takes it from
-    the arguments before the call. Added last, or before a ``**kwargs`` when the
-    signature has one, so the signature stays valid.
+    Added last, or before a ``**kwargs`` when the signature has one, so the
+    signature stays valid.
     """
     parameter = inspect.Parameter(
         "purpose",
