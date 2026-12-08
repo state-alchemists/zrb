@@ -468,6 +468,12 @@ def record_usage(
     underneath it (`request_log`) can be read against this sum.
     *budget* is what the compaction trigger would have seen at this round's
     boundary. Nothing acts on it.
+    *tool_counts* is the per-tool breakdown read off the run's messages; when it
+    is given, it also decides the run's `tool_calls`, because it is the same
+    question asked once. The provider's own count only counts calls that ran to
+    completion — a failed, retried or deferred call is not in it, and the output
+    call that carries the answer is not either — so the two numbers beside each
+    other in one record would disagree, and `/usage` published both.
 
     Returns the record that was written, or ``None`` when the log could not be
     written — a full disk or a read-only home must not fail the turn that
@@ -475,6 +481,8 @@ def record_usage(
     """
     totals = UsageTotals()
     totals.add(usage, model=model)
+    if tool_counts is not None:
+        totals.tool_calls = sum(tool_counts.values())
     return record_totals(
         totals,
         session=session,
@@ -734,6 +742,7 @@ def _parse_line(line: str) -> UsageRecord | None:
 
 def count_tool_calls(
     messages: Iterable[object],
+    output_tool_name: str = "",
 ) -> tuple[dict[str, int], dict[str, int]]:
     """Calls and failures per tool name across a run's *messages*.
 
@@ -744,6 +753,10 @@ def count_tool_calls(
     prompt addressed to a tool. Parts are read by their `part_kind` rather than
     their class, which keeps this module free of a `pydantic_ai` import. Only
     names are kept — never arguments.
+
+    *output_tool_name* is the agent's output tool: its call carries the answer
+    rather than doing work, so it is left out of both maps. That makes the count
+    a count of the tools the model reached for, which is what a reader asks.
     """
     calls: dict[str, int] = {}
     errors: dict[str, int] = {}
@@ -752,6 +765,8 @@ def count_tool_calls(
             kind = getattr(part, "part_kind", "")
             name = getattr(part, "tool_name", None)
             if not isinstance(name, str) or not name:
+                continue
+            if output_tool_name and name == output_tool_name:
                 continue
             if kind == "tool-call":
                 calls[name] = calls.get(name, 0) + 1
