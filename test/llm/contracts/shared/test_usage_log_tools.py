@@ -67,6 +67,35 @@ def test_a_message_without_tool_parts_counts_nothing():
     )
 
 
+def test_the_output_call_is_the_answer_not_a_tool_call():
+    """The call that carries the reply is not work done with a tool."""
+    round_with_answer = _round() + [
+        ModelResponse(
+            parts=[ToolCallPart("final_result", {"spoken": "hi"}, "9")],
+        )
+    ]
+
+    calls, errors = count_tool_calls(round_with_answer, output_tool_name="final_result")
+
+    assert calls == {"Read": 2, "Shell": 1}
+    assert errors == {"Read": 1, "Shell": 1}
+
+
+def test_the_counts_decide_tool_calls_when_a_run_reports_them(usage_dir):
+    """One record holds one definition: the table beside the total sums to it."""
+    record_usage(
+        RunUsage(input_tokens=10, requests=1, tool_calls=0),
+        model="m",
+        when=JANUARY,
+        tool_counts={"Shell": 2},
+    )
+
+    (record,) = read_records()
+
+    assert record.tool_calls == 2
+    assert record.tool_calls == sum(record.tool_counts.values())
+
+
 def test_the_counts_round_trip_through_the_file(usage_dir):
     record_usage(
         RunUsage(input_tokens=10),
@@ -176,3 +205,26 @@ async def test_the_runner_records_a_rounds_tool_calls_once(usage_dir):
     (record,) = read_records()
     assert record.tool_counts == {"Read": 2, "Shell": 1}
     assert record.tool_errors == {"Read": 1, "Shell": 1}
+
+
+@pytest.mark.asyncio
+async def test_the_runner_counts_an_answer_as_no_tool_call(usage_dir):
+    """A round that only replies has no tool call, and its row says so plainly."""
+    result = MagicMock()
+    result.output = "done"
+    result.all_messages.return_value = []
+    result.new_messages.return_value = _round() + [
+        ModelResponse(parts=[ToolCallPart("final_result", {"spoken": "hi"}, "9")]),
+    ]
+    # What the provider counts for this round: the three work calls it ran.
+    result.usage = RunUsage(input_tokens=120, requests=1, tool_calls=3)
+    result.response.model_name = "test-model"
+    agent = MagicMock()
+    agent.run = _fake_run_from(result)
+
+    await run_agent(agent=agent, message="Hi", message_history=[], limiter=LLMLimiter())
+
+    (record,) = read_records()
+    assert "final_result" not in record.tool_counts
+    assert record.tool_calls == 3
+    assert record.tool_calls == sum(record.tool_counts.values())

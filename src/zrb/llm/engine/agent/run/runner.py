@@ -76,6 +76,7 @@ from zrb.llm.contracts.shared.usage_log import (
 from zrb.llm.contracts.util.live_context_block import append_live_context
 from zrb.llm.contracts.util.prompt import expand_prompt
 from zrb.llm.contracts.util.spoken_reply import (
+    OUTPUT_TOOL_NAME,
     SpokenReply,
     describe_output_call,
     render_spoken_reply,
@@ -1223,7 +1224,8 @@ def _record_run_usage(
 
     *new_messages* are this round's own messages, where each tool call and its
     result already sit, so the per-tool counts cost one pass at the end of the
-    round instead of a hook on every call.
+    round instead of a hook on every call. The call that carries the answer is
+    `OUTPUT_TOOL_NAME`, not a tool the model reached for, and is left out.
 
     *composition* is where this request's input went. Only the round that sends
     the prepared request has one; the others omit it rather than repeat it.
@@ -1243,7 +1245,8 @@ def _record_run_usage(
     if effective_ui is not None:
         session = effective_ui.session.conversation_session_name or ""
     calls, errors = count_tool_calls(
-        new_messages if isinstance(new_messages, list) else []
+        new_messages if isinstance(new_messages, list) else [],
+        output_tool_name=OUTPUT_TOOL_NAME,
     )
     record_usage(
         usage,
