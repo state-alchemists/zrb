@@ -18,14 +18,15 @@ First time only: `python -m venv .venv && poetry install`. Run `poetry lock` onl
 
 - One logical change per branch, based on `origin/main`. Do not stack unrelated work on a branch that is under review.
 - Branch names: `feat/<short-name>`, `fix/<short-name>`, `docs/<short-name>`, `refactor/<short-name>`, `chore/<short-name>`. The name says what the change is, not the ticket number.
-- Prefer a separate [git worktree](https://git-scm.com/docs/git-worktree) per branch so several changes run in parallel without moving the main checkout. They live under `.zrb/worktree/`, which is gitignored:
+- Prefer a separate [git worktree](https://git-scm.com/docs/git-worktree) per branch so several changes run in parallel without moving the main checkout. They live outside the checkout — one nested inside the repository is a second copy of it that every search has to skip — under `ZRB_LLM_WORKTREE_DIR` (default `~/.zrb/wt/<repo>-<digest>/`, so two checkouts of the same name never share a path; see [LLM tools](../configuration/llm-tools.md)):
 
 ```bash
 git fetch origin
-git worktree add .zrb/worktree/<branch> -b <branch> origin/main
+git worktree add ~/.zrb/wt/<repo>-<digest>/<branch> -b <branch> origin/main
 ```
 
-- Remove the worktree once its pull request is merged: `git worktree remove .zrb/worktree/<branch>`.
+- In an agent session `EnterWorktree` does that for you, digest and all.
+- Remove the worktree once its pull request is merged: `git worktree remove ~/.zrb/wt/<repo>-<digest>/<branch>`, or `ExitWorktree`.
 - Never push to `main`, force-push a shared branch, or merge a pull request unless you were asked to.
 
 ## While working
