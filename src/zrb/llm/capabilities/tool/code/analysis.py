@@ -116,7 +116,7 @@ async def analyze_code(
     if not os.path.exists(abs_path):
         return (
             f"Error: Path not found: {path}. "
-            "[SYSTEM SUGGESTION]: Check the path; use List to see what exists "
+            "[SYSTEM SUGGESTION]: Check the path; use LS to see what exists "
             "nearby."
         )
 
