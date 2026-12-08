@@ -5,7 +5,7 @@ in place of the tool's own phrase; no tool body reads it. `requires_purpose` mak
 it required in the schema of a tool zrb builds, whether the call acts or only
 looks; `add_optional_purpose` gives it to a wrapped tool that never asked for one;
 `with_declared_purpose` adds it to a schema zrb does not own; and
-`search_purpose.SearchToolPurpose` covers `search_tools`, whose schema pydantic-ai
+`search_tool.SearchToolDeclaration` covers `search_tools`, whose schema pydantic-ai
 builds itself.
 
 `PURPOSE_DESCRIPTION` is folded into every declaring tool's schema, so editing it

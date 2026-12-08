@@ -116,7 +116,7 @@ Approval, covered in [Tool Call & Approval](../3-peripheral-flow/tool-call-appro
 | Case | Where it is decided | What is different |
 | --- | --- | --- |
 | A tool that depends on config or context | A factory in `src/zrb/llm/engine/agent/tool_seed.py` | Created fresh for each run, so its gate is read again every time |
-| A rarely used tool | `Tool(..., defer_loading=True)` in `src/zrb/llm/engine/agent/tool_seed.py` | The model sees its name; the schema loads only when requested |
+| A rarely used tool | `Tool(..., defer_loading=True)` in `src/zrb/llm/engine/agent/tool_seed.py` | The name is listed in `search_tools`' description (`capabilities/tool/search_tool.py`); the schema arrives only after the model searches |
 | MCP or another external toolset | `src/zrb/llm/capabilities/tool/mcp.py` | Arrives untagged, so it counts as `UNKNOWN` — see [MCP & LSP Servers](../3-peripheral-flow/mcp-and-lsp.md) |
 | A sub-agent's `tools:` list | `resolve_tools_by_name` | Names are looked up, not invented; a name that matches nothing is silently dropped, and delegate tools are always excluded |
 | A Claude-style `Bash` name | `canonical_tool_name` | Maps to the one `Shell` tool; zrb never registers a second shell tool ([ADR-0066](../../adr/adr-0066.md)) |
