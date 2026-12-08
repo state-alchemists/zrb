@@ -24,6 +24,7 @@ from zrb.llm.contracts.config.limiter import get_run_llm_limiter
 from zrb.llm.contracts.config.model_resolver import resolve_configured_model
 from zrb.llm.contracts.shared.agent_runner import create_agent, run_agent
 from zrb.llm.contracts.shared.prompt_text import get_prompt
+from zrb.llm.contracts.shared.usage_log import COMPONENT_ANALYZE_CODE, usage_component
 from zrb.util.file import matches_any_pattern
 
 
@@ -473,12 +474,16 @@ async def run_repo_agent(agent, query, content, content_key, output_list):
     """
     prompt_data = {"main_assistant_query": query, content_key: content}
     message = json.dumps(prompt_data)
-    result, _ = await run_agent(
-        agent=agent,
-        message=message,
-        message_history=[],
-        limiter=get_run_llm_limiter(),
-    )
+    # One repository pass is several runs — a batch per extractor call, a buffer
+    # per summarizer call — and each is its own bill: tagged, `/usage` reports
+    # what a pass cost instead of folding it into the conversation's rounds.
+    with usage_component(COMPONENT_ANALYZE_CODE):
+        result, _ = await run_agent(
+            agent=agent,
+            message=message,
+            message_history=[],
+            limiter=get_run_llm_limiter(),
+        )
     output_list.append(str(result))
 
 

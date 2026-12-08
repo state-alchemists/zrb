@@ -12,6 +12,7 @@ from zrb.llm.contracts.config.limiter import get_run_llm_limiter
 from zrb.llm.contracts.config.model_resolver import resolve_configured_model
 from zrb.llm.contracts.shared.agent_runner import create_agent, run_agent
 from zrb.llm.contracts.shared.prompt_text import get_prompt
+from zrb.llm.contracts.shared.usage_log import COMPONENT_ANALYZE_FILE, usage_component
 from zrb.llm.contracts.util.attachment import get_media_type
 
 
@@ -85,12 +86,15 @@ async def analyze_file(
     ```
     """
 
-    result, _ = await run_agent(
-        agent=agent,
-        message=user_message,
-        message_history=[],
-        limiter=get_run_llm_limiter(),
-    )
+    # The extraction is its own run, not part of the turn that asked for it:
+    # tagged so `/usage` bills it to this tool instead of to the conversation.
+    with usage_component(COMPONENT_ANALYZE_FILE):
+        result, _ = await run_agent(
+            agent=agent,
+            message=user_message,
+            message_history=[],
+            limiter=get_run_llm_limiter(),
+        )
 
     return str(result)
 

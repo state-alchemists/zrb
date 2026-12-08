@@ -19,6 +19,7 @@ from zrb.llm.contracts.config.model_resolver import (
 from zrb.llm.contracts.shared.agent_runner import create_agent, run_agent
 from zrb.llm.contracts.shared.agent_state import get_current_model
 from zrb.llm.contracts.shared.prompt_text import get_prompt
+from zrb.llm.contracts.shared.usage_log import COMPONENT_ATTACHMENT, usage_component
 from zrb.llm.contracts.util.capabilities import (
     is_known_model,
     media_type_modality,
@@ -75,13 +76,16 @@ async def describe_binary_attachment(
             yolo=True,  # no tools, no approvals needed
             resolve_model=False,
         )
-        result, _ = await run_agent(
-            agent=agent,
-            message=instruction,
-            message_history=[],
-            limiter=get_run_llm_limiter(),
-            attachments=[binary],
-        )
+        # A description is a model call made for the attachment, not for the
+        # turn: tagged, `/usage` bills it where it was spent.
+        with usage_component(COMPONENT_ATTACHMENT):
+            result, _ = await run_agent(
+                agent=agent,
+                message=instruction,
+                message_history=[],
+                limiter=get_run_llm_limiter(),
+                attachments=[binary],
+            )
         text = str(result).strip()
         return text or None
     except Exception as exc:

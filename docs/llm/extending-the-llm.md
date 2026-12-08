@@ -192,6 +192,19 @@ def read_ticket(ticket_id: str) -> dict:
 
 For a string result, append it instead: `f"{text}\n\n[{UNTRUSTED_DATA_NOTE}]"`. The label lowers the risk; it does not remove it. The real guard is a [permission policy](permission-policy.md) that makes the tools that act — `edit`, `execute` — ask first.
 
+#### A tool that runs its own model
+
+A tool that asks a model a question of its own — `AnalyzeFile`, `AnalyzeCode`, a `WebFetch` summary — spends tokens inside a turn it does not own, and no call site above it can tell that spend apart from the conversation's own rounds. Tag the run:
+
+```python
+from zrb.llm.contracts.shared.usage_log import usage_component
+
+with usage_component("my_tool"):
+    result, _ = await run_agent(agent=agent, message=message, message_history=[])
+```
+
+The tag travels with the run rather than through each call site: every line the run writes underneath inherits it, and the block resets on exit, so the round that called the tool still records itself as `main_agent`. `/usage` then has a row for `my_tool` beside the conversation — which is what makes "what did the analysis cost" a question the log can answer. `test/architecture/test_every_model_run_is_attributed.py` fails when a module runs a model without a tag or a line writer, so this is enforced rather than remembered.
+
 ### Deferred-loading tools
 
 A registered tool's schema (docstring + parameters) is serialized into **every** turn's request, whether or not the model uses it. For tools that are rarely needed, wrap them with pydantic-ai's `defer_loading=True` to hide the schema until the model searches for the tool by name. This is the one real lever on tool-definition weight.
