@@ -57,6 +57,13 @@ async def analyze_file(
 
     clipped_content = _clip_numbered(content, char_limit)
 
+    # A PDF's line breaks come from extraction, not the document, so Read hands
+    # it back unnumbered. Naming that case keeps the extractor from inventing
+    # line numbers the reader could never open.
+    content_label = (
+        "PDF text (unnumbered)" if media_type == "application/pdf" else "File Content"
+    )
+
     system_prompt = get_prompt("file_extractor")
 
     agent = create_agent(
@@ -72,7 +79,7 @@ async def analyze_file(
     user_message = f"""
     Instruction: {query}
     File Path: {abs_path}
-    File Content:
+    {content_label}:
     ```
     {clipped_content}
     ```
