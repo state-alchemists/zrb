@@ -90,6 +90,25 @@ async def test_extractor_payload_carries_line_numbers(temp_code_dir):
     assert contents["main.py"] == "     1\tdef main(): print('hello')"
 
 
+def test_a_truncated_payload_ends_on_a_line_boundary():
+    """A numbered line cut in half is a citation the reader cannot reproduce."""
+    from zrb.llm.capabilities.tool.code.analysis import _fit_file_payload
+
+    content = "".join(
+        f"{number:>6}\tline number {number}\n" for number in range(1, 500)
+    )
+    json_text, _ = _fit_file_payload({"path": "big.py", "content": content}, 200)
+
+    fitted = json.loads(json_text)["content"]
+    marker = "\n...[TRUNCATED]"
+    assert fitted.endswith(marker)
+    body = fitted[: -len(marker)]
+    assert body.endswith("\n")
+    assert all(
+        line.split("\t")[1].startswith("line number ") for line in body.splitlines()
+    )
+
+
 @pytest.mark.asyncio
 async def test_analyze_code_with_lsp(temp_code_dir):
     with (

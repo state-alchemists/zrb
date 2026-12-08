@@ -413,8 +413,22 @@ def _fit_file_payload(payload: dict, budget: int) -> tuple[str, int]:
     text = payload[key] if isinstance(payload[key], str) else json.dumps(payload[key])
     envelope = limiter.count_tokens(json.dumps({**payload, key: ""}))
     text = limiter.truncate_text(text, max(budget - envelope, 1))
+    if key == "content":
+        text = _drop_partial_last_line(text)
     content = json.dumps({**payload, key: text + "\n...[TRUNCATED]"})
     return content, limiter.count_tokens(content)
+
+
+def _drop_partial_last_line(text: str) -> str:
+    """Keep whole lines only, so a cut never lands inside one.
+
+    The extractor quotes what it is given under a line number, and a numbered
+    line cut in half is a citation the reader cannot reproduce. A file with no
+    newline at all keeps its slice: the line exists, and the quote is a prefix
+    of it.
+    """
+    head, newline, _tail = text.rpartition("\n")
+    return head + newline if newline else text
 
 
 async def _summarize_info(

@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
+from zrb.llm.capabilities.tool.file import analyze_file
 from zrb.llm.capabilities.tool.mcp import clear_mcp_config_provenance
 from zrb.llm.contracts.shared.tool_registry import tool_name
 from zrb.llm.engine.agent.tool_seed import seed_default_tools, seed_tool_factories
@@ -86,12 +87,18 @@ def test_analyze_file_is_seeded_visible():
     tools, _, _ = seed_default_tools()
     by_name = {tool_name(tool): tool for tool in tools}
 
-    assert getattr(by_name["AnalyzeFile"], "defer_loading", False) is False
+    # Identity, not `defer_loading`: a wrapped tool also reports False, and the
+    # point is that the model sees the function itself.
+    assert by_name["AnalyzeFile"] is analyze_file
     assert by_name["AnalyzeCode"].defer_loading is True
 
 
 def test_lsp_reads_are_seeded_visible_and_rename_is_not(monkeypatch):
-    """Navigation replaces a Grep-plus-Read chain; rename rewrites the tree."""
+    """Navigation replaces a Grep-plus-Read chain; rename rewrites the tree.
+
+    The visible set is pinned by name: the deferral list fails open, so a
+    renamed or added LSP tool must fail this test rather than ship visible.
+    """
     monkeypatch.setattr(
         "zrb.llm.capabilities.lsp.configs.detect_available_lsp_servers",
         lambda: {"python": "pylsp"},
@@ -99,8 +106,19 @@ def test_lsp_reads_are_seeded_visible_and_rename_is_not(monkeypatch):
     tools, _, _ = seed_default_tools()
     by_name = {tool_name(tool): tool for tool in tools}
 
-    assert getattr(by_name["LspFindDefinition"], "defer_loading", False) is False
-    assert getattr(by_name["LspFindReferences"], "defer_loading", False) is False
+    visible = {
+        name
+        for name, tool in by_name.items()
+        if name.startswith("Lsp") and getattr(tool, "defer_loading", False) is False
+    }
+    assert visible == {
+        "LspFindDefinition",
+        "LspFindReferences",
+        "LspGetDiagnostics",
+        "LspGetDocumentSymbols",
+        "LspGetHoverInfo",
+        "LspListServers",
+    }
     assert by_name["LspRenameSymbol"].defer_loading is True
     assert by_name["LspGetWorkspaceSymbols"].defer_loading is True
 
