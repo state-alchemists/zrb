@@ -43,7 +43,7 @@ class _RecordingModel(FunctionModel):
     def __init__(self, respond: Callable[..., Any]) -> None:
         super().__init__(respond)
         self.asked_for: list[list[tuple[str, list[str]]]] = []
-        self.descriptions: dict[str, str] = {}
+        self.descriptions: list[dict[str, str]] = []
 
     async def request(
         self,
@@ -57,7 +57,7 @@ class _RecordingModel(FunctionModel):
                 for tool in model_request_parameters.function_tools
             ]
         )
-        self.descriptions.update(
+        self.descriptions.append(
             {
                 tool.name: tool.description or ""
                 for tool in model_request_parameters.function_tools
@@ -106,10 +106,16 @@ def test_the_search_tool_asks_for_the_line_without_receiving_it(as_json: bool):
     assert ("hidden", ["x"]) in model.asked_for[0]
     # The description names what this request withholds: nothing else does. The
     # framework's own text talks about capabilities, which zrb has no word for.
-    search_description = model.descriptions["search_tools"]
+    search_description = model.descriptions[0]["search_tools"]
     assert "hidden" in search_description
     assert "capabilit" not in search_description.lower()
-    assert model.descriptions["hidden"] == (hidden.__doc__ or "").strip()
+    assert model.descriptions[0]["hidden"] == (hidden.__doc__ or "").strip()
+    # One request later the tool has been found, so the same description must not
+    # still promise it is missing — the model would search for what it now has.
+    assert len(model.descriptions) == 2, model.descriptions
+    later = model.descriptions[1]["search_tools"]
+    assert "hidden" not in later.split("Withheld here")[-1]
+    assert "Withheld here" not in later
 
 
 def test_a_tool_under_an_on_demand_capability_is_not_named():

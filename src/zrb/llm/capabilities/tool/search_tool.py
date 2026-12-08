@@ -22,6 +22,7 @@ Imported only where an agent is built: it loads pydantic-ai.
 
 from __future__ import annotations
 
+from collections.abc import Set
 from dataclasses import replace
 
 from pydantic_ai import RunContext
@@ -61,7 +62,9 @@ class SearchToolDeclaration(AbstractCapability[None]):
         self, ctx: RunContext[None], request_context: ModelRequestContext
     ) -> ModelRequestContext:
         parameters = request_context.model_request_parameters
-        withheld = withheld_tool_names(ctx, parameters.function_tools)
+        withheld = withheld_tool_names(
+            ctx, parameters.function_tools, parameters.revealed_tool_names
+        )
         parameters.function_tools = [
             _declared(tool, withheld) for tool in parameters.function_tools
         ]
@@ -91,19 +94,32 @@ class SearchToolDeclaration(AbstractCapability[None]):
 
 
 def withheld_tool_names(
-    ctx: RunContext[None], tools: list[ToolDefinition]
+    ctx: RunContext[None],
+    tools: list[ToolDefinition],
+    revealed: Set[str] = frozenset(),
 ) -> list[str]:
     """Names a search can find here, sorted.
 
-    A tool under a capability that loads on demand is left out: it is revealed by
-    loading that capability, never by asking, so naming it would promise a search
-    result that cannot come.
+    A revealed tool is not one of them. The framework keeps a discovered tool's
+    definition in ``function_tools`` with ``defer_loading`` still set, and carries
+    that it is now visible on ``revealed_tool_names`` instead, so ``defer_loading``
+    alone would go on naming a tool the model can already call.
+
+    ``revealed`` is read rather than remembered: it is derived from the history's
+    search results, so a compaction that drops the discovery takes the reveal with
+    it and the name comes back here. That is the one answer that stays true —
+    nothing is cached across requests.
+
+    A tool under a capability that loads on demand is left out too: it is revealed
+    by loading that capability, never by asking, so naming it would promise a
+    search result that cannot come.
     """
     return sorted(
         tool.name
         for tool in tools
         if tool.defer_loading
         and tool.name != SEARCH_TOOLS_NAME
+        and tool.name not in revealed
         and not _is_gated_by_a_capability(ctx, tool)
     )
 
