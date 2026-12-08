@@ -9,8 +9,31 @@ from pydantic_ai.messages import (
 from zrb.llm.capabilities.hook.turn_evidence import (
     turn_changed_paths,
     turn_states_preference,
+    turn_tool_names,
     turn_wrote_files,
 )
+
+
+class TestTurnToolNames:
+    def test_collects_every_call_in_order_with_repeats(self):
+        turn = [
+            ModelResponse(parts=[ToolCallPart(tool_name="Read", args={})]),
+            ModelRequest(parts=[UserPromptPart(content="hi")]),
+            ModelResponse(
+                parts=[
+                    ToolCallPart(tool_name="Shell", args={}),
+                    ToolCallPart(tool_name="Read", args={}),
+                ]
+            ),
+        ]
+        assert turn_tool_names(turn) == ["Read", "Shell", "Read"]
+
+    def test_empty_turn_has_no_names(self):
+        assert turn_tool_names([]) == []
+
+    def test_ignores_calls_in_requests(self):
+        turn = [ModelRequest(parts=[UserPromptPart(content="hi")])]
+        assert turn_tool_names(turn) == []
 
 
 class TestTurnChangedPaths:

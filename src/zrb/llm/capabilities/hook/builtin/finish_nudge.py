@@ -5,6 +5,11 @@ job? A fresh-context judge reads what the user asked, the answer given, and a
 digest of what the turn actually did, then answers `done`, `unfinished` or
 `not-mine`. `unfinished` blocks the Stop once, naming the missing step.
 
+The judge is spent only where a claim can be false. A turn that called no tool
+answered a question, and a turn that only read and answered cannot have left
+work undone, so both pass without a model call; a write, a `Shell` command or a
+delegate can leave a step behind and is judged.
+
 The decision is the judge's alone: a regex reads English only and matches only
 the shapes someone listed, while one judge reading the turn costs more and
 answers in the turn's own language.
@@ -25,6 +30,7 @@ from zrb.llm.capabilities.hook.contracts.interface import (
 )
 from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig, HookConfig
 from zrb.llm.capabilities.hook.contracts.types import HookEvent, HookType
+from zrb.llm.capabilities.hook.turn_evidence import turn_tool_names
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 
 if TYPE_CHECKING:
@@ -36,6 +42,31 @@ _NAME = "finish-nudge"
 _EXECUTOR_GRACE_SECONDS = 30
 #: The judge may read the code an answer makes a claim about, and nothing more.
 _JUDGE_TOOLS = ["Read", "Grep", "Glob"]
+#: Calls that only read or search: a turn made of these left nothing to finish.
+#: `LspRenameSymbol` is deliberately absent — it writes.
+_PURE_LOOKUP_TOOL_NAMES = frozenset(
+    {
+        "Read",
+        "LS",
+        "Glob",
+        "Grep",
+        "AnalyzeFile",
+        "WebSearch",
+        "WebFetch",
+        "SearchMemory",
+        "TodoRead",
+        "ActivateSkill",
+        "SearchSkill",
+        "LspFindDefinition",
+        "LspFindReferences",
+        "LspGetDiagnostics",
+        "LspGetDocumentSymbols",
+        "LspGetWorkspaceSymbols",
+        "LspGetHoverInfo",
+        "LspListServers",
+        "ListWorktrees",
+    }
+)
 # Arrives as the turn's next user prompt, so the text says whose voice it is.
 _BLOCK_PREFIX = (
     "[SYSTEM FINISH-NUDGE] The job you were given is not finished. Take the step "
@@ -91,8 +122,33 @@ def create_finish_nudge_hook() -> HookCallable:
     return finish_nudge
 
 
+def _should_judge_turn(turn: object) -> bool:
+    """Whether *turn* did anything that can be left unfinished.
+
+    A turn with no tool call answered a question, and a turn whose every call
+    is a lookup only read and answered: neither can have skipped a step, so
+    neither spends the judge. Everything else is judged — a write, a `Shell`
+    command, a delegate, `TodoWrite`, a plan-mode tool, and any name the list
+    does not know. A `Shell` call matters most: "I ran the tests and they pass"
+    is exactly the claim the judge exists to check.
+
+    The measurement behind the rule: on 710 main-agent turns in December, 70
+    (9.9%) called no tool and were 1.9% of fresh tokens, and two more only
+    looked. The judge is an awaited call with a 16-second median, so those
+    informational turns paid for a verdict on a question with nothing to
+    finish, and an `unfinished` verdict restarted one. Changing which turns
+    are judged means changing `_PURE_LOOKUP_TOOL_NAMES`, not this branch.
+    """
+    messages = turn if isinstance(turn, (list, tuple)) else ()
+    return any(
+        name not in _PURE_LOOKUP_TOOL_NAMES for name in turn_tool_names(messages)
+    )
+
+
 async def _nudge(context: HookContext, payload: dict[str, object]) -> HookResult:
     """Nudge the turn in *payload* for the judge's verdict, else pass."""
+    if not _should_judge_turn(payload.get("turn")):
+        return HookResult()
     report = await _judge(context, payload)
     verdict, detail = _verdict(report)
     if verdict != "unfinished":
