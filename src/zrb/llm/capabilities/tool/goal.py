@@ -21,6 +21,7 @@ from zrb.llm.contracts.shared.goal_store import (
     GoalManager,
     GoalUpdate,
     goal_manager,
+    goal_text_line,
     normalize_goal_session,
 )
 
@@ -42,14 +43,9 @@ def goal_line(session: str = "") -> str:
         return ""
     return (
         f"- Goal (round {_round_number(goal)}/{goal['max_rounds']}): "
-        f"{_one_line(goal['objective'])} — "
-        f"done when: {_one_line(goal['done_when'])}"
+        f"{goal_text_line(goal['objective'])} — "
+        f"done when: {goal_text_line(goal['done_when'])}"
     )
-
-
-def _one_line(text: str) -> str:
-    """*text* with its line breaks folded, so the goal stays one line."""
-    return " ".join(text.split())
 
 
 def _round_number(goal: Goal) -> int:
@@ -79,7 +75,10 @@ def create_create_goal_tool(goal_manager: GoalManager | None = None):
     async def create_goal(
         objective: Annotated[
             str,
-            Field(description="What the job must accomplish, in one sentence."),
+            Field(
+                description="What the job must accomplish, in one sentence.",
+                min_length=1,
+            ),
         ],
         done_when: Annotated[
             str,
@@ -88,7 +87,8 @@ def create_create_goal_tool(goal_manager: GoalManager | None = None):
                     "The observable condition that says it is done — a test that "
                     "passes, a file that exists, a command that exits 0. Not "
                     "'the work is done'."
-                )
+                ),
+                min_length=1,
             ),
         ],
         max_rounds: Annotated[
@@ -113,6 +113,16 @@ def create_create_goal_tool(goal_manager: GoalManager | None = None):
         `UpdateGoal` before creating another.
         """
         session_name = normalize_goal_session(get_current_tool_session())
+        objective = objective.strip()
+        done_when = done_when.strip()
+        if not objective or not done_when:
+            return (
+                "Error: CreateGoal needs a non-empty objective and done_when. "
+                "[SYSTEM SUGGESTION]: say what the job must accomplish, and the "
+                "observable condition that says it is done — a test that "
+                "passes, a file that exists, a command that exits 0. Nothing "
+                "was written."
+            )
         open_goal = manager.get_open_goal(session_name)
         if open_goal is not None:
             return (

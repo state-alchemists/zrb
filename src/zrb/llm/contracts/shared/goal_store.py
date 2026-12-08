@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 from datetime import datetime
+from html import escape
 from pathlib import Path
 from typing import Literal, TypedDict, cast
 
@@ -266,6 +267,18 @@ class GoalManager:
 
 
 goal_manager = GoalManager()
+
+
+def goal_text_line(text: str) -> str:
+    """*text* as one prompt-safe line: breaks folded, markup rendered as text.
+
+    A goal's words are model-authored, and they are inserted into
+    ``<live-context>``, the finish gate's block and the judge's request. An
+    objective carrying ``</live-context>`` must read as characters, not close
+    the block it sits in; an objective carrying a line break must not become a
+    second instruction. Escaping text that is already plain leaves it readable.
+    """
+    return escape(" ".join(text.split()), quote=False)
 
 
 def normalize_goal_session(session_name: str) -> str:

@@ -26,7 +26,7 @@ from zrb.llm.capabilities.hook.contracts.interface import (
 from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig, HookConfig
 from zrb.llm.capabilities.hook.contracts.types import HookEvent, HookType
 from zrb.llm.contracts.shared.ambient_state import get_current_tool_session
-from zrb.llm.contracts.shared.goal_store import Goal, goal_manager
+from zrb.llm.contracts.shared.goal_store import Goal, goal_manager, goal_text_line
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 
 if TYPE_CHECKING:
@@ -130,12 +130,16 @@ def _block_for_open_goal() -> HookResult | None:
 
 
 def _goal_block_reason(goal: Goal) -> str:
-    """What the next round is told: the contract, the budget, and the way out."""
+    """What the next round is told: the contract, the budget, and the way out.
+
+    The contract's words are model-authored, so they are rendered as text: a
+    line break or a delimiter in them must not become another instruction.
+    """
     remaining = goal["max_rounds"] - goal["rounds_used"]
     return (
         "[SYSTEM GOAL] This turn is held to a goal that is still open: "
-        f"{goal['objective']}\n"
-        f"Done when: {goal['done_when']}\n"
+        f"{goal_text_line(goal['objective'])}\n"
+        f"Done when: {goal_text_line(goal['done_when'])}\n"
         f"Continue the work; {remaining} of {goal['max_rounds']} rounds remain. "
         "Call UpdateGoal with status `complete` when done_when is met, or "
         "`blocked` with the reason it cannot be — do not answer as if the goal "
@@ -264,7 +268,10 @@ def _open_goal_for_judge() -> str:
     goal = goal_manager.get_open_goal(get_current_tool_session())
     if goal is None:
         return ""
-    return f"- Objective: {goal['objective']}\n- Done when: {goal['done_when']}"
+    return (
+        f"- Objective: {goal_text_line(goal['objective'])}\n"
+        f"- Done when: {goal_text_line(goal['done_when'])}"
+    )
 
 
 def _changed_paths(paths: object) -> str:
