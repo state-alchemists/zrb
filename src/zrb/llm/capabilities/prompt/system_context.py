@@ -50,8 +50,11 @@ _INFRA_TOOLS: dict[str, list[tuple[str, str]]] = {
     "Azure": [("az", "az")],
 }
 
+# The layout `venv` writes, plus the `python3` name some environments expose
+# instead: an interpreter only under that name is still this project's own.
 _VENV_PYTHON_PATHS: tuple[str, ...] = (
     os.path.join("bin", "python"),
+    os.path.join("bin", "python3"),
     os.path.join("Scripts", "python.exe"),
 )
 
@@ -197,7 +200,13 @@ def _format_python_line(cwd: str) -> str | None:
 
 
 def _read_venv_version(config_path: str) -> str | None:
-    """Read the version venv recorded, falling back to the one named in ``home``."""
+    """Read the version venv recorded, falling back to the one named in ``home``.
+
+    The file is project content, and its value lands in the prompt, so only a
+    bare version is accepted: a ``version`` carrying anything else is text
+    nobody asked for, and a crafted venv must not be able to add prompt lines.
+    The ``home`` fallback returns a digits-only match, which cannot carry any.
+    """
     config: dict[str, str] = {}
     try:
         with open(config_path, encoding="utf-8") as config_file:
@@ -207,8 +216,9 @@ def _read_venv_version(config_path: str) -> str | None:
                     config[key.strip()] = value.strip()
     except OSError:
         return None
-    if config.get("version"):
-        return config["version"]
+    version = config.get("version", "")
+    if _VERSION_PATTERN.fullmatch(version):
+        return version
     match = _VERSION_PATTERN.search(config.get("home", ""))
     return match.group(0) if match else None
 
