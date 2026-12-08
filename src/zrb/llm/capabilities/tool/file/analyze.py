@@ -26,9 +26,9 @@ async def analyze_file(
     resource-intensive: it reads the file and runs its own model call.
 
     Use it when the answer needs the whole file and neither Grep nor a range of
-    Read can give it; when you can name the lines, Read them. The answer is a
-    lead, not evidence — confirm it against the file. Images are refused; Read
-    one instead.
+    Read can give it; when you can name the lines, Read them. The answer cites
+    ``path:start-end`` and quotes the lines, so open that range with Read before
+    you rely on it. Images are refused; Read one instead.
     """
     abs_path = os.path.abspath(os.path.expanduser(path))
     if not os.path.exists(abs_path):
