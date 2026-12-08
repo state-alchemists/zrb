@@ -421,12 +421,13 @@ class _ShellBackgroundRegistry:
             # the next turn's live context, so this costs the nudge, not the result.
             CFG.LOGGER.debug(f"Could not wake the session for {handle}: {e}")
 
-    async def collect(self, handle: str, wait: float = 0.0) -> str:
+    async def collect(self, handle: str, wait: float = 0.0, full: bool = False) -> str:
         """Poll a handle, blocking up to ``wait`` seconds for exit and full drain.
 
         The process is not killed on timeout, and an interrupting message ends
         the wait instead of holding the turn: the call then reports itself
-        interrupted, keeping the process as it is for the retry.
+        interrupted, keeping the process as it is for the retry. *full* asks for
+        everything the handle still retains rather than what is new.
         """
         bp = self._procs.get(handle)
         if bp is None or _is_foreign_session(bp):
@@ -444,11 +445,11 @@ class _ShellBackgroundRegistry:
                 return (
                     interrupted_notice(f"MonitorProcess(handle='{handle}', wait=N)")
                     + "\n\n"
-                    + self.poll(handle)
+                    + self.poll(handle, full)
                 )
-        return self.poll(handle)
+        return self.poll(handle, full)
 
-    def poll(self, handle: str) -> str:
+    def poll(self, handle: str, full: bool = False) -> str:
         bp = self._procs.get(handle)
         if bp is None or _is_foreign_session(bp):
             return _unknown_handle_message(handle)
@@ -456,9 +457,6 @@ class _ShellBackgroundRegistry:
         # poll has already reported, so the same ending is not given twice.
         if bp.returncode is not None:
             bp.ending_seen = True
-        stdout, bp.stdout_read_chars = _read_since(bp.stdout_cap, bp.stdout_read_chars)
-        stderr, bp.stderr_read_chars = _read_since(bp.stderr_cap, bp.stderr_read_chars)
-        added = len(stdout) + len(stderr)
         status = "running"
         if bp.returncode is not None:
             status = f"exited (code {bp.returncode})"
@@ -466,12 +464,37 @@ class _ShellBackgroundRegistry:
             f"Process: {bp.description}",
             f"Status: {status}",
         ]
-        if added > 0:
-            lines.append(f"[+{added} chars since the last read]")
-            lines.append(f"Stdout:\n{stdout or '(no new output)'}")
-            lines.append(f"Stderr:\n{stderr or '(no new output)'}")
+        if full:
+            # A full read is a view of what the handle still retains, not news:
+            # the positions stay where the model left them, so the next delta
+            # does not repeat what this call showed a second time. It exists
+            # because a read is otherwise one-way — a compaction can drop what
+            # an earlier poll returned, and nothing would bring it back.
+            lines.append(f"[whole retained output: {len(_retained(bp))} chars]")
+            lines.append(f"Stdout:\n{bp.stdout_cap.text or '(empty)'}")
+            lines.append(f"Stderr:\n{bp.stderr_cap.text or '(empty)'}")
         else:
-            lines.append("[nothing new since the last read]")
+            stdout, bp.stdout_read_chars = _read_since(
+                bp.stdout_cap, bp.stdout_read_chars
+            )
+            stderr, bp.stderr_read_chars = _read_since(
+                bp.stderr_cap, bp.stderr_read_chars
+            )
+            added = len(stdout) + len(stderr)
+            if added > 0:
+                lines.append(f"[+{added} chars since the last read]")
+                lines.append(f"Stdout:\n{stdout or '(no new output)'}")
+                lines.append(f"Stderr:\n{stderr or '(no new output)'}")
+            else:
+                retained = len(_retained(bp))
+                lines.append(
+                    "[nothing new since the last read]"
+                    if retained == 0
+                    else (
+                        f"[nothing new since the last read; {retained} chars "
+                        "retained — pass full=True to read them again]"
+                    )
+                )
         truncation_note = _truncation_note(bp.stdout_cap, bp.stderr_cap)
         if truncation_note:
             lines.append(truncation_note)
@@ -684,6 +707,11 @@ def _read_since(capture: StreamCapture, shown: int) -> "tuple[str, int]":
     return text[max(shown - held_from, 0) :], capture.total_chars
 
 
+def _retained(bp: _BackgroundProcess) -> str:
+    """What the handle still holds, both streams, for a count or a full read."""
+    return f"{bp.stdout_cap.text}{bp.stderr_cap.text}"
+
+
 def _output_tail(bp: _BackgroundProcess) -> str:
     """The end of what *bp* wrote, flattened so one announcement stays one line.
 
@@ -786,6 +814,16 @@ def create_monitor_process_tool():
                 )
             ),
         ] = 0,
+        full: Annotated[
+            bool,
+            Field(
+                description=(
+                    "True returns everything the handle still retains, not only "
+                    "what was printed since the last read. Use it when an earlier "
+                    "read is no longer in front of you."
+                )
+            ),
+        ] = False,
         purpose: Purpose = "",
     ) -> str:
         """Check or kill a process started with `background=True`.
@@ -793,15 +831,17 @@ def create_monitor_process_tool():
         Returns only what the process printed since the last `MonitorProcess`
         read, under a one-line header with the number of characters: each call
         reads the handle forward, so repeated polls do not copy the same log
-        into the transcript again, and a read with nothing new says so. Pass
-        `wait=N` to block up to N seconds (capped by LLM_BACKGROUND_WAIT_MAX),
-        returning the instant the process exits; on timeout it returns the
-        running status so you can call again with another `wait`, or `kill=True`
-        to terminate.
+        into the transcript again, and a read with nothing new says so and names
+        how much is still retained. Pass `full=True` to read everything the
+        handle retains — the way back to an earlier read that is no longer in
+        front of you. Pass `wait=N` to block up to N seconds (capped by
+        LLM_BACKGROUND_WAIT_MAX), returning the instant the process exits; on
+        timeout it returns the running status so you can call again with another
+        `wait`, or `kill=True` to terminate.
         """
         if kill:
             return await _registry.kill(handle)
-        return await _registry.collect(handle, wait)
+        return await _registry.collect(handle, wait, full)
 
     monitor_process.__name__ = "MonitorProcess"
     tag(monitor_process, Capability.EXECUTE)

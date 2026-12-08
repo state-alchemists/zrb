@@ -119,7 +119,8 @@ async def test_a_read_with_nothing_new_says_so(tmp_path):
         await monitor(handle, kill=True)
 
     assert "hello" in first
-    assert "[nothing new since the last read]" in second
+    assert "nothing new since the last read" in second
+    assert "full=True" in second
     assert "hello" not in second
 
 
@@ -296,7 +297,7 @@ async def test_an_adopted_handle_does_not_replay_what_the_report_showed(tmp_path
         # after it, which the header count shows: the delta is the late marker
         # and its newline only.
         before_gate = await registry.collect(handle)
-        assert "[nothing new since the last read]" in before_gate
+        assert "nothing new since the last read" in before_gate
         gate.touch()
         after_gate = await _poll_until(registry, handle, "289-361")
     finally:
@@ -304,3 +305,48 @@ async def test_an_adopted_handle_does_not_replay_what_the_report_showed(tmp_path
 
     assert "289-361" in after_gate
     assert "[+8 chars since the last read]" in after_gate
+
+
+@pytest.mark.asyncio
+async def test_a_full_read_is_the_way_back_to_what_a_read_consumed():
+    """Reading forward is one-way, so the retained window stays reachable."""
+    with _session("full-read-session"):
+        handle = await _start_bg("printf 'MARK-ALPHA\\n'; sleep 5", "worker one")
+        registry = get_shell_background_registry()
+        first = await _poll_until(registry, handle, "MARK-ALPHA")
+
+        again = registry.poll(handle, full=True)
+
+    assert _header_count(first) > 0
+    assert "[whole retained output:" in again
+    assert "MARK-ALPHA" in again
+
+
+@pytest.mark.asyncio
+async def test_a_full_read_does_not_move_the_read_position():
+    """A full read is a view, not news: the next delta still has nothing new."""
+    with _session("full-read-position"):
+        handle = await _start_bg("printf 'MARK-BETA\\n'; sleep 5", "worker two")
+        registry = get_shell_background_registry()
+        await _poll_until(registry, handle, "MARK-BETA")
+
+        registry.poll(handle, full=True)
+        after = registry.poll(handle)
+
+    assert "nothing new since the last read" in after
+    assert "chars retained" in after
+    assert "full=True" in after
+
+
+@pytest.mark.asyncio
+async def test_the_tool_exposes_the_full_read():
+    """The model reaches it through `MonitorProcess(handle=..., full=True)`."""
+    with _session("full-read-tool"):
+        handle = await _start_bg("printf 'gamma\\n'; sleep 5")
+        monitor = create_monitor_process_tool()
+        await _poll_until(get_shell_background_registry(), handle, "gamma")
+
+        read = await monitor(handle, full=True)
+
+    assert "[whole retained output:" in read
+    assert "gamma" in read
