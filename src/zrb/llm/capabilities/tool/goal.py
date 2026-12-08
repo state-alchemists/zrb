@@ -21,6 +21,7 @@ from zrb.llm.contracts.shared.goal_store import (
     GoalManager,
     GoalUpdate,
     goal_manager,
+    normalize_goal_session,
 )
 
 # The factories take an injected `goal_manager`; the alias is what they fall back
@@ -35,7 +36,7 @@ def goal_line(session: str = "") -> str:
     is the standing fact an answer is measured against, and a session that only
     saw it in the turn it was written is a session that forgot it.
     """
-    session_name = session or get_current_tool_session()
+    session_name = normalize_goal_session(session or get_current_tool_session())
     goal = goal_manager.get_open_goal(session_name)
     if goal is None:
         return ""
@@ -97,7 +98,7 @@ def create_create_goal_tool(goal_manager: GoalManager | None = None):
         judging it. One goal per session: finish or block the open one with
         `UpdateGoal` before creating another.
         """
-        session_name = get_current_tool_session()
+        session_name = normalize_goal_session(get_current_tool_session())
         open_goal = manager.get_open_goal(session_name)
         if open_goal is not None:
             return (
@@ -156,7 +157,7 @@ def create_update_goal_tool(goal_manager: GoalManager | None = None):
         test run, the read-back — and with `blocked` plus a reason when the goal
         cannot be finished. `resume` reopens a completed or blocked goal.
         """
-        session_name = get_current_tool_session()
+        session_name = normalize_goal_session(get_current_tool_session())
         goal = manager.get_goal(session_name)
         if goal is None:
             return (
@@ -225,7 +226,7 @@ def create_read_goal_tool(goal_manager: GoalManager | None = None):
         Re-read it before reporting progress: the goal is the completion
         contract, not the conversation's memory of it.
         """
-        session_name = get_current_tool_session()
+        session_name = normalize_goal_session(get_current_tool_session())
         goal = manager.get_goal(session_name)
         if goal is None:
             return (

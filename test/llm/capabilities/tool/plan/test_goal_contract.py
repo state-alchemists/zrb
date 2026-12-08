@@ -54,22 +54,22 @@ def test_a_goal_round_trips_through_disk(manager):
     assert reloaded["status"] == "open"
     assert reloaded["max_rounds"] == 4
     assert reloaded["rounds_used"] == 0
-    saved = json.loads((manager.goal_dir / "s1.json").read_text(encoding="utf-8"))
+    saved = json.loads(manager.get_goal_file("s1").read_text(encoding="utf-8"))
     assert saved["objective"] == "Ship it"
 
 
 def test_an_unreadable_goal_file_is_ignored(manager):
-    manager.goal_dir.mkdir(parents=True)
-    (manager.goal_dir / "s1.json").write_text("{not json", encoding="utf-8")
+    goal_file = manager.get_goal_file("s1")
+    goal_file.parent.mkdir(parents=True)
+    goal_file.write_text("{not json", encoding="utf-8")
 
     assert manager.get_goal("s1") is None
 
 
 def test_a_goal_file_without_a_criterion_is_ignored(manager):
-    manager.goal_dir.mkdir(parents=True)
-    (manager.goal_dir / "s1.json").write_text(
-        json.dumps({"objective": "Ship it"}), encoding="utf-8"
-    )
+    goal_file = manager.get_goal_file("s1")
+    goal_file.parent.mkdir(parents=True)
+    goal_file.write_text(json.dumps({"objective": "Ship it"}), encoding="utf-8")
 
     assert manager.get_goal("s1") is None
 
@@ -219,19 +219,21 @@ def test_goal_line_is_empty_without_an_open_goal(manager):
 def test_saving_a_session_without_a_goal_does_nothing(manager):
     manager.save_goal("missing")
 
-    assert not (manager.goal_dir / "missing.json").exists()
+    assert not manager.get_goal_file("missing").exists()
 
 
 def test_a_goal_file_that_is_not_an_object_is_ignored(manager):
-    manager.goal_dir.mkdir(parents=True)
-    (manager.goal_dir / "s1.json").write_text("[]", encoding="utf-8")
+    goal_file = manager.get_goal_file("s1")
+    goal_file.parent.mkdir(parents=True)
+    goal_file.write_text("[]", encoding="utf-8")
 
     assert manager.get_goal("s1") is None
 
 
 def test_a_goal_file_with_an_unknown_status_is_ignored(manager):
-    manager.goal_dir.mkdir(parents=True)
-    (manager.goal_dir / "s1.json").write_text(
+    goal_file = manager.get_goal_file("s1")
+    goal_file.parent.mkdir(parents=True)
+    goal_file.write_text(
         json.dumps({"objective": "x", "done_when": "y", "status": "paused"}),
         encoding="utf-8",
     )
@@ -285,3 +287,41 @@ def test_the_three_goal_tools_are_named_for_the_model(manager):
         "UpdateGoal",
         "ReadGoal",
     ]
+
+
+def test_sessions_that_sanitize_alike_keep_separate_goals(manager):
+    """`to_safe_filename` is lossy; the digest is what keeps the two apart."""
+    manager.create_goal("team/a", "Ship A", "A's tests pass")
+    manager.create_goal("team?a", "Ship B", "B's tests pass")
+
+    assert manager.get_goal_file("team/a") != manager.get_goal_file("team?a")
+    manager.goals = {}
+
+    assert manager.get_goal("team/a")["objective"] == "Ship A"
+    assert manager.get_goal("team?a")["objective"] == "Ship B"
+
+
+def test_one_session_name_maps_to_one_file(manager):
+    manager.create_goal("team/a", "Ship A", "the tests pass")
+    manager.create_goal(" team/a ", "Ship A again", "the tests pass")
+
+    files = list(manager.goal_dir.glob("*.json"))
+
+    assert len(files) == 1
+    assert files[0] == manager.get_goal_file("team/a")
+    assert manager.get_goal_file(" team/a ") == manager.get_goal_file("team/a")
+    assert manager.get_goal("team/a")["objective"] == "Ship A again"
+
+
+def test_an_empty_session_uses_the_tool_default(manager):
+    manager.create_goal("", "Ship it", "the tests pass")
+
+    assert manager.get_goal_file("") == manager.get_goal_file("default")
+    assert manager.get_goal_file("   ") == manager.get_goal_file("default")
+    assert manager.get_goal("  ")["objective"] == "Ship it"
+
+
+def test_goal_line_reads_the_same_normalized_session(manager):
+    manager.create_goal("default", "Ship it", "the tests pass")
+
+    assert goal_line("   ") == "- Goal (round 1/3): Ship it — done when: the tests pass"

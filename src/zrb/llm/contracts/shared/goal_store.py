@@ -15,6 +15,7 @@ says it is done, and the rounds spent holding the turn to it.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from datetime import datetime
@@ -27,9 +28,15 @@ from zrb.util.string.conversion import to_safe_filename
 GoalStatus = Literal["open", "complete", "blocked"]
 GoalUpdate = Literal["complete", "blocked", "resume"]
 
+DEFAULT_GOAL_SESSION = "default"
 DEFAULT_GOAL_ROUNDS = 3
 MIN_GOAL_ROUNDS = 1
 MAX_GOAL_ROUNDS = 8
+
+# Hex characters of the session digest in a goal file's name. Twelve is 48 bits:
+# two distinct sessions cannot land on one file by accident, and the name stays
+# short enough to read.
+_GOAL_FILE_DIGEST_SIZE = 12
 
 _GOAL_STATUSES: tuple[GoalStatus, ...] = ("open", "complete", "blocked")
 
@@ -86,6 +93,7 @@ class GoalManager:
 
     def get_goal(self, session_name: str) -> Goal | None:
         """Get a session's goal (loading from disk if uncached), or None."""
+        session_name = normalize_goal_session(session_name)
         if session_name in self._goals:
             return self._goals[session_name]
 
@@ -116,8 +124,14 @@ class GoalManager:
         return goal
 
     def get_goal_file(self, session_name: str) -> Path:
-        """Get the file path for a session's goal."""
-        return self._goal_dir / f"{to_safe_filename(session_name)}.json"
+        """Get the file path for a session's goal.
+
+        The readable stem is `to_safe_filename`'s output, which is lossy, so the
+        digest beside it is what keeps two sessions apart: `team/a` and
+        `team?a` both sanitize to `team_a`, and without the digest they would
+        share one file and read each other's goal.
+        """
+        return self._goal_dir / f"{_goal_file_stem(session_name)}.json"
 
     def save_goal(self, session_name: str) -> None:
         """Save a session's goal to disk, replacing the previous file in one move.
@@ -125,6 +139,7 @@ class GoalManager:
         Written beside the target and moved onto it, so a reader never sees a
         half-written contract and a crash leaves the previous one intact.
         """
+        session_name = normalize_goal_session(session_name)
         if session_name not in self._goals:
             return
 
@@ -150,6 +165,7 @@ class GoalManager:
         max_rounds: int = DEFAULT_GOAL_ROUNDS,
     ) -> Goal:
         """Write a session's goal down, replacing any earlier one."""
+        session_name = normalize_goal_session(session_name)
         now = datetime.now().isoformat()
         goal: Goal = {
             "objective": objective.strip(),
@@ -173,6 +189,7 @@ class GoalManager:
         `resume` gives the reopened goal a fresh round budget: a person who
         explicitly reopens the contract is not asking the gate to stay quiet.
         """
+        session_name = normalize_goal_session(session_name)
         goal = self.get_goal(session_name)
         if goal is None:
             return None
@@ -193,6 +210,7 @@ class GoalManager:
 
     def increment_rounds(self, session_name: str) -> Goal | None:
         """Charge one held round to the open goal; None past its budget."""
+        session_name = normalize_goal_session(session_name)
         goal = self.get_open_goal(session_name)
         if goal is None or goal["rounds_used"] >= goal["max_rounds"]:
             return None
@@ -203,6 +221,32 @@ class GoalManager:
 
 
 goal_manager = GoalManager()
+
+
+def normalize_goal_session(session_name: str) -> str:
+    """The session a goal is stored under: trimmed, with an empty one falling back.
+
+    The one place both the file stem and the digest read the name, so the store,
+    the tools and `goal_line()` cannot disagree about which file a session owns.
+    The fallback matches the ambient session's own default, which is what an
+    unnamed run already reports.
+    """
+    return session_name.strip() or DEFAULT_GOAL_SESSION
+
+
+def _goal_file_stem(session_name: str) -> str:
+    """A readable session prefix plus a digest of the exact session name.
+
+    `to_safe_filename` is lossy — every character outside letters, digits, `-`
+    and `_` becomes `_`, and no two different names are promised different
+    stems. The digest is not decoration: drop it and `team/a` and `team?a` share
+    `team_a.json`, so one session can load the other's goal.
+    """
+    normalized = normalize_goal_session(session_name)
+    # The digest reads the name *before* `to_safe_filename` folds it: hashing
+    # the folded stem would hash the collision back in.
+    digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+    return f"{to_safe_filename(normalized)}-{digest[:_GOAL_FILE_DIGEST_SIZE]}"
 
 
 def _as_goal(data: object) -> Goal | None:
