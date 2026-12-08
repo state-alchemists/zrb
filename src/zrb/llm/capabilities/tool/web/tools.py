@@ -22,6 +22,7 @@ from zrb.llm.contracts.config.model_resolver import resolve_configured_model
 from zrb.llm.contracts.shared.agent_runner import create_agent, run_agent
 from zrb.llm.contracts.shared.agent_state import get_current_ui
 from zrb.llm.contracts.shared.prompt_text import get_prompt
+from zrb.llm.contracts.shared.usage_log import COMPONENT_WEB_FETCH, usage_component
 from zrb.util.truncate import truncate_text
 
 # Slack added to every off-loop call's own timeout. Some primitives (C-level
@@ -838,12 +839,15 @@ async def _summarize_web_content(markdown_content: str, url: str) -> str:
     }
 
     message = json.dumps(prompt_data)
-    result, _ = await run_agent(
-        agent=agent,
-        message=message,
-        message_history=[],  # Stateless
-        limiter=get_run_llm_limiter(),
-    )
+    # The page is read by a model of its own: tagged, so `/usage` bills the read
+    # to the fetch rather than to the conversation that asked for it.
+    with usage_component(COMPONENT_WEB_FETCH):
+        result, _ = await run_agent(
+            agent=agent,
+            message=message,
+            message_history=[],  # Stateless
+            limiter=get_run_llm_limiter(),
+        )
 
     return str(result)
 

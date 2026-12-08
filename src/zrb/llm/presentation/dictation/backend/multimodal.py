@@ -36,6 +36,10 @@ class MultimodalDictationBackend(AnyDictationBackend):
         # module level reaches zrb.llm.presentation.dictation).
         from zrb.llm.contracts.config.limiter import llm_limiter
         from zrb.llm.contracts.shared.prompt_text import get_prompt
+        from zrb.llm.contracts.shared.usage_log import (
+            COMPONENT_DICTATION,
+            usage_component,
+        )
         from zrb.llm.engine.agent import create_agent, run_agent
         from zrb.llm.engine.agent.types import BinaryContent
 
@@ -45,15 +49,20 @@ class MultimodalDictationBackend(AnyDictationBackend):
             yolo=True,
             resolve_model=False,
         )
-        result, _ = await run_agent(
-            agent=agent,
-            message=self._instruction or CFG.LLM_DICTATION_TRANSCRIBE_PROMPT,
-            message_history=[],
-            limiter=llm_limiter,
-            attachments=[
-                BinaryContent(data=pcm16_to_wav_bytes(audio), media_type="audio/wav")
-            ],
-        )
+        # Transcribing is a model call of its own: tagged, `/usage` bills what a
+        # recording cost instead of reading it as the conversation's own work.
+        with usage_component(COMPONENT_DICTATION):
+            result, _ = await run_agent(
+                agent=agent,
+                message=self._instruction or CFG.LLM_DICTATION_TRANSCRIBE_PROMPT,
+                message_history=[],
+                limiter=llm_limiter,
+                attachments=[
+                    BinaryContent(
+                        data=pcm16_to_wav_bytes(audio), media_type="audio/wav"
+                    )
+                ],
+            )
         return str(result).strip()
 
     def _get_model(self) -> Any:

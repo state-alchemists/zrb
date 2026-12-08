@@ -2,6 +2,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from zrb.llm.contracts.shared.usage_log import (
+    COMPONENT_DICTATION,
+    COMPONENT_MAIN,
+    current_component,
+)
 from zrb.llm.presentation.dictation.backend.multimodal import (
     MultimodalDictationBackend,
     is_openai_chat_model,
@@ -49,6 +54,32 @@ class TestMultimodalBackend:
         (attachment,) = kwargs["attachments"]
         assert attachment.data == pcm16_to_wav_bytes(b"audio")
         assert attachment.media_type == "audio/wav"
+
+    @pytest.mark.asyncio
+    async def test_the_transcription_is_filed_under_its_own_component(self):
+        """A recording read by a model costs tokens like anything else, and the
+        line has to say the dictation spent them rather than the turn."""
+        seen: list[str] = []
+
+        async def fake_run_agent(**kwargs):
+            seen.append(current_component())
+            return ("hello", None)
+
+        with (
+            _supports_audio(),
+            _resolves_to("gemini:gemini-2.5-flash"),
+            patch("zrb.llm.engine.agent.create_agent", return_value="agent"),
+            patch("zrb.llm.engine.agent.run_agent", new=fake_run_agent),
+        ):
+            assert (
+                await MultimodalDictationBackend("gemini-2.5-flash").transcribe(
+                    b"audio"
+                )
+                == "hello"
+            )
+
+        assert seen == [COMPONENT_DICTATION]
+        assert current_component() == COMPONENT_MAIN
 
     @pytest.mark.asyncio
     async def test_no_configured_model_raises(self):

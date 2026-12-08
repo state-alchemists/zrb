@@ -36,9 +36,18 @@ _WRITER_MODULES = {
     "llm/contracts/shared/request_log.py",
     "llm/contracts/shared/usage_log.py",
 }
-# A wrapper that hands its run to the turn loop: its rows are the cursor's, and
-# the line here only names the component the run inherits.
-_ROWS_COME_FROM_THE_RUN = {"llm/contracts/shared/subagent_turn.py"}
+# A module that hands its run to the turn loop: its rows are the cursor's, and
+# the line here only names the component the run inherits. A tool that runs a
+# model of its own is the same shape — it calls `run_agent`, so its rounds write
+# their own request rows and only the tag is missing.
+_ROWS_COME_FROM_THE_RUN = {
+    "llm/contracts/shared/subagent_turn.py",
+    "llm/capabilities/tool/file/analyze.py",
+    "llm/capabilities/tool/code/analysis.py",
+    "llm/capabilities/tool/web/tools.py",
+    "llm/capabilities/tool/multimodal_describe.py",
+    "llm/presentation/dictation/backend/multimodal.py",
+}
 
 # Path -> why this site does not attribute its run today.
 KNOWN_UNATTRIBUTED = {
@@ -49,17 +58,10 @@ KNOWN_UNATTRIBUTED = {
         "its calls are folded into the compaction total that writes the line, so a "
         "second line here would count the same tokens twice"
     ),
-    "llm/capabilities/tool/file/analyze.py": (
-        "goes through `run_agent`, so it is recorded, but filed as `main_agent`; "
-        "naming it needs a component threaded through the tool path"
-    ),
-    "llm/capabilities/tool/web/tools.py": "same as `tool/file/analyze.py`",
-    "llm/capabilities/tool/code/analysis.py": "same as `tool/file/analyze.py`",
-    "llm/capabilities/tool/multimodal_describe.py": "same as `tool/file/analyze.py`",
-    "llm/presentation/dictation/backend/multimodal.py": "same as `tool/file/analyze.py`",
     "llm/orchestration/task/llm_task.py": (
-        "same as `tool/file/analyze.py`: an LLMTask's rounds reach the engine "
-        "without saying they are the task's"
+        "an LLMTask's rounds reach the engine without saying they are the task's; "
+        "for a chat that task *is* the conversation, so `main_agent` is the honest "
+        "name, and a headless `zrb llm please` is the one case that reads too wide"
     ),
 }
 
