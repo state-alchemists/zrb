@@ -6,6 +6,7 @@ Volatile per-turn state lives in ``live_context`` instead.
 import glob
 import os
 import platform
+import re
 import shutil
 from collections.abc import Callable
 from functools import lru_cache
@@ -49,6 +50,13 @@ _INFRA_TOOLS: dict[str, list[tuple[str, str]]] = {
     "Azure": [("az", "az")],
 }
 
+_VENV_PYTHON_PATHS: tuple[str, ...] = (
+    os.path.join("bin", "python"),
+    os.path.join("Scripts", "python.exe"),
+)
+
+_VERSION_PATTERN = re.compile(r"\d+\.\d+(?:\.\d+)?")
+
 _PROJECT_MARKERS: list[tuple[str, str]] = [
     ("pyproject.toml", "Python"),
     ("requirements.txt", "Python"),
@@ -77,7 +85,7 @@ def system_context(
     next_handler: Callable[[AnyContext, str], str],
     model: "Any" = None,
 ) -> str:
-    """Render the session-invariant facts (OS, CWD, tools, project, model) into the system prompt."""
+    """Render the session-invariant facts (OS, CWD, Python, tools, project, model) into the system prompt."""
     cwd = os.getcwd()
     home = os.path.expanduser("~")
 
@@ -94,6 +102,9 @@ def system_context(
         f"- OS: {platform.platform()}",
         f"- CWD: {cwd}",
     ]
+    python_line = _format_python_line(cwd)
+    if python_line:
+        parts.append(python_line)
     sandbox_line = _format_sandbox_line()
     if sandbox_line:
         parts.append(sandbox_line)
@@ -163,6 +174,43 @@ def _format_model_line(model: "Any") -> str | None:
     if not name:
         return None
     return f"- Model: {name}"
+
+
+@lru_cache(maxsize=8)
+def _format_python_line(cwd: str) -> str | None:
+    """Name the project's own interpreter, so a Shell call does not reach for another.
+
+    The version comes from ``pyvenv.cfg`` rather than the binary: this runs on
+    every agent build, and ``python --version`` would buy a fact the venv
+    already wrote down.
+    """
+    venv_dir = os.path.join(cwd, ".venv")
+    for relative_path in _VENV_PYTHON_PATHS:
+        python_path = os.path.join(venv_dir, relative_path)
+        if not os.path.isfile(python_path):
+            continue
+        version = _read_venv_version(os.path.join(venv_dir, "pyvenv.cfg"))
+        if version:
+            return f"- Python: {python_path} ({version})"
+        return f"- Python: {python_path}"
+    return None
+
+
+def _read_venv_version(config_path: str) -> str | None:
+    """Read the version venv recorded, falling back to the one named in ``home``."""
+    config: dict[str, str] = {}
+    try:
+        with open(config_path, encoding="utf-8") as config_file:
+            for line in config_file:
+                key, separator, value = line.partition("=")
+                if separator:
+                    config[key.strip()] = value.strip()
+    except OSError:
+        return None
+    if config.get("version"):
+        return config["version"]
+    match = _VERSION_PATTERN.search(config.get("home", ""))
+    return match.group(0) if match else None
 
 
 @lru_cache(maxsize=8)
