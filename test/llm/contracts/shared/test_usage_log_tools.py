@@ -228,3 +228,22 @@ async def test_the_runner_counts_an_answer_as_no_tool_call(usage_dir):
     assert "final_result" not in record.tool_counts
     assert record.tool_calls == 3
     assert record.tool_calls == sum(record.tool_counts.values())
+
+
+@pytest.mark.asyncio
+async def test_a_round_without_measurable_messages_keeps_the_providers_count(usage_dir):
+    """No per-tool detail means unknown, not zero: the reported count survives."""
+    result = MagicMock()
+    result.output = "done"
+    result.all_messages.return_value = []
+    result.new_messages.return_value = ()  # not a list: nothing to read per tool
+    result.usage = RunUsage(input_tokens=120, requests=1, tool_calls=3)
+    result.response.model_name = "test-model"
+    agent = MagicMock()
+    agent.run = _fake_run_from(result)
+
+    await run_agent(agent=agent, message="Hi", message_history=[], limiter=LLMLimiter())
+
+    (record,) = read_records()
+    assert record.tool_counts == {}
+    assert record.tool_calls == 3

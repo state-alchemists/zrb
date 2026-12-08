@@ -1244,8 +1244,9 @@ def _record_run_usage(
     session = ""
     if effective_ui is not None:
         session = effective_ui.session.conversation_session_name or ""
+    measured = isinstance(new_messages, list)
     calls, errors = count_tool_calls(
-        new_messages if isinstance(new_messages, list) else [],
+        new_messages if measured else [],
         output_tool_name=OUTPUT_TOOL_NAME,
     )
     record_usage(
@@ -1253,7 +1254,9 @@ def _record_run_usage(
         model=model_name if isinstance(model_name, str) else "",
         session=session,
         duration_ms=get_elapsed_ms(started_at),
-        tool_counts=calls,
+        # None, not {}, when the messages were not measurable: no per-tool
+        # detail means "unknown", and the provider's own count is what is left.
+        tool_counts=calls if measured else None,
         tool_errors=errors,
         context=composition,
         turn=turn,
