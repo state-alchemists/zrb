@@ -26,7 +26,7 @@ def move_file(
     if not os.path.exists(abs_src):
         return (
             f"Error: Source not found: {src}. "
-            "[SYSTEM SUGGESTION]: Check the source path; use List to see what exists."
+            "[SYSTEM SUGGESTION]: Check the source path; use LS to see what exists."
         )
     if os.path.exists(abs_dst):
         blocked = check_listed(abs_dst, recursive=False)

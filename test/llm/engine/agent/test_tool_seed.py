@@ -76,6 +76,23 @@ def test_monitor_process_is_seeded_visible():
     assert by_name["MonitorProcess"].defer_loading is False
 
 
+def test_plan_mode_tools_are_seeded_visible():
+    """The prompt names them, so a round must not be spent finding them.
+
+    The live-context line for plan mode and the permission gate's own refusal
+    both say "call ExitPlanMode", and neither can offer a search first. Both
+    tools exist only where a person is present, so the two schemas cost nothing
+    in a one-shot run.
+    """
+    factories, _ = seed_tool_factories()
+
+    tools = [tool for factory in factories for tool in _as_list(factory(None))]
+    by_name = {getattr(tool, "name", ""): tool for tool in tools}
+
+    assert by_name["EnterPlanMode"].defer_loading is False
+    assert by_name["ExitPlanMode"].defer_loading is False
+
+
 def test_analyze_file_is_seeded_visible():
     """The whole-file answer lives beside the tools it competes with.
 

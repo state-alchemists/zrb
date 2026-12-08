@@ -46,7 +46,7 @@ async def replace_in_file_validation_policy(
         return ToolDenied(
             f"File not found: {path} (resolved to {abs_path}). "
             "[SYSTEM SUGGESTION]: a relative path resolves against the current "
-            "directory, not the project root. Use List to confirm the path."
+            "directory, not the project root. Use LS to confirm the path."
         )
 
     # Accept fuzzy matches too, as the Edit tool does.
