@@ -25,6 +25,8 @@ from zrb.llm.capabilities.hook.contracts.interface import (
 )
 from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig, HookConfig
 from zrb.llm.capabilities.hook.contracts.types import HookEvent, HookType
+from zrb.llm.contracts.shared.ambient_state import get_current_tool_session
+from zrb.llm.contracts.shared.goal_store import Goal, goal_manager
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 
 if TYPE_CHECKING:
@@ -92,7 +94,10 @@ def create_finish_nudge_hook() -> HookCallable:
 
 
 async def _nudge(context: HookContext, payload: dict[str, object]) -> HookResult:
-    """Nudge the turn in *payload* for the judge's verdict, else pass."""
+    """Nudge the turn in *payload* for the goal's contract, or the judge's verdict."""
+    goal_block = _block_for_open_goal()
+    if goal_block is not None:
+        return goal_block
     report = await _judge(context, payload)
     verdict, detail = _verdict(report)
     if verdict != "unfinished":
@@ -101,6 +106,41 @@ async def _nudge(context: HookContext, payload: dict[str, object]) -> HookResult
         # learn to ignore.
         return HookResult()
     return HookResult.block(f"{_BLOCK_PREFIX}\n\n{detail or report}")
+
+
+def _block_for_open_goal() -> HookResult | None:
+    """Hold the turn to this session's open goal, or None to let the judge decide.
+
+    An open goal inside its round budget is a completion contract a program can
+    read: the turn continues without a fresh-context model call. Once the goal
+    is complete, blocked, or out of rounds, the judge is the only reader left,
+    so the gate falls through to it unchanged.
+    """
+    # The key the goal tools and the live-context line use, not the payload's
+    # `run_scope`: that names the conversation, which a one-shot task leaves as
+    # a fresh random value while the tool session stays the context's session.
+    session_name = get_current_tool_session()
+    goal = goal_manager.get_open_goal(session_name)
+    if goal is None or goal["rounds_used"] >= goal["max_rounds"]:
+        return None
+    charged = goal_manager.increment_rounds(session_name)
+    if charged is None:
+        return None
+    return HookResult.block(_goal_block_reason(charged))
+
+
+def _goal_block_reason(goal: Goal) -> str:
+    """What the next round is told: the contract, the budget, and the way out."""
+    remaining = goal["max_rounds"] - goal["rounds_used"]
+    return (
+        "[SYSTEM GOAL] This turn is held to a goal that is still open: "
+        f"{goal['objective']}\n"
+        f"Done when: {goal['done_when']}\n"
+        f"Continue the work; {remaining} of {goal['max_rounds']} rounds remain. "
+        "Call UpdateGoal with status `complete` when done_when is met, or "
+        "`blocked` with the reason it cannot be — do not answer as if the goal "
+        "were finished while it is open."
+    )
 
 
 async def _judge(context: HookContext, payload: dict[str, object]) -> str | None:
@@ -208,12 +248,23 @@ def _create_request(payload: dict[str, object]) -> str:
     calls = _tool_digest(turn)
     digest = "\n".join(calls) if calls else "No tool was called this turn."
     changed = _changed_paths(payload.get("changed_paths"))
+    goal = _open_goal_for_judge()
+    goal_section = f"The goal this turn is held to:\n\n{goal}\n\n" if goal else ""
     return (
         f"The user asked:\n\n{asked}\n\n"
+        f"{goal_section}"
         f"The assistant's final answer:\n\n{answer}\n\n"
         f"What the turn did ({len(calls)} tool calls):\n\n{digest}\n\n"
         f"Files written through the file tools: {changed or 'none'}"
     )
+
+
+def _open_goal_for_judge() -> str:
+    """The open goal the verdict compares against, or "" when there is none."""
+    goal = goal_manager.get_open_goal(get_current_tool_session())
+    if goal is None:
+        return ""
+    return f"- Objective: {goal['objective']}\n- Done when: {goal['done_when']}"
 
 
 def _changed_paths(paths: object) -> str:
