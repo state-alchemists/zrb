@@ -275,8 +275,12 @@ class TestRenderLiveContext:
                 mock_run.return_value = MagicMock(stdout="")
                 render_live_context(ctx)
 
+        # The memory store's own git calls pass a cwd and keep their own timeout;
+        # they are not the live-context calls this test is about.
         git_calls = [
-            c for c in mock_run.call_args_list if c.args and "git" in c.args[0]
+            c
+            for c in mock_run.call_args_list
+            if c.args and "git" in c.args[0] and c.kwargs.get("cwd") is None
         ]
         assert git_calls, "no git commands ran"
         assert all(c.kwargs.get("timeout") == 3.0 for c in git_calls), [
