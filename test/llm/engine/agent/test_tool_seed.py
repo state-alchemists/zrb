@@ -11,7 +11,8 @@ from unittest.mock import patch
 import pytest
 
 from zrb.llm.capabilities.tool.mcp import clear_mcp_config_provenance
-from zrb.llm.engine.agent.tool_seed import seed_tool_factories
+from zrb.llm.contracts.shared.tool_registry import tool_name
+from zrb.llm.engine.agent.tool_seed import seed_default_tools, seed_tool_factories
 
 
 @pytest.fixture(autouse=True)
@@ -72,6 +73,36 @@ def test_monitor_process_is_seeded_visible():
     by_name = {getattr(tool, "name", ""): tool for tool in tools}
 
     assert by_name["MonitorProcess"].defer_loading is False
+
+
+def test_analyze_file_is_seeded_visible():
+    """The whole-file answer lives beside the tools it competes with.
+
+    AnalyzeFile answers the same question `Read` and `Grep` do, and only a
+    model that can see it weighs the three. AnalyzeCode stays behind the
+    search: an unscoped repository pass is the dearest call in the surface,
+    so naming the question first is the point.
+    """
+    tools, _, _ = seed_default_tools()
+    by_name = {tool_name(tool): tool for tool in tools}
+
+    assert getattr(by_name["AnalyzeFile"], "defer_loading", False) is False
+    assert by_name["AnalyzeCode"].defer_loading is True
+
+
+def test_lsp_reads_are_seeded_visible_and_rename_is_not(monkeypatch):
+    """Navigation replaces a Grep-plus-Read chain; rename rewrites the tree."""
+    monkeypatch.setattr(
+        "zrb.llm.capabilities.lsp.configs.detect_available_lsp_servers",
+        lambda: {"python": "pylsp"},
+    )
+    tools, _, _ = seed_default_tools()
+    by_name = {tool_name(tool): tool for tool in tools}
+
+    assert getattr(by_name["LspFindDefinition"], "defer_loading", False) is False
+    assert getattr(by_name["LspFindReferences"], "defer_loading", False) is False
+    assert by_name["LspRenameSymbol"].defer_loading is True
+    assert by_name["LspGetWorkspaceSymbols"].defer_loading is True
 
 
 def _as_list(built):

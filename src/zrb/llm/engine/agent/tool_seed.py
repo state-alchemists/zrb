@@ -25,6 +25,10 @@ from zrb.util.string.conversion import to_boolean
 if TYPE_CHECKING:
     from zrb.context.any_context import AnyContext
 
+# The two LSP tools that are not plain reads: rename changes the workspace, and
+# workspace symbols duplicates Grep on a repository the agent can already search.
+_DEFERRED_LSP_TOOL_NAMES = frozenset({"LspRenameSymbol", "LspGetWorkspaceSymbols"})
+
 
 def seed_default_tools() -> ToolSeed:
     """The built-in tool content: (tools, tool_factories, toolset_factories).
@@ -67,6 +71,14 @@ def seed_default_tools() -> ToolSeed:
 
     # Only when a language server is on $PATH (no server is started).
     lsp_tools = create_lsp_tools() if detect_available_lsp_servers() else []
+    visible_lsp_tools = [
+        _fn for _fn in lsp_tools if _fn.__name__ not in _DEFERRED_LSP_TOOL_NAMES
+    ]
+    deferred_lsp_tools = [
+        Tool(_fn, defer_loading=True)
+        for _fn in lsp_tools
+        if _fn.__name__ in _DEFERRED_LSP_TOOL_NAMES
+    ]
     # Only inside a git repo (judged from the startup cwd).
     worktree_tools: list[Callable] = (
         [enter_worktree, exit_worktree, list_worktrees] if is_inside_git_dir() else []
@@ -89,11 +101,14 @@ def seed_default_tools() -> ToolSeed:
         move_file,
         search_internet,
         open_web_page,
-        # Rarely needed: the schema loads only through native tool search.
+        # AnalyzeFile competes with Read on the same question — a whole-file
+        # answer — so it ships visible. AnalyzeCode's unscoped pass is the
+        # dearest call in this list, and a search keeps it a deliberate one.
+        analyze_file,
         Tool(analyze_code, defer_loading=True),
-        Tool(analyze_file, defer_loading=True),
         *worktree_tools,
-        *(Tool(_fn, defer_loading=True) for _fn in lsp_tools),
+        *visible_lsp_tools,
+        *deferred_lsp_tools,
         *plan_tools,
     ]
     factories, toolset_factories = seed_tool_factories()
