@@ -106,9 +106,10 @@ async def analyze_code(
     An unscoped run over a large repository is the most expensive call
     available to you.
 
-    The answer is a summary written by another model from the files it read.
-    Treat it as a lead, not as evidence: before you change code or report a
-    finding on the strength of it, open the file it points at and confirm.
+    The answer is a summary written by another model from the files it read,
+    with ``path:start-end`` beside every claim. Treat it as a lead, not as
+    evidence: open those ranges with Read before you change code or report a
+    finding on the strength of it.
     """
     abs_path = os.path.abspath(os.path.expanduser(path))
     if not os.path.exists(abs_path):
@@ -247,10 +248,27 @@ def _collect_matching_files(
     return matches
 
 
+# Same shape as `tool/file/read.py`: six columns, then a tab. The extractor
+# cites these numbers as `path:start-end`, which the main agent opens with Read.
+_LINE_NUMBER_FORMAT = "{:>6}\t"
+
+
 def _read_content(file_path: str) -> str:
-    """The file's text, with undecodable bytes dropped."""
+    """The file's text, numbered ``cat -n`` style, undecodable bytes dropped.
+
+    The numbers are what the extractor cites; without them an answer can only
+    point at a file, and the reader has to find the lines again.
+    """
     with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-        return f.read()
+        return _number_lines(f.read())
+
+
+def _number_lines(text: str) -> str:
+    """Prefix each line ``cat -n`` style, so the extractor can cite a range."""
+    return "".join(
+        _LINE_NUMBER_FORMAT.format(number) + line
+        for number, line in enumerate(text.splitlines(keepends=True), start=1)
+    )
 
 
 def get_file_metadatas(

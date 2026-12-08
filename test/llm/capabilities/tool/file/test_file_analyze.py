@@ -74,6 +74,31 @@ async def test_analyze_file_truncation(temp_file):
 
 
 @pytest.mark.asyncio
+async def test_a_pdf_is_labelled_unnumbered(tmp_path):
+    """`read_file` returns PDF text unnumbered on purpose.
+
+    The extractor has to be told, or it cites a range the reader can never
+    open — the file has no lines to count.
+    """
+    pdf = tmp_path / "report.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    with (
+        patch(
+            "zrb.llm.capabilities.tool.file.analyze.run_agent", new_callable=AsyncMock
+        ) as mock_run,
+        patch(
+            "zrb.llm.capabilities.tool.file.analyze.read_file",
+            new=AsyncMock(return_value="extracted text, unnumbered"),
+        ),
+        patch("zrb.llm.capabilities.tool.file.analyze.create_agent"),
+    ):
+        mock_run.return_value = ("analysis", [])
+        await analyze_file(str(pdf), "query")
+
+    assert "PDF text (unnumbered)" in mock_run.call_args[1]["message"]
+
+
+@pytest.mark.asyncio
 async def test_analyze_file_points_an_image_at_read(tmp_path):
     from PIL import Image
 

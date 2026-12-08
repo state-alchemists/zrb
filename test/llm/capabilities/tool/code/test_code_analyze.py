@@ -1,3 +1,4 @@
+import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -70,6 +71,23 @@ async def test_analyze_code_basic(temp_code_dir):
 
         assert "Analysis result" in res
         mock_run.assert_called()
+
+
+@pytest.mark.asyncio
+async def test_extractor_payload_carries_line_numbers(temp_code_dir):
+    """The extractor can only cite `path:line` if it is handed numbers."""
+    with patch(
+        "zrb.llm.capabilities.tool.code.analysis.run_agent", new_callable=AsyncMock
+    ) as run:
+        run.return_value = ("analysis", [])
+        await analyze_code(temp_code_dir, "query", use_lsp=False)
+
+    payload = json.loads(run.call_args_list[0].kwargs["message"])
+    contents = {
+        json.loads(entry)["path"]: json.loads(entry)["content"]
+        for entry in payload["files"]
+    }
+    assert contents["main.py"] == "     1\tdef main(): print('hello')"
 
 
 @pytest.mark.asyncio
