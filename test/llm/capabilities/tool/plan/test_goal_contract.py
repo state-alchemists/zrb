@@ -1,6 +1,10 @@
 """The goal store and the three goal tools (`zrb/llm/capabilities/tool/goal.py`)."""
 
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -325,3 +329,91 @@ def test_goal_line_reads_the_same_normalized_session(manager):
     manager.create_goal("default", "Ship it", "the tests pass")
 
     assert goal_line("   ") == "- Goal (round 1/3): Ship it — done when: the tests pass"
+
+
+_SRC = Path(__file__).resolve().parents[5] / "src"
+
+# The finish nudge imports this store, and the hook manager is imported on a
+# chat module's import path: a store that resolves the home directory at
+# construction takes that import down on a host without one.
+_NO_HOME_PROBE = """
+import pathlib
+
+
+def no_home(*args, **kwargs):
+    raise RuntimeError("Could not determine home directory")
+
+
+pathlib.Path.home = no_home
+from zrb.llm.contracts.shared.goal_store import GoalManager, goal_manager
+
+assert GoalManager() is goal_manager
+assert goal_manager.get_goal("no-home") is None
+print("ok")
+"""
+
+
+def _no_home(*args, **kwargs):
+    raise RuntimeError("Could not determine home directory")
+
+
+def test_importing_the_store_does_not_resolve_the_home_directory():
+    result = subprocess.run(
+        [sys.executable, "-c", _NO_HOME_PROBE],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONPATH": str(_SRC)},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "ok"
+
+
+def test_a_read_returns_no_goal_when_home_cannot_be_found(manager, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", _no_home)
+    manager.goal_dir = None
+
+    assert manager.get_goal("no-home") is None
+
+
+@pytest.mark.asyncio
+async def test_a_write_reports_an_unresolvable_store(manager, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", _no_home)
+    manager.goal_dir = None
+
+    result = await create_create_goal_tool(manager)(
+        objective="Ship it", done_when="the tests pass"
+    )
+
+    assert "could not be written" in result
+    assert "Nothing was written" in result
+    assert manager.get_open_goal("goal-test") is None
+
+
+@pytest.mark.asyncio
+async def test_an_update_reports_an_unresolvable_store(manager, monkeypatch):
+    manager.create_goal("goal-test", "Ship it", "the tests pass")
+    monkeypatch.setattr("pathlib.Path.home", _no_home)
+    manager.goal_dir = None
+
+    result = await create_update_goal_tool(manager)(status="complete")
+
+    assert "could not be written" in result
+    assert "Goal complete" not in result
+
+
+def test_a_round_is_not_charged_when_the_store_cannot_be_written(manager, monkeypatch):
+    manager.create_goal("goal-test", "Ship it", "the tests pass")
+    monkeypatch.setattr("pathlib.Path.home", _no_home)
+    manager.goal_dir = None
+
+    assert manager.increment_rounds("goal-test") is None
+
+
+def test_saving_without_a_home_directory_raises(manager, monkeypatch):
+    manager.create_goal("goal-test", "Ship it", "the tests pass")
+    monkeypatch.setattr("pathlib.Path.home", _no_home)
+    manager.goal_dir = None
+
+    with pytest.raises(OSError):
+        manager.save_goal("goal-test")

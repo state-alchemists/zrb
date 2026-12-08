@@ -57,6 +57,20 @@ def _round_number(goal: Goal) -> int:
     return min(goal["rounds_used"] + 1, goal["max_rounds"])
 
 
+def _unwritable(error: OSError) -> str:
+    """The store could not be written: say so, and carry on without a goal.
+
+    A tool that raises takes the turn with it, and a goal that could not be
+    persisted is not a reason to lose an answer that was already composed. The
+    model must not believe the contract is in force when it is not.
+    """
+    return (
+        f"[SYSTEM SUGGESTION]: the goal store could not be written ({error}). "
+        "Nothing was written. Do not retry: report it to the user and carry on "
+        "without a goal."
+    )
+
+
 def create_create_goal_tool(goal_manager: GoalManager | None = None):
     """Build `CreateGoal`: write the completion contract down once."""
     manager = goal_manager if goal_manager is not None else default_goal_manager
@@ -108,7 +122,10 @@ def create_create_goal_tool(goal_manager: GoalManager | None = None):
                 "when `done_when` is met, or `blocked` with the reason — then "
                 "create the new goal."
             )
-        goal = manager.create_goal(session_name, objective, done_when, max_rounds)
+        try:
+            goal = manager.create_goal(session_name, objective, done_when, max_rounds)
+        except OSError as e:
+            return _unwritable(e)
         return (
             f"[{session_name}] Goal set: {goal['objective']}\n"
             f"Done when: {goal['done_when']}\n"
@@ -184,7 +201,10 @@ def create_update_goal_tool(goal_manager: GoalManager | None = None):
                 "[SYSTEM SUGGESTION]: name what stopped the work, e.g. "
                 "reason='the upstream API returns 403, and the key is missing'."
             )
-        updated = manager.update_goal(session_name, status, reason)
+        try:
+            updated = manager.update_goal(session_name, status, reason)
+        except OSError as e:
+            return _unwritable(e)
         if updated is None:
             return (
                 f"The goal for session '{session_name}' could not be moved to "

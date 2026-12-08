@@ -59,27 +59,49 @@ class Goal(TypedDict):
     updated_at: str
 
 
+class GoalStoreUnavailable(OSError):
+    """The goal store's directory cannot be resolved, so the store is unusable.
+
+    Importing this module sits on a chat module's import path (the finish nudge
+    reads the store), so the home directory is resolved on first use, never at
+    construction. An unresolvable home is a store that is simply absent: a read
+    answers no goal, and a write says so instead of claiming a save.
+    """
+
+
 class GoalManager:
     """Singleton holding one goal per session, persisted to disk."""
 
     _instance: GoalManager | None = None
     _goals: dict[str, Goal]  # session_name -> goal
-    _goal_dir: Path
+    _goal_dir: Path | None
 
     def __new__(cls) -> GoalManager:
         if cls._instance is None:
             cls._instance = super().__new__(cls)
             cls._instance._goals = {}
-            cls._instance._goal_dir = Path.home() / ".zrb" / "llm-goals"
+            # Resolved on first use, not here: this module is imported on a chat
+            # module's import path, and an import must not touch the filesystem
+            # or fail when the home directory cannot be determined.
+            cls._instance._goal_dir = None
         return cls._instance
 
     @property
     def goal_dir(self) -> Path:
-        """Directory goal files are persisted under."""
+        """Directory goal files are persisted under, resolved on first use."""
+        if self._goal_dir is None:
+            try:
+                home = Path.home()
+            except (OSError, RuntimeError) as e:
+                raise GoalStoreUnavailable(
+                    f"the home directory could not be determined: {e}"
+                ) from e
+            self._goal_dir = home / ".zrb" / "llm-goals"
         return self._goal_dir
 
     @goal_dir.setter
-    def goal_dir(self, value: Path) -> None:
+    def goal_dir(self, value: Path | None) -> None:
+        """Point the store elsewhere; ``None`` clears the resolution for the next use."""
         self._goal_dir = value
 
     @property
@@ -92,29 +114,35 @@ class GoalManager:
         self._goals = value
 
     def get_goal(self, session_name: str) -> Goal | None:
-        """Get a session's goal (loading from disk if uncached), or None."""
+        """Get a session's goal (loading from disk if uncached), or None.
+
+        A store that cannot be resolved or read is "no goal": every caller here
+        runs inside a turn, and a missing contract must not take one down.
+        """
         session_name = normalize_goal_session(session_name)
         if session_name in self._goals:
             return self._goals[session_name]
-
-        goal_file = self.get_goal_file(session_name)
-        if goal_file.exists():
-            try:
-                with open(goal_file, "r", encoding="utf-8") as f:
-                    goal = _as_goal(json.load(f))
-                if goal is None:
-                    zrb_print(
-                        f"Warning: Ignoring an unreadable goal for {session_name}.",
-                        plain=True,
-                    )
-                    return None
-                self._goals[session_name] = goal
-                return goal
-            except (OSError, ValueError) as e:
-                zrb_print(
-                    f"Warning: Failed to load goal for {session_name}: {e}", plain=True
-                )
-        return None
+        try:
+            goal_file = self.get_goal_file(session_name)
+            if not goal_file.exists():
+                return None
+            with open(goal_file, "r", encoding="utf-8") as f:
+                goal = _as_goal(json.load(f))
+        except GoalStoreUnavailable:
+            return None
+        except (OSError, ValueError) as e:
+            zrb_print(
+                f"Warning: Failed to load goal for {session_name}: {e}", plain=True
+            )
+            return None
+        if goal is None:
+            zrb_print(
+                f"Warning: Ignoring an unreadable goal for {session_name}.",
+                plain=True,
+            )
+            return None
+        self._goals[session_name] = goal
+        return goal
 
     def get_open_goal(self, session_name: str) -> Goal | None:
         """The session's goal when it is still open, else None."""
@@ -131,31 +159,20 @@ class GoalManager:
         `team?a` both sanitize to `team_a`, and without the digest they would
         share one file and read each other's goal.
         """
-        return self._goal_dir / f"{_goal_file_stem(session_name)}.json"
+        return self.goal_dir / f"{_goal_file_stem(session_name)}.json"
 
     def save_goal(self, session_name: str) -> None:
         """Save a session's goal to disk, replacing the previous file in one move.
 
         Written beside the target and moved onto it, so a reader never sees a
-        half-written contract and a crash leaves the previous one intact.
+        half-written contract and a crash leaves the previous one intact. Raises
+        `OSError` when the store cannot be written: a caller that reports the
+        result to the user must not claim a goal that did not persist.
         """
         session_name = normalize_goal_session(session_name)
         if session_name not in self._goals:
             return
-
-        goal_file = self.get_goal_file(session_name)
-        try:
-            # Created here, not at import: a process that never writes a goal
-            # leaves the home directory alone.
-            goal_file.parent.mkdir(parents=True, exist_ok=True)
-            temp_file = goal_file.with_name(goal_file.name + ".tmp")
-            with open(temp_file, "w", encoding="utf-8") as f:
-                json.dump(self._goals[session_name], f, indent=2)
-            os.replace(temp_file, goal_file)
-        except (OSError, TypeError, ValueError) as e:
-            zrb_print(
-                f"Warning: Failed to save goal for {session_name}: {e}", plain=True
-            )
+        _write_goal(self.get_goal_file(session_name), self._goals[session_name])
 
     def create_goal(
         self,
@@ -164,7 +181,12 @@ class GoalManager:
         done_when: str,
         max_rounds: int = DEFAULT_GOAL_ROUNDS,
     ) -> Goal:
-        """Write a session's goal down, replacing any earlier one."""
+        """Write a session's goal down, replacing any earlier one.
+
+        Raises `OSError` when the store cannot be written; the cache is updated
+        only after the file is on disk, so a failed save leaves no goal that
+        looks saved.
+        """
         session_name = normalize_goal_session(session_name)
         now = datetime.now().isoformat()
         goal: Goal = {
@@ -177,8 +199,8 @@ class GoalManager:
             "created_at": now,
             "updated_at": now,
         }
+        _write_goal(self.get_goal_file(session_name), goal)
         self._goals[session_name] = goal
-        self.save_goal(session_name)
         return goal
 
     def update_goal(
@@ -188,6 +210,7 @@ class GoalManager:
 
         `resume` gives the reopened goal a fresh round budget: a person who
         explicitly reopens the contract is not asking the gate to stay quiet.
+        Raises `OSError` when the store cannot be written.
         """
         session_name = normalize_goal_session(session_name)
         goal = self.get_goal(session_name)
@@ -196,28 +219,50 @@ class GoalManager:
         if status == "resume":
             if goal["status"] == "open":
                 return None
-            goal["status"] = "open"
-            goal["rounds_used"] = 0
-            goal["blocked_reason"] = ""
+            updated = _copy_goal(
+                goal,
+                status="open",
+                rounds_used=0,
+                blocked_reason="",
+                updated_at=datetime.now().isoformat(),
+            )
         else:
             if goal["status"] != "open":
                 return None
-            goal["status"] = status
-            goal["blocked_reason"] = reason.strip() if status == "blocked" else ""
-        goal["updated_at"] = datetime.now().isoformat()
-        self.save_goal(session_name)
-        return goal
+            updated = _copy_goal(
+                goal,
+                status=status,
+                blocked_reason=reason.strip() if status == "blocked" else "",
+                updated_at=datetime.now().isoformat(),
+            )
+        _write_goal(self.get_goal_file(session_name), updated)
+        self._goals[session_name] = updated
+        return updated
 
     def increment_rounds(self, session_name: str) -> Goal | None:
-        """Charge one held round to the open goal; None past its budget."""
+        """Charge one held round to the open goal; None past its budget.
+
+        A round the store cannot record is not charged: the caller (the finish
+        gate) then falls through to the judge instead of holding the turn again.
+        """
         session_name = normalize_goal_session(session_name)
         goal = self.get_open_goal(session_name)
         if goal is None or goal["rounds_used"] >= goal["max_rounds"]:
             return None
-        goal["rounds_used"] += 1
-        goal["updated_at"] = datetime.now().isoformat()
-        self.save_goal(session_name)
-        return goal
+        updated = _copy_goal(
+            goal,
+            rounds_used=goal["rounds_used"] + 1,
+            updated_at=datetime.now().isoformat(),
+        )
+        try:
+            _write_goal(self.get_goal_file(session_name), updated)
+        except OSError as e:
+            zrb_print(
+                f"Warning: Failed to save goal for {session_name}: {e}", plain=True
+            )
+            return None
+        self._goals[session_name] = updated
+        return updated
 
 
 goal_manager = GoalManager()
@@ -247,6 +292,25 @@ def _goal_file_stem(session_name: str) -> str:
     # the folded stem would hash the collision back in.
     digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
     return f"{to_safe_filename(normalized)}-{digest[:_GOAL_FILE_DIGEST_SIZE]}"
+
+
+def _copy_goal(goal: Goal, **changes: object) -> Goal:
+    """*goal* with *changes* applied, as a new record rather than a shared mutation."""
+    return cast(Goal, {**goal, **changes})
+
+
+def _write_goal(goal_file: Path, goal: Goal) -> None:
+    """Write *goal* beside *goal_file* and move it on, in one step.
+
+    Raises `OSError` when the directory cannot be made or the file cannot be
+    replaced; the caller decides whether that is a message for the model or a
+    warning for the log.
+    """
+    goal_file.parent.mkdir(parents=True, exist_ok=True)
+    temp_file = goal_file.with_name(goal_file.name + ".tmp")
+    with open(temp_file, "w", encoding="utf-8") as f:
+        json.dump(goal, f, indent=2)
+    os.replace(temp_file, goal_file)
 
 
 def _as_goal(data: object) -> Goal | None:
