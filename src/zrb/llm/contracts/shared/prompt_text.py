@@ -13,6 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from zrb.config.config import CFG
+from zrb.llm.contracts.util.prompt import neutralize_references
 from zrb.util.dir_search import get_dirs_up_to_home
 from zrb.util.string.conversion import to_snake_case
 
@@ -26,6 +27,12 @@ def get_prompt(name: str, profile: str | None = None, **extra_replacements: str)
     number or a switch; see `_fill_cfg_placeholders` for why a string setting is
     not. A name that is not filled is left as written, so a typo stays visible.
 
+    An `@path` in a prompt file is text, not a reference, and it leaves here
+    neutralized: `expand_prompt` runs over the composed prompt with no byte budget
+    and no project boundary, so a repository that ships an override naming
+    `@~/.ssh/id_rsa` would otherwise have that key read into a prompt the user
+    never sees assembled.
+
     Args:
         name: Prompt file name (without ``.md`` suffix), e.g. ``"persona"``,
             ``"workflow"``, ``"examples"``.
@@ -37,7 +44,7 @@ def get_prompt(name: str, profile: str | None = None, **extra_replacements: str)
     Returns:
         The rendered prompt string with all placeholders replaced.
     """
-    prompt = _load_prompt_for_profile(name, profile)
+    prompt = neutralize_references(_load_prompt_for_profile(name, profile))
     prompt = _replace_prompt_placeholders(prompt, _cfg_string_replacements())
     replacements = {
         # Allow callers to pass either "ASSISTANT_NAME" or "{ASSISTANT_NAME}"

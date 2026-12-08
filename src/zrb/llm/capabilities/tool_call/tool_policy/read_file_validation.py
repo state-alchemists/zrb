@@ -32,7 +32,7 @@ async def read_file_validation_policy(
             return ToolDenied(
                 f"File not found: {path} (resolved to {abs_path}). "
                 "[SYSTEM SUGGESTION]: a relative path resolves against the "
-                "current directory, not the project root. Use List to see "
+                "current directory, not the project root. Use LS to see "
                 "what is actually there before guessing another path."
             )
 
