@@ -687,11 +687,20 @@ def _read_since(capture: StreamCapture, shown: int) -> "tuple[str, int]":
 def _output_tail(bp: _BackgroundProcess) -> str:
     """The end of what *bp* wrote, flattened so one announcement stays one line.
 
-    stdout is the usual answer; a command that failed may have written only to
-    stderr, which is then the part a reader needs.
+    Each stream is flattened before they are joined: a stdout holding only a
+    newline is not output, and letting it win would hide the stderr that says
+    why the process failed. stderr comes last, so when both wrote something the
+    400-character cap keeps the failure rather than the chatter before it.
     """
-    text = bp.stdout_cap.text or bp.stderr_cap.text
-    return " ".join(text.split())[-_ANNOUNCE_TAIL_CHARS:]
+    flattened = [
+        text
+        for text in (
+            " ".join(bp.stdout_cap.text.split()),
+            " ".join(bp.stderr_cap.text.split()),
+        )
+        if text
+    ]
+    return " ".join(flattened)[-_ANNOUNCE_TAIL_CHARS:]
 
 
 def _truncation_note(stdout_cap: StreamCapture, stderr_cap: StreamCapture) -> str:

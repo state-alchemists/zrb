@@ -194,6 +194,64 @@ def _row(registry, handle: str):
     )
 
 
+async def _finished_announcement(command: str, description: str) -> str:
+    """Run *command* to completion and return the live context that announces it."""
+    with _session("bg-delta-announce"):
+        result = await run_shell_command(
+            command, background=True, description=description
+        )
+        handle = _handle(result)
+        registry = get_shell_background_registry()
+        await _until_exited(registry, handle)
+        try:
+            return render_live_context(_ctx())
+        finally:
+            await registry.cancel_all()
+
+
+def _finished_line(text: str) -> str:
+    """The one announced line under the finished-processes header."""
+    marker = "- Finished background processes"
+    assert marker in text, text
+    section = text.split(marker, 1)[1]
+    return next(
+        line.strip() for line in section.splitlines() if line.startswith("  - ")
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_whitespace_stdout_does_not_hide_a_failed_stderr():
+    """The reviewer's trigger: stdout is a bare newline, and the failure is on
+    stderr. Choosing the stream by truthiness lets the newline win and the
+    announcement says "(no output)" about a build that failed."""
+    text = await _finished_announcement(
+        "printf '\\n'; printf 'BUILD FAILED\\n' >&2; exit 1", "build"
+    )
+
+    line = _finished_line(text)
+    assert "BUILD FAILED" in line
+    assert "(no output)" not in line
+
+
+@pytest.mark.asyncio
+async def test_both_streams_are_kept_with_stderr_last():
+    text = await _finished_announcement(
+        "printf 'OUTMARK\\n'; printf 'ERRMARK\\n' >&2; exit 1", "both"
+    )
+
+    line = _finished_line(text)
+    assert "OUTMARK" in line
+    assert "ERRMARK" in line
+    assert line.index("ERRMARK") > line.index("OUTMARK")
+
+
+@pytest.mark.asyncio
+async def test_a_whitespace_only_output_announces_nothing():
+    text = await _finished_announcement("printf '\\n \\n'; exit 0", "blank")
+
+    assert _finished_line(text).endswith(": (no output)")
+
+
 @pytest.mark.asyncio
 async def test_another_sessions_finished_process_is_not_announced():
     """The announcement is scoped like the standing rows: a handle belongs to
