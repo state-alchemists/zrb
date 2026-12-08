@@ -227,7 +227,6 @@ async def run_shell_command(
             background_available=allow_adopt,
         )
         return _present_result(result, sandbox_note, handle, timeout, moved)
-
     except asyncio.CancelledError:
         # Kill + reap while the loop is alive, else the orphan logs "Loop ...
         # that handles pid N is closed" on exit. BaseException: a re-cancel
@@ -785,6 +784,21 @@ async def _adopt_process(
     )
 
 
+def _mark_report_read(handle: str) -> None:
+    """Tell the registry the timeout report has shown what it captured.
+
+    A report that adopted its command is assembled after the new readers have
+    started, so it can hold output written after `adopt` seeded the read
+    position. Without this, that slice would be replayed by the first
+    `MonitorProcess`.
+    """
+    # lazy: zrb internal — keeps the background registry off the hot path
+    # most Shell calls take (foreground, non-adopted).
+    from zrb.llm.capabilities.tool.shell.background import get_shell_background_registry
+
+    get_shell_background_registry().mark_read(handle)
+
+
 def _moved_to_background_note(handle: str, timeout: int, reason: str) -> str:
     """Report a command that is still alive, and how to reach it."""
     call = f"MonitorProcess(handle='{handle}'"
@@ -818,11 +832,17 @@ def _present_result(
     timeout: int,
     reason: str = "",
 ) -> str:
-    """The sandbox note above the report, the background handle below it."""
+    """The sandbox note above the report, the background handle below it.
+
+    An adopted handle is told here that the report is out: the report is the
+    read of what its captures held, assembled after the registry's readers
+    started, so a poll from now on must return only what came after it.
+    """
     if sandbox_note:
         result = f"{sandbox_note}\n{result}"
     if handle is not None:
         result = f"{result}\n{_moved_to_background_note(handle, timeout, reason)}"
+        _mark_report_read(handle)
     return result
 
 
