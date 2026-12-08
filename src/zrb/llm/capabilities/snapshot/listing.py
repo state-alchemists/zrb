@@ -10,7 +10,7 @@ repository. The listing is built here instead, repository by repository:
   excludes all apply.
 - Each nested repository is listed the same way, by itself, recursively —
   including one inside a directory its parent ignores (cloned child repos,
-  worktrees under `.zrb/worktree/`), which is searched for repositories and
+  a worktree added inside one), which is searched for repositories and
   nothing else.
 - A directory outside every repository (or a working directory its own
   repository ignores) is walked. Its loose files count toward
@@ -373,7 +373,7 @@ class _Lister:
         nothing under one and says so only in a message; a walk of the
         directories alone finds them. An ignored directory is left out whole
         already, so it is not entered — but a repository listed from inside
-        one, a worktree under `.zrb/worktree/`, is walked from its own root."""
+        one, a worktree added there, is walked from its own root."""
         ignored = {path[:-1] for path in self._listing.left_out if path.endswith("/")}
         roots = {"", *self._listing.repositories}
         pending = sorted(roots)
