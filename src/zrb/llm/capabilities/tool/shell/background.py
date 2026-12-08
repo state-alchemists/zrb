@@ -1,7 +1,8 @@
 """Background shell command execution.
 
 ``Shell(background=True)`` returns a handle; ``MonitorProcess(handle)`` polls,
-waits on or kills it. The registry is process-scoped.
+waits on or kills it. A read returns only what the process printed since the
+previous one. The registry is process-scoped.
 """
 
 from __future__ import annotations
@@ -64,6 +65,21 @@ class BackgroundProcessRow(TypedDict):
     seconds: float
 
 
+class FinishedBackgroundProcessRow(TypedDict):
+    """One finished, still-unread process as the live context announces it."""
+
+    handle: str
+    returncode: int
+    seconds: float
+    output_tail: str
+
+
+#: Characters of a finished process's output a live-context line quotes. The
+#: line is an announcement, not a read: `MonitorProcess` still returns the rest,
+#: so the quote only has to be enough to recognize what ended.
+_ANNOUNCE_TAIL_CHARS = 400
+
+
 def _new_capture() -> StreamCapture:
     # echo=0: background output is never mirrored to the console.
     # cap_spill: a background process has no deadline, so its spill file stops
@@ -111,6 +127,17 @@ class _BackgroundProcess:
     # wrapper appends its background PIDs when it exits, so the caller must not
     # delete the file before then; this entry removes it once the write is done.
     pid_file: str = ""
+    # How many characters of each stream the model has been shown. A read
+    # returns only what lies past this position, so polling a process does not
+    # copy its whole retained output into the transcript again. `adopt` starts
+    # it past what the timeout report already showed the caller.
+    stdout_read_chars: int = 0
+    stderr_read_chars: int = 0
+    # Whether a `poll` has already reported the exit, and whether the live
+    # context has announced it. Either way the ending is no longer news, so the
+    # live context does not announce it a second time.
+    ending_seen: bool = False
+    ending_announced: bool = False
 
 
 class _ShellBackgroundRegistry:
@@ -175,8 +202,11 @@ class _ShellBackgroundRegistry:
         The pipes and the captures are the caller's, still open: whatever the
         process writes from here lands where the timeout report left off, so
         the model can pick the output up without losing what came before it.
-        The caller has already cancelled its own readers, which is why this
-        starts new ones rather than reusing them.
+        That report already showed everything the captures held, so the handle
+        starts reading after it: a poll returns only what the process printed
+        from the adoption on, never a replay of the report. The caller has
+        already cancelled its own readers, which is why this starts new ones
+        rather than reusing them.
 
         The returned handle expires after
         ``LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS``; a caller that disables
@@ -190,10 +220,28 @@ class _ShellBackgroundRegistry:
             owner_session_id=get_current_chat_session_id(),
             ui=get_current_ui(),
             pid_file=pid_file or "",
+            stdout_read_chars=stdout_cap.total_chars,
+            stderr_read_chars=stderr_cap.total_chars,
         )
         handle = self._register(bp)
         self._arm_deadline(handle, bp)
         return handle
+
+    def mark_read(self, handle: str) -> None:
+        """Record that everything the captures hold has been shown to the model.
+
+        `adopt` seeds the read positions from the captures it takes over, but
+        the timeout report that follows is assembled after the new readers have
+        started, so it can hold a little more. The caller marks the report as
+        read here, which is what keeps the next `MonitorProcess` from returning
+        that slice a second time. An unknown handle (the deadline fired first)
+        is nothing to record.
+        """
+        bp = self._procs.get(handle)
+        if bp is None:
+            return
+        bp.stdout_read_chars = bp.stdout_cap.total_chars
+        bp.stderr_read_chars = bp.stderr_cap.total_chars
 
     def _register(self, bp: _BackgroundProcess) -> str:
         """Store *bp* under a new handle and start the tasks that feed and reap it.
@@ -404,17 +452,26 @@ class _ShellBackgroundRegistry:
         bp = self._procs.get(handle)
         if bp is None or _is_foreign_session(bp):
             return _unknown_handle_message(handle)
-        stdout = bp.stdout_cap.text
-        stderr = bp.stderr_cap.text
+        # The exit is news once: the live context skips a process whose exit a
+        # poll has already reported, so the same ending is not given twice.
+        if bp.returncode is not None:
+            bp.ending_seen = True
+        stdout, bp.stdout_read_chars = _read_since(bp.stdout_cap, bp.stdout_read_chars)
+        stderr, bp.stderr_read_chars = _read_since(bp.stderr_cap, bp.stderr_read_chars)
+        added = len(stdout) + len(stderr)
         status = "running"
         if bp.returncode is not None:
             status = f"exited (code {bp.returncode})"
         lines = [
             f"Process: {bp.description}",
             f"Status: {status}",
-            f"Stdout:\n{stdout.strip() or '(empty)'}",
-            f"Stderr:\n{stderr.strip() or '(empty)'}",
         ]
+        if added > 0:
+            lines.append(f"[+{added} chars since the last read]")
+            lines.append(f"Stdout:\n{stdout or '(no new output)'}")
+            lines.append(f"Stderr:\n{stderr or '(no new output)'}")
+        else:
+            lines.append("[nothing new since the last read]")
         truncation_note = _truncation_note(bp.stdout_cap, bp.stderr_cap)
         if truncation_note:
             lines.append(truncation_note)
@@ -465,6 +522,45 @@ class _ShellBackgroundRegistry:
                     "description": bp.description,
                     "returncode": bp.returncode,
                     "seconds": max(now - bp.started_at, 0.0),
+                }
+            )
+        return rows
+
+    def announce_finished(
+        self, session_id: str | None = None
+    ) -> "list[FinishedBackgroundProcessRow]":
+        """Finished processes this session owns whose ending nobody has read.
+
+        The live context calls this once per render: an ending the model did not
+        poll is reported on the next turn, with the tail of what it wrote,
+        instead of surviving only as `exited` in the standing row. Only a
+        process whose output is whole is announced — a child that outlived the
+        shell can still be writing to the pipes — so the tail is the ending's
+        tail, not a slice of it. Each entry is marked announced and keeps its
+        handle: this is the announcement, not the read that retires it, so
+        `MonitorProcess` still returns the rest. A process whose exit a `poll`
+        already reported is skipped, so the same news is not given twice.
+        *session_id* filters to one owner, as `summary` does.
+        """
+        now = time.monotonic()
+        rows: "list[FinishedBackgroundProcessRow]" = []
+        for handle, bp in self._procs.items():
+            if (
+                bp.returncode is None
+                or _is_still_running(bp)
+                or bp.ending_seen
+                or bp.ending_announced
+            ):
+                continue
+            if session_id is not None and bp.owner_session_id != session_id:
+                continue
+            bp.ending_announced = True
+            rows.append(
+                {
+                    "handle": handle,
+                    "returncode": bp.returncode,
+                    "seconds": max(now - bp.started_at, 0.0),
+                    "output_tail": _output_tail(bp),
                 }
             )
         return rows
@@ -574,6 +670,30 @@ async def _stop_process(bp: _BackgroundProcess) -> None:
     _release_process(bp)
 
 
+def _read_since(capture: StreamCapture, shown: int) -> "tuple[str, int]":
+    """The retained text past *shown* stream characters, and the position after it.
+
+    The capture keeps only its tail, so a read that fell behind the retained
+    window starts at the oldest character still held; the truncation notice is
+    what says the rest is recoverable from the spill file. Advancing to
+    `total_chars` records what this read has consumed, so the next one returns
+    only what was printed since.
+    """
+    text = capture.text
+    held_from = capture.total_chars - len(text)
+    return text[max(shown - held_from, 0) :], capture.total_chars
+
+
+def _output_tail(bp: _BackgroundProcess) -> str:
+    """The end of what *bp* wrote, flattened so one announcement stays one line.
+
+    stdout is the usual answer; a command that failed may have written only to
+    stderr, which is then the part a reader needs.
+    """
+    text = bp.stdout_cap.text or bp.stderr_cap.text
+    return " ".join(text.split())[-_ANNOUNCE_TAIL_CHARS:]
+
+
 def _truncation_note(stdout_cap: StreamCapture, stderr_cap: StreamCapture) -> str:
     """A `[SYSTEM SUGGESTION]` naming each truncated stream's spill file, or `""`.
 
@@ -661,10 +781,14 @@ def create_monitor_process_tool():
     ) -> str:
         """Check or kill a process started with `background=True`.
 
-        By default returns the current stdout/stderr and status. Pass `wait=N`
-        to block up to N seconds (capped by LLM_BACKGROUND_WAIT_MAX), returning
-        the instant the process exits; on timeout it returns the running status
-        so you can call again with another `wait`, or `kill=True` to terminate.
+        Returns only what the process printed since the last `MonitorProcess`
+        read, under a one-line header with the number of characters: each call
+        reads the handle forward, so repeated polls do not copy the same log
+        into the transcript again, and a read with nothing new says so. Pass
+        `wait=N` to block up to N seconds (capped by LLM_BACKGROUND_WAIT_MAX),
+        returning the instant the process exits; on timeout it returns the
+        running status so you can call again with another `wait`, or `kill=True`
+        to terminate.
         """
         if kill:
             return await _registry.kill(handle)
