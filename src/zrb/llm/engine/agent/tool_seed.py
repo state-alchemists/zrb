@@ -64,6 +64,7 @@ def seed_default_tools() -> ToolSeed:
         search_files,
         write_file,
     )
+    from zrb.llm.capabilities.tool.goal import create_goal_tools
     from zrb.llm.capabilities.tool.plan import get_todos, write_todos
     from zrb.llm.capabilities.tool.shell import run_shell_command
     from zrb.llm.capabilities.tool.web import open_web_page, search_internet
@@ -88,6 +89,10 @@ def seed_default_tools() -> ToolSeed:
     # The worktree tools sit inside the git gate, so a non-repo session still
     # pays nothing.
     plan_tools: list[Callable] = [write_todos, get_todos]
+    # Visible like the todo tools, and for the same reason: a contract the model
+    # cannot see is one it never writes down, and the finish nudge's refusal
+    # names `UpdateGoal` in the turn it must answer.
+    goal_tools: list[Callable] = create_goal_tools()
 
     tools: list[ToolLike] = [
         run_shell_command,
@@ -110,6 +115,7 @@ def seed_default_tools() -> ToolSeed:
         *visible_lsp_tools,
         *deferred_lsp_tools,
         *plan_tools,
+        *goal_tools,
     ]
     factories, toolset_factories = seed_tool_factories()
     return tools, factories, toolset_factories

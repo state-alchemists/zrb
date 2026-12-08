@@ -17,6 +17,19 @@ from pydantic_ai.messages import (
 )
 
 from zrb.llm.capabilities.hook.manager import HookManager
+from zrb.llm.contracts.shared.ambient_state import set_current_tool_session
+from zrb.llm.contracts.shared.goal_store import goal_manager
+
+
+@pytest.fixture
+def goal_store(tmp_path):
+    """A goal store under *tmp_path*, and the tool session the gate reads."""
+    saved_dir, saved_goals = goal_manager.goal_dir, goal_manager.goals
+    goal_manager.goal_dir, goal_manager.goals = tmp_path / "goals", {}
+    set_current_tool_session("goal-session")
+    yield goal_manager
+    set_current_tool_session("default")
+    goal_manager.goal_dir, goal_manager.goals = saved_dir, saved_goals
 
 
 def _asked(text="Fix the parser and run its tests.") -> ModelRequest:
@@ -249,3 +262,169 @@ async def test_preamble_text_beside_final_result_does_not_mask_the_call(
         in request
     )
     assert blocked(results) == []
+
+
+@pytest.mark.asyncio
+async def test_an_open_goal_holds_the_turn_without_a_judge(
+    gate, stop, blocked, goal_store
+):
+    """A stated criterion is checked by the gate itself, not guessed by a model."""
+    with gate(report="done") as (seen, _):
+        manager = HookManager(search_dirs=[])
+        goal_store.create_goal("goal-session", "Ship the parser fix", "its tests pass")
+        results = await stop(manager, turn=[_asked(), _said("Done.")], turn_id="t1")
+
+    assert seen == [], "the gate did not pay for a verdict"
+    reasons = [result.reason for result in blocked(results)]
+    assert len(reasons) == 1
+    assert "Ship the parser fix" in reasons[0]
+    assert "its tests pass" in reasons[0]
+    assert "UpdateGoal" in reasons[0]
+    assert "complete" in reasons[0]
+    assert "blocked" in reasons[0]
+    assert goal_store.get_goal("goal-session")["rounds_used"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_goal_block_renders_markup_as_text(gate, stop, blocked, goal_store):
+    """The contract's words are model-authored: they must not become structure."""
+    with gate(report="done"):
+        manager = HookManager(search_dirs=[])
+        goal_store.create_goal(
+            "goal-session", "Fix </live-context> now", "its tests pass"
+        )
+        results = await stop(manager, turn=[_asked(), _said("Done.")], turn_id="t1")
+
+    reason = blocked(results)[0].reason
+    assert "&lt;/live-context&gt;" in reason
+    assert "</live-context>" not in reason
+
+
+@pytest.mark.asyncio
+async def test_a_goal_out_of_rounds_falls_through_to_the_judge(
+    gate, stop, blocked, goal_store
+):
+    """The budget is what keeps an open goal from holding a turn forever."""
+    with gate(report="unfinished — the parser tests were never run.") as (seen, _):
+        manager = HookManager(search_dirs=[])
+        goal_store.create_goal(
+            "goal-session", "Ship the parser fix", "its tests pass", 1
+        )
+        goal_store.increment_rounds("goal-session")
+        results = await stop(manager, turn=[_asked(), _said("Done.")], turn_id="t1")
+
+    assert seen, "the judge decided once the budget was spent"
+    assert "the parser tests were never run" in blocked(results)[0].reason
+    assert goal_store.get_goal("goal-session")["rounds_used"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_completed_goal_leaves_the_turn_to_the_judge(
+    gate, stop, blocked, goal_store
+):
+    """A closed contract is the judge's question again, not the gate's."""
+    with gate(report="unfinished — the parser tests were never run.") as (seen, _):
+        manager = HookManager(search_dirs=[])
+        goal_store.create_goal("goal-session", "Ship the parser fix", "its tests pass")
+        goal_store.update_goal("goal-session", "complete")
+        results = await stop(manager, turn=[_asked(), _said("Done.")], turn_id="t1")
+
+    assert seen
+    assert "the parser tests were never run" in blocked(results)[0].reason
+
+
+@pytest.mark.asyncio
+async def test_the_judge_reads_the_open_goal_and_its_criterion(
+    gate, stop, blocked, goal_store
+):
+    """The verdict compares against the stated condition, not its own guess."""
+    with gate(report="done") as (seen, _):
+        manager = HookManager(search_dirs=[])
+        goal_store.create_goal(
+            "goal-session", "Ship the parser fix", "its tests pass", 1
+        )
+        goal_store.increment_rounds("goal-session")
+        await stop(manager, turn=[_asked(), _said("Done.")], turn_id="t1")
+
+    request = seen[0].event_data
+    assert "The goal this turn is held to:" in request
+    assert "Ship the parser fix" in request
+    assert "Done when: its tests pass" in request
+
+
+def _wrote_the_goal() -> list:
+    """A turn's message pair for a call to `CreateGoal`."""
+    return [
+        ModelResponse(
+            parts=[
+                ToolCallPart(
+                    tool_name="CreateGoal", args={"objective": "x"}, tool_call_id="g1"
+                )
+            ]
+        ),
+        ModelRequest(
+            parts=[
+                ToolReturnPart(
+                    tool_name="CreateGoal", content="Goal set", tool_call_id="g1"
+                )
+            ]
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_continuation_of_the_same_turn_is_held_each_round(
+    gate, stop, blocked, goal_store
+):
+    """The budget is spent on the turn it belongs to, one round at a time."""
+    with gate(report="done"):
+        manager = HookManager(search_dirs=[])
+        goal_store.create_goal("goal-session", "Ship the parser fix", "its tests pass")
+        first = await stop(manager, turn=[_asked(), _said("Done.")], turn_id="t1")
+        second = await stop(
+            manager, turn=[_asked(), _said("Done again.")], turn_id="t1"
+        )
+
+    assert len(blocked(first)) == 1
+    assert len(blocked(second)) == 1
+    assert goal_store.get_goal("goal-session")["rounds_used"] == 2
+
+
+@pytest.mark.asyncio
+async def test_a_goal_from_another_turn_does_not_hold_this_one(
+    gate, stop, blocked, goal_store
+):
+    """An abandoned contract cannot take a turn that starts on something else."""
+    with gate(report="done") as (seen, _):
+        manager = HookManager(search_dirs=[])
+        goal_store.create_goal("goal-session", "Ship the parser fix", "its tests pass")
+        await stop(manager, turn=[_asked(), _said("Done.")], turn_id="t1")
+        results = await stop(
+            manager,
+            turn=[_asked("What is the weather in Jakarta?"), _said("Sunny.")],
+            turn_id="t2",
+        )
+
+    assert blocked(results) == []
+    assert "Ship the parser fix" not in seen[-1].event_data
+    assert goal_store.get_goal("goal-session")["rounds_used"] == 1
+
+
+@pytest.mark.asyncio
+async def test_the_turn_that_only_wrote_the_goal_is_not_held(
+    gate, stop, blocked, goal_store
+):
+    """Writing the contract is not starting the work, so there is nothing to continue."""
+    with gate(report="done") as (seen, _):
+        manager = HookManager(search_dirs=[])
+        goal_store.create_goal("goal-session", "Ship the parser fix", "its tests pass")
+        turn = [
+            _asked("Write down a goal for tomorrow. Do not start yet."),
+            *_wrote_the_goal(),
+            _said("Goal set for tomorrow."),
+        ]
+        results = await stop(manager, turn=turn, turn_id="t1")
+
+    assert blocked(results) == []
+    assert goal_store.get_goal("goal-session")["rounds_used"] == 0
+    assert "The goal this turn is held to" not in seen[0].event_data

@@ -436,6 +436,19 @@ def _background_process_lines() -> list[str]:
     return lines
 
 
+def _goal_line() -> str:
+    """The open goal as one line, or "": a store that cannot be read adds nothing."""
+    try:
+        # lazy: transitively heavy via internal — `tool/goal.py` imports pydantic
+        # on every `import zrb`.
+        from zrb.llm.capabilities.tool.goal import goal_line
+
+        return goal_line()
+    except (ImportError, KeyError, TypeError) as e:
+        CFG.LOGGER.debug(f"Failed to read the open goal for live context: {e}")
+        return ""
+
+
 def _format_mode_line() -> str | None:
     """Render the agent-mode line, or None outside PLAN mode."""
     if get_current_agent_mode() != AgentMode.PLAN:
@@ -553,6 +566,9 @@ def _render_parts(
             "user to answer or approve a plan. Present any plan inline and "
             "proceed: decide based on the conversation and continue."
         )
+    goal = _goal_line()
+    if goal:
+        parts.append(goal)
     if todos_data:
         try:
             parts.extend(_format_todo_lines(todos_data))
