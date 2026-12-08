@@ -371,13 +371,20 @@ def _format_elapsed(seconds: float) -> str:
 
 
 def _background_process_lines() -> list[str]:
-    """One line per background process this session still owns, if any.
+    """The background-process section for this session, or nothing if it owns none.
 
     A handle is otherwise named exactly once — in the tool result that created
     it — and a later turn has only that message to go on, which compaction can
     replace. Reporting the live set here makes "there is a process running" a
     standing fact rather than a memory, which is what stops a second copy of it
     being started.
+
+    A process that finished without anyone reading its ending is announced once,
+    with the tail of what it wrote: the standing row already says `exited`, but
+    that is easy to read past, and the ending is the point at which its output
+    stops growing. The announcement never retires the handle — `MonitorProcess`
+    still reads the rest — and only the first render after the ending carries
+    it, so the tail does not become a second standing copy.
 
     Reads the registry without consuming it: this is a question, not the poll
     that retires a handle.
@@ -389,29 +396,43 @@ def _background_process_lines() -> list[str]:
             get_shell_background_registry,
         )
 
-        rows = get_shell_background_registry().summary(get_current_chat_session_id())
+        registry = get_shell_background_registry()
+        session_id = get_current_chat_session_id()
+        rows = registry.summary(session_id)
+        finished = registry.announce_finished(session_id)
     except (ImportError, RuntimeError) as e:
         # Unimportable here, or the registry mutated mid-read: a missing
         # section is better than a failed turn.
         CFG.LOGGER.debug(f"Failed to read background processes for live context: {e}")
         return []
-    if not rows:
-        return []
-    lines = ["- Background processes (Shell handles this session still owns):"]
-    for row in rows:
-        code = row["returncode"]
-        status = "running" if code is None else f"exited, code {code}"
-        # The description is a command line, or whatever the caller wrote: it
-        # must not be able to close this block early. `escape` leaves a normal
-        # command untouched and renders `</live-context>` as text.
-        description = escape(
-            (row["description"] or "unnamed").replace("\n", " ")[:80], quote=False
-        )
-        lines.append(
-            f"  - {row['handle']} ({status}, {_format_elapsed(row['seconds'])}): "
-            f"{description}"
-        )
-    lines.append("  MonitorProcess(handle) reads one; kill=True stops it.")
+    lines: list[str] = []
+    if rows:
+        lines.append("- Background processes (Shell handles this session still owns):")
+        for row in rows:
+            code = row["returncode"]
+            status = "running" if code is None else f"exited, code {code}"
+            # The description is a command line, or whatever the caller wrote: it
+            # must not be able to close this block early. `escape` leaves a normal
+            # command untouched and renders `</live-context>` as text.
+            description = escape(
+                (row["description"] or "unnamed").replace("\n", " ")[:80], quote=False
+            )
+            lines.append(
+                f"  - {row['handle']} ({status}, {_format_elapsed(row['seconds'])}): "
+                f"{description}"
+            )
+        lines.append("  MonitorProcess(handle) reads one; kill=True stops it.")
+    if finished:
+        lines.append("- Finished background processes (their output is unread):")
+        for row in finished:
+            # The tail is the process's own output, so it gets the same
+            # treatment as a description: one line, and unable to end the block.
+            tail = escape(row["output_tail"], quote=False) or "(no output)"
+            lines.append(
+                f"  - {row['handle']} (exited, code {row['returncode']}, "
+                f"{_format_elapsed(row['seconds'])}): {tail}"
+            )
+        lines.append("  MonitorProcess(handle) reads the rest.")
     return lines
 
 
