@@ -26,11 +26,8 @@ if TYPE_CHECKING:
     from pydantic_ai.tools import ObjectJsonSchema
 
 PURPOSE_DESCRIPTION = (
-    "Always fill this: one short phrase saying what this call is FOR, "
-    "read aloud to a user who is listening in place of the tool's "
-    "generic line. Give the intent, not the arguments — 'Refactoring "
-    "LLMTask into a package', never 'editing llmtask.py', and never the "
-    "tool's name."
+    "Always fill this: one short phrase saying what this call is FOR — the "
+    "intent, not the arguments or the tool's name. It is read aloud to the user."
 )
 
 Purpose = Annotated[str, Field(description=PURPOSE_DESCRIPTION)]
