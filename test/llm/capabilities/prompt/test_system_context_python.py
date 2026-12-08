@@ -126,3 +126,18 @@ class TestSystemContextPython:
         system_context(ctx, "test", lambda c, p: received.append(p) or "ok")
 
         assert "- Python:" not in received[0]
+
+    def test_a_pyvenv_cfg_that_is_not_utf8_costs_only_the_version(
+        self, tmp_path, monkeypatch
+    ):
+        "Unreadable bytes are no version, not a failed turn."
+        relative_python_path = _create_venv_python(tmp_path)
+        (tmp_path / ".venv" / "pyvenv.cfg").write_bytes(b"version = \xff\n")
+        monkeypatch.chdir(tmp_path)
+
+        ctx = MagicMock(spec=AnyContext)
+        received = []
+        system_context(ctx, "test", lambda c, p: received.append(p) or "ok")
+
+        expected_path = os.path.join(os.getcwd(), relative_python_path)
+        assert f"- Python: {expected_path}" in received[0]

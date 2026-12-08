@@ -214,7 +214,9 @@ def _read_venv_version(config_path: str) -> str | None:
                 key, separator, value = line.partition("=")
                 if separator:
                     config[key.strip()] = value.strip()
-    except OSError:
+    except (OSError, UnicodeError):
+        # Unreadable bytes are "no version", not a failed turn: the line is
+        # optional, and prompt composition must not die over one venv file.
         return None
     version = config.get("version", "")
     if _VERSION_PATTERN.fullmatch(version):
