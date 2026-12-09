@@ -39,9 +39,6 @@ TEST_ROOT = REPO_ROOT / "test"
 # never falls through to a real import — it reads attributes off the mock and
 # returns, so nothing new enters `sys.modules` inside the block.
 REVIEWED_SYS_MODULES_SHADOWS = {
-    # Warmed in conftest: agent-hook code paths do `from pydantic_ai.toolsets
-    # import ...` for real while the parent package is mocked.
-    "pydantic_ai": "warmed (pydantic_ai.toolsets)",
     "pydantic_ai.models.openai": "mock-only; resolved via the warmed parent",
     # Warmed in conftest: `zrb.llm.presentation.dictation.listen.record`/`listen` really do `import numpy`
     # inside the block, and numpy is a single-phase-init C extension.

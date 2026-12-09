@@ -21,10 +21,21 @@ def _agent_returning(output):
 
 
 def _patched_agent(agent_cls):
-    "Patch in *agent_cls* as pydantic_ai.Agent with a stub model resolver."
+    """Stub the agent builder and the model resolver the hook reaches for.
+
+    The stub replaces `create_agent` at its import site in the hook executor,
+    which is where the hook asks for one — the same stub as the agent-hook
+    test. Swapping `sys.modules["pydantic_ai"]` for a `MagicMock` instead made
+    the package stop being a package: the hook lazily imports
+    `zrb.llm.engine.agent.types`, which imports `pydantic_ai.mcp`, and a mock
+    has no `__path__` for a submodule to resolve under. The hook turns the
+    `ModuleNotFoundError` into `HookResult(success=False)`, so the failure
+    surfaced only as some of these tests failing, on whichever worker had not
+    already cached `agent.types`.
+    """
     return (
         patch("zrb.llm.capabilities.hook.execution.creator.resolve_configured_model"),
-        patch.dict("sys.modules", {"pydantic_ai": MagicMock(Agent=agent_cls)}),
+        patch("zrb.llm.capabilities.hook.execution.creator.create_agent", agent_cls),
     )
 
 
