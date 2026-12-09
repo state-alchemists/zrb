@@ -457,59 +457,31 @@ class _ShellBackgroundRegistry:
         # poll has already reported, so the same ending is not given twice.
         if bp.returncode is not None:
             bp.ending_seen = True
-        status = "running"
-        if bp.returncode is not None:
-            status = f"exited (code {bp.returncode})"
-        lines = [
-            f"Process: {bp.description}",
-            f"Status: {status}",
-        ]
-        if full:
-            # A full read is a view of what the handle still retains, not news:
-            # the positions stay where the model left them, so the next delta
-            # does not repeat what this call showed a second time. It exists
-            # because a read is otherwise one-way — a compaction can drop what
-            # an earlier poll returned, and nothing would bring it back.
-            lines.append(f"[whole retained output: {len(_retained(bp))} chars]")
-            lines.append(f"Stdout:\n{bp.stdout_cap.text or '(empty)'}")
-            lines.append(f"Stderr:\n{bp.stderr_cap.text or '(empty)'}")
-        else:
-            stdout, bp.stdout_read_chars = _read_since(
-                bp.stdout_cap, bp.stdout_read_chars
-            )
-            stderr, bp.stderr_read_chars = _read_since(
-                bp.stderr_cap, bp.stderr_read_chars
-            )
-            added = len(stdout) + len(stderr)
-            if added > 0:
-                lines.append(f"[+{added} chars since the last read]")
-                lines.append(f"Stdout:\n{stdout or '(no new output)'}")
-                lines.append(f"Stderr:\n{stderr or '(no new output)'}")
-            else:
-                retained = len(_retained(bp))
-                lines.append(
-                    "[nothing new since the last read]"
-                    if retained == 0
-                    else (
-                        f"[nothing new since the last read; {retained} chars "
-                        "retained — pass full=True to read them again]"
-                    )
-                )
+        lines = [f"Process: {bp.description}", f"Status: {_status_line(bp)}"]
+        lines.extend(_output_lines(bp, full))
         truncation_note = _truncation_note(bp.stdout_cap, bp.stderr_cap)
         if truncation_note:
             lines.append(truncation_note)
-        if bp.returncode is not None:
-            if all(task.done() for task in bp.tasks):
-                lines.append("The handle has been consumed — the process has finished.")
-                self._withdraw_wake(bp)
-                _release_process(bp)
-                self._procs.pop(handle, None)
-            else:
-                lines.append(
-                    "The process has finished; output is still being "
-                    "collected — poll once more for the final output."
-                )
+        lines.extend(self._ending_lines(handle, bp))
         return "\n".join(lines)
+
+    def _ending_lines(self, handle: str, bp: "_BackgroundProcess") -> list[str]:
+        """The last rows of a finished process, and the handle it retires.
+
+        A handle whose output is still arriving is not consumed: the last read
+        the model makes has to carry the ending, or it is lost with the handle.
+        """
+        if bp.returncode is None:
+            return []
+        if not all(task.done() for task in bp.tasks):
+            return [
+                "The process has finished; output is still being "
+                "collected — poll once more for the final output."
+            ]
+        self._withdraw_wake(bp)
+        _release_process(bp)
+        self._procs.pop(handle, None)
+        return ["The handle has been consumed — the process has finished."]
 
     def _withdraw_wake(self, bp: _BackgroundProcess) -> None:
         """Take back the wake-up *bp* queued, if it is still waiting.
@@ -705,6 +677,51 @@ def _read_since(capture: StreamCapture, shown: int) -> "tuple[str, int]":
     text = capture.text
     held_from = capture.total_chars - len(text)
     return text[max(shown - held_from, 0) :], capture.total_chars
+
+
+def _status_line(bp: _BackgroundProcess) -> str:
+    """The one word a status row carries: running, or the code it ended with."""
+    if bp.returncode is None:
+        return "running"
+    return f"exited (code {bp.returncode})"
+
+
+def _output_lines(bp: _BackgroundProcess, full: bool) -> list[str]:
+    """What the handle has to show: the whole retained window, or what is new.
+
+    A full read is a view of what the handle still retains, not news: the
+    positions stay where the model left them, so the next delta does not repeat
+    what this call showed a second time. It exists because a read is otherwise
+    one-way — a compaction can drop what an earlier poll returned, and nothing
+    would bring it back.
+    """
+    if full:
+        return [
+            f"[whole retained output: {len(_retained(bp))} chars]",
+            f"Stdout:\n{bp.stdout_cap.text or '(empty)'}",
+            f"Stderr:\n{bp.stderr_cap.text or '(empty)'}",
+        ]
+    stdout, bp.stdout_read_chars = _read_since(bp.stdout_cap, bp.stdout_read_chars)
+    stderr, bp.stderr_read_chars = _read_since(bp.stderr_cap, bp.stderr_read_chars)
+    added = len(stdout) + len(stderr)
+    if added == 0:
+        return [_nothing_new_line(bp)]
+    return [
+        f"[+{added} chars since the last read]",
+        f"Stdout:\n{stdout or '(no new output)'}",
+        f"Stderr:\n{stderr or '(no new output)'}",
+    ]
+
+
+def _nothing_new_line(bp: _BackgroundProcess) -> str:
+    """What a read with nothing since the last one says, and where `full` is."""
+    retained = len(_retained(bp))
+    if retained == 0:
+        return "[nothing new since the last read]"
+    return (
+        f"[nothing new since the last read; {retained} chars "
+        "retained — pass full=True to read them again]"
+    )
 
 
 def _retained(bp: _BackgroundProcess) -> str:
