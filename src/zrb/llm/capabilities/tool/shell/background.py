@@ -133,6 +133,10 @@ class _BackgroundProcess:
     # it past what the timeout report already showed the caller.
     stdout_read_chars: int = 0
     stderr_read_chars: int = 0
+    # Whether a delta read has already happened. The first one on a fresh handle
+    # counts what it brought without pointing at a read that never happened;
+    # `adopt` starts this True, because the timeout report was that read.
+    read_seen: bool = False
     # Whether a `poll` has already reported the exit, and whether the live
     # context has announced it. Either way the ending is no longer news, so the
     # live context does not announce it a second time.
@@ -222,6 +226,7 @@ class _ShellBackgroundRegistry:
             pid_file=pid_file or "",
             stdout_read_chars=stdout_cap.total_chars,
             stderr_read_chars=stderr_cap.total_chars,
+            read_seen=True,
         )
         handle = self._register(bp)
         self._arm_deadline(handle, bp)
@@ -694,6 +699,9 @@ def _output_lines(bp: _BackgroundProcess, full: bool) -> list[str]:
     what this call showed a second time. It exists because a read is otherwise
     one-way — a compaction can drop what an earlier poll returned, and nothing
     would bring it back.
+
+    A delta read is a read even when it brings nothing, so it is the first one
+    that has no earlier read to name.
     """
     if full:
         return [
@@ -703,19 +711,28 @@ def _output_lines(bp: _BackgroundProcess, full: bool) -> list[str]:
         ]
     stdout, bp.stdout_read_chars = _read_since(bp.stdout_cap, bp.stdout_read_chars)
     stderr, bp.stderr_read_chars = _read_since(bp.stderr_cap, bp.stderr_read_chars)
+    first_read = not bp.read_seen
+    bp.read_seen = True
     added = len(stdout) + len(stderr)
     if added == 0:
-        return [_nothing_new_line(bp)]
+        return [_nothing_new_line(bp, first_read)]
+    since = "" if first_read else " since the last read"
     return [
-        f"[+{added} chars since the last read]",
+        f"[+{added} chars{since}]",
         f"Stdout:\n{stdout or '(no new output)'}",
         f"Stderr:\n{stderr or '(no new output)'}",
     ]
 
 
-def _nothing_new_line(bp: _BackgroundProcess) -> str:
-    """What a read with nothing since the last one says, and where `full` is."""
+def _nothing_new_line(bp: _BackgroundProcess, first_read: bool) -> str:
+    """What a read with nothing since the last one says, and where `full` is.
+
+    A first read on a fresh handle that has printed nothing yet is not "nothing
+    new": there was no earlier read to be new against.
+    """
     retained = len(_retained(bp))
+    if retained == 0 and first_read:
+        return "[no output yet]"
     if retained == 0:
         return "[nothing new since the last read]"
     return (
