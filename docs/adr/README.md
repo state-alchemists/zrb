@@ -209,6 +209,7 @@ Delete a record when its decision no longer applies anywhere — do not leave a 
 - **ADR-0117** — [The `/btw` panel holds the focus while it is shown, and a typed character still starts a message](adr-0117.md)
 - **ADR-0133** — [A panel that has something to say docks into the layout, and takes no rows it cannot paint](adr-0133.md)
 - **ADR-0140** — [The UI contract is five roles, and a UI composes them](adr-0140.md)
+- **ADR-0152** — [The session's goal and checklist are a panel you ask for, plus one badge](adr-0152.md)
 
 ### Voice and media
 
