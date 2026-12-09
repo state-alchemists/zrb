@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, TypeVar, cast
 from zrb.config.config import CFG
 from zrb.llm.contracts.shared.agent_state import get_current_ui
 from zrb.llm.contracts.shared.feature_config import get_session_ui
+from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME
 from zrb.util.string.name import get_conversation_key
 
 if TYPE_CHECKING:
@@ -563,6 +564,12 @@ def record_agent_usage(
     *session* left empty is the conversation the call ran inside: an auxiliary
     call is never handed a name, and a judge's tokens should count toward the
     session whose command it judged.
+
+    The per-tool breakdown is read off the result's own messages, as the turn
+    runner reads it off the round's: without it the line carried the provider's
+    `tool_calls` beside an empty `tool_counts`, and `/usage` published two
+    numbers for one question. The output call that carries the answer is left
+    out of both, exactly as `count_tool_calls` leaves it out for a round.
     """
     # `RunResult` and `StreamedRunResult` both expose `usage` as a property
     # returning `RunUsage`. Reading it is the whole job: a `RunUsage` is also
@@ -575,6 +582,15 @@ def record_agent_usage(
         # The agent answers with the model it actually used, which is more than
         # a call site knows: the request may have been routed or defaulted.
         model = str(getattr(getattr(result, "response", None), "model_name", "") or "")
+    new_messages = getattr(result, "new_messages", None)
+    messages = new_messages() if callable(new_messages) else None
+    # None, not {}, when the messages could not be read: no per-tool detail
+    # means "unknown", and the provider's own count is what is left.
+    measured = isinstance(messages, list)
+    calls, errors = count_tool_calls(
+        messages if measured else [],
+        output_tool_name=OUTPUT_TOOL_NAME,
+    )
     return record_usage(
         usage,
         model=model,
@@ -582,6 +598,8 @@ def record_agent_usage(
         duration_ms=duration_ms,
         component=component,
         when=when,
+        tool_counts=calls if measured else None,
+        tool_errors=errors if measured else None,
     )
 
 

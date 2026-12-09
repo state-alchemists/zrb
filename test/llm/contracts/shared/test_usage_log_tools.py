@@ -17,8 +17,10 @@ from pydantic_ai.usage import RunUsage
 from zrb.config.config import CFG
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.shared.usage_log import (
+    COMPONENT_HOOK,
     count_tool_calls,
     read_records,
+    record_agent_usage,
     record_usage,
     usage_store_path,
 )
@@ -245,5 +247,42 @@ async def test_a_round_without_measurable_messages_keeps_the_providers_count(usa
     await run_agent(agent=agent, message="Hi", message_history=[], limiter=LLMLimiter())
 
     (record,) = read_records()
+    assert record.tool_counts == {}
+    assert record.tool_calls == 3
+
+
+def test_an_auxiliary_run_writes_the_breakdown_a_round_writes(usage_dir):
+    """A hook's run is written by `record_agent_usage`, never by the round
+    writer, so the breakdown has to be read there too — otherwise the line
+    carried the provider's `tool_calls` beside an empty `tool_counts`, and
+    `/usage` published two numbers for one question."""
+    result = MagicMock()
+    result.new_messages.return_value = _round() + [
+        ModelResponse(parts=[ToolCallPart("final_result", {"spoken": "hi"}, "9")]),
+    ]
+    result.usage = RunUsage(input_tokens=40, requests=1, tool_calls=3)
+    result.response.model_name = "test-model"
+
+    record = record_agent_usage(result, component=COMPONENT_HOOK, when=JANUARY)
+
+    assert record is not None
+    assert record.tool_counts == {"Read": 2, "Shell": 1}
+    assert record.tool_errors == {"Read": 1, "Shell": 1}
+    assert record.tool_calls == sum(record.tool_counts.values()) == 3
+
+
+def test_an_auxiliary_run_without_measurable_messages_keeps_the_providers_count(
+    usage_dir,
+):
+    """Same rule as a round's: a result that cannot hand over its messages
+    leaves the reported count standing rather than writing zero."""
+    result = MagicMock()
+    result.new_messages.return_value = ()  # not a list: nothing to read per tool
+    result.usage = RunUsage(input_tokens=40, requests=1, tool_calls=3)
+    result.response.model_name = "test-model"
+
+    record = record_agent_usage(result, component=COMPONENT_HOOK, when=JANUARY)
+
+    assert record is not None
     assert record.tool_counts == {}
     assert record.tool_calls == 3
