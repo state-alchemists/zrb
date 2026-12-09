@@ -1,10 +1,35 @@
 """Where `TodoManager` persists a session's todos (`zrb/llm/capabilities/tool/plan/todo.py`)."""
 
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
 from zrb.llm.capabilities.tool.plan import todo_manager
+
+_SRC = Path(__file__).resolve().parents[5] / "src"
+
+# `/todo` and `TodoWrite` are both imported on a chat module's import path: a
+# store that resolves the home directory at construction takes that import down
+# on a host without one — a Windows runner passing no `USERPROFILE`, for one.
+_NO_HOME_PROBE = """
+import pathlib
+
+
+def no_home(*args, **kwargs):
+    raise RuntimeError("Could not determine home directory")
+
+
+pathlib.Path.home = no_home
+from zrb.llm.capabilities.tool.plan.todo import TodoManager, todo_manager
+
+assert TodoManager() is todo_manager
+assert todo_manager.get_todos("no-home") is None
+print("ok")
+"""
 
 
 @pytest.fixture
@@ -13,6 +38,27 @@ def todo_dir(tmp_path):
     todo_manager.todos = {}
     yield tmp_path / "gone" / "todos"
     todo_manager.todo_dir, todo_manager.todos = saved_dir, saved_todos
+
+
+def test_importing_the_store_does_not_resolve_the_home_directory():
+    result = subprocess.run(
+        [sys.executable, "-c", _NO_HOME_PROBE],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONPATH": str(_SRC)},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "ok"
+
+
+def test_a_read_returns_no_todos_when_home_cannot_be_found(
+    todo_dir, monkeypatch, no_home
+):
+    monkeypatch.setattr("pathlib.Path.home", no_home)
+    todo_manager.todo_dir = None
+
+    assert todo_manager.get_todos("no-home") is None
 
 
 def test_saving_creates_a_todo_directory_that_is_missing(todo_dir):

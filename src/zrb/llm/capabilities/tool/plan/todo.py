@@ -52,28 +52,52 @@ class TodoDocument(TodoStats, total=False):
     updated_at: str
 
 
+class TodoStoreUnavailable(OSError):
+    """The todo store's directory cannot be resolved, so the store is unusable.
+
+    This module sits on a chat module's import path (`/todo` and the `TodoWrite`
+    tool both reach it), and an import must not touch the filesystem or fail
+    when the home directory cannot be determined — a Windows runner that passes
+    no `USERPROFILE` is exactly that case. The directory is therefore resolved
+    on first use, and this is what a caller sees when that resolution fails.
+    """
+
+
 class TodoManager:
     """Singleton holding each session's todo list, persisted to disk."""
 
     _instance: TodoManager | None = None
     _todos: dict[str, TodoDocument]  # session_name -> todo_data
-    _todo_dir: Path
+    _todo_dir: Path | None
 
     def __new__(cls):
         if cls._instance is None:
             cls._instance = super().__new__(cls)
             cls._instance._todos = {}
-            cls._instance._todo_dir = Path.home() / ".zrb" / "todos"
-            cls._instance._todo_dir.mkdir(parents=True, exist_ok=True)
+            # Resolved on first use, not here: this module is imported on a chat
+            # module's import path, and an import must not touch the filesystem
+            # or fail when the home directory cannot be determined.
+            cls._instance._todo_dir = None
         return cls._instance
 
     @property
     def todo_dir(self) -> Path:
-        """Directory todo files are persisted under."""
+        """Directory todo files are persisted under, resolved on first use."""
+        if self._todo_dir is None:
+            try:
+                home = Path.home()
+            except (OSError, RuntimeError) as e:
+                raise TodoStoreUnavailable(
+                    f"the home directory could not be determined: {e}"
+                ) from e
+            todo_dir = home / ".zrb" / "todos"
+            todo_dir.mkdir(parents=True, exist_ok=True)
+            self._todo_dir = todo_dir
         return self._todo_dir
 
     @todo_dir.setter
-    def todo_dir(self, value: Path) -> None:
+    def todo_dir(self, value: Path | None) -> None:
+        """Point the store elsewhere; ``None`` clears the resolution for the next use."""
         self._todo_dir = value
 
     @property
@@ -137,7 +161,10 @@ class TodoManager:
         if session_name in self._todos:
             return self._todos[session_name]
 
-        todo_file = self.get_todo_file(session_name)
+        try:
+            todo_file = self.get_todo_file(session_name)
+        except TodoStoreUnavailable:
+            return None
         if todo_file.exists():
             try:
                 with open(todo_file, "r", encoding="utf-8") as f:
@@ -152,7 +179,7 @@ class TodoManager:
 
     def get_todo_file(self, session_name: str) -> Path:
         """Get the file path for a session's todos."""
-        return self._todo_dir / f"{to_safe_filename(session_name)}.json"
+        return self.todo_dir / f"{to_safe_filename(session_name)}.json"
 
     def save_todos(self, session_name: str) -> None:
         """Save todos to disk for a session."""
