@@ -15,12 +15,13 @@ from pydantic import Field
 from zrb.llm.capabilities.permission import Capability, tag
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
 from zrb.llm.contracts.shared.ambient_state import get_current_tool_session
+from zrb.llm.contracts.shared.goal_badge import refresh_goal_badge
 from zrb.llm.contracts.shared.goal_store import (
     DEFAULT_GOAL_ROUNDS,
-    Goal,
     GoalManager,
     GoalUpdate,
     goal_manager,
+    goal_round_number,
     goal_text_line,
     normalize_goal_session,
 )
@@ -42,15 +43,10 @@ def goal_line(session: str = "") -> str:
     if goal is None:
         return ""
     return (
-        f"- Goal (round {_round_number(goal)}/{goal['max_rounds']}): "
+        f"- Goal (round {goal_round_number(goal)}/{goal['max_rounds']}): "
         f"{goal_text_line(goal['objective'])} — "
         f"done when: {goal_text_line(goal['done_when'])}"
     )
-
-
-def _round_number(goal: Goal) -> int:
-    """The round this turn is in: the rounds already spent plus this one."""
-    return min(goal["rounds_used"] + 1, goal["max_rounds"])
 
 
 def _unwritable(error: OSError) -> str:
@@ -136,6 +132,7 @@ def create_create_goal_tool(goal_manager: GoalManager | None = None):
             goal = manager.create_goal(session_name, objective, done_when, max_rounds)
         except OSError as e:
             return _unwritable(e)
+        refresh_goal_badge(session_name, manager=manager)
         return (
             f"[{session_name}] Goal set: {goal['objective']}\n"
             f"Done when: {goal['done_when']}\n"
@@ -221,6 +218,7 @@ def create_update_goal_tool(goal_manager: GoalManager | None = None):
                 f"`{status}`. [SYSTEM SUGGESTION]: call ReadGoal to see its "
                 "current state."
             )
+        refresh_goal_badge(session_name, manager=manager)
         if updated["status"] == "open":
             return (
                 f"[{session_name}] Goal open again: {updated['objective']}\n"
@@ -279,7 +277,7 @@ def create_read_goal_tool(goal_manager: GoalManager | None = None):
             )
         remaining = goal["max_rounds"] - goal["rounds_used"]
         return (
-            f"[{session_name}] Goal (round {_round_number(goal)}/"
+            f"[{session_name}] Goal (round {goal_round_number(goal)}/"
             f"{goal['max_rounds']}): {goal['objective']}\n"
             f"Done when: {goal['done_when']}\n"
             f"Rounds: {goal['rounds_used']}/{goal['max_rounds']} used, "

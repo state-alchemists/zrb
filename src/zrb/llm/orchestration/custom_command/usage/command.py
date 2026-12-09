@@ -30,6 +30,7 @@ from zrb.llm.contracts.shared.usage_log import (
 )
 from zrb.llm.orchestration.custom_command.action_command import ActionCommand
 from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand
+from zrb.llm.orchestration.custom_command.session_state import get_ui_session_name
 from zrb.llm.orchestration.custom_command.usage.memory import render_memory_section
 from zrb.llm.orchestration.custom_command.usage.resume import (
     FRESH_SESSION_TOKENS,
@@ -353,7 +354,7 @@ def _select(period: str, ui: "AnyUI | None") -> tuple[list[UsageRecord], str]:
 
 
 def _session_window(ui: "AnyUI | None", now: datetime) -> tuple[_Window, str]:
-    session = _session_of(ui)
+    session = get_ui_session_name(ui)
     if session:
         # The stable key, not the display name: a conversation is renamed after
         # its first message, and the first turn's row keeps the earlier name.
@@ -361,12 +362,6 @@ def _session_window(ui: "AnyUI | None", now: datetime) -> tuple[_Window, str]:
     # A headless run records no session name, so "this session" would select
     # nothing; the day is the smallest window that still means something.
     return _Window(since=_midnight(now)), "today (no session name)"
-
-
-def _session_of(ui: "AnyUI | None") -> str:
-    if ui is None:
-        return ""
-    return ui.session.conversation_session_name or ""
 
 
 def _midnight(now: datetime) -> datetime:

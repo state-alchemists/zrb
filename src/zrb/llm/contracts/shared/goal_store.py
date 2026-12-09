@@ -327,6 +327,16 @@ def goal_text_line(text: str) -> str:
     return escape(" ".join(text.split()), quote=False)
 
 
+def goal_round_number(goal: Goal) -> int:
+    """The round the session is in: the rounds already spent plus this one.
+
+    One definition for every reader — the live-context line, the `/goal` panel
+    and the status badge all describe the same turn, and three copies of a
+    `min()` drift the moment the budget changes.
+    """
+    return min(goal["rounds_used"] + 1, goal["max_rounds"])
+
+
 def normalize_goal_session(session_name: str) -> str:
     """The session a goal is stored under: trimmed, with an empty one falling back.
 

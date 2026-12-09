@@ -249,16 +249,26 @@ _STATUS_ICONS = {
 }
 
 
-def _render_todo_progress(
-    todo_data: TodoDocument,
-    change_description: str = "",
-) -> str:
-    """Render the todo list for the UI, ending with a ``~DATA~`` JSON line
-    for the web frontend."""
+def todo_summary(todo_data: TodoDocument) -> str:
+    """`2/5, 40%, ✅ 2 completed  ☐ 3 pending` — the counts both views open with.
+
+    Public because the `/todo` panel and the mid-turn transcript block show the
+    same numbers: one renderer means the panel cannot disagree with the block
+    the user read a moment earlier.
+    """
     total = todo_data["total"]
     done = todo_data["completed"]
-    pct = f"{int((done / total) * 100)}%" if total > 0 else ""
+    parts = [f"{done}/{total}"]
+    if total > 0:
+        parts.append(f"{int((done / total) * 100)}%")
+    counts = _todo_counts(todo_data)
+    if counts:
+        parts.append(counts)
+    return ", ".join(parts)
 
+
+def _todo_counts(todo_data: TodoDocument) -> str:
+    """The status counts, finished work first; a status with no todos is silent."""
     parts = []
     if todo_data["completed"]:
         parts.append(f"✅ {todo_data['completed']} completed")
@@ -268,31 +278,44 @@ def _render_todo_progress(
         parts.append(f"☐ {todo_data['pending']} pending")
     if todo_data.get("cancelled", 0):
         parts.append(f"✗ {todo_data['cancelled']} cancelled")
-    summary = "  ".join(parts)
+    return "  ".join(parts)
 
+
+def todo_entry_lines(todo_data: TodoDocument) -> list[str]:
+    """One line per todo: its status icon, its id, and what it says."""
+    return [
+        f"  {_STATUS_ICONS.get(todo['status'], '  ')} [{todo['id']}] {todo['content']}"
+        for todo in todo_data.get("todos", [])
+    ]
+
+
+def _render_todo_progress(
+    todo_data: TodoDocument,
+    change_description: str = "",
+) -> str:
+    """Render the todo list for the UI, ending with a ``~DATA~`` JSON line
+    for the web frontend."""
     lines = []
     if change_description:
         lines.append(change_description)
         lines.append("")
-    if total > 0:
-        header = f"📋 Todo List ({done}/{total}"
-        if pct:
-            header += f", {pct}"
-        if summary:
-            header += f", {summary}"
-        header += ")"
-        lines.append(header)
-        for todo in todo_data.get("todos", []):
-            icon = _STATUS_ICONS.get(todo["status"], "  ")
-            lines.append(f"  {icon} [{todo['id']}] {todo['content']}")
+    if todo_data["total"] > 0:
+        lines.append(f"📋 Todo List ({todo_summary(todo_data)})")
+        lines.extend(todo_entry_lines(todo_data))
     else:
         lines.append("📋 Todo list is empty")
-    lines.append(
-        f'~DATA~{{"total":{total},"completed":{todo_data["completed"]},'
+    lines.append(_todo_data_line(todo_data))
+    return "\n".join(lines)
+
+
+def _todo_data_line(todo_data: TodoDocument) -> str:
+    """The `~DATA~` line the web frontend parses out of the same text."""
+    return (
+        f'~DATA~{{"total":{todo_data["total"]},'
+        f'"completed":{todo_data["completed"]},'
         f'"in_progress":{todo_data["in_progress"]},'
         f'"pending":{todo_data["pending"]}}}'
     )
-    return "\n".join(lines)
 
 
 def _broadcast_todo_progress(

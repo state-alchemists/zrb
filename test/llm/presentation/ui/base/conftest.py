@@ -71,6 +71,7 @@ class MockUI:
 
         self.outputs = []
         self.exited = False
+        self.badges = {}
 
         self.ui_config = UIConfig()
 
@@ -103,6 +104,10 @@ class MockUI:
 
     def invalidate_ui(self):
         pass
+
+    def set_status_badge(self, key, text):
+        """The display role's badge call; `None` takes that key's badge away."""
+        self.badges[key] = text
 
     def on_exit(self):
         self.exited = True

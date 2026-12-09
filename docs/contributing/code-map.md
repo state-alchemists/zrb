@@ -38,7 +38,7 @@ in, and no unit is left to move.
 | `presentation/ui/fallback/` | The UI pieces L0 may construct (`StdUI`, `UIStateDefaultsMixin`, the `resolve_ui`/`create_combined_ui` resolver). It is a floor inside `presentation/ui/`: `presentation/ui/__init__.py` imports nothing eagerly and the layering ratchet scores this prefix as L0, so a headless run reaches it without loading prompt_toolkit |
 | `capabilities/approval/`, `capabilities/permission/` | The approval channel, and the permission ruleset (`policy.py`, `state.py`) |
 | `contracts/config/` | LLM-specific config: model resolution, the rate limiter |
-| `orchestration/custom_command/` | Slash commands built from skills and markdown |
+| `orchestration/custom_command/` | Slash commands that answer without the model: `usage/` (`/usage`), `goal/` (`/goal`), `todo/` (`/todo`) and the skills built from markdown. `session_state.py` holds what the three share — the session a UI is showing, and how a stored timestamp reads in a panel |
 | `capabilities/history_manager/`, `engine/summarizer/` | Conversation persistence and two-tier summarization |
 | `capabilities/hook/` | Claude-compatible lifecycle hooks |
 | `capabilities/lsp/`, `capabilities/sandbox/`, `capabilities/snapshot/` | Language-server clients, the opt-in FS sandbox, filesystem snapshots |

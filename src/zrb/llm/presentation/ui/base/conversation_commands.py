@@ -28,6 +28,7 @@ from zrb.llm.capabilities.history_manager.conversation_naming import (
     with_slug,
 )
 from zrb.llm.contracts.shared.ambient_state import get_session_ownership_key
+from zrb.llm.contracts.shared.goal_badge import refresh_goal_badge
 from zrb.llm.contracts.util.attachment import get_media_type, get_oversized_by
 from zrb.llm.contracts.util.subagent_session_naming import (
     parse_delegated_agent_id,
@@ -246,10 +247,15 @@ class BaseUIConversationCommands:
                     # persona swap.
                     self._base_ui.conversation_session_name = previous_name
                     self._apply_persona_state(persona_before)
+                    # The goal belongs to the session, so the badge follows the
+                    # name back — otherwise it describes a conversation this UI
+                    # is no longer in.
+                    refresh_goal_badge(previous_name, ui=self._base_ui)
                     self._base_ui.append_to_output(
                         stylize_error(f"\n  ❌ Failed to load history: {e}\n")
                     )
                     return True
+                refresh_goal_badge(name, ui=self._base_ui)
                 self._base_ui.append_to_output(
                     stylize_muted(f"\n  📂 Conversation session switched to: {name}\n")
                 )
