@@ -150,7 +150,7 @@ def _block_for_open_goal(payload: dict[str, object]) -> HookResult | None:
         return None
     if not goal["turn_id"] and turn_id:
         goal_manager.set_turn(session_name, turn_id)
-    if _turn_only_wrote_the_goal(payload):
+    if _is_goal_only_turn(payload):
         return None
     charged = goal_manager.increment_rounds(session_name, turn_id)
     if charged is None:
@@ -168,7 +168,7 @@ def _turn_id(payload: dict[str, object]) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _turn_only_wrote_the_goal(payload: dict[str, object]) -> bool:
+def _is_goal_only_turn(payload: dict[str, object]) -> bool:
     """Whether the turn's whole work was the contract itself.
 
     `CreateGoal` alone is a turn that answered "what will you do", not one that
@@ -345,7 +345,7 @@ def _open_goal_for_judge(payload: dict[str, object]) -> str:
     turn_id = _turn_id(payload)
     if goal["turn_id"] and turn_id and goal["turn_id"] != turn_id:
         return ""
-    if _turn_only_wrote_the_goal(payload):
+    if _is_goal_only_turn(payload):
         return ""
     return (
         f"- Objective: {goal_text_line(goal['objective'])}\n"
