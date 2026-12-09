@@ -213,7 +213,7 @@ async def test_shutdown_drain_extends_for_an_agent_hooks_own_timeout():
         patch(
             "zrb.llm.capabilities.hook.execution.creator.resolve_configured_model"
         ) as mock_resolve_model,
-        patch.dict("sys.modules", {"pydantic_ai": MagicMock(Agent=agent_cls)}),
+        patch("zrb.llm.capabilities.hook.execution.creator.create_agent", agent_cls),
     ):
         mock_resolve_model.return_value = "resolved"
         await manager.execute_hooks(HookEvent.STOP, {})

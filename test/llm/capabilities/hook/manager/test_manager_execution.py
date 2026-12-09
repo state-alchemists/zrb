@@ -320,7 +320,7 @@ async def test_async_agent_hook_is_non_blocking():
         patch(
             "zrb.llm.capabilities.hook.execution.creator.resolve_configured_model"
         ) as mock_resolve_model,
-        patch.dict("sys.modules", {"pydantic_ai": MagicMock(Agent=agent_cls)}),
+        patch("zrb.llm.capabilities.hook.execution.creator.create_agent", agent_cls),
     ):
         mock_resolve_model.return_value = "resolved"
         start = time.monotonic()
