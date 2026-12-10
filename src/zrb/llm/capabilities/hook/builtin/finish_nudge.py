@@ -53,6 +53,9 @@ _BLOCK_PREFIX = (
     "previous one."
 )
 _VERDICTS = ("done", "unfinished", "not-mine")
+"""The words `_verdict` matches. Kept beside the schema below rather than read
+out of it: the reader is what a text answer goes through, and a hook that names
+no shape never builds the model at all."""
 
 
 class FinishVerdict(BaseModel):
@@ -64,7 +67,10 @@ class FinishVerdict(BaseModel):
     the gate can see, not prose it has to guess at.
     """
 
-    verdict: Literal[*_VERDICTS]
+    #: The words are written out because a schema has to be literal to be
+    #: generated; `test_the_shape_names_the_words_the_gate_reads` holds them to
+    #: `_VERDICTS`, so the reader and the schema cannot name different words.
+    verdict: Literal["done", "unfinished", "not-mine"]
     """The three words above and no fourth: the gate is built on them, so a
     fourth word would be one nothing downstream reads."""
 
@@ -262,7 +268,7 @@ def _shaped_report(result: HookResult) -> str:
     shape = result.modifications
     verdict = shape.get("verdict") if isinstance(shape, dict) else None
     if not isinstance(verdict, str) or not verdict:
-        return result.output
+        return result.output or ""
     detail = shape.get("detail")
     detail_text = detail.strip() if isinstance(detail, str) else ""
     return f"{verdict} — {detail_text}" if detail_text else verdict
@@ -471,9 +477,12 @@ def _short(value: object, limit: int = 60) -> str:
 
 #: A label a judge puts in front of its verdict. The prompt asks for the word
 #: alone and judges write `Verdict: unfinished` anyway; that is the same answer,
-#: and reading it as unreadable is a pass the judge did not decide.
+#: and reading it as unreadable is a pass the judge did not decide. The emphasis
+#: around the label is optional because a model marks the label, not the word:
+#: `**Verdict:**` and `**Verdict**:` are the same label.
 _VERDICT_LABEL_RE = re.compile(
-    r"(?i)^(?:final\s+)?(?:verdict|answer|judgement|judgment)\s*[:.—–-]\s*"
+    r"(?i)^(?:final\s+)?[*_`]*\s*(?:verdict|answer|judgement|judgment)\s*[*_`]*\s*"
+    r"[:.—–-]\s*[*_`]*\s*"
 )
 
 
@@ -495,6 +504,6 @@ def _verdict(report: str | None) -> tuple[str, str]:
         lowered = stripped.lower()
         for verdict in _VERDICTS:
             if lowered.startswith(verdict):
-                detail = stripped[len(verdict) :].lstrip(" :—-").strip()
+                detail = stripped[len(verdict) :].lstrip(" :—-*_`").strip()
                 return verdict, detail
     return "", ""

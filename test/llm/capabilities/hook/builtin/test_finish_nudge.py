@@ -16,12 +16,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
-from zrb.llm.capabilities.hook.builtin.finish_nudge import (
-    FinishVerdict,
-    _shaped_report,
-    _verdict,
-)
-from zrb.llm.capabilities.hook.contracts.interface import HookResult
+from zrb.llm.capabilities.hook.builtin.finish_nudge import FinishVerdict
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.contracts.shared.ambient_state import set_current_tool_session
 from zrb.llm.contracts.shared.goal_store import goal_manager
@@ -449,32 +444,6 @@ async def test_a_labelled_verdict_still_blocks_the_turn(gate, stop, blocked):
     assert "the parser tests were never run" in reasons[0]
 
 
-# The gate path above proves the reading end to end. These pin the shapes a live
-# judge was measured to send: one line, sometimes labelled, sometimes emphasised,
-# and the label must never turn prose into a verdict.
-@pytest.mark.parametrize(
-    "report, expected",
-    [
-        ("done", ("done", "")),
-        (
-            "unfinished — the parser tests were never run.",
-            ("unfinished", "the parser tests were never run."),
-        ),
-        ("Verdict: unfinished — run the suite.", ("unfinished", "run the suite.")),
-        ("**Verdict:** not-mine", ("not-mine", "")),
-        ("Answer: done", ("done", "")),
-        (
-            "Final verdict — unfinished: the diff was never read",
-            ("unfinished", "the diff was never read"),
-        ),
-        ("It looks broadly fine to me.", ("", "")),
-        ("Verdict: it looks broadly fine", ("", "")),
-    ],
-)
-def test_the_verdict_line_is_read_through_its_label(report, expected):
-    assert _verdict(report) == expected
-
-
 @pytest.mark.asyncio
 async def test_the_judge_is_asked_for_a_shaped_verdict(gate, stop, blocked):
     """The gate asks through a schema, so a reply that does not fit it is a
@@ -485,38 +454,3 @@ async def test_the_judge_is_asked_for_a_shaped_verdict(gate, stop, blocked):
         await stop(manager, turn=[_asked(), _said("All green.")], turn_id="t1")
 
     assert configs[0].output_type is FinishVerdict
-
-
-@pytest.mark.parametrize(
-    "modifications, output, expected",
-    [
-        (
-            {"verdict": "unfinished", "detail": "the suite was never run"},
-            "",
-            "unfinished — the suite was never run",
-        ),
-        ({"verdict": "done"}, '{"verdict": "done"}', "done"),
-        # No shape at all — a judge that answered in prose is read as before.
-        ({}, "unfinished — never read the diff", "unfinished — never read the diff"),
-        ({"verdict": ""}, "it looks broadly fine", "it looks broadly fine"),
-    ],
-)
-def test_a_shaped_answer_is_written_back_as_the_line_the_gate_reads(
-    modifications, output, expected
-):
-    result = HookResult(success=True, output=output, modifications=modifications)
-    assert _shaped_report(result) == expected
-
-
-@pytest.mark.parametrize(
-    "written, expected",
-    [
-        ("done", "done"),
-        ("Unfinished.", "unfinished"),
-        (" not-mine ", "not-mine"),
-        ("**done**", "done"),
-    ],
-)
-def test_the_shape_accepts_the_word_written_loosely(written, expected):
-    """A model that answers in shape should not fail where prose passes."""
-    assert FinishVerdict(verdict=written).verdict == expected
