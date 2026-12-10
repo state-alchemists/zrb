@@ -27,6 +27,13 @@ class SandboxPolicy:
     ``writable_paths`` empty means automatic: the process working directory
     plus the system temp directory, resolved at check time (see
     ``resolved_writable_roots``).
+
+    ``read_paths`` is the read allow-list, and empty means none: a read may
+    reach anywhere except a deny-read root. A non-empty list narrows that to
+    the listed roots, for a caller whose whole reason to read is one directory —
+    a hook verifying a claim against the file the turn touched, say. It is set by
+    code, never by config: the deployment's deny list is a floor, and a caller
+    that reads nothing but its own workspace says so where it builds its agent.
     """
 
     enabled: bool = False
@@ -35,6 +42,7 @@ class SandboxPolicy:
     os_shell: str = "auto"  # "auto" | "off"
     fallback: str = "warn"  # "warn" | "deny" when no OS mechanism exists
     allow_escape: bool = True  # honor dangerously_skip_sandbox
+    read_paths: tuple[str, ...] = ()
 
 
 def resolve_sandbox_policy_from_config() -> SandboxPolicy:
@@ -116,3 +124,12 @@ def resolved_deny_read_roots(policy: SandboxPolicy) -> tuple[str, ...]:
         if os.path.exists(rp):
             roots.append(rp)
     return tuple(dict.fromkeys(roots))
+
+
+def resolved_read_roots(policy: SandboxPolicy) -> tuple[str, ...]:
+    """Realpath'd roots a read is confined to, or ``()`` for no confinement.
+
+    Unlike the deny list, an entry that is not on disk is kept: confinement is
+    what the caller asked for, and dropping an absent root would widen it.
+    """
+    return tuple(dict.fromkeys(resolve_real(p) for p in policy.read_paths))

@@ -152,6 +152,61 @@ def test_missing_deny_root_is_ignored(tmp_path):
     assert check_read(str(tmp_path / "ghost" / "x"), policy) is None
 
 
+# --- check_read: the allow-list -------------------------------------------
+
+
+def test_no_allow_list_reads_anywhere_outside_the_deny_roots(tmp_path):
+    """Empty is not "deny everything": it is the no-confinement default."""
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    policy = _policy(tmp_path)
+    assert policy.read_paths == ()
+    assert check_read(str(proj / "main.py"), policy) is None
+
+
+def test_a_read_inside_the_allow_list_is_allowed(tmp_path):
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    policy = _policy(tmp_path, read_paths=(str(proj),))
+    assert check_read(str(proj / "main.py"), policy) is None
+
+
+def test_a_read_outside_the_allow_list_is_blocked(tmp_path):
+    """The allow-list is what a hook reading one directory says instead of
+    trusting its model with every file the account can open."""
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    other = tmp_path / "other"
+    other.mkdir()
+    policy = _policy(tmp_path, read_paths=(str(proj),))
+    error = check_read(str(other / "notes.md"), policy)
+    assert error is not None
+    assert "outside the paths this context may read" in error
+
+
+def test_a_deny_root_beats_the_allow_list(tmp_path):
+    """A deployment's protected directory is a floor under any allow-list: a
+    caller confined to the repository still may not read a key kept in it."""
+    secrets = tmp_path / "secrets"
+    secrets.mkdir()
+    (secrets / "id_rsa").write_text("KEY")
+    policy = _policy(
+        tmp_path, deny_read_paths=(str(secrets),), read_paths=(str(tmp_path),)
+    )
+    error = check_read(str(secrets / "id_rsa"), policy)
+    assert error is not None
+    assert "may not be read" in error
+
+
+def test_an_allow_list_root_not_on_disk_still_confines(tmp_path):
+    """A root that does not exist yet must not widen the list to nothing: an
+    absent deny root is dropped, an absent allow root is kept."""
+    later = tmp_path / "later"
+    policy = _policy(tmp_path, read_paths=(str(later),))
+    error = check_read(str(tmp_path / "now.md"), policy)
+    assert error is not None
+
+
 # --- is_read_allowed (the per-file form recursive readers use) -------------
 
 
