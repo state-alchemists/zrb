@@ -249,11 +249,19 @@ def _resolve_policy(config: AgentHookConfig) -> TranscriptPolicy:
 
 
 def _named_render_policy(config: AgentHookConfig) -> TranscriptPolicy:
-    """The policy *config* itself names, or the default above.
+    """The policy *config* itself names, laid over the default above.
 
-    A hook file's JSON arrives as a mapping, so its fields are read by name. An
-    unknown name is refused rather than ignored: a policy silently missing the
-    field its author typed is a hook reading a transcript its author did not
+    A hook file's JSON arrives as a mapping, so its fields are read by name and
+    only the ones it names move: the standard cut stays underneath them. A
+    policy built from the mapping alone would hand the hook the dataclass's
+    neutral values for every field it did not name — returns whole, the writer's
+    thinking back in, and the assistant's reply cut because the keep list it
+    never mentioned went with it — so naming one cut would undo the four the
+    default sets. A hook written in code still gets exactly the
+    `TranscriptPolicy` it built.
+
+    An unknown name is refused rather than ignored: a policy silently missing
+    the field its author typed is a hook reading a transcript its author did not
     ask for, and nothing would announce the mistake.
     """
     # lazy: heavy third-party (transitively imports pydantic_ai)
@@ -278,7 +286,9 @@ def _named_render_policy(config: AgentHookConfig) -> TranscriptPolicy:
             values[keep_field] = frozenset(cast("list[str]", values[keep_field]))
     # Only the names are validated here. The values are the hook author's to
     # type, and a wrong one fails on the field it was written for.
-    return TranscriptPolicy(**cast("dict[str, Any]", values))
+    return dataclasses.replace(
+        _default_render_policy(), **cast("dict[str, Any]", values)
+    )
 
 
 def _event_text(context: HookContext, config: AgentHookConfig) -> str:
