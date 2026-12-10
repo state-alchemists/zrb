@@ -26,6 +26,7 @@ and stays out of it.
 
 from __future__ import annotations
 
+import string
 import unicodedata
 from typing import TYPE_CHECKING
 
@@ -406,8 +407,13 @@ class UISideQuestion:
 
         Up/Down (with PageUp/PageDown/Home/End) move the panel's cursor, which
         scrolls the answer: `up` here must not reach the input field's own `up`,
-        which recalls a queued message. Typing is not bound here: the
-        application-level catch-all forwards it while the panel is focused.
+        which recalls a queued message. A printable character typed here starts
+        a message in the input: it is bound on this control, because
+        prompt_toolkit reserves `/`, `?`, `n` and `N` for searching a read-only
+        buffer and an exact key outranks the application-level catch-all that
+        would otherwise forward it — they moved the panel's cursor instead of
+        typing. The catch-all still carries characters outside ASCII, which
+        cannot be enumerated here.
         The keys that edit that typing are bound here too, because the catch-all
         reads a key's own encoding: Backspace, Delete and Left/Right arrive as
         control sequences, which `handle_typed_text` refuses as message text, so
@@ -470,6 +476,21 @@ class UISideQuestion:
         @kb.add("end")
         def _(event):
             event.current_buffer.cursor_position = len(event.current_buffer.text)
+
+        # A character typed at the panel goes to the input — but only the four
+        # prompt_toolkit reserves for a read-only buffer need binding here.
+        # `/` and `?` start a search in one, and `n`/`N` jump to the next match
+        # in it; an exact key outranks the application-level catch-all, so those
+        # four moved the panel's cursor instead of typing. Bound on this control
+        # they take the same path as every other character, and a future
+        # reservation cannot open the hole again.
+        def type_to_input(event):
+            self.handle_typed_text(event.data)
+
+        for char in string.printable:
+            if char in "\t\n\r\x0b\x0c":
+                continue
+            kb.add(char)(type_to_input)
 
         return kb
 

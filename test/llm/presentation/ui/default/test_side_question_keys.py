@@ -165,11 +165,7 @@ def test_an_editing_key_edits_the_draft_in_the_input(key, editing):
 
 
 def _type(part: UISideQuestion, text: str) -> None:
-    """Deliver *text* the way the application-level catch-all does.
-
-    The panel binds no characters, so a typed character reaches the input
-    through `handle_typed_text` rather than a binding on the panel.
-    """
+    """Deliver *text* the way the panel's character binding does."""
     part.handle_typed_text(text)
 
 
@@ -471,3 +467,64 @@ def _recall_queued_message(event, recalled: MagicMock) -> bool:
     recalled(event)
     event.current_buffer.text = "queued message"
     return True
+
+
+def test_a_character_a_read_only_buffer_reserves_types_instead_of_searching():
+    """prompt_toolkit binds `/`, `?`, `n` and `N` for searching a read-only
+    buffer, and an exact key outranks the application catch-all that forwards
+    typing — so `n` moved the panel's cursor instead of reaching the input."""
+    asyncio.run(_type_reserved_keys_live())
+
+
+async def _type_reserved_keys_live() -> None:
+    # lazy: heavy third-party — the test drives a real prompt_toolkit application
+    from prompt_toolkit.application import Application, create_app_session
+    from prompt_toolkit.application.current import set_app
+    from prompt_toolkit.input import create_pipe_input
+    from prompt_toolkit.key_binding import KeyBindings, KeyPress
+    from prompt_toolkit.keys import Keys
+    from prompt_toolkit.layout import HSplit, Layout
+    from prompt_toolkit.output import DummyOutput
+    from prompt_toolkit.widgets import TextArea
+
+    # lazy: heavy third-party — the real focus call the panel uses
+    from zrb.llm.presentation.ui.default.app.focus import focus_widget
+
+    input_field = TextArea(multiline=True)
+    ui = _FakeUI()
+    ui.input_field = input_field
+    ui.insert_input_text = input_field.buffer.insert_text
+    panel = UISideQuestion(ui)
+    panel.init_side_question_state()
+    window = _window(panel)
+
+    # The product's application-level catch-all while the panel is focused.
+    app_keybindings = KeyBindings()
+
+    @app_keybindings.add(Keys.Any)
+    def _(event):
+        panel.handle_typed_text(event.data)
+
+    layout = Layout(HSplit([input_field, window]), focused_element=input_field)
+    with create_pipe_input() as pipe_input:
+        with create_app_session(input=pipe_input, output=DummyOutput()):
+            app = Application(layout=layout, key_bindings=app_keybindings)
+            with (
+                set_app(app),
+                patch(
+                    "zrb.llm.presentation.ui.default.side_question.focus_widget",
+                    focus_widget,
+                ),
+            ):
+                panel.begin("why?")
+                panel.end(LONG_ANSWER)
+                assert app.layout.current_buffer is window.buffer
+                cursor = window.buffer.cursor_position
+
+                for key in ("n", "N", "/", "?"):
+                    app.key_processor.feed(KeyPress(key, key))
+                    app.key_processor.process_keys()
+
+                assert input_field.buffer.text == "nN/?"
+                assert window.buffer.cursor_position == cursor
+                assert app.layout.current_buffer is window.buffer
