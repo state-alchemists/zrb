@@ -29,7 +29,11 @@ from zrb.llm.contracts.shared.ambient_state import (
     get_current_tool_session,
     get_session_ownership_key,
 )
-from zrb.llm.contracts.shared.shell_cut import interrupted_notice, is_cut_while_waiting
+from zrb.llm.contracts.shared.shell_cut import (
+    interrupted_notice,
+    is_cut_while_waiting,
+    wait_notice,
+)
 from zrb.llm.presentation.ui.buffered.ui import BufferedUI
 from zrb.llm.presentation.ui.fallback.resolution import resolve_ui
 from zrb.util.cli.ansi import strip_ansi
@@ -118,6 +122,10 @@ class _BackgroundRegistry:
                     + "\n\n"
                     + self.poll(handle)
                 )
+            if not task.done():
+                # The poll alone leaves the model believing it waited the time
+                # it asked for; the notice says what the wait actually held.
+                return f"{self.poll(handle)}\n{wait_notice(wait, capped)}"
         return self.poll(handle)
 
     def _consume(self, handle: str) -> tuple[asyncio.Task | None, BufferedUI | None]:
