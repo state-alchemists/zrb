@@ -235,6 +235,28 @@ async def test_a_malformed_summary_is_capped_too():
 
 
 @pytest.mark.asyncio
+async def test_the_snapshot_retry_is_one_call_even_when_the_reply_is_long():
+    """A rewrite that is chunked has its instruction summarised with the text.
+
+    The retry prompt opens with "rewrite this as exactly one <state_snapshot>".
+    Sent through the chunking entry point, a reply long enough to be split has
+    that instruction cut away with the first piece, each piece is summarised as
+    a document, and the pieces are consolidated — three or four calls that cannot
+    produce the block, where the retry exists to be one answer.
+    """
+    long_prose = "Summary content\n" + "y" * 40_000
+    agent = _agent(
+        long_prose, _snapshot("it"), "chunk one", "chunk two", "consolidated"
+    )
+
+    history = await _compress(agent, _history())
+
+    # The summary, then the rewrite — no chunking, no consolidation under it.
+    assert agent.run.await_count == 2
+    assert "ship it" in _summary_text(history)
+
+
+@pytest.mark.asyncio
 async def test_a_summary_that_will_not_fit_is_truncated_to_the_cap():
     """Two attempts bound the effort; the size bound itself still has to hold.
 

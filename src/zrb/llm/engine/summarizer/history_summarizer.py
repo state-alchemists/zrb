@@ -48,7 +48,10 @@ from zrb.llm.engine.summarizer.history_splitter import (
 from zrb.llm.engine.summarizer.message_processor import (
     process_message_for_summarization,
 )
-from zrb.llm.engine.summarizer.text_summarizer import summarize_text_plain
+from zrb.llm.engine.summarizer.text_summarizer import (
+    summarize_short_text,
+    summarize_text_plain,
+)
 from zrb.llm.engine.summarizer.verbatim_archive import (
     archive_verbatim_history,
     conversation_key,
@@ -1170,6 +1173,13 @@ async def _rewrite_malformed_snapshot(
     it is the one thing the model cannot infer from its own reply. The reply is
     kept as the conversation, not as a snapshot, so the prompt says outright not
     to answer it — that is the failure this retry exists for.
+
+    One call, never the chunking entry point: the prompt opens with an
+    instruction, and a text long enough to be chunked would have that
+    instruction summarised with the first piece and the answer assembled out of
+    chunk summaries — a reply the retry cannot use, for three calls instead of
+    one. A reply too long for the threshold is cut by the short path, which is
+    the one shape a single answer can be held to.
     """
     prompt = (
         "Your previous reply cannot be used as the conversation's state "
@@ -1181,7 +1191,7 @@ async def _rewrite_malformed_snapshot(
         "to the conversation.\n\n"
         f"{summary_text}"
     )
-    rewritten = await summarize_text_plain(
+    rewritten = await summarize_short_text(
         prompt, agent, limiter, conversational_token_threshold, spent
     )
     return rewritten.strip()
