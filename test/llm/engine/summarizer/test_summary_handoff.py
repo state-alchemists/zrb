@@ -219,14 +219,19 @@ async def test_a_summary_over_the_cap_is_shortened_before_it_is_used():
 @pytest.mark.asyncio
 async def test_a_malformed_summary_is_capped_too():
     """No rewriting makes prose into a snapshot, but too much prose still costs."""
-    agent = _agent("Summary content\n" + "y" * 4800, "shorter prose")
+    agent = _agent(
+        "Summary content\n" + "y" * 4800,
+        "still prose\n" + "z" * 4800,
+        "shorter prose",
+    )
 
     history = await _compress(agent, _history())
 
-    assert agent.run.await_count == 2
+    assert agent.run.await_count == 3  # the summary, the one rewrite, the shortening
     text = _summary_text(history)
     assert "shorter prose" in text
     assert "y" * 4800 not in text
+    assert "z" * 4800 not in text
 
 
 @pytest.mark.asyncio
@@ -351,8 +356,9 @@ async def test_an_empty_summary_leaves_the_history_alone(tmp_path):
 
 @pytest.mark.asyncio
 async def test_a_summary_without_the_schema_is_still_used():
-    """Refusing compression when the model misbehaves would overflow the window."""
-    history = await _compress(_agent("Summary content"), _history())
+    """Refusing compression when the model misbehaves would overflow the window,
+    so a model that answers badly twice still has its text used."""
+    history = await _compress(_agent("Summary content", "Summary content"), _history())
 
     assert len(history) < len(_history())
     assert "Summary content" in _summary_text(history)
@@ -369,11 +375,62 @@ async def test_the_schema_warning_promises_nothing_about_the_archive():
         ),
         patch("zrb.llm.engine.summarizer.history_summarizer.zrb_print") as printed,
     ):
-        await _compress(_agent("Summary content"), _history())
+        await _compress(_agent("Summary content", "Summary content"), _history())
 
     warnings = [str(call.args[0]) for call in printed.call_args_list]
     schema_warning = next(w for w in warnings if "<state_snapshot>" in w)
     assert "holds the originals" not in schema_warning
+
+
+@pytest.mark.asyncio
+async def test_a_reply_that_is_not_a_snapshot_is_asked_for_once_more():
+    """A model can answer the conversation instead of summarizing it. One ask
+    turns that into the snapshot the next turn is promised."""
+    agent = _agent(
+        "Both months are read. Your commitments are five million.", _snapshot("7")
+    )
+
+    history = await _compress(agent, _history())
+
+    assert agent.run.await_count == 2
+    assert "it holds no <state_snapshot> block" in agent.run.await_args_list[1].args[0]
+    assert "<state_snapshot>" in _summary_text(history)
+    assert "Both months are read" not in _summary_text(history)
+
+
+@pytest.mark.asyncio
+async def test_the_second_ask_names_the_sections_that_were_missing():
+    """Naming what is missing is cheaper than restating the schema, and it is the
+    one fault the model cannot read off its own reply."""
+    short = _snapshot("7").replace("<next>1. [READY] run the split tests</next>\n", "")
+    agent = _agent(short, _snapshot("7"))
+
+    await _compress(agent, _history())
+
+    retry_prompt = agent.run.await_args_list[1].args[0]
+    assert "it is missing <next>" in retry_prompt
+
+
+@pytest.mark.asyncio
+async def test_a_second_malformed_reply_keeps_the_first():
+    """One ask, not a loop: a model that could not answer in the shape with the
+    whole history in front of it is not asked a third time."""
+    agent = _agent("first junk", "second junk")
+
+    history = await _compress(agent, _history())
+
+    assert agent.run.await_count == 2
+    assert "first junk" in _summary_text(history)
+
+
+@pytest.mark.asyncio
+async def test_a_well_formed_snapshot_costs_one_call():
+    agent = _agent(_snapshot("7"))
+
+    history = await _compress(agent, _history())
+
+    assert agent.run.await_count == 1
+    assert "<state_snapshot>" in _summary_text(history)
 
 
 @pytest.mark.asyncio

@@ -806,16 +806,44 @@ async def _build_summary_parts(
         )
     if not summary_text.strip():
         return _FittedSummary(model_text="", carried_block="", archive_note="")
-    if not _is_state_snapshot_well_formed(summary_text):
-        # A summary that lost its schema still beats no summary: a history left
-        # over the budget fails the next request outright. It is still capped
-        # below. The caller archives the replaced messages, and that write can
-        # fail, so nothing here promises the archive holds them.
+    problem = _snapshot_problem(summary_text)
+    if problem:
+        # One ask, not a loop: a model handed the whole history and asked for a
+        # `<state_snapshot>` has already answered once without one, and the
+        # second read costs the same as the first. A reply that is malformed
+        # again is kept as it is — the summary below is still the only copy of
+        # what the messages said, and a history left over the budget fails the
+        # next request outright, which is worse than a thin snapshot.
+        rewritten = ""
+        try:
+            rewritten = await _rewrite_malformed_snapshot(
+                summary_text,
+                problem,
+                summarizer_agent,
+                llm_limiter,
+                conversational_token_threshold,
+                spent,
+            )
+        except Exception as e:
+            # The retry is an improvement, not a repair. A call that fails must
+            # leave the summary already in hand, exactly as it would have been
+            # before the retry existed: losing the whole compaction to a second
+            # ask would make the gate worse than the fault it guards.
+            zrb_print(
+                stylize_error(f"  Snapshot rewrite failed, keeping the reply: {e}"),
+                plain=True,
+            )
+        if rewritten and not _snapshot_problem(rewritten):
+            summary_text = rewritten
+            problem = ""
+    if problem:
+        # The caller archives the replaced messages, and that write can fail, so
+        # nothing here promises the archive holds them.
         zrb_print(
             stylize_warning(
-                "  Warning: summary is missing part of the <state_snapshot> "
-                "schema; keeping it. The messages it replaces reach the verbatim "
-                "archive only if that write succeeds."
+                f"  Warning: summary is not a usable <state_snapshot> — {problem}; "
+                "keeping it. The messages it replaces reach the verbatim archive "
+                "only if that write succeeds."
             ),
             plain=True,
         )
@@ -1090,17 +1118,64 @@ async def _shorten_summary(
     return shortened.strip() or summary_text
 
 
-def _is_state_snapshot_well_formed(summary_text: str) -> bool:
-    """Whether *summary_text* holds a `<state_snapshot>` with every section the prompt asks for."""
+def _snapshot_problem(summary_text: str) -> str:
+    """What is wrong with *summary_text* as a snapshot, or "" when nothing is.
+
+    One reading of the shape, used twice: to decide whether to ask the model
+    again, and to say what is wrong when the answer still is not a snapshot.
+    The two must agree, or the retry is asked for a fault the check does not
+    report.
+    """
     if (
         "<state_snapshot>" not in summary_text
         or "</state_snapshot>" not in summary_text
     ):
-        return False
-    return all(
-        f"<{section}>" in summary_text and f"</{section}>" in summary_text
+        return "it holds no <state_snapshot> block"
+    missing = [
+        section
         for section in _SUMMARY_SECTIONS
+        if f"<{section}>" not in summary_text or f"</{section}>" not in summary_text
+    ]
+    if missing:
+        return "it is missing " + ", ".join(f"<{section}>" for section in missing)
+    return ""
+
+
+def _is_state_snapshot_well_formed(summary_text: str) -> bool:
+    """Whether *summary_text* holds a `<state_snapshot>` with every section the prompt asks for."""
+    return _snapshot_problem(summary_text) == ""
+
+
+async def _rewrite_malformed_snapshot(
+    summary_text: str,
+    problem: str,
+    agent: "Agent[None, str]",
+    limiter: "LLMLimiter",
+    conversational_token_threshold: int,
+    spent: "UsageTotals | None" = None,
+) -> str:
+    """Ask once for the same answer as a `<state_snapshot>` block.
+
+    *problem* is what `_snapshot_problem` found, said to the model in its own
+    terms: naming the missing sections is cheaper than restating the schema, and
+    it is the one thing the model cannot infer from its own reply. The reply is
+    kept as the conversation, not as a snapshot, so the prompt says outright not
+    to answer it — that is the failure this retry exists for.
+    """
+    prompt = (
+        "Your previous reply cannot be used as the conversation's state "
+        f"snapshot: {problem}. Rewrite it as exactly one <state_snapshot> block "
+        "holding every section of the Output Schema: "
+        f"{', '.join(f'<{section}>' for section in _SUMMARY_SECTIONS)}. Keep the "
+        "facts your reply already established, and output nothing outside the "
+        "block — it is a set of notes for the agent that takes over, not a reply "
+        "to the conversation.\n\n"
+        f"{summary_text}"
     )
+    rewritten = await summarize_text_plain(
+        prompt, agent, limiter, conversational_token_threshold, spent
+    )
+    return rewritten.strip()
 
 
 def _resolve_session_name(
