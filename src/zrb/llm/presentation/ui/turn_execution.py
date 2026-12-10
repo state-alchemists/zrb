@@ -164,6 +164,11 @@ async def run_turn(
         # Flag, then system info, then repaint, so the status bar never paints
         # a stale value.
         ui.set_thinking(False, repaint=False)
+        # The finish gate charges its round inside the run, in a pool thread
+        # whose context carries no UI, so the badge cannot hear about it there.
+        # Read the store back here, on the thread that owns the screen, or the
+        # badge goes on naming the round before the one the turn used.
+        refresh_goal_badge(ui.conversation_session_name, ui=ui)
         await ui.session.update_system_info()
         ui.display.invalidate_ui()
 
