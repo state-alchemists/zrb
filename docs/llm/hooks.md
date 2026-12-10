@@ -302,7 +302,7 @@ Run a tool-using agent for complex analysis.
 
 The hooks that read declare their reach. The memory reviewer and the finish gate name the roots their turn could write — the project, the worktree dir and the temp dir — so a `Read` that checks a claim against the code the turn touched lands, and a read of the rest of the machine is refused with those roots named. A deny-read root still refuses first: a key kept inside the project is out of reach either way.
 
-A hook may not pair that list with a shell or a delegate. The allow-list is enforced where a path is an argument; a command reads whatever the OS sandbox lets it read, and the delegate's own tools run under the same gap. Such a hook is refused at its first run with the tool named, rather than advertising a boundary a `cat` walks around.
+A hook may not pair that list with a shell or a delegate. The allow-list is enforced where a path is an argument; a command reads whatever the OS sandbox lets it read, and the delegate's own tools run under the same gap. Such a hook is refused at its first run with the tool named, rather than advertising a boundary a `cat` walks around. A tool that declares no capability is refused the same way: the arguments are judged by the spellings the sandbox recognises, and a plugin or an MCP server names its own, so an untagged tool can open exactly what the list exists to keep shut.
 
 The agent's user turn is the event payload: for `Stop`, the turn's transcript; otherwise the event data as text. Its reply is read like a prompt hook's — a JSON object is the hook's decision, anything else has no effect.
 
