@@ -477,20 +477,10 @@ class UISideQuestion:
         def _(event):
             event.current_buffer.cursor_position = len(event.current_buffer.text)
 
-        # A character typed at the panel goes to the input — but only the four
-        # prompt_toolkit reserves for a read-only buffer need binding here.
-        # `/` and `?` start a search in one, and `n`/`N` jump to the next match
-        # in it; an exact key outranks the application-level catch-all, so those
-        # four moved the panel's cursor instead of typing. Bound on this control
-        # they take the same path as every other character, and a future
-        # reservation cannot open the hole again.
-        def type_to_input(event):
-            self.handle_typed_text(event.data)
-
-        for char in string.printable:
-            if char in "\t\n\r\x0b\x0c":
-                continue
-            kb.add(char)(type_to_input)
+        # A character typed at the panel goes to the input. The binding lives in
+        # a helper: this method is already at the complexity ceiling, and the
+        # loop over `string.printable` is a registration block, not a decision.
+        _add_typing_bindings(kb, self)
 
         return kb
 
@@ -506,6 +496,29 @@ def is_message_text(data: str) -> bool:
     belongs in the input field too.
     """
     return bool(data) and all(unicodedata.category(char) != "Cc" for char in data)
+
+
+def _add_typing_bindings(kb: "KeyBindings", panel: "UISideQuestion") -> None:
+    """Bind every printable character on the panel to typing in the input.
+
+    A character reaches the input through the application-level catch-all, but
+    prompt_toolkit reserves four of them — `/` and `?` start a search in a
+    read-only buffer, `n`/`N` jump to the next match in it — and an exact key
+    outranks that catch-all: those four moved the panel's cursor instead of
+    typing. Bound on the panel's own control, they take the same path as every
+    other character, and a future reservation cannot open the hole again.
+
+    The catch-all still carries characters outside ASCII, which cannot be
+    enumerated here.
+    """
+
+    def type_to_input(event) -> None:
+        panel.handle_typed_text(event.data)
+
+    for char in string.printable:
+        if char in "\t\n\r\x0b\x0c":
+            continue
+        kb.add(char)(type_to_input)
 
 
 def _line_and_column(text: str, offset: int) -> tuple[int, int]:
