@@ -77,6 +77,41 @@ async def test_a_hook_reads_a_capped_transcript_without_the_writers_thinking():
     assert "deliberation" not in user_input
 
 
+def test_the_return_cut_is_600_at_each_end():
+    """One number for one shape: 600 at the top, 600 at the bottom.
+
+    The tail used to be 800 against a 1,200 head, which is two numbers to hold
+    for one cut. A hook that needs more than a fragment re-derives the file with
+    `Read` — that is why the shipped reviewer carries it — so the cut can be
+    small enough to be worth making.
+    """
+    content = "X" * 600 + "OMITTED" + "Y" * 600
+    turn = [
+        ModelResponse(
+            parts=[
+                ToolCallPart(tool_name="Shell", args={"cmd": "ls"}, tool_call_id="c1")
+            ]
+        ),
+        ModelRequest(
+            parts=[
+                ToolReturnPart(tool_name="Shell", content=content, tool_call_id="c1")
+            ]
+        ),
+    ]
+    rendered = _event_text(
+        HookContext(event=HookEvent.STOP, event_data={"turn": turn}),
+        AgentHookConfig(system_prompt="sp"),
+    )
+
+    # The content is 600 characters, then a word no cut could produce, then 600
+    # more: counting what survived says where each edge fell, and the marker
+    # carries the seven characters between them.
+    assert rendered.count("X") == 600
+    assert rendered.count("Y") == 600
+    assert "OMITTED" not in rendered
+    assert "TRUNCATED 7 chars" in rendered
+
+
 @pytest.mark.asyncio
 async def test_a_hook_reads_capped_arguments_and_a_config_can_keep_them_whole():
     """The arguments are the turn's other large thing, and carry a budget.

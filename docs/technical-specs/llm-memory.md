@@ -579,7 +579,7 @@ This is where ~90% of writes come from. The foreground model writes memory only 
 
 The log line is not the reviewer's. A completed turn's event line is written by `memory-event-log`, a hook with no model behind it, registered whenever memory is on: a turn is worth a line whether or not it is worth re-reading, and `LLM_MEMORY_REVIEWER_ENABLED=off` must stop the per-turn model call without stopping the day's record.
 
-Its output is the memory tools themselves: the reviewer is an agent hook with `SearchMemory`, `Remember` and `Forget`, so its writes go through the same implementation a foreground turn uses and cannot diverge from it:
+Its output is the memory tools themselves: the reviewer is an agent hook with `SearchMemory`, `Remember` and `Forget`, plus `Read` for the file a cut return only partly shows, so its writes go through the same implementation a foreground turn uses and cannot diverge from it:
 
 ```
 SearchMemory(query=…)
