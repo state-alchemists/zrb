@@ -128,6 +128,11 @@ class TranscriptPolicy:
     #: in its arguments, so a reader handed capped returns and whole arguments
     #: still pays for the largest thing the turn produced.
     tool_call_args_chars: int = 0
+    #: Tool names whose arguments are never cut, whatever `tool_call_args_chars`
+    #: says. A call can carry the message itself rather than an instruction —
+    #: the assistant's reply holds what it told the user — and a reader given the
+    #: front and the back of a sentence records the half it read as the whole.
+    tool_call_args_keep: frozenset[str] = frozenset()
 
     def tool_return_cap(
         self, tool_name: str | None, outcome: str
@@ -139,14 +144,20 @@ class TranscriptPolicy:
             return None
         return self.tool_return_head_chars, self.tool_return_tail_chars
 
-    def tool_call_args_cap(self) -> tuple[int, int] | None:
+    def tool_call_args_cap(
+        self, tool_name: str | None = None
+    ) -> tuple[int, int] | None:
         """The ``(head, tail)`` one call's arguments are cut to, or ``None``.
 
         Both ends are kept for a return's reason and one of its own: the path,
         the pattern and the command are at the front, while the content of a
-        `Write` is read from its end as often as from its start.
+        `Write` is read from its end as often as from its start. A tool in
+        `tool_call_args_keep` carries a message rather than an instruction, and
+        its arguments arrive whole.
         """
         if self.tool_call_args_chars <= 0:
+            return None
+        if tool_name in self.tool_call_args_keep:
             return None
         # Three fifths at the front, the same shape as the return caps' 1,200/800.
         head = self.tool_call_args_chars * 3 // 5
@@ -379,7 +390,7 @@ def _format_tool_call(
     if tool_call_id and tool_name:
         pending_tool_calls[tool_call_id] = tool_name
 
-    args_str = format_args(args, full=full, policy=policy)
+    args_str = format_args(args, full=full, policy=policy, tool_name=tool_name)
     id_display = tool_call_id or "?"
     name_display = tool_name or "unknown"
 
@@ -471,15 +482,20 @@ def truncate(text: str, max_length: int | None = None) -> str:
 
 
 def format_args(
-    args, full: bool = False, policy: TranscriptPolicy | None = None
+    args,
+    full: bool = False,
+    policy: TranscriptPolicy | None = None,
+    tool_name: str | None = None,
 ) -> str:
     """Format tool call arguments for display; ``full`` skips truncation.
 
     A policy adds one cap on the rendered text, and only to a ``full`` render: a
-    preview cut to 50 characters was never the cost this is for.
+    preview cut to 50 characters was never the cost this is for. *tool_name* is
+    what the policy reads to tell a call whose arguments are a message from one
+    whose arguments are an instruction.
     """
     text = _format_args_whole(args, full)
-    cap = policy.tool_call_args_cap() if policy is not None and full else None
+    cap = policy.tool_call_args_cap(tool_name) if policy is not None and full else None
     if cap is None:
         return text
     return truncate_head_tail(text, *cap)
