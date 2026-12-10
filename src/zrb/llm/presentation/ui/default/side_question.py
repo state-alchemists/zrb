@@ -26,6 +26,7 @@ and stays out of it.
 
 from __future__ import annotations
 
+import string
 import unicodedata
 from typing import TYPE_CHECKING
 
@@ -406,8 +407,13 @@ class UISideQuestion:
 
         Up/Down (with PageUp/PageDown/Home/End) move the panel's cursor, which
         scrolls the answer: `up` here must not reach the input field's own `up`,
-        which recalls a queued message. Typing is not bound here: the
-        application-level catch-all forwards it while the panel is focused.
+        which recalls a queued message. A printable character typed here starts
+        a message in the input: it is bound on this control, because
+        prompt_toolkit reserves `/`, `?`, `n` and `N` for searching a read-only
+        buffer and an exact key outranks the application-level catch-all that
+        would otherwise forward it — they moved the panel's cursor instead of
+        typing. The catch-all still carries characters outside ASCII, which
+        cannot be enumerated here.
         The keys that edit that typing are bound here too, because the catch-all
         reads a key's own encoding: Backspace, Delete and Left/Right arrive as
         control sequences, which `handle_typed_text` refuses as message text, so
@@ -471,6 +477,11 @@ class UISideQuestion:
         def _(event):
             event.current_buffer.cursor_position = len(event.current_buffer.text)
 
+        # A character typed at the panel goes to the input. The binding lives in
+        # a helper: this method is already at the complexity ceiling, and the
+        # loop over `string.printable` is a registration block, not a decision.
+        _add_typing_bindings(kb, self)
+
         return kb
 
     def _invalidate(self) -> None:
@@ -485,6 +496,29 @@ def is_message_text(data: str) -> bool:
     belongs in the input field too.
     """
     return bool(data) and all(unicodedata.category(char) != "Cc" for char in data)
+
+
+def _add_typing_bindings(kb: "KeyBindings", panel: "UISideQuestion") -> None:
+    """Bind every printable character on the panel to typing in the input.
+
+    A character reaches the input through the application-level catch-all, but
+    prompt_toolkit reserves four of them — `/` and `?` start a search in a
+    read-only buffer, `n`/`N` jump to the next match in it — and an exact key
+    outranks that catch-all: those four moved the panel's cursor instead of
+    typing. Bound on the panel's own control, they take the same path as every
+    other character, and a future reservation cannot open the hole again.
+
+    The catch-all still carries characters outside ASCII, which cannot be
+    enumerated here.
+    """
+
+    def type_to_input(event) -> None:
+        panel.handle_typed_text(event.data)
+
+    for char in string.printable:
+        if char in "\t\n\r\x0b\x0c":
+            continue
+        kb.add(char)(type_to_input)
 
 
 def _line_and_column(text: str, offset: int) -> tuple[int, int]:

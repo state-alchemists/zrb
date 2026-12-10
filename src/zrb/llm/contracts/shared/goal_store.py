@@ -186,6 +186,58 @@ class GoalManager:
             return
         _write_goal(self.get_goal_file(session_name), self._goals[session_name])
 
+    def copy_goal(self, source: str, target: str) -> Goal | None:
+        """Give *target* the goal *source* holds, and return that copy; None
+        when *source* has none.
+
+        `/save` copies the conversation into a new session and switches to it,
+        so the saved copy keeps the contract it was working to — the same rule
+        that gives it a copy of the rewind history. Raises `OSError` when the
+        store cannot be written.
+        """
+        goal = self.get_goal(source)
+        if goal is None:
+            return None
+        target_name = normalize_goal_session(target)
+        copied = _copy_goal(goal)
+        _write_goal(self.get_goal_file(target_name), copied)
+        self._goals[target_name] = copied
+        return copied
+
+    def rename_session(self, source: str, target: str) -> Goal | None:
+        """Move the goal from *source* to *target*, leaving none behind, and
+        return it; None when there is nothing to move.
+
+        A renamed session carries its contract with it: the rounds already
+        charged belong to the same work, and the turn that is running must not
+        find an empty store under its new name.
+
+        The source file *becomes* the target file, in one `os.replace`: there is
+        no window where both names hold the goal, and a move that fails leaves
+        the source where it was. Writing a copy and then unlinking the original
+        left the source behind when the unlink failed, and `/load` into that
+        session then enforced a contract that had moved away. Raises `OSError`
+        when the store cannot be written.
+        """
+        goal = self.get_goal(source)
+        if goal is None:
+            return None
+        source_name = normalize_goal_session(source)
+        target_name = normalize_goal_session(target)
+        if source_name == target_name:
+            return None
+        source_file = self.get_goal_file(source_name)
+        target_file = self.get_goal_file(target_name)
+        if source_file.exists():
+            os.replace(source_file, target_file)
+        else:
+            # The goal is only in memory — the file was removed while this
+            # process held it — so there is nothing to move, only to write.
+            _write_goal(target_file, goal)
+        self._goals[target_name] = goal
+        self._goals.pop(source_name, None)
+        return goal
+
     def create_goal(
         self,
         session_name: str,
@@ -325,6 +377,16 @@ def goal_text_line(text: str) -> str:
     second instruction. Escaping text that is already plain leaves it readable.
     """
     return escape(" ".join(text.split()), quote=False)
+
+
+def goal_round_number(goal: Goal) -> int:
+    """The round the session is in: the rounds already spent plus this one.
+
+    One definition for every reader — the live-context line, the `/goal` panel
+    and the status badge all describe the same turn, and three copies of a
+    `min()` drift the moment the budget changes.
+    """
+    return min(goal["rounds_used"] + 1, goal["max_rounds"])
 
 
 def normalize_goal_session(session_name: str) -> str:

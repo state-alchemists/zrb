@@ -52,28 +52,63 @@ class TodoDocument(TodoStats, total=False):
     updated_at: str
 
 
+class TodoStoreUnavailable(OSError):
+    """The todo store's directory cannot be resolved, so the store is unusable.
+
+    This module sits on a chat module's import path (`/todo` and the `TodoWrite`
+    tool both reach it), and an import must not touch the filesystem or fail
+    when the home directory cannot be determined — a Windows runner that passes
+    no `USERPROFILE` is exactly that case. The directory is therefore resolved
+    on first use, and this is what a caller sees when that resolution fails.
+    """
+
+
 class TodoManager:
     """Singleton holding each session's todo list, persisted to disk."""
 
     _instance: TodoManager | None = None
     _todos: dict[str, TodoDocument]  # session_name -> todo_data
-    _todo_dir: Path
+    _todo_dir: Path | None
 
     def __new__(cls):
         if cls._instance is None:
             cls._instance = super().__new__(cls)
             cls._instance._todos = {}
-            cls._instance._todo_dir = Path.home() / ".zrb" / "todos"
-            cls._instance._todo_dir.mkdir(parents=True, exist_ok=True)
+            # Resolved on first use, not here: this module is imported on a chat
+            # module's import path, and an import must not touch the filesystem
+            # or fail when the home directory cannot be determined.
+            cls._instance._todo_dir = None
         return cls._instance
 
     @property
     def todo_dir(self) -> Path:
-        """Directory todo files are persisted under."""
+        """Directory todo files are persisted under, resolved on first use.
+
+        Every way this can fail — no home directory to ask for, a `.zrb` that is
+        a file rather than a directory, a disk with no room — is reported as
+        `TodoStoreUnavailable`, so `/todo` and the tools answer instead of
+        raising out of the turn.
+        """
+        if self._todo_dir is None:
+            try:
+                home = Path.home()
+            except (OSError, RuntimeError) as e:
+                raise TodoStoreUnavailable(
+                    f"the home directory could not be determined: {e}"
+                ) from e
+            todo_dir = home / ".zrb" / "todos"
+            try:
+                todo_dir.mkdir(parents=True, exist_ok=True)
+            except OSError as e:
+                raise TodoStoreUnavailable(
+                    f"the todo directory could not be created: {e}"
+                ) from e
+            self._todo_dir = todo_dir
         return self._todo_dir
 
     @todo_dir.setter
-    def todo_dir(self, value: Path) -> None:
+    def todo_dir(self, value: Path | None) -> None:
+        """Point the store elsewhere; ``None`` clears the resolution for the next use."""
         self._todo_dir = value
 
     @property
@@ -137,7 +172,10 @@ class TodoManager:
         if session_name in self._todos:
             return self._todos[session_name]
 
-        todo_file = self.get_todo_file(session_name)
+        try:
+            todo_file = self.get_todo_file(session_name)
+        except TodoStoreUnavailable:
+            return None
         if todo_file.exists():
             try:
                 with open(todo_file, "r", encoding="utf-8") as f:
@@ -152,22 +190,22 @@ class TodoManager:
 
     def get_todo_file(self, session_name: str) -> Path:
         """Get the file path for a session's todos."""
-        return self._todo_dir / f"{to_safe_filename(session_name)}.json"
+        return self.todo_dir / f"{to_safe_filename(session_name)}.json"
 
     def save_todos(self, session_name: str) -> None:
-        """Save todos to disk for a session."""
+        """Save todos to disk for a session.
+
+        A write that fails is raised rather than swallowed: the tool answers the
+        model with the failure, and a warning printed under a successful tool
+        result tells the model the list is safe when it is not.
+        """
         if session_name not in self._todos:
             return
 
         todo_file = self.get_todo_file(session_name)
-        try:
-            todo_file.parent.mkdir(parents=True, exist_ok=True)
-            with open(todo_file, "w", encoding="utf-8") as f:
-                json.dump(self._todos[session_name], f, indent=2)
-        except Exception as e:
-            zrb_print(
-                f"Warning: Failed to save todos for {session_name}: {e}", plain=True
-            )
+        todo_file.parent.mkdir(parents=True, exist_ok=True)
+        with open(todo_file, "w", encoding="utf-8") as f:
+            json.dump(self._todos[session_name], f, indent=2)
 
     @staticmethod
     def _compute_stats(new_todos: list[TodoEntry]) -> TodoStats:
@@ -249,16 +287,26 @@ _STATUS_ICONS = {
 }
 
 
-def _render_todo_progress(
-    todo_data: TodoDocument,
-    change_description: str = "",
-) -> str:
-    """Render the todo list for the UI, ending with a ``~DATA~`` JSON line
-    for the web frontend."""
+def todo_summary(todo_data: TodoDocument) -> str:
+    """`2/5, 40%, ✅ 2 completed  ☐ 3 pending` — the counts both views open with.
+
+    Public because the `/todo` panel and the mid-turn transcript block show the
+    same numbers: one renderer means the panel cannot disagree with the block
+    the user read a moment earlier.
+    """
     total = todo_data["total"]
     done = todo_data["completed"]
-    pct = f"{int((done / total) * 100)}%" if total > 0 else ""
+    parts = [f"{done}/{total}"]
+    if total > 0:
+        parts.append(f"{int((done / total) * 100)}%")
+    counts = _todo_counts(todo_data)
+    if counts:
+        parts.append(counts)
+    return ", ".join(parts)
 
+
+def _todo_counts(todo_data: TodoDocument) -> str:
+    """The status counts, finished work first; a status with no todos is silent."""
     parts = []
     if todo_data["completed"]:
         parts.append(f"✅ {todo_data['completed']} completed")
@@ -268,31 +316,44 @@ def _render_todo_progress(
         parts.append(f"☐ {todo_data['pending']} pending")
     if todo_data.get("cancelled", 0):
         parts.append(f"✗ {todo_data['cancelled']} cancelled")
-    summary = "  ".join(parts)
+    return "  ".join(parts)
 
+
+def todo_entry_lines(todo_data: TodoDocument) -> list[str]:
+    """One line per todo: its status icon, its id, and what it says."""
+    return [
+        f"  {_STATUS_ICONS.get(todo['status'], '  ')} [{todo['id']}] {todo['content']}"
+        for todo in todo_data.get("todos", [])
+    ]
+
+
+def _render_todo_progress(
+    todo_data: TodoDocument,
+    change_description: str = "",
+) -> str:
+    """Render the todo list for the UI, ending with a ``~DATA~`` JSON line
+    for the web frontend."""
     lines = []
     if change_description:
         lines.append(change_description)
         lines.append("")
-    if total > 0:
-        header = f"📋 Todo List ({done}/{total}"
-        if pct:
-            header += f", {pct}"
-        if summary:
-            header += f", {summary}"
-        header += ")"
-        lines.append(header)
-        for todo in todo_data.get("todos", []):
-            icon = _STATUS_ICONS.get(todo["status"], "  ")
-            lines.append(f"  {icon} [{todo['id']}] {todo['content']}")
+    if todo_data["total"] > 0:
+        lines.append(f"📋 Todo List ({todo_summary(todo_data)})")
+        lines.extend(todo_entry_lines(todo_data))
     else:
         lines.append("📋 Todo list is empty")
-    lines.append(
-        f'~DATA~{{"total":{total},"completed":{todo_data["completed"]},'
+    lines.append(_todo_data_line(todo_data))
+    return "\n".join(lines)
+
+
+def _todo_data_line(todo_data: TodoDocument) -> str:
+    """The `~DATA~` line the web frontend parses out of the same text."""
+    return (
+        f'~DATA~{{"total":{todo_data["total"]},'
+        f'"completed":{todo_data["completed"]},'
         f'"in_progress":{todo_data["in_progress"]},'
         f'"pending":{todo_data["pending"]}}}'
     )
-    return "\n".join(lines)
 
 
 def _broadcast_todo_progress(
@@ -305,6 +366,22 @@ def _broadcast_todo_progress(
     if ui is not None:
         # Leading "\n  " matches other mid-turn status lines (`web.py::_notify`).
         ui.append_to_output(f"\n  {text}", kind="todo_progress")
+
+
+def _unwritable(error: OSError) -> str:
+    """The list could not be persisted: say so, and keep it in memory.
+
+    A tool that raises takes the turn with it, and a home directory that cannot
+    be resolved or a file that cannot be written is not a reason to lose an
+    answer that was already composed. The cache still holds what the model
+    wrote, so the list stays readable for this session; nothing reached the
+    disk, and the model must not believe otherwise.
+    """
+    return (
+        f"[SYSTEM SUGGESTION]: the todo store could not be written ({error}). "
+        "Nothing was saved, and the list will be lost when this session ends. "
+        "Do not retry: report it to the user and carry on with the list you have."
+    )
 
 
 async def write_todos(
@@ -340,9 +417,12 @@ async def write_todos(
 
     # `_validate_todo_keys` rejected every unknown key, so what is left is a
     # `TodoInput`: content, status, and an optional id.
-    result = todo_manager.write_todos(
-        session_name, cast("list[TodoInput]", todos), replace
-    )
+    try:
+        result = todo_manager.write_todos(
+            session_name, cast("list[TodoInput]", todos), replace
+        )
+    except OSError as e:
+        return _unwritable(e)
     lines = [
         f"[{session_name}] {result['completed']}/{result['total']} done, {result['in_progress']} in progress"
     ]

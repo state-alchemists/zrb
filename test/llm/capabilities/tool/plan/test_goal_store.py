@@ -279,3 +279,61 @@ def test_resuming_a_goal_clears_its_owner(manager):
     assert resumed is not None
     assert resumed["turn_id"] == ""
     assert resumed["rounds_used"] == 0
+
+
+def test_saving_a_conversation_copies_its_goal(manager):
+    """`/save` keeps the conversation, so it keeps the contract with it."""
+    manager.create_goal("goal-test", "Ship it", "the tests pass")
+    manager.increment_rounds("goal-test", "turn-a")
+
+    assert manager.copy_goal("goal-test", "saved") is not None
+
+    copy = manager.get_goal("saved")
+    assert copy is not None
+    assert copy["objective"] == "Ship it"
+    assert copy["rounds_used"] == 1
+    # The conversation it came from keeps working: a save copies, it does not move.
+    assert manager.get_goal("goal-test") is not None
+
+
+def test_a_saved_copy_is_its_own_record(manager):
+    """Charging the copy must not charge the conversation it was saved from."""
+    manager.create_goal("goal-test", "Ship it", "the tests pass")
+    manager.copy_goal("goal-test", "saved")
+
+    manager.increment_rounds("saved", "turn-b")
+
+    assert manager.get_goal("saved")["rounds_used"] == 1
+    assert manager.get_goal("goal-test")["rounds_used"] == 0
+
+
+def test_renaming_a_session_carries_the_goal(manager):
+    """Auto-naming renames the conversation, so the contract moves with it."""
+    manager.create_goal("goal-test", "Ship it", "the tests pass")
+    old_file = manager.get_goal_file("goal-test")
+
+    assert manager.rename_session("goal-test", "named") is not None
+
+    moved = manager.get_goal("named")
+    assert moved is not None
+    assert moved["objective"] == "Ship it"
+    assert manager.get_goal("goal-test") is None
+    assert not old_file.exists(), "The old name kept a goal nothing reads again."
+
+
+def test_a_goal_that_is_not_there_cannot_be_copied_or_moved(manager):
+    assert manager.copy_goal("no-goal", "saved") is None
+    assert manager.rename_session("no-goal", "named") is None
+
+
+def test_a_rename_writes_the_target_when_the_source_file_is_gone(manager):
+    """A goal this process still holds but the disk no longer has still moves,
+    rather than raising FileNotFoundError out of the auto-rename."""
+    manager.create_goal("goal-test", "Ship it", "the tests pass")
+    manager.get_goal_file("goal-test").unlink()
+
+    assert manager.rename_session("goal-test", "named") is not None
+
+    moved = manager.get_goal("named")
+    assert moved is not None
+    assert moved["objective"] == "Ship it"

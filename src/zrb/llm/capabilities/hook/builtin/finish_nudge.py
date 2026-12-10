@@ -155,6 +155,10 @@ def _block_for_open_goal(payload: dict[str, object]) -> HookResult | None:
     charged = goal_manager.increment_rounds(session_name, turn_id)
     if charged is None:
         return None
+    # The badge is not drawn here: this hook runs in a pool thread whose context
+    # carries no UI on purpose (`_copy_context_for_hook`), so a refresh would
+    # find nothing to draw on. The turn reads the store back into the badge when
+    # it settles, and by then the round it shows is this one.
     return HookResult.block(_goal_block_reason(charged))
 
 

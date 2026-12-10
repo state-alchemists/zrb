@@ -165,11 +165,7 @@ def test_an_editing_key_edits_the_draft_in_the_input(key, editing):
 
 
 def _type(part: UISideQuestion, text: str) -> None:
-    """Deliver *text* the way the application-level catch-all does.
-
-    The panel binds no characters, so a typed character reaches the input
-    through `handle_typed_text` rather than a binding on the panel.
-    """
+    """Deliver *text* the way the panel's character binding does."""
     part.handle_typed_text(text)
 
 

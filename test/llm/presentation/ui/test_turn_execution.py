@@ -107,6 +107,30 @@ async def test_a_failed_turn_leaves_no_answer_behind():
 
 
 @pytest.mark.asyncio
+async def test_the_badge_reads_the_store_again_once_the_run_returns(monkeypatch):
+    """The finish gate charges its round inside the run, in a pool thread whose
+    context carries no UI, so its own refresh can reach nothing. The turn reads
+    the store back when it settles, or the badge names the round before it."""
+    order: list[str] = []
+    monkeypatch.setattr(
+        "zrb.llm.presentation.ui.turn_execution.refresh_goal_badge",
+        lambda *args, **kwargs: order.append("refresh"),
+    )
+    ui = _ui()
+    task = _task()
+
+    async def run(session):
+        order.append("run")
+        return "done"
+
+    task.async_run = AsyncMock(side_effect=run)
+
+    await run_turn(ui, task, "hello")
+
+    assert order == ["refresh", "run", "refresh"]
+
+
+@pytest.mark.asyncio
 async def test_a_cancelled_turn_is_announced_and_re_raised():
     ui = _ui()
 

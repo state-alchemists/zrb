@@ -41,6 +41,8 @@ from zrb.llm.capabilities.tool_call.tool_policy.replace_in_file_validation impor
 from zrb.llm.contracts.shared.session_presentation import register_interactive_runner
 from zrb.llm.orchestration.common_tools import apply_common_tools
 from zrb.llm.orchestration.custom_command import get_skill_custom_command
+from zrb.llm.orchestration.custom_command.goal.command import create_goal_commands
+from zrb.llm.orchestration.custom_command.todo.command import create_todo_commands
 from zrb.llm.orchestration.custom_command.usage.command import create_usage_commands
 from zrb.llm.orchestration.task.chat.task import LLMChatTask
 from zrb.llm.presentation.camera import enable_camera
@@ -270,6 +272,8 @@ enable_typed_input(llm_chat)
 
 llm_chat.append_custom_command(get_skill_custom_command(skill_manager))
 llm_chat.append_custom_command(create_usage_commands)
+llm_chat.append_custom_command(create_goal_commands)
+llm_chat.append_custom_command(create_todo_commands)
 
 # `zrb.builtin` registers a `LazyTask` stand-in for this task, and the snapshot
 # `zrb/__main__.py` takes at import time holds the stand-in's identity.

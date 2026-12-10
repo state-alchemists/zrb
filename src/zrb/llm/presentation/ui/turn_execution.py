@@ -29,6 +29,7 @@ from zrb.llm.capabilities.permission.state import (
     set_current_agent_mode,
 )
 from zrb.llm.contracts.shared.agent_state import current_answer_presenter
+from zrb.llm.contracts.shared.goal_badge import refresh_goal_badge
 from zrb.llm.contracts.util.spoken import shown_text
 from zrb.llm.presentation.ui.base.paint_timing import paint_timing
 from zrb.llm.presentation.ui.turn_snapshot import take_pre_turn_snapshot
@@ -70,6 +71,11 @@ async def run_turn(
     # Clear a stale running-tool timer left by a cancelled turn.
     ui.end_tool_call()
     ui.set_thinking(True)
+    # A goal outlives the process that wrote it, so a session restarted
+    # mid-contract has one this badge has never seen. Reading it costs a dict
+    # lookup once the store is loaded, and it is the turn's first moment when
+    # the session name is settled.
+    refresh_goal_badge(ui.conversation_session_name, ui=ui)
     presented = False
 
     def draw_answer(answer: str) -> None:
@@ -158,6 +164,11 @@ async def run_turn(
         # Flag, then system info, then repaint, so the status bar never paints
         # a stale value.
         ui.set_thinking(False, repaint=False)
+        # The finish gate charges its round inside the run, in a pool thread
+        # whose context carries no UI, so the badge cannot hear about it there.
+        # Read the store back here, on the thread that owns the screen, or the
+        # badge goes on naming the round before the one the turn used.
+        refresh_goal_badge(ui.conversation_session_name, ui=ui)
         await ui.session.update_system_info()
         ui.display.invalidate_ui()
 

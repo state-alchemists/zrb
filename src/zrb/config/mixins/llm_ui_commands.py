@@ -27,6 +27,8 @@ class LLMUICommandsMixin:
         self.DEFAULT_LLM_UI_COMMAND_PLAN_TOGGLE: str = "/plan"
         self.DEFAULT_LLM_UI_COMMAND_COPY: str = "/copy"
         self.DEFAULT_LLM_UI_COMMAND_USAGE: str = "/usage"
+        self.DEFAULT_LLM_UI_COMMAND_GOAL: str = "/goal"
+        self.DEFAULT_LLM_UI_COMMAND_TODO: str = "/todo"
         self.DEFAULT_LLM_UI_COMMAND_VOLUME: str = "/volume"
         # 20 minutes: four times the five-minute lifetime a provider's prompt
         # cache has by default, so the line stays quiet through an ordinary
@@ -168,6 +170,26 @@ class LLMUICommandsMixin:
             "Comma-separated command aliases to show what the session, the day or "
             "the week consumed (`<alias> [session|today|week|all]`): tokens, "
             "prompt-cache hits and cost where the model is priced."
+        ),
+    )
+
+    LLM_UI_COMMAND_GOAL = EnvField(
+        comma_list,
+        serialize=comma_join,
+        doc=(
+            "Comma-separated command aliases to show this session's goal — the "
+            "objective, the condition that says it is done, and the rounds it "
+            "has used — in the panel above the input."
+        ),
+    )
+
+    LLM_UI_COMMAND_TODO = EnvField(
+        comma_list,
+        serialize=comma_join,
+        doc=(
+            "Comma-separated command aliases to show this session's checklist "
+            "in the panel above the input, so a list that has scrolled out of "
+            "the transcript can be read again."
         ),
     )
 
