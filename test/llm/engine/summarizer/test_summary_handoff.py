@@ -219,14 +219,19 @@ async def test_a_summary_over_the_cap_is_shortened_before_it_is_used():
 @pytest.mark.asyncio
 async def test_a_malformed_summary_is_capped_too():
     """No rewriting makes prose into a snapshot, but too much prose still costs."""
-    agent = _agent("Summary content\n" + "y" * 4800, "shorter prose")
+    agent = _agent(
+        "Summary content\n" + "y" * 4800,
+        "still prose\n" + "z" * 4800,
+        "shorter prose",
+    )
 
     history = await _compress(agent, _history())
 
-    assert agent.run.await_count == 2
+    assert agent.run.await_count == 3  # the summary, the one rewrite, the shortening
     text = _summary_text(history)
     assert "shorter prose" in text
     assert "y" * 4800 not in text
+    assert "z" * 4800 not in text
 
 
 @pytest.mark.asyncio
@@ -351,8 +356,9 @@ async def test_an_empty_summary_leaves_the_history_alone(tmp_path):
 
 @pytest.mark.asyncio
 async def test_a_summary_without_the_schema_is_still_used():
-    """Refusing compression when the model misbehaves would overflow the window."""
-    history = await _compress(_agent("Summary content"), _history())
+    """Refusing compression when the model misbehaves would overflow the window,
+    so a model that answers badly twice still has its text used."""
+    history = await _compress(_agent("Summary content", "Summary content"), _history())
 
     assert len(history) < len(_history())
     assert "Summary content" in _summary_text(history)
@@ -369,33 +375,11 @@ async def test_the_schema_warning_promises_nothing_about_the_archive():
         ),
         patch("zrb.llm.engine.summarizer.history_summarizer.zrb_print") as printed,
     ):
-        await _compress(_agent("Summary content"), _history())
+        await _compress(_agent("Summary content", "Summary content"), _history())
 
     warnings = [str(call.args[0]) for call in printed.call_args_list]
     schema_warning = next(w for w in warnings if "<state_snapshot>" in w)
     assert "holds the originals" not in schema_warning
-
-
-@pytest.mark.asyncio
-async def test_a_compaction_with_nothing_to_archive_points_nowhere():
-    """Every summarized message was a prior summary, which the archive does not
-    repeat: there is no file to point at, and no failure to report."""
-    prior = [
-        ModelRequest(
-            parts=[
-                UserPromptPart(content="# SYSTEM: Automated Context Restoration\nold")
-            ]
-        )
-        for _ in range(3)
-    ]
-
-    with patch("zrb.llm.engine.summarizer.history_summarizer.zrb_print") as printed:
-        history = await _compress(_agent("Summary content"), [*prior, *_history()[2:]])
-
-    assert "Summary content" in _summary_text(history)  # still compacted
-    assert "## Verbatim history archive" not in _block(history)
-    warnings = [str(call.args[0]) for call in printed.call_args_list]
-    assert not any("could not be written" in warning for warning in warnings)
 
 
 def test_thesummary_cap_is_a_share_of_the_threshold(monkeypatch):

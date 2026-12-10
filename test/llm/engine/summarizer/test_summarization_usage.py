@@ -18,10 +18,33 @@ from zrb.llm.contracts.shared.usage_log import KIND_SUMMARIZATION, read_records
 from zrb.llm.engine.summarizer.history_summarizer import summarize_history
 from zrb.llm.presentation.ui.buffered.ui import BufferedUI
 
-_TWO_SNAPSHOTS = (
-    "<state_snapshot>first</state_snapshot>\n<state_snapshot>second</state_snapshot>"
+_SECTIONS = (
+    "where_we_are",
+    "now",
+    "next",
+    "open_questions",
+    "done",
+    "decisions",
+    "landmines",
+    "constraints",
+    "files",
+    "active_skills",
 )
-_MERGED = "<state_snapshot>merged</state_snapshot>"
+
+
+def _snapshot(body: str) -> str:
+    """A snapshot shaped the way the prompt asks for one.
+
+    The replies here are the ones the summarizer must accept: an answer without
+    the sections costs it a second ask, and a second ask is a second request in
+    a test about counting requests.
+    """
+    inner = "".join(f"<{section}>{body}</{section}>" for section in _SECTIONS)
+    return f"<state_snapshot>{inner}</state_snapshot>"
+
+
+_TWO_SNAPSHOTS = _snapshot("first") + "\n" + _snapshot("second")
+_MERGED = _snapshot("merged")
 _PER_CALL = RunUsage(input_tokens=1000, output_tokens=20, requests=1)
 
 
