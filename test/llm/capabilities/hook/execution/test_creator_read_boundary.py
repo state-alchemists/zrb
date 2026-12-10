@@ -15,6 +15,7 @@ from zrb.llm.capabilities.hook.execution.creator import (
     _hook_sandbox_policy,
     run_llm_hook,
 )
+from zrb.llm.capabilities.permission.capability import Capability, tag
 from zrb.llm.capabilities.sandbox.state import (
     get_current_sandbox_policy,
     get_effective_sandbox_policy,
@@ -35,7 +36,7 @@ def _agent_seeing(seen: list) -> MagicMock:
     return MagicMock(return_value=agent)
 
 
-async def _run_hook(read_paths: tuple[str, ...], seen: list):
+async def _run_hook(read_paths: tuple[str, ...], seen: list, tools: list | None = None):
     with (
         patch(f"{_CREATOR}.resolve_configured_model", return_value="stub-model"),
         patch(f"{_CREATOR}.create_agent", _agent_seeing(seen)),
@@ -47,7 +48,7 @@ async def _run_hook(read_paths: tuple[str, ...], seen: list):
             model="stub-model",
             system_prompt="system",
             user_prompt="user",
-            tools=[],
+            tools=tools or [],
             auto_approve=True,
             read_paths=read_paths,
         )
@@ -89,4 +90,28 @@ async def test_a_hook_runs_under_its_own_read_list(tmp_path):
 async def test_a_hook_without_a_read_list_binds_nothing(tmp_path):
     seen: list = []
     await _run_hook((), seen)
+    assert seen == [None]
+
+
+@pytest.mark.asyncio
+async def test_a_read_list_refuses_a_shell_tool(tmp_path):
+    """A command reads whatever the OS lets it read; the list does not reach it.
+
+    The reviewer's finding: an allow-list that leaves `Shell` in the tool list
+    advertises a boundary the shell walks around.
+    """
+    seen: list = []
+    shell = tag(lambda: "ls", Capability.EXECUTE)
+    result = await _run_hook((str(tmp_path),), seen, tools=[shell])
+    assert result.success is False
+    assert "read boundary" in result.output
+    assert seen == []
+
+
+@pytest.mark.asyncio
+async def test_a_shell_tool_without_a_read_list_still_runs(tmp_path):
+    seen: list = []
+    shell = tag(lambda: "ls", Capability.EXECUTE)
+    result = await _run_hook((), seen, tools=[shell])
+    assert result.success is True
     assert seen == [None]
