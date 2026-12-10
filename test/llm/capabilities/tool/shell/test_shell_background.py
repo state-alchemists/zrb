@@ -76,6 +76,9 @@ async def test_monitor_process_wait_times_out_while_running(tmp_path):
     monitor = create_monitor_process_tool()
     result = await monitor(handle, wait=0.2)
     assert "running" in result
+    # The wait says how long it held: "still running" alone leaves the model
+    # believing it waited the time it asked for.
+    assert "[waited 0.2s]" in result
     await monitor(handle, kill=True)
 
 

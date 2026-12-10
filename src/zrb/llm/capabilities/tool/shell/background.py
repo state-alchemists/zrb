@@ -36,7 +36,11 @@ from zrb.llm.capabilities.tool.shell.capture import StreamCapture
 from zrb.llm.contracts.shared.agent_state import get_current_ui
 from zrb.llm.contracts.shared.ambient_state import get_current_chat_session_id
 from zrb.llm.contracts.shared.input_source import BACKGROUND_INPUT
-from zrb.llm.contracts.shared.shell_cut import interrupted_notice, is_cut_while_waiting
+from zrb.llm.contracts.shared.shell_cut import (
+    interrupted_notice,
+    is_cut_while_waiting,
+    wait_notice,
+)
 from zrb.util.string.name import get_random_name
 
 if TYPE_CHECKING:
@@ -452,6 +456,10 @@ class _ShellBackgroundRegistry:
                     + "\n\n"
                     + self.poll(handle, full)
                 )
+            if bp.returncode is None:
+                # The poll alone leaves the model believing it waited the time it
+                # asked for; the notice says what the wait actually held.
+                return f"{self.poll(handle, full)}\n{wait_notice(wait, capped)}"
         return self.poll(handle, full)
 
     def poll(self, handle: str, full: bool = False) -> str:

@@ -39,7 +39,9 @@ class LLMLimitsMixin:
         # Off: a spoken message waits for a running command rather than moving
         # it, because a misheard word must not disturb a build.
         self.DEFAULT_LLM_VOICE_MOVES_SHELL_ENABLED: str = "0"
-        self.DEFAULT_LLM_BACKGROUND_WAIT_MAX: str = "300"
+        # A wait holds the turn, so the ceiling bounds how long one call can hide
+        # the conversation; a wait the ceiling cut now says how long it held.
+        self.DEFAULT_LLM_BACKGROUND_WAIT_MAX: str = "60"
         # On: a command that ends while the session is idle is a result nobody
         # is waiting on, which is the case a wake-up exists for.
         self.DEFAULT_LLM_BACKGROUND_WAKE_ENABLED: str = "1"
@@ -210,8 +212,10 @@ class LLMLimitsMixin:
         int,
         doc=(
             "Maximum seconds a single GetDelegationResult/MonitorProcess `wait` "
-            "call may block before returning a 'still running' status. This one "
-            "is in SECONDS (LLM-facing), unlike the millisecond timeouts above."
+            "call may block before returning a 'still running' status. A wait the "
+            "ceiling cuts short says how long it held, and that the ceiling is why. "
+            "This one is in SECONDS (LLM-facing), unlike the millisecond timeouts "
+            "above."
         ),
     )
 

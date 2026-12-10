@@ -98,6 +98,21 @@ def interrupted_notice(retry: str) -> str:
     )
 
 
+def wait_notice(asked: float, waited: float) -> str:
+    """How long a bounded wait actually held, said in the result the model reads.
+
+    A call that asks for 300 seconds and is given the ceiling comes back with the
+    same "still running" a full wait gives, so the model believes the wait it
+    asked for happened and plans the turn around time it never spent.
+    """
+    if waited < asked:
+        return (
+            f"[waited {waited:g}s of the {asked:g}s asked for: the wait ceiling "
+            f"(LLM_BACKGROUND_WAIT_MAX) is {waited:g}s]"
+        )
+    return f"[waited {waited:g}s]"
+
+
 async def is_cut_while_waiting(waits: "set[asyncio.Task]", seconds: float) -> bool:
     """Wait for *waits* up to *seconds*; True when a cut ended the wait first.
 

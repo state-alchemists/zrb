@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.delegate import (
     AgentTaskResult,
     create_delegate_to_agent_tool,
@@ -15,6 +16,7 @@ from zrb.llm.capabilities.tool.delegate.background import (
     get_background_registry,
     get_own_background_handles,
 )
+from zrb.llm.contracts.shared.shell_cut import wait_notice
 from zrb.llm.orchestration.subagent.manager.manager import SubAgentManager
 
 
@@ -65,6 +67,47 @@ async def test_get_result_wait_times_out_still_running(manager):
         result = await get_result(handle, wait=0.1)
         assert "still running" in result.lower()
         release.set()
+
+
+@pytest.mark.asyncio
+async def test_get_result_wait_over_the_ceiling_says_how_long_it_held(
+    manager, monkeypatch
+):
+    """A wait cut by the ceiling reports the time it held, not the time it asked for."""
+    release = asyncio.Event()
+
+    async def gated(*args, **kwargs):
+        await release.wait()
+        return AgentTaskResult("agent", "x", None)
+
+    delegate = _background(create_delegate_to_agent_tool(manager))
+    get_result = create_get_delegation_result_tool()
+    monkeypatch.setattr(CFG, "LLM_BACKGROUND_WAIT_MAX", 0)
+    with (
+        patch(
+            "zrb.llm.capabilities.tool.delegate.runner.run_agent_task",
+            side_effect=gated,
+        ),
+        patch(
+            "zrb.llm.capabilities.tool.delegate.background.get_current_ui",
+            return_value=MagicMock(),
+        ),
+    ):
+        msg = await delegate("agent", "deliver", "do it", [])
+        handle = msg.split("Handle:")[1].split(".")[0].strip()
+        result = await get_result(handle, wait=300)
+        assert "still running" in result.lower()
+        assert "[waited 0s of the 300s asked for" in result
+        assert "LLM_BACKGROUND_WAIT_MAX" in result
+        release.set()
+
+
+def test_wait_notice_names_the_ceiling_only_when_it_cut_the_wait():
+    assert wait_notice(300, 60) == (
+        "[waited 60s of the 300s asked for: the wait ceiling "
+        "(LLM_BACKGROUND_WAIT_MAX) is 60s]"
+    )
+    assert wait_notice(45, 45) == "[waited 45s]"
 
 
 @pytest.mark.asyncio
