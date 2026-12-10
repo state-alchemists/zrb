@@ -186,6 +186,51 @@ class GoalManager:
             return
         _write_goal(self.get_goal_file(session_name), self._goals[session_name])
 
+    def copy_goal(self, source: str, target: str) -> Goal | None:
+        """Give *target* the goal *source* holds, and return that copy; None
+        when *source* has none.
+
+        `/save` copies the conversation into a new session and switches to it,
+        so the saved copy keeps the contract it was working to — the same rule
+        that gives it a copy of the rewind history. Raises `OSError` when the
+        store cannot be written.
+        """
+        goal = self.get_goal(source)
+        if goal is None:
+            return None
+        target_name = normalize_goal_session(target)
+        copied = _copy_goal(goal)
+        _write_goal(self.get_goal_file(target_name), copied)
+        self._goals[target_name] = copied
+        return copied
+
+    def rename_session(self, source: str, target: str) -> Goal | None:
+        """Move the goal from *source* to *target*, leaving none behind, and
+        return it; None when there is nothing to move.
+
+        A renamed session carries its contract with it: the rounds already
+        charged belong to the same work, and the turn that is running must not
+        find an empty store under its new name. Raises `OSError` when the store
+        cannot be written.
+        """
+        goal = self.get_goal(source)
+        if goal is None:
+            return None
+        source_name = normalize_goal_session(source)
+        target_name = normalize_goal_session(target)
+        if source_name == target_name:
+            return None
+        _write_goal(self.get_goal_file(target_name), goal)
+        self._goals[target_name] = goal
+        self._goals.pop(source_name, None)
+        try:
+            self.get_goal_file(source_name).unlink()
+        except OSError:
+            # A leftover file under a name nothing reads again is harmless; a
+            # failed rename reported as done is not.
+            pass
+        return goal
+
     def create_goal(
         self,
         session_name: str,

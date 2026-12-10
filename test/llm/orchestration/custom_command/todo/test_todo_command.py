@@ -99,6 +99,22 @@ def test_an_empty_list_is_a_list_not_a_missing_one(store):
     written = store.write_todos("chat", [])
     assert written["total"] == 0
 
+
+def test_a_ui_without_a_session_name_reads_the_ambient_one(store, monkeypatch):
+    """The tools key the store on the ambient session when their argument is
+    empty, so `/todo` must look under that same key — otherwise a checklist the
+    model just wrote reads as no checklist at all."""
+    store.write_todos("ambient", _todos())
+    monkeypatch.setattr(
+        "zrb.llm.orchestration.custom_command.todo.command.get_current_tool_session",
+        lambda: "ambient",
+    )
+
+    body = _show(_FakeUI(session=""))
+
+    assert "session   ambient" in body
+    assert "Run the tests" in body
+
     body = _show(_FakeUI())
 
     assert "No checklist for this session" in body

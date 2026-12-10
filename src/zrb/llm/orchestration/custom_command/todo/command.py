@@ -21,6 +21,7 @@ from zrb.llm.capabilities.tool.plan.todo import (
     todo_manager,
     todo_summary,
 )
+from zrb.llm.contracts.shared.ambient_state import get_current_tool_session
 from zrb.llm.orchestration.custom_command.action_command import ActionCommand
 from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand
 from zrb.llm.orchestration.custom_command.session_state import (
@@ -74,5 +75,8 @@ def render_todo(todo_data: TodoDocument | None, session: str) -> str:
 
 
 def _handle_todo(kwargs: dict[str, str], ui: "AnyUI | None") -> str:
-    session = get_ui_session_name(ui)
+    # The todo tools key the store on the ambient session when their argument is
+    # empty, so a UI that cannot name itself must read that same key: otherwise
+    # `/todo` reports "no checklist" for a session that has one.
+    session = get_ui_session_name(ui) or get_current_tool_session()
     return render_todo(todo_manager.get_todos(session), session)

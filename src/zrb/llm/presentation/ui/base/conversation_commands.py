@@ -29,6 +29,7 @@ from zrb.llm.capabilities.history_manager.conversation_naming import (
 )
 from zrb.llm.contracts.shared.ambient_state import get_session_ownership_key
 from zrb.llm.contracts.shared.goal_badge import refresh_goal_badge
+from zrb.llm.contracts.shared.goal_store import goal_manager
 from zrb.llm.contracts.util.attachment import get_media_type, get_oversized_by
 from zrb.llm.contracts.util.subagent_session_naming import (
     parse_delegated_agent_id,
@@ -97,6 +98,7 @@ class BaseUIConversationCommands:
                             self._base_ui.snapshot_manager, previous_name, name
                         )
                     self._base_ui.conversation_session_name = name
+                    self._carry_goal_to_saved_session(previous_name, name)
                     self._base_ui.append_to_output(
                         stylize_muted(
                             f"\n  💾 Conversation saved and switched to: {name}\n"
@@ -129,6 +131,31 @@ class BaseUIConversationCommands:
         task = loop.create_task(copy)
         self._base_ui.background_tasks.add(task)
         task.add_done_callback(self._base_ui.background_tasks.discard)
+
+    def _carry_goal_to_saved_session(self, source: str, target: str) -> None:
+        """Give the saved copy the contract its conversation was working to,
+        then point the badge at it. Never fails the save it belongs to: the
+        conversation is on disk either way."""
+        try:
+            goal_manager.copy_goal(source, target)
+        except OSError as e:
+            logger.debug(f"Copying the goal from '{source}' to '{target}' failed: {e}")
+        refresh_goal_badge(target, ui=self._base_ui)
+
+    def _move_goal_to_new_name(self, old_name: str, new_name: str) -> None:
+        """Carry the goal across a rename, and point the badge at the new name.
+
+        The rename happens after the first turn, so a goal created during that
+        turn would otherwise be left under a name nothing reads again — and the
+        badge would describe a session that no longer exists.
+        """
+        try:
+            goal_manager.rename_session(old_name, new_name)
+        except OSError as e:
+            logger.debug(
+                f"Moving the goal from '{old_name}' to '{new_name}' failed: {e}"
+            )
+        refresh_goal_badge(new_name, ui=self._base_ui)
 
     # auto-naming (ADR-0109)
 
@@ -165,6 +192,7 @@ class BaseUIConversationCommands:
             if ui.snapshot_manager is not None:
                 self._schedule_history_copy(ui.snapshot_manager, old_name, new_name)
             ui.conversation_session_name = new_name
+            self._move_goal_to_new_name(old_name, new_name)
             ui.append_to_output(
                 stylize_muted(f"\n  🔖 Conversation named: {new_name}\n")
             )
