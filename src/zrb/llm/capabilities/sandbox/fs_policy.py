@@ -24,6 +24,7 @@ from zrb.llm.capabilities.sandbox.policy import (
     SandboxPolicy,
     resolve_real,
     resolved_deny_read_roots,
+    resolved_read_roots,
     resolved_writable_roots,
 )
 
@@ -71,6 +72,12 @@ def check_read(path: str, policy: SandboxPolicy) -> str | None:
                 f"'{path}' resolves into the protected directory '{root}' "
                 "which holds credentials and may not be read"
             )
+    read_roots = resolved_read_roots(policy)
+    if read_roots and not any(is_read_within(real, root) for root in read_roots):
+        return (
+            f"'{path}' is outside the paths this context may read "
+            f"({', '.join(read_roots)})"
+        )
     return None
 
 

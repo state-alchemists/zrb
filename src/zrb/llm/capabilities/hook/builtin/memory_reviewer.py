@@ -33,6 +33,8 @@ from zrb.llm.capabilities.hook.contracts.types import (
     HookType,
     MatcherOperator,
 )
+from zrb.llm.capabilities.sandbox.policy import resolved_writable_roots
+from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
 from zrb.llm.contracts.memory import render, store
 from zrb.llm.contracts.memory.model import (
@@ -115,6 +117,10 @@ def build_memory_reviewer_hook_config() -> HookConfig:
             # a fact that is never recorded. Its tool list is the three memory
             # verbs above, so approving every call it makes approves nothing else.
             auto_approve=True,
+            # Where it may read, when it reads at all: the roots its turn could
+            # write, so a check against the file the turn touched lands and a
+            # read of the rest of the machine does not.
+            read_paths=resolved_writable_roots(get_effective_sandbox_policy()),
             # The whole note: the day the turn belongs to, and the debts a turn
             # can close. One callable because the hook carries one.
             input_note=_reviewer_note,

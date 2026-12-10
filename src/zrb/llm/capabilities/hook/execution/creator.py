@@ -8,6 +8,7 @@ import signal
 import subprocess
 import threading
 import time
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
@@ -29,6 +30,12 @@ from zrb.llm.capabilities.hook.execution.process_kill import (
     kill_process_tree,
     read_process_group,
     reap_killed_process,
+)
+from zrb.llm.capabilities.permission.capability import Capability, tool_capability
+from zrb.llm.capabilities.sandbox.policy import SandboxPolicy
+from zrb.llm.capabilities.sandbox.state import (
+    get_effective_sandbox_policy,
+    sandbox_policy,
 )
 from zrb.llm.contracts.config.model_resolver import resolve_configured_model
 from zrb.llm.contracts.shared.agent_runner import create_agent
@@ -379,6 +386,7 @@ async def run_llm_hook(
     tools: list | None = None,
     auto_approve: bool = False,
     output_type: type | None = None,
+    read_paths: tuple[str, ...] = (),
 ) -> HookResult:
     """Shared body of the prompt and agent hooks.
 
@@ -392,6 +400,10 @@ async def run_llm_hook(
     budget is the one `create_agent` already takes (`LLM_TOOL_MAX_RETRIES`), so
     a reply that does not fit the shape is asked for again rather than lost: an
     output type with no retry turns one bad reply into a failed call.
+
+    *read_paths* is where this hook's tools may read. Empty leaves the policy in
+    force alone; a list is the hook's own boundary, bound around the run, so an
+    auto-approved tool call is answered by the boundary instead of by nobody.
     """
     try:
         # lazy: heavy third-party — pydantic_ai's message types.
@@ -404,6 +416,16 @@ async def run_llm_hook(
         if not model_name:
             logger.error(f"No LLM model configured for {kind} hook")
             return HookResult(success=False, output="No LLM model configured")
+
+        escaping = _escapes_read_boundary(tools, read_paths)
+        if escaping is not None:
+            message = (
+                f"'{escaping}' reaches past this hook's read boundary: a command or "
+                "a delegate runs tools the allow-list does not cover. Drop it, or "
+                "drop `read_paths` and let the deployment's sandbox decide."
+            )
+            logger.error(f"Refusing {kind} hook: {message}")
+            return HookResult(success=False, output=message)
 
         agent = create_agent(
             model=resolve_configured_model(model_name),
@@ -428,7 +450,8 @@ async def run_llm_hook(
             # `hook_agent` on the claim rather than the conversation's own name.
             # The lines the run records are attributed explicitly below, so this
             # adds no line and moves none.
-            with usage_component(COMPONENT_HOOK):
+            policy = _hook_sandbox_policy(read_paths)
+            with sandbox_policy(policy), usage_component(COMPONENT_HOOK):
                 started_at = time.monotonic()
                 result = await agent.run(user_prompt)
         finally:
@@ -458,6 +481,50 @@ async def run_llm_hook(
     except Exception as e:
         logger.error(f"Error executing {kind} hook: {e}", exc_info=True)
         return HookResult(success=False, output=str(e))
+
+
+def _hook_sandbox_policy(read_paths: tuple[str, ...]) -> SandboxPolicy | None:
+    """The boundary a hook's tools run under, or ``None`` for the ambient one.
+
+    No list is no change: the policy in force — the deployment's, or the
+    session's own switch — decides, exactly as it does for the turn that fired
+    the hook.
+
+    A list is the answer to a question nobody asked. The hook runs with
+    ``auto_approve``, so its tool calls never reach a user, and a read may not
+    reach past what the list names. The sandbox is switched on for this run even
+    where the deployment leaves its chats uncontained: a boundary a config can
+    silently undo is not a boundary. The deny-read roots are inherited unchanged
+    — they are the floor, and a hook reading inside the project still may not
+    read a key kept in it.
+    """
+    if not read_paths:
+        return None
+    return replace(
+        get_effective_sandbox_policy(),
+        enabled=True,
+        read_paths=tuple(read_paths),
+    )
+
+
+def _escapes_read_boundary(
+    tools: list | None, read_paths: tuple[str, ...]
+) -> str | None:
+    """The first tool that reaches past a read list, or ``None``.
+
+    `read_paths` is enforced where a path is an argument: the file tools ask
+    `check_read`, and the OS sandbox around a command knows its writable roots
+    and its deny list but not this list. A command reads whatever it is allowed
+    to read, and a delegate runs tools of its own under the same gap, so a hook
+    that names a list may not keep either — announcing a boundary that a shell
+    walks around is worse than having none, because a reader trusts it.
+    """
+    if not read_paths:
+        return None
+    for tool in tools or []:
+        if tool_capability(tool) in (Capability.EXECUTE, Capability.DELEGATE):
+            return getattr(tool, "__name__", str(tool))
+    return None
 
 
 def _hook_output(output: object) -> tuple[str, dict]:

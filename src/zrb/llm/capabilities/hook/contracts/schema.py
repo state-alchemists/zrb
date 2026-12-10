@@ -70,6 +70,7 @@ class AgentHookConfig:
         render_policy: "TranscriptPolicy | Mapping[str, object] | None" = None,
         name: str | None = None,
         output_type: type | None = None,
+        read_paths: tuple[str, ...] = (),
     ):
         self.system_prompt = system_prompt
         self.tools = tools if tools is not None else []
@@ -100,6 +101,15 @@ class AgentHookConfig:
         # call it makes is deferred and never runs. `auto_approve` runs the
         # hook's agent with yolo, safe only because `tools` bounds its surface.
         self.auto_approve = auto_approve
+        # The paths this hook's tools may read, and empty for no extra boundary.
+        # `auto_approve` is what makes this worth naming: a hook's `Read` is not
+        # put to the user, so `tools` bounds *which* tools it calls and this
+        # bounds *where* they reach. A hook that reads to check a claim declares
+        # the turn's own reach — the roots its turn could write — so it can see
+        # the file the turn touched and nothing else on the machine. Binding it
+        # turns the sandbox on for this hook alone; the deployment's deny-read
+        # list still refuses first.
+        self.read_paths = tuple(read_paths)
 
 
 class HookConfig:

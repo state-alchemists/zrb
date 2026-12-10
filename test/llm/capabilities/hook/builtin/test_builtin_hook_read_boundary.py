@@ -1,0 +1,29 @@
+"""The built-in hooks that read declare the reach they read within.
+
+Both run with `auto_approve`, so neither has a user to ask about the file it
+opens. Each names the roots its turn could write — the project, its worktrees
+and the temp dir — rather than the machine around them.
+"""
+
+from __future__ import annotations
+
+import os
+
+from zrb.llm.capabilities.hook.builtin.finish_nudge import (
+    build_finish_nudge_hook_config,
+)
+from zrb.llm.capabilities.hook.builtin.memory_reviewer import (
+    build_memory_reviewer_hook_config,
+)
+
+
+def test_the_reviewer_reads_no_further_than_its_turn_could_write():
+    read_paths = build_memory_reviewer_hook_config().config.read_paths
+    assert read_paths
+    assert os.path.realpath(os.getcwd()) in read_paths
+
+
+def test_the_judge_reads_no_further_than_its_turn_could_write():
+    read_paths = build_finish_nudge_hook_config().read_paths
+    assert read_paths
+    assert os.path.realpath(os.getcwd()) in read_paths
