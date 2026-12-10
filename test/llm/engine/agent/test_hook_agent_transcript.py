@@ -216,6 +216,62 @@ def test_a_hooks_own_key_beats_the_shared_cut_and_its_own_file(monkeypatch):
     assert body not in _event_text(context, from_file)
 
 
+def test_a_hook_file_can_keep_another_tools_arguments():
+    """A hook that needs a `Write` whole says so by name, as a JSON list.
+
+    A `final_result` is kept by the shared default; every other call that carries
+    a deliverable in its arguments is the hook's own decision to spend on.
+    """
+    body = "HEAD-MARK" + "z" * 6_000 + "TAIL-MARK"
+    whole = _event_text(
+        _write_turn(body),
+        AgentHookConfig(
+            system_prompt="sp", render_policy={"tool_call_args_keep": ["Write"]}
+        ),
+    )
+    assert body in whole
+
+
+def _reply_turn(body: str) -> HookContext:
+    """A Stop payload whose whole content is one reply of *body*."""
+    return HookContext(
+        event=HookEvent.STOP,
+        event_data={
+            "turn": [
+                ModelResponse(
+                    parts=[
+                        ToolCallPart(
+                            tool_name="final_result",
+                            args={
+                                "body": body,
+                                "spoken": "said out loud",
+                                "emotion": "happy",
+                            },
+                            tool_call_id="c1",
+                        )
+                    ]
+                )
+            ]
+        },
+    )
+
+
+def test_the_reply_is_handed_over_whole():
+    """The reply is the message, not an instruction, so its arguments arrive whole.
+
+    A reader given the front and the back of a reply records the half it read as
+    what was said, and what it records is quoted by every later session. The same
+    text carried by a `Write` stays capped, because that is a deliverable the turn
+    produced rather than the turn's own words.
+    """
+    said = "HEAD-MARK" + "z" * 6_000 + "TAIL-MARK"
+
+    assert said in _event_text(_reply_turn(said), AgentHookConfig(system_prompt="sp"))
+    assert said not in _event_text(
+        _write_turn(said), AgentHookConfig(system_prompt="sp")
+    )
+
+
 def test_a_cut_that_is_not_a_number_fails_by_its_own_name(monkeypatch):
     """A typo in a number this expensive is reported, not read as "inherit".
 

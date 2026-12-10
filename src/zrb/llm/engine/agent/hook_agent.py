@@ -178,6 +178,11 @@ _HOOK_TOOL_RETURN_TAIL_CHARS = 800
 # answers arrive whole: a claim read off a capped return is a claim off a
 # fragment, and it goes into memory for every later session to read.
 _MEMORY_TOOL_NAMES = frozenset({"SearchMemory", "Remember", "Forget"})
+# The assistant's reply is not an instruction but the message itself: it is
+# handed over whole, because a reader given the front and the back of a reply
+# records the half it read as what was said. Everything else that carries a
+# deliverable in its arguments — a `Write`, a board write — stays capped.
+_REPLY_TOOL_NAMES = frozenset({"final_result"})
 # The two cuts a deployment may move, and the policy field each sets. A hook's
 # own key is spelled from its registered name, so `memory-reviewer` reads
 # `LLM_HOOK_MEMORY_REVIEWER_TOOL_RETURN_HEAD_CHARS`.
@@ -201,6 +206,7 @@ def _default_render_policy() -> TranscriptPolicy:
         tool_return_keep=_MEMORY_TOOL_NAMES,
         include_thinking=False,
         tool_call_args_chars=CFG.LLM_HOOK_TOOL_CALL_ARGS_CHARS,
+        tool_call_args_keep=_REPLY_TOOL_NAMES,
     )
 
 
@@ -262,11 +268,10 @@ def _named_render_policy(config: AgentHookConfig) -> TranscriptPolicy:
             f"it takes {', '.join(sorted(fields))}."
         )
     values = dict(named)
-    if "tool_return_keep" in values:
-        # JSON gives a list; the policy holds a set.
-        values["tool_return_keep"] = frozenset(
-            cast("list[str]", values["tool_return_keep"])
-        )
+    for keep_field in ("tool_return_keep", "tool_call_args_keep"):
+        if keep_field in values:
+            # JSON gives a list; the policy holds a set.
+            values[keep_field] = frozenset(cast("list[str]", values[keep_field]))
     # Only the names are validated here. The values are the hook author's to
     # type, and a wrong one fails on the field it was written for.
     return TranscriptPolicy(**cast("dict[str, Any]", values))
@@ -283,6 +288,10 @@ def _event_text(context: HookContext, config: AgentHookConfig) -> str:
     its prompt fresh; the returns are where most of those tokens are, and the
     thinking is what a second reader is meant to be free of. Whatever
     `input_note` appends is outside the transcript and is never capped.
+
+    The assistant's reply is the one call handed over whole: its arguments are
+    the message, not an instruction, and a reader given the front and the back
+    of a reply records the half it read as what was said.
 
     A config that names its own `render_policy` renders through that instead,
     as a `TranscriptPolicy` or as the mapping a hook file's JSON holds: the
