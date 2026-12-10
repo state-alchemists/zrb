@@ -15,7 +15,9 @@ import dataclasses
 import re
 import time
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
+
+from pydantic import BaseModel, field_validator
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.agent_hook_registry import get_agent_hook_builder
@@ -51,6 +53,35 @@ _BLOCK_PREFIX = (
     "previous one."
 )
 _VERDICTS = ("done", "unfinished", "not-mine")
+
+
+class FinishVerdict(BaseModel):
+    """The judge's answer, shaped by the model call rather than read out of prose.
+
+    A judge answering in prose sometimes spends two thousand tokens on what it
+    saw and never says the word; asked for a shape, the same model answers in
+    one. The shape is the point: a reply that does not fit it is a failed call
+    the gate can see, not prose it has to guess at.
+    """
+
+    verdict: Literal[*_VERDICTS]
+    """The three words above and no fourth: the gate is built on them, so a
+    fourth word would be one nothing downstream reads."""
+
+    detail: str = ""
+    """What is missing, or why the turn is not the gate's, in one sentence."""
+
+    @field_validator("verdict", mode="before")
+    @classmethod
+    def _as_the_word_asked_for(cls, value: object) -> object:
+        """`Unfinished.` and ` unfinished ` are the word the prompt asked for.
+
+        The text path already reads through emphasis and a trailing full stop,
+        so a model that answers in shape should not fail where prose passes.
+        """
+        if isinstance(value, str):
+            return value.strip().strip(".*`_ ").lower()
+        return value
 
 
 def register_finish_nudge_hook(manager: "HookManager") -> None:
@@ -221,6 +252,22 @@ def _goal_block_reason(goal: Goal) -> str:
     )
 
 
+def _shaped_report(result: HookResult) -> str:
+    """The judge's answer as the one line `_verdict` reads.
+
+    A shaped answer is not prose, so it is written back as the line a text
+    answer would have been — the verdict, then the detail behind it. Everything
+    downstream reads one shape: `_verdict`, the block reason, and the tests.
+    """
+    shape = result.modifications
+    verdict = shape.get("verdict") if isinstance(shape, dict) else None
+    if not isinstance(verdict, str) or not verdict:
+        return result.output
+    detail = shape.get("detail")
+    detail_text = detail.strip() if isinstance(detail, str) else ""
+    return f"{verdict} — {detail_text}" if detail_text else verdict
+
+
 async def _judge(context: HookContext, payload: dict[str, object]) -> str | None:
     """The judge's report, or None when it did not run (never blocks)."""
     builder = get_agent_hook_builder()
@@ -240,6 +287,10 @@ async def _judge(context: HookContext, payload: dict[str, object]) -> str | None
             # A hook has no approval channel: a deferred `Read` would judge
             # nothing. Its tool list is fixed to three read-only tools above.
             auto_approve=True,
+            # The verdict is one of three words, so it arrives as one: a reply
+            # that does not fit the shape is asked for again rather than read
+            # as prose nothing can parse.
+            output_type=FinishVerdict,
         )
     )
     deadline = time.monotonic() + CFG.LLM_FINISH_NUDGE_TIMEOUT
@@ -257,7 +308,7 @@ async def _judge(context: HookContext, payload: dict[str, object]) -> str | None
     if not result.success:
         CFG.LOGGER.warning(f"Finish-nudge failed, not blocking: {result.output}")
         return None
-    return result.output
+    return _shaped_report(result)
 
 
 def _final_text(turn: object) -> str:

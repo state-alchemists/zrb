@@ -378,6 +378,7 @@ async def run_llm_hook(
     user_prompt: str,
     tools: list | None = None,
     auto_approve: bool = False,
+    output_type: type | None = None,
 ) -> HookResult:
     """Shared body of the prompt and agent hooks.
 
@@ -386,6 +387,11 @@ async def run_llm_hook(
 
     *auto_approve* runs the agent with yolo. A hook has no approval channel, so
     without it a tool call comes back as a deferred request and never executes.
+
+    *output_type* answers the hook in a shape instead of in prose. The retry
+    budget is the one `create_agent` already takes (`LLM_TOOL_MAX_RETRIES`), so
+    a reply that does not fit the shape is asked for again rather than lost: an
+    output type with no retry turns one bad reply into a failed call.
     """
     try:
         # lazy: heavy third-party — pydantic_ai's message types.
@@ -405,6 +411,7 @@ async def run_llm_hook(
             tools=tools or [],
             resolve_model=False,  # already resolved above
             yolo=auto_approve,
+            **({"output_type": output_type} if output_type else {}),
         )
         # A hook's agent is a nested run by definition: no user is waiting on it, and
         # the events it fires — its own prompt, its tool calls — are not the turn's.
@@ -427,7 +434,7 @@ async def run_llm_hook(
         finally:
             current_nested_run.reset(token)
 
-        output_text = str(result.output)
+        output_text, shaped = _hook_output(result.output)
         # No `model=`: this is the configured name, and `create_agent` resolved
         # it above. The result's own response names the model that served the
         # request, which is what `/usage` groups by.
@@ -440,7 +447,7 @@ async def run_llm_hook(
         return HookResult(
             success=True,
             output=output_text,
-            modifications=_parse_json_object(output_text),
+            modifications=shaped,
             tool_calls=sum(
                 1
                 for message in result.new_messages()
@@ -451,6 +458,27 @@ async def run_llm_hook(
     except Exception as e:
         logger.error(f"Error executing {kind} hook: {e}", exc_info=True)
         return HookResult(success=False, output=str(e))
+
+
+def _hook_output(output: object) -> tuple[str, dict]:
+    """The hook's answer as text, and as an object when it arrived shaped.
+
+    A hook that names an `output_type` is answered through a schema, so what
+    comes back is already validated: `modifications` carries it whole, and the
+    text beside it is the same object as JSON — a hook that reads `.output` and
+    one that reads `.modifications` then agree on what the model said.
+
+    A hook that names none is answered in prose, and a reply that happens to be
+    a JSON object has always reached `modifications` that way; both paths end
+    in the same place so a caller never has to ask which kind of hook it ran.
+    """
+    dumped = getattr(output, "model_dump", None)
+    if callable(dumped):
+        value = dumped()
+        if isinstance(value, dict):
+            return json.dumps(value, default=str), value
+    text = str(output)
+    return text, _parse_json_object(text)
 
 
 def _parse_json_object(text: str) -> dict:

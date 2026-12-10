@@ -69,10 +69,16 @@ class AgentHookConfig:
         input_note: "Callable[[HookContext], str] | None" = None,
         render_policy: "TranscriptPolicy | Mapping[str, object] | None" = None,
         name: str | None = None,
+        output_type: type | None = None,
     ):
         self.system_prompt = system_prompt
         self.tools = tools if tools is not None else []
         self.model = model
+        # A hook whose answer is one of a few words says so in a shape rather
+        # than in its prompt and a regex: the model answers through a schema, so
+        # an answer that does not fit is a failed call the gate can see, not
+        # prose nothing can read. `None` keeps the answer a string.
+        self.output_type = output_type
         # The name this hook is registered under, when the config was built for a
         # built-in: it is how a deployment reaches that hook's transcript cut by
         # name (`LLM_HOOK_<NAME>_TOOL_RETURN_HEAD_CHARS`). A hook file says its
