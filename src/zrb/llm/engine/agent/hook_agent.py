@@ -67,6 +67,7 @@ def create_agent_hook(config: AgentHookConfig) -> HookCallable:
             tools=resolved_tools,
             auto_approve=config.auto_approve,
             output_type=config.output_type,
+            read_paths=config.read_paths,
         )
 
     return agent_hook

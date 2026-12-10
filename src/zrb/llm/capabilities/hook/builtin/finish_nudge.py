@@ -28,6 +28,8 @@ from zrb.llm.capabilities.hook.contracts.interface import (
 )
 from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig, HookConfig
 from zrb.llm.capabilities.hook.contracts.types import HookEvent, HookType
+from zrb.llm.capabilities.sandbox.policy import resolved_writable_roots
+from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
 from zrb.llm.contracts.shared.ambient_state import get_current_tool_session
 from zrb.llm.contracts.shared.goal_store import (
     GOAL_TOOL_NAMES,
@@ -274,6 +276,26 @@ def _shaped_report(result: HookResult) -> str:
     return f"{verdict} — {detail_text}" if detail_text else verdict
 
 
+def build_finish_nudge_hook_config() -> AgentHookConfig:
+    """The judge's config: read-only tools, an auto-approved run, a shaped word."""
+    return AgentHookConfig(
+        system_prompt=get_prompt("finish_nudge"),
+        tools=_JUDGE_TOOLS,
+        model=CFG.LLM_FINISH_NUDGE_MODEL or None,
+        # A hook has no approval channel: a deferred `Read` would judge
+        # nothing. Its tool list is fixed to three read-only tools above.
+        auto_approve=True,
+        # The code an answer makes a claim about, and nothing else: the roots
+        # its turn could write, so a `Read` that checks the claim lands and a
+        # read of the machine behind it does not.
+        read_paths=resolved_writable_roots(get_effective_sandbox_policy()),
+        # The verdict is one of three words, so it arrives as one: a reply that
+        # does not fit the shape is asked for again rather than read as prose
+        # nothing can parse.
+        output_type=FinishVerdict,
+    )
+
+
 async def _judge(context: HookContext, payload: dict[str, object]) -> str | None:
     """The judge's report, or None when it did not run (never blocks)."""
     builder = get_agent_hook_builder()
@@ -285,20 +307,7 @@ async def _judge(context: HookContext, payload: dict[str, object]) -> str | None
     request = _create_request(payload)
     if not request:
         return None
-    judge = builder(
-        AgentHookConfig(
-            system_prompt=get_prompt("finish_nudge"),
-            tools=_JUDGE_TOOLS,
-            model=CFG.LLM_FINISH_NUDGE_MODEL or None,
-            # A hook has no approval channel: a deferred `Read` would judge
-            # nothing. Its tool list is fixed to three read-only tools above.
-            auto_approve=True,
-            # The verdict is one of three words, so it arrives as one: a reply
-            # that does not fit the shape is asked for again rather than read
-            # as prose nothing can parse.
-            output_type=FinishVerdict,
-        )
-    )
+    judge = builder(build_finish_nudge_hook_config())
     deadline = time.monotonic() + CFG.LLM_FINISH_NUDGE_TIMEOUT
     try:
         result = await asyncio.wait_for(

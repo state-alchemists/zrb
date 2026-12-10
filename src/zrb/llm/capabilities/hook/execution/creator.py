@@ -8,6 +8,7 @@ import signal
 import subprocess
 import threading
 import time
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
@@ -29,6 +30,11 @@ from zrb.llm.capabilities.hook.execution.process_kill import (
     kill_process_tree,
     read_process_group,
     reap_killed_process,
+)
+from zrb.llm.capabilities.sandbox.policy import SandboxPolicy
+from zrb.llm.capabilities.sandbox.state import (
+    get_effective_sandbox_policy,
+    sandbox_policy,
 )
 from zrb.llm.contracts.config.model_resolver import resolve_configured_model
 from zrb.llm.contracts.shared.agent_runner import create_agent
@@ -379,6 +385,7 @@ async def run_llm_hook(
     tools: list | None = None,
     auto_approve: bool = False,
     output_type: type | None = None,
+    read_paths: tuple[str, ...] = (),
 ) -> HookResult:
     """Shared body of the prompt and agent hooks.
 
@@ -392,6 +399,10 @@ async def run_llm_hook(
     budget is the one `create_agent` already takes (`LLM_TOOL_MAX_RETRIES`), so
     a reply that does not fit the shape is asked for again rather than lost: an
     output type with no retry turns one bad reply into a failed call.
+
+    *read_paths* is where this hook's tools may read. Empty leaves the policy in
+    force alone; a list is the hook's own boundary, bound around the run, so an
+    auto-approved tool call is answered by the boundary instead of by nobody.
     """
     try:
         # lazy: heavy third-party — pydantic_ai's message types.
@@ -428,7 +439,8 @@ async def run_llm_hook(
             # `hook_agent` on the claim rather than the conversation's own name.
             # The lines the run records are attributed explicitly below, so this
             # adds no line and moves none.
-            with usage_component(COMPONENT_HOOK):
+            policy = _hook_sandbox_policy(read_paths)
+            with sandbox_policy(policy), usage_component(COMPONENT_HOOK):
                 started_at = time.monotonic()
                 result = await agent.run(user_prompt)
         finally:
@@ -458,6 +470,30 @@ async def run_llm_hook(
     except Exception as e:
         logger.error(f"Error executing {kind} hook: {e}", exc_info=True)
         return HookResult(success=False, output=str(e))
+
+
+def _hook_sandbox_policy(read_paths: tuple[str, ...]) -> SandboxPolicy | None:
+    """The boundary a hook's tools run under, or ``None`` for the ambient one.
+
+    No list is no change: the policy in force — the deployment's, or the
+    session's own switch — decides, exactly as it does for the turn that fired
+    the hook.
+
+    A list is the answer to a question nobody asked. The hook runs with
+    ``auto_approve``, so its tool calls never reach a user, and a read may not
+    reach past what the list names. The sandbox is switched on for this run even
+    where the deployment leaves its chats uncontained: a boundary a config can
+    silently undo is not a boundary. The deny-read roots are inherited unchanged
+    — they are the floor, and a hook reading inside the project still may not
+    read a key kept in it.
+    """
+    if not read_paths:
+        return None
+    return replace(
+        get_effective_sandbox_policy(),
+        enabled=True,
+        read_paths=tuple(read_paths),
+    )
 
 
 def _hook_output(output: object) -> tuple[str, dict]:

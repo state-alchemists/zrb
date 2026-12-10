@@ -51,6 +51,8 @@ The system temp directory is **always writable**, even with explicit `WRITABLE_P
 
 Python API: both `LLMTask(..., sandbox=...)` and `LLMChatTask(..., sandbox=...)` accept `True`/`False` (config-derived policy with `enabled` forced) or a `SandboxPolicy` instance; `sandbox` is also a read/write property on both. Sub-agents inherit the parent run's policy through the `current_sandbox_policy` ContextVar, exactly like the permission policy.
 
+`SandboxPolicy.read_paths` is the read **allow**-list. Empty is the old behaviour: a read may go anywhere the deny list does not refuse. A non-empty list confines reads to those roots, and a deny root still refuses first — the allow-list narrows a read, it never lifts the floor. Unlike a deny root, a listed root that is not on disk yet is kept, because dropping it would widen the boundary. It is set in code rather than by configuration: the deployment's deny list is a floor, and a caller whose whole reason to read is one directory says so where it builds its agent — `AgentHookConfig.read_paths`, which a hook needs because `auto_approve` leaves it no user to ask.
+
 Inside a conversation, `/sandbox` (`ZRB_LLM_UI_COMMAND_SANDBOX`) flips containment for that session, and `/sandbox on` / `/sandbox off` names the state. The choice belongs to the session and to nothing else: it is obeyed by the next tool call, including one inside a turn already running, and it leaves the settings above exactly as the deployment set them — a second chat session in the same process keeps its own. The info bar's `Sandbox:` and the status bar's `🐚 sandboxed` both show it, and both answer with what a tool call would actually get — so a task that passes `sandbox=True` over a deployment that has it off reads as sandboxed too.
 
 ## Escape Hatch
