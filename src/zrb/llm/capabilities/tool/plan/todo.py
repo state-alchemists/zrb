@@ -182,19 +182,19 @@ class TodoManager:
         return self.todo_dir / f"{to_safe_filename(session_name)}.json"
 
     def save_todos(self, session_name: str) -> None:
-        """Save todos to disk for a session."""
+        """Save todos to disk for a session.
+
+        A write that fails is raised rather than swallowed: the tool answers the
+        model with the failure, and a warning printed under a successful tool
+        result tells the model the list is safe when it is not.
+        """
         if session_name not in self._todos:
             return
 
         todo_file = self.get_todo_file(session_name)
-        try:
-            todo_file.parent.mkdir(parents=True, exist_ok=True)
-            with open(todo_file, "w", encoding="utf-8") as f:
-                json.dump(self._todos[session_name], f, indent=2)
-        except Exception as e:
-            zrb_print(
-                f"Warning: Failed to save todos for {session_name}: {e}", plain=True
-            )
+        todo_file.parent.mkdir(parents=True, exist_ok=True)
+        with open(todo_file, "w", encoding="utf-8") as f:
+            json.dump(self._todos[session_name], f, indent=2)
 
     @staticmethod
     def _compute_stats(new_todos: list[TodoEntry]) -> TodoStats:
@@ -357,6 +357,22 @@ def _broadcast_todo_progress(
         ui.append_to_output(f"\n  {text}", kind="todo_progress")
 
 
+def _unwritable(error: OSError) -> str:
+    """The list could not be persisted: say so, and keep it in memory.
+
+    A tool that raises takes the turn with it, and a home directory that cannot
+    be resolved or a file that cannot be written is not a reason to lose an
+    answer that was already composed. The cache still holds what the model
+    wrote, so the list stays readable for this session; nothing reached the
+    disk, and the model must not believe otherwise.
+    """
+    return (
+        f"[SYSTEM SUGGESTION]: the todo store could not be written ({error}). "
+        "Nothing was saved, and the list will be lost when this session ends. "
+        "Do not retry: report it to the user and carry on with the list you have."
+    )
+
+
 async def write_todos(
     todos: Annotated[
         list[dict[str, object]],
@@ -390,9 +406,12 @@ async def write_todos(
 
     # `_validate_todo_keys` rejected every unknown key, so what is left is a
     # `TodoInput`: content, status, and an optional id.
-    result = todo_manager.write_todos(
-        session_name, cast("list[TodoInput]", todos), replace
-    )
+    try:
+        result = todo_manager.write_todos(
+            session_name, cast("list[TodoInput]", todos), replace
+        )
+    except OSError as e:
+        return _unwritable(e)
     lines = [
         f"[{session_name}] {result['completed']}/{result['total']} done, {result['in_progress']} in progress"
     ]

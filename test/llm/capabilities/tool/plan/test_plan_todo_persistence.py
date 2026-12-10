@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from zrb.llm.capabilities.tool.plan import todo_manager
+from zrb.llm.capabilities.tool.plan import todo_manager, write_todos
 
 _SRC = Path(__file__).resolve().parents[5] / "src"
 
@@ -59,6 +59,34 @@ def test_a_read_returns_no_todos_when_home_cannot_be_found(
     todo_manager.todo_dir = None
 
     assert todo_manager.get_todos("no-home") is None
+
+
+@pytest.mark.asyncio
+async def test_a_write_answers_the_model_when_home_cannot_be_found(
+    todo_dir, monkeypatch, no_home
+):
+    """`TodoWrite` raised `TodoStoreUnavailable` out of the tool and took the turn
+    down, while the read path beside it already answered with None."""
+    monkeypatch.setattr("pathlib.Path.home", no_home)
+    todo_manager.todo_dir = None
+
+    result = await write_todos([{"content": "Ship it"}], session="no-home-write")
+
+    assert "could not be written" in result
+    assert "0/1 done" not in result
+
+
+@pytest.mark.asyncio
+async def test_a_write_that_cannot_be_persisted_is_reported(todo_dir, tmp_path):
+    """A disk that refuses the file must not read as a saved checklist."""
+    blocker = tmp_path / "not-a-directory"
+    blocker.write_text("in the way", encoding="utf-8")
+    todo_manager.todo_dir = blocker
+
+    result = await write_todos([{"content": "Ship it"}], session="blocked")
+
+    assert "could not be written" in result
+    assert "0/1 done" not in result
 
 
 def test_saving_creates_a_todo_directory_that_is_missing(todo_dir):

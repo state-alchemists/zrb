@@ -54,22 +54,25 @@ def render_todo(todo_data: TodoDocument | None, session: str) -> str:
     """The checklist as a panel body: whose list it is, then the items.
 
     An absent document is a real answer — the session has no plan — and it says
-    so instead of drawing an empty list, because "no list" and "a list with
-    nothing on it" are different situations for the person reading.
+    so instead of drawing an empty list. A document that exists with nothing on
+    it is the other situation: `TodoWrite` was called with an empty list to
+    clear the plan, so the panel reports an empty checklist rather than
+    pretending the session never had one.
     """
-    if todo_data is None or not todo_data.get("todos"):
+    if todo_data is None:
         return (
             f"  session   {session}\n\n"
             "  No checklist for this session: the model opens one with\n"
             "  TodoWrite when a job has more than a couple of steps."
         )
+    items = todo_entry_lines(todo_data) or ["  (the checklist is empty)"]
     lines = [
         f"  session   {session}",
         f"  updated   {format_stamp(todo_data.get('updated_at', ''))}",
         "",
         f"  {todo_summary(todo_data)}",
         "",
-        *todo_entry_lines(todo_data),
+        *items,
     ]
     return "\n".join(lines)
 

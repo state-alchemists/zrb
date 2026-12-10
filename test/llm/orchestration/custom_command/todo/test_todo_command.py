@@ -96,8 +96,14 @@ def test_the_transcript_block_still_carries_the_data_line(store):
 
 
 def test_an_empty_list_is_a_list_not_a_missing_one(store):
-    written = store.write_todos("chat", [])
-    assert written["total"] == 0
+    """`TodoWrite` with an empty list clears the plan; it does not un-write it."""
+    store.write_todos("chat", [])
+
+    body = _show(_FakeUI())
+
+    assert "No checklist for this session" not in body
+    assert "0/0" in body
+    assert "the checklist is empty" in body
 
 
 def test_a_ui_without_a_session_name_reads_the_ambient_one(store, monkeypatch):
