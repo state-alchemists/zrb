@@ -12,6 +12,7 @@ answers in the turn's own language.
 
 import asyncio
 import dataclasses
+import re
 import time
 from collections import OrderedDict
 from typing import TYPE_CHECKING
@@ -417,6 +418,20 @@ def _short(value: object, limit: int = 60) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+#: A label a judge puts in front of its verdict. The prompt asks for the word
+#: alone and judges write `Verdict: unfinished` anyway; that is the same answer,
+#: and reading it as unreadable is a pass the judge did not decide.
+_VERDICT_LABEL_RE = re.compile(
+    r"(?i)^(?:final\s+)?(?:verdict|answer|judgement|judgment)\s*[:.—–-]\s*"
+)
+
+
+def _verdict_line(line: str) -> str:
+    """*line* without its emphasis, or a `Verdict:`-style label in front."""
+    stripped = line.strip().strip("*_`#> ").strip()
+    return _VERDICT_LABEL_RE.sub("", stripped, count=1).strip("*_`#> ").strip()
+
+
 def _verdict(report: str | None) -> tuple[str, str]:
     """`(verdict, detail)` from the judge's closing line.
 
@@ -425,7 +440,7 @@ def _verdict(report: str | None) -> tuple[str, str]:
     if not report:
         return "", ""
     for line in reversed(str(report).strip().splitlines()):
-        stripped = line.strip().strip("*_`#> ").strip()
+        stripped = _verdict_line(line)
         lowered = stripped.lower()
         for verdict in _VERDICTS:
             if lowered.startswith(verdict):

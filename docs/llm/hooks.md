@@ -409,7 +409,7 @@ On by default; `ZRB_LLM_FINISH_NUDGE_ENABLED=off` turns it off. It asks the ques
 
 | Env var | Default | Effect |
 |---------|---------|--------|
-| `ZRB_LLM_FINISH_NUDGE_TIMEOUT` | `240` (seconds) | Bounds one judge run; on expiry the judge is cancelled, model request included, and the turn ends unjudged |
+| `ZRB_LLM_FINISH_NUDGE_TIMEOUT` | `45` (seconds) | Bounds one judge run; on expiry the judge is cancelled, model request included, and the turn ends unjudged |
 | `ZRB_LLM_FINISH_NUDGE_MAX_TRACKED_TURNS` | `64` | Turns whose nudge is remembered at once; the oldest past it are dropped |
 | `ZRB_LLM_FINISH_NUDGE_MODEL` | empty | The judge's model (empty uses the run's own). A different model shares fewer of the author's blind spots |
 

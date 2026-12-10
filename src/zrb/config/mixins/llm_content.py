@@ -72,7 +72,7 @@ class LLMContentMixin:
         self.DEFAULT_LLM_MEMORY_LOCK_TIMEOUT: str = "30"
         self.DEFAULT_LLM_FINISH_NUDGE_ENABLED: str = "on"
         self.DEFAULT_LLM_FINISH_NUDGE_MODEL: str = ""
-        self.DEFAULT_LLM_FINISH_NUDGE_TIMEOUT: str = "240"
+        self.DEFAULT_LLM_FINISH_NUDGE_TIMEOUT: str = "45"
         self.DEFAULT_LLM_FINISH_NUDGE_MAX_TRACKED_TURNS: str = "64"
         self.DEFAULT_LLM_SHELL_JUDGE_ENABLED: str = "off"
         self.DEFAULT_LLM_SHELL_JUDGE_AUTO_APPROVE_ENABLED: str = "off"
