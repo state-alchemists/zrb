@@ -1,3 +1,4 @@
+import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
@@ -814,25 +815,33 @@ async def _build_summary_parts(
         # again is kept as it is — the summary below is still the only copy of
         # what the messages said, and a history left over the budget fails the
         # next request outright, which is worse than a thin snapshot.
-        rewritten = ""
-        try:
-            rewritten = await _rewrite_malformed_snapshot(
+        #
+        # The second ask is an improvement, not a repair: a call that fails must
+        # leave the summary already in hand, exactly as it would have been before
+        # the retry existed. Losing the whole compaction to a second ask would
+        # make this guard worse than the fault it guards. `gather` returns the
+        # failure instead of raising it, so the recovery is a value rather than a
+        # broad `except Exception` — which ADR-0017 rules out and the swallowed
+        # excepts ratchet counts.
+        (rewritten,) = await asyncio.gather(
+            _rewrite_malformed_snapshot(
                 summary_text,
                 problem,
                 summarizer_agent,
                 llm_limiter,
                 conversational_token_threshold,
                 spent,
-            )
-        except Exception as e:
-            # The retry is an improvement, not a repair. A call that fails must
-            # leave the summary already in hand, exactly as it would have been
-            # before the retry existed: losing the whole compaction to a second
-            # ask would make the gate worse than the fault it guards.
+            ),
+            return_exceptions=True,
+        )
+        if isinstance(rewritten, BaseException):
             zrb_print(
-                stylize_error(f"  Snapshot rewrite failed, keeping the reply: {e}"),
+                stylize_error(
+                    f"  Snapshot rewrite failed, keeping the reply: {rewritten}"
+                ),
                 plain=True,
             )
+            rewritten = ""
         if rewritten and not _snapshot_problem(rewritten):
             summary_text = rewritten
             problem = ""
