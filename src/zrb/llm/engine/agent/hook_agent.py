@@ -66,6 +66,7 @@ def create_agent_hook(config: AgentHookConfig) -> HookCallable:
             user_prompt=_agent_hook_input(context, config),
             tools=resolved_tools,
             auto_approve=config.auto_approve,
+            output_type=config.output_type,
         )
 
     return agent_hook

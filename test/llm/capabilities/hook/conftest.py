@@ -47,11 +47,15 @@ def _gate(
     timeout=240,
     delay=0.0,
     max_tracked_turns=64,
+    configs=None,
 ):
     seen: list = []
     cancelled: list = []
 
     def build(config):
+        if configs is not None:
+            configs.append(config)
+
         async def judge(context):
             seen.append(context)
             try:

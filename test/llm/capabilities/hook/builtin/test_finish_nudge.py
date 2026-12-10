@@ -16,6 +16,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
+from zrb.llm.capabilities.hook.builtin.finish_nudge import FinishVerdict
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.contracts.shared.ambient_state import set_current_tool_session
 from zrb.llm.contracts.shared.goal_store import goal_manager
@@ -428,3 +429,28 @@ async def test_the_turn_that_only_wrote_the_goal_is_not_held(
     assert blocked(results) == []
     assert goal_store.get_goal("goal-session")["rounds_used"] == 0
     assert "The goal this turn is held to" not in seen[0].event_data
+
+
+@pytest.mark.asyncio
+async def test_a_labelled_verdict_still_blocks_the_turn(gate, stop, blocked):
+    """`Verdict: unfinished` is the answer the prompt asked for, with a label on
+    it. Reading it as unreadable is a pass the judge never decided."""
+    with gate(report="Verdict: unfinished — the parser tests were never run."):
+        manager = HookManager(search_dirs=[])
+        results = await stop(manager, turn=[_asked(), _said("Done.")], turn_id="t1")
+
+    reasons = [result.reason for result in blocked(results)]
+    assert len(reasons) == 1
+    assert "the parser tests were never run" in reasons[0]
+
+
+@pytest.mark.asyncio
+async def test_the_judge_is_asked_for_a_shaped_verdict(gate, stop, blocked):
+    """The gate asks through a schema, so a reply that does not fit it is a
+    failed call the gate can see — not prose it has to guess at."""
+    configs: list = []
+    with gate(report="done", configs=configs) as (seen, _):
+        manager = HookManager(search_dirs=[])
+        await stop(manager, turn=[_asked(), _said("All green.")], turn_id="t1")
+
+    assert configs[0].output_type is FinishVerdict

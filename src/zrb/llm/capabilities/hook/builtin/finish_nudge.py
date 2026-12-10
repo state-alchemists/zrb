@@ -12,9 +12,12 @@ answers in the turn's own language.
 
 import asyncio
 import dataclasses
+import re
 import time
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
+
+from pydantic import BaseModel, field_validator
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.agent_hook_registry import get_agent_hook_builder
@@ -50,6 +53,41 @@ _BLOCK_PREFIX = (
     "previous one."
 )
 _VERDICTS = ("done", "unfinished", "not-mine")
+"""The words `_verdict` matches. Kept beside the schema below rather than read
+out of it: the reader is what a text answer goes through, and a hook that names
+no shape never builds the model at all."""
+
+
+class FinishVerdict(BaseModel):
+    """The judge's answer, shaped by the model call rather than read out of prose.
+
+    A judge answering in prose sometimes spends two thousand tokens on what it
+    saw and never says the word; asked for a shape, the same model answers in
+    one. The shape is the point: a reply that does not fit it is a failed call
+    the gate can see, not prose it has to guess at.
+    """
+
+    #: The words are written out because a schema has to be literal to be
+    #: generated; `test_the_shape_names_the_words_the_gate_reads` holds them to
+    #: `_VERDICTS`, so the reader and the schema cannot name different words.
+    verdict: Literal["done", "unfinished", "not-mine"]
+    """The three words above and no fourth: the gate is built on them, so a
+    fourth word would be one nothing downstream reads."""
+
+    detail: str = ""
+    """What is missing, or why the turn is not the gate's, in one sentence."""
+
+    @field_validator("verdict", mode="before")
+    @classmethod
+    def _as_the_word_asked_for(cls, value: object) -> object:
+        """`Unfinished.` and ` unfinished ` are the word the prompt asked for.
+
+        The text path already reads through emphasis and a trailing full stop,
+        so a model that answers in shape should not fail where prose passes.
+        """
+        if isinstance(value, str):
+            return value.strip().strip(".*`_ ").lower()
+        return value
 
 
 def register_finish_nudge_hook(manager: "HookManager") -> None:
@@ -220,6 +258,22 @@ def _goal_block_reason(goal: Goal) -> str:
     )
 
 
+def _shaped_report(result: HookResult) -> str:
+    """The judge's answer as the one line `_verdict` reads.
+
+    A shaped answer is not prose, so it is written back as the line a text
+    answer would have been — the verdict, then the detail behind it. Everything
+    downstream reads one shape: `_verdict`, the block reason, and the tests.
+    """
+    shape = result.modifications
+    verdict = shape.get("verdict") if isinstance(shape, dict) else None
+    if not isinstance(verdict, str) or not verdict:
+        return result.output or ""
+    detail = shape.get("detail")
+    detail_text = detail.strip() if isinstance(detail, str) else ""
+    return f"{verdict} — {detail_text}" if detail_text else verdict
+
+
 async def _judge(context: HookContext, payload: dict[str, object]) -> str | None:
     """The judge's report, or None when it did not run (never blocks)."""
     builder = get_agent_hook_builder()
@@ -239,6 +293,10 @@ async def _judge(context: HookContext, payload: dict[str, object]) -> str | None
             # A hook has no approval channel: a deferred `Read` would judge
             # nothing. Its tool list is fixed to three read-only tools above.
             auto_approve=True,
+            # The verdict is one of three words, so it arrives as one: a reply
+            # that does not fit the shape is asked for again rather than read
+            # as prose nothing can parse.
+            output_type=FinishVerdict,
         )
     )
     deadline = time.monotonic() + CFG.LLM_FINISH_NUDGE_TIMEOUT
@@ -256,7 +314,7 @@ async def _judge(context: HookContext, payload: dict[str, object]) -> str | None
     if not result.success:
         CFG.LOGGER.warning(f"Finish-nudge failed, not blocking: {result.output}")
         return None
-    return result.output
+    return _shaped_report(result)
 
 
 def _final_text(turn: object) -> str:
@@ -417,6 +475,23 @@ def _short(value: object, limit: int = 60) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+#: A label a judge puts in front of its verdict. The prompt asks for the word
+#: alone and judges write `Verdict: unfinished` anyway; that is the same answer,
+#: and reading it as unreadable is a pass the judge did not decide. The emphasis
+#: around the label is optional because a model marks the label, not the word:
+#: `**Verdict:**` and `**Verdict**:` are the same label.
+_VERDICT_LABEL_RE = re.compile(
+    r"(?i)^(?:final\s+)?[*_`]*\s*(?:verdict|answer|judgement|judgment)\s*[*_`]*\s*"
+    r"[:.—–-]\s*[*_`]*\s*"
+)
+
+
+def _verdict_line(line: str) -> str:
+    """*line* without its emphasis, or a `Verdict:`-style label in front."""
+    stripped = line.strip().strip("*_`#> ").strip()
+    return _VERDICT_LABEL_RE.sub("", stripped, count=1).strip("*_`#> ").strip()
+
+
 def _verdict(report: str | None) -> tuple[str, str]:
     """`(verdict, detail)` from the judge's closing line.
 
@@ -425,10 +500,10 @@ def _verdict(report: str | None) -> tuple[str, str]:
     if not report:
         return "", ""
     for line in reversed(str(report).strip().splitlines()):
-        stripped = line.strip().strip("*_`#> ").strip()
+        stripped = _verdict_line(line)
         lowered = stripped.lower()
         for verdict in _VERDICTS:
             if lowered.startswith(verdict):
-                detail = stripped[len(verdict) :].lstrip(" :—-").strip()
+                detail = stripped[len(verdict) :].lstrip(" :—-*_`").strip()
                 return verdict, detail
     return "", ""
