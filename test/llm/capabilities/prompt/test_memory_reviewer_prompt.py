@@ -44,6 +44,15 @@ def test_the_prompt_bends_the_pronoun_and_keeps_the_reason():
     assert "A fact narrated as `I` is a lie" in text
 
 
+def test_the_prompt_tells_the_reviewer_to_read_the_file():
+    """A return arrives cut at both ends, so a claim about what a file holds has
+    to be checked against the file. The reviewer carries `Read` for that, and a
+    tool nobody is told to use is a tool paid for in every prompt and never run."""
+    text = get_prompt("memory_reviewer")
+    assert "`Read` it rather than trusting the return" in text
+    assert "an edit made after the call in the transcript is still visible" in text
+
+
 def test_the_prompt_revises_the_write_the_turn_already_made():
     """A turn that called `Remember` leaves the call in the transcript, and filing
     beside it is how one subject came to hold two files."""

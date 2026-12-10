@@ -104,7 +104,11 @@ def build_memory_reviewer_hook_config() -> HookConfig:
         type=HookType.AGENT,
         config=AgentHookConfig(
             system_prompt=get_prompt("memory_reviewer"),
-            tools=["SearchMemory", "Remember", "Forget"],
+            # `Read` is the fourth because the transcript is cut: a return arrives
+            # as 600 characters at each end, and a claim about what a file holds
+            # needs the file. Read re-derives it as the turn left it, which no
+            # snapshot taken mid-turn can show.
+            tools=["SearchMemory", "Remember", "Forget", "Read"],
             # The small model: reviewing is distillation, and a model that did not
             # write the turn reads it with fewer of its blind spots.
             model=resolve_configured_small_model(),
@@ -114,8 +118,8 @@ def build_memory_reviewer_hook_config() -> HookConfig:
             name=_NAME,
             # A reviewer nobody answers must not defer its own write: this hook
             # runs off the critical path with no UI, so a `Remember` that asks is
-            # a fact that is never recorded. Its tool list is the three memory
-            # verbs above, so approving every call it makes approves nothing else.
+            # a fact that is never recorded. The list above is the whole surface
+            # approving reaches — three memory verbs and a read-only `Read`.
             auto_approve=True,
             # Where it may read, when it reads at all: the roots its turn could
             # write, so a check against the file the turn touched lands and a

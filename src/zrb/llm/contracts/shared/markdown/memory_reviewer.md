@@ -8,6 +8,8 @@ Decide whether this turn produced something a future session would need, and rec
 
 Use `SearchMemory` before you add a subject that might already be known. The id *is* the subject, so a second id for one subject is the only way a duplicate can still happen. Two searches are plenty; do not search for every claim you write.
 
+When a claim turns on what a file now holds — a value, a version, the guard a turn added — `Read` it rather than trusting the return the transcript shows, which is cut at both ends. `Read` gives the file as the turn left it, so an edit made after the call in the transcript is still visible.
+
 ## What to record
 
 | Save | Skip |

@@ -174,8 +174,10 @@ def _agent_hook_input(context: HookContext, config: AgentHookConfig) -> str:
 # `LLM_HOOK_TOOL_CALL_ARGS_CHARS`, and a per-hook key each — because the
 # deployment pays the prompt. The tail is not: a return keeps both ends because
 # a head-only cut can invert what it said, so the tail is the shape of the cut
-# rather than a budget.
-_HOOK_TOOL_RETURN_TAIL_CHARS = 800
+# rather than a budget. It is the head's own width, so the rule is one number a
+# reader can hold — and that width is only affordable because a hook handed a
+# cut return can re-derive the file it came from through `Read`.
+_HOOK_TOOL_RETURN_TAIL_CHARS = 600
 # The reviewer writes claims out of what these return, so its own store's
 # answers arrive whole: a claim read off a capped return is a claim off a
 # fragment, and it goes into memory for every later session to read.

@@ -36,12 +36,12 @@ def store_dir(tmp_path, monkeypatch):
     return tmp_path / "memory"
 
 
-def test_the_reviewer_runs_on_a_completed_turn_with_the_three_tools():
+def test_the_reviewer_runs_on_a_completed_turn_with_its_four_tools():
     config = build_memory_reviewer_hook_config()
     assert config.name == "memory-reviewer"
     assert config.events == [HookEvent.STOP]
     assert config.type == HookType.AGENT
-    assert config.config.tools == ["SearchMemory", "Remember", "Forget"]
+    assert config.config.tools == ["SearchMemory", "Remember", "Forget", "Read"]
     assert config.is_async is True
     assert [matcher.field for matcher in config.matchers] == [
         "event_data.memory_due",

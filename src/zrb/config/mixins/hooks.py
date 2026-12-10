@@ -38,7 +38,7 @@ class HooksMixin:
         self.DEFAULT_HOOKS_TIMEOUT: str = "30000"
         self.DEFAULT_HOOKS_EXIT_TIMEOUT: str = "2000"
         self.DEFAULT_LLM_HOOKS: str = ""
-        self.DEFAULT_LLM_HOOK_TOOL_RETURN_HEAD_CHARS: str = "1200"
+        self.DEFAULT_LLM_HOOK_TOOL_RETURN_HEAD_CHARS: str = "600"
         self.DEFAULT_LLM_HOOK_TOOL_CALL_ARGS_CHARS: str = "2000"
         super().__init__()
 
@@ -81,13 +81,15 @@ class HooksMixin:
             "Characters of a tool return an agent hook keeps at the top of its "
             "transcript, with the number dropped named where the rest went. The "
             "fallback for every hook that names neither its own key nor a "
-            "`render_policy`. A return is also cut at the bottom, 800 characters "
+            "`render_policy`. A return is also cut at the bottom, 600 characters "
             "of it, and that tail is not settable: both ends are kept because a "
             "head-only cut can invert what the return said, which makes the tail "
-            "the shape of the cut rather than a budget. There is no whole "
+            "the shape of the cut rather than a budget. The width is affordable "
+            "because an agent hook can re-derive the file a return came from with "
+            "`Read`, which reads it as it stands after the turn. There is no whole "
             "transcript here; a hook that wants returns untouched sets its own "
             '`render_policy` to `{"tool_return_head_chars": null}`. '
-            "Default: 1200."
+            "Default: 600."
         ),
     )
 
