@@ -324,3 +324,16 @@ def test_renaming_a_session_carries_the_goal(manager):
 def test_a_goal_that_is_not_there_cannot_be_copied_or_moved(manager):
     assert manager.copy_goal("no-goal", "saved") is None
     assert manager.rename_session("no-goal", "named") is None
+
+
+def test_a_rename_writes_the_target_when_the_source_file_is_gone(manager):
+    """A goal this process still holds but the disk no longer has still moves,
+    rather than raising FileNotFoundError out of the auto-rename."""
+    manager.create_goal("goal-test", "Ship it", "the tests pass")
+    manager.get_goal_file("goal-test").unlink()
+
+    assert manager.rename_session("goal-test", "named") is not None
+
+    moved = manager.get_goal("named")
+    assert moved is not None
+    assert moved["objective"] == "Ship it"

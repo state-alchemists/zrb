@@ -82,7 +82,13 @@ class TodoManager:
 
     @property
     def todo_dir(self) -> Path:
-        """Directory todo files are persisted under, resolved on first use."""
+        """Directory todo files are persisted under, resolved on first use.
+
+        Every way this can fail — no home directory to ask for, a `.zrb` that is
+        a file rather than a directory, a disk with no room — is reported as
+        `TodoStoreUnavailable`, so `/todo` and the tools answer instead of
+        raising out of the turn.
+        """
         if self._todo_dir is None:
             try:
                 home = Path.home()
@@ -91,7 +97,12 @@ class TodoManager:
                     f"the home directory could not be determined: {e}"
                 ) from e
             todo_dir = home / ".zrb" / "todos"
-            todo_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                todo_dir.mkdir(parents=True, exist_ok=True)
+            except OSError as e:
+                raise TodoStoreUnavailable(
+                    f"the todo directory could not be created: {e}"
+                ) from e
             self._todo_dir = todo_dir
         return self._todo_dir
 

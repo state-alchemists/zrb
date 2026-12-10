@@ -210,8 +210,14 @@ class GoalManager:
 
         A renamed session carries its contract with it: the rounds already
         charged belong to the same work, and the turn that is running must not
-        find an empty store under its new name. Raises `OSError` when the store
-        cannot be written.
+        find an empty store under its new name.
+
+        The source file *becomes* the target file, in one `os.replace`: there is
+        no window where both names hold the goal, and a move that fails leaves
+        the source where it was. Writing a copy and then unlinking the original
+        left the source behind when the unlink failed, and `/load` into that
+        session then enforced a contract that had moved away. Raises `OSError`
+        when the store cannot be written.
         """
         goal = self.get_goal(source)
         if goal is None:
@@ -220,15 +226,16 @@ class GoalManager:
         target_name = normalize_goal_session(target)
         if source_name == target_name:
             return None
-        _write_goal(self.get_goal_file(target_name), goal)
+        source_file = self.get_goal_file(source_name)
+        target_file = self.get_goal_file(target_name)
+        if source_file.exists():
+            os.replace(source_file, target_file)
+        else:
+            # The goal is only in memory — the file was removed while this
+            # process held it — so there is nothing to move, only to write.
+            _write_goal(target_file, goal)
         self._goals[target_name] = goal
         self._goals.pop(source_name, None)
-        try:
-            self.get_goal_file(source_name).unlink()
-        except OSError:
-            # A leftover file under a name nothing reads again is harmless; a
-            # failed rename reported as done is not.
-            pass
         return goal
 
     def create_goal(

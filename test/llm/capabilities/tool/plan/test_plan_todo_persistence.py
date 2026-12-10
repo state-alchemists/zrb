@@ -61,6 +61,20 @@ def test_a_read_returns_no_todos_when_home_cannot_be_found(
     assert todo_manager.get_todos("no-home") is None
 
 
+def test_a_read_returns_no_todos_when_the_directory_cannot_be_created(
+    todo_dir, tmp_path, monkeypatch
+):
+    """A `.zrb` that is a file, or a disk with no room, must read as no
+    checklist rather than fail `/todo` out of the turn."""
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".zrb").write_text("in the way", encoding="utf-8")
+    monkeypatch.setattr("pathlib.Path.home", lambda: home)
+    todo_manager.todo_dir = None
+
+    assert todo_manager.get_todos("unwritable") is None
+
+
 @pytest.mark.asyncio
 async def test_a_write_answers_the_model_when_home_cannot_be_found(
     todo_dir, monkeypatch, no_home
