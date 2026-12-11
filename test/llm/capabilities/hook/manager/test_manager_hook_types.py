@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from zrb.llm.capabilities.hook import agent_hook_registry
 from zrb.llm.capabilities.hook.contracts.interface import HookResult
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
@@ -257,6 +258,50 @@ class TestHookManagerHookTypes:
             await manager.execute_hooks(HookEvent.SESSION_START, {})
 
         assert "my-agent-hook" in named
+
+    @pytest.mark.asyncio
+    async def test_a_one_argument_builder_registered_before_the_name_still_runs(
+        self, manager, tmp_path
+    ):
+        """A registration made outside zrb keeps the shape it was written in.
+
+        The manager passes the hook's name beside its config now. A builder that
+        takes the config alone was installed as it was, and called that way: the
+        hook runs unnamed rather than not at all.
+        """
+        f = tmp_path / "h.json"
+        f.write_text(
+            json.dumps(
+                [
+                    {
+                        "name": "old-style",
+                        "events": ["SessionStart"],
+                        "type": "agent",
+                        "config": {"system_prompt": "s"},
+                    }
+                ]
+            )
+        )
+        built: list[str] = []
+
+        def builder(config):
+            built.append(config.system_prompt)
+
+            async def hook(context):
+                return HookResult(success=True, output="old-style ok")
+
+            return hook
+
+        with patch.object(agent_hook_registry, "_builder", None):
+            agent_hook_registry.register_agent_hook_builder(builder)
+            manager.scan(search_dirs=[str(tmp_path)])
+            results = await manager.execute_hooks(HookEvent.SESSION_START, {})
+
+        assert "s" in built, built
+        assert "old-style ok" in [result.message for result in results]
+
+    @pytest.mark.asyncio
+    async def test_agent_hook_can_auto_approve_its_tools(self, manager, tmp_path):
         """A JSON agent hook has to be able to say so.
 
         A hook has no approval channel, so a tool call that asks comes back as a
