@@ -210,9 +210,12 @@ async def _ask_model(material: str) -> str:
         record_agent_usage(
             result,
             component=COMPONENT_HOOK,
+            hook=WEEK_NAME,
             duration_ms=get_elapsed_ms(started_at),
         )
-        record_standalone_requests(result, REASON_MEMORY_WEEK, component=COMPONENT_HOOK)
+        record_standalone_requests(
+            result, REASON_MEMORY_WEEK, component=COMPONENT_HOOK, hook=WEEK_NAME
+        )
     except (OSError, RuntimeError) as error:
         # The two shapes a one-shot call fails in: a model that could not be
         # resolved or did not answer, which pydantic-ai raises as a

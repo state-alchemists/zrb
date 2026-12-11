@@ -172,6 +172,10 @@ class RequestRecord:
     # How many messages the prompt carried, and the digest of what they said.
     prompt_messages: int
     prompt_hash: str
+    # The AGENT-type hook that sent these requests, when `component` is
+    # `hook_agent`: the name it is registered under. Empty otherwise, and on
+    # every row written before this field existed.
+    hook: str = ""
     cost: float | None = None
 
     @property
@@ -202,6 +206,7 @@ class RequestRecord:
             index=_as_int(raw, "index"),
             prompt_messages=_as_int(raw, "prompt_messages"),
             prompt_hash=str(raw["prompt_hash"]),
+            hook=str(raw.get("hook") or ""),
             cost=_as_cost(raw.get("cost")),
             **{name: _as_int(raw, name) for name in _COUNT_ATTR},
         )
@@ -261,6 +266,7 @@ def record_standalone_requests(
     reason: str,
     *,
     component: str,
+    hook: str = "",
     history: History | None = None,
 ) -> list[RequestRecord]:
     """Write a row for every request a run outside the turn loop sent.
@@ -285,6 +291,11 @@ def record_standalone_requests(
     tokens under the main agent. Both writers are handed the same constant, which
     is the one way the two cannot drift.
 
+    *hook* is the AGENT-type hook's own registered name, when *component* is
+    `hook_agent`, and handed over beside it for the same reason: the rows and
+    the summed line they join on `turn` must name the same hook, or a reader
+    grouping either one by name would file the other under nothing.
+
     *history* is what the run was handed as `message_history`, folded into the
     count and the digest without being yielded. Only the run's own requests get
     rows, the way a turn's earlier rounds are.
@@ -303,6 +314,7 @@ def record_standalone_requests(
             first_index=0,
             reason=reason,
             component=component,
+            hook=hook,
             later_reason=reason,
         )
     )
@@ -325,6 +337,7 @@ def _rows_for(
     first_index: int,
     reason: str,
     component: str | None = None,
+    hook: str = "",
     later_reason: str = REASON_FOLLOW_UP,
 ) -> list[RequestRecord]:
     """The rows one run's requests make, numbered from *first_index*.
@@ -353,6 +366,7 @@ def _rows_for(
                 model=_model_of(response),
                 session=session,
                 component=row_component,
+                hook=hook,
                 reason=reason if index == first_index else later_reason,
                 turn=turn,
                 index=index,

@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from zrb.llm.capabilities.hook.contracts.interface import HookCallable
     from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig
 
-AgentHookBuilder = Callable[["AgentHookConfig"], "HookCallable"]
+AgentHookBuilder = Callable[["AgentHookConfig", str], "HookCallable"]
 
 _builder: "AgentHookBuilder | None" = None
 

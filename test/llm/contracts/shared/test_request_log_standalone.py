@@ -7,6 +7,9 @@ These rows answer that, and carry the digest that says whether each paid the
 prefixed prompt again.
 """
 
+import json
+import pathlib
+
 import pytest
 from pydantic_ai.messages import (
     ModelRequest,
@@ -23,6 +26,7 @@ from zrb.llm.contracts.shared.request_log import (
     REASON_HOOK,
     read_requests,
     record_standalone_requests,
+    requests_store_path,
 )
 from zrb.llm.contracts.shared.usage_log import (
     COMPONENT_HOOK,
@@ -185,3 +189,34 @@ def test_a_result_with_no_messages_writes_nothing(usage_dir):
 
     assert rows == []
     assert read_requests() == []
+
+
+def test_a_row_names_the_hook_that_sent_it(usage_dir):
+    """The rows join the summed line on `turn`, so both have to name one hook."""
+    record_standalone_requests(
+        FakeResult(_run()), REASON_HOOK, component=COMPONENT_HOOK, hook="finish-nudge"
+    )
+
+    rows = read_requests()
+
+    assert rows, "no row written"
+    assert {row.hook for row in rows} == {"finish-nudge"}
+
+
+def test_a_row_written_before_the_hook_existed_still_reads(usage_dir):
+    """A required field would drop every old row, and the spend it carries."""
+    written = record_standalone_requests(
+        FakeResult(_run()), REASON_HOOK, component=COMPONENT_HOOK
+    )
+    path = pathlib.Path(requests_store_path(written[0].timestamp))
+    stripped = []
+    for line in path.read_text().splitlines():
+        raw = json.loads(line)
+        raw.pop("hook", None)
+        stripped.append(json.dumps(raw))
+    path.write_text("\n".join(stripped) + "\n")
+
+    rows = read_requests()
+
+    assert [row.hook for row in rows] == ["", ""]
+    assert [row.index for row in rows] == [0, 1]

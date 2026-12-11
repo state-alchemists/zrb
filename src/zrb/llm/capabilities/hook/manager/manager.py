@@ -575,11 +575,13 @@ class HookManager(HookManagerLoading):
                 cast("CommandHookConfig", config.config), config.timeout
             )
         if config.type == HookType.PROMPT:
-            return create_prompt_hook(cast("PromptHookConfig", config.config))
+            return create_prompt_hook(
+                cast("PromptHookConfig", config.config), config.name
+            )
         if config.type == HookType.AGENT:
             builder = get_agent_hook_builder()
             if builder is not None:
-                return builder(cast("AgentHookConfig", config.config))
+                return builder(cast("AgentHookConfig", config.config), config.name)
 
             async def unavailable_hook(context: HookContext) -> HookResult:
                 logger.warning(

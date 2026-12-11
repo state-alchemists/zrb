@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from zrb.llm.capabilities.hook.contracts.interface import HookResult
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
 
@@ -216,7 +217,46 @@ class TestHookManagerHookTypes:
             assert results[0].message == "agent output"
 
     @pytest.mark.asyncio
-    async def test_agent_hook_can_auto_approve_its_tools(self, manager, tmp_path):
+    async def test_an_agent_hook_hands_its_registered_name_to_the_builder(
+        self, manager, tmp_path
+    ):
+        """The builder is told which hook it is building.
+
+        `hook_agent` names six hooks at once, so the registered name is the only
+        thing that tells the reviewer's usage line from the judge's. It is not on
+        the agent config a hook file writes, so the manager hands it over.
+        """
+        f = tmp_path / "h.json"
+        f.write_text(
+            json.dumps(
+                [
+                    {
+                        "name": "my-agent-hook",
+                        "events": ["SessionStart"],
+                        "type": "agent",
+                        "config": {"system_prompt": "s"},
+                    }
+                ]
+            )
+        )
+        named: list[str] = []
+
+        def builder(config, name=""):
+            named.append(name)
+
+            async def hook(context):
+                return HookResult(success=True, output="ok")
+
+            return hook
+
+        with patch(
+            "zrb.llm.capabilities.hook.manager.manager.get_agent_hook_builder",
+            return_value=builder,
+        ):
+            manager.scan(search_dirs=[str(tmp_path)])
+            await manager.execute_hooks(HookEvent.SESSION_START, {})
+
+        assert "my-agent-hook" in named
         """A JSON agent hook has to be able to say so.
 
         A hook has no approval channel, so a tool call that asks comes back as a

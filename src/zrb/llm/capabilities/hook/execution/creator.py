@@ -352,7 +352,7 @@ def _failure_result(
     return HookResult(success=False, output=error_msg)
 
 
-def create_prompt_hook(config: PromptHookConfig) -> HookCallable:
+def create_prompt_hook(config: PromptHookConfig, name: str = "") -> HookCallable:
     async def prompt_hook(context: HookContext) -> HookResult:
         """Run an LLM with the configured prompt template and return its output."""
         return await run_llm_hook(
@@ -360,6 +360,7 @@ def create_prompt_hook(config: PromptHookConfig) -> HookCallable:
             model=config.model,
             system_prompt=config.system_prompt or "",
             user_prompt=_render_prompt_template(config.user_prompt_template, context),
+            hook_name=name,
         )
 
     return prompt_hook
@@ -387,6 +388,7 @@ async def run_llm_hook(
     auto_approve: bool = False,
     output_type: type | None = None,
     read_paths: tuple[str, ...] = (),
+    hook_name: str = "",
 ) -> HookResult:
     """Shared body of the prompt and agent hooks.
 
@@ -404,6 +406,11 @@ async def run_llm_hook(
     *read_paths* is where this hook's tools may read. Empty leaves the policy in
     force alone; a list is the hook's own boundary, bound around the run, so an
     auto-approved tool call is answered by the boundary instead of by nobody.
+
+    *hook_name* is the name the hook is registered under, written onto the
+    summed line and the request rows alike so `/usage` can say which hook spent
+    the tokens instead of pooling every hook under one `hook_agent` row. Empty
+    leaves both unnamed, which is what the line said before the field existed.
     """
     try:
         # lazy: heavy third-party — pydantic_ai's message types.
@@ -465,9 +472,12 @@ async def run_llm_hook(
         record_agent_usage(
             result,
             component=COMPONENT_HOOK,
+            hook=hook_name,
             duration_ms=get_elapsed_ms(started_at),
         )
-        record_standalone_requests(result, REASON_HOOK, component=COMPONENT_HOOK)
+        record_standalone_requests(
+            result, REASON_HOOK, component=COMPONENT_HOOK, hook=hook_name
+        )
         return HookResult(
             success=True,
             output=output_text,

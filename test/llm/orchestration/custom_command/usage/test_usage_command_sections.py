@@ -11,6 +11,7 @@ from zrb.llm.contracts.memory.model import Diary, Fact
 from zrb.llm.contracts.memory.render import render_core
 from zrb.llm.contracts.shared.usage_log import (
     COMPACTION_FORCED,
+    COMPONENT_HOOK,
     COMPONENT_MAIN,
     COMPONENT_SHELL_JUDGE,
     KIND_SUMMARIZATION,
@@ -325,6 +326,63 @@ def test_a_long_component_name_stays_inside_its_column(usage_dir):
     assert len(row) == len(
         next(line for line in out.splitlines() if "main_agent" in line)
     )
+
+
+def test_a_component_made_of_several_hooks_says_which_one_spent_it(usage_dir):
+    """`hook_agent` is every AGENT-type hook at once, so it splits.
+
+    One row answering what the six of them cost together is the row a reader
+    cannot act on: the question is which hook, and the component name answers
+    it wrong.
+    """
+    records = [
+        _record(component=COMPONENT_MAIN),
+        _record(component=COMPONENT_HOOK, hook="memory-reviewer"),
+        _record(component=COMPONENT_HOOK, hook="finish-nudge"),
+    ]
+
+    out = render_usage(records, "label", registered_tools=[])
+
+    lines = out.splitlines()
+    component_row = next(line for line in lines if "hook_agent" in line)
+    hooks = [
+        line for line in lines if "memory-reviewer" in line or "finish-nudge" in line
+    ]
+    assert len(hooks) == 2, out
+    assert lines.index(hooks[0]) == lines.index(component_row) + 1
+    # The same columns, so the two are read against the component above them.
+    assert {len(line) for line in [*hooks, component_row]} == {len(component_row)}
+
+
+def test_a_component_spent_by_one_hook_draws_no_split(usage_dir):
+    """One hook is no breakdown: a row repeating the component above it."""
+    records = [
+        _record(component=COMPONENT_MAIN),
+        _record(component=COMPONENT_HOOK, hook="memory-week"),
+    ]
+
+    out = render_usage(records, "label", registered_tools=[])
+
+    assert "hook_agent" in out
+    assert "memory-week" not in out
+
+
+def test_an_unnamed_line_sits_under_its_component_and_keeps_the_sum(usage_dir):
+    """Every hook line written before the field existed is unnamed.
+
+    Dropped, the rows would stop adding up to the component printed over them,
+    which is the one thing a breakdown must not do.
+    """
+    records = [
+        _record(component=COMPONENT_MAIN),
+        _record(component=COMPONENT_HOOK, hook="memory-reviewer"),
+        _record(component=COMPONENT_HOOK),
+    ]
+
+    out = render_usage(records, "label", registered_tools=[])
+
+    assert "memory-reviewer" in out
+    assert "(unnamed)" in out
 
 
 def test_the_context_section_says_where_the_input_went(usage_dir):

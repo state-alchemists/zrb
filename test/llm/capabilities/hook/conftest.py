@@ -52,7 +52,7 @@ def _gate(
     seen: list = []
     cancelled: list = []
 
-    def build(config):
+    def build(config, name=""):
         if configs is not None:
             configs.append(config)
 
