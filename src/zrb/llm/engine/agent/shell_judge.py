@@ -83,13 +83,50 @@ _MAX_COMMAND_CHARS = 10_000
 # whether a destructive git operation has anything to destroy.
 _GIT_STATUS_TIMEOUT_SECONDS = 2.0
 
-# Names a credential is conventionally kept under. The judge refuses these
-# before the file reaches the model: judging a command never needs one, and the
-# cost of being wrong is one more prompt.
-_SECRET_BASENAMES = frozenset(
-    {".env", ".netrc", ".npmrc", ".pgpass", ".htpasswd", "credentials"}
+# What the judge may open: a script a command runs, and the manifest that names
+# its tasks. It may not open a configuration file — `config.json`,
+# `settings.yaml`, `docker-compose.yml` and `.git/config` are where a credential
+# most often sits, and their names carry no mark that says so. An allow-list
+# rather than a deny-list, because a name this list does not know fails toward
+# one more prompt, and a name a deny-list misses fails toward one leak.
+_SCRIPT_SUFFIXES = (
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".fish",
+    ".ksh",
+    ".py",
+    ".rb",
+    ".pl",
+    ".js",
+    ".mjs",
+    ".cjs",
+    ".ts",
+    ".php",
+    ".lua",
+    ".ps1",
+    ".bat",
+    ".cmd",
+    ".mk",
 )
-_SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".jks", ".kdbx", ".asc")
+_SCRIPT_NAMES = frozenset(
+    {
+        "makefile",
+        "gnumakefile",
+        "dockerfile",
+        "containerfile",
+        "justfile",
+        "rakefile",
+        "gemfile",
+        "package.json",
+        "pyproject.toml",
+        "cargo.toml",
+        "go.mod",
+        "build.gradle",
+        "settings.gradle",
+        "pom.xml",
+    }
+)
 
 # What the model is asked to answer: one of three words, then a colon.
 _VERDICT_LINE = re.compile(
@@ -196,13 +233,14 @@ def verdict_from_output(output: object) -> ShellVerdict:
 
 
 def _judge_read_tool(directory: str) -> "Callable[..., Awaitable[object]]":
-    """A `Read` that opens the file a command runs, and refuses a credential.
+    """A `Read` that opens the script a command runs, and nothing else.
 
-    Two deterministic rules, since the prompt is not a boundary. The path must
-    resolve inside *directory*, and its name must not be one a secret is kept
-    under. Neither is a guess about what the command needs: a judge that cannot
-    read a script answers `caution`, which asks — and a judge that reads `.env`
-    has put a secret into a model request for nothing.
+    Three deterministic rules, since the prompt is not a boundary. The path must
+    resolve inside *directory*; the sandbox's deny-read roots must allow it; and
+    its name must be one a command runs. None is a guess about what the command
+    needs: a judge that cannot read a script answers `caution`, which asks — and
+    a judge that reads `config.json` has put a credential into a model request
+    for nothing, whichever way the verdict goes.
 
     `realpath` both before and after the join, so a symlink out of the directory
     is answered the same way a `../` is.
@@ -220,18 +258,13 @@ def _judge_read_tool(directory: str) -> "Callable[..., Awaitable[object]]":
     async def read_for_judge(
         path: str, start_line: int = 1, end_line: int = -1, purpose: str = ""
     ):
-        """Reads a text file in the command's working directory.
-        Credential files and paths outside the directory are refused."""
+        """Reads a script in the command's working directory.
+        A configuration file, a credential and a path outside it are refused."""
         resolved = os.path.realpath(os.path.join(root, os.path.expanduser(path)))
         if not is_read_within(resolved, root):
             return (
                 f"Error: '{path}' is outside {root}. [SYSTEM SUGGESTION]: Do not "
                 "retry; judge the command from its own line."
-            )
-        if _is_credential_name(resolved):
-            return (
-                f"Error: '{path}' names a credential file. [SYSTEM SUGGESTION]: "
-                "Do not retry; judge the command from its own line."
             )
         # This call goes straight to `read_file`, so the gate the wrapped tools
         # pass through does not run: the deny-read roots and the configured
@@ -241,6 +274,11 @@ def _judge_read_tool(directory: str) -> "Callable[..., Awaitable[object]]":
             return (
                 f"Error: {blocked}. [SYSTEM SUGGESTION]: Do not retry; judge the "
                 "command from its own line."
+            )
+        if not _is_script_name(resolved):
+            return (
+                f"Error: '{path}' is not a file a command runs. [SYSTEM "
+                "SUGGESTION]: Do not retry; judge the command from its own line."
             )
         return await read_file(
             path=resolved,
@@ -253,20 +291,16 @@ def _judge_read_tool(directory: str) -> "Callable[..., Awaitable[object]]":
     return read_for_judge
 
 
-def _is_credential_name(path: str) -> bool:
-    """Whether a file's name is one a credential is conventionally kept under.
+def _is_script_name(path: str) -> bool:
+    """Whether a file's name is one a command runs, rather than one it reads.
 
-    Judging a command never needs these, and the cost of being wrong is one more
-    prompt: `caution` for a command whose target could not be read.
+    Judging a command needs the script it executes and the manifest that names
+    its tasks. It does not need a configuration file, and a name outside this
+    list is refused, which makes the judge answer `caution` — one more prompt,
+    not one more secret in a model request.
     """
     name = os.path.basename(path).lower()
-    return (
-        name in _SECRET_BASENAMES
-        or name.startswith(".env.")
-        or name.startswith("id_rsa")
-        or name.startswith("id_ed25519")
-        or name.endswith(_SECRET_SUFFIXES)
-    )
+    return name in _SCRIPT_NAMES or name.endswith(_SCRIPT_SUFFIXES)
 
 
 def _judge_read_boundary(directory: str) -> "AbstractContextManager[None]":

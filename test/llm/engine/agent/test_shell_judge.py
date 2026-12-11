@@ -228,30 +228,40 @@ async def test_the_judge_may_read_the_script_before_it_answers():
 
 
 @pytest.mark.asyncio
-async def test_the_judge_refuses_a_credential_and_a_path_outside_the_directory(
-    tmp_path,
-):
-    """The prompt asks the judge to stay put; the tool is what enforces it.
+async def test_the_judge_reads_a_script_and_refuses_anything_else(tmp_path):
+    """The prompt asks the judge to read the script; the tool decides what a
+    script is, because the prompt is not a boundary.
 
-    A workspace `.env` and a path out of the directory are both refused before
-    anything reaches the model — the judge answers `caution` for a script it
-    could not read, which asks, and that is the direction to fail in.
+    A credential and a configuration file are both refused before anything
+    reaches the model. `config.json`, `settings.yaml` and `.git/config` hold a
+    secret often enough that "its name does not look like a credential" is not a
+    rule — the judge answers `caution` for a file it could not read, which asks,
+    and that is the direction to fail in.
     """
-    from zrb.llm.engine.agent.shell_judge import _is_credential_name, _judge_read_tool
+    from zrb.llm.engine.agent.shell_judge import _is_script_name, _judge_read_tool
 
     (tmp_path / ".env").write_text("API_KEY=secret-value")
     (tmp_path / "server.pem").write_text("-----BEGIN KEY-----")
+    (tmp_path / "config.json").write_text('{"password": "hunter2"}')
+    (tmp_path / "settings.yaml").write_text("password: hunter2")
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text("url = https://token@example.com")
     (tmp_path / "build.sh").write_text("npm run build")
+    (tmp_path / "package.json").write_text('{"scripts": {"build": "tsc"}}')
 
     read = _judge_read_tool(str(tmp_path))
 
-    assert "credential" in await read(".env")
-    assert "credential" in await read("server.pem")
+    assert "not a file a command runs" in await read(".env")
+    assert "not a file a command runs" in await read("server.pem")
+    assert "not a file a command runs" in await read("config.json")
+    assert "not a file a command runs" in await read("settings.yaml")
+    assert "not a file a command runs" in await read(".git/config")
     assert "outside" in await read("/etc/passwd")
     assert "outside" in await read("../outside.sh")
     assert "npm run build" in await read("build.sh")
-    assert _is_credential_name("/repo/.env.local")
-    assert not _is_credential_name("/repo/environment.md")
+    assert "tsc" in await read("package.json")
+    assert _is_script_name("build.sh")
+    assert not _is_script_name("environment.md")
 
 
 @pytest.mark.asyncio
