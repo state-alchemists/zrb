@@ -255,6 +255,35 @@ async def test_the_judge_refuses_a_credential_and_a_path_outside_the_directory(
 
 
 @pytest.mark.asyncio
+async def test_the_judge_asks_the_sandbox_before_it_reads(tmp_path):
+    """`read_file` is reached directly, so the gate a wrapped tool passes through
+    never runs: the deny-read roots have to be asked here, or not at all."""
+    from dataclasses import replace
+
+    from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
+    from zrb.llm.engine.agent.shell_judge import _judge_read_tool
+
+    secrets = tmp_path / "secrets"
+    secrets.mkdir()
+    (secrets / "config.json").write_text('{"password": "hunter2"}')
+    policy = replace(
+        get_effective_sandbox_policy(),
+        enabled=True,
+        deny_read_paths=(str(secrets),),
+    )
+
+    with patch(
+        "zrb.llm.capabilities.sandbox.state.get_effective_sandbox_policy",
+        return_value=policy,
+    ):
+        read = _judge_read_tool(str(tmp_path))
+        answer = await read("secrets/config.json")
+
+    assert "protected" in answer
+    assert "hunter2" not in answer
+
+
+@pytest.mark.asyncio
 async def test_the_judge_reads_no_further_than_the_command_s_directory():
     """The judged command can name any path; the judge's `Read` may not follow it
     past the directory it runs in. Reading a key into the request would hand it

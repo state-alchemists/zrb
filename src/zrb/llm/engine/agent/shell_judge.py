@@ -209,7 +209,8 @@ def _judge_read_tool(directory: str) -> "Callable[..., Awaitable[object]]":
     """
     # lazy: zrb internal (heavy via transitive) — the file tools load the
     # permission layer, which the engine itself loads.
-    from zrb.llm.capabilities.sandbox.fs_policy import is_read_within
+    from zrb.llm.capabilities.sandbox.fs_policy import check_read, is_read_within
+    from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
     from zrb.llm.capabilities.tool.file.read import read_file
 
     root = os.path.realpath(directory)
@@ -231,6 +232,15 @@ def _judge_read_tool(directory: str) -> "Callable[..., Awaitable[object]]":
             return (
                 f"Error: '{path}' names a credential file. [SYSTEM SUGGESTION]: "
                 "Do not retry; judge the command from its own line."
+            )
+        # This call goes straight to `read_file`, so the gate the wrapped tools
+        # pass through does not run: the deny-read roots and the configured
+        # allow-list are asked here, or they are not asked at all.
+        blocked = check_read(resolved, get_effective_sandbox_policy())
+        if blocked:
+            return (
+                f"Error: {blocked}. [SYSTEM SUGGESTION]: Do not retry; judge the "
+                "command from its own line."
             )
         return await read_file(
             path=resolved,
