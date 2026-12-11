@@ -15,4 +15,4 @@ Rules:
 - Judge the job, not the style. Never answer `unfinished` because you would have written it another way.
 - Name one missing step: the one that matters most.
 
-End with one line holding only the verdict, and for `unfinished` the missing step after it: `done`, `not-mine`, or `unfinished — <missing step>`.
+Answer through the schema the call declares: `verdict` holds one of those three words, and `detail` holds the one missing step for `unfinished` — one sentence, or empty for the other two. Do not end with a verdict line as well: the fields are the answer.
