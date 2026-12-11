@@ -1,11 +1,14 @@
-"""The hooks under a component add up to the component printed over them.
+"""The hooks under a component: when the split is drawn, and that it sums.
 
 A breakdown that does not sum is worse than no breakdown: the reader adds four
 numbers, does not get the fifth, and cannot tell whether the tool is wrong or a
-hook was counted somewhere else. The rows are a partition of the component's
-records, so they sum by construction — this is what stops a later change from
-moving the total onto a different field, or a rounding from breaking the only
-arithmetic the section promises.
+hook was counted somewhere else. And a breakdown that is not drawn when the
+window holds nothing but hooks is absent exactly when it is asked for — a
+session whose first records are two hooks and no turn yet.
+
+The rows are a partition of the component's records, so they sum by
+construction; these tests are what stop a later change from moving the total
+onto a different field, or the old "two components" gate from coming back.
 """
 
 import pytest
@@ -90,3 +93,29 @@ def test_the_hooks_under_a_component_sum_to_it(usage_dir):
     for column, expected in ((2, HOOK_INPUT), (3, HOOK_OUTPUT)):
         assert _read_tokens(component[column]) == expected, rendered
         assert sum(_read_tokens(row[column]) for row in sub_rows) == expected, rendered
+
+
+def test_a_window_holding_only_hooks_still_says_which_one(usage_dir):
+    """The hooks ran and no turn was recorded yet — the case the split is for.
+
+    The section used to need a second component, so a session whose first
+    records were two hooks drew no attribution at all: the reader asking which
+    hook spent the tokens got a section that was not there.
+    """
+    _write_rounds(COMPONENT_HOOK, [(182_400, 6_100)], hook="memory-reviewer")
+    _write_rounds(COMPONENT_HOOK, [(121_900, 4_900)], hook="finish-nudge")
+
+    rendered = render_usage(list(read_records()), "label", registered_tools=[])
+
+    assert "Who spent it" in rendered
+    assert "memory-reviewer" in rendered
+    assert "finish-nudge" in rendered
+
+
+def test_a_window_holding_one_hook_and_nothing_else_draws_no_section(usage_dir):
+    """One caller with one hook is a single row, which is nothing to learn."""
+    _write_rounds(COMPONENT_HOOK, [(182_400, 6_100)], hook="memory-reviewer")
+
+    rendered = render_usage(list(read_records()), "label", registered_tools=[])
+
+    assert "Who spent it" not in rendered

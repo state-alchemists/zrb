@@ -168,7 +168,7 @@ def render_usage(
 
 
 def _component_section(records: list[UsageRecord]) -> list[str]:
-    """Who spent the tokens, when more than one thing did.
+    """Who spent the tokens, when there is more than one of anything.
 
     The table above is per model, because a model is what a provider bills for;
     this is per caller, because "the turn cost 120k" and "the memory reviewer
@@ -178,23 +178,29 @@ def _component_section(records: list[UsageRecord]) -> list[str]:
 
     A caller that is several hooks at once prints those hooks under it: one
     `hook_agent` row answers what the hooks cost together and not which of them
-    spent it, and that is the question the row is read for.
+    spent it, and that is the question the row is read for. A window holding
+    only that caller is drawn for the same reason — a session whose first
+    records are two hooks and no turn yet is exactly when the reader asks which
+    hook, and a second component is not what makes the question askable.
     """
     grouped = _group_by_component(records)
-    if len(grouped) < 2:
-        return []
     total_input = _total(records, _INPUT)
     ordered = sorted(grouped.items(), key=lambda item: -_total(item[1], _INPUT))
+    rows: list[str] = []
+    split = False
+    for component, runs in ordered:
+        rows.append(f"    {_component_row(component, runs, total_input)}")
+        hook_rows = _hook_rows(runs, total_input)
+        split = split or bool(hook_rows)
+        rows.extend(hook_rows)
+    if len(grouped) < 2 and not split:
+        return []
     # Four spaces, like every other section row: the heading owns two, and a
     # header indented to two sits over rows indented to four.
     header = (
         f"    {'component':<{_COMPONENT_WIDTH}}{'runs':>6}{'input':>10}"
         f"{'output':>10}{'share':>7}"
     )
-    rows: list[str] = []
-    for component, runs in ordered:
-        rows.append(f"    {_component_row(component, runs, total_input)}")
-        rows.extend(_hook_rows(runs, total_input))
     return ["  Who spent it", header, *rows]
 
 
