@@ -116,14 +116,14 @@ def _agent(*outputs: str):
     return agent
 
 
-async def _compress(agent, history, **kwargs) -> list:
+async def _compress(agent, history, limiter=None, **kwargs) -> list:
     # Threshold 8000 tokens, so the summarizer never chunks these fakes and the
     # message window is what decides the split: the newest turn stays verbatim.
     return await summarize_history(
         history,
         agent=agent,
         summary_window=2,
-        limiter=CharLimiter(),
+        limiter=limiter or CharLimiter(),
         conversational_token_threshold=8000,
         **kwargs,
     )
@@ -257,23 +257,47 @@ async def test_the_snapshot_retry_is_one_call_even_when_the_reply_is_long():
 
 
 @pytest.mark.asyncio
-async def test_the_snapshot_retry_fits_its_threshold_on_the_way_in():
-    """The short path bounds what the model answers, not the prompt it is handed.
+async def test_the_snapshot_retry_sends_the_reply_whole():
+    """The snapshot is written from the whole reply or not at all.
 
-    A reply near the threshold plus the instruction is a request the provider
-    rejects for length — the retry failing in the case it was added for. So the
-    reply is fitted to the room the instruction leaves, and the instruction
-    survives whole: it is the one thing the model cannot infer from its reply.
+    Clipping the reply to the room an instruction leaves drops whatever sat in
+    the middle, and a decision halfway down a summary is exactly the fact the
+    next agent needs. The rewrite that comes back is then accepted as the
+    handoff while missing it, which is worse than no retry.
     """
-    long_prose = "Summary content\n" + "y" * 60_000
+    middle = "DECISION: keep the migration on hold\n"
+    long_prose = "Summary content\n" + "y" * 20_000 + middle + "y" * 20_000
     agent = _agent(long_prose, _snapshot("it"), "spare")
 
     await _compress(agent, _history())
 
     sent = agent.run.call_args_list[1].args[0]
-    assert len(sent) // CHARS_PER_TOKEN <= 8000
+    assert middle in sent
     assert "Rewrite it as exactly one <state_snapshot>" in sent
-    assert "Summary content" in sent
+
+
+class TightWindowLimiter(CharLimiter):
+    """A request budget smaller than the retry's instruction alone."""
+
+    def get_effective_context_window(self, model=None) -> int:
+        return 100
+
+
+@pytest.mark.asyncio
+async def test_the_snapshot_retry_is_skipped_when_the_request_cannot_fit():
+    """One call that fits, or none: a request the provider refuses is no retry.
+
+    The budget measured is the model's window, not the summary threshold, so the
+    retry is dropped only when the instruction plus the whole reply overruns what
+    the model can be sent. The reply already in hand is kept, which is what a
+    compaction without a retry would have left.
+    """
+    agent = _agent("Summary content only", _snapshot("it"))
+
+    history = await _compress(agent, _history(), limiter=TightWindowLimiter())
+
+    assert agent.run.await_count == 1  # the summary; the retry is skipped
+    assert "Summary content only" in _summary_text(history)
 
 
 @pytest.mark.asyncio

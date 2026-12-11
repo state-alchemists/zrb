@@ -52,7 +52,6 @@ from zrb.llm.engine.summarizer.text_summarizer import (
     summarize_short_text,
     summarize_text_plain,
 )
-from zrb.llm.engine.summarizer.tool_result_pruner import clip_text_both_ends
 from zrb.llm.engine.summarizer.verbatim_archive import (
     archive_verbatim_history,
     conversation_key,
@@ -1159,13 +1158,6 @@ def _is_state_snapshot_well_formed(summary_text: str) -> bool:
     return _snapshot_problem(summary_text) == ""
 
 
-# The fitter measures the text it keeps separately from the marker it puts
-# between the two ends, so a token or two can round over the budget it was
-# given. The retry's promise is that the request fits the threshold, so the
-# instruction's own room carries that much slack.
-_RETRY_FIT_SLACK_TOKENS = 8
-
-
 async def _rewrite_malformed_snapshot(
     summary_text: str,
     problem: str,
@@ -1188,12 +1180,15 @@ async def _rewrite_malformed_snapshot(
     chunk summaries — a reply the retry cannot use, for three calls instead of
     one.
 
-    The reply is fitted to what the instruction leaves rather than sent whole:
-    the short path bounds the model's answer, not its input, and a reply near
-    the threshold plus the instruction is a request the provider rejects for
-    length — the retry failing in the case it was added for. Both ends of the
-    reply are kept, since a snapshot's conclusion sits at its end as often as
-    its subject at its start.
+    The reply goes whole or not at all. Cutting it to fit a smaller prompt
+    drops whatever sat in the middle — an unresolved decision is as likely to be
+    halfway down as at either end — and the snapshot written from what is left is
+    then accepted as the handoff while missing it. So the request is measured
+    against the budget a request actually has: the model's window, not
+    `conversational_token_threshold`, which is the size the summary should end up
+    rather than the size of the call that produces it. When instruction and reply
+    together do not fit, the retry is skipped and the caller keeps the reply it
+    already has — the behaviour of a compaction with no retry at all.
     """
     instruction = (
         "Your previous reply cannot be used as the conversation's state "
@@ -1204,15 +1199,12 @@ async def _rewrite_malformed_snapshot(
         "block — it is a set of notes for the agent that takes over, not a reply "
         "to the conversation."
     )
-    lead = f"{instruction}\n\n"
-    room = (
-        conversational_token_threshold
-        - limiter.count_tokens(lead)
-        - _RETRY_FIT_SLACK_TOKENS
-    )
-    body = clip_text_both_ends(summary_text, limiter, max(1, room))
+    request = f"{instruction}\n\n{summary_text}"
+    model = get_current_model() or CFG.LLM_MODEL
+    if limiter.count_tokens(request) > limiter.get_effective_context_window(model):
+        return ""
     rewritten = await summarize_short_text(
-        f"{lead}{body}", agent, limiter, conversational_token_threshold, spent
+        request, agent, limiter, conversational_token_threshold, spent
     )
     return rewritten.strip()
 
