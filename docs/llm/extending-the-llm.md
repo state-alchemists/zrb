@@ -74,16 +74,30 @@ The `Lsp*` tools are registered only when a supported language server is install
 
 | Tool | Function | Description |
 |------|----------|-------------|
-| `TodoWrite` | `write_todos` | Create or replace the session todo list (persisted to `~/.zrb/todos/<session>.json`). Replacing the full list subsumes per-item status updates and clearing. |
+| `TodoWrite` | `write_todos` | Create or replace the session todo list (persisted to `~/.zrb/todos/<session>.json`). Reach for it whenever the work has more than one step to track; it is the only place the user sees what is left, so it is written when the steps are chosen and refreshed at each status change. Replacing the full list subsumes per-item status updates and clearing. |
 | `TodoRead` | `get_todos` | Get the current todo list and progress summary. |
 | `EnterPlanMode` | `enter_plan_mode` | Switch to read-only plan mode: edits, shell commands and delegation are blocked; reading, searching and web research stay available. Interactive sessions only. |
 | `ExitPlanMode` | `exit_plan_mode` | Present the plan to the user for approval before any edits are made. Interactive sessions only. |
+
+### The Session Goal
+
+A goal is the completion contract for a job: an objective and the observable condition that says it is done. It is written down because the finish gate reads it — while the goal is open and inside its round budget, a turn that tries to end before `done_when` holds is continued against that condition instead of being accepted.
+
+| Tool | Function | Description |
+|------|----------|-------------|
+| `CreateGoal` | `create_goal` | Open the session's goal. Use it at the start of a job that will take more than one step, before the first change — and whenever the job can be stated as a condition, not only when the work looks large: a sweep of several fixes, a release, an audit the user will come back to. One goal per session. |
+| `UpdateGoal` | `update_goal` | Close the goal `complete` once `done_when` is met and verified, or `blocked` with the reason, or reopen it with `resume`. |
+| `ReadGoal` | `read_goal` | The open goal, its `done_when`, and the rounds used and remaining. Re-read it before reporting progress. |
+
+The goal is rendered into the live context every turn it is open, beside the todo block, so it is a standing fact rather than something the session saw once. A todo list answers how far the work is; the goal answers what finishing means. A long job usually wants both.
 
 ### MCP (Model Context Protocol)
 
 The assistant can connect to external MCP servers defined in `mcp-config.json`. See [MCP Support](mcp-support.md) for setup.
 
 ### Agent Delegation & Skills
+
+Reach for delegation when the units are separable: they can run in parallel, the result wants a fresh context (a diff or a claim checked cold), or there are three or more with a deliverable each. One voice, one decision, one file, or a chain where each step needs the last stays inline — free context is never a reason to keep a separable unit.
 
 | Tool | Description |
 |------|-------------|
