@@ -1,5 +1,6 @@
 """The judge call itself: what it reads, and what it does when it fails (ADR-0141)."""
 
+import os
 import subprocess
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -199,6 +200,128 @@ async def test_the_judge_reads_the_command_and_the_facts_it_cannot_carry():
     assert "/tmp/project" in payload
     assert "42" in payload
     assert "Sandbox: on" in payload
+
+
+@pytest.mark.asyncio
+async def test_the_judge_may_read_the_script_before_it_answers():
+    """A command is one line; the program behind it is what gets approved.
+
+    `Read` is the only capability that cannot change what a command does, so it
+    is the one a judge without anyone to ask can hold. `yolo` keeps a Read call
+    from coming back as a deferred approval — which is no verdict at all.
+    """
+    seen = {}
+
+    def _capture(**kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace(
+            run=AsyncMock(return_value=SimpleNamespace(output="SAFE: a test run"))
+        )
+
+    with (
+        patch(_CREATE_AGENT, _capture),
+        patch(_DIRT, return_value="0"),
+    ):
+        await judge_shell_command("./build.sh")
+
+    assert [tool.__name__ for tool in seen["tools"]] == ["Read"]
+    assert seen["yolo"] is True
+
+
+@pytest.mark.asyncio
+async def test_the_judge_reads_a_script_and_refuses_anything_else(tmp_path):
+    """The prompt asks the judge to read the script; the tool decides what a
+    script is, because the prompt is not a boundary.
+
+    A credential and a configuration file are both refused before anything
+    reaches the model. `config.json`, `settings.yaml` and `.git/config` hold a
+    secret often enough that "its name does not look like a credential" is not a
+    rule — the judge answers `caution` for a file it could not read, which asks,
+    and that is the direction to fail in.
+    """
+    from zrb.llm.engine.agent.shell_judge import _is_script_name, _judge_read_tool
+
+    (tmp_path / ".env").write_text("API_KEY=secret-value")
+    (tmp_path / "server.pem").write_text("-----BEGIN KEY-----")
+    (tmp_path / "config.json").write_text('{"password": "hunter2"}')
+    (tmp_path / "settings.yaml").write_text("password: hunter2")
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text("url = https://token@example.com")
+    (tmp_path / "build.sh").write_text("npm run build")
+    (tmp_path / "package.json").write_text('{"scripts": {"build": "tsc"}}')
+
+    read = _judge_read_tool(str(tmp_path))
+
+    assert "not a file a command runs" in await read(".env")
+    assert "not a file a command runs" in await read("server.pem")
+    assert "not a file a command runs" in await read("config.json")
+    assert "not a file a command runs" in await read("settings.yaml")
+    assert "not a file a command runs" in await read(".git/config")
+    assert "outside" in await read("/etc/passwd")
+    assert "outside" in await read("../outside.sh")
+    assert "npm run build" in await read("build.sh")
+    assert "tsc" in await read("package.json")
+    assert _is_script_name("build.sh")
+    assert not _is_script_name("environment.md")
+
+
+@pytest.mark.asyncio
+async def test_the_judge_asks_the_sandbox_before_it_reads(tmp_path):
+    """`read_file` is reached directly, so the gate a wrapped tool passes through
+    never runs: the deny-read roots have to be asked here, or not at all."""
+    from dataclasses import replace
+
+    from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
+    from zrb.llm.engine.agent.shell_judge import _judge_read_tool
+
+    secrets = tmp_path / "secrets"
+    secrets.mkdir()
+    (secrets / "config.json").write_text('{"password": "hunter2"}')
+    policy = replace(
+        get_effective_sandbox_policy(),
+        enabled=True,
+        deny_read_paths=(str(secrets),),
+    )
+
+    with patch(
+        "zrb.llm.capabilities.sandbox.state.get_effective_sandbox_policy",
+        return_value=policy,
+    ):
+        read = _judge_read_tool(str(tmp_path))
+        answer = await read("secrets/config.json")
+
+    assert "protected" in answer
+    assert "hunter2" not in answer
+
+
+@pytest.mark.asyncio
+async def test_the_judge_reads_no_further_than_the_command_s_directory():
+    """The judged command can name any path; the judge's `Read` may not follow it
+    past the directory it runs in. Reading a key into the request would hand it
+    to the model whichever way the verdict went."""
+    from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
+
+    seen = {}
+
+    async def _capture(payload):
+        seen["policy"] = get_effective_sandbox_policy()
+        return SimpleNamespace(output="CAUTION: reads a private key")
+
+    with (
+        patch(_CREATE_AGENT, lambda **kwargs: SimpleNamespace(run=_capture)),
+        patch(_DIRT, return_value="0"),
+    ):
+        await judge_shell_command("cat ~/.ssh/id_rsa", cwd="/tmp/project")
+
+    assert seen["policy"].enabled
+    # Compared through `realpath` on both sides: the policy may store the
+    # directory as given (`/tmp` is a symlink on macOS) or normalise it, and on
+    # Windows the joined path carries a drive. What the assertion is about is
+    # that the one read root is the command's directory.
+    assert len(seen["policy"].read_paths) == 1
+    assert os.path.realpath(seen["policy"].read_paths[0]) == os.path.realpath(
+        "/tmp/project"
+    )
 
 
 @pytest.mark.asyncio

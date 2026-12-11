@@ -11,6 +11,7 @@ share one extractor without importing the package that owns the other.
 """
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -102,6 +103,21 @@ def message_content_text(msg: object) -> str:
     )
 
 
+def _user_label(msg: object) -> str:
+    """`User [2026-12-11 08:20]` when the message carries its time, else `User`.
+
+    A summary with no times cannot say when a question was asked or a decision
+    made, which is what `<open_questions>` and `<next>` are built from; saying
+    a time it invented is worse. pydantic-ai stamps every message it builds, so
+    what arrives through a run has one; a message built by hand — an injected
+    context, a test — does not, and reads without one.
+    """
+    when = getattr(msg, "timestamp", None)
+    if not isinstance(when, datetime):
+        return "User"
+    return f"User [{when.astimezone().strftime('%Y-%m-%d %H:%M')}]"
+
+
 def model_request_to_text(
     msg: ModelRequest, tool_output_limit: int | None = None
 ) -> str:
@@ -114,19 +130,20 @@ def model_request_to_text(
     )
 
     parts = []
+    label = _user_label(msg)
     for p in getattr(msg, "parts", []):
         if isinstance(p, UserPromptPart):
             content = p.content
             if isinstance(content, str):
-                parts.append(f"User: {content}")
+                parts.append(f"{label}: {content}")
             elif isinstance(content, Sequence):
                 for item in content:
                     if isinstance(item, str):
-                        parts.append(f"User: {item}")
+                        parts.append(f"{label}: {item}")
                     else:
                         parts.append(format_multimodal_item(item))
             else:
-                parts.append(f"User: {str(content)}")
+                parts.append(f"{label}: {str(content)}")
         elif isinstance(p, ToolReturnPart):
             if p.content is not None:
                 clipped = _clip_tool_output(p.content, tool_output_limit)

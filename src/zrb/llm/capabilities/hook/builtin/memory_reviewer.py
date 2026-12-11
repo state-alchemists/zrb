@@ -435,7 +435,8 @@ def _day_note(context: "HookContext") -> str:
     if entry is None:
         return (
             f"Today is `{day}`, and {span}. It has no diary "
-            "entry yet: `claim` and `body` create one."
+            "entry yet: `claim` and `body` create one. A handover is one line "
+            f"of at most {CFG.LLM_MEMORY_HANDOVER_MAX_CHARS} characters."
         )
     limit = body_limit(KIND_DIARY)
     at = compact_at(KIND_DIARY)
@@ -444,7 +445,8 @@ def _day_note(context: "HookContext") -> str:
         f"Today is `{day}` and {span}; its page holds "
         f"{len(entry.body)} of {limit} characters and is compacted from {at}, so "
         f"{max(room, 0)} remain below that. A paragraph that would carry it past "
-        "is written back as the whole day, not appended."
+        "is written back as the whole day, not appended. A handover is one line "
+        f"of at most {CFG.LLM_MEMORY_HANDOVER_MAX_CHARS} characters."
     )
     if room > _DAY_APPEND_RESERVE:
         return head
