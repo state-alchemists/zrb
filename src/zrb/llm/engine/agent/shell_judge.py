@@ -228,7 +228,7 @@ def _judge_read_tool(directory: str) -> "Callable[..., Awaitable[object]]":
                 f"Error: '{path}' is outside {root}. [SYSTEM SUGGESTION]: Do not "
                 "retry; judge the command from its own line."
             )
-        if _names_a_secret(resolved):
+        if _is_credential_name(resolved):
             return (
                 f"Error: '{path}' names a credential file. [SYSTEM SUGGESTION]: "
                 "Do not retry; judge the command from its own line."
@@ -253,7 +253,7 @@ def _judge_read_tool(directory: str) -> "Callable[..., Awaitable[object]]":
     return read_for_judge
 
 
-def _names_a_secret(path: str) -> bool:
+def _is_credential_name(path: str) -> bool:
     """Whether a file's name is one a credential is conventionally kept under.
 
     Judging a command never needs these, and the cost of being wrong is one more

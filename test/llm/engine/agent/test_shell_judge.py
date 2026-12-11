@@ -237,7 +237,7 @@ async def test_the_judge_refuses_a_credential_and_a_path_outside_the_directory(
     anything reaches the model — the judge answers `caution` for a script it
     could not read, which asks, and that is the direction to fail in.
     """
-    from zrb.llm.engine.agent.shell_judge import _judge_read_tool, _names_a_secret
+    from zrb.llm.engine.agent.shell_judge import _is_credential_name, _judge_read_tool
 
     (tmp_path / ".env").write_text("API_KEY=secret-value")
     (tmp_path / "server.pem").write_text("-----BEGIN KEY-----")
@@ -250,8 +250,8 @@ async def test_the_judge_refuses_a_credential_and_a_path_outside_the_directory(
     assert "outside" in await read("/etc/passwd")
     assert "outside" in await read("../outside.sh")
     assert "npm run build" in await read("build.sh")
-    assert _names_a_secret("/repo/.env.local")
-    assert not _names_a_secret("/repo/environment.md")
+    assert _is_credential_name("/repo/.env.local")
+    assert not _is_credential_name("/repo/environment.md")
 
 
 @pytest.mark.asyncio
