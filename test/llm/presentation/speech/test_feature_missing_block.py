@@ -72,6 +72,122 @@ async def test_a_reply_that_wanted_a_block_is_told_about_it_next_turn(caplog):
 
 
 @pytest.mark.asyncio
+async def test_a_reply_that_answers_in_text_is_told_to_call_the_tool(caplog):
+    """The run takes a string where the shape was asked for, cuts a line from
+    it, and records that in `spoken_from_body` — so the hook knows how the reply
+    arrived without reading it, and names the call and its two parameters."""
+    session = _session()
+
+    await session.handle_stop(
+        _stop(
+            "The parser is fixed and the suite is green. " + "Detail. " * 40,
+            spoken="The parser is fixed and the suite is green.",
+            spoken_from_body=True,
+            output="The parser is fixed and the suite is green. " + "Detail. " * 40,
+            emotion="",
+        )
+    )
+
+    context = session.create_live_context()
+    assert "answered in text" in context
+    assert "`spoken`" in context
+    assert "did not end with a line for the ear" not in context
+    assert any("came back as text" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_a_short_text_answer_is_told_too():
+    """Nothing about the miss depends on length: a one-line answer came back as
+    text just the same, so the short-reply exemption must not leave it without
+    a word."""
+    session = _session()
+
+    await session.handle_stop(
+        _stop(
+            "Done.",
+            spoken="Done.",
+            spoken_from_body=True,
+            output="Done.",
+            emotion="",
+        )
+    )
+
+    assert "answered in text" in session.create_live_context()
+
+
+@pytest.mark.asyncio
+async def test_a_call_whose_body_names_the_tag_is_not_told_to_call_it():
+    """The call was made: its body merely talks about the tag. Nothing in the
+    payload says the answer arrived as text, so the notice stays away — reading
+    the rendered body would turn an example into a fault."""
+    session = _session()
+    shown = "Here is the shape:\n\n<final_result>\nDone.\n</final_result>"
+
+    await session.handle_stop(
+        _stop(
+            shown,
+            spoken="Here is the shape.",
+            spoken_from_body=False,
+            output='final_result({"spoken": "Here is the shape.", ...})',
+            emotion="",
+        )
+    )
+
+    context = session.create_live_context()
+    assert "answered in text" not in context
+    assert "did not end with a line for the ear" not in context
+
+
+@pytest.mark.asyncio
+async def test_a_reply_that_quotes_the_tag_is_told_about_the_line_only():
+    """A long reply that names the tag in code came back with no voice fields at
+    all, so the notice stays the one about the missing line."""
+    session = _session()
+
+    await session.handle_stop(
+        _stop("A long enough answer. " * 20 + "\n\nThe tool is `<final_result>`.")
+    )
+
+    context = session.create_live_context()
+    assert "did not end with a line for the ear" in context
+    assert "answered in text" not in context
+
+
+@pytest.mark.asyncio
+async def test_a_text_answer_with_no_line_at_all_is_told_too():
+    """A reply that is all table or code leaves the run with no line to cut, so
+    `spoken` is `None` and the hook takes the prose branch rather than the
+    structured one. The miss is still the call, not the block."""
+    session = _session()
+
+    await session.handle_stop(
+        _stop(
+            "| item | cost |\n| --- | --- |\n| a | 1 |",
+            spoken=None,
+            spoken_from_body=True,
+        )
+    )
+
+    context = session.create_live_context()
+    assert "answered in text" in context
+    assert "did not end with a line for the ear" not in context
+
+
+@pytest.mark.asyncio
+async def test_a_structured_reply_that_quotes_the_tag_is_not_told_off():
+    """A reply talking about the tool names the tag in code; it is not the
+    fault, and a notice here would send it chasing one it did not commit."""
+    session = _session()
+    shown = "Name it ``<final_result>`` when you write about the call."
+
+    await session.handle_stop(
+        _stop(shown, spoken="Call the tool, not the tag.", output=shown)
+    )
+
+    assert "answered in text" not in session.create_live_context()
+
+
+@pytest.mark.asyncio
 async def test_a_reply_that_leaves_its_block_open_is_told_about_it_next_turn():
     """A block left open is read as the rest of the reply too, so the detail the
     block was for reaches the ear — the miss a block exists to stop."""
@@ -165,7 +281,7 @@ async def test_a_reply_while_speech_is_off_is_not_noticed():
     await session.handle_stop(_stop("A long enough answer. " * 20))
 
     session.speaker.is_enabled = True
-    assert "did not end with a line for the ear" not in session.create_live_context()
+    assert "answered in text" not in session.create_live_context()
 
 
 @pytest.mark.asyncio
@@ -212,9 +328,11 @@ async def test_the_notice_is_on_by_default_and_the_knob_reads_cfg(monkeypatch, c
     await session.handle_stop(_stop("A long enough answer. " * 20))
 
     assert "did not end with a line for the ear" not in session.create_live_context()
+    assert "answered in text" not in session.create_live_context()
     assert not any(
         "did not end with a line for the ear" in r.getMessage() for r in caplog.records
     )
+    assert not any("came back as text" in r.getMessage() for r in caplog.records)
 
 
 @pytest.mark.asyncio
@@ -237,29 +355,6 @@ async def test_a_cancelled_turn_replaces_the_note():
 
 
 @pytest.mark.asyncio
-async def test_a_line_cut_from_the_body_is_told_about_it_next_turn(caplog):
-    """A prose answer reaches the hook already shaped: the run fills `spoken`
-    from the body, so `_note_reply` never runs. That line was not the model's to
-    write, and `spoken_from_body` is what tells it from one that was."""
-    session = _session()
-
-    await session.handle_stop(
-        _stop(
-            "The parser is fixed and the tests pass.",
-            spoken="The parser is fixed and the tests pass.",
-            spoken_from_body=True,
-            output="The parser is fixed and the tests pass.",
-            emotion="",
-        )
-    )
-
-    assert "did not end with a line for the ear" in session.create_live_context()
-    assert any(
-        "did not end with a line for the ear" in r.getMessage() for r in caplog.records
-    )
-
-
-@pytest.mark.asyncio
 async def test_a_line_the_model_wrote_is_not_told_about():
     """The shape was answered, so there is no miss to report."""
     session = _session()
@@ -274,7 +369,9 @@ async def test_a_line_the_model_wrote_is_not_told_about():
         )
     )
 
-    assert "did not end with a line for the ear" not in session.create_live_context()
+    context = session.create_live_context()
+    assert "answered in text" not in context
+    assert "did not end with a line for the ear" not in context
 
 
 @pytest.mark.asyncio
@@ -291,9 +388,11 @@ async def test_a_cut_line_is_not_noticed_when_the_notice_is_switched_off(caplog)
     )
 
     assert "did not end with a line for the ear" not in session.create_live_context()
+    assert "answered in text" not in session.create_live_context()
     assert not any(
         "did not end with a line for the ear" in r.getMessage() for r in caplog.records
     )
+    assert not any("came back as text" in r.getMessage() for r in caplog.records)
 
 
 @pytest.mark.asyncio
@@ -312,4 +411,4 @@ async def test_a_cut_line_while_speech_is_off_is_not_noticed():
     )
 
     session.speaker.is_enabled = True
-    assert "did not end with a line for the ear" not in session.create_live_context()
+    assert "answered in text" not in session.create_live_context()
