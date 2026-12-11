@@ -15,6 +15,7 @@ from zrb.llm.capabilities.prompt.live_context.context import render_carried_cont
 from zrb.llm.capabilities.skill.reattach import build_reattach_message
 from zrb.llm.contracts.config.limiter import LLMLimiter, is_pinned
 from zrb.llm.contracts.config.limiter import llm_limiter as default_llm_limiter
+from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
 from zrb.llm.contracts.shared.agent_state import get_current_model, get_current_ui
 from zrb.llm.contracts.shared.message import (
     ensure_alternating_roles,
@@ -1184,11 +1185,14 @@ async def _rewrite_malformed_snapshot(
     drops whatever sat in the middle — an unresolved decision is as likely to be
     halfway down as at either end — and the snapshot written from what is left is
     then accepted as the handoff while missing it. So the request is measured
-    against the budget a request actually has: the model's window, not
-    `conversational_token_threshold`, which is the size the summary should end up
-    rather than the size of the call that produces it. When instruction and reply
-    together do not fit, the retry is skipped and the caller keeps the reply it
-    already has — the behaviour of a compaction with no retry at all.
+    against the budget a request actually has: the window of the model that will
+    answer, not `conversational_token_threshold`, which is the size the summary
+    should end up rather than the size of the call that produces it, and not the
+    conversation's model, which is a different one whenever a small model is
+    configured for summarising. The answer is written out of the same window, so
+    its room is kept back. When instruction and reply together do not fit, the
+    retry is skipped and the caller keeps the reply it already has — the
+    behaviour of a compaction with no retry at all.
     """
     instruction = (
         "Your previous reply cannot be used as the conversation's state "
@@ -1200,8 +1204,10 @@ async def _rewrite_malformed_snapshot(
         "to the conversation."
     )
     request = f"{instruction}\n\n{summary_text}"
-    model = get_current_model() or CFG.LLM_MODEL
-    if limiter.count_tokens(request) > limiter.get_effective_context_window(model):
+    model = getattr(agent, "model", None) or resolve_configured_small_model()
+    window = limiter.get_effective_context_window(model)
+    room = window - conversational_token_threshold
+    if room <= 0 or limiter.count_tokens(request) > room:
         return ""
     rewritten = await summarize_short_text(
         request, agent, limiter, conversational_token_threshold, spent

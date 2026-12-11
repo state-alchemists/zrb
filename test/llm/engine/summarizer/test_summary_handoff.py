@@ -276,6 +276,32 @@ async def test_the_snapshot_retry_sends_the_reply_whole():
     assert "Rewrite it as exactly one <state_snapshot>" in sent
 
 
+class ModelAwareLimiter(CharLimiter):
+    """A window that depends on which model will answer the request."""
+
+    def get_effective_context_window(self, model=None) -> int:
+        name = getattr(model, "model_name", None)
+        name = name if isinstance(name, str) else str(model)
+        return 8100 if "tiny" in name else 200_000
+
+
+@pytest.mark.asyncio
+async def test_the_retry_measures_the_window_of_the_model_that_answers():
+    """The conversation's model is not the summariser's when a small one is set.
+
+    A window read from the chat's model lets through a request the small
+    summariser cannot take, and the rejection lands in the same `gather` that
+    keeps the malformed reply — the retry failing in the case it was added for.
+    """
+    agent = _agent("Summary content only", _snapshot("it"))
+    agent.model = "ollama:tiny-summarizer"
+
+    history = await _compress(agent, _history(), limiter=ModelAwareLimiter())
+
+    assert agent.run.await_count == 1  # the summary; the retry does not fit
+    assert "Summary content only" in _summary_text(history)
+
+
 class TightWindowLimiter(CharLimiter):
     """A request budget smaller than the retry's instruction alone."""
 
