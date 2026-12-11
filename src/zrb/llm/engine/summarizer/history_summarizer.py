@@ -1160,7 +1160,7 @@ def _is_state_snapshot_well_formed(summary_text: str) -> bool:
     return _snapshot_problem(summary_text) == ""
 
 
-async def _agent_prompt_tokens(agent: Any, limiter: "LLMLimiter") -> int:
+async def _agent_prompt_tokens(agent: "Agent[None, str]", limiter: "LLMLimiter") -> int:
     """What the agent's own instructions cost before the reply is added.
 
     A retry is a request like any other: the window holds the system prompt,
@@ -1169,7 +1169,7 @@ async def _agent_prompt_tokens(agent: Any, limiter: "LLMLimiter") -> int:
     a request the provider refuses for length — and the refusal lands in the
     `gather` that keeps the malformed reply.
     """
-    resolve: "Callable[[], Any] | None" = getattr(agent, "system_prompt_parts", None)
+    resolve: "Callable[[], object] | None" = getattr(agent, "system_prompt_parts", None)
     if resolve is None or not callable(resolve):
         return 0
     pending = resolve()
@@ -1178,7 +1178,9 @@ async def _agent_prompt_tokens(agent: Any, limiter: "LLMLimiter") -> int:
     if not inspect.isawaitable(pending):
         return 0
     parts = await pending
-    return sum(limiter.count_tokens(getattr(part, "content", "")) for part in parts)
+    return sum(
+        limiter.count_tokens(str(getattr(part, "content", ""))) for part in parts
+    )
 
 
 async def _rewrite_malformed_snapshot(
