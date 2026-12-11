@@ -7,6 +7,7 @@ drives `summarize_history` with fakes that answer badly and asserts on what the
 agent was actually sent.
 """
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -92,6 +93,9 @@ def _history() -> list:
 def _agent(*outputs: str):
     agent = MagicMock()
     agent.run = AsyncMock(side_effect=[MagicMock(output=out) for out in outputs])
+    # The retry reserves what the agent's own instructions cost; these fakes
+    # carry none.
+    agent.system_prompt_parts = AsyncMock(return_value=[])
     return agent
 
 
@@ -186,6 +190,33 @@ class TightWindowLimiter(CharLimiter):
 
     def get_effective_context_window(self, model=None) -> int:
         return 100
+
+
+class PromptHeavyLimiter(CharLimiter):
+    """A window that fits the answer and the reply, but not the instructions too."""
+
+    def get_effective_context_window(self, model=None) -> int:
+        return 9000
+
+
+@pytest.mark.asyncio
+async def test_the_retry_counts_the_prompt_the_summariser_carries():
+    """The window holds the system prompt as well as the instruction and reply.
+
+    A budget of window minus answer alone lets a request through that overruns
+    once the agent's own instructions are added — the provider refuses it, and
+    the refusal lands in the `gather` that keeps the malformed reply. The runner
+    reserves the same quantity before it fits a history.
+    """
+    agent = _agent("Summary content only", _snapshot("it"))
+    agent.system_prompt_parts = AsyncMock(
+        return_value=[SimpleNamespace(content="s" * 4000)]  # 1000 tokens
+    )
+
+    history = await _compress(agent, _history(), limiter=PromptHeavyLimiter())
+
+    assert agent.run.await_count == 1  # no room left for the retry
+    assert "Summary content only" in _summary_text(history)
 
 
 @pytest.mark.asyncio

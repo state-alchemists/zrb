@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
@@ -1159,6 +1160,27 @@ def _is_state_snapshot_well_formed(summary_text: str) -> bool:
     return _snapshot_problem(summary_text) == ""
 
 
+async def _agent_prompt_tokens(agent: Any, limiter: "LLMLimiter") -> int:
+    """What the agent's own instructions cost before the reply is added.
+
+    A retry is a request like any other: the window holds the system prompt,
+    the instruction, the reply and the answer. The runner reserves the same
+    quantity before it fits a history, so a budget that forgets it lets through
+    a request the provider refuses for length — and the refusal lands in the
+    `gather` that keeps the malformed reply.
+    """
+    resolve: "Callable[[], Any] | None" = getattr(agent, "system_prompt_parts", None)
+    if resolve is None or not callable(resolve):
+        return 0
+    pending = resolve()
+    # A stand-in agent answers with something that is not a coroutine; it
+    # carries no instructions, which is what the empty sum says.
+    if not inspect.isawaitable(pending):
+        return 0
+    parts = await pending
+    return sum(limiter.count_tokens(getattr(part, "content", "")) for part in parts)
+
+
 async def _rewrite_malformed_snapshot(
     summary_text: str,
     problem: str,
@@ -1189,8 +1211,11 @@ async def _rewrite_malformed_snapshot(
     answer, not `conversational_token_threshold`, which is the size the summary
     should end up rather than the size of the call that produces it, and not the
     conversation's model, which is a different one whenever a small model is
-    configured for summarising. The answer is written out of the same window, so
-    its room is kept back. When instruction and reply together do not fit, the
+    configured for summarising. Three things are taken out of the window before
+    the reply is measured: the answer, which is written out of that same window;
+    the agent's own system prompt, which the runner reserves in the same way
+    before it fits a history; and nothing else, because the request carries no
+    history. When instruction and reply together do not fit what is left, the
     retry is skipped and the caller keeps the reply it already has — the
     behaviour of a compaction with no retry at all.
     """
@@ -1206,7 +1231,11 @@ async def _rewrite_malformed_snapshot(
     request = f"{instruction}\n\n{summary_text}"
     model = getattr(agent, "model", None) or resolve_configured_small_model()
     window = limiter.get_effective_context_window(model)
-    room = window - conversational_token_threshold
+    room = (
+        window
+        - conversational_token_threshold
+        - await _agent_prompt_tokens(agent, limiter)
+    )
     if room <= 0 or limiter.count_tokens(request) > room:
         return ""
     rewritten = await summarize_short_text(
