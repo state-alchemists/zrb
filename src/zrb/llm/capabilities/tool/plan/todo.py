@@ -403,6 +403,12 @@ async def write_todos(
     Creates or replaces the session todo list.
     To advance status, call again with the full list (replace=True).
 
+    Reach for it whenever the work has more than one step to track — a sweep
+    over several files, a review whose findings still have to be fixed, a build
+    running while other work continues. It is the only place the user sees what
+    is left, so it is written when the steps are chosen and refreshed at each
+    status change; a list left stale reads as work that stopped.
+
     Mark an item `completed` only once its work is done *and* verified — the
     test run, the read-back, the grep. Never on intent, and never because the
     edit that should accomplish it has landed. An item whose verification is

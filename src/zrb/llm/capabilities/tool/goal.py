@@ -103,8 +103,12 @@ def create_create_goal_tool(goal_manager: GoalManager | None = None):
         accomplish, and the observable condition that says it is done.
 
         Use it at the start of a job that will take more than one step, before
-        the first change. While the goal is open and inside its round budget,
-        the finish gate continues the turn against `done_when` instead of
+        the first change — and reach for it whenever the job can be stated as a
+        condition, not only when the work looks large: a sweep of several fixes,
+        a release, an audit the user will come back to. A session without a goal
+        is judged turn by turn, so a job that needs more than one turn to finish
+        has nothing holding it open. While the goal is open and inside its round
+        budget, the finish gate continues the turn against `done_when` instead of
         judging it. One goal per session: finish or block the open one with
         `UpdateGoal` before creating another.
         """
