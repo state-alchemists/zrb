@@ -37,6 +37,7 @@ import os
 import re
 import subprocess
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
@@ -81,6 +82,14 @@ _MAX_COMMAND_CHARS = 10_000
 # `git status` is read to give the judge the one fact the command cannot carry:
 # whether a destructive git operation has anything to destroy.
 _GIT_STATUS_TIMEOUT_SECONDS = 2.0
+
+# Names a credential is conventionally kept under. The judge refuses these
+# before the file reaches the model: judging a command never needs one, and the
+# cost of being wrong is one more prompt.
+_SECRET_BASENAMES = frozenset(
+    {".env", ".netrc", ".npmrc", ".pgpass", ".htpasswd", "credentials"}
+)
+_SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".jks", ".kdbx", ".asc")
 
 # What the model is asked to answer: one of three words, then a colon.
 _VERDICT_LINE = re.compile(
@@ -186,17 +195,79 @@ def verdict_from_output(output: object) -> ShellVerdict:
     )
 
 
+def _judge_read_tool(directory: str) -> "Callable[..., Awaitable[object]]":
+    """A `Read` that opens the file a command runs, and refuses a credential.
+
+    Two deterministic rules, since the prompt is not a boundary. The path must
+    resolve inside *directory*, and its name must not be one a secret is kept
+    under. Neither is a guess about what the command needs: a judge that cannot
+    read a script answers `caution`, which asks — and a judge that reads `.env`
+    has put a secret into a model request for nothing.
+
+    `realpath` both before and after the join, so a symlink out of the directory
+    is answered the same way a `../` is.
+    """
+    # lazy: zrb internal (heavy via transitive) — the file tools load the
+    # permission layer, which the engine itself loads.
+    from zrb.llm.capabilities.sandbox.fs_policy import is_read_within
+    from zrb.llm.capabilities.tool.file.read import read_file
+
+    root = os.path.realpath(directory)
+
+    # Unannotated like `read_file` itself, whose answer is a string or a
+    # `ToolReturn` when the file is an image.
+    async def read_for_judge(
+        path: str, start_line: int = 1, end_line: int = -1, purpose: str = ""
+    ):
+        """Reads a text file in the command's working directory.
+        Credential files and paths outside the directory are refused."""
+        resolved = os.path.realpath(os.path.join(root, os.path.expanduser(path)))
+        if not is_read_within(resolved, root):
+            return (
+                f"Error: '{path}' is outside {root}. [SYSTEM SUGGESTION]: Do not "
+                "retry; judge the command from its own line."
+            )
+        if _names_a_secret(resolved):
+            return (
+                f"Error: '{path}' names a credential file. [SYSTEM SUGGESTION]: "
+                "Do not retry; judge the command from its own line."
+            )
+        return await read_file(
+            path=resolved,
+            start_line=start_line,
+            end_line=end_line,
+            purpose=purpose,
+        )
+
+    read_for_judge.__name__ = "Read"
+    return read_for_judge
+
+
+def _names_a_secret(path: str) -> bool:
+    """Whether a file's name is one a credential is conventionally kept under.
+
+    Judging a command never needs these, and the cost of being wrong is one more
+    prompt: `caution` for a command whose target could not be read.
+    """
+    name = os.path.basename(path).lower()
+    return (
+        name in _SECRET_BASENAMES
+        or name.startswith(".env.")
+        or name.startswith("id_rsa")
+        or name.startswith("id_ed25519")
+        or name.endswith(_SECRET_SUFFIXES)
+    )
+
+
 def _judge_read_boundary(directory: str) -> "AbstractContextManager[None]":
-    """`Read` for the judge, confined to the directory the command runs in.
+    """The run's sandbox, with reads confined to the directory the command runs in.
 
-    The judge is given the file a command executes, and nothing else. A judged
-    `cat ~/.ssh/id_rsa` names a path outside that directory, and the call is
-    refused rather than answered: reading a key into the request hands it to the
-    model whichever way the verdict goes. The deny-read roots stay in force on
-    top of the list, so a key kept inside the project is still a key.
-
-    The sandbox is switched on for this one run even where the deployment leaves
-    its chats uncontained — a boundary a setting can silently undo is not one.
+    The wrapper above refuses what the judge must not read; this is the floor
+    under it, and the one that still holds if the tool list ever changes. The
+    deny-read roots stay in force either way, so a key kept in the project is
+    still a key. The sandbox is switched on for this one run even where the
+    deployment leaves its chats uncontained — a boundary a setting can silently
+    undo is not one.
     """
     # lazy: zrb internal (heavy via transitive)
     from zrb.llm.capabilities.sandbox.state import (
@@ -230,17 +301,14 @@ async def judge_shell_command(
             reason=f"too long to judge ({len(text)} characters)",
         )
     try:
-        # lazy: zrb internal (heavy via transitive) — the file tools load the
-        # permission layer, which the engine itself loads.
-        from zrb.llm.capabilities.tool.file.read import read_file
-
+        directory = os.path.abspath(cwd or os.getcwd())
         agent = create_agent(
             model=resolve_configured_small_model(model),
             system_prompt=get_prompt("shell_judge"),
             output_type=JudgeVerdict,
             # The script a command runs says more about it than the line does,
             # and reading is the one capability that cannot change anything.
-            tools=[read_file],
+            tools=[_judge_read_tool(directory)],
             # Its own call, with nobody to ask: a deferred approval would come
             # back as no verdict at all.
             yolo=True,
@@ -248,7 +316,7 @@ async def judge_shell_command(
         )
         payload, facts = await asyncio.to_thread(_build_payload, text, cwd, sandbox_off)
         started_at = time.monotonic()
-        with _judge_read_boundary(os.path.abspath(cwd or os.getcwd())):
+        with _judge_read_boundary(directory):
             result = await asyncio.wait_for(
                 agent.run(payload), timeout=JUDGE_TIMEOUT_SECONDS
             )

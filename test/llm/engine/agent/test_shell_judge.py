@@ -209,8 +209,6 @@ async def test_the_judge_may_read_the_script_before_it_answers():
     is the one a judge without anyone to ask can hold. `yolo` keeps a Read call
     from coming back as a deferred approval — which is no verdict at all.
     """
-    from zrb.llm.capabilities.tool.file.read import read_file
-
     seen = {}
 
     def _capture(**kwargs):
@@ -225,8 +223,35 @@ async def test_the_judge_may_read_the_script_before_it_answers():
     ):
         await judge_shell_command("./build.sh")
 
-    assert seen["tools"] == [read_file]
+    assert [tool.__name__ for tool in seen["tools"]] == ["Read"]
     assert seen["yolo"] is True
+
+
+@pytest.mark.asyncio
+async def test_the_judge_refuses_a_credential_and_a_path_outside_the_directory(
+    tmp_path,
+):
+    """The prompt asks the judge to stay put; the tool is what enforces it.
+
+    A workspace `.env` and a path out of the directory are both refused before
+    anything reaches the model — the judge answers `caution` for a script it
+    could not read, which asks, and that is the direction to fail in.
+    """
+    from zrb.llm.engine.agent.shell_judge import _judge_read_tool, _names_a_secret
+
+    (tmp_path / ".env").write_text("API_KEY=secret-value")
+    (tmp_path / "server.pem").write_text("-----BEGIN KEY-----")
+    (tmp_path / "build.sh").write_text("npm run build")
+
+    read = _judge_read_tool(str(tmp_path))
+
+    assert "credential" in await read(".env")
+    assert "credential" in await read("server.pem")
+    assert "outside" in await read("/etc/passwd")
+    assert "outside" in await read("../outside.sh")
+    assert "npm run build" in await read("build.sh")
+    assert _names_a_secret("/repo/.env.local")
+    assert not _names_a_secret("/repo/environment.md")
 
 
 @pytest.mark.asyncio
