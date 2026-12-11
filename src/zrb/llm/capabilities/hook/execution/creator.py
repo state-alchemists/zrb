@@ -420,9 +420,10 @@ async def run_llm_hook(
         escaping = _escapes_read_boundary(tools, read_paths)
         if escaping is not None:
             message = (
-                f"'{escaping}' reaches past this hook's read boundary: a command or "
-                "a delegate runs tools the allow-list does not cover. Drop it, or "
-                "drop `read_paths` and let the deployment's sandbox decide."
+                f"'{escaping}' reaches past this hook's read boundary: a command, "
+                "a delegate, or a tool that declares no capability reads what the "
+                "allow-list does not cover. Drop it, or drop `read_paths` and let "
+                "the deployment's sandbox decide."
             )
             logger.error(f"Refusing {kind} hook: {message}")
             return HookResult(success=False, output=message)
@@ -518,11 +519,17 @@ def _escapes_read_boundary(
     to read, and a delegate runs tools of its own under the same gap, so a hook
     that names a list may not keep either — announcing a boundary that a shell
     walks around is worse than having none, because a reader trusts it.
+
+    A tool declaring no capability is refused for the same reason from the other
+    end. The gate judges the path arguments it recognises, and a plugin or an MCP
+    server spells its own, so `UNKNOWN` reads as "may open whatever it likes" —
+    the one thing the list exists to prevent.
     """
     if not read_paths:
         return None
+    refusing = (Capability.EXECUTE, Capability.DELEGATE, Capability.UNKNOWN)
     for tool in tools or []:
-        if tool_capability(tool) in (Capability.EXECUTE, Capability.DELEGATE):
+        if tool_capability(tool) in refusing:
             return getattr(tool, "__name__", str(tool))
     return None
 

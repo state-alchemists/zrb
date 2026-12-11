@@ -115,3 +115,37 @@ async def test_a_shell_tool_without_a_read_list_still_runs(tmp_path):
     result = await _run_hook((), seen, tools=[shell])
     assert result.success is True
     assert seen == [None]
+
+
+@pytest.mark.asyncio
+async def test_a_read_list_refuses_an_untagged_tool(tmp_path):
+    """A tool declaring no capability is refused beside the shell.
+
+    The list is judged on the path arguments the sandbox recognises, and a
+    plugin or an MCP server spells its own, so an untagged tool may open what the
+    list does not cover. The refusal names it, so the author knows which one to
+    tag or drop.
+    """
+
+    def read_the_file() -> str:
+        return "contents"
+
+    seen: list = []
+    result = await _run_hook((str(tmp_path),), seen, tools=[read_the_file])
+    assert result.success is False
+    assert "read_the_file" in result.output
+    assert "read boundary" in result.output
+    assert seen == []
+
+
+@pytest.mark.asyncio
+async def test_an_untagged_tool_without_a_read_list_still_runs(tmp_path):
+    """No list, no boundary to escape: the deployment's own policy decides."""
+
+    def read_the_file() -> str:
+        return "contents"
+
+    seen: list = []
+    result = await _run_hook((), seen, tools=[read_the_file])
+    assert result.success is True
+    assert seen == [None]
