@@ -5,23 +5,15 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from zrb.llm.capabilities.permission import (
-    ALLOW,
-    ASK,
-    DENY,
-    Capability,
-    get_effective_policy,
-)
 from zrb.llm.contracts.config.model_resolver import resolve_configured_model
 from zrb.llm.contracts.shared.factory_resolver import resolve_factory_items
 from zrb.llm.engine.agent.run.error_classifier import retry_unless_permanent
-from zrb.llm.engine.agent.run.hard_asks import get_llm_tool_name, is_hard_ask_call
+from zrb.llm.engine.agent.run.skip_approval import create_skip_approval_decision
 from zrb.llm.engine.agent.run.tool_capabilities import (
     build_capability_map,
     register_tool_capabilities,
 )
 from zrb.util.attr import get_attr, get_bool_attr
-from zrb.util.signature import can_take_positional
 from zrb.util.string.name import get_random_name
 
 if TYPE_CHECKING:
@@ -105,68 +97,6 @@ def resolve_conversation_name(
     return resolved
 
 
-def get_policy_skip_decision(
-    tool_def: object,
-    cap_by_name: "dict[str, Capability] | None" = None,
-    args: dict | None = None,
-) -> bool | None:
-    """Whether the effective permission policy skips approval for *tool_def*.
-
-    ALLOW and DENY skip it (the gate blocks a DENY at execution); an explicit
-    ASK is a hard ask. `None` means no policy or no matching rule, leaving the
-    decision to yolo.
-
-    *args* is the call's arguments; without them an `arg_pattern` rule cannot
-    match and yolo would decide in its place.
-    """
-    policy = get_effective_policy()
-    if policy is None:
-        return None
-    tool_name = getattr(tool_def, "name", str(tool_def)) if tool_def is not None else ""
-    cap = (cap_by_name or {}).get(tool_name, Capability.UNKNOWN)
-    result = policy.decide(tool_name, cap, args or {})
-    if result in (ALLOW, DENY):
-        return True
-    if result == ASK:
-        return False
-    return None
-
-
-def make_skip_approval_decision(
-    cap_by_name: "dict[str, Capability]",
-    fallback: Callable[..., bool],
-) -> Callable[..., bool]:
-    """Build the predicate deciding whether a tool call skips approval.
-
-    A hard ask is never skipped, whoever would have allowed it: leaving the
-    sandbox and writing the MCP config are a human's decision, and a policy
-    `allow` answers about ordinary calls (ADR-0065, ADR-0146). Then the
-    permission policy decides (see `get_policy_skip_decision`), and *fallback*
-    last — a live xcom for `LLMChatTask`, a snapshot for a bare `LLMTask`. Tool
-    policies run later, in `deferred_calls.py`.
-
-    *fallback* may be a task's own `dynamic_yolo`, and the documented shape of
-    one takes only the tool definition. It is called with what it accepts, never
-    with the arguments it rejects: a one-argument callback given the arguments
-    raises `TypeError` before any approval decision is made.
-    """
-    call_fallback: Callable[..., bool] = (
-        fallback
-        if can_take_positional(fallback, 2, if_unknown=False)
-        else lambda tool_def, args=None: fallback(tool_def)
-    )
-
-    def should_skip_approval(tool_def=None, args=None):
-        if is_hard_ask_call(get_llm_tool_name(tool_def), args):
-            return False
-        decision = get_policy_skip_decision(tool_def, cap_by_name, args)
-        if decision is not None:
-            return decision
-        return call_fallback(tool_def, args)
-
-    return should_skip_approval
-
-
 def resolve_skip_approval(
     ctx: AnyContext,
     yolo: BoolAttr,
@@ -189,6 +119,6 @@ def resolve_skip_approval(
     cap_by_name = build_capability_map(tools)
     register_tool_capabilities(cap_by_name)
     if override is not None:
-        return make_skip_approval_decision(cap_by_name, override)
+        return create_skip_approval_decision(cap_by_name, override)
     yolo_on = get_bool_attr(ctx, yolo, False)
-    return make_skip_approval_decision(cap_by_name, lambda *_: yolo_on)
+    return create_skip_approval_decision(cap_by_name, lambda *_: yolo_on)

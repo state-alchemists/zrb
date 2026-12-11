@@ -22,6 +22,7 @@ from zrb.llm.capabilities.tool_call.handler import ToolCallHandler
 from zrb.llm.contracts.shared.factory_resolver import resolve_factory_items
 from zrb.llm.contracts.shared.feature_config import STRUCTURED_REPLY_GETTER
 from zrb.llm.contracts.util.attachment import get_attachments
+from zrb.llm.engine.agent.run.skip_approval import create_skip_approval_decision
 from zrb.llm.engine.agent.run.tool_capabilities import (
     build_capability_map,
     register_tool_capabilities,
@@ -37,7 +38,6 @@ from zrb.llm.orchestration.task.chat.teardown import (
 )
 from zrb.llm.orchestration.task.llm_task import LLMTask
 from zrb.llm.orchestration.task.shared_getters import (
-    make_skip_approval_decision,
     resolve_all_tools,
     resolve_all_toolsets,
     resolve_conversation_name,
@@ -407,7 +407,7 @@ def _make_should_skip_approval(ctx, llm_chat_task, cap_by_name):
     answer. This task's yolo is a live xcom, read per call, so it is passed as
     the fallback rather than a snapshot.
     """
-    return make_skip_approval_decision(
+    return create_skip_approval_decision(
         cap_by_name,
         lambda tool_def, args: _yolo_skip_decision(ctx, llm_chat_task, tool_def, args),
     )

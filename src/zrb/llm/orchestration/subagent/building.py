@@ -32,7 +32,7 @@ from zrb.llm.engine.summarizer import create_summarizer_history_processor
 from zrb.llm.orchestration.resumed_session import create_resumed_chat_task
 from zrb.llm.orchestration.subagent.definition import SubAgentDefinition
 from zrb.llm.orchestration.subagent.parent_message import send_message_to_parent
-from zrb.llm.orchestration.subagent.yolo import make_yolo_inheritance_checker
+from zrb.llm.orchestration.subagent.yolo import create_yolo_inheritance_checker
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -226,7 +226,7 @@ class SubAgentBuilding:
         elif yolo is False:
             effective_yolo = False
         else:
-            effective_yolo = make_yolo_inheritance_checker()
+            effective_yolo = create_yolo_inheritance_checker()
 
         final_model = resolve_configured_model(definition.model)
 
