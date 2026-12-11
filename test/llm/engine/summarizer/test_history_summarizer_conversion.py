@@ -57,6 +57,25 @@ def test_model_request_to_text_media_parts():
     assert "[Document URL: http://doc]" in text
 
 
+def test_a_user_line_carries_the_time_the_message_was_stamped():
+    """A summary has to say when a question was asked; only the message knows."""
+    from datetime import datetime, timezone
+
+    stamped = ModelRequest(
+        parts=[UserPromptPart(content="make it green")],
+        timestamp=datetime(2026, 12, 11, 1, 20, tzinfo=timezone.utc),
+    )
+    shown = (
+        datetime(2026, 12, 11, 1, 20, tzinfo=timezone.utc)
+        .astimezone()
+        .strftime("%Y-%m-%d %H:%M")
+    )
+    assert f"User [{shown}]: make it green" in message_to_text(stamped)
+    # Built by hand: no time, and no invented one.
+    plain = ModelRequest(parts=[UserPromptPart(content="hi")])
+    assert message_to_text(plain) == "User: hi"
+
+
 @pytest.mark.asyncio
 async def test_consolidate_summaries_public():
     "Test consolidate_summaries public function."
