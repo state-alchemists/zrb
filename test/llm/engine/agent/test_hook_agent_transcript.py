@@ -187,7 +187,7 @@ def test_a_hook_carries_its_own_cut_and_a_misspelled_field_is_refused():
         )
 
 
-def _write_turn(body: str) -> HookContext:
+def _write_turn(body: str, tool_name: str = "Write") -> HookContext:
     """A Stop payload whose whole content is one `Write` of *body*."""
     return HookContext(
         event=HookEvent.STOP,
@@ -196,7 +196,7 @@ def _write_turn(body: str) -> HookContext:
                 ModelResponse(
                     parts=[
                         ToolCallPart(
-                            tool_name="Write",
+                            tool_name=tool_name,
                             args={"path": "some/file.txt", "content": body},
                             tool_call_id="c1",
                         )
@@ -254,17 +254,82 @@ def test_a_hooks_own_key_beats_the_shared_cut_and_its_own_file(monkeypatch):
 def test_a_hook_file_can_keep_another_tools_arguments():
     """A hook that needs a `Write` whole says so by name, as a JSON list.
 
-    A `final_result` is kept by the shared default; every other call that carries
-    a deliverable in its arguments is the hook's own decision to spend on.
+    The cut it names is the one that moves, and the exemption sits beside it:
+    `Write` arrives whole under a 2,000-character cap, and a different call
+    under that same cap is cut. The second half is what makes this test able to
+    fail — an exemption checked alone passes on a policy that never had a cap,
+    which is exactly the shape a policy built from the mapping alone takes.
     """
     body = "HEAD-MARK" + "z" * 6_000 + "TAIL-MARK"
-    whole = _event_text(
-        _write_turn(body),
+    policy = {"tool_call_args_chars": 500, "tool_call_args_keep": ["Write"]}
+
+    kept = _event_text(
+        _write_turn(body), AgentHookConfig(system_prompt="sp", render_policy=policy)
+    )
+    assert body in kept
+
+    cut = _event_text(
+        _write_turn(body, tool_name="WriteOther"),
+        AgentHookConfig(system_prompt="sp", render_policy=policy),
+    )
+    assert body not in cut
+    assert "HEAD-MARK" in cut and "TAIL-MARK" in cut
+
+
+def test_a_hook_file_naming_one_cut_keeps_the_rest_of_the_default():
+    """One field in a hook file moves one cut, not every other one.
+
+    A file naming only `tool_call_args_chars` was read as a whole policy, so
+    every field it did not name fell back to the dataclass's neutral values: tool
+    returns arrived whole, the writer's thinking came back, and the assistant's
+    reply was cut because the keep list it never mentioned went with it. Naming
+    one number must still hand the hook the transcript the standard policy
+    describes.
+    """
+    reply = "REPLY-HEAD" + "r" * 6_000 + "REPLY-TAIL"
+    tool_return = "RETURN-HEAD" + "x" * 5_000 + "RETURN-TAIL"
+    context = HookContext(
+        event=HookEvent.STOP,
+        event_data={
+            "turn": [
+                ModelResponse(
+                    parts=[
+                        ThinkingPart(content="the writer's own deliberation"),
+                        ToolCallPart(
+                            tool_name="Shell", args={"cmd": "ls"}, tool_call_id="c1"
+                        ),
+                        ToolCallPart(
+                            tool_name="final_result",
+                            args={"body": reply, "spoken": "said", "emotion": "happy"},
+                            tool_call_id="c2",
+                        ),
+                    ]
+                ),
+                ModelRequest(
+                    parts=[
+                        ToolReturnPart(
+                            tool_name="Shell", content=tool_return, tool_call_id="c1"
+                        )
+                    ]
+                ),
+            ]
+        },
+    )
+
+    text = _event_text(
+        context,
         AgentHookConfig(
-            system_prompt="sp", render_policy={"tool_call_args_keep": ["Write"]}
+            system_prompt="sp", render_policy={"tool_call_args_chars": 2_000}
         ),
     )
-    assert body in whole
+
+    # The reply is the message, and the default keeps it whatever the cap says.
+    assert reply in text
+    # The return was not named, so it keeps the default's cut at both ends.
+    assert tool_return not in text
+    assert "RETURN-HEAD" in text and "RETURN-TAIL" in text
+    # The writer's thinking stays out, as the default says.
+    assert "the writer's own deliberation" not in text
 
 
 def _reply_turn(body: str) -> HookContext:
