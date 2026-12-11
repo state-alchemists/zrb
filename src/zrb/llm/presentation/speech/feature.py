@@ -74,6 +74,15 @@ _MISSED_LINE_NOTICE = (
     "the answer is the `final_result` call: write the line they hear in "
     "`spoken`, and keep the detail in `body`."
 )
+# What the model is told when the turn asked for the output call and the reply
+# came back as text. The fields may be there, written out where nothing reads
+# them, so the notice names the call and its two parameters: a model told only
+# about a missing `spoken` writes one into the same text again.
+_UNSENT_RESULT_NOTICE = (
+    "Your last reply answered in text where this turn asked for the "
+    "`final_result` call. Call the tool: `spoken` is the line they hear, and "
+    "`body` is the detail."
+)
 
 
 def _volume_delta(argument: str) -> int | None:
@@ -243,8 +252,8 @@ class SpeechSession:
         # Bumped whenever what is pending stops mattering: an interrupt, or a
         # newer reply than a repair still being waited for.
         self._generation = 0
-        # Whether the last reply wanted a block and opened none.
-        self._missed_block = False
+        # The notice the last reply earned, empty when it left the ear a line.
+        self._missed_notice = ""
         # The same, before the notice's switch is consulted: the repair has its
         # own, so one being off must not reach the other.
         self._wanting_block = False
@@ -391,7 +400,7 @@ class SpeechSession:
             self.streamed_reply.reset()
             # Nothing more is heard until speech comes back, so a reply that
             # already missed its block is not the next turn's business.
-            self._missed_block = False
+            self._missed_notice = ""
         else:
             self.speaker.restart_backends()
         return f"🔊 Speech {'on' if self.speaker.is_enabled else 'off'}"
@@ -409,8 +418,8 @@ class SpeechSession:
         instead, since silence and a forgotten line read the same from here."""
         if self.speaker.is_enabled and CFG.HOOKS_ENABLED and "reply" in self._events:
             context = get_prompt("speech_structured")
-            if self._missed_block:
-                return context + "\n\n" + _MISSED_LINE_NOTICE
+            if self._missed_notice:
+                return context + "\n\n" + self._missed_notice
             return context
         return ""
 
@@ -550,7 +559,7 @@ class SpeechSession:
         # This turn's reply replaces the last one, whether or not it has
         # anything to say: a note left over from an older turn would be about a
         # reply that is no longer the last one.
-        self._missed_block = False
+        self._missed_notice = ""
         self._wanting_block = False
         # A repair still being waited for belongs to an earlier turn, whatever
         # this one goes on to say; this is the generation it is measured against.
@@ -575,6 +584,14 @@ class SpeechSession:
         reply = context.last_assistant_message
         if reply and self.speaker.is_enabled:
             self._note_reply(reply)
+            # A text answer whose body held no prose — a table, a fenced block —
+            # has no line for the run to cut, so it reaches this branch instead of
+            # the structured one. The notice is still about the call: the reply
+            # came back as text where the turn asked for it, whatever the shape
+            # of the text. Called after `_note_reply` because it owns the notice
+            # when the run marked the answer, and leaves `_wanting_block` alone so
+            # a reply nothing can read still gets its repair.
+            self._note_body_cut_line(event_data)
         if self.is_streaming_reply:
             self.streamed_reply.flush()
             has_claimed_turn = self.streamed_reply.has_claimed_turn
@@ -700,23 +717,28 @@ class SpeechSession:
         self._say(text, voice=self._get_voice(get_current_reply_emotion()))
 
     def _note_body_cut_line(self, event_data: dict) -> None:
-        """Carry the miss notice for a reply whose line the run cut from its body.
+        """Carry the notice for a reply whose line the run cut from its body.
 
         A voice turn that answers in prose is wrapped in the three fields before
         this hook sees it: the run cuts the ear's line from the body, so the Stop
         arrives with `spoken` filled and `_note_reply` is never reached. The line
-        exists, but the model wrote none, which is the miss the notice is for,
-        and `spoken_from_body` is the only mark that tells the two apart.
+        exists, but the model wrote none, and the answer it owed — the call — is
+        what the notice names.
+
+        `spoken_from_body` is the run's own record of that: it is set in the one
+        branch that takes a string where the shape was asked for, so nothing here
+        has to read the text to know how the reply arrived.
         """
         if not self.speaker.is_enabled or not event_data.get("spoken_from_body"):
             return
-        self._missed_block = bool(self._config.block_notice_enabled)
-        if self._missed_block:
-            shown = str(event_data.get("output") or "")
-            logger.warning(
-                "The reply did not end with a line for the ear; "
-                f"the one read was cut from its body ({len(shown)} characters)."
-            )
+        if not self._config.block_notice_enabled:
+            return
+        self._missed_notice = _UNSENT_RESULT_NOTICE
+        shown = str(event_data.get("output") or "")
+        logger.warning(
+            "The turn asked for the final_result call and the reply came back "
+            f"as text; the answer is shown ({len(shown)} characters)."
+        )
 
     def _note_reply(self, reply: str) -> None:
         """Record whether *reply* left anything for the ear, and log it.
@@ -728,10 +750,12 @@ class SpeechSession:
         switched off also clears one already standing, so turning it off is not
         a promise about the next turn.
         """
-        wanted = needs_spoken_block(reply)
-        self._wanting_block = wanted
-        self._missed_block = wanted and bool(self._config.block_notice_enabled)
-        if self._missed_block:
+        self._wanting_block = needs_spoken_block(reply)
+        self._missed_notice = ""
+        if not self._config.block_notice_enabled:
+            return
+        if self._wanting_block:
+            self._missed_notice = _MISSED_LINE_NOTICE
             logger.warning(
                 f"The reply did not end with a line for the ear ({len(reply)} characters)."
             )
