@@ -1,5 +1,6 @@
 """The judge call itself: what it reads, and what it does when it fails (ADR-0141)."""
 
+import os
 import subprocess
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -313,7 +314,14 @@ async def test_the_judge_reads_no_further_than_the_command_s_directory():
         await judge_shell_command("cat ~/.ssh/id_rsa", cwd="/tmp/project")
 
     assert seen["policy"].enabled
-    assert seen["policy"].read_paths == ("/tmp/project",)
+    # Compared through `realpath` on both sides: the policy may store the
+    # directory as given (`/tmp` is a symlink on macOS) or normalise it, and on
+    # Windows the joined path carries a drive. What the assertion is about is
+    # that the one read root is the command's directory.
+    assert len(seen["policy"].read_paths) == 1
+    assert os.path.realpath(seen["policy"].read_paths[0]) == os.path.realpath(
+        "/tmp/project"
+    )
 
 
 @pytest.mark.asyncio
