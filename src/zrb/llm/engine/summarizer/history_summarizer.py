@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
@@ -15,6 +16,7 @@ from zrb.llm.capabilities.prompt.live_context.context import render_carried_cont
 from zrb.llm.capabilities.skill.reattach import build_reattach_message
 from zrb.llm.contracts.config.limiter import LLMLimiter, is_pinned
 from zrb.llm.contracts.config.limiter import llm_limiter as default_llm_limiter
+from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
 from zrb.llm.contracts.shared.agent_state import get_current_model, get_current_ui
 from zrb.llm.contracts.shared.message import (
     ensure_alternating_roles,
@@ -48,7 +50,10 @@ from zrb.llm.engine.summarizer.history_splitter import (
 from zrb.llm.engine.summarizer.message_processor import (
     process_message_for_summarization,
 )
-from zrb.llm.engine.summarizer.text_summarizer import summarize_text_plain
+from zrb.llm.engine.summarizer.text_summarizer import (
+    summarize_short_text,
+    summarize_text_plain,
+)
 from zrb.llm.engine.summarizer.verbatim_archive import (
     archive_verbatim_history,
     conversation_key,
@@ -1155,6 +1160,29 @@ def _is_state_snapshot_well_formed(summary_text: str) -> bool:
     return _snapshot_problem(summary_text) == ""
 
 
+async def _agent_prompt_tokens(agent: "Agent[None, str]", limiter: "LLMLimiter") -> int:
+    """What the agent's own instructions cost before the reply is added.
+
+    A retry is a request like any other: the window holds the system prompt,
+    the instruction, the reply and the answer. The runner reserves the same
+    quantity before it fits a history, so a budget that forgets it lets through
+    a request the provider refuses for length — and the refusal lands in the
+    `gather` that keeps the malformed reply.
+    """
+    resolve: "Callable[[], object] | None" = getattr(agent, "system_prompt_parts", None)
+    if resolve is None or not callable(resolve):
+        return 0
+    pending = resolve()
+    # A stand-in agent answers with something that is not a coroutine; it
+    # carries no instructions, which is what the empty sum says.
+    if not inspect.isawaitable(pending):
+        return 0
+    parts = await pending
+    return sum(
+        limiter.count_tokens(str(getattr(part, "content", ""))) for part in parts
+    )
+
+
 async def _rewrite_malformed_snapshot(
     summary_text: str,
     problem: str,
@@ -1170,19 +1198,50 @@ async def _rewrite_malformed_snapshot(
     it is the one thing the model cannot infer from its own reply. The reply is
     kept as the conversation, not as a snapshot, so the prompt says outright not
     to answer it — that is the failure this retry exists for.
+
+    One call, never the chunking entry point: the prompt opens with an
+    instruction, and a text long enough to be chunked would have that
+    instruction summarised with the first piece and the answer assembled out of
+    chunk summaries — a reply the retry cannot use, for three calls instead of
+    one.
+
+    The reply goes whole or not at all. Cutting it to fit a smaller prompt
+    drops whatever sat in the middle — an unresolved decision is as likely to be
+    halfway down as at either end — and the snapshot written from what is left is
+    then accepted as the handoff while missing it. So the request is measured
+    against the budget a request actually has: the window of the model that will
+    answer, not `conversational_token_threshold`, which is the size the summary
+    should end up rather than the size of the call that produces it, and not the
+    conversation's model, which is a different one whenever a small model is
+    configured for summarising. Three things are taken out of the window before
+    the reply is measured: the answer, which is written out of that same window;
+    the agent's own system prompt, which the runner reserves in the same way
+    before it fits a history; and nothing else, because the request carries no
+    history. When instruction and reply together do not fit what is left, the
+    retry is skipped and the caller keeps the reply it already has — the
+    behaviour of a compaction with no retry at all.
     """
-    prompt = (
+    instruction = (
         "Your previous reply cannot be used as the conversation's state "
         f"snapshot: {problem}. Rewrite it as exactly one <state_snapshot> block "
         "holding every section of the Output Schema: "
         f"{', '.join(f'<{section}>' for section in _SUMMARY_SECTIONS)}. Keep the "
         "facts your reply already established, and output nothing outside the "
         "block — it is a set of notes for the agent that takes over, not a reply "
-        "to the conversation.\n\n"
-        f"{summary_text}"
+        "to the conversation."
     )
-    rewritten = await summarize_text_plain(
-        prompt, agent, limiter, conversational_token_threshold, spent
+    request = f"{instruction}\n\n{summary_text}"
+    model = getattr(agent, "model", None) or resolve_configured_small_model()
+    window = limiter.get_effective_context_window(model)
+    room = (
+        window
+        - conversational_token_threshold
+        - await _agent_prompt_tokens(agent, limiter)
+    )
+    if room <= 0 or limiter.count_tokens(request) > room:
+        return ""
+    rewritten = await summarize_short_text(
+        request, agent, limiter, conversational_token_threshold, spent
     )
     return rewritten.strip()
 

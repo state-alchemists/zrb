@@ -113,6 +113,8 @@ def _history() -> list:
 def _agent(*outputs: str):
     agent = MagicMock()
     agent.run = AsyncMock(side_effect=[MagicMock(output=out) for out in outputs])
+    # The snapshot retry reserves what the agent's own instructions cost.
+    agent.system_prompt_parts = AsyncMock(return_value=[])
     return agent
 
 
