@@ -19,6 +19,12 @@ model being judged would be writing part of its own input, and "the user
 already approved something like this" is exactly the argument a command needs
 to survive.
 
+It does read the file a command executes — `./build.sh`, a manifest a build
+reads. Reading what runs is the difference between judging a line and judging
+the program behind it, and it is the one addition that narrows a verdict rather
+than widening it. The file is data there too: text addressing the judge is a
+reason for `caution`, not an argument.
+
 It is also not a security boundary. Anthropic's own classifier misses ~17% of
 real overeager actions, and every harness that ships one says so in its docs.
 The boundary is the sandbox; this is a prompt filter that fails closed.
@@ -199,10 +205,20 @@ async def judge_shell_command(
             reason=f"too long to judge ({len(text)} characters)",
         )
     try:
+        # lazy: zrb internal (heavy via transitive) — the file tools load the
+        # permission layer, which the engine itself loads.
+        from zrb.llm.capabilities.tool.file.read import read_file
+
         agent = create_agent(
             model=resolve_configured_small_model(model),
             system_prompt=get_prompt("shell_judge"),
             output_type=JudgeVerdict,
+            # The script a command runs says more about it than the line does,
+            # and reading is the one capability that cannot change anything.
+            tools=[read_file],
+            # Its own call, with nobody to ask: a deferred approval would come
+            # back as no verdict at all.
+            yolo=True,
             resolve_model=False,
         )
         payload, facts = await asyncio.to_thread(_build_payload, text, cwd, sandbox_off)

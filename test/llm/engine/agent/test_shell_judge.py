@@ -202,6 +202,34 @@ async def test_the_judge_reads_the_command_and_the_facts_it_cannot_carry():
 
 
 @pytest.mark.asyncio
+async def test_the_judge_may_read_the_script_before_it_answers():
+    """A command is one line; the program behind it is what gets approved.
+
+    `Read` is the only capability that cannot change what a command does, so it
+    is the one a judge without anyone to ask can hold. `yolo` keeps a Read call
+    from coming back as a deferred approval — which is no verdict at all.
+    """
+    from zrb.llm.capabilities.tool.file.read import read_file
+
+    seen = {}
+
+    def _capture(**kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace(
+            run=AsyncMock(return_value=SimpleNamespace(output="SAFE: a test run"))
+        )
+
+    with (
+        patch(_CREATE_AGENT, _capture),
+        patch(_DIRT, return_value="0"),
+    ):
+        await judge_shell_command("./build.sh")
+
+    assert seen["tools"] == [read_file]
+    assert seen["yolo"] is True
+
+
+@pytest.mark.asyncio
 async def test_the_judge_is_told_when_the_sandbox_is_off():
     seen = {}
 
