@@ -121,9 +121,12 @@ def build_memory_reviewer_hook_config() -> HookConfig:
             # a fact that is never recorded. The list above is the whole surface
             # approving reaches — three memory verbs and a read-only `Read`.
             auto_approve=True,
-            # Where it may read, when it reads at all: the roots its turn could
-            # write, so a check against the file the turn touched lands and a
-            # read of the rest of the machine does not.
+            # Where it may read, when it reads at all: the roots a turn of this
+            # process could write. Resolved once, when the hook is built, from
+            # the deployment's configuration and the process's working directory
+            # — so the list is the one this process had when the hook was
+            # registered. A check against the file the turn touched lands; a read
+            # of the rest of the machine does not.
             read_paths=resolved_writable_roots(get_effective_sandbox_policy()),
             # The whole note: the day the turn belongs to, and the debts a turn
             # can close. One callable because the hook carries one.
