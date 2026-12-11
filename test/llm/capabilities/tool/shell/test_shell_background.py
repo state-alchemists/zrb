@@ -299,7 +299,7 @@ async def test_a_line_over_the_pipe_limit_is_reported_as_truncation(
 ):
     """When even the 8MB ceiling is outrun, the reader says so and ends cleanly
     instead of dying with an unretrieved ValueError."""
-    from zrb.llm.capabilities.tool.shell import background
+    from zrb.llm.capabilities.tool.shell.background import registry as background
 
     monkeypatch.setattr(background, "_PIPE_LIMIT", 1024)
     handle = await _start_bg(
@@ -319,7 +319,7 @@ async def test_an_over_limit_line_is_drained_so_the_child_can_exit(
     """Stopping at readline's ValueError leaves the child blocked on a full
     pipe, so it never exits and `MonitorProcess(wait)` never returns. The rest
     of the stream must be read in bounded chunks until EOF instead."""
-    from zrb.llm.capabilities.tool.shell import background
+    from zrb.llm.capabilities.tool.shell.background import registry as background
 
     monkeypatch.setattr(background, "_PIPE_LIMIT", 1024)
     handle = await _start_bg(
@@ -337,7 +337,7 @@ async def test_an_over_limit_line_is_drained_so_the_child_can_exit(
 @pytest.mark.asyncio
 async def test_an_over_limit_stderr_line_is_drained_too(tmp_path, monkeypatch):
     """The stderr reader drains an over-limit line the same way stdout's does."""
-    from zrb.llm.capabilities.tool.shell import background
+    from zrb.llm.capabilities.tool.shell.background import registry as background
 
     monkeypatch.setattr(background, "_PIPE_LIMIT", 1024)
     handle = await _start_bg(
@@ -364,7 +364,7 @@ async def test_a_multibyte_character_split_across_chunks_is_decoded_once(
     import sys
     from pathlib import Path
 
-    from zrb.llm.capabilities.tool.shell import background
+    from zrb.llm.capabilities.tool.shell.background import registry as background
 
     monkeypatch.setattr(background, "_PIPE_LIMIT", 16)
     monkeypatch.setattr(background, "_DRAIN_CHUNK_SIZE", 1)
