@@ -230,6 +230,29 @@ async def test_the_judge_may_read_the_script_before_it_answers():
 
 
 @pytest.mark.asyncio
+async def test_the_judge_reads_no_further_than_the_command_s_directory():
+    """The judged command can name any path; the judge's `Read` may not follow it
+    past the directory it runs in. Reading a key into the request would hand it
+    to the model whichever way the verdict went."""
+    from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
+
+    seen = {}
+
+    async def _capture(payload):
+        seen["policy"] = get_effective_sandbox_policy()
+        return SimpleNamespace(output="CAUTION: reads a private key")
+
+    with (
+        patch(_CREATE_AGENT, lambda **kwargs: SimpleNamespace(run=_capture)),
+        patch(_DIRT, return_value="0"),
+    ):
+        await judge_shell_command("cat ~/.ssh/id_rsa", cwd="/tmp/project")
+
+    assert seen["policy"].enabled
+    assert seen["policy"].read_paths == ("/tmp/project",)
+
+
+@pytest.mark.asyncio
 async def test_the_judge_is_told_when_the_sandbox_is_off():
     seen = {}
 

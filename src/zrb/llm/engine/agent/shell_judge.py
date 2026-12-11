@@ -37,7 +37,7 @@ import os
 import re
 import subprocess
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel
@@ -65,6 +65,8 @@ from zrb.llm.contracts.shared.usage_log import (
 from zrb.util.truncate import truncate_display
 
 if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
+
     from pydantic_ai.models import Model
 
 # A judge that has not answered by now is not going to answer usefully. The
@@ -184,6 +186,29 @@ def verdict_from_output(output: object) -> ShellVerdict:
     )
 
 
+def _judge_read_boundary(directory: str) -> "AbstractContextManager[None]":
+    """`Read` for the judge, confined to the directory the command runs in.
+
+    The judge is given the file a command executes, and nothing else. A judged
+    `cat ~/.ssh/id_rsa` names a path outside that directory, and the call is
+    refused rather than answered: reading a key into the request hands it to the
+    model whichever way the verdict goes. The deny-read roots stay in force on
+    top of the list, so a key kept inside the project is still a key.
+
+    The sandbox is switched on for this one run even where the deployment leaves
+    its chats uncontained — a boundary a setting can silently undo is not one.
+    """
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.capabilities.sandbox.state import (
+        get_effective_sandbox_policy,
+        sandbox_policy,
+    )
+
+    return sandbox_policy(
+        replace(get_effective_sandbox_policy(), enabled=True, read_paths=(directory,))
+    )
+
+
 async def judge_shell_command(
     command: str,
     *,
@@ -223,9 +248,10 @@ async def judge_shell_command(
         )
         payload, facts = await asyncio.to_thread(_build_payload, text, cwd, sandbox_off)
         started_at = time.monotonic()
-        result = await asyncio.wait_for(
-            agent.run(payload), timeout=JUDGE_TIMEOUT_SECONDS
-        )
+        with _judge_read_boundary(os.path.abspath(cwd or os.getcwd())):
+            result = await asyncio.wait_for(
+                agent.run(payload), timeout=JUDGE_TIMEOUT_SECONDS
+            )
     except Exception as error:
         CFG.LOGGER.debug(f"Shell judge failed: {error}")
         raise ShellJudgeError(str(error) or type(error).__name__) from error
