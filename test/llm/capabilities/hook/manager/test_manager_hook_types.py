@@ -7,6 +7,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from zrb.llm.capabilities.hook import agent_hook_registry
+from zrb.llm.capabilities.hook.contracts.interface import HookResult
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
 
@@ -214,6 +216,89 @@ class TestHookManagerHookTypes:
             manager.scan(search_dirs=[str(tmp_path)])
             results = await manager.execute_hooks(HookEvent.SESSION_START, "some input")
             assert results[0].message == "agent output"
+
+    @pytest.mark.asyncio
+    async def test_an_agent_hook_hands_its_registered_name_to_the_builder(
+        self, manager, tmp_path
+    ):
+        """The builder is told which hook it is building.
+
+        `hook_agent` names six hooks at once, so the registered name is the only
+        thing that tells the reviewer's usage line from the judge's. It is not on
+        the agent config a hook file writes, so the manager hands it over.
+        """
+        f = tmp_path / "h.json"
+        f.write_text(
+            json.dumps(
+                [
+                    {
+                        "name": "my-agent-hook",
+                        "events": ["SessionStart"],
+                        "type": "agent",
+                        "config": {"system_prompt": "s"},
+                    }
+                ]
+            )
+        )
+        named: list[str] = []
+
+        def builder(config, name=""):
+            named.append(name)
+
+            async def hook(context):
+                return HookResult(success=True, output="ok")
+
+            return hook
+
+        with patch(
+            "zrb.llm.capabilities.hook.manager.manager.get_agent_hook_builder",
+            return_value=builder,
+        ):
+            manager.scan(search_dirs=[str(tmp_path)])
+            await manager.execute_hooks(HookEvent.SESSION_START, {})
+
+        assert "my-agent-hook" in named
+
+    @pytest.mark.asyncio
+    async def test_a_one_argument_builder_registered_before_the_name_still_runs(
+        self, manager, tmp_path
+    ):
+        """A registration made outside zrb keeps the shape it was written in.
+
+        The manager passes the hook's name beside its config now. A builder that
+        takes the config alone was installed as it was, and called that way: the
+        hook runs unnamed rather than not at all.
+        """
+        f = tmp_path / "h.json"
+        f.write_text(
+            json.dumps(
+                [
+                    {
+                        "name": "old-style",
+                        "events": ["SessionStart"],
+                        "type": "agent",
+                        "config": {"system_prompt": "s"},
+                    }
+                ]
+            )
+        )
+        built: list[str] = []
+
+        def builder(config):
+            built.append(config.system_prompt)
+
+            async def hook(context):
+                return HookResult(success=True, output="old-style ok")
+
+            return hook
+
+        with patch.object(agent_hook_registry, "_builder", None):
+            agent_hook_registry.register_agent_hook_builder(builder)
+            manager.scan(search_dirs=[str(tmp_path)])
+            results = await manager.execute_hooks(HookEvent.SESSION_START, {})
+
+        assert "s" in built, built
+        assert "old-style ok" in [result.message for result in results]
 
     @pytest.mark.asyncio
     async def test_agent_hook_can_auto_approve_its_tools(self, manager, tmp_path):

@@ -39,7 +39,7 @@ from zrb.llm.engine.agent.common import wrap_tool
 from zrb.llm.engine.agent.tool_seed import seed_default_tools  # noqa: F401
 
 
-def create_agent_hook(config: AgentHookConfig) -> HookCallable:
+def create_agent_hook(config: AgentHookConfig, name: str = "") -> HookCallable:
     async def agent_hook(context: HookContext) -> HookResult:
         """Run an agent with the configured system prompt over the event payload."""
         # lazy: zrb internal (heavy via transitive). Not itself circular, but
@@ -68,6 +68,7 @@ def create_agent_hook(config: AgentHookConfig) -> HookCallable:
             auto_approve=config.auto_approve,
             output_type=config.output_type,
             read_paths=config.read_paths,
+            hook_name=name,
         )
 
     return agent_hook

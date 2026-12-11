@@ -50,7 +50,18 @@ PERIODS = ("session", "today", "week", "all")
 _DEFAULT_PERIOD = "all"
 _WEEK_DAYS = 7
 _MODEL_WIDTH = 32
-_COMPONENT_WIDTH = 14
+# Wide enough for the longest hook name printed under a component
+# (`memory-interrupt-log`), so a reader comparing two hooks reads their names
+# whole rather than as two ellipses that look alike.
+_COMPONENT_WIDTH = 22
+# A component's hook rows sit one step in from the component, so their name
+# column is two characters narrower: the two put their run counts in one column.
+_HOOK_INDENT = 6
+_HOOK_WIDTH = _COMPONENT_WIDTH - 2
+# The hook rows of a component whose lines were written before `UsageRecord.hook`
+# existed. Kept as a row rather than dropped, so the lines still add up to the
+# component printed above them.
+_UNNAMED_HOOK = "(unnamed)"
 _UNPRICED = "—"
 _INPUT = "input_tokens"
 _OUTPUT = "output_tokens"
@@ -157,43 +168,82 @@ def render_usage(
 
 
 def _component_section(records: list[UsageRecord]) -> list[str]:
-    """Who spent the tokens, when more than one thing did.
+    """Who spent the tokens, when there is more than one of anything.
 
     The table above is per model, because a model is what a provider bills for;
     this is per caller, because "the turn cost 120k" and "the memory reviewer
     cost 40k of it" are two questions about the same money. A window where every
     record reads back as the conversation's own rounds gets no section: one row
     saying so is a line to read and nothing to learn.
+
+    A caller that is several hooks at once prints those hooks under it: one
+    `hook_agent` row answers what the hooks cost together and not which of them
+    spent it, and that is the question the row is read for. A window holding
+    only that caller is drawn for the same reason — a session whose first
+    records are two hooks and no turn yet is exactly when the reader asks which
+    hook, and a second component is not what makes the question askable.
     """
     grouped = _group_by_component(records)
-    if len(grouped) < 2:
-        return []
     total_input = _total(records, _INPUT)
     ordered = sorted(grouped.items(), key=lambda item: -_total(item[1], _INPUT))
+    rows: list[str] = []
+    split = False
+    for component, runs in ordered:
+        rows.append(f"    {_component_row(component, runs, total_input)}")
+        hook_rows = _hook_rows(runs, total_input)
+        split = split or bool(hook_rows)
+        rows.extend(hook_rows)
+    if len(grouped) < 2 and not split:
+        return []
     # Four spaces, like every other section row: the heading owns two, and a
     # header indented to two sits over rows indented to four.
     header = (
         f"    {'component':<{_COMPONENT_WIDTH}}{'runs':>6}{'input':>10}"
-        f"{'output':>10}{'share':>7}"
+        f"{'output':>10}{'cache read':>12}{'share':>7}"
     )
-    return [
-        "  Who spent it",
-        header,
-        *(
-            f"    {_component_row(component, runs, total_input)}"
-            for component, runs in ordered
-        ),
-    ]
+    return ["  Who spent it", header, *rows]
+
+
+def _hook_rows(runs: list[UsageRecord], total_input: int) -> list[str]:
+    """The hooks behind one component, when it is more than one of them.
+
+    `hook_agent` is every AGENT-type hook at once — the reviewer, the judge, the
+    week note, the recall — so its own row says what they cost together. Each
+    hook's line carries its registered name (`UsageRecord.hook`) and gets its
+    own row here. One group is no split at all — a component spent by a single
+    hook, or by none that named itself — and draws nothing.
+    """
+    grouped: dict[str, list[UsageRecord]] = {}
+    for record in runs:
+        grouped.setdefault(record.hook or _UNNAMED_HOOK, []).append(record)
+    if len(grouped) < 2:
+        return []
+    ordered = sorted(grouped.items(), key=lambda item: -_total(item[1], _INPUT))
+    return [_hook_row(hook, hook_runs, total_input) for hook, hook_runs in ordered]
+
+
+def _hook_row(hook: str, runs: list[UsageRecord], total_input: int) -> str:
+    """One hook under its component: the same numbers, one step in."""
+    share = f"{_total(runs, _INPUT) / total_input:.0%}" if total_input else _UNPRICED
+    return (
+        f"{' ' * _HOOK_INDENT}{_ellipsize(hook, _HOOK_WIDTH):<{_HOOK_WIDTH}}"
+        f"{len(runs):>6}"
+        f"{_tokens(_total(runs, _INPUT)):>10}"
+        f"{_tokens(_total(runs, _OUTPUT)):>10}"
+        f"{_tokens(_total(runs, _CACHE_READ)):>12}"
+        f"{share:>7}"
+    )
 
 
 def _component_row(component: str, runs: list[UsageRecord], total_input: int) -> str:
-    """One component row: its name, and the four numbers a reader compares."""
+    """One component row: its name, and the numbers a reader compares."""
     share = f"{_total(runs, _INPUT) / total_input:.0%}" if total_input else _UNPRICED
     return (
         f"{_ellipsize(component, _COMPONENT_WIDTH):<{_COMPONENT_WIDTH}}"
         f"{len(runs):>6}"
         f"{_tokens(_total(runs, _INPUT)):>10}"
         f"{_tokens(_total(runs, _OUTPUT)):>10}"
+        f"{_tokens(_total(runs, _CACHE_READ)):>12}"
         f"{share:>7}"
     )
 

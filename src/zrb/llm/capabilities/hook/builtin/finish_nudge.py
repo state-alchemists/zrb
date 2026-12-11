@@ -307,7 +307,7 @@ async def _judge(context: HookContext, payload: dict[str, object]) -> str | None
     request = _create_request(payload)
     if not request:
         return None
-    judge = builder(build_finish_nudge_hook_config())
+    judge = builder(build_finish_nudge_hook_config(), _NAME)
     deadline = time.monotonic() + CFG.LLM_FINISH_NUDGE_TIMEOUT
     try:
         result = await asyncio.wait_for(

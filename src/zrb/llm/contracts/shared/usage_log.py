@@ -6,9 +6,10 @@ This module writes one JSON line per completed run, so `/usage` can answer what
 a session, a day or a week consumed without asking a provider anything.
 
 The record holds numbers only: no prompt text, no tool arguments, no file
-content. Tool *names* are the one non-numeric field — they say which tool ran,
-never what it was given. That is what lets it be written by default instead of
-behind an opt-in.
+content. Names are the non-numeric fields — a tool's, which says what ran
+without saying what it was given, and the hook's, which says which of the
+AGENT-type hooks spent the tokens. That is what lets the log be written by
+default instead of behind an opt-in.
 """
 
 from __future__ import annotations
@@ -302,6 +303,12 @@ class UsageRecord:
     cost: float | None
     # Which model call spent these tokens. A line without one reads back by kind.
     component: str = COMPONENT_MAIN
+    # The AGENT-type hook that spent them, by the name it is registered under,
+    # when `component` is `hook_agent`. Empty on every other line, and on every
+    # line written before this field existed — which is why a component's hook
+    # rows add up to less than the component until the field has been written
+    # for a whole window.
+    hook: str = ""
     # The turn this line belongs to: the same id on every round of one turn and
     # on the per-request rows underneath it (`request_log`).
     turn: str = ""
@@ -361,6 +368,7 @@ class UsageRecord:
             component=str(
                 raw.get("component") or _LEGACY_COMPONENT.get(kind, COMPONENT_MAIN)
             ),
+            hook=str(raw.get("hook") or ""),
             turn=str(raw.get("turn") or ""),
             tool_counts=_as_name_counts(raw.get("tool_counts")),
             tool_errors=_as_name_counts(raw.get("tool_errors")),
@@ -454,6 +462,7 @@ def record_usage(
     tool_counts: dict[str, int] | None = None,
     tool_errors: dict[str, int] | None = None,
     component: str | None = None,
+    hook: str = "",
     context: ContextComposition | None = None,
     turn: str = "",
     budget: RoundBudget | None = None,
@@ -462,6 +471,9 @@ def record_usage(
 
     *component* names what spent the tokens; left out, it is whatever
     `usage_component` set around the call, and `main_agent` outside one.
+    *hook* names the AGENT-type hook that ran, when *component* is
+    `hook_agent`: the name it is registered under, which is the only thing that
+    tells the reviewer's spend from the judge's.
     *session* left empty is the ambient conversation's — see `record_totals`.
     *context* is where this request's input went, written only for the round
     that opened a turn.
@@ -493,6 +505,7 @@ def record_usage(
         tool_counts=tool_counts,
         tool_errors=tool_errors,
         component=component,
+        hook=hook,
         context=context,
         turn=turn,
         budget=budget,
@@ -510,6 +523,7 @@ def record_totals(
     tool_errors: dict[str, int] | None = None,
     compaction: CompactionDetail | None = None,
     component: str | None = None,
+    hook: str = "",
     context: ContextComposition | None = None,
     turn: str = "",
     budget: RoundBudget | None = None,
@@ -533,6 +547,7 @@ def record_totals(
         duration_ms=duration_ms,
         cost=totals.cost,
         component=component if component is not None else current_component(),
+        hook=hook,
         turn=turn,
         tool_counts=dict(tool_counts or {}),
         tool_errors=dict(tool_errors or {}),
@@ -548,12 +563,18 @@ def record_agent_usage(
     result: object,
     *,
     component: str,
+    hook: str = "",
     model: str = "",
     session: str = "",
     duration_ms: int = 0,
     when: datetime | None = None,
 ) -> UsageRecord | None:
     """Write one line for a finished `agent.run(...)`, under *component*.
+
+    *hook* is the name of the AGENT-type hook the run belonged to, when
+    *component* is `hook_agent`: a hook's own registered name, handed down from
+    the config that built it, so `/usage` can say which hook spent the tokens
+    instead of pooling six of them under one row.
 
     Every auxiliary model call zrb makes has a `RunResult` in hand when it
     finishes and no line in the log: the only writer is the turn runner, which
@@ -597,6 +618,7 @@ def record_agent_usage(
         session=session,
         duration_ms=duration_ms,
         component=component,
+        hook=hook,
         when=when,
         tool_counts=calls if measured else None,
         tool_errors=errors if measured else None,
