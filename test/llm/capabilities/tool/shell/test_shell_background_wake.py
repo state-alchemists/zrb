@@ -255,7 +255,7 @@ async def test_a_process_that_exits_as_its_deadline_fires_is_reported_once(
     """The exit wait and the deadline stop both notice an ending; the session is
     told once. The stop is made to let the exit wait run first, which is the
     order the race produces."""
-    import zrb.llm.capabilities.tool.shell.background as module
+    import zrb.llm.capabilities.tool.shell.background.registry as module
     from zrb.llm.capabilities.tool.shell.capture import StreamCapture
 
     async def stop_after_the_exit_was_heard(bp):

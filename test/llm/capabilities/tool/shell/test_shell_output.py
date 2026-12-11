@@ -146,10 +146,12 @@ async def _cancel_mock_background(monkeypatch) -> None:
     real kill path must not run.
     """
     # lazy: only the backgrounded-timeout tests need the registry
-    from zrb.llm.capabilities.tool.shell import background as shell_background
+    from zrb.llm.capabilities.tool.shell.background import (
+        registry as shell_background_registry,
+    )
 
-    monkeypatch.setattr(shell_background, "terminate_process", AsyncMock())
-    await shell_background.get_shell_background_registry().cancel_all()
+    monkeypatch.setattr(shell_background_registry, "terminate_process", AsyncMock())
+    await shell_background_registry.get_shell_background_registry().cancel_all()
 
 
 @pytest.mark.asyncio
