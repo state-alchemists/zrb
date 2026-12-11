@@ -208,12 +208,12 @@ async def test_gate_inert_without_policy():
 
 
 def test_inheritance_checker_uses_policy():
-    from zrb.llm.orchestration.subagent.yolo import make_yolo_inheritance_checker
+    from zrb.llm.orchestration.subagent.yolo import create_yolo_inheritance_checker
 
     policy = PermissionPolicy((Rule("Read", "allow"), Rule("*", "ask")))
     token = current_permission_policy.set(policy)
     try:
-        checker = make_yolo_inheritance_checker()
+        checker = create_yolo_inheritance_checker()
         assert checker(type("T", (), {"name": "Read"})()) is True
         assert checker(type("T", (), {"name": "Bash"})()) is False
     finally:

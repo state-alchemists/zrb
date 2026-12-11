@@ -12,7 +12,7 @@ import pytest
 
 from zrb.llm.capabilities.permission import Capability
 from zrb.llm.engine.agent.run.tool_capabilities import register_tool_capabilities
-from zrb.llm.orchestration.subagent.yolo import make_yolo_inheritance_checker
+from zrb.llm.orchestration.subagent.yolo import create_yolo_inheritance_checker
 from zrb.llm.orchestration.task.chat.execution import _make_should_skip_approval
 
 
@@ -61,7 +61,7 @@ def test_a_policy_allow_does_not_cover_the_sandbox_escape():
     allow_everything.decide.return_value = "allow"
 
     with patch(
-        "zrb.llm.orchestration.task.shared_getters.get_effective_policy",
+        "zrb.llm.engine.agent.run.skip_approval.get_effective_policy",
         return_value=allow_everything,
     ):
         skipped = should_skip(
@@ -75,22 +75,23 @@ def test_a_policy_allow_does_not_cover_the_sandbox_escape():
 def test_the_subagent_checker_never_covers_an_mcp_config_write(tmp_path, monkeypatch):
     """The sub-agent path must refuse an MCP config write for the same reason.
 
-    The checker binds its dependencies when it is *made*, so the patches go up
-    first: built outside them it reads the ambient state and passes whatever the
-    code does.
+    The shared decision reads the policy at call time, so the patches go up
+    before the call: made outside them it reads the ambient state and passes
+    whatever the code does.
     """
     monkeypatch.chdir(tmp_path)
 
     with (
         patch(
-            "zrb.llm.capabilities.permission.get_effective_policy", return_value=None
+            "zrb.llm.engine.agent.run.skip_approval.get_effective_policy",
+            return_value=None,
         ),
         patch(
             "zrb.llm.contracts.shared.agent_state.get_current_yolo",
             return_value=True,
         ),
     ):
-        checker = make_yolo_inheritance_checker()
+        checker = create_yolo_inheritance_checker()
         inherited = checker(_write_tool(), {"path": str(tmp_path / "mcp-config.json")})
 
     assert inherited is False
