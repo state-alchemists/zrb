@@ -25,15 +25,19 @@ from zrb.llm.orchestration.custom_command.usage.command import render_usage
 
 # Every count is a multiple of a hundred, so each `k` column prints exactly and
 # the sum of the printed rows is the printed sum — no rounding to argue about.
-MAIN_RUNS = [(6_020_000, 80_400), (80_000, 8_000)]
+MAIN_RUNS = [
+    (6_020_000, 80_400, 5_400_000),
+    (80_000, 8_000, 60_000),
+]
 HOOK_RUNS = [
-    ("memory-reviewer", 182_400, 6_100),
-    ("finish-nudge", 121_900, 4_900),
-    ("memory-interrupt-log", 71_300, 1_800),
-    ("", 38_500, 800),  # a hook line written before the field existed
+    ("memory-reviewer", 182_400, 6_100, 160_000),
+    ("finish-nudge", 121_900, 4_900, 100_000),
+    ("memory-interrupt-log", 71_300, 1_800, 50_000),
+    ("", 38_500, 800, 20_000),  # a hook line written before the field existed
 ]
 HOOK_INPUT = 414_100
 HOOK_OUTPUT = 13_600
+HOOK_CACHE_READ = 330_000
 
 
 @pytest.fixture
@@ -43,9 +47,13 @@ def usage_dir(tmp_path, monkeypatch):
 
 
 def _write_rounds(component: str, runs: list, **kwargs) -> None:
-    for input_tokens, output_tokens in runs:
+    for input_tokens, output_tokens, cache_read_tokens in runs:
         written = record_usage(
-            RunUsage(input_tokens=input_tokens, output_tokens=output_tokens),
+            RunUsage(
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                cache_read_tokens=cache_read_tokens,
+            ),
             model="m",
             component=component,
             **kwargs,
@@ -82,15 +90,23 @@ def _hook_rows(rendered: str) -> tuple[list[str], list[list[str]]]:
 def test_the_hooks_under_a_component_sum_to_it(usage_dir):
     """Four hooks, named and unnamed, and the component row they sit under."""
     _write_rounds(COMPONENT_MAIN, MAIN_RUNS)
-    for hook, input_tokens, output_tokens in HOOK_RUNS:
-        _write_rounds(COMPONENT_HOOK, [(input_tokens, output_tokens)], hook=hook)
+    for hook, input_tokens, output_tokens, cache_read_tokens in HOOK_RUNS:
+        _write_rounds(
+            COMPONENT_HOOK,
+            [(input_tokens, output_tokens, cache_read_tokens)],
+            hook=hook,
+        )
 
     rendered = render_usage(list(read_records()), "label", registered_tools=[])
     component, sub_rows = _hook_rows(rendered)
 
     assert len(sub_rows) == len(HOOK_RUNS), rendered
-    # columns: name, runs, input, output, share
-    for column, expected in ((2, HOOK_INPUT), (3, HOOK_OUTPUT)):
+    # columns: name, runs, input, output, cache read, share
+    for column, expected in (
+        (2, HOOK_INPUT),
+        (3, HOOK_OUTPUT),
+        (4, HOOK_CACHE_READ),
+    ):
         assert _read_tokens(component[column]) == expected, rendered
         assert sum(_read_tokens(row[column]) for row in sub_rows) == expected, rendered
 
@@ -102,8 +118,8 @@ def test_a_window_holding_only_hooks_still_says_which_one(usage_dir):
     records were two hooks drew no attribution at all: the reader asking which
     hook spent the tokens got a section that was not there.
     """
-    _write_rounds(COMPONENT_HOOK, [(182_400, 6_100)], hook="memory-reviewer")
-    _write_rounds(COMPONENT_HOOK, [(121_900, 4_900)], hook="finish-nudge")
+    _write_rounds(COMPONENT_HOOK, [(182_400, 6_100, 160_000)], hook="memory-reviewer")
+    _write_rounds(COMPONENT_HOOK, [(121_900, 4_900, 100_000)], hook="finish-nudge")
 
     rendered = render_usage(list(read_records()), "label", registered_tools=[])
 
@@ -114,7 +130,7 @@ def test_a_window_holding_only_hooks_still_says_which_one(usage_dir):
 
 def test_a_window_holding_one_hook_and_nothing_else_draws_no_section(usage_dir):
     """One caller with one hook is a single row, which is nothing to learn."""
-    _write_rounds(COMPONENT_HOOK, [(182_400, 6_100)], hook="memory-reviewer")
+    _write_rounds(COMPONENT_HOOK, [(182_400, 6_100, 160_000)], hook="memory-reviewer")
 
     rendered = render_usage(list(read_records()), "label", registered_tools=[])
 

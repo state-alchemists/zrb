@@ -199,7 +199,7 @@ def _component_section(records: list[UsageRecord]) -> list[str]:
     # header indented to two sits over rows indented to four.
     header = (
         f"    {'component':<{_COMPONENT_WIDTH}}{'runs':>6}{'input':>10}"
-        f"{'output':>10}{'share':>7}"
+        f"{'output':>10}{'cache read':>12}{'share':>7}"
     )
     return ["  Who spent it", header, *rows]
 
@@ -223,25 +223,27 @@ def _hook_rows(runs: list[UsageRecord], total_input: int) -> list[str]:
 
 
 def _hook_row(hook: str, runs: list[UsageRecord], total_input: int) -> str:
-    """One hook under its component: the same four numbers, one step in."""
+    """One hook under its component: the same numbers, one step in."""
     share = f"{_total(runs, _INPUT) / total_input:.0%}" if total_input else _UNPRICED
     return (
         f"{' ' * _HOOK_INDENT}{_ellipsize(hook, _HOOK_WIDTH):<{_HOOK_WIDTH}}"
         f"{len(runs):>6}"
         f"{_tokens(_total(runs, _INPUT)):>10}"
         f"{_tokens(_total(runs, _OUTPUT)):>10}"
+        f"{_tokens(_total(runs, _CACHE_READ)):>12}"
         f"{share:>7}"
     )
 
 
 def _component_row(component: str, runs: list[UsageRecord], total_input: int) -> str:
-    """One component row: its name, and the four numbers a reader compares."""
+    """One component row: its name, and the numbers a reader compares."""
     share = f"{_total(runs, _INPUT) / total_input:.0%}" if total_input else _UNPRICED
     return (
         f"{_ellipsize(component, _COMPONENT_WIDTH):<{_COMPONENT_WIDTH}}"
         f"{len(runs):>6}"
         f"{_tokens(_total(runs, _INPUT)):>10}"
         f"{_tokens(_total(runs, _OUTPUT)):>10}"
+        f"{_tokens(_total(runs, _CACHE_READ)):>12}"
         f"{share:>7}"
     )
 
