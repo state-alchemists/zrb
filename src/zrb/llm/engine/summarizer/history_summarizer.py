@@ -52,6 +52,7 @@ from zrb.llm.engine.summarizer.text_summarizer import (
     summarize_short_text,
     summarize_text_plain,
 )
+from zrb.llm.engine.summarizer.tool_result_pruner import clip_text_both_ends
 from zrb.llm.engine.summarizer.verbatim_archive import (
     archive_verbatim_history,
     conversation_key,
@@ -1158,6 +1159,13 @@ def _is_state_snapshot_well_formed(summary_text: str) -> bool:
     return _snapshot_problem(summary_text) == ""
 
 
+# The fitter measures the text it keeps separately from the marker it puts
+# between the two ends, so a token or two can round over the budget it was
+# given. The retry's promise is that the request fits the threshold, so the
+# instruction's own room carries that much slack.
+_RETRY_FIT_SLACK_TOKENS = 8
+
+
 async def _rewrite_malformed_snapshot(
     summary_text: str,
     problem: str,
@@ -1178,21 +1186,33 @@ async def _rewrite_malformed_snapshot(
     instruction, and a text long enough to be chunked would have that
     instruction summarised with the first piece and the answer assembled out of
     chunk summaries — a reply the retry cannot use, for three calls instead of
-    one. A reply too long for the threshold is cut by the short path, which is
-    the one shape a single answer can be held to.
+    one.
+
+    The reply is fitted to what the instruction leaves rather than sent whole:
+    the short path bounds the model's answer, not its input, and a reply near
+    the threshold plus the instruction is a request the provider rejects for
+    length — the retry failing in the case it was added for. Both ends of the
+    reply are kept, since a snapshot's conclusion sits at its end as often as
+    its subject at its start.
     """
-    prompt = (
+    instruction = (
         "Your previous reply cannot be used as the conversation's state "
         f"snapshot: {problem}. Rewrite it as exactly one <state_snapshot> block "
         "holding every section of the Output Schema: "
         f"{', '.join(f'<{section}>' for section in _SUMMARY_SECTIONS)}. Keep the "
         "facts your reply already established, and output nothing outside the "
         "block — it is a set of notes for the agent that takes over, not a reply "
-        "to the conversation.\n\n"
-        f"{summary_text}"
+        "to the conversation."
     )
+    lead = f"{instruction}\n\n"
+    room = (
+        conversational_token_threshold
+        - limiter.count_tokens(lead)
+        - _RETRY_FIT_SLACK_TOKENS
+    )
+    body = clip_text_both_ends(summary_text, limiter, max(1, room))
     rewritten = await summarize_short_text(
-        prompt, agent, limiter, conversational_token_threshold, spent
+        f"{lead}{body}", agent, limiter, conversational_token_threshold, spent
     )
     return rewritten.strip()
 

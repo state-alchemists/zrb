@@ -257,6 +257,26 @@ async def test_the_snapshot_retry_is_one_call_even_when_the_reply_is_long():
 
 
 @pytest.mark.asyncio
+async def test_the_snapshot_retry_fits_its_threshold_on_the_way_in():
+    """The short path bounds what the model answers, not the prompt it is handed.
+
+    A reply near the threshold plus the instruction is a request the provider
+    rejects for length — the retry failing in the case it was added for. So the
+    reply is fitted to the room the instruction leaves, and the instruction
+    survives whole: it is the one thing the model cannot infer from its reply.
+    """
+    long_prose = "Summary content\n" + "y" * 60_000
+    agent = _agent(long_prose, _snapshot("it"), "spare")
+
+    await _compress(agent, _history())
+
+    sent = agent.run.call_args_list[1].args[0]
+    assert len(sent) // CHARS_PER_TOKEN <= 8000
+    assert "Rewrite it as exactly one <state_snapshot>" in sent
+    assert "Summary content" in sent
+
+
+@pytest.mark.asyncio
 async def test_a_summary_that_will_not_fit_is_truncated_to_the_cap():
     """Two attempts bound the effort; the size bound itself still has to hold.
 
