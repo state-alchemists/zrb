@@ -3,7 +3,7 @@ has been given up on, so every speech test starts with it written back in."""
 
 import pytest
 
-from zrb.llm.presentation.speech import feature, pcm_player
+from zrb.llm.presentation.speech import feature, portaudio_lifecycle
 from zrb.llm.presentation.speech.repair import SpeechRepairError
 
 
@@ -14,8 +14,10 @@ def lock_file(tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def _device_is_not_wedged(monkeypatch):
-    monkeypatch.setattr(pcm_player, "_device_wedged", False)
+def _device_is_not_wedged():
+    portaudio_lifecycle.reset_device_wedged()
+    yield
+    portaudio_lifecycle.reset_device_wedged()
 
 
 @pytest.fixture(autouse=True)

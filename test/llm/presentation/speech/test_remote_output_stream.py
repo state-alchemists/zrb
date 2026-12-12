@@ -17,7 +17,11 @@ import pytest
 
 from zrb.config.config import CFG
 from zrb.llm.presentation import page_transport
-from zrb.llm.presentation.speech import pcm_player, remote_output_stream
+from zrb.llm.presentation.speech import (
+    pcm_player,
+    portaudio_lifecycle,
+    remote_output_stream,
+)
 from zrb.llm.presentation.speech.backend.audio import SpeechAudio
 from zrb.llm.presentation.speech.pcm_player import PcmUtterance
 from zrb.llm.presentation.speech.remote_output_stream import (
@@ -263,7 +267,7 @@ def test_speech_goes_to_the_page_and_no_device_is_opened(monkeypatch, connection
     def no_portaudio():
         raise AssertionError("the page's speaker must not start PortAudio")
 
-    monkeypatch.setattr(pcm_player, "_import_audio", no_portaudio)
+    monkeypatch.setattr(portaudio_lifecycle, "import_audio", no_portaudio)
     FakeOutputStream.instances = []
     pcm = np.array([7] * 480, np.int16).tobytes()
     utterance = PcmUtterance(SpeechAudio(RATE, [pcm]), block_frames=480)
@@ -279,9 +283,9 @@ def test_without_the_setting_the_device_opens_as_it_always_did(monkeypatch, conn
     monkeypatch.delenv(f"{CFG.ENV_PREFIX}_LLM_FACE_SERVER_URL", raising=False)
     FakeOutputStream.instances = []
     fake_sd = types.SimpleNamespace(OutputStream=FakeOutputStream)
-    monkeypatch.setattr(pcm_player, "_import_audio", lambda: (np, fake_sd))
-    monkeypatch.setattr(pcm_player, "_start_portaudio_again", lambda sd: None)
-    monkeypatch.setattr(pcm_player, "_follow_the_default_output", lambda sd: None)
+    monkeypatch.setattr(portaudio_lifecycle, "import_audio", lambda: (np, fake_sd))
+    monkeypatch.setattr(portaudio_lifecycle, "reinitialize_portaudio", lambda sd: None)
+    monkeypatch.setattr(portaudio_lifecycle, "sync_default_output", lambda sd: None)
     pcm = np.array([7] * 480, np.int16).tobytes()
     utterance = PcmUtterance(SpeechAudio(RATE, [pcm]), block_frames=240)
 
@@ -431,7 +435,7 @@ def test_a_transport_of_your_own_is_where_the_voice_goes(monkeypatch):
     def no_portaudio():
         raise AssertionError("a page's speaker must not start PortAudio")
 
-    monkeypatch.setattr(pcm_player, "_import_audio", no_portaudio)
+    monkeypatch.setattr(portaudio_lifecycle, "import_audio", no_portaudio)
     FakeOutputStream.instances = []
     pcm = np.array([7] * 480, np.int16).tobytes()
     utterance = PcmUtterance(SpeechAudio(RATE, [pcm]), block_frames=480)
