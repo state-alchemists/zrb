@@ -169,7 +169,7 @@ async def test_run_command_timeout_without_killpg_falls_back_to_terminate_pid(
     """Windows has no os.killpg; the timeout cleanup must fall back to psutil."""
     # Already absent when the suite actually runs on Windows.
     monkeypatch.delattr(os, "killpg", raising=False)
-    with patch("zrb.cmd.command.terminate_pid") as mock_terminate:
+    with patch("zrb.cmd.command.process.terminate_pid") as mock_terminate:
         with pytest.raises(asyncio.TimeoutError):
             await run_command(["sleep", "2"], timeout=0.5)
         mock_terminate.assert_called_once()

@@ -88,7 +88,7 @@ class TestTerminateProcessTree:
 
     @pytest.mark.asyncio
     async def test_terminate_process_pid_snapshot_no_such_process(self):
-        """If the process vanishes before snapshot, _process_tree_pids falls back to [pid]."""
+        """If the process vanishes before snapshot, _get_process_tree_pids falls back to [pid]."""
         proc = MagicMock()
         proc.returncode = None
         proc.pid = 4321
@@ -97,13 +97,13 @@ class TestTerminateProcessTree:
         printed = []
         with (
             patch(
-                "zrb.cmd.command.psutil.Process",
+                "zrb.cmd.command.process.psutil.Process",
                 side_effect=psutil.NoSuchProcess(4321),
             ),
-            patch("zrb.cmd.command.psutil.pid_exists", return_value=False),
-            patch("zrb.cmd.command.terminate_pid") as term,
+            patch("zrb.cmd.command.process.psutil.pid_exists", return_value=False),
+            patch("zrb.cmd.command.process.terminate_pid") as term,
             # The fake pid must not reach a real process group.
-            patch("zrb.cmd.command.os.killpg", create=True),
+            patch("zrb.cmd.command.process.os.killpg", create=True),
         ):
             await terminate_process(
                 proc, grace_seconds=0.1, print_method=printed.append
@@ -128,12 +128,12 @@ class TestTerminateProcessTree:
         fake_parent.children.return_value = []
 
         with (
-            patch("zrb.cmd.command.psutil.Process", return_value=fake_parent),
-            patch("zrb.cmd.command.psutil.pid_exists", return_value=True),
-            patch("zrb.cmd.command.terminate_pid"),
-            patch("zrb.cmd.command.kill_pid") as kill,
+            patch("zrb.cmd.command.process.psutil.Process", return_value=fake_parent),
+            patch("zrb.cmd.command.process.psutil.pid_exists", return_value=True),
+            patch("zrb.cmd.command.process.terminate_pid"),
+            patch("zrb.cmd.command.process.kill_pid") as kill,
             # The fake pid must not reach a real process group.
-            patch("zrb.cmd.command.os.killpg", create=True),
+            patch("zrb.cmd.command.process.os.killpg", create=True),
         ):
             await terminate_process(proc, grace_seconds=0.01)
         # The snapshotted pid was still alive after grace, so kill_pid ran.
@@ -154,7 +154,7 @@ class TestTerminatePidErrors:
         parent.terminate.return_value = None
 
         printed = []
-        with patch("zrb.cmd.command.psutil.Process", return_value=parent):
+        with patch("zrb.cmd.command.process.psutil.Process", return_value=parent):
             terminate_pid(123, print_method=printed.append)
 
         assert any("Failed to terminate process 777" in m for m in printed)
@@ -170,7 +170,7 @@ class TestTerminatePidErrors:
         parent.terminate.return_value = None
 
         printed = []
-        with patch("zrb.cmd.command.psutil.Process", return_value=parent):
+        with patch("zrb.cmd.command.process.psutil.Process", return_value=parent):
             terminate_pid(123, print_method=printed.append)
 
         # No "Failed to terminate" message for a vanished child.
@@ -190,8 +190,8 @@ class TestRunCommandKillFallbacks:
         monkeypatch.setenv("ZRB_CMD_CLEANUP_TIMEOUT", "100")
         # killpg succeeds, but wait_for on cleanup times out -> kill_pid path.
         with (
-            patch("zrb.cmd.command.os.killpg") as killpg,
-            patch("zrb.cmd.command.kill_pid") as kill,
+            patch("zrb.cmd.command.process.os.killpg") as killpg,
+            patch("zrb.cmd.command.process.kill_pid") as kill,
         ):
             # Patch only the cleanup wait_for, not the whole loop, by failing the
             # graceful wait. Easiest reliable trigger: a real stubborn process.
@@ -217,7 +217,9 @@ class TestRunCommandKillFallbacks:
     async def test_timeout_killpg_raises_is_swallowed(self):
         """An `os.killpg` that raises (the process is already gone) is swallowed."""
         printed = []
-        with patch("zrb.cmd.command.os.killpg", side_effect=ProcessLookupError()):
+        with patch(
+            "zrb.cmd.command.process.os.killpg", side_effect=ProcessLookupError()
+        ):
             cmd = ["sleep", "5"]
             with pytest.raises(asyncio.TimeoutError):
                 await run_command(cmd, print_method=printed.append, timeout=0.3)
@@ -238,9 +240,9 @@ class TestGetCmdStdinInteractive:
             return await real_create(*args, **kwargs)
 
         with (
-            patch("zrb.cmd.command.sys.stdin") as fake_stdin,
+            patch("zrb.cmd.command.process.sys.stdin") as fake_stdin,
             patch(
-                "zrb.cmd.command.asyncio.create_subprocess_exec",
+                "zrb.cmd.command.process.asyncio.create_subprocess_exec",
                 side_effect=fake_create,
             ),
         ):
@@ -276,7 +278,7 @@ class TestReadStreamErrorBranches:
 
         printed = []
         with patch(
-            "zrb.cmd.command.asyncio.create_subprocess_exec",
+            "zrb.cmd.command.process.asyncio.create_subprocess_exec",
             new=AsyncMock(return_value=fake_proc),
         ):
             result, return_code = await run_command(
@@ -303,7 +305,7 @@ class TestReadStreamErrorBranches:
         fake_proc.wait = AsyncMock(return_value=0)
 
         with patch(
-            "zrb.cmd.command.asyncio.create_subprocess_exec",
+            "zrb.cmd.command.process.asyncio.create_subprocess_exec",
             new=AsyncMock(return_value=fake_proc),
         ):
             result, return_code = await run_command(["irrelevant"])
@@ -313,10 +315,11 @@ class TestReadStreamErrorBranches:
         assert result.output == ""
 
     @pytest.mark.asyncio
-    async def test_run_command_does_not_force_no_color(self):
+    async def test_run_command_does_not_force_no_color(self, monkeypatch):
         """NO_COLOR must not be set on the child env: per convention any
         non-empty value (even "0") disables color, so setting it can only
         strip color, never allow it."""
+        monkeypatch.delenv("NO_COLOR", raising=False)
         captured = {}
 
         real_create = asyncio.create_subprocess_exec
@@ -326,7 +329,7 @@ class TestReadStreamErrorBranches:
             return await real_create(*args, **kwargs)
 
         with patch(
-            "zrb.cmd.command.asyncio.create_subprocess_exec",
+            "zrb.cmd.command.process.asyncio.create_subprocess_exec",
             side_effect=fake_create,
         ):
             await run_command(["true"])
@@ -356,7 +359,7 @@ class TestReadStreamErrorBranches:
 
         printed = []
         with patch(
-            "zrb.cmd.command.asyncio.create_subprocess_exec",
+            "zrb.cmd.command.process.asyncio.create_subprocess_exec",
             new=AsyncMock(return_value=fake_proc),
         ):
             result, return_code = await run_command(
@@ -464,8 +467,8 @@ async def test_terminate_process_skips_a_reaped_leaders_group_once_its_pid_is_re
     await proc.wait()
 
     with (
-        patch("zrb.cmd.command.psutil.pid_exists", return_value=pid_reused),
-        patch("zrb.cmd.command.os.killpg") as killpg,
+        patch("zrb.cmd.command.process.psutil.pid_exists", return_value=pid_reused),
+        patch("zrb.cmd.command.process.os.killpg") as killpg,
     ):
         await terminate_process(proc, grace_seconds=0)
 

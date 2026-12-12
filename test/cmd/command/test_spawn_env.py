@@ -1,4 +1,4 @@
-"""`_spawn` must treat an explicit env_map as the child's whole environment.
+"""`spawn_process` must treat an explicit env_map as the child's whole environment.
 
 An empty mapping means the child inherits nothing; it must not fall back to
 `os.environ` merely because an empty mapping is falsy.
@@ -27,7 +27,7 @@ async def test_an_explicit_empty_env_map_is_not_replaced_by_the_parent_environme
     process.wait = AsyncMock(return_value=0)
     spawn = AsyncMock(return_value=process)
 
-    with patch("zrb.cmd.command.asyncio.create_subprocess_exec", new=spawn):
+    with patch("zrb.cmd.command.process.asyncio.create_subprocess_exec", new=spawn):
         await run_command(["irrelevant"], env_map={}, print_method=lambda *_: None)
 
     child_env = spawn.call_args.kwargs["env"]
