@@ -764,10 +764,12 @@ def _paced_model(
     Every request this turn makes goes through both, the tool rounds included:
     the meter rides a note on the requests after the turn has proved long
     (`round_meter`), and the per-minute budget is spent per request rather than
-    per turn. The meter is the outer wrapper, so the size paced is the request
-    as sent, the note included. The size the fit measured is credited to the
-    first request and no other. An agent without a real model — a mock, or one
-    still named by string — makes no request either could work on.
+    per turn. The meter is the outer wrapper, so the later requests are paced at
+    the size they are sent at. The first request is credited with the size the
+    fit measured, which is the history and the message — plus the room the fit
+    held back for a note, because a resumed turn's first send carries one. An
+    agent without a real model — a mock, or one still named by string — makes no
+    request either could work on.
     """
     # lazy: heavy third-party
     from pydantic_ai.models import Model
@@ -783,7 +785,9 @@ def _paced_model(
             model,
             limiter,
             print_fn,
-            estimated_tokens=prepared.tokens + prepared.message_tokens,
+            estimated_tokens=(
+                prepared.tokens + prepared.message_tokens + prepared.note_reserve_tokens
+            ),
         ),
         limiter,
         CFG.LLM_ROUND_METER_AFTER_REQUESTS,

@@ -40,7 +40,7 @@ from zrb.llm.engine.agent.run.round_meter import (
     _with_note,
     reserve_note_tokens,
 )
-from zrb.llm.engine.agent.run.runner import _PreparedRequest, run_agent
+from zrb.llm.engine.agent.run.runner import _paced_model, _PreparedRequest, run_agent
 
 
 class RecordingModel(WrapperModel):
@@ -80,7 +80,7 @@ class FailingModel(WrapperModel):
 
 
 class CountingLimiter(LLMLimiter):
-    """A real limiter that keeps the content each request was paced at.
+    """A real limiter that keeps the content and the size each request was paced at.
 
     Subclassed rather than mocked so the pacing a request is given is the pacing
     a run gets: `acquire` still decides what fits, and nothing here waits.
@@ -90,9 +90,11 @@ class CountingLimiter(LLMLimiter):
         super().__init__()
         self.pacing_enabled = True
         self.paced: list[list[ModelMessage]] = []
+        self.estimates: list[int | None] = []
 
     async def acquire(self, content, notifier=None, estimated_tokens=None):
         self.paced.append(content)
+        self.estimates.append(estimated_tokens)
         await super().acquire(
             content, notifier=notifier, estimated_tokens=estimated_tokens
         )
@@ -406,6 +408,32 @@ def test_the_note_s_room_is_not_reported_as_prompt():
 
     assert prepared.fit_reserve_tokens == 100 + NOTE_RESERVE_TOKENS
     assert prepared.composition.prompt_tokens == 100
+
+
+@pytest.mark.asyncio
+async def test_a_resumed_turn_s_first_request_is_paced_with_its_note():
+    """The fit's estimate excludes the note; the pacing of that request must not.
+
+    The first request of a run is credited with the size the fit measured, which
+    is the history and the message. A resumed turn's first send also carries the
+    note, and the budget has to be told, or the one request whose size is not
+    counted at the boundary is also the one undercounted here.
+    """
+    prepared = _PreparedRequest(
+        history=[],
+        tokens=1_000,
+        message_tokens=10,
+        note_reserve_tokens=NOTE_RESERVE_TOKENS,
+    )
+    limiter = CountingLimiter()
+    agent = create_agent(
+        model=TestModel(), tools=[echo], yolo=True, resolve_model=False
+    )
+
+    model = _paced_model(prepared, agent, limiter, print)
+    await model.request([_prompt()], None, ModelRequestParameters())
+
+    assert limiter.estimates == [1_000 + 10 + NOTE_RESERVE_TOKENS]
 
 
 @pytest.mark.asyncio
