@@ -363,8 +363,8 @@ class UsageRecord:
             model=str(raw["model"]),
             session=str(raw["session"]),
             kind=kind,
-            duration_ms=_as_int(raw, "duration_ms"),
-            cost=_as_cost(raw.get("cost")),
+            duration_ms=as_int(raw, "duration_ms"),
+            cost=as_cost(raw.get("cost")),
             component=str(
                 raw.get("component") or _LEGACY_COMPONENT.get(kind, COMPONENT_MAIN)
             ),
@@ -375,14 +375,14 @@ class UsageRecord:
             compaction=_as_compaction(raw.get("compaction")),
             context=_as_context(raw.get("context")),
             budget=_as_budget(raw.get("budget")),
-            input_tokens=_as_int(raw, "input_tokens"),
-            output_tokens=_as_int(raw, "output_tokens"),
-            cache_read_tokens=_as_int(raw, "cache_read_tokens"),
-            cache_write_tokens=_as_int(raw, "cache_write_tokens"),
-            reasoning_tokens=_as_int(raw, "reasoning_tokens"),
-            requests=_as_int(raw, "requests"),
-            tool_calls=_as_int(raw, "tool_calls"),
-            unmeasured_requests=_as_int(raw, "unmeasured_requests"),
+            input_tokens=as_int(raw, "input_tokens"),
+            output_tokens=as_int(raw, "output_tokens"),
+            cache_read_tokens=as_int(raw, "cache_read_tokens"),
+            cache_write_tokens=as_int(raw, "cache_write_tokens"),
+            reasoning_tokens=as_int(raw, "reasoning_tokens"),
+            requests=as_int(raw, "requests"),
+            tool_calls=as_int(raw, "tool_calls"),
+            unmeasured_requests=as_int(raw, "unmeasured_requests"),
         )
 
 
@@ -854,7 +854,8 @@ def _cost_of(usage: RunUsage) -> float | None:
         return None
 
 
-def _as_int(raw: dict[str, object], key: str) -> int:
+def as_int(raw: dict[str, object], key: str) -> int:
+    """The integer at *key* in a persisted row; a non-number is a ``ValueError``."""
     value = raw[key]
     if not isinstance(value, (int, float)):
         raise ValueError(f"{key} is not a number: {value!r}")
@@ -957,7 +958,12 @@ def _as_compaction(value: object) -> CompactionDetail | None:
         return None
 
 
-def _as_cost(value: object) -> float | None:
+def as_cost(value: object) -> float | None:
+    """A persisted cost, or ``None`` when the row carries none.
+
+    A non-number is a ``ValueError``: a written line that says something the
+    reader cannot price is a malformed row, not an unpriced one.
+    """
     if value is None:
         return None
     if not isinstance(value, (int, float)):

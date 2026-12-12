@@ -37,6 +37,9 @@ from typing import TYPE_CHECKING, cast
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.shared.usage_log import (
+    as_cost,
+    as_datetime,
+    as_int,
     current_component,
     current_conversation_name,
     is_within_window,
@@ -197,18 +200,18 @@ class RequestRecord:
     def from_dict(cls, raw: dict[str, object]) -> "RequestRecord":
         """Rebuild a row; raises when *raw* is not one."""
         return cls(
-            timestamp=_as_datetime(raw["timestamp"]),
+            timestamp=as_datetime(raw["timestamp"]),
             model=str(raw["model"]),
             session=str(raw["session"]),
             component=str(raw["component"]),
             reason=str(raw["reason"]),
             turn=str(raw["turn"]),
-            index=_as_int(raw, "index"),
-            prompt_messages=_as_int(raw, "prompt_messages"),
+            index=as_int(raw, "index"),
+            prompt_messages=as_int(raw, "prompt_messages"),
             prompt_hash=str(raw["prompt_hash"]),
             hook=str(raw.get("hook") or ""),
-            cost=_as_cost(raw.get("cost")),
-            **{name: _as_int(raw, name) for name in _COUNT_ATTR},
+            cost=as_cost(raw.get("cost")),
+            **{name: as_int(raw, name) for name in _COUNT_ATTR},
         )
 
 
@@ -538,28 +541,3 @@ def _cost_of(response: object) -> float | None:
 
 def _as_count(value: object) -> int:
     return int(cast(int, value)) if isinstance(value, (int, float)) else 0
-
-
-def _as_int(raw: dict[str, object], key: str) -> int:
-    value = raw[key]
-    if not isinstance(value, (int, float)):
-        raise ValueError(f"{key} is not a number: {value!r}")
-    return int(value)
-
-
-def _as_cost(value: object) -> float | None:
-    if value is None:
-        return None
-    if not isinstance(value, (int, float)):
-        raise ValueError(f"cost is not a number: {value!r}")
-    return float(value)
-
-
-def _as_datetime(value: object) -> datetime:
-    """A timezone-aware datetime; a naive one is read as UTC, like the summed log."""
-    parsed = (
-        value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
-    )
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
-    return parsed

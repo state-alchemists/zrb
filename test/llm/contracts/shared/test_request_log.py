@@ -326,6 +326,14 @@ def _row(**changes) -> RequestRecord:
     return RequestRecord(**{**base, **changes})
 
 
+def test_a_malformed_count_is_refused_like_the_summed_row():
+    raw = _row().to_dict()
+    raw["input_tokens"] = "many"
+
+    with pytest.raises(ValueError, match="input_tokens is not a number"):
+        RequestRecord.from_dict(raw)
+
+
 def _fake_run_from(result):
     """An `agent.run` that yields *result*, the way the real stream handler does.
 
