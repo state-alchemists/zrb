@@ -22,16 +22,12 @@ from datetime import date, datetime, timedelta
 from zrb.config.config import CFG
 from zrb.llm.contracts.memory import paths
 from zrb.llm.contracts.memory.model import (
-    KIND_DIARY,
-    STATUS_ACTIVE,
-    STATUS_RETIRED,
     Diary,
     Fact,
     WeekNote,
     date_error,
     format_stamp,
     id_error,
-    split_document,
     week_error,
     week_span,
 )
@@ -578,32 +574,3 @@ def _as_date(value: str | None) -> date | None:
         return date.fromisoformat(value)
     except ValueError:
         return None
-
-
-__all__ = [
-    "KIND_DIARY",
-    "STATUS_ACTIVE",
-    "STATUS_RETIRED",
-    "UnreadableLogDay",
-    "append_log",
-    "git_commit",
-    "latest_handover",
-    "load_diaries",
-    "load_diary",
-    "load_fact",
-    "load_facts",
-    "locked",
-    "log_lines",
-    "now",
-    "prune_logs",
-    "read_document",
-    "read_document_strict",
-    "read_log_day",
-    "recent_log_lines",
-    "save_diary",
-    "save_fact",
-    "split_document",
-    "today",
-    "write_core",
-    "write_document",
-]

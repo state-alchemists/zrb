@@ -31,6 +31,3 @@ def record_policy_decision(
         event["fallback"] = fallback
     if CFG.LOGGER.isEnabledFor(logging.DEBUG):
         CFG.LOGGER.debug(json.dumps(event, sort_keys=True))
-
-
-__all__ = ["record_policy_decision"]

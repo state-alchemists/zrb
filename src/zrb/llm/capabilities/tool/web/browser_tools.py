@@ -381,14 +381,3 @@ tag(get_browser_snapshot, Capability.NETWORK)
 tag(click_browser_target, Capability.EXECUTE)
 tag(type_browser_text, Capability.EXECUTE)
 tag(capture_browser_screenshot, Capability.EDIT)
-
-__all__ = [
-    "BrowserActionError",
-    "BrowserUnavailableError",
-    "capture_browser_screenshot",
-    "click_browser_target",
-    "get_browser_screenshot_path",
-    "get_browser_snapshot",
-    "navigate_browser",
-    "type_browser_text",
-]
