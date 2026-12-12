@@ -436,7 +436,7 @@ class UI(BaseUI, AnyUIDisplay):
             style=style,
             full_screen=True,
             mouse_support=True,
-            refresh_interval=CFG.LLM_UI_REFRESH_INTERVAL / 1000,
+            # No refresh_interval: the refresh loop invalidates. See lifecycle.py.
             output=output,
             clipboard=clipboard,
         )

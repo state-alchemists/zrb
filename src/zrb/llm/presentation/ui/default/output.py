@@ -65,6 +65,23 @@ _MODE_STATUS_LABELS = {
 _MAX_QUEUED_LINES = 5
 _QUEUED_LINE_CHARS = 60
 
+# A safety valve, not a working limit. Every appended chunk re-sets the whole
+# document, so a repaint costs the length of the transcript, and a real session
+# renders to tens of kilobytes (the largest measured is 77 k chars over 129
+# messages). A buffer past this ceiling is a defect somewhere upstream; dropping
+# its oldest half keeps the pane usable instead of letting the cost grow with
+# the conversation.
+_OUTPUT_TRIM_CHARS = 2_000_000
+
+
+def _trim_marker(removed: str) -> str:
+    """The one line that stands in for a trimmed head."""
+    lines = removed.count("\n")
+    return (
+        f"… {lines:,} earlier lines trimmed from this pane; "
+        "/load re-reads the conversation from history\n"
+    )
+
 
 def _truncate(text: str, limit: int) -> str:
     """First line of `text`, clipped to `limit` chars with an ellipsis."""
@@ -236,17 +253,58 @@ class UIOutput:
         # your attention", and a subprocess per streamed chunk exhausts file
         # descriptors under a real command hook.
 
+        new_text, cut, marker = self._trim_oversized(new_text)
+
         # While viewing a sub-agent the output pane shows that sub-agent's
         # buffer; main-transcript appends accumulate into the parked snapshot
         # and reappear when the user exits the view (Left).
         if self._parked_main_output() is not None:
             self._set_main_text(new_text)
             return
-        self._show_appended_text(new_text)
+        self._show_appended_text(new_text, cut, marker)
 
-    def _show_appended_text(self, new_text: str) -> None:
+    def _trim_oversized(self, text: str) -> tuple[str, int, int]:
+        """Drop the oldest half of a transcript past `_OUTPUT_TRIM_CHARS`.
+
+        Returns the text to show, the offset the head was cut at, and the
+        length of the marker that replaced it — zeroes when nothing was
+        trimmed. Those two numbers are what a reader's cursor is mapped
+        through: everything at or past the cut slid back by their difference,
+        and anything before it now sits inside the marker. Every tracked offset
+        moves with the cut too, so a splice after the trim still lands on the
+        characters it was recorded against; see `TrackedSpans.shift` and
+        `_drop_blocks_before`.
+        """
+        if len(text) <= _OUTPUT_TRIM_CHARS:
+            return text, 0, 0
+        cut = text.find("\n", len(text) // 2)
+        cut = len(text) // 2 if cut == -1 else cut + 1
+        marker = _trim_marker(text[:cut])
+        self._drop_blocks_before(cut)
+        self._spans.shift(0, len(marker) - cut)
+        return marker + text[cut:], cut, len(marker)
+
+    def _drop_blocks_before(self, cut: int) -> None:
+        """Forget every rendered block that starts inside a trimmed head.
+
+        A block the cut runs through is dropped with them: the span it was
+        recorded against is no longer the span its text occupies, and a resize
+        or a Ctrl+O splice through that span would rewrite the wrong chars. Its
+        text stays in the buffer — only the fold and the re-render are gone.
+        """
+        self._ui.rendered_blocks[:] = [
+            block for block in self._ui.rendered_blocks if block[0] >= cut
+        ]
+
+    def _show_appended_text(self, new_text: str, cut: int = 0, marker: int = 0) -> None:
         """Write `new_text` to the output pane, keeping the view on the tail
-        when it was there."""
+        when it was there.
+
+        `cut` and `marker` are `_trim_oversized`'s two offsets: a reader
+        scrolled up is holding a position in text that just lost its head, so
+        their cursor moves with the rest of it, and a position before the cut
+        lands on the marker.
+        """
         # lazy: heavy third-party
         from prompt_toolkit.document import Document
 
@@ -274,11 +332,17 @@ class UIOutput:
         # before the growth, which is the only moment it can be read.
         self.output_follow.following = should_scroll_to_end
 
-        new_cursor_position = (
-            len(new_text)
-            if should_scroll_to_end
-            else self._ui.output_field.buffer.cursor_position
-        )
+        if should_scroll_to_end:
+            new_cursor_position = len(new_text)
+        else:
+            new_cursor_position = self._ui.output_field.buffer.cursor_position
+            if cut:
+                # The text lost its head: the reader's own offset moves with
+                # the rest of it, and one before the cut lands on the marker.
+                if new_cursor_position >= cut:
+                    new_cursor_position += marker - cut
+                else:
+                    new_cursor_position = marker
         new_cursor_position = min(max(0, new_cursor_position), len(new_text))
 
         self._ui.output_field.buffer.set_document(

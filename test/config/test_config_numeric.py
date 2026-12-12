@@ -104,7 +104,7 @@ class TestIntervalDelayConfig:
     def test_llm_ui_refresh_interval_default(self, monkeypatch):
         monkeypatch.delenv("ZRB_LLM_UI_REFRESH_INTERVAL", raising=False)
         config = Config()
-        assert config.LLM_UI_REFRESH_INTERVAL == 500
+        assert config.LLM_UI_REFRESH_INTERVAL == 3000
 
     def test_llm_ui_flush_interval_default(self, monkeypatch):
         monkeypatch.delenv("ZRB_LLM_UI_FLUSH_INTERVAL", raising=False)
