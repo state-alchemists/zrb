@@ -91,7 +91,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    Loop["src/zrb/llm/engine/agent/run/runner.py :: _execution_loop()"] --> Sanitize["sanitize_history() — history_utils.py"]
+    Loop["src/zrb/llm/engine/agent/run/execution.py :: _execution_loop()"] --> Sanitize["sanitize_history() — history_utils.py"]
     Sanitize --> Stream["agent.run(event_stream_handler=...) — pydantic_ai"]
     Stream --> Collect["collect events and tool calls"]
     Collect -->|exception| Retry["retry_loop.py — retry, strip thinking, or give up"]
@@ -185,7 +185,7 @@ Control returns up through `LLMChatTask._exec_action` → `run_task_async` → `
 | Chat task + parts | `src/zrb/llm/orchestration/task/chat/{task,running,execution}.py` |
 | Inner LLM task | `src/zrb/llm/orchestration/task/llm_task.py` |
 | Agent factory | `src/zrb/llm/engine/agent/common.py` |
-| Run loop | `src/zrb/llm/engine/agent/run/runner.py` |
+| Run loop | `src/zrb/llm/engine/agent/run/runner.py` (`run_agent`), `src/zrb/llm/engine/agent/run/execution.py` (`_execution_loop`) |
 | History sanitization | `src/zrb/llm/engine/agent/run/history_utils.py`, `src/zrb/llm/contracts/shared/message.py` |
 | OpenAI serializer patch | `src/zrb/llm/engine/agent/run/openai_patch.py` |
 | Retry / error classification | `src/zrb/llm/engine/agent/run/{retry_loop,error_classifier}.py` |

@@ -11,11 +11,11 @@ from unittest.mock import MagicMock
 import pytest
 from pydantic_ai.messages import ModelRequest, ModelResponse
 
-from zrb.llm.engine.agent.run.partial_run import PartialRunAccumulator
-from zrb.llm.engine.agent.run.runner import (
+from zrb.llm.engine.agent.run.execution import (
     _build_event_stream_handler,
     _deliver_queued_messages,
 )
+from zrb.llm.engine.agent.run.partial_run import PartialRunAccumulator
 from zrb.llm.presentation.ui.fallback.std_ui import StdUI
 
 

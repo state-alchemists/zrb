@@ -151,7 +151,7 @@ async def test_run_agent_deferred_requests():
     agent.run = _run_from(_gen)
 
     with patch(
-        "zrb.llm.engine.agent.run.runner.process_deferred_requests",
+        "zrb.llm.engine.agent.run.completion.process_deferred_requests",
         new_callable=AsyncMock,
     ) as mock_process:
         mock_deferred_results = MagicMock(spec=DeferredToolResults)
@@ -232,7 +232,7 @@ async def test_stop_event_wrote_files_true_after_deferred_tool_approval():
     agent.run = _run_from(_gen)
 
     with patch(
-        "zrb.llm.engine.agent.run.runner.process_deferred_requests",
+        "zrb.llm.engine.agent.run.completion.process_deferred_requests",
         new_callable=AsyncMock,
     ) as mock_process:
         mock_deferred_results = MagicMock(spec=DeferredToolResults)
@@ -301,7 +301,7 @@ async def test_run_agent_deferred_never_reapplies_processors(calls, approvals):
     agent.run = _run_from(_gen)
 
     with patch(
-        "zrb.llm.engine.agent.run.runner.process_deferred_requests",
+        "zrb.llm.engine.agent.run.completion.process_deferred_requests",
         new_callable=AsyncMock,
     ) as mock_process:
         mock_deferred_results = MagicMock(spec=DeferredToolResults)

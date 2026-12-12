@@ -205,7 +205,7 @@ async def test_a_precompact_hook_s_context_does_not_hide_a_dropped_message():
     with (
         patch.object(agent, "run") as mock_run,
         patch(
-            "zrb.llm.engine.agent.run.runner.ensure_alternating_roles",
+            "zrb.llm.engine.agent.run.preparation.ensure_alternating_roles",
             side_effect=lambda x: x,
         ),
     ):
@@ -261,7 +261,7 @@ async def test_the_ninety_percent_fit_is_reported_as_a_compaction():
     with (
         patch.object(agent, "run") as mock_run,
         patch(
-            "zrb.llm.engine.agent.run.runner.ensure_alternating_roles",
+            "zrb.llm.engine.agent.run.preparation.ensure_alternating_roles",
             side_effect=lambda x: x,
         ),
     ):
@@ -317,7 +317,7 @@ async def test_a_force_prune_is_reported_as_a_compaction():
     with (
         patch.object(agent, "run") as mock_run,
         patch(
-            "zrb.llm.engine.agent.run.runner.ensure_alternating_roles",
+            "zrb.llm.engine.agent.run.preparation.ensure_alternating_roles",
             side_effect=lambda x: x,
         ),
     ):

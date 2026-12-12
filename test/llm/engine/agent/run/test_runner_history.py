@@ -302,7 +302,7 @@ async def test_run_agent_emergency_pruning():
     limiter.count_tokens.side_effect = [0, 200, 50, 50, 50, 50]
 
     with patch(
-        "zrb.llm.engine.agent.run.runner.ensure_alternating_roles",
+        "zrb.llm.engine.agent.run.preparation.ensure_alternating_roles",
         side_effect=lambda x: x,
     ):
         result, _ = await run_agent(
@@ -347,7 +347,7 @@ async def test_run_agent_force_prune_uses_the_models_real_window():
     with (
         patch.object(agent, "run") as mock_run,
         patch(
-            "zrb.llm.engine.agent.run.runner.ensure_alternating_roles",
+            "zrb.llm.engine.agent.run.preparation.ensure_alternating_roles",
             side_effect=lambda x: x,
         ),
     ):

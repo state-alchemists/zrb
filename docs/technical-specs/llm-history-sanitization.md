@@ -69,8 +69,8 @@ The cut itself is a token-budget cut, not a pair-aware one, because the kept tai
 
 `sanitize_history()` runs at two points:
 
-1. **Before every model round** (`runner.py` — `_execution_loop`, on `cursor.history`)
-2. **On the result history** after a successful round (`runner.py` — `_stream_one_round`, on `result.all_messages()`)
+1. **Before every model round** (`execution.py` — `_execution_loop`, on `cursor.history`)
+2. **On the result history** after a successful round (`execution.py` — `_stream_one_round`, on `result.all_messages()`)
 
 History compression is not one of them: it runs as a history processor inside `_prepare_history()` (between the `PreCompact` and `PostCompact` hooks), and its output reaches the provider through point 1 like any other history.
 
@@ -87,7 +87,7 @@ There is no separate empty-message pass: steps 2 and 3 already drop messages lef
 Step 2 is skipped when `allow_orphaned_tool_calls=True`, which must be set whenever `deferred_tool_results` is passed to the agent run: there, history `ToolCallPart`s legitimately lack a `ToolReturnPart` because their returns are in `current_results`. Removing them would silently break tool execution.
 
 ```python
-# runner.py — _execution_loop
+# execution.py — _execution_loop
 cursor.begin_round(
     sanitize_history(
         cursor.history,
@@ -140,7 +140,7 @@ A separate failure arises *between* deferred-tool iterations. After a deferred t
 
 Two defenses cover this (see ADR-0040):
 
-1. **Prevention (`runner.py`, `_resolve_deferred_requests`)** — the deferred-tool branch calls `cursor.carry_forward()` (`turn_cursor.py`), which sets `TurnCursor.history` from `run_history` as-is, never reapplying processors mid-deferral. It is unconditional because `process_deferred_requests` populates `current_results.approvals` for every resolved call (approved, denied, or hook-blocked). History processors (the summarizer included) run once per `run_agent()` call, in `_prepare_history` before the first round.
+1. **Prevention (`completion.py`, `_resolve_deferred_requests`)** — the deferred-tool branch calls `cursor.carry_forward()` (`turn_cursor.py`), which sets `TurnCursor.history` from `run_history` as-is, never reapplying processors mid-deferral. It is unconditional because `process_deferred_requests` populates `current_results.approvals` for every resolved call (approved, denied, or hook-blocked). History processors (the summarizer included) run once per `run_agent()` call, in `_prepare_history` before the first round.
 
    ```python
    # runner.py — _resolve_deferred_requests
@@ -153,7 +153,7 @@ Two defenses cover this (see ADR-0040):
 
 A weak or overloaded provider can also **succeed** with no real content: zero output tokens, no tool call, and empty text or just the `"(tool call)"` placeholder (from `filter_nil_content`, or imitated by the model). Unguarded, that placeholder reaches the user as the answer.
 
-`_execution_loop` (`runner.py`) checks `is_empty_completion(cursor.output)` (`history_utils.py`) after the round — *after* the `DeferredToolRequests` branch (a deferred result is a legitimate outcome) and *before* `_finish_turn` (the stop/`SESSION_END` hooks). It returns `True` only for a **str** output that is blank or one of `_EMPTY_COMPLETION_MARKERS` (`"(tool call)"` and the bare `"(tool call"` imitation); structured outputs are never caught.
+`_execution_loop` (`execution.py`) checks `is_empty_completion(cursor.output)` (`history_utils.py`) after the round — *after* the `DeferredToolRequests` branch (a deferred result is a legitimate outcome) and *before* `_finish_turn` (the stop/`SESSION_END` hooks). It returns `True` only for a **str** output that is blank or one of `_EMPTY_COMPLETION_MARKERS` (`"(tool call)"` and the bare `"(tool call"` imitation); structured outputs are never caught.
 
 On a hit, `_retry_empty_completion` regenerates the turn: `history_without_trailing_response(run_history)` drops the degenerate trailing `ModelResponse` (keeping tool returns, so the deferred-resume case works), `current_message`/`current_results` reset to `None`, and it re-requests. This is bounded by `RetryState.max_empty_completion_retries` (default 2), after which it raises a clear `RuntimeError` ("Model returned an empty response …"). Real answers are non-empty prose, so it never rejects real output.
 
@@ -186,7 +186,7 @@ Two upstream changes were adopted: `ModelHTTPError` now carries `headers` and a 
 | `src/zrb/llm/engine/agent/run/openai_patch.py` | Monkey-patch for `content: null` serialization |
 | `src/zrb/llm/engine/agent/run/error_classifier.py` | `is_missing_reasoning_content_error()`, `is_invalid_tool_call_error()` |
 | `src/zrb/llm/engine/agent/run/retry_loop.py` | Retry decisions including `strip_thinking_parts`, the opaque-400 fallback, and the deferred-mismatch recovery (`deferred_mismatch_retry_done` / `clear_results`) |
-| `src/zrb/llm/engine/agent/run/runner.py` | `_execution_loop`: never reapplies history processors mid-deferral |
+| `src/zrb/llm/engine/agent/run/execution.py` | `_execution_loop`: never reapplies history processors mid-deferral |
 | `src/zrb/llm/engine/summarizer/history_summarizer.py` | Drops orphaned tool returns from the kept slice and re-alternates roles after compression |
 
 ---
