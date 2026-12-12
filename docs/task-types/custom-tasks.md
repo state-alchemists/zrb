@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../../README.md) > [Task Types](./) > Custom Tasks
+🔖 [Documentation Home](../README.md) > [Task Types](./) > Custom Tasks
 
 # Custom Task Types (Subclassing `BaseTask`)
 
@@ -59,7 +59,14 @@ zrb greet
 `_exec_action` is an **async** method that receives `ctx` (the task context) and returns a value that is automatically pushed to XCom:
 
 ```python
+from zrb import BaseTask, IntInput
+from zrb.context.any_context import AnyContext
+
+
 class ComputeTask(BaseTask):
+    def __init__(self, **kwargs):
+        super().__init__(input=IntInput("base", default=21), **kwargs)
+
     async def _exec_action(self, ctx: AnyContext):
         result = self._compute(ctx)
         ctx.print(f"Result: {result}")
@@ -111,7 +118,7 @@ class FlakyTask(BaseTask):
 
 ## Full Lifecycle Hooks
 
-`BaseTask` exposes several methods you can override for finer control:
+`BaseTask` has two extension points:
 
 | Method | When It's Called | Override For |
 |--------|-----------------|--------------|
@@ -123,7 +130,7 @@ class FlakyTask(BaseTask):
 ### Example: Custom Task with Init-Time Setup
 
 ```python
-from zrb import BaseTask, cli
+from zrb import BaseTask, Task, cli
 from zrb.context.any_context import AnyContext
 
 class DatabaseTask(BaseTask):
@@ -138,6 +145,7 @@ class DatabaseTask(BaseTask):
         # ... database logic ...
 
 # Usage
+prepare_task = Task(name="prepare", action=lambda ctx: ctx.print("Preparing..."))
 db_job = DatabaseTask(
     name="migrate",
     connection_string="postgresql://localhost/mydb",
@@ -154,7 +162,7 @@ cli.add_task(db_job)
 For task types you'll use across many projects, encapsulate inputs and envs:
 
 ```python
-from zrb import BaseTask, StrInput, Env
+from zrb import BaseTask, Env, StrInput, cli
 
 class ApiCallTask(BaseTask):
     def __init__(
@@ -197,10 +205,12 @@ class ApiCallTask(BaseTask):
         return response.json()
 
 # Use it like any built-in task
-cli.add_task(ApiCallTask(
-    name="get-users",
-    endpoint="https://api.example.com/users",
-))
+cli.add_task(
+    ApiCallTask(
+        name="get-users",
+        endpoint="https://api.example.com/users",
+    )
+)
 ```
 
 ---
@@ -246,4 +256,4 @@ class MyCustomTask(BaseTask):
 cli.add_task(MyTask(name="my-task"))
 ```
 
-🔖 [Documentation Home](../../README.md) > [Task Types](./) > Custom Tasks
+🔖 [Documentation Home](../README.md) > [Task Types](./) > Custom Tasks

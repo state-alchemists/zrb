@@ -1,12 +1,13 @@
 import asyncio
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
 from zrb.config.web_auth_config import WebAuthConfig
 from zrb.context.shared_context import SharedContext
-from zrb.group.any_group import AnyGroup, NodeNotFoundError
+from zrb.group.any_group import AnyGroup
 from zrb.runner.web_schema.session import NewSessionResponse
+from zrb.runner.web_util.task_lookup import create_error_response, find_task
 from zrb.runner.web_util.user import get_user_from_request
 from zrb.session.session import Session
 from zrb.session_state_log.session_state_log import SessionStateLog, SessionStateLogList
@@ -17,7 +18,7 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
 
 
-def serve_task_session_api(  # noqa: C901 -- registration/factory fn; mccabe sums nested handlers into this line, radon scores each separately (near-trivial on its own)
+def serve_task_session_api(  # noqa: C901 -- closure-inflated factory; radon score <= 4
     app: "FastAPI",
     root_group: AnyGroup,
     web_auth_config: WebAuthConfig,
@@ -26,43 +27,33 @@ def serve_task_session_api(  # noqa: C901 -- registration/factory fn; mccabe sum
 ) -> None:
     # lazy: heavy third-party
     from fastapi import Query, Request
-    from fastapi.responses import JSONResponse
 
     @app.post("/api/v1/task-sessions/{path:path}")
     async def create_new_task_session_api(
         path: str,
         request: Request,
-        inputs: dict[str, Any],
+        inputs: dict[str, str],
     ) -> "NewSessionResponse":
         """
-        Creating new session
+        Create a new session for the task at *path*.
         """
         user = await get_user_from_request(web_auth_config, request)
-        args = path.strip("/").split("/")
-        try:
-            task, _, residual_args = root_group.extract_node(args)
-        except NodeNotFoundError:
-            # FastAPI returns the Response directly; the model annotation only
-            # drives response_model for the success path.
-            return JSONResponse(
-                content={"detail": "Not found"}, status_code=404
-            )  # pyright: ignore[reportReturnType]
-        if isinstance(task, AnyTask):
-            if not user.can_access_task(task):
-                return JSONResponse(
-                    content={"detail": "Forbidden"}, status_code=403
-                )  # pyright: ignore[reportReturnType]
-            session_name = residual_args[0] if residual_args else None
-            if not session_name:
-                shared_ctx = SharedContext(is_web_mode=True)
-                session = Session(shared_ctx=shared_ctx, root_group=root_group)
-                coro = asyncio.create_task(task.async_run(session, str_kwargs=inputs))
-                coroutines.append(coro)
-                coro.add_done_callback(lambda coro: coroutines.remove(coro))
-                return NewSessionResponse(session_name=session.name)
-        return JSONResponse(
-            content={"detail": "Not found"}, status_code=404
-        )  # pyright: ignore[reportReturnType]
+        found = find_task(root_group, path)
+        # FastAPI returns a Response directly; the model annotation only
+        # drives response_model for the success path.
+        if found is None:
+            return create_error_response(404)  # pyright: ignore[reportReturnType]
+        task, residual_args = found
+        if not user.can_access_task(task):
+            return create_error_response(403)  # pyright: ignore[reportReturnType]
+        if residual_args and residual_args[0]:
+            return create_error_response(404)  # pyright: ignore[reportReturnType]
+        shared_ctx = SharedContext(is_web_mode=True)
+        session = Session(shared_ctx=shared_ctx, root_group=root_group)
+        coro = asyncio.create_task(task.async_run(session, str_kwargs=inputs))
+        coroutines.append(coro)
+        coro.add_done_callback(lambda coro: coroutines.remove(coro))
+        return NewSessionResponse(session_name=session.name)
 
     @app.get(
         "/api/v1/task-sessions/{path:path}",
@@ -77,62 +68,48 @@ def serve_task_session_api(  # noqa: C901 -- registration/factory fn; mccabe sum
         limit: int = Query(default=CFG.WEB_TASK_SESSION_PAGE_SIZE, alias="limit"),
     ) -> "SessionStateLog | SessionStateLogList":
         """
-        Getting existing session or sessions
+        Get an existing session, or list the task's sessions.
         """
         user = await get_user_from_request(web_auth_config, request)
-        args = path.strip("/").split("/")
-        try:
-            task, _, residual_args = root_group.extract_node(args)
-        except NodeNotFoundError:
-            return JSONResponse(
-                content={"detail": "Not found"}, status_code=404
-            )  # pyright: ignore[reportReturnType]
-        if isinstance(task, AnyTask) and residual_args:
-            if not user.can_access_task(task):
-                return JSONResponse(
-                    content={"detail": "Forbidden"}, status_code=403
+        found = find_task(root_group, path)
+        # A task path without a session name answers 404 before the access
+        # check, so it does not reveal that a restricted task exists.
+        if found is None or not found[1]:
+            return create_error_response(404)  # pyright: ignore[reportReturnType]
+        task, residual_args = found
+        if not user.can_access_task(task):
+            return create_error_response(403)  # pyright: ignore[reportReturnType]
+        if residual_args[0] == "list":
+            task_path = root_group.get_node_path(task)
+            try:
+                max_start_time = (
+                    datetime.now()
+                    if max_start_query is None
+                    else datetime.strptime(max_start_query, "%Y-%m-%d %H:%M:%S")
+                )
+                min_start_time = (
+                    max_start_time - timedelta(hours=1)
+                    if min_start_query is None
+                    else datetime.strptime(min_start_query, "%Y-%m-%d %H:%M:%S")
+                )
+            except ValueError:
+                return create_error_response(
+                    400, "Invalid 'from'/'to' timestamp; expected 'YYYY-MM-DD HH:MM:SS'"
                 )  # pyright: ignore[reportReturnType]
-            if residual_args[0] == "list":
-                task_path = root_group.get_node_path(task)
-                try:
-                    max_start_time = (
-                        datetime.now()
-                        if max_start_query is None
-                        else datetime.strptime(max_start_query, "%Y-%m-%d %H:%M:%S")
-                    )
-                    min_start_time = (
-                        max_start_time - timedelta(hours=1)
-                        if min_start_query is None
-                        else datetime.strptime(min_start_query, "%Y-%m-%d %H:%M:%S")
-                    )
-                except ValueError:
-                    return JSONResponse(
-                        content={
-                            "detail": "Invalid 'from'/'to' timestamp; expected "
-                            "'YYYY-MM-DD HH:MM:SS'"
-                        },
-                        status_code=400,
-                    )  # pyright: ignore[reportReturnType]
-                return sanitize_session_state_log_list(
-                    task,
-                    session_state_logger.list(
-                        task_path or [], min_start_time, max_start_time, page, limit
-                    ),
-                )
-            else:
-                session_state_log = read_task_session_state_log(
-                    session_state_logger, residual_args[0]
-                )
-                if session_state_log is None or not session_belongs_to_task(
-                    root_group, task, session_state_log
-                ):
-                    return JSONResponse(
-                        content={"detail": "Not found"}, status_code=404
-                    )  # pyright: ignore[reportReturnType]
-                return sanitize_session_state_log(task, session_state_log)
-        return JSONResponse(
-            content={"detail": "Not found"}, status_code=404
-        )  # pyright: ignore[reportReturnType]
+            return sanitize_session_state_log_list(
+                task,
+                session_state_logger.list(
+                    task_path or [], min_start_time, max_start_time, page, limit
+                ),
+            )
+        session_state_log = read_task_session_state_log(
+            session_state_logger, residual_args[0]
+        )
+        if session_state_log is None or not session_belongs_to_task(
+            root_group, task, session_state_log
+        ):
+            return create_error_response(404)  # pyright: ignore[reportReturnType]
+        return sanitize_session_state_log(task, session_state_log)
 
 
 def read_task_session_state_log(
@@ -142,19 +119,14 @@ def read_task_session_state_log(
     try:
         return session_state_logger.read(session_name)
     except (OSError, ValueError):
-        # OSError: missing/unreadable file. ValueError covers JSON decode
-        # errors and pydantic's ValidationError.
+        # ValueError covers JSON decode errors and pydantic's ValidationError.
         return None
 
 
 def session_belongs_to_task(
     root_group: AnyGroup, task: AnyTask, session_state_log: "SessionStateLog"
 ) -> bool:
-    """Check that the log was recorded for the task named in the URL.
-
-    Without this check, anyone authorized for one task could read another
-    task's session by guessing its (random) session name.
-    """
+    """Check that the log was recorded for the task named in the URL."""
     return session_state_log.path == (root_group.get_node_path(task) or [])
 
 
@@ -174,20 +146,13 @@ def sanitize_session_state_log_list(
 def sanitize_session_state_log(
     task: AnyTask, session_state_log: "SessionStateLog"
 ) -> "SessionStateLog":
-    """
-    In session, we create snake_case aliases of inputs.
-    The purpose was to increase ergonomics, so that user can use `input.system_prompt`
-    instead of `input["system-prompt"]`
-    However, when we serve the session through HTTP API,
-    we only want to show the original input names.
-    """
+    """Drop the session's snake_case input aliases, keeping the original names."""
 
     enhanced_inputs = session_state_log.input
     real_inputs = {}
     for real_input in task.inputs:
         real_input_name = real_input.name
-        # A foreign/legacy log may lack some of this task's inputs; serve an
-        # empty value rather than raising KeyError.
+        # A foreign log may lack some of this task's inputs.
         real_inputs[real_input_name] = enhanced_inputs.get(real_input_name, "")
     return SessionStateLog(
         name=session_state_log.name,

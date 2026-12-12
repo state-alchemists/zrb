@@ -21,7 +21,7 @@ import pytest
 
 from zrb.context.context import Context
 from zrb.context.shared_context import SharedContext
-from zrb.llm.ui import SimpleUI, UIConfig
+from zrb.llm.presentation.ui import SimpleUI, UIConfig
 
 
 class _ProbeUI(SimpleUI):
@@ -45,7 +45,7 @@ class _ProbeUI(SimpleUI):
 def ui():
     return _ProbeUI(
         ctx=Context(SharedContext(), "probe", 0, ""),
-        llm_task=MagicMock(),
+        llm_task=MagicMock(hook_manager=None, active_hook_manager=None),
         history_manager=MagicMock(),
         config=UIConfig.default(),
     )

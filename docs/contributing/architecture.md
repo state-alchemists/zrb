@@ -1,8 +1,8 @@
-🔖 [Documentation Home](../../README.md) > [Contributing](./) > Architecture, Philosophy, & Conventions
+🔖 [Documentation Home](../README.md) > [Contributing](./) > Architecture, Philosophy, & Conventions
 
 # Zrb Architecture, Philosophy, & Conventions
 
-This document is aimed at maintainers, contributors, and curious power users who want to understand the *why* and *how* behind Zrb's codebase. Zrb is a complex, asynchronous task execution framework masquerading as a simple automation tool. Navigating its internals requires understanding its core design philosophies.
+For maintainers, contributors and curious users who want the *why* behind Zrb's codebase: an asynchronous task execution framework behind a simple automation interface. **This page is the philosophy. [Architecture: The Design of Zrb](../architecture/README.md) breaks it down part by part, with principles linked to ADRs and invariants linked to tests.**
 
 ---
 
@@ -14,7 +14,7 @@ Zrb explicitly rejects YAML, JSON, or custom Domain Specific Languages (DSLs) fo
 * **Implication:** The framework must be expressive and ergonomic. We use `__rshift__` (`>>`) and `__lshift__` (`<<`) operator overloading to make task dependency chaining visually intuitive.
 
 ### Interfaces Everywhere (The `Any*` Pattern)
-If you browse `src/zrb`, you will immediately notice files like `any_task.py`, `any_session.py`, and `any_context.py`. Zrb relies heavily on Abstract Base Classes (ABCs).
+Zrb relies heavily on Abstract Base Classes (ABCs). Each `Any<Thing>` interface lives in an `any_<thing>.py` file in the package that owns the concept — `src/zrb/task/any_task.py`, `src/zrb/session/any_session.py`, `src/zrb/context/any_context.py` ([R9](framework-conventions.md)) — so there is no single flat layer of interfaces at the top of `src/zrb`; the interfaces sit beside the implementations that satisfy them.
 * **Why:** Total decoupling. It allows the core execution engine to run without caring about the concrete implementation of a task. It makes mocking in tests straightforward and allows power users to inject entirely custom task logic.
 * **Convention:** Always program against the `Any` interface, not the concrete implementation (e.g., expect `AnySession` in method signatures, not `Session`).
 
@@ -32,21 +32,22 @@ Execution is highly abstracted and deeply nested to handle DAG (Directed Acyclic
 1. `run()` (or `async_run()`): Initializes the `Session` and `SharedContext`.
 2. `exec_root_tasks()`: Identifies tasks with no upstreams and starts their chains.
 3. `exec_chain()`: Concurrently runs a task and, upon success, its `successors`.
-4. `execute_action_until_ready()`: Evaluates `execute_condition` and runs `readiness_checks` concurrently before executing the main action.
+4. `execute_task_action()` evaluates `execute_condition`; `execute_action_until_ready()` then runs `readiness_checks` concurrently with the main action.
 5. `execute_action_with_retry()`: Contains the core try/catch, retry loop, XCom pushing, and triggers `fallbacks` on failure.
+
+For the design behind this flow and a diagram of it, see [Architecture → Task Execution](../architecture/1-spine/task-execution.md).
 
 ### Implicit State via `ContextVars`
 Instead of threading `session`, `logger`, or `env` through every single function signature, Zrb relies on `contextvars` (specifically `current_ctx`).
 * **Why:** In deeply nested task execution, passing context variables explicitly clutters the API and developer experience.
 * **How it works:** When a task begins execution, it binds its specific `AnyContext` to the `current_ctx`. `asyncio` natively propagates context variables to child coroutines. Functions deeper in the stack can retrieve the active context via `get_current_ctx()`.
-* **Discoverability:** `src/zrb/contextvars.py` is a re-export index of every `ContextVar` in the codebase (currently sixteen, across task / agent / permission / sandbox / tool layers). Open that file when you need to know "what ambient state is in scope here?" — see the [Context Propagation Internals](./maintainer-guide.md#context-propagation-internals) section of the maintainer guide for the full picture.
-* **Delayed continuations:** A live sub-agent continuation can outlive the originating `ContextVar` scope. It uses an explicit `AuthoritySnapshot` to preserve the original effective permission and sandbox authority rather than inheriting unrelated later state.
+* **Discoverability:** `src/zrb/contextvars.py` is a re-export index of the codebase's ambient `ContextVar`s, across the task, agent, permission, sandbox and tool layers. Open that file when you need to know "what ambient state is in scope here?" — [Context Propagation](../technical-specs/context-propagation.md) has the per-layer tables, the scoping and inheritance patterns (including how a delayed sub-agent continuation keeps its original authority via `AuthoritySnapshot`), and the thread/task gotchas.
 
 ### Ergonomic Data Access (`DotDict`)
 Zrb uses a custom dictionary subclass called `DotDict` for `ctx.env`, `ctx.input`, and `ctx.xcom`.
 * **Why:** `ctx.env.MY_VAR` is more readable and Pythonic to write than `ctx.env.get("MY_VAR")` or `ctx.env["MY_VAR"]`. It bridges the gap between structured objects and dynamic dictionaries.
 
-### Robust LLM Integration
+### LLM Integration
 Zrb treats Large Language Models not just as APIs, but as sophisticated, recursive agents using `pydantic-ai`.
 * **Hooks and Tools:** Tools are passed as Python callables. Agents can recursively invoke sub-agents.
 * **Inherited Context:** LLM constraints (like `yolo` mode, active UI, or approval channels) are inherited dynamically from parent agents through `ContextVars` to ensure security policies bypass strict argument passing boundaries.
@@ -54,6 +55,8 @@ Zrb treats Large Language Models not just as APIs, but as sophisticated, recursi
 ---
 
 ## 3. Coding Conventions
+
+The day-to-day rules — naming, imports, layout, tests, docs — are in [Coding Conventions](coding-conventions.md). This section is the philosophy behind the ones that are specific to zrb's shape.
 
 ### Handling Asynchronous Cancellation
 Tasks in Zrb can be cancelled (e.g., a user hits `Ctrl+C`, or a parent task fails).
@@ -69,6 +72,7 @@ except (asyncio.CancelledError, KeyboardInterrupt, GeneratorExit):
     raise
 except Exception as e:
     # Handle standard retryable/fallback errors
+    ...
 ```
 
 ### Type Hinting & Circular Imports
@@ -78,11 +82,11 @@ Because Zrb is highly decoupled, objects often need to reference each other (e.g
 
 ### Developer-Centric Error Tracking
 When an exception occurs deep within `asyncio.gather`, standard tracebacks are often useless.
-* **Convention:** The `BaseTask` constructor captures the exact file and line number where the user defined the task (`self.__decl_file`, `self.__decl_line`) using the `inspect` module.
+* **Convention:** The `BaseTask` constructor captures the file and line where the user declared the task, skipping the task's own `__init__` chain and `make_task` so a `CmdTask(...)` or `@make_task` reports the user's line (`_declaration_site` in `src/zrb/task/base/base_task.py`).
 * **Usage:** When an action fails, this metadata is injected into the exception notes (`e.add_note()`). Always preserve this mechanism so the user knows *which of their defined tasks* caused the crash.
 
 ### F-String Rendering
 We defer execution of dynamic parameters. Every `*Attr` alias accepts `Tpl` — a wrapper around a string containing single-brace `{ctx.x}` expressions, rendered by `ctx.render()`. This is Python f-string syntax, not Jinja2 (Jinja2 is used only for the web UI's HTML page templates, `src/zrb/runner/web_route/jinja_env.py`).
 * **Convention:** Rendering is opt-in — a bare `str` attribute is a **literal** and must never be rendered, so braces meant for the shell survive untouched. Resolve an attribute by passing it through the `zrb.util.attr.get_*_attr` helpers immediately before execution; they call a `Tpl`/callable with the live context, so the most up-to-date Environment Variables or XCom data is picked up.
 
-🔖 [Documentation Home](../../README.md) > [Contributing](./) > Architecture, Philosophy, & Conventions
+🔖 [Documentation Home](../README.md) > [Contributing](./) > Architecture, Philosophy, & Conventions

@@ -1,7 +1,6 @@
 # Telegram + CLI Chat Example
 
-This example provides **CLI + Telegram dual mode** chat.
-Both Telegram and terminal receive all messages and can respond.
+This example provides **CLI + Telegram dual mode** chat. Both Telegram and terminal receive all messages and can respond.
 
 ## Setup
 
@@ -21,8 +20,8 @@ Both Telegram and terminal receive all messages and can respond.
 ### 3. Install Dependencies
 
 ```bash
-pip install zrb[llm]
-pip install python-telegram-bot>=20.0
+pip install zrb
+pip install "python-telegram-bot>=20.0"
 ```
 
 ### 4. Set Environment Variables
@@ -39,13 +38,13 @@ cd examples/chat-telegram
 zrb llm chat "Hello!"
 ```
 
-**Note:** Both environment variables **must** be set. If not, the example will exit with an error.
+**Note:** Both environment variables **must** be set. If either is missing, the example prints a setup reminder and registers nothing, so `zrb llm chat` runs with the terminal UI only.
 
 Output:
 ```
 🤖 Telegram + CLI dual mode for chat ID: 123456789
    Both channels receive all messages.
-   Approvals work from both - first response wins!
+   Approvals work from both - the first response wins.
 ```
 
 ## How It Works

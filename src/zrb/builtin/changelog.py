@@ -1,14 +1,14 @@
 import os
 import re
+import time
 
 from zrb.builtin.group import git_changelog_group
+from zrb.cmd.command import run_command
 from zrb.context.any_context import AnyContext
+from zrb.git.commands import get_repo_dir
 from zrb.input.str_input import StrInput
-from zrb.llm.config.model_resolver import resolve_configured_model
 from zrb.task.make_task import make_task
 from zrb.util.cli.style import stylize_green, stylize_muted, stylize_yellow
-from zrb.util.cmd.command import run_command
-from zrb.util.git.commands import get_repo_dir
 
 # Optional `v`/`v-` prefix, then major.minor.patch, then an optional
 # rc/alpha/beta pre-release suffix. Matches v1.2.3, 1.2.3, v-1.2.3, 1.2.3-rc1...
@@ -22,10 +22,7 @@ _DEFAULT_TEMPLATE_PATH = os.path.join(
 # (including `-c ...` config injection, which lands in args[0]) is refused.
 _ALLOWED_GIT = {"diff", "log", "show", "shortlog", "tag"}
 
-# SHA of git's permanent empty-tree object. Hard-coded in git's C source since
-# 2008 (commit 346245a1bb by Jeff King); returned synthetically by
-# find_cached_object() without ever being stored on disk. Valid in every repo.
-# Reproduce with: git hash-object -t tree /dev/null
+# Git's empty-tree object, valid in every repo (`git hash-object -t tree /dev/null`).
 _EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
 
@@ -69,6 +66,10 @@ _EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 )
 async def generate_changelog(ctx: AnyContext):
     repo_dir = await get_repo_dir(print_method=ctx.print)
+    # lazy: zrb.llm.contracts.config is transitively heavy — this task is registered with
+    # every built-in, and importing the LLM tree here would load it for all of them.
+    from zrb.llm.contracts.config.model_resolver import resolve_configured_model
+
     model = str(ctx.input.model).strip() or resolve_configured_model()
     os.makedirs(ctx.input.dir, exist_ok=True)
     with open(ctx.input.template, encoding="utf-8") as f:
@@ -102,8 +103,9 @@ async def _matching_tags(ctx, repo_dir, sort, regex):
     )
     if code != 0:
         raise RuntimeError(
-            f"`git tag` exited {code}. Check that the tag does not already exist "
-            f"and that the working tree is clean."
+            f"`git tag` exited {code}. Run it inside a git repository, with a "
+            f"`sort` key it accepts (got {sort!r}; e.g. creatordate or "
+            "version:refname)."
         )
     # splitlines(), not split("\n"): run_command yields CRLF, and a trailing
     # \r both breaks the `$`-anchored regex and produces "ambiguous argument"
@@ -112,10 +114,19 @@ async def _matching_tags(ctx, repo_dir, sort, regex):
 
 
 async def _summarize(ctx, repo_dir, template, tag, previous, model):
-    from zrb.llm.agent import create_agent  # lazy: pydantic_ai is a heavy extra
+    from zrb.llm.contracts.shared.request_log import (
+        REASON_CHANGELOG,
+        record_standalone_requests,
+    )
+    from zrb.llm.contracts.shared.usage_log import (
+        COMPONENT_OTHER,
+        get_elapsed_ms,
+        record_agent_usage,
+    )
+    from zrb.llm.engine.agent import create_agent  # lazy: pydantic_ai is a heavy extra
 
     log, stat, date = await _collect_log(ctx, repo_dir, tag, previous)
-    # Pre-fill the values we already know; the LLM fills the section details.
+    # Pre-fill the values already known; the LLM fills the section details.
     skeleton = (
         template.replace("{tag}", tag)
         .replace("{previous_tag}", previous or "(initial release)")
@@ -138,7 +149,14 @@ async def _summarize(ctx, repo_dir, template, tag, previous, model):
         "Output only the resulting changelog markdown, nothing else."
     )
     agent = create_agent(model=model, tools=[_make_git_tool(ctx, repo_dir)], yolo=True)
+    started_at = time.monotonic()
     result = await agent.run(instruction)
+    record_agent_usage(
+        result,
+        component=COMPONENT_OTHER,
+        duration_ms=get_elapsed_ms(started_at),
+    )
+    record_standalone_requests(result, REASON_CHANGELOG, component=COMPONENT_OTHER)
     return result.output
 
 
@@ -155,7 +173,8 @@ async def _collect_log(ctx, repo_dir, tag, previous):
         # Initial release: _EMPTY_TREE is a tree object, not a commit.
         # Space-separated (not `..`) lets git diff two tree-ish objects directly.
         stat_args = ["diff", "--stat", _EMPTY_TREE, tag, "--"]
-    # Stat is non-fatal — suppress its output since we fall back to "" on error.
+    # Stat is non-fatal: a failed run yields an "[git error..." string, which
+    # the check below replaces with "", so its output is suppressed.
     stat = await _git(ctx, repo_dir, stat_args, silent=True)
     if stat.startswith("[git error"):
         stat = ""
@@ -183,7 +202,7 @@ def _make_git_tool(ctx, repo_dir):
         """
         if not args or args[0] not in _ALLOWED_GIT:
             return (
-                "[SYSTEM SUGGESTION] Refused. Only read-only git subcommands are "
+                "[SYSTEM SUGGESTION]: Refused. Only read-only git subcommands are "
                 f"allowed: {sorted(_ALLOWED_GIT)}. Put the subcommand first."
             )
         return await _git(ctx, repo_dir, args)

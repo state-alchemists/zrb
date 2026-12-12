@@ -1,6 +1,7 @@
 from zrb.util.truncate import (
     truncate_chars,
     truncate_display,
+    truncate_head_tail,
     truncate_items,
     truncate_text,
 )
@@ -103,36 +104,44 @@ def test_truncate_display_small_budget_has_no_ellipsis():
     assert truncate_display("abcdef", 0) == ""
 
 
-# --- truncate_chars (unchanged) ---
+# --- truncate_chars ---
 def test_truncate_chars_no_truncation():
     assert truncate_chars("short", 100) == "short"
 
 
-def test_truncate_chars_truncates():
-    out = truncate_chars("abcdef", 3)
-    assert out.startswith("abc")
-    assert "TRUNCATED" in out
+def test_truncate_chars_never_exceeds_max_chars():
+    """The cap the docstring promises covers the marker it appends."""
+    text = "x" * 5000
+    for max_chars in (0, 1, 3, 10, 40, 100):
+        assert len(truncate_chars(text, max_chars)) <= max_chars
+
+
+def test_truncate_chars_counts_its_marker_against_the_cap():
+    out = truncate_chars("x" * 5000, 100)
+
+    assert len(out) == 100
+    assert out == "x" * 74 + " ...[TRUNCATED 4926 chars]"
+
+
+def test_truncate_chars_with_no_room_for_the_marker_still_caps():
+    assert truncate_chars("abcdef", 3) == "abc"
 
 
 def test_the_live_stream_and_the_exported_transcript_agree():
     """One tool call must render the same in both views.
 
-    `history_formatter` and `stream_response` each used to carry a private
-    `_truncate_kwargs` — same name, same package, same 30-char default, and
-    different output: one elided as `val[:27] + "..."`, the other as
-    `arg[:26] + " ..."`, so the exported transcript and the live stream
-    disagreed by a character on the same call. Both now share
-    `zrb.llm.util.tool_args.truncate_tool_args_values`.
-
-    Asserted through the public surface: the transcript renderer's output must
-    equal `truncate_display`, and both renderers must be bound to
-    `tool_args`'s shared helper rather than to a copy of its logic.
+    The exported transcript and the live stream truncate tool arguments with
+    the same helper, `truncate_tool_args_values`, producing
+    `truncate_display`'s output. Asserted through the public surface: the
+    transcript renderer's output must equal `truncate_display`, and both
+    renderers must be bound to `tool_args`'s shared helper rather than to a
+    copy of its logic.
     """
     import json
 
-    from zrb.llm.util import history_formatter, stream_response
-    from zrb.llm.util.history_formatter import format_args
-    from zrb.llm.util.tool_args import truncate_tool_args_values
+    from zrb.llm.contracts.util import history_formatter, stream_response
+    from zrb.llm.contracts.util.history_formatter import format_args
+    from zrb.llm.contracts.util.tool_args import truncate_tool_args_values
     from zrb.util.truncate import truncate_display
 
     value = "x" * 80
@@ -142,3 +151,20 @@ def test_the_live_stream_and_the_exported_transcript_agree():
     assert len(exported) == 30 and exported.endswith("...")
     assert stream_response.truncate_tool_args_values is truncate_tool_args_values
     assert history_formatter.truncate_tool_args_values is truncate_tool_args_values
+
+
+# --- truncate_head_tail ---
+def test_truncate_head_tail_keeps_a_short_text_whole():
+    assert truncate_head_tail("short", 10, 5) == "short"
+
+
+def test_truncate_head_tail_keeps_both_ends_and_names_the_gap():
+    out = truncate_head_tail("HEAD" + "x" * 100 + "TAIL", 4, 4)
+    assert out.startswith("HEAD")
+    assert out.endswith("TAIL")
+    assert "TRUNCATED 100 chars" in out
+
+
+def test_truncate_head_tail_with_no_tail_keeps_the_head():
+    out = truncate_head_tail("abcdef" * 10, 6, 0)
+    assert out == "abcdef ...[TRUNCATED 54 chars]"

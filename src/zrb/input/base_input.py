@@ -1,4 +1,5 @@
 import html
+import sys
 from typing import Any
 
 from zrb.context.any_shared_context import AnySharedContext
@@ -10,8 +11,8 @@ from zrb.util.string.conversion import to_snake_case
 class BaseInput(AnyInput):
     """Default `AnyInput` implementation, treating every value as a string.
 
-    Subclass this and override `_parse_str_value` to add a type; that is all
-    `IntInput`, `BoolInput`, and `FloatInput` do.
+    Subclass and override `_parse_str_value` and `_expected_value_description`
+    to add a type.
     """
 
     def __init__(
@@ -91,12 +92,22 @@ class BaseInput(AnyInput):
         if value is None:
             if str_value is None:
                 str_value = self.get_default_str(shared_ctx)
-            value = self._parse_str_value(str_value)
+            try:
+                value = self._parse_str_value(str_value)
+            except (ValueError, TypeError, AttributeError):
+                # Every CLI value is parsed here, so one message names the input.
+                # `TypeError` and `AttributeError` are what a caller that passed a
+                # non-string (a JSON `true`, a number) provokes further down --
+                # `to_boolean` calls `.lower()` -- and they are the same mistake
+                # as a bad string, so they get the same answer.
+                raise ValueError(
+                    f"Invalid value for input '{self.name}': {str_value!r}. "
+                    f"Expected {self._expected_value_description()}."
+                ) from None
         if self.name in shared_ctx.input:
             raise ValueError(f"Input already defined in the context: {self.name}")
         shared_ctx.input[self.name] = value
-        # We want to be able to access ctx.input["project-name"] as
-        # ctx.input.project_name
+        # ctx.input["project-name"] is also ctx.input.project_name
         snake_key = to_snake_case(self.name)
         if snake_key == self.name:
             return
@@ -105,8 +116,12 @@ class BaseInput(AnyInput):
         shared_ctx.input[snake_key] = value
 
     def _parse_str_value(self, str_value: str) -> Any:
-        """Override this to transform str_value"""
+        """Override to transform the raw string value."""
         return str_value
+
+    def _expected_value_description(self) -> str:
+        """What `_parse_str_value` accepts, for the parse-error message."""
+        return "a string"
 
     def prompt_cli_str(self, shared_ctx: AnySharedContext) -> str:
         """Prompt the user for this input's value.
@@ -120,11 +135,7 @@ class BaseInput(AnyInput):
             while not self._allow_empty and value == "":
                 value = self._prompt_cli_str(shared_ctx)
         except EOFError:
-            # Stdin is exhausted — CI, cron, `< /dev/null`. No further read can
-            # ever succeed, so the retry loop above must never see this: take
-            # the default if there is one, accept empty where that is allowed,
-            # and otherwise fail naming the flag to pass. Returning "" into the
-            # loop instead would spin, re-printing the prompt without end.
+            # Stdin is exhausted (CI, cron); retrying would spin forever.
             value = self.get_default_str(shared_ctx)
             if value == "" and not self._allow_empty:
                 raise ValueError(
@@ -146,16 +157,16 @@ class BaseInput(AnyInput):
 
     def _read_line(self, shared_ctx: AnySharedContext, prompt_message: str) -> str:
         if not shared_ctx.is_tty:
-            print(f"{prompt_message}: ", end="")
+            # stdout carries only the task's result, so the prompt goes to stderr.
+            print(f"{prompt_message}: ", end="", file=sys.stderr, flush=True)
             return input()
         # lazy: heavy third-party
         from prompt_toolkit import PromptSession
 
-        reader = PromptSession()
+        reader: "PromptSession[str]" = PromptSession()
         return reader.prompt(f"{prompt_message}: ")
 
     def get_default_str(self, shared_ctx: AnySharedContext) -> str:
-        """Get default value as str"""
         default_value = get_attr(shared_ctx, self._default_value, default="")
         if not isinstance(default_value, str):
             return str(default_value)

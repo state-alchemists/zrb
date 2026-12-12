@@ -38,6 +38,7 @@
     "HookManager",
     "HookRegistry",
     "HookResult",
+    "Host",
     "HttpCheck",
     "IntAttr",
     "IntInput",
@@ -52,6 +53,9 @@
     "PromptRegistry",
     "RsyncTask",
     "Rule",
+    "STTServiceManager",
+    "STTServiceRegistry",
+    "STTServiceSpec",
     "Scaffolder",
     "Scheduler",
     "Session",
@@ -66,17 +70,24 @@
     "SubAgentDefinition",
     "SubAgentManager",
     "SubAgentRegistry",
+    "TTSServiceManager",
+    "TTSServiceRegistry",
+    "TTSServiceSpec",
+    "Target",
     "Task",
     "TcpCheck",
     "TextInput",
     "ToolRegistry",
     "Tpl",
+    "TriggerMessage",
+    "TriggerReply",
     "User",
     "Xcom",
     "builtin",
     "cli",
     "hook_manager",
     "hook_registry",
+    "host_inventory",
     "llm_limiter",
     "load_file",
     "load_module",
@@ -85,13 +96,20 @@
     "model_resolver",
     "prompt_registry",
     "register_always_auto_approve",
+    "register_default_auto_approve",
+    "register_default_auto_approve_if",
     "register_theme",
     "skill_manager",
     "skill_registry",
+    "stt_manager",
+    "stt_registry",
     "sub_agent_manager",
     "sub_agent_registry",
+    "target_inventory",
     "to_infinite_stream",
     "tool_registry",
+    "tts_manager",
+    "tts_registry",
     "web_auth_config"
   ],
   "classes": {
@@ -209,7 +227,6 @@
         "append_successor",
         "append_upstream",
         "async_run",
-        "cli_only",
         "color",
         "description",
         "envs",
@@ -220,6 +237,7 @@
         "get_ctx",
         "icon",
         "inputs",
+        "is_cli_only",
         "name",
         "own_envs",
         "own_inputs",
@@ -234,21 +252,14 @@
       "init": [],
       "members": [
         "append_to_output",
-        "ask_user",
-        "ask_user_choice",
-        "background_tasks",
-        "cancel_pending_confirmations",
-        "flush_to_parent",
-        "invalidate_ui",
-        "is_thinking",
-        "llm_task",
-        "model",
+        "display",
+        "input",
+        "is_local",
         "multi_ui_parent",
+        "picker",
         "run_async",
-        "run_interactive_command",
-        "stream_to_parent",
-        "tool_call_handler",
-        "yolo"
+        "session",
+        "tools"
       ]
     },
     "BaseInput": {
@@ -287,6 +298,7 @@
         "execute_condition:KEYWORD_ONLY:1",
         "retries:KEYWORD_ONLY:1",
         "retry_period:KEYWORD_ONLY:1",
+        "retry_if:KEYWORD_ONLY:1",
         "readiness_check:KEYWORD_ONLY:1",
         "readiness_check_delay:KEYWORD_ONLY:1",
         "readiness_check_period:KEYWORD_ONLY:1",
@@ -305,7 +317,6 @@
         "append_successor",
         "append_upstream",
         "async_run",
-        "cli_only",
         "color",
         "description",
         "envs",
@@ -318,6 +329,7 @@
         "get_ctx",
         "icon",
         "inputs",
+        "is_cli_only",
         "monitor_readiness",
         "name",
         "own_envs",
@@ -328,6 +340,7 @@
         "readiness_failure_threshold",
         "readiness_timeout",
         "retries",
+        "retry_if",
         "retry_period",
         "run",
         "successors",
@@ -338,28 +351,9 @@
     "BaseTrigger": {
       "init": [
         "name:POSITIONAL_OR_KEYWORD:0",
-        "color:KEYWORD_ONLY:1",
-        "icon:KEYWORD_ONLY:1",
-        "description:KEYWORD_ONLY:1",
-        "cli_only:KEYWORD_ONLY:1",
-        "input:KEYWORD_ONLY:1",
-        "env:KEYWORD_ONLY:1",
-        "action:KEYWORD_ONLY:1",
-        "execute_condition:KEYWORD_ONLY:1",
         "queue_name:KEYWORD_ONLY:1",
         "callback:KEYWORD_ONLY:1",
-        "retries:KEYWORD_ONLY:1",
-        "retry_period:KEYWORD_ONLY:1",
-        "readiness_check:KEYWORD_ONLY:1",
-        "readiness_check_delay:KEYWORD_ONLY:1",
-        "readiness_check_period:KEYWORD_ONLY:1",
-        "readiness_failure_threshold:KEYWORD_ONLY:1",
-        "readiness_timeout:KEYWORD_ONLY:1",
-        "monitor_readiness:KEYWORD_ONLY:1",
-        "upstream:KEYWORD_ONLY:1",
-        "fallback:KEYWORD_ONLY:1",
-        "successor:KEYWORD_ONLY:1",
-        "print_fn:KEYWORD_ONLY:1"
+        "kwargs:VAR_KEYWORD:0"
       ],
       "members": [
         "action",
@@ -369,7 +363,6 @@
         "append_upstream",
         "async_run",
         "callbacks",
-        "cli_only",
         "color",
         "description",
         "envs",
@@ -382,6 +375,7 @@
         "get_ctx",
         "icon",
         "inputs",
+        "is_cli_only",
         "monitor_readiness",
         "name",
         "own_envs",
@@ -395,6 +389,7 @@
         "readiness_failure_threshold",
         "readiness_timeout",
         "retries",
+        "retry_if",
         "retry_period",
         "run",
         "successors",
@@ -435,7 +430,8 @@
         "session_name_queue:POSITIONAL_OR_KEYWORD:1"
       ],
       "members": [
-        "async_run"
+        "async_run",
+        "task"
       ]
     },
     "Cli": {
@@ -489,12 +485,6 @@
     "CmdTask": {
       "init": [
         "name:POSITIONAL_OR_KEYWORD:0",
-        "color:KEYWORD_ONLY:1",
-        "icon:KEYWORD_ONLY:1",
-        "description:KEYWORD_ONLY:1",
-        "cli_only:KEYWORD_ONLY:1",
-        "input:KEYWORD_ONLY:1",
-        "env:KEYWORD_ONLY:1",
         "shell:KEYWORD_ONLY:1",
         "shell_flag:KEYWORD_ONLY:1",
         "remote_host:KEYWORD_ONLY:1",
@@ -510,19 +500,7 @@
         "max_error_line:KEYWORD_ONLY:1",
         "execution_timeout:KEYWORD_ONLY:1",
         "is_interactive:KEYWORD_ONLY:1",
-        "execute_condition:KEYWORD_ONLY:1",
-        "retries:KEYWORD_ONLY:1",
-        "retry_period:KEYWORD_ONLY:1",
-        "readiness_check:KEYWORD_ONLY:1",
-        "readiness_check_delay:KEYWORD_ONLY:1",
-        "readiness_check_period:KEYWORD_ONLY:1",
-        "readiness_failure_threshold:KEYWORD_ONLY:1",
-        "readiness_timeout:KEYWORD_ONLY:1",
-        "monitor_readiness:KEYWORD_ONLY:1",
-        "upstream:KEYWORD_ONLY:1",
-        "fallback:KEYWORD_ONLY:1",
-        "successor:KEYWORD_ONLY:1",
-        "print_fn:KEYWORD_ONLY:1"
+        "kwargs:VAR_KEYWORD:0"
       ],
       "members": [
         "action",
@@ -531,7 +509,6 @@
         "append_successor",
         "append_upstream",
         "async_run",
-        "cli_only",
         "color",
         "description",
         "envs",
@@ -544,6 +521,7 @@
         "get_ctx",
         "icon",
         "inputs",
+        "is_cli_only",
         "monitor_readiness",
         "name",
         "own_envs",
@@ -554,6 +532,7 @@
         "readiness_failure_threshold",
         "readiness_timeout",
         "retries",
+        "retry_if",
         "retry_period",
         "run",
         "successors",
@@ -565,6 +544,11 @@
       "init": [],
       "members": [
         "LOGGER",
+        "convert_setting_value",
+        "get_mistyped_env_keys",
+        "get_retired_env_keys",
+        "get_settable_field",
+        "get_settable_field_names",
         "is_env_set"
       ]
     },
@@ -739,7 +723,10 @@
         "reason:POSITIONAL_OR_KEYWORD:1",
         "source:POSITIONAL_OR_KEYWORD:1",
         "model:POSITIONAL_OR_KEYWORD:1",
-        "permission_suggestions:POSITIONAL_OR_KEYWORD:1"
+        "permission_suggestions:POSITIONAL_OR_KEYWORD:1",
+        "last_assistant_message:POSITIONAL_OR_KEYWORD:1",
+        "emotion:POSITIONAL_OR_KEYWORD:1",
+        "emotion_source:POSITIONAL_OR_KEYWORD:1"
       ],
       "members": [
         "to_claude_json"
@@ -760,6 +747,8 @@
         "add_hook",
         "add_hook_factory",
         "background_tasks",
+        "build_claude_format_configs",
+        "build_hook_configs",
         "execute_hooks",
         "execute_hooks_simple",
         "has_pending_background_hooks",
@@ -785,6 +774,7 @@
         "get_global_hooks",
         "get_hook_config",
         "get_hooks",
+        "has_hook_config",
         "record_config",
         "remove_event_hooks",
         "remove_hook",
@@ -797,29 +787,34 @@
         "output:POSITIONAL_OR_KEYWORD:1",
         "data:POSITIONAL_OR_KEYWORD:1",
         "modifications:POSITIONAL_OR_KEYWORD:1",
-        "should_stop:POSITIONAL_OR_KEYWORD:1"
+        "should_stop:POSITIONAL_OR_KEYWORD:1",
+        "tool_calls:POSITIONAL_OR_KEYWORD:1"
       ],
       "members": [
         "to_claude_json"
       ]
     },
+    "Host": {
+      "init": [
+        "name:POSITIONAL_OR_KEYWORD:0",
+        "labels:POSITIONAL_OR_KEYWORD:1",
+        "remote_host:POSITIONAL_OR_KEYWORD:1",
+        "remote_port:POSITIONAL_OR_KEYWORD:1",
+        "remote_user:POSITIONAL_OR_KEYWORD:1",
+        "remote_password:POSITIONAL_OR_KEYWORD:1",
+        "remote_ssh_key:POSITIONAL_OR_KEYWORD:1",
+        "cwd:POSITIONAL_OR_KEYWORD:1",
+        "shell:POSITIONAL_OR_KEYWORD:1"
+      ],
+      "members": []
+    },
     "HttpCheck": {
       "init": [
         "name:POSITIONAL_OR_KEYWORD:0",
-        "color:KEYWORD_ONLY:1",
-        "icon:KEYWORD_ONLY:1",
-        "description:KEYWORD_ONLY:1",
-        "cli_only:KEYWORD_ONLY:1",
-        "input:KEYWORD_ONLY:1",
-        "env:KEYWORD_ONLY:1",
         "url:KEYWORD_ONLY:1",
         "http_method:KEYWORD_ONLY:1",
         "interval:KEYWORD_ONLY:1",
-        "execute_condition:KEYWORD_ONLY:1",
-        "upstream:KEYWORD_ONLY:1",
-        "fallback:KEYWORD_ONLY:1",
-        "successor:KEYWORD_ONLY:1",
-        "print_fn:KEYWORD_ONLY:1"
+        "kwargs:VAR_KEYWORD:0"
       ],
       "members": [
         "action",
@@ -828,7 +823,6 @@
         "append_successor",
         "append_upstream",
         "async_run",
-        "cli_only",
         "color",
         "description",
         "envs",
@@ -841,6 +835,7 @@
         "get_ctx",
         "icon",
         "inputs",
+        "is_cli_only",
         "monitor_readiness",
         "name",
         "own_envs",
@@ -851,6 +846,7 @@
         "readiness_failure_threshold",
         "readiness_timeout",
         "retries",
+        "retry_if",
         "retry_period",
         "run",
         "successors",
@@ -884,12 +880,6 @@
     "LLMChatTask": {
       "init": [
         "name:POSITIONAL_OR_KEYWORD:0",
-        "color:KEYWORD_ONLY:1",
-        "icon:KEYWORD_ONLY:1",
-        "description:KEYWORD_ONLY:1",
-        "cli_only:KEYWORD_ONLY:1",
-        "input:KEYWORD_ONLY:1",
-        "env:KEYWORD_ONLY:1",
         "system_prompt:KEYWORD_ONLY:1",
         "prompt_manager:KEYWORD_ONLY:1",
         "hook_manager:KEYWORD_ONLY:1",
@@ -928,19 +918,7 @@
         "snapshot_dir:KEYWORD_ONLY:1",
         "include_default_ui:KEYWORD_ONLY:1",
         "interactive:KEYWORD_ONLY:1",
-        "execute_condition:KEYWORD_ONLY:1",
-        "retries:KEYWORD_ONLY:1",
-        "retry_period:KEYWORD_ONLY:1",
-        "readiness_check:KEYWORD_ONLY:1",
-        "readiness_check_delay:KEYWORD_ONLY:1",
-        "readiness_check_period:KEYWORD_ONLY:1",
-        "readiness_failure_threshold:KEYWORD_ONLY:1",
-        "readiness_timeout:KEYWORD_ONLY:1",
-        "monitor_readiness:KEYWORD_ONLY:1",
-        "upstream:KEYWORD_ONLY:1",
-        "fallback:KEYWORD_ONLY:1",
-        "successor:KEYWORD_ONLY:1",
-        "print_fn:KEYWORD_ONLY:1"
+        "kwargs:VAR_KEYWORD:0"
       ],
       "members": [
         "action",
@@ -948,12 +926,14 @@
         "active_skills",
         "append_approval_channel",
         "append_argument_formatter",
+        "append_capability_factory",
         "append_custom_command",
         "append_fallback",
         "append_history_processor",
         "append_hook_factory",
         "append_readiness_check",
         "append_response_handler",
+        "append_stream_observer",
         "append_successor",
         "append_tool",
         "append_tool_factory",
@@ -968,8 +948,9 @@
         "argument_formatters",
         "async_run",
         "attachment",
+        "before_session",
         "capabilities",
-        "cli_only",
+        "capability_factories",
         "color",
         "conversation_name",
         "custom_commands",
@@ -998,6 +979,7 @@
         "include_default_ui",
         "inputs",
         "interactive",
+        "is_cli_only",
         "llm_limiter",
         "markdown_theme",
         "message",
@@ -1012,10 +994,12 @@
         "permissions",
         "prepend_approval_channel",
         "prepend_argument_formatter",
+        "prepend_capability_factory",
         "prepend_custom_command",
         "prepend_history_processor",
         "prepend_hook_factory",
         "prepend_response_handler",
+        "prepend_stream_observer",
         "prepend_tool",
         "prepend_tool_factory",
         "prepend_tool_policy",
@@ -1032,10 +1016,12 @@
         "readiness_timeout",
         "remove_approval_channel",
         "remove_argument_formatter",
+        "remove_capability_factory",
         "remove_custom_command",
         "remove_history_processor",
         "remove_hook_factory",
         "remove_response_handler",
+        "remove_stream_observer",
         "remove_tool",
         "remove_tool_factory",
         "remove_tool_policy",
@@ -1046,16 +1032,19 @@
         "remove_ui_factory",
         "response_handlers",
         "retries",
+        "retry_if",
         "retry_period",
         "run",
         "run_interactive_session",
         "run_non_interactive_session",
         "sandbox",
         "set_argument_formatters",
+        "set_capability_factories",
         "set_custom_commands",
         "set_history_processors",
         "set_hook_factories",
         "set_response_handlers",
+        "set_stream_observers",
         "set_tool_factories",
         "set_tool_policies",
         "set_tools",
@@ -1064,6 +1053,7 @@
         "set_triggers",
         "set_uis",
         "snapshot_dir",
+        "stream_observers",
         "successors",
         "system_prompt",
         "teardown_background_hooks",
@@ -1089,12 +1079,15 @@
         "acquire",
         "calculate_wait_time",
         "can_proceed",
+        "count_content_tokens",
         "count_tokens",
         "fit_context_window",
+        "get_effective_context_window",
         "get_limit_reason",
         "max_request_per_minute",
         "max_token_per_minute",
         "max_token_per_request",
+        "pacing_enabled",
         "prune_logs",
         "throttle_check_interval",
         "tiktoken_encoding",
@@ -1106,12 +1099,6 @@
     "LLMTask": {
       "init": [
         "name:POSITIONAL_OR_KEYWORD:0",
-        "color:KEYWORD_ONLY:1",
-        "icon:KEYWORD_ONLY:1",
-        "description:KEYWORD_ONLY:1",
-        "cli_only:KEYWORD_ONLY:1",
-        "input:KEYWORD_ONLY:1",
-        "env:KEYWORD_ONLY:1",
         "system_prompt:KEYWORD_ONLY:1",
         "prompt_manager:KEYWORD_ONLY:1",
         "hook_manager:KEYWORD_ONLY:1",
@@ -1140,19 +1127,7 @@
         "ui:KEYWORD_ONLY:1",
         "approval_channel:KEYWORD_ONLY:1",
         "summarize_commands:KEYWORD_ONLY:1",
-        "execute_condition:KEYWORD_ONLY:1",
-        "retries:KEYWORD_ONLY:1",
-        "retry_period:KEYWORD_ONLY:1",
-        "readiness_check:KEYWORD_ONLY:1",
-        "readiness_check_delay:KEYWORD_ONLY:1",
-        "readiness_check_period:KEYWORD_ONLY:1",
-        "readiness_failure_threshold:KEYWORD_ONLY:1",
-        "readiness_timeout:KEYWORD_ONLY:1",
-        "monitor_readiness:KEYWORD_ONLY:1",
-        "upstream:KEYWORD_ONLY:1",
-        "fallback:KEYWORD_ONLY:1",
-        "successor:KEYWORD_ONLY:1",
-        "print_fn:KEYWORD_ONLY:1"
+        "kwargs:VAR_KEYWORD:0"
       ],
       "members": [
         "action",
@@ -1160,6 +1135,7 @@
         "append_history_processor",
         "append_hook_factory",
         "append_readiness_check",
+        "append_stream_observer",
         "append_successor",
         "append_tool",
         "append_tool_factory",
@@ -1169,7 +1145,6 @@
         "append_upstream",
         "approval_channel",
         "async_run",
-        "cli_only",
         "color",
         "conversation_name_attr",
         "custom_model_names",
@@ -1200,6 +1175,7 @@
         "hook_manager",
         "icon",
         "inputs",
+        "is_cli_only",
         "is_context_length_error",
         "llm_limiter",
         "model_attr",
@@ -1212,6 +1188,7 @@
         "own_inputs",
         "permissions",
         "post_process_output",
+        "prepend_stream_observer",
         "prompt_manager",
         "prompt_manager_attr",
         "readiness_check_delay",
@@ -1219,12 +1196,16 @@
         "readiness_checks",
         "readiness_failure_threshold",
         "readiness_timeout",
+        "remove_stream_observer",
         "retries",
+        "retry_if",
         "retry_period",
         "run",
         "sandbox",
         "save_cancelled_history",
+        "set_stream_observers",
         "set_ui",
+        "stream_observers",
         "successors",
         "to_function",
         "tool_confirmation",
@@ -1344,43 +1325,12 @@
     "RsyncTask": {
       "init": [
         "name:POSITIONAL_OR_KEYWORD:0",
-        "color:KEYWORD_ONLY:1",
-        "icon:KEYWORD_ONLY:1",
-        "description:KEYWORD_ONLY:1",
-        "cli_only:KEYWORD_ONLY:1",
-        "input:KEYWORD_ONLY:1",
-        "env:KEYWORD_ONLY:1",
-        "shell:KEYWORD_ONLY:1",
-        "shell_flag:KEYWORD_ONLY:1",
-        "is_interactive:KEYWORD_ONLY:1",
-        "remote_host:KEYWORD_ONLY:1",
-        "remote_port:KEYWORD_ONLY:1",
-        "remote_user:KEYWORD_ONLY:1",
-        "remote_password:KEYWORD_ONLY:1",
-        "remote_ssh_key:KEYWORD_ONLY:1",
         "remote_source_path:KEYWORD_ONLY:1",
         "remote_destination_path:KEYWORD_ONLY:1",
         "local_source_path:KEYWORD_ONLY:1",
         "local_destination_path:KEYWORD_ONLY:1",
         "exclude_from:KEYWORD_ONLY:1",
-        "cwd:KEYWORD_ONLY:1",
-        "plain_print:KEYWORD_ONLY:1",
-        "max_output_line:KEYWORD_ONLY:1",
-        "max_error_line:KEYWORD_ONLY:1",
-        "execution_timeout:KEYWORD_ONLY:1",
-        "execute_condition:KEYWORD_ONLY:1",
-        "retries:KEYWORD_ONLY:1",
-        "retry_period:KEYWORD_ONLY:1",
-        "readiness_check:KEYWORD_ONLY:1",
-        "readiness_check_delay:KEYWORD_ONLY:1",
-        "readiness_check_period:KEYWORD_ONLY:1",
-        "readiness_failure_threshold:KEYWORD_ONLY:1",
-        "readiness_timeout:KEYWORD_ONLY:1",
-        "monitor_readiness:KEYWORD_ONLY:1",
-        "upstream:KEYWORD_ONLY:1",
-        "fallback:KEYWORD_ONLY:1",
-        "successor:KEYWORD_ONLY:1",
-        "print_fn:KEYWORD_ONLY:1"
+        "kwargs:VAR_KEYWORD:0"
       ],
       "members": [
         "action",
@@ -1389,7 +1339,6 @@
         "append_successor",
         "append_upstream",
         "async_run",
-        "cli_only",
         "color",
         "description",
         "envs",
@@ -1402,6 +1351,7 @@
         "get_ctx",
         "icon",
         "inputs",
+        "is_cli_only",
         "monitor_readiness",
         "name",
         "own_envs",
@@ -1412,6 +1362,7 @@
         "readiness_failure_threshold",
         "readiness_timeout",
         "retries",
+        "retry_if",
         "retry_period",
         "run",
         "successors",
@@ -1427,32 +1378,53 @@
       ],
       "members": []
     },
+    "STTServiceManager": {
+      "init": [
+        "registry:POSITIONAL_OR_KEYWORD:0"
+      ],
+      "members": [
+        "create_service",
+        "describe",
+        "get_spec",
+        "list_lines",
+        "names",
+        "register",
+        "registry"
+      ]
+    },
+    "STTServiceRegistry": {
+      "init": [
+        "builtins:POSITIONAL_OR_KEYWORD:0"
+      ],
+      "members": [
+        "all",
+        "clear",
+        "get",
+        "names",
+        "register"
+      ]
+    },
+    "STTServiceSpec": {
+      "init": [
+        "name:POSITIONAL_OR_KEYWORD:0",
+        "provider:POSITIONAL_OR_KEYWORD:1",
+        "is_local:POSITIONAL_OR_KEYWORD:1",
+        "languages:POSITIONAL_OR_KEYWORD:1",
+        "doc:POSITIONAL_OR_KEYWORD:1",
+        "factory:POSITIONAL_OR_KEYWORD:1"
+      ],
+      "members": [
+        "is_available"
+      ]
+    },
     "Scaffolder": {
       "init": [
         "name:POSITIONAL_OR_KEYWORD:0",
-        "color:KEYWORD_ONLY:1",
-        "icon:KEYWORD_ONLY:1",
-        "description:KEYWORD_ONLY:1",
-        "cli_only:KEYWORD_ONLY:1",
-        "input:KEYWORD_ONLY:1",
-        "env:KEYWORD_ONLY:1",
         "source_path:KEYWORD_ONLY:1",
         "destination_path:KEYWORD_ONLY:1",
         "transform_path:KEYWORD_ONLY:1",
         "transform_content:KEYWORD_ONLY:1",
-        "execute_condition:KEYWORD_ONLY:1",
-        "retries:KEYWORD_ONLY:1",
-        "retry_period:KEYWORD_ONLY:1",
-        "readiness_check:KEYWORD_ONLY:1",
-        "readiness_check_delay:KEYWORD_ONLY:1",
-        "readiness_check_period:KEYWORD_ONLY:1",
-        "readiness_failure_threshold:KEYWORD_ONLY:1",
-        "readiness_timeout:KEYWORD_ONLY:1",
-        "monitor_readiness:KEYWORD_ONLY:1",
-        "upstream:KEYWORD_ONLY:1",
-        "fallback:KEYWORD_ONLY:1",
-        "successor:KEYWORD_ONLY:1",
-        "print_fn:KEYWORD_ONLY:1"
+        "kwargs:VAR_KEYWORD:0"
       ],
       "members": [
         "action",
@@ -1461,7 +1433,6 @@
         "append_successor",
         "append_upstream",
         "async_run",
-        "cli_only",
         "color",
         "description",
         "envs",
@@ -1474,6 +1445,7 @@
         "get_ctx",
         "icon",
         "inputs",
+        "is_cli_only",
         "monitor_readiness",
         "name",
         "own_envs",
@@ -1484,6 +1456,7 @@
         "readiness_failure_threshold",
         "readiness_timeout",
         "retries",
+        "retry_if",
         "retry_period",
         "run",
         "successors",
@@ -1494,28 +1467,8 @@
     "Scheduler": {
       "init": [
         "name:POSITIONAL_OR_KEYWORD:0",
-        "color:KEYWORD_ONLY:1",
-        "icon:KEYWORD_ONLY:1",
-        "description:KEYWORD_ONLY:1",
-        "cli_only:KEYWORD_ONLY:1",
-        "input:KEYWORD_ONLY:1",
-        "env:KEYWORD_ONLY:1",
         "schedule:KEYWORD_ONLY:1",
-        "execute_condition:KEYWORD_ONLY:1",
-        "queue_name:KEYWORD_ONLY:1",
-        "callback:KEYWORD_ONLY:1",
-        "retries:KEYWORD_ONLY:1",
-        "retry_period:KEYWORD_ONLY:1",
-        "readiness_check:KEYWORD_ONLY:1",
-        "readiness_check_delay:KEYWORD_ONLY:1",
-        "readiness_check_period:KEYWORD_ONLY:1",
-        "readiness_failure_threshold:KEYWORD_ONLY:1",
-        "readiness_timeout:KEYWORD_ONLY:1",
-        "monitor_readiness:KEYWORD_ONLY:1",
-        "upstream:KEYWORD_ONLY:1",
-        "fallback:KEYWORD_ONLY:1",
-        "successor:KEYWORD_ONLY:1",
-        "print_fn:KEYWORD_ONLY:1"
+        "kwargs:VAR_KEYWORD:0"
       ],
       "members": [
         "action",
@@ -1525,7 +1478,6 @@
         "append_upstream",
         "async_run",
         "callbacks",
-        "cli_only",
         "color",
         "description",
         "envs",
@@ -1538,6 +1490,7 @@
         "get_ctx",
         "icon",
         "inputs",
+        "is_cli_only",
         "monitor_readiness",
         "name",
         "own_envs",
@@ -1551,6 +1504,7 @@
         "readiness_failure_threshold",
         "readiness_timeout",
         "retries",
+        "retry_if",
         "retry_period",
         "run",
         "successors",
@@ -1576,7 +1530,9 @@
         "get_root_tasks",
         "get_task_status",
         "is_allowed_to_run",
+        "is_needed_from",
         "is_terminated",
+        "mark_as_unneeded_from",
         "name",
         "parent",
         "register_task",
@@ -1630,7 +1586,8 @@
         "agent:POSITIONAL_OR_KEYWORD:1",
         "content:POSITIONAL_OR_KEYWORD:1",
         "content_factory:POSITIONAL_OR_KEYWORD:1",
-        "companion_files:POSITIONAL_OR_KEYWORD:1"
+        "companion_files:POSITIONAL_OR_KEYWORD:1",
+        "preload:POSITIONAL_OR_KEYWORD:1"
       ],
       "members": []
     },
@@ -1757,6 +1714,61 @@
         "set_discovered"
       ]
     },
+    "TTSServiceManager": {
+      "init": [
+        "registry:POSITIONAL_OR_KEYWORD:0"
+      ],
+      "members": [
+        "create_service",
+        "describe",
+        "get_spec",
+        "list_lines",
+        "names",
+        "register",
+        "registry"
+      ]
+    },
+    "TTSServiceRegistry": {
+      "init": [
+        "builtins:POSITIONAL_OR_KEYWORD:0"
+      ],
+      "members": [
+        "all",
+        "clear",
+        "get",
+        "names",
+        "register"
+      ]
+    },
+    "TTSServiceSpec": {
+      "init": [
+        "name:POSITIONAL_OR_KEYWORD:0",
+        "provider:POSITIONAL_OR_KEYWORD:1",
+        "is_local:POSITIONAL_OR_KEYWORD:1",
+        "languages:POSITIONAL_OR_KEYWORD:1",
+        "doc:POSITIONAL_OR_KEYWORD:1",
+        "factory:POSITIONAL_OR_KEYWORD:1"
+      ],
+      "members": [
+        "is_available"
+      ]
+    },
+    "Target": {
+      "init": [
+        "name:POSITIONAL_OR_KEYWORD:0",
+        "host:POSITIONAL_OR_KEYWORD:1",
+        "port:POSITIONAL_OR_KEYWORD:1",
+        "kind:POSITIONAL_OR_KEYWORD:1",
+        "scheme:POSITIONAL_OR_KEYWORD:1",
+        "path:POSITIONAL_OR_KEYWORD:1",
+        "url:POSITIONAL_OR_KEYWORD:1",
+        "labels:POSITIONAL_OR_KEYWORD:1"
+      ],
+      "members": [
+        "get_address",
+        "get_url"
+      ]
+    },
     "Task": {
       "init": [
         "name:POSITIONAL_OR_KEYWORD:0",
@@ -1770,6 +1782,7 @@
         "execute_condition:KEYWORD_ONLY:1",
         "retries:KEYWORD_ONLY:1",
         "retry_period:KEYWORD_ONLY:1",
+        "retry_if:KEYWORD_ONLY:1",
         "readiness_check:KEYWORD_ONLY:1",
         "readiness_check_delay:KEYWORD_ONLY:1",
         "readiness_check_period:KEYWORD_ONLY:1",
@@ -1788,7 +1801,6 @@
         "append_successor",
         "append_upstream",
         "async_run",
-        "cli_only",
         "color",
         "description",
         "envs",
@@ -1801,6 +1813,7 @@
         "get_ctx",
         "icon",
         "inputs",
+        "is_cli_only",
         "monitor_readiness",
         "name",
         "own_envs",
@@ -1811,6 +1824,7 @@
         "readiness_failure_threshold",
         "readiness_timeout",
         "retries",
+        "retry_if",
         "retry_period",
         "run",
         "successors",
@@ -1821,20 +1835,10 @@
     "TcpCheck": {
       "init": [
         "name:POSITIONAL_OR_KEYWORD:0",
-        "color:KEYWORD_ONLY:1",
-        "icon:KEYWORD_ONLY:1",
-        "description:KEYWORD_ONLY:1",
-        "cli_only:KEYWORD_ONLY:1",
-        "input:KEYWORD_ONLY:1",
-        "env:KEYWORD_ONLY:1",
         "host:KEYWORD_ONLY:1",
         "port:KEYWORD_ONLY:1",
         "interval:KEYWORD_ONLY:1",
-        "execute_condition:KEYWORD_ONLY:1",
-        "upstream:KEYWORD_ONLY:1",
-        "fallback:KEYWORD_ONLY:1",
-        "successor:KEYWORD_ONLY:1",
-        "print_fn:KEYWORD_ONLY:1"
+        "kwargs:VAR_KEYWORD:0"
       ],
       "members": [
         "action",
@@ -1843,7 +1847,6 @@
         "append_successor",
         "append_upstream",
         "async_run",
-        "cli_only",
         "color",
         "description",
         "envs",
@@ -1856,6 +1859,7 @@
         "get_ctx",
         "icon",
         "inputs",
+        "is_cli_only",
         "monitor_readiness",
         "name",
         "own_envs",
@@ -1866,6 +1870,7 @@
         "readiness_failure_threshold",
         "readiness_timeout",
         "retries",
+        "retry_if",
         "retry_period",
         "run",
         "successors",
@@ -1924,7 +1929,8 @@
         "set_seed",
         "set_tool_factories",
         "set_tools",
-        "set_toolset_factories"
+        "set_toolset_factories",
+        "tools_by_name"
       ]
     },
     "Tpl": {
@@ -1934,6 +1940,19 @@
       "members": [
         "template"
       ]
+    },
+    "TriggerMessage": {
+      "init": [],
+      "members": []
+    },
+    "TriggerReply": {
+      "init": [
+        "text:POSITIONAL_OR_KEYWORD:0",
+        "approval:POSITIONAL_OR_KEYWORD:1",
+        "started_at:POSITIONAL_OR_KEYWORD:1",
+        "send_now:POSITIONAL_OR_KEYWORD:1"
+      ],
+      "members": []
     },
     "User": {
       "init": [],
@@ -1950,6 +1969,7 @@
         "append_pop_callback",
         "append_push_callback",
         "appendleft",
+        "clear",
         "extend",
         "extendleft",
         "get",
@@ -1982,6 +2002,7 @@
       "env:KEYWORD_ONLY:1",
       "execute_condition:KEYWORD_ONLY:1",
       "retries:KEYWORD_ONLY:1",
+      "retry_if:KEYWORD_ONLY:1",
       "retry_period:KEYWORD_ONLY:1",
       "readiness_check:KEYWORD_ONLY:1",
       "readiness_check_delay:KEYWORD_ONLY:1",
@@ -1998,6 +2019,13 @@
     ],
     "register_always_auto_approve": [
       "tool_names:VAR_POSITIONAL:0"
+    ],
+    "register_default_auto_approve": [
+      "tool_names:VAR_POSITIONAL:0"
+    ],
+    "register_default_auto_approve_if": [
+      "tool_name:POSITIONAL_OR_KEYWORD:0",
+      "predicate:POSITIONAL_OR_KEYWORD:0"
     ],
     "register_theme": [
       "name:POSITIONAL_OR_KEYWORD:0",

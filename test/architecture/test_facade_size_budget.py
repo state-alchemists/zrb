@@ -1,17 +1,12 @@
 """Fitness function for facade-file growth.
 
-AGENTS.md's Part pattern expects extracting a part to shrink its owner's
-facade. That didn't happen for `llm/ui/base/ui.py`: this branch split
-`confirmation_state.py`, `persona_state.py`, `usage.py`, and `voice_state.py`
-out of it, but `ui.py` is still the largest file in `src/zrb` — every property
-getter/setter and one-line delegator for those parts still lives in the
-facade class itself, so extraction moved logic out without moving the
-boilerplate that points at it.
+Extracting a part is meant to shrink its owner's facade, and does not when
+the property getters, setters and delegators pointing at the part stay
+behind — logic moves out, boilerplate doesn't, and the file keeps its size.
 
-This budget doesn't ban growth — a facade legitimately grows as its owner
-gains genuine new public surface. It makes growth a conscious, reviewed
-decision (bump the number here, in the same diff, with a reason) instead of
-silent drift nobody notices until the file is the biggest one in the tree.
+A facade legitimately grows as its owner gains genuine new public surface.
+That growth is a decision, so it is not absorbed silently: every count below
+is the file's exact length, and any diff that changes one says so.
 """
 
 from pathlib import Path
@@ -19,27 +14,37 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).parents[2]
 SRC = REPO_ROOT / "src" / "zrb"
 
-# Path relative to src/zrb -> max line count. Bump deliberately, in the same
-# diff that grows the file, with a one-line reason — don't bump reflexively
-# just to make the test pass.
-# Ceilings that only ever go DOWN — see test_constructor_surface.py's note.
+# Path relative to src/zrb -> the file's exact line count. Ceilings that only
+# ever go DOWN: lowering one needs nothing but the diff that earns it, and
+# raising one needs an ADR saying why the surface genuinely grew — not a
+# comment on the line. Pinned exactly, with no headroom, because slack
+# silently absorbs the next few additions, which is the drift this file
+# exists to make visible.
 FACADE_BUDGETS = {
-    "llm/ui/base/ui.py": 1450,
-    "llm/task/chat/task.py": 1150,
-    "llm/task/llm_task.py": 915,
-    "llm/agent/subagent/manager.py": 310,
+    "llm/presentation/ui/base/ui.py": 1180,
+    "llm/presentation/ui/default/ui.py": 818,
+    "llm/orchestration/task/chat/task.py": 1047,
+    "llm/orchestration/task/llm_task.py": 824,
+    "llm/orchestration/subagent/manager/manager.py": 291,
 }
 
 
-def test_facade_files_stay_within_their_size_budget():
-    over_budget = {}
+def test_every_facade_is_exactly_its_pinned_size():
+    """A facade that moved states its new size in the same diff.
+
+    Equality rather than a ceiling: a ceiling can only notice that a file grew
+    past it, so a budget that was raised to fit the growth is invisible to it.
+    """
+    drifted = {}
     for rel_path, budget in FACADE_BUDGETS.items():
         actual = len((SRC / rel_path).read_text(encoding="utf-8").splitlines())
-        if actual > budget:
-            over_budget[rel_path] = (actual, budget)
-    assert not over_budget, (
-        "Facade file(s) grew past their size budget — either the growth is "
-        "real new surface (bump FACADE_BUDGETS here, with a reason) or it's "
-        "delegator/property boilerplate that should have shrunk the facade "
-        f"when its logic moved into a part: {over_budget}"
+        if actual != budget:
+            drifted[rel_path] = (actual, budget)
+    assert not drifted, (
+        "Facade file(s) no longer match their pinned size — (actual, pinned). "
+        "Over the pin: the growth is either real new surface, which needs an "
+        "ADR and then the new number here, or the delegators and properties "
+        "that should have moved into the part its logic went to. Under it: "
+        "lower the number in this same diff, so the reclaimed lines cannot "
+        f"grow back for free: {drifted}"
     )

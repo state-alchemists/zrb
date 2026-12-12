@@ -1,14 +1,10 @@
-🔖 [Documentation Home](../../README.md) > [Task Types](./) > Readiness Checks
+🔖 [Documentation Home](../README.md) > [Task Types](./) > Readiness Checks
 
 # Readiness Checks
 
-A critical feature of Zrb is the ability to handle asynchronous, long-running processes cleanly.
-
 If Task A starts a database server, it never "finishes." Task B (run migrations) cannot simply wait for Task A to complete. Instead, Task B must wait for Task A to become **Ready**.
 
-Zrb handles this via the `readiness_check` parameter. A readiness check is a sub-task that runs concurrently alongside the main task. When the check succeeds, Zrb marks the main task as "ready" and immediately unblocks downstream successors!
-
-> 💡 **Key Insight:** Readiness checks solve the "service startup" problem—waiting for services to be ready before proceeding.
+Zrb handles this via the `readiness_check` parameter. A readiness check is a sub-task that runs concurrently alongside the main task. When the check succeeds, Zrb marks the main task as "ready" and immediately unblocks downstream successors.
 
 ---
 
@@ -43,7 +39,7 @@ from zrb import CmdTask, HttpCheck, cli
 start_server = cli.add_task(
     CmdTask(
         name="start-server",
-        cmd="python -m http.server 8000 &",  # Run in background
+        cmd="python -m http.server 8000",  # Long-running; the check decides when it is ready
         readiness_check=HttpCheck(
             name="check-server-status",
             url="http://localhost:8000",
@@ -115,7 +111,7 @@ You can instruct Zrb to continuously monitor the service and restart the main ta
 reliable_server = cli.add_task(
     CmdTask(
         name="start-server",
-        cmd="python -m http.server 8000 &",
+        cmd="python -m http.server 8000",
         readiness_check=HttpCheck(name="check", url="http://localhost:8000"),
         
         # Advanced Monitoring
@@ -126,11 +122,22 @@ reliable_server = cli.add_task(
 )
 ```
 
-| Parameter | Description |
-|-----------|-------------|
-| `monitor_readiness` | Continue monitoring after initial success |
-| `readiness_check_period` | Seconds between checks |
-| `readiness_failure_threshold` | Failures before restart/cancel |
+A restart moves the task back out of ready. Once the restarted action completes, Zrb marks the task ready again, so a downstream that the graph reaches after that point still runs.
+
+### Readiness Parameters
+
+Every task type accepts these except `HttpCheck` and `TcpCheck`, which *are* readiness checks and raise `TypeError` if given any of them (or `retries`, `retry_period`, `retry_if`):
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `readiness_check` | `None` | Task(s) that probe readiness (e.g., HTTP check) |
+| `readiness_check_delay` | `None` → 0.5s | Seconds to wait after starting the action before the first check. Unset, it comes from `ZRB_TASK_READINESS_DELAY` (milliseconds, default `500`) |
+| `readiness_check_period` | `5` | Seconds between checks while monitoring (`monitor_readiness=True`) |
+| `readiness_failure_threshold` | `1` | While monitoring, consecutive failed checks before the action is restarted |
+| `readiness_timeout` | `None` → 60s | Seconds the readiness checks may take. Past it, the initial wait fails the task; a re-check round counts as one failure toward `readiness_failure_threshold` — see note below |
+| `monitor_readiness` | `False` | Keep checking periodically *after* ready, and restart the action if the checks start failing |
+
+> **`readiness_timeout` caps both waits.** Left unset (`None`), it takes its value from the `ZRB_TASK_READINESS_TIMEOUT` environment variable (milliseconds), which defaults to `60000` — so a readiness check that never completes fails the task after 60s instead of hanging the run. Set the parameter per task, or the environment variable to change the default for every task. An explicit `0` (or a negative value) removes the cap, and a check that never returns then waits forever.
 
 ---
 
@@ -147,7 +154,7 @@ reliable_server = cli.add_task(
 |-----------|-------------|---------|
 | `url` | URL to check | `http://localhost` |
 | `http_method` | HTTP method | `GET` |
-| `interval` | Seconds between retries | `5` |
+| `interval` | Seconds between polls; must be positive | `5` (`ZRB_HTTP_CHECK_INTERVAL`, in ms) |
 
 ### TcpCheck Parameters
 
@@ -155,8 +162,10 @@ reliable_server = cli.add_task(
 |-----------|-------------|---------|
 | `host` | Hostname | `localhost` |
 | `port` | Port number | `80` |
-| `interval` | Seconds between retries | `5` |
+| `interval` | Seconds between polls; must be positive | `5` (`ZRB_TCP_CHECK_INTERVAL`, in ms) |
+
+> **A non-positive `interval` is a `ValueError`, not a busy loop.** Both checks sleep for the interval between attempts, so `0` or a negative value would make `asyncio.sleep` return at once and hammer the endpoint until it answers. The error names the value and where it came from — the `interval` argument or the millisecond setting (`ZRB_HTTP_CHECK_INTERVAL` / `ZRB_TCP_CHECK_INTERVAL`). Each TCP connect is also bounded at one second, so a blackholed host is retried instead of waiting on the OS.
 
 ---
 
-🔖 [Documentation Home](../../README.md) > [Task Types](./) > Readiness Checks
+🔖 [Documentation Home](../README.md) > [Task Types](./) > Readiness Checks

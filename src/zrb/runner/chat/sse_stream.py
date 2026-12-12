@@ -1,29 +1,33 @@
+from __future__ import annotations
+
 import asyncio
 import json
-from typing import Any
+from typing import TYPE_CHECKING
 
-# Deliberate exception to this package's "fastapi loads on demand" convention:
-# this class subclasses fastapi.responses.StreamingResponse, and its own name
-# is used as a FastAPI route's return-type annotation in chat_api_route.py
-# (`-> "SSEStreamResponse"`), which FastAPI's route registration resolves via
-# typing.get_type_hints() to decide whether to build a pydantic response
-# model. Replacing this with a factory function (to defer the import) would
-# make that annotation resolve to a function instead of a Response subclass,
-# breaking FastAPI's built-in special-casing of Response return types. The
-# import must stay eager here.
+# Eager: FastAPI must resolve this route return annotation to a Response
+# subclass to skip building a pydantic response model.
 from fastapi.responses import StreamingResponse
 
 from zrb.config.config import CFG
 
+if TYPE_CHECKING:
+    from zrb.runner.chat.chat_session_manager import ChatSessionManager
+
 
 class SSEStreamResponse(StreamingResponse):
-    def __init__(  # noqa: C901 -- registration/factory fn; mccabe sums nested handlers into this line, radon scores each separately (near-trivial on its own)
+    def __init__(  # noqa: C901 -- closure-inflated factory; radon score <= 4
         self,
         session_id: str,
-        session_manager: Any,
+        session_manager: ChatSessionManager,
         **kwargs,
     ):
         session = session_manager.get_session(session_id)
+        # The route creates the session before it builds this response.
+        if session is None:
+            raise RuntimeError(
+                f"no chat session named {session_id!r}; the route is expected to "
+                "create it before it builds this response"
+            )
         self.session_id = session_id
         self.output_queue = session.output_queue
         self._closed = False

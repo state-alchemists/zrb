@@ -24,7 +24,7 @@ def session(mock_print):
 
 @pytest.fixture
 def mock_git_commit_upstream():
-    """Mocks the git operations performed by the upstream git-commit task."""
+    """Mock upstream git commit operations."""
     with (
         mock.patch(
             "zrb.builtin.git.add",
@@ -58,7 +58,6 @@ async def test_git_commit_success(session, mock_print):
         ) as mock_commit,
     ):
 
-        # Get the task object
         commit_task = git_module.git_commit
 
         await commit_task.async_run(session=session, kwargs={"message": commit_message})
@@ -90,7 +89,6 @@ async def test_git_commit_add_fails(session, mock_print):
         ) as mock_commit,
     ):
 
-        # Get the task object
         commit_task = git_module.git_commit
 
         with pytest.raises(Exception, match="Add failed"):
@@ -124,7 +122,6 @@ async def test_git_commit_commit_fails(session, mock_print):
         ) as mock_commit,
     ):
 
-        # Get the task object
         commit_task = git_module.git_commit
 
         with pytest.raises(Exception, match="Commit failed"):
@@ -158,16 +155,13 @@ async def test_git_pull_success(session, mock_print, mock_git_commit_upstream):
         ) as mock_pull,
     ):
 
-        # Get the task object
         pull_task = git_module.git_pull
 
         await pull_task.async_run(session=session, kwargs={"remote": remote_name})
 
-        # Ensure upstream git_commit was called
         assert mock_add.called
         assert mock_commit.called
 
-        # Ensure git_pull actions were called
         mock_get_current_branch.assert_called_with("/fake/repo", print_method=mock.ANY)
         mock_pull.assert_called_with(
             "/fake/repo", remote_name, branch_name, print_method=mock.ANY
@@ -198,13 +192,11 @@ async def test_git_pull_fails(session, mock_print, mock_git_commit_upstream):
         ) as mock_pull,
     ):
 
-        # Get the task object
         pull_task = git_module.git_pull
 
         with pytest.raises(Exception, match="Pull failed"):
             await pull_task.async_run(session=session, kwargs={"remote": remote_name})
 
-        # Ensure upstream git_commit was called
         assert mock_add.called
         assert mock_commit.called
 
@@ -235,16 +227,13 @@ async def test_git_push_success(session, mock_print, mock_git_commit_upstream):
         ) as mock_push,
     ):
 
-        # Get the task object
         push_task = git_module.git_push
 
         await push_task.async_run(session=session, kwargs={"remote": remote_name})
 
-        # Ensure upstream git_commit was called
         assert mock_add.called
         assert mock_commit.called
 
-        # Ensure git_push actions were called
         mock_get_current_branch.assert_called_with("/fake/repo", print_method=mock.ANY)
         mock_push.assert_called_with(
             "/fake/repo", remote_name, branch_name, print_method=mock.ANY
@@ -275,13 +264,11 @@ async def test_git_push_fails(session, mock_print, mock_git_commit_upstream):
         ) as mock_push,
     ):
 
-        # Get the task object
         push_task = git_module.git_push
 
         with pytest.raises(Exception, match="Push failed"):
             await push_task.async_run(session=session, kwargs={"remote": remote_name})
 
-        # Ensure upstream git_commit was called
         assert mock_add.called
         assert mock_commit.called
 

@@ -22,12 +22,9 @@ class LLMPromptMixin:
     def __init__(self):
         self.DEFAULT_LLM_PROMPT_DIR: str = ""
         self.DEFAULT_LLM_BASE_PROMPT_DIR: str = ""
-        self.DEFAULT_LLM_SHOW_TOOL_CALL_DETAIL: str = "off"
-        self.DEFAULT_LLM_SHOW_TOOL_CALL_RESULT: str = "off"
-        # The seven prompt sections are deliberately fixed and ordered: the five
-        # file-backed rule sections, then the two runtime-fact sections
-        # (system_context renders the environment, project_context the project
-        # docs discovered near the working directory).
+        self.DEFAULT_LLM_SHOW_TOOL_CALL_DETAIL_ENABLED: str = "off"
+        self.DEFAULT_LLM_SHOW_TOOL_CALL_RESULT_ENABLED: str = "off"
+        # Keep file-backed rule sections before runtime context sections.
         self.DEFAULT_LLM_INCLUDE_SECTIONS: str = (
             "persona,principle,workflow,example,profile,system_context,project_context"
         )
@@ -38,6 +35,13 @@ class LLMPromptMixin:
         # on demand via SearchSkill / SearchAgent.
         self.DEFAULT_LLM_MAX_SKILLS_IN_CATALOG: str = "10"
         self.DEFAULT_LLM_MAX_AGENTS_IN_ROSTER: str = "10"
+        # On: a project's rules are worth the tokens. A listed path is only a
+        # promise the model will read it, and a missed convention costs a
+        # correction later. Bounded by the byte budget below.
+        self.DEFAULT_LLM_INJECT_PROJECT_INSTRUCTIONS_ENABLED: str = "on"
+        # 24KB: room for a substantial AGENTS.md, small enough that a runaway
+        # one cannot crowd out the conversation.
+        self.DEFAULT_LLM_PROJECT_INSTRUCTIONS_MAX_BYTES: str = "24000"
         super().__init__()
 
     LLM_PROMPT_DIR = EnvField(
@@ -54,20 +58,48 @@ class LLMPromptMixin:
         doc="Base directory containing the built-in prompt templates. Overrides the package default.",
     )
 
-    LLM_SHOW_TOOL_CALL_DETAIL = EnvField(
+    LLM_SHOW_TOOL_CALL_DETAIL_ENABLED = EnvField(
         to_boolean,
         serialize=on_off,
         doc="Show tool call arguments in the UI alongside the tool name.",
     )
 
-    LLM_SHOW_TOOL_CALL_RESULT = EnvField(
-        to_boolean, serialize=on_off, doc="Show the full tool call result in the UI."
+    LLM_SHOW_TOOL_CALL_RESULT_ENABLED = EnvField(
+        to_boolean,
+        serialize=on_off,
+        doc="Show the full tool call result in the UI.",
     )
 
     LLM_INCLUDE_SECTIONS = EnvField(
         comma_list,
         serialize=_include_sections_serialize,
         doc="Order-sensitive list of prompt sections to include (comma-separated).",
+    )
+
+    LLM_INJECT_PROJECT_INSTRUCTIONS_ENABLED = EnvField(
+        to_boolean,
+        serialize=on_off,
+        doc=(
+            "When on, the project's AGENTS.md / CLAUDE.md / GEMINI.md content is "
+            "inlined into the system prompt instead of only being listed for the "
+            "model to read.\n\n"
+            "The nearest file to the working directory is inlined first and the "
+            "byte budget is spent on it before broader ones. On by default: a "
+            "listed path is a promise the model may not keep, and a convention "
+            "missed on the first edit costs a correction later. Turn it off when "
+            "the files are large enough that the prompt should only point at them."
+        ),
+    )
+
+    LLM_PROJECT_INSTRUCTIONS_MAX_BYTES = EnvField(
+        int,
+        doc=(
+            "Byte budget for inlined project instructions (see "
+            "LLM_INJECT_PROJECT_INSTRUCTIONS_ENABLED). The most specific file is "
+            "truncated to fit rather than dropped; inlining stops at the first "
+            "file that does not fit, so broader files stay listed by path only — "
+            "including when the budget is too small for the nearest file."
+        ),
     )
 
     LLM_PROMPT = EnvField(
@@ -89,7 +121,7 @@ class LLMPromptMixin:
             "the model id: "
             "a declared size of 4B or less selects 'minimal', 5-14B 'standard', "
             "above 14B 'capable'; an id declaring nothing falls back to "
-            "'standard'. Override per model with ZRB_LLM_PROFILE.\n"
+            "'standard'. Set a profile name to skip the derivation."
         ),
     )
 

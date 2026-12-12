@@ -68,13 +68,12 @@ def test_web_auth_config_find_user_by_username_callback():
 
 
 def test_web_auth_config_secure_cookies_default():
-    # No override -> falls back to CFG (covers line 104)
+    # No override, so the getter reads CFG.
     config = WebAuthConfig()
-    assert config.secure_cookies == CFG.WEB_AUTH_SECURE_COOKIES
+    assert config.secure_cookies == CFG.WEB_AUTH_SECURE_COOKIES_ENABLED
 
 
 def test_web_auth_config_secure_cookies_setter():
-    # Setter stores the value, getter returns it (covers lines 102-103, 108)
     config = WebAuthConfig()
     config.secure_cookies = True
     assert config.secure_cookies is True
@@ -83,7 +82,7 @@ def test_web_auth_config_secure_cookies_setter():
 
 
 def test_web_auth_config_user_list_without_auth():
-    # enable_auth False -> user_list is just the default guest user (covers line 187)
+    # Without auth, the user list is just the default guest user.
     config = WebAuthConfig(enable_auth=False)
     users = config.user_list
     assert len(users) == 1
@@ -91,8 +90,7 @@ def test_web_auth_config_user_list_without_auth():
 
 
 def test_web_auth_config_add_user():
-    # With auth enabled, user_list includes added users plus admin/default
-    # (covers lines 162, 178, 188, 191-196, 198)
+    # With auth enabled, user_list includes added users plus admin/default.
     config = WebAuthConfig(enable_auth=True)
     new_user = User(username="alice", password="secret")
     config.add_user(new_user)
@@ -101,7 +99,6 @@ def test_web_auth_config_add_user():
 
 
 def test_web_auth_config_add_duplicate_user_raises():
-    # Adding an existing username raises (covers line 197)
     config = WebAuthConfig(enable_auth=True)
     config.add_user(User(username="bob", password="secret"))
     with pytest.raises(ValueError):
@@ -109,7 +106,7 @@ def test_web_auth_config_add_duplicate_user_raises():
 
 
 def test_web_auth_config_find_user_by_username_uses_callback():
-    # Callback returns a user directly (covers line 203)
+    # The lookup callback returns a user directly.
     expected = User(username="carol", password="secret")
 
     def find(username: str):

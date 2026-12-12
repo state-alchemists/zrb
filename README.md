@@ -46,6 +46,8 @@ That's a full agent session: it reads and writes files, runs commands behind a p
 
 For most days, this is the whole product. Stop reading here if that's what you came for.
 
+> **No API key yet?** The task runner works without one. [Installation → Verify](docs/installation/installation.md#3-verify-installation) has a one-task `zrb_init.py` (`zrb hello`) that runs a plain shell command.
+
 ---
 
 ## 2. Then you hit the thing prompting can't fix
@@ -71,6 +73,8 @@ cli.add_task(deploy)
 
 write_fix >> run_tests >> deploy   # the agent proposes; the pipeline decides
 ```
+
+Save it as `zrb_init.py` in the directory you run `zrb` from, or in any parent of it: zrb loads every `zrb_init.py` on the path from the filesystem root down to the current directory, outermost first, so a repo-root file serves every subdirectory.
 
 ```bash
 zrb deploy
@@ -109,11 +113,8 @@ It runs on the small model, answers in a couple of seconds, and puts the result 
 Same shape as section 2, with a real payoff: an `LLMTask` reads your source and writes a Mermaid diagram, then a `CmdTask` renders it to PNG. The agent does the part that needs judgment; the shell does the part that needs to be exact.
 
 ### Prerequisites
--   **An LLM API Key:** Zrb needs an API key to talk to an AI model (OpenAI is default, but others are supported).
-    ```bash
-    export OPENAI_API_KEY="your-key-here"
-    ```
--   **Mermaid CLI:** This tool converts Mermaid diagram scripts into images. Install it via npm:
+-   **An LLM API key**, set as in [section 1](#1-start-where-youd-start-with-any-coding-agent) (`export OPENAI_API_KEY="your-key-here"`; OpenAI is the default provider).
+-   **Mermaid CLI**, which renders Mermaid scripts to images:
     ```bash
     npm install -g @mermaid-js/mermaid-cli
     ```
@@ -124,14 +125,16 @@ Add the following to your existing `zrb_init.py` file (or create a new one if yo
 ```python
 # zrb_init.py (continued)
 from zrb import cli, LLMTask, CmdTask, StrInput, Group, Tpl
-from zrb.llm.tool.code import analyze_code
-from zrb.llm.tool.file import write_file
+from zrb.llm.capabilities.tool.code import analyze_code
+from zrb.llm.capabilities.tool.file import write_file
 
 # Create a group for Mermaid-related tasks
-mermaid_group = cli.add_group(Group(
-    name="mermaid",
-    description="🧜 Mermaid diagram related tasks"
-))
+mermaid_group = cli.add_group(
+    Group(
+        name="mermaid",
+        description="🧜 Mermaid diagram related tasks",
+    )
+)
 
 # Task 1: Generate a Mermaid script from your source code using an LLM
 make_mermaid_script = mermaid_group.add_task(
@@ -142,7 +145,7 @@ make_mermaid_script = mermaid_group.add_task(
             StrInput(name="dir", default="./"),
             StrInput(name="diagram", default="state-diagram"),
         ],
-        message=(
+        message=Tpl(
             "Read all necessary files in {ctx.input.dir}, "
             "make a {ctx.input.diagram} in mermaid format. "
             "Write the script into `{ctx.input.dir}/{ctx.input.diagram}.mmd`"
@@ -171,20 +174,15 @@ make_mermaid_script >> make_mermaid_image
 
 ### Run it
 
-Navigate to any project with source code (e.g., a Python project). For instance, if you've cloned a repository:
+From any project with source code:
 
 ```bash
 git clone https://github.com/someuser/my-python-project.git
 cd my-python-project
-```
-
-Now, run your new task:
-
-```bash
 zrb mermaid make-image
 ```
 
-Zrb will interactively ask for the directory and diagram name. Just press **Enter** to accept the defaults (`./` and `state-diagram`). The AI will analyze your code, generate the Mermaid script, and `mmdc` will convert it to a PNG. In moments, you'll have a beautiful diagram of your code!
+Zrb asks for the directory and diagram name; press **Enter** to accept the defaults (`./` and `state-diagram`). The agent analyzes your code and writes the Mermaid script, then `mmdc` renders it to a PNG.
 
 ![State Diagram](https://raw.githubusercontent.com/state-alchemists/zrb/main/_images/state-diagram.png)
 
@@ -201,15 +199,13 @@ Zrb will interactively ask for the directory and diagram name. Just press **Ente
 
 ## 🖥️ Try the Web UI
 
-Prefer a graphical interface? Zrb has you covered. Explore the full details in the [Web UI Guide](docs/advanced-topics/web-ui.md).
-
 ```bash
 zrb server start
 ```
 
-By default, the server binds to `127.0.0.1`, so the UI is reachable only from the local machine. Then open your browser to `http://localhost:21213` to see your tasks in a clean, user-friendly interface.
+Open `http://localhost:21213`. The server binds to `127.0.0.1` by default, so the UI is reachable only from the local machine. Full details: [Web UI Guide](docs/advanced-topics/web-ui.md).
 
-> **Safety boundary:** Zrb's web UI can start and control automation tasks, so it is not intended to be exposed publicly without deliberate hardening. If you set `ZRB_WEB_HTTP_HOST` to a non-loopback address, enable authentication and replace the documented default admin password and secret key with unique values. Startup warnings call out unsafe network-exposed configurations; see the [Web UI Guide](docs/advanced-topics/web-ui.md) before using a shared or public bind.
+> **Safety boundary:** Zrb's web UI can start and control automation tasks, so it is not intended to be exposed publicly without deliberate hardening. If you set `ZRB_WEB_HTTP_HOST` to a non-loopback address, enable authentication and replace the documented default admin password and secret key with unique values. The server refuses to start on a non-loopback bind without authentication or with the default credentials; see the [Web UI Guide](docs/advanced-topics/web-ui.md) before using a shared or public bind.
 
 ![Zrb Web UI](https://raw.githubusercontent.com/state-alchemists/zrb/main/_images/zrb-web-ui.png)
 
@@ -233,16 +229,19 @@ Every part of the agent is a value you can supply or a callable you can register
 ### Example: a custom tool the agent calls in-process
 
 ```python
-from zrb import cli, LLMChatTask
+from zrb.builtin import llm_chat
+from zrb.llm.capabilities.permission import Capability, tag
 
 # A normal Python function becomes a tool — typed args + docstring are the spec.
 async def get_open_incidents(team: str) -> str:
     """Return the current open incidents for a given team."""
     return my_oncall_db.query(team)  # your code, running in-process
 
-chat = LLMChatTask(name="ops-chat", tools=[get_open_incidents])
-cli.add_task(chat)
+# `zrb llm chat` keeps its prompt and tools and gains this one.
+llm_chat.append_tool(tag(get_open_incidents, Capability.READ))
 ```
+
+More in [LLM Recipes](docs/llm/recipes.md): a gateway, the persona, skills, sub-agents, your own chat task.
 
 ### The part nothing else does: the agent *is* a pipeline node
 
@@ -258,94 +257,32 @@ fetch_ticket >> triage_with_llm >> route_to_team
 
 ## ⚙️ Installation & Configuration
 
-Ready to dive deeper into getting Zrb set up and customized? Our comprehensive guides cover everything you need:
-
--   **[Installation Guide](docs/installation/installation.md)**: Details on `pip` install, the automated `install.sh` script, Docker images, and even running Zrb on Android (Termux/Proot).
--   **[Environment Variables & Overrides](docs/configuration/env-vars.md)**: An exhaustive list of all general environment variables to customize Zrb's behavior.
--   **[LLM & Rate Limiter Configuration](docs/configuration/llm-config.md)**: Everything you need to configure your LLM provider, manage token budgets, and fine-tune AI behavior.
+-   **[Installation Guide](docs/installation/installation.md)**: `pip`, the `install.sh` script, Docker images, and Android (Termux/Proot).
+-   **[Environment Variables & Overrides](docs/configuration/env-vars.md)**: every general environment variable.
+-   **[LLM Configuration](docs/configuration/llm-config.md)**: LLM provider, token budgets, and agent behavior, one page per feature.
+-   `zrb config explain [keyword]` prints every setting with its current value and whether it was set or defaulted.
 
 ---
 
 ## 🤝 CI/CD Integration
 
-Integrate Zrb into your Continuous Integration/Continuous Deployment pipelines for robust, automated workflows. See the [CI/CD Integration Guide](docs/advanced-topics/ci-cd.md) for examples with GitHub Actions, GitLab CI, and Bitbucket Pipelines.
+See the [CI/CD Integration Guide](docs/advanced-topics/ci-cd.md) for examples with GitHub Actions, GitLab CI, and Bitbucket Pipelines.
 
 ---
 
 ## 🗺️ Documentation Directory
 
-Zrb scales from a one-line `zrb please` to a hundred-node pipeline with an agent in the middle.
+**[📚 The full documentation index](docs/README.md)** lists every page, grouped by what you came to do.
 
-> **Here for the agent?** [Programming the Agent](docs/llm/programming-the-agent.md) → [Extending the LLM](docs/llm/extending-the-llm.md) → [Permission Policy](docs/llm/permission-policy.md).
->
-> **Here to write pipelines?** [Tasks & Execution Lifecycle](docs/core-concepts/tasks-and-lifecycle.md) → [CLI and Groups](docs/core-concepts/cli-and-groups.md) → [Inputs](docs/core-concepts/inputs.md).
->
-> Prefer copy-pasting a working example? See [`examples/`](examples/README.md).
->
-> `docs/adr/` and `docs/technical-specs/` are maintainer-facing design history, not part of the reading path below.
+| You are… | Start with |
+|---|---|
+| New to zrb | [Installation](docs/installation/installation.md) → [your first task](docs/installation/installation.md#3-verify-installation) → [your first LLM chat](docs/installation/installation.md#first-llm-chat) |
+| Here for the agent | [LLM docs index](docs/llm/README.md) → [Programming the Agent](docs/llm/programming-the-agent.md) → [Permission Policy](docs/llm/permission-policy.md) |
+| Writing pipelines | [Tasks & Execution Lifecycle](docs/core-concepts/tasks-and-lifecycle.md) → [CLI and Groups](docs/core-concepts/cli-and-groups.md) → [Inputs](docs/core-concepts/inputs.md) |
+| Configuring zrb | [Environment Variables](docs/configuration/env-vars.md), [LLM Configuration](docs/configuration/llm-config.md) |
+| Contributing | [Contributing](docs/contributing/README.md) → [Architecture](docs/architecture/README.md) → [ADRs](docs/adr/README.md) |
 
-### I. The Agent
-Shaping `zrb llm chat` and the LLM task types.
-- [Choosing Between Agent Harnesses](docs/llm/harness-comparison.md) — zrb `llm chat` vs Claude Code, opencode, DeepSeek Harness, and Pi: when each is the right tool
-- [Programming the Agent](docs/llm/programming-the-agent.md) — the overview: every way to shape agent behavior in Python (tools, hooks, dynamic prompts, history processors, agent-as-pipeline-node)
-- [Programming the Prompt](docs/llm/programming-the-prompt.md) — the ladder from a plain-string `message` up to a composed `PromptManager`; feeding a `CmdTask`'s output into `LLMTask`/`LLMChatTask`
-- [LLM Assistant & AI Tasks](docs/llm/llm-integration.md) — interactive chat, `LLMTask`/`LLMChatTask` usage, troubleshooting
-- [Extending the LLM](docs/llm/extending-the-llm.md) — built-in tools, custom tools, sub-agents, model capabilities, context management
-- [Custom UI](docs/llm/llm-custom-ui.md) — build a TUI, web/SSE, or chat-bot front end for `LLMChatTask`
-- [Permission Policy System](docs/llm/permission-policy.md) — fine-grained tool control & security gates
-- [Sandbox](docs/llm/sandbox.md) — filesystem containment for LLM tool calls
-- [Plan Mode](docs/llm/plan-mode.md) — read-only discovery & strategy phase
-- [LLMChatTask API Reference](docs/task-types/llmchat-task.md) — builder API, TUI configuration
-- [LLM Chat Request Lifecycle](docs/llm/llm-chat-lifecycle.md) — end-to-end tour: CLI → agent run → UI → history persistence
-- [Hook System (Claude Code Compatible)](docs/llm/hooks.md)
-- [MCP Support (Model Context Protocol)](docs/llm/mcp-support.md)
-- [LSP Support (Language Server Protocol)](docs/llm/lsp-support.md)
-- [Technical Spec: LLM Journal System](docs/technical-specs/llm-context.md)
-- [Claude Code Compatibility](docs/llm/claude-compatibility.md)
-
-### II. Core Concepts
-The foundational pillars of the framework.
-- [Tasks & Execution Lifecycle](docs/core-concepts/tasks-and-lifecycle.md)
-- [CLI and Groups](docs/core-concepts/cli-and-groups.md)
-- [Inputs](docs/core-concepts/inputs.md)
-- [Environments (Envs)](docs/core-concepts/environments.md)
-- [Session, Context & XCom](docs/core-concepts/session-and-context.md)
-- [The `@make_task` Decorator](docs/core-concepts/make-task.md) — (advanced) full parameter reference
-- [XCom Deep Dive](docs/core-concepts/xcom-deep-dive.md) — (advanced) patterns & pitfalls
-
-### III. Task Types
-All task types available in Zrb, from basic to advanced.
-- [Task & CmdTask](docs/task-types/basic-tasks.md) — Python actions and shell commands
-- [Custom Tasks](docs/task-types/custom-tasks.md) — subclassing `BaseTask` with async patterns
-- [Readiness: HttpCheck & TcpCheck](docs/task-types/readiness-checks.md)
-- [Automation: Triggers & Schedulers](docs/task-types/triggers-and-schedulers.md)
-- [File Ops: Scaffolder & RsyncTask](docs/task-types/file-ops.md)
-- [Built-in Helper Tasks](docs/task-types/builtin-helpers.md) (Git, Base64, UUID, HTTP, etc.)
-
-### IV. Advanced Topics
-- [Web UI Guide](docs/advanced-topics/web-ui.md)
-- [White-labeling: Create a Custom CLI](docs/advanced-topics/white-labeling.md)
-- [CI/CD Integration](docs/advanced-topics/ci-cd.md)
-- [Logging](docs/advanced-topics/logging.md) — Python logging vs. task-level context logging
-- [Testing Zrb Tasks](docs/advanced-topics/testing-tasks.md) — mocking context, testing pipelines
-- [Upgrading Guide](docs/advanced-topics/upgrading-guide.md)
-
-### V. Contributing
-- [Which pattern do I reach for?](docs/contributing/which-pattern.md) — lookup table for the pattern zrb expects when adding new code
-- [Architecture & Conventions](docs/contributing/architecture.md) — for maintainers and contributors
-- [Framework Conventions](docs/contributing/framework-conventions.md) — the enforced R1–R12 rules
-- [Maintainer Guide](docs/contributing/maintainer-guide.md) — start here to contribute code
-
-### VI. Configuration
-- [Environment Variables & Overrides](docs/configuration/env-vars.md)
-- [LLM & Rate Limiter Configuration](docs/configuration/llm-config.md)
-- [LLM Component Collections](docs/configuration/llm-collections.md) — registries, managers, and the three configuration channels for skills, agents, hooks, prompts, and tools
-
-### VII. Examples
-- [`examples/`](examples/README.md) — runnable `zrb_init.py` for every topic above, grouped by category
-
-### VIII. Changelog
-- [Changelog](docs/changelog/README.md) — full release history
+Prefer copy-pasting a working example? See [`examples/`](examples/README.md). Release history is in the [Changelog](docs/changelog/README.md).
 
 ---
 

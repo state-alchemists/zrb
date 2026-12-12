@@ -6,15 +6,23 @@ from pathlib import Path
 from typing import Literal
 
 
+def delete_file_quietly(file_path: str) -> None:
+    """Delete *file_path* when it exists, ignoring a race or a permission error.
+
+    Cleanup runs on paths that may already be gone, so a missing file is not a
+    failure worth reporting.
+    """
+    try:
+        os.remove(file_path)
+    except OSError:
+        pass
+
+
 def read_file(file_path: str, replace_map: dict[str, str] | None = None) -> str:
-    """Reads a file and optionally replaces content based on a map.
+    """Read *file_path* as text, then apply *replace_map* to the result.
 
-    Args:
-        file_path: The path to the file.
-        replace_map: A dictionary of strings to replace.
-
-    Returns:
-        The content of the file with replacements applied.
+    A PDF is read as its extracted text; any file that does not decode as UTF-8
+    comes back base64-encoded instead of raising.
     """
     if replace_map is None:
         replace_map = {}
@@ -35,10 +43,21 @@ def read_file(file_path: str, replace_map: dict[str, str] | None = None) -> str:
     return content
 
 
+def read_text_file(file_path: str) -> str:
+    """Read *file_path* as UTF-8 text.
+
+    Unlike `read_file`, which hands binary content back as base64, this raises
+    `UnicodeDecodeError`: use it where the text is written back, so a binary
+    file is skipped rather than overwritten with its encoding.
+    """
+    return _read_text_file_content(os.path.abspath(os.path.expanduser(file_path)))
+
+
 def _read_text_file_content(file_path: str) -> str:
-    with open(file_path, "r", encoding="utf-8") as f:
-        content = f.read()
-    return content
+    # `utf-8-sig` drops a leading BOM, which would otherwise hide a definition's
+    # opening `---`; plain UTF-8 content reads identically.
+    with open(file_path, "r", encoding="utf-8-sig") as f:
+        return f.read()
 
 
 def _read_pdf_file_content(file_path: str) -> str:
@@ -61,21 +80,17 @@ def write_file(
     content: str | list[str],
     mode: Literal["w", "wt", "tw", "a", "at", "ta", "x", "xt", "tx"] = "w",
 ):
-    """Writes content to a file.
+    """Write *content* to *file_path* as UTF-8 in *mode*, creating its directory.
 
-    Args:
-        file_path: The path to the file.
-        content: The content to write, either a string or a list of strings.
-        mode: Writing mode (by default "w")
+    A list of lines is joined with newlines; trailing newlines collapse to one.
     """
     if isinstance(content, list):
         content = "\n".join([line for line in content if line is not None])
     abs_file_path = os.path.abspath(os.path.expanduser(file_path))
     dir_path = os.path.dirname(abs_file_path)
     os.makedirs(dir_path, exist_ok=True)
+    # Collapse trailing newlines to one, kept only if there was any.
     should_add_eol = content.endswith("\n")
-    # Remove trailing newlines, but keep one if the file originally ended up with newline
-    content = re.sub(r"\n{3,}$", "\n\n", content)
     content = content.rstrip("\n")
     if should_add_eol:
         content += "\n"
@@ -103,10 +118,7 @@ def walk_files(
 ) -> list[str]:
     """Depth-limited, exclusion-filtered directory walk.
 
-    `abs_path` must already exist — callers own the existence check (and
-    whatever they want to do when it fails), since `list_files` here and
-    `zrb.llm.tool.file_list.list_files` report a missing path two different
-    ways (raise vs. an error dict).
+    `abs_path` must already exist; callers own the existence check.
     """
     if excluded_patterns is None:
         excluded_patterns = []
@@ -139,14 +151,7 @@ def walk_files(
 
 
 def matches_any_pattern(name: str, patterns: list[str]) -> bool:
-    """Whether `name`, or any single segment of it, fnmatches a pattern.
-
-    Named for what it does rather than what a caller does with it: the same
-    predicate backs both exclude lists and include lists (`llm/tool/code.py`
-    uses it for both, two lines apart). It used to exist twice under two
-    opposite-meaning names — `is_path_excluded` here and `is_path_included`
-    in `llm/tool/code_constants.py` — with byte-identical bodies.
-    """
+    """Whether `name`, or any single segment of it, fnmatches a pattern."""
     for pattern in patterns:
         if fnmatch.fnmatch(name, pattern):
             return True

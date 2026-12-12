@@ -67,7 +67,6 @@ def test_content_transformer_match_fnmatch_respects_pattern():
         match="*.txt",
         transform={"old": "new"},
     )
-    # A .py file must NOT match a *.txt transformer (the old bug matched everything).
     assert transformer.match(ctx, "/path/to/file.py") is False
     assert transformer.match(ctx, "notes.txt") is True
 
@@ -102,7 +101,9 @@ def test_content_transformer_transform_file_dict():
     ctx = MagicMock(spec=AnyContext)
     ctx.render = MagicMock(return_value="new")
 
-    with patch("zrb.content_transformer.content_transformer.read_file") as mock_read:
+    with patch(
+        "zrb.content_transformer.content_transformer.read_text_file"
+    ) as mock_read:
         mock_read.return_value = "Hello old world"
         with patch(
             "zrb.content_transformer.content_transformer.write_file"
@@ -114,7 +115,6 @@ def test_content_transformer_transform_file_dict():
             )
             transformer.transform_file(ctx, "/path/to/file.txt")
 
-            # Check that write was called
             mock_write.assert_called_once()
 
 
@@ -141,7 +141,9 @@ def test_content_transformer_transform_file_callable_replacement():
     def get_value(ctx):
         return "dynamic value"
 
-    with patch("zrb.content_transformer.content_transformer.read_file") as mock_read:
+    with patch(
+        "zrb.content_transformer.content_transformer.read_text_file"
+    ) as mock_read:
         mock_read.return_value = "Hello old world"
         with patch(
             "zrb.content_transformer.content_transformer.write_file"
@@ -162,7 +164,9 @@ def test_content_transformer_transform_file_renders_tpl_replacement():
     ctx = MagicMock(spec=AnyContext)
     ctx.render = MagicMock(return_value="rendered_value")
 
-    with patch("zrb.content_transformer.content_transformer.read_file") as mock_read:
+    with patch(
+        "zrb.content_transformer.content_transformer.read_text_file"
+    ) as mock_read:
         mock_read.return_value = "Hello ${var} world"
         with patch(
             "zrb.content_transformer.content_transformer.write_file"
@@ -229,7 +233,9 @@ def test_content_transformer_transform_file_keeps_bare_string_literal():
     ctx = MagicMock(spec=AnyContext)
     ctx.render = MagicMock()
 
-    with patch("zrb.content_transformer.content_transformer.read_file") as mock_read:
+    with patch(
+        "zrb.content_transformer.content_transformer.read_text_file"
+    ) as mock_read:
         mock_read.return_value = "Hello ${var} world"
         with patch(
             "zrb.content_transformer.content_transformer.write_file"
@@ -246,14 +252,13 @@ def test_content_transformer_transform_file_keeps_bare_string_literal():
 
 
 def test_transform_file_resolves_every_replacement_shape():
-    """Each replacement resolves independently: bare string literal, `Tpl`
-    rendered, callable called. A callable returning `None` coerces to `""` —
-    it used to reach `str.replace` directly and raise `TypeError`.
-    """
+    """Each replacement shape resolves independently; `None` becomes `""`."""
     ctx = MagicMock(spec=AnyContext)
     ctx.render.side_effect = lambda t: "rendered" if t == "{ctx.input.x}" else t
 
-    with patch("zrb.content_transformer.content_transformer.read_file") as mock_read:
+    with patch(
+        "zrb.content_transformer.content_transformer.read_text_file"
+    ) as mock_read:
         mock_read.return_value = "A_LIT A_TPL A_FN A_NONE"
         with patch(
             "zrb.content_transformer.content_transformer.write_file"

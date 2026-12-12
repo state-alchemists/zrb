@@ -1,7 +1,10 @@
 import os
 
 from zrb.config.config import Config
-from zrb.config.helper import get_current_shell
+from zrb.config.helper import (
+    CONVERSATIONAL_TRIGGER_DEFAULT_CEILING,
+    get_current_shell,
+)
 
 
 def test_llm_model(monkeypatch):
@@ -64,6 +67,20 @@ def test_llm_max_token_per_minute(monkeypatch):
     assert config.LLM_MAX_TOKEN_PER_MINUTE == 200000
 
 
+def test_llm_max_token_per_minute_assignment_takes_precedence_over_legacy_alias(
+    monkeypatch,
+):
+    monkeypatch.delenv("ZRB_LLM_MAX_TOKENS_PER_MINUTE", raising=False)
+    monkeypatch.setenv("ZRB_LLM_MAX_TOKEN_PER_MINUTE", "7")
+    config = Config()
+
+    assert config.LLM_MAX_TOKEN_PER_MINUTE == 7
+
+    config.LLM_MAX_TOKEN_PER_MINUTE = 11
+
+    assert config.LLM_MAX_TOKEN_PER_MINUTE == 11
+
+
 def test_llm_max_token_per_request(monkeypatch):
     monkeypatch.setenv("ZRB_LLM_MAX_TOKEN_PER_REQUEST", "100000")
     config = Config()
@@ -71,10 +88,10 @@ def test_llm_max_token_per_request(monkeypatch):
 
 
 def test_llm_enable_tool_spill_reads_the_legacy_key(monkeypatch):
-    monkeypatch.delenv("ZRB_LLM_ENABLE_TOOL_SPILL", raising=False)
+    monkeypatch.delenv("ZRB_LLM_TOOL_SPILL_ENABLED", raising=False)
     monkeypatch.setenv("ZRB_LLM_TOOL_SPILL_ENABLED", "on")
 
-    assert Config().LLM_ENABLE_TOOL_SPILL is True
+    assert Config().LLM_TOOL_SPILL_ENABLED is True
 
 
 def test_llm_throttle_sleep(monkeypatch):
@@ -87,6 +104,57 @@ def test_llm_conversational_summarization_token_threshold(monkeypatch):
     monkeypatch.setenv("ZRB_LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD", "30000")
     config = Config()
     assert config.LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD == 30000
+
+
+def test_llm_conversational_summarization_default_stops_at_200k(monkeypatch):
+    """A half-million-token window does not buy half a million tokens of history.
+
+    Every round re-sends the whole conversation, so the ceiling bounds how big
+    a conversation may get before it is compressed, not how often it is.
+    """
+    monkeypatch.delenv(
+        "ZRB_LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD", raising=False
+    )
+    monkeypatch.setenv("ZRB_LLM_MAX_TOKEN_PER_REQUEST", "1000000")
+    monkeypatch.setenv("ZRB_LLM_MAX_TOKEN_PER_MINUTE", "1000000")
+
+    assert CONVERSATIONAL_TRIGGER_DEFAULT_CEILING == 200_000
+    assert Config().LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD == 200_000
+
+
+def test_llm_conversational_summarization_default_follows_a_smaller_budget(
+    monkeypatch,
+):
+    """Below the ceiling the budget still decides, so the default is a `min`."""
+    monkeypatch.delenv(
+        "ZRB_LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD", raising=False
+    )
+    monkeypatch.setenv("ZRB_LLM_MAX_TOKEN_PER_REQUEST", "128000")
+    monkeypatch.setenv("ZRB_LLM_MAX_TOKEN_PER_MINUTE", "128000")
+
+    assert Config().LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD == 96_000
+
+
+def test_llm_conversational_summarization_threshold_is_clamped_to_the_budget(
+    monkeypatch,
+):
+    """An explicit threshold is honoured, but never past 75% of the budget."""
+    monkeypatch.setenv("ZRB_LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD", "900000")
+    monkeypatch.setenv("ZRB_LLM_MAX_TOKEN_PER_REQUEST", "128000")
+    monkeypatch.setenv("ZRB_LLM_MAX_TOKEN_PER_MINUTE", "128000")
+
+    assert Config().LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD == 96_000
+
+
+def test_llm_conversational_summarization_threshold_above_the_ceiling_is_kept(
+    monkeypatch,
+):
+    """The ceiling is on the default: an explicit threshold is the answer given."""
+    monkeypatch.setenv("ZRB_LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD", "250000")
+    monkeypatch.setenv("ZRB_LLM_MAX_TOKEN_PER_REQUEST", "1000000")
+    monkeypatch.setenv("ZRB_LLM_MAX_TOKEN_PER_MINUTE", "1000000")
+
+    assert Config().LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD == 250_000
 
 
 def test_llm_repo_analysis_extraction_token_threshold(monkeypatch):
@@ -124,17 +192,6 @@ def test_llm_configs_types():
     assert isinstance(config.LLM_REPO_ANALYSIS_SUMMARIZATION_TOKEN_THRESHOLD, int)
     assert isinstance(config.LLM_FILE_ANALYSIS_TOKEN_THRESHOLD, int)
 
-    assert config.RAG_EMBEDDING_API_KEY is None or isinstance(
-        config.RAG_EMBEDDING_API_KEY, str
-    )
-    assert config.RAG_EMBEDDING_BASE_URL is None or isinstance(
-        config.RAG_EMBEDDING_BASE_URL, str
-    )
-    assert isinstance(config.RAG_EMBEDDING_MODEL, str)
-    assert isinstance(config.RAG_CHUNK_SIZE, int)
-    assert isinstance(config.RAG_OVERLAP, int)
-    assert isinstance(config.RAG_MAX_RESULT_COUNT, int)
-
     assert isinstance(config.SEARCH_INTERNET_METHOD, str)
     assert isinstance(config.BRAVE_API_KEY, str)
     assert isinstance(config.BRAVE_API_SAFE, str)
@@ -149,7 +206,7 @@ def test_llm_configs_types():
     assert isinstance(config.SEARXNG_LANG, str)
 
     assert isinstance(config.BANNER, str)
-    assert isinstance(config.ENABLE_TIKTOKEN, bool)
+    assert isinstance(config.TIKTOKEN_ENABLED, bool)
     assert isinstance(config.TIKTOKEN_ENCODING_NAME, str)
 
 
@@ -173,7 +230,7 @@ def test_llm_small_model(monkeypatch):
     config = Config()
     assert (
         config.SHELL == get_current_shell()
-    )  # Existing test was slightly wrong in my previous read, it seems config.SHELL defaults to get_current_shell() on Linux/Darwin
+    )  # config.SHELL defaults to get_current_shell() on Linux/Darwin
     assert config.LLM_SMALL_MODEL == "gpt-4o-mini"
 
 
@@ -199,3 +256,11 @@ def test_llm_max_agents_in_roster_override(monkeypatch):
     monkeypatch.setenv("ZRB_LLM_MAX_AGENTS_IN_ROSTER", "3")
     config = Config()
     assert config.LLM_MAX_AGENTS_IN_ROSTER == 3
+
+
+def test_llm_rewind_and_finish_nudge_are_on_by_default(monkeypatch):
+    monkeypatch.delenv("ZRB_LLM_REWIND_ENABLED", raising=False)
+    monkeypatch.delenv("ZRB_LLM_FINISH_NUDGE_ENABLED", raising=False)
+    config = Config()
+    assert config.LLM_REWIND_ENABLED is True
+    assert config.LLM_FINISH_NUDGE_ENABLED is True

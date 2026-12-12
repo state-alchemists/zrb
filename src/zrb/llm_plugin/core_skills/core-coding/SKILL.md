@@ -1,6 +1,6 @@
 ---
 name: core-coding
-description: "Activate when the turn changes source, test, or config files. Provides the Research → Strategy → Execution workflow, the complexity budget, and deep-dive companions (testing, debug, observability, refactor, review)."
+description: "Activate for any coding work — reading, writing, editing, debugging, reviewing, testing, or refactoring source, test, or config files. Provides the Research → Strategy → Execution workflow, the complexity budget, and deep-dive companions (testing, debug, observability, refactor, review)."
 user-invocable: false
 ---
 # Skill: core-coding
@@ -29,7 +29,7 @@ Follow the **Scientific Method**: form a hypothesis → test it → analyze resu
 
 ### a.  **High-Level Reconnaissance:**
 
-- Use `LS` with limited depth for initial structure mapping.
+- Use `LS` with `summary=True` (or a small `depth`) for initial structure mapping.
 - Identify: source directories, test directories, config files, entry points, and utility modules.
 - Skip if you already know specific file paths — use targeted `Glob` instead.
 
@@ -38,7 +38,7 @@ Follow the **Scientific Method**: form a hypothesis → test it → analyze resu
 - Use `Glob` and `Grep` in parallel to map file structures, existing patterns, and utility functions.
 - Use `Grep` with specific `regex` and `file_pattern` to minimize noise.
 - Issue several `Read` calls in parallel when gathering context from related files.
-- **Before modifying any existing function, method, or class signature:** use `LspFindReferences` if LSP is available, otherwise `Grep`. Find all call sites and include updating them in your plan.
+- **Before modifying any existing signature, data format, or promised behavior:** use `LspFindReferences` if LSP is available, otherwise `Grep`. Find every caller, and every piece of code that reads or writes the format — a parser, a cleanup routine, a migration — and include updating them in your plan.
 - **Before moving or removing any file or directory:** use `Grep` to find all imports and path references first.
 
 ## PHASE 2: STRATEGY
@@ -80,6 +80,7 @@ Exceeding a limit is a design defect — restructure before continuing. Project 
 ### f.  **Act (Surgical Implementation):**
 
 - Minimal, precise edits only. One logical change per task (atomic). Use existing libraries and patterns.
+- **Re-read before you Edit.** Apply every `Edit` against a `Read`'s output you can see in this conversation, never against memory: if you read the file earlier, or edited it since, `Read` the target region again and copy `old_text` from the fresh output. A stale block fails to match or edits the wrong region, and each miss costs more than the re-read did.
 - Keep functions within the Complexity Budget. Place helpers below callers.
 - **Strangler Pattern:** when replacing a component, keep codebase runnable at every step: new alongside old → update references → remove old.
 - **Out-of-scope structural problems:** report them. If they block this task, Read `workflows/refactor.md` and address atomically.
@@ -88,10 +89,11 @@ Exceeding a limit is a design defect — restructure before continuing. Project 
 
 ### g.  **Validate (Zero-Regression):**
 
-- Validation is the only path to finality.
-- Bug fixes: reproduce before fixing. If root cause is unclear, Read `workflows/debug.md`.
-- After any change: run tests, linters, and type-checkers.
-- **Removals get proved, not assumed.** When the task was to eliminate something — a hardcoded credential moved to config, a deprecated call migrated, a placeholder stripped, a debug print removed — `Grep` the changed files for the literal you removed (`password123`, `legacy_auth(`, `console.log`, the old import) and require zero hits. Tests pass on code that still carries the string you were asked to delete; this check is what catches it.
+- Validation is the only path to finality. A change is done when a focused test, lint, or type check has run and passed — not when the edit lands. If the project has no such check, name what you looked for.
+- Bug fixes: reproduce before fixing. A fix you cannot demonstrate reverses a symptom you never confirmed. If root cause is unclear, Read `workflows/debug.md`.
+- After any change: run tests, linters, and type-checkers. Run the focused test first; a full suite that takes minutes is not a reason to skip the one that takes seconds.
+- **Removals get proved, not assumed.** When the task was to eliminate something, `Grep` the changed files for the literal you removed and require zero hits — `password123` for a credential moved to config, `legacy_auth(` for a migrated call, `console.log` for a stripped debug print, the old module path for a dropped import. Tests pass on code that still carries the string you were asked to delete, which is why this is a separate step and not a consequence of a green suite.
+- **A guarantee covers existing data too.** When your change promises an invariant — no duplicates, always replaced, always cleaned up — test it against state written before the change (old files, rows, config), not only data the new code writes. A docstring or doc line you add is such a promise: make the code keep it or narrow the words.
 - **Touched credentials, auth, user input, or file I/O?** Read `workflows/review.md` and run its security checklist before declaring done — don't wait for a review request.
 - If validation fails, diagnose before retrying.
 

@@ -1,0 +1,160 @@
+🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > History & Compaction
+
+# History & Compaction
+
+> **Tier 3 · Peripheral flow** · Code: `src/zrb/llm/capabilities/history_manager/` · Read first: [The LLM Turn](../1-spine/llm-turn.md)
+
+History is what lets a conversation continue: the next turn, a resumed session, or a retry after a crash all start from the saved message list. This page covers how that list is loaded, shrunk when it outgrows the model's window, repaired before it is sent, and saved. The one idea to take away: the summary is not a side channel; it is a message inside the list, and that list is exactly what gets saved.
+
+## Table of Contents
+
+- [Design](#design)
+  - [The problem](#the-problem)
+  - [Principles](#principles)
+  - [Invariants](#invariants)
+- [Realization](#realization)
+  - [The parts](#the-parts)
+  - [How it runs](#how-it-runs)
+  - [Variations](#variations)
+  - [Change it here](#change-it-here)
+- [See Also](#see-also)
+
+## Design
+
+### The problem
+
+- **Conversations outgrow the context window.** Old messages must be shrunk, but the model still needs the decisions and the original goal they hold.
+- **The list has structure a provider checks.** Every tool call needs its result, roles must alternate, and empty parts are rejected. Cutting the list in the wrong place, or saving a broken one, fails every later request.
+- **A turn can die halfway.** A crash, an error or the user pressing Esc can stop a turn after tools already ran. If that work is not saved, the next turn repeats it blindly.
+- **Writing the file is itself a risk.** A crash in the middle of a write must not destroy the whole conversation, and a second writer (another manager, an external edit) must not silently win over unsaved work.
+
+### Principles
+
+1. **The summary is part of the history, not beside it.** Compaction replaces the old part of the list with one restoration message, keeps the opening user goal word for word and the recent tail as a rendered-to-text copy (not resent as separate structured messages), and that new list is what gets saved. The next turn loads it like any other history. → [ADR-0041](../../adr/adr-0041.md)
+
+2. **Shrink the cheapest thing first, and fail open.** First, an oversized tool result is summarized on its own. Only when the whole conversation is still over the threshold is the old part condensed into a state snapshot. If summarizing fails, the history goes through unchanged rather than failing the turn. → [ADR-0041](../../adr/adr-0041.md)
+
+3. **Compact once per turn, before the first model call.** Between the rounds of one turn the list is carried forward as it is. Compacting again mid-turn could drop the message that holds an approved tool call. → [ADR-0040](../../adr/adr-0040.md)
+
+4. **Repair at the provider boundary, in a fixed order.** Right before each model call, and again on each result, the list passes one repair pipeline: fill empty content, drop orphaned tool calls, merge same-role neighbours. The order is data, not a sequence of statements, so reordering it is a visible edit. → [ADR-0040](../../adr/adr-0040.md)
+
+5. **Re-seed what compaction would lose.** The memory block is injected on a session's first turn, and every summary carries it again, so it survives compaction without any per-turn detection. → [ADR-0042](../../adr/adr-0042.md)
+
+### Invariants
+
+| Must stay true | If it breaks | Pinned by |
+| --- | --- | --- |
+| A tool call still awaiting its result survives compaction in native, resumable form | pydantic-ai cannot match the deferred result to a `ToolCallPart` that was flattened away | `test/llm/engine/summarizer/test_verbatim_tail.py::test_a_trailing_deferred_call_stays_in_native_message_form` |
+| The real opening user message survives every compaction round | The model loses the task's goal; a later round keeps an old summary instead | `test/llm/engine/summarizer/test_history_summarizer_preservation.py::test_summarize_history_second_round_preserves_the_true_first_user_message` |
+| A history that is mostly tool output is summarized as one conversation, not as byte-sized pieces | The chunks are merged newest-wins, so the newest chunk overrules the user's earlier request and the summary reads as if the conversation began at the last turn | `test/llm/engine/summarizer/test_chunk_processor.py::test_clipping_keeps_a_tool_heavy_conversation_in_one_chunk` |
+| A summarizer that cannot be built leaves the history unchanged | A missing API key for the small model kills every turn | `test/llm/engine/summarizer/test_summarizer_resilience.py::test_processor_survives_unbuildable_summarizer` |
+| Repair keeps a tool call whose approved result is pending | The approved call is deleted and its result has nothing to answer | `test/llm/engine/agent/run/test_history_utils_strip_to_text.py::test_sanitize_history_allow_orphaned_tool_calls_keeps_pending_call` |
+| A failed write leaves the conversation marked unsaved | The cache evicts the only copy of the turn | `test/llm/capabilities/history_manager/test_file_history_manager_parts.py::test_save_handles_os_error` |
+| An unsaved in-memory update wins over a newer file on load | An external write between update and save discards the turn | **unpinned** |
+| A context-length failure saves the history without growing it | Every retry is longer than the last and fails the same way | `test/llm/orchestration/task/test_history.py::TestHandleRunError::test_skips_partial_summary_on_context_length` |
+
+## Realization
+
+### The parts
+
+```mermaid
+flowchart TD
+    Task[LLMTask] -->|name and manager| Hist[LLMTaskHistory]
+    Hist --> Files[FileHistoryManager]
+    Task -->|history| Run[run_agent]
+    Run -->|once per turn| Proc[summarizer processor]
+    Proc --> Sum[summarize_history]
+    Run -->|every round| San[sanitize_history]
+```
+
+| Part | Where | What it is responsible for |
+| --- | --- | --- |
+| `LLMTaskHistory` | `src/zrb/llm/orchestration/task/history.py` | Picks the manager and the conversation name; saves what a failed or cancelled turn did |
+| `resolve_conversation_name` | `src/zrb/llm/orchestration/task/shared_getters.py` | The configured name, or a fresh random one when it is blank |
+| `FileHistoryManager` | `src/zrb/llm/capabilities/history_manager/file_history_manager/manager.py` | The default store: a small LRU cache, load-time cleanup, validated atomic JSON writes, backups and retention |
+| `AnyHistoryManager` | `src/zrb/llm/capabilities/history_manager/any_history_manager.py` | The protocol a custom store implements: `load`, `update`, `save`, `search` |
+| `create_summarizer_history_processor` | `src/zrb/llm/engine/summarizer/history_summarizer/summary_processor.py` | Builds the processor that runs both tiers: first per-message, then the whole conversation |
+| `process_message_for_summarization` | `src/zrb/llm/engine/summarizer/message_processor.py` | Tier one: shrinks one oversized tool result, or truncates it if summarizing fails |
+| `summarize_history` | `src/zrb/llm/engine/summarizer/history_summarizer/summary_flow.py` | Tier two: splits the list, summarizes the old part, rebuilds the list |
+| `split_history` | `src/zrb/llm/engine/summarizer/history_splitter.py` | Finds a token-budget cut, preferring the start of a turn |
+| `archive_verbatim_history` | `src/zrb/llm/engine/summarizer/verbatim_archive.py` | Appends the messages a summary replaced to a private, append-only markdown file; returns `None` instead of raising when it cannot |
+| `sanitize_history` | `src/zrb/llm/engine/agent/run/history_utils.py` | The provider-boundary repair pipeline: a fixed tuple of steps, run in order |
+| `PartialRunAccumulator` | `src/zrb/llm/engine/agent/run/partial_run.py` | Records what a turn did as it streams, so a failed turn can be saved honestly |
+
+### How it runs
+
+**One turn.** `LLMTask` loads the history in a worker thread, hands it to `run_agent`, and saves what comes back:
+
+```mermaid
+sequenceDiagram
+    participant T as LLMTask
+    participant M as FileHistoryManager
+    participant R as run_agent
+    participant S as summarize_history
+    T->>M: load(name)
+    M-->>T: messages
+    T->>R: run with messages
+    R->>S: compact if over threshold
+    S-->>R: compacted list
+    R->>M: checkpoint after each tool round
+    R-->>T: new history
+    T->>M: update, then save
+```
+
+**Loading.** `load` serves the cache while the file's modification time is unchanged, or while the entry has unsaved updates. Otherwise it reads the file, cleans broken parts, and validates it. A missing or empty file gives an empty list; an unreadable or invalid one gives an empty list with a warning, so a bad file never blocks a turn.
+
+**Compacting.** The processor runs inside `run_agent`, between the `PreCompact` and `PostCompact` hooks, and counts the system prompt against the threshold. Tier one runs on every turn. Tier two runs only when the list is over the message window or the token threshold. When only the message count is over, it is skipped if summarizing would free too small a share of the token budget to be worth a model call. `summarize_history` then:
+
+1. splits the list with `split_history` into an old part and a kept tail;
+2. summarizes the old part in chunks, consolidating the snapshots if there are many. Each tool result is first clipped to `SUMMARY_TOOL_OUTPUT_LIMIT` (2,000 characters), half from each end: tool output is most of a long history's mass and the mass decides where the chunks fall, and a result's conclusion sits at its end as often as its subject at its start. The archive keeps the full text;
+3. adds the memory block and a pointer to the verbatim archive to the summary text, all held under the summary cap (`LLM_SUMMARY_MAX_TOKEN_RATIO`) — the memory yields first when both cannot fit;
+4. returns the restoration message, then the first real user message, then the kept tail rendered as text, then any still-unresolved tool call kept in native message form (orphaned tool results dropped from that native tail, same-role neighbours merged);
+5. appends the replaced messages, word for word, to the verbatim archive, one markdown file per conversation under `<LLM_HISTORY_DIR>/verbatim/`. If that write fails, the summary is rebuilt without the pointer. The tail messages that step 4's render clipped join that section, message by message: the clip keeps 2,000 characters of a result, half from each end, and a result under `LLM_MESSAGE_SUMMARIZATION_TOKEN_THRESHOLD` was never pruned to a spill file, so the archive is the only copy of its middle. Tail messages the render reproduced faithfully stay out.
+
+The cut in step 1 is chosen by budget, not by count ([ADR-0130](../../adr/adr-0130.md)):
+
+- The tail may fill `LLM_HISTORY_TAIL_BUDGET_RATIO` of the trigger threshold, and never more than `LLM_HISTORY_TAIL_MAX_TOKENS`.
+- The cut lands on a turn boundary when one still keeps half of that budget.
+- When the newest message alone overflows the budget, the split is retried at twice the ratio (never above 0.8).
+- A tail is measured as the text it is sent as: `count_tail_tokens` renders it with the same clip step 4 applies. It does not use the provider's usage count on the newest response, which covers the whole history before it and so reports the unsplit list as the size of any suffix.
+- The whole history is the one exception. At split zero nothing is rendered, so `count_history_tokens` counts its content instead; otherwise a tool-heavy history would "fit" a budget it overruns, and a compaction that summarized nothing would leave it whole.
+- A counting subclass keeps its own counter, because the bisected scan declines to trust one.
+
+**Saving.** `save` serializes the list, validates it, writes a uniquely named temporary file in the same directory (`tempfile.mkstemp`, so two concurrent saves of one conversation never share an inode) and `os.replace`s it over the live one. The final save of a turn may also write a timestamped backup under `<LLM_HISTORY_DIR>/backups/<conversation>/`; mid-turn checkpoints pass `write_backup=False`. On POSIX that write walks the chain from the history root down with `O_NOFOLLOW` directory descriptors and publishes its temporary file with an exclusive hard link relative to the conversation directory's descriptor, so a directory swapped for a symlink between the containment check and the write is refused rather than followed, and two saves in the same second cannot overwrite one another's backup. Backups sit apart from live transcripts so rotation can never mistake a conversation whose name ends in a timestamp for a backup of another, and `search`/session listing, which read only the root and `subagent/`, never offer one as a conversation. A live transcript's filename is its exact conversation name, so a conversation called `standup-2026-11-20-09-00` lists as itself rather than as a `standup` that has no transcript. Backups written flat in the root before this layout stay where they are and remain readable; they are not auto-migrated. A filename cannot distinguish such a backup from a live conversation whose name ends in a timestamp, so the session listing treats every root `.json` as its exact conversation name rather than guessing one is a backup and hiding a real conversation.
+
+**Probing.** Every round boundary is measured and the measurement rides on the round's usage line: what the trigger would have seen (`count_tokens(history)` against the threshold less the system prompt, and the message window), how many model calls the turn had already made, what the tool results older than twenty messages carry, what masking them would have to re-send, whether a deferred call is pending, and the wait since the previous round. Nothing acts on it. The processors run before a turn's first round and never inside the rounds that follow, so a turn whose tool work keeps the model calling can cross the threshold and stay past it; re-checking it mid-turn costs a compaction plus the cold re-read the rewritten history forces, and whether that pays depends on how many calls are left after the crossing — the number this row supplies, and the one the logs could not answer before it. A rule that re-checks the trigger mid-turn is decided on these rows, not on a guess.
+
+### Variations
+
+| Case | Where it is decided | What is different |
+| --- | --- | --- |
+| Mid-turn checkpoint | the stream handler in `src/zrb/llm/engine/agent/run/runner.py` | Saved in the background whenever the list ends in a completed tool round; all checkpoints finish before the turn returns |
+| The turn fails | `LLMTaskHistory.handle_run_error` | Closes dangling tool calls, appends an error note and a summary of the tools that ran |
+| A context-length failure | `LLMTaskHistory.handle_run_error` | Saves the history as it was, with nothing appended |
+| The user cancels | `LLMTaskHistory.save_cancelled_history` | Saves the live messages, closes dangling calls, adds an "interrupted" reply |
+| `/compress` | `LLMTask`, before any agent is built | Runs `summarize_history` with `force=True`, even under the threshold |
+| A `PreCompact` hook blocks | `run_agent` history preparation | Summarization is skipped; the emergency prune to the last message still runs if the list does not fit |
+| A delegated sub-agent's transcript | `src/zrb/llm/contracts/util/subagent_session_naming.py` | Saved under `subagent/{agent}/` with no backup, and pruned by count — see [Sub-agents](../2-extension-surface/sub-agents.md) |
+| An old auto-named conversation | `FileHistoryManager` on its first save | Deleted once it is older than `LLM_HISTORY_RETENTION`, whether it still has just its generated name or a `-topic` after it (see `LLM_AUTO_NAME_ENABLED`); a name someone chose is never pruned. The conversation's backup set goes with it, and a set whose live transcript was renamed or removed outside the manager is collected by the same cutoff once its newest backup is older. A verbatim archive that no saved history refers to is deleted by the same cutoff |
+
+### Change it here
+
+| To… | Open | Then run |
+| --- | --- | --- |
+| Change naming or what a failed turn saves | `src/zrb/llm/orchestration/task/history.py` | `test/llm/orchestration/task/test_history.py` |
+| Change caching, file layout, backups or retention | `src/zrb/llm/capabilities/history_manager/file_history_manager/` | `test/llm/capabilities/history_manager/` |
+| Change when or how history is summarized | `src/zrb/llm/engine/summarizer/history_summarizer/summary_processor.py`, `src/zrb/llm/engine/summarizer/history_summarizer/summary_flow.py` | `test/llm/engine/summarizer/` |
+| Change what a round boundary records, or decide a mid-turn trigger check | `src/zrb/llm/engine/agent/run/round_budget.py` | `test/llm/engine/agent/run/test_round_budget.py` |
+| Change where the list may be cut | `src/zrb/llm/engine/summarizer/history_splitter.py` | `test/llm/engine/summarizer/` |
+| Change the provider-boundary repair | `src/zrb/llm/engine/agent/run/history_utils.py` | `test/llm/engine/agent/run/` |
+| Change what a partial run records | `src/zrb/llm/engine/agent/run/partial_run.py` | `test/llm/engine/agent/run/test_partial_run.py` |
+
+## See Also
+
+- [The LLM Turn](../1-spine/llm-turn.md) — the loop this history feeds
+- [LLM History Sanitization](../../technical-specs/llm-history-sanitization.md) — the provider quirks the repair pipeline handles
+- [LLM Memory](../../technical-specs/llm-memory.md) — what a first turn carries, and what a summary re-emits
+- [LLM Notes Directory](../../technical-specs/llm-context.md) — the notes layout an older zrb left behind
+- [Sub-agents](../2-extension-surface/sub-agents.md) — where delegated transcripts go
+
+🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > History & Compaction

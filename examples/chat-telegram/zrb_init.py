@@ -37,12 +37,18 @@ from telegram.ext import (
 )
 
 from zrb.builtin.llm.chat import llm_chat
-from zrb.llm.approval import AnyApprovalChannel, ApprovalContext, ApprovalResult
-from zrb.llm.ui import BufferedOutputMixin, EventDrivenUI
+from zrb.llm.capabilities.approval import (
+    AnyApprovalChannel,
+    ApprovalContext,
+    ApprovalResult,
+)
+from zrb.llm.contracts.shared.input_source import InputProvenance
+from zrb.llm.presentation.ui import BufferedOutputMixin, EventDrivenUI
 from zrb.util.cli.style import remove_style
 
 BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
+TELEGRAM_INPUT = InputProvenance("Telegram")
 
 # Which print() kinds never reach Telegram. "streaming" is skipped because
 # the full answer already arrives once as "text" after the run finishes —
@@ -135,7 +141,7 @@ class TelegramUI(EventDrivenUI, BufferedOutputMixin):
         """Set the approval channel for edit routing."""
         self._approval_channel = approval
 
-    async def _send_buffered(self, text: str) -> None:
+    async def send_buffered(self, text: str) -> None:
         # Send pre-formatted HTML content directly (no ANSI stripping needed)
         await self.bot.send(self.chat_id, text, raw=True, parse_mode="HTML")
 
@@ -167,7 +173,7 @@ class TelegramUI(EventDrivenUI, BufferedOutputMixin):
             ):
                 self._approval_channel.handle_text_input(text)
             else:
-                self.handle_incoming_message(text)
+                self.handle_incoming_message(text, TELEGRAM_INPUT)
 
         async def handle_photo(update, _context):
             if str(update.message.chat_id) != self.chat_id:
@@ -178,13 +184,15 @@ class TelegramUI(EventDrivenUI, BufferedOutputMixin):
             if await self._download_and_queue_attachment(
                 photo, "photo.jpg", "image/jpeg"
             ):
-                self.handle_incoming_message(update.message.caption or "")
+                self.handle_incoming_message(
+                    update.message.caption or "", TELEGRAM_INPUT
+                )
 
         async def handle_document(update, _context):
             if str(update.message.chat_id) != self.chat_id:
                 return
             # lazy: zrb internal (heavy via transitive — pdf/image_scale imports)
-            from zrb.llm.util.attachment import get_media_type
+            from zrb.llm.contracts.util.attachment import get_media_type
 
             document = update.message.document
             filename = document.file_name or "file"
@@ -197,7 +205,9 @@ class TelegramUI(EventDrivenUI, BufferedOutputMixin):
             if await self._download_and_queue_attachment(
                 document, filename, media_type
             ):
-                self.handle_incoming_message(update.message.caption or "")
+                self.handle_incoming_message(
+                    update.message.caption or "", TELEGRAM_INPUT
+                )
 
         if not self._message_handler_registered:
             self.bot.add_handler(MessageHandler(filters.TEXT, handle_message))
@@ -220,7 +230,7 @@ class TelegramUI(EventDrivenUI, BufferedOutputMixin):
         """
         # lazy: zrb internal (heavy via transitive — pdf/image_scale imports)
         from zrb.config.config import CFG
-        from zrb.llm.util.attachment import check_attachment_bytes
+        from zrb.llm.contracts.util.attachment import check_attachment_bytes
 
         limit = CFG.LLM_MAX_ATTACHMENT_BYTES
         declared_size = getattr(tg_file_source, "file_size", None)
@@ -413,7 +423,7 @@ if BOT_TOKEN and CHAT_ID:
     # create_ui_factory wires the 8 standard factory kwargs (ctx, llm_task,
     # history_manager, ui_commands, initial_*, ...) to TelegramUI for us, so we
     # only add the per-instance approval-channel wiring on top.
-    from zrb.llm.ui import create_ui_factory
+    from zrb.llm.presentation.ui import create_ui_factory
 
     _telegram_ui_factory = create_ui_factory(
         TelegramUI, bot=bot, chat_id=CHAT_ID, skip_kinds=SKIP_KINDS

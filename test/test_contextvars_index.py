@@ -33,8 +33,12 @@ def test_index_exports_all_wrappers():
         "set_current_tool_session",
         "current_hook_manager",
         "get_current_hook_manager",
+        "current_llm_limiter",
+        "get_current_llm_limiter",
         "current_agent_run_scope",
         "get_current_agent_run_scope",
+        "current_nested_run",
+        "is_current_run_nested",
         "current_small_model",
         "get_current_small_model",
         "current_model",
@@ -49,12 +53,19 @@ def test_index_exports_all_wrappers():
         "set_current_agent_mode",
         "get_current_context_session",
         "set_current_session",
+        "input_provenance",
+        "get_input_provenance",
+        "set_input_provenance",
         "interactive_mode",
         "get_interactive_mode",
         "set_interactive_mode",
         "current_chat_session_id",
         "get_current_chat_session_id",
         "get_session_ownership_key",
+        "current_speech_voice",
+        "get_current_speech_voice",
+        "current_reply_emotion",
+        "get_current_reply_emotion",
     }
     actual = set(cv.__all__)
     assert actual == expected, (
@@ -70,11 +81,13 @@ def test_index_exports_all_wrappers():
 
 def test_index_does_not_create_independent_state():
     """The index re-exports — it must not create a parallel ContextVar."""
-    from zrb.llm.agent_state import current_ui as direct_var
+    from zrb.llm.contracts.shared.agent_state import current_ui as direct_var
 
     assert cv.current_ui is direct_var
 
-    from zrb.llm.tool.worktree import active_worktree as direct_worktree
+    from zrb.llm.contracts.shared.ambient_state import (
+        active_worktree as direct_worktree,
+    )
 
     assert cv.active_worktree is direct_worktree
 

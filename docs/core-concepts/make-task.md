@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../../README.md) > [Core Concepts](./) > The @make_task Decorator
+🔖 [Documentation Home](../README.md) > [Core Concepts](./) > The @make_task Decorator
 
 # The `@make_task` Decorator
 
@@ -38,21 +38,22 @@ zrb hello
 
 ```python
 @make_task(
-    name="my-task",
+    name: str,               # positional or keyword; everything else is keyword-only
     color: int | None = None,
     icon: str | None = None,
     description: str | None = None,
     cli_only: bool = False,
     input: list[AnyInput] | AnyInput | None = None,
     env: list[AnyEnv] | AnyEnv | None = None,
-    execute_condition: bool | str | Callable = True,
+    execute_condition: bool | Tpl | Callable = True,
     retries: int = 2,
+    retry_if: Callable[[BaseException], bool] | None = None,
     retry_period: float = 0,
     readiness_check: list[AnyTask] | AnyTask | None = None,
-    readiness_check_delay: float = 0.5,
+    readiness_check_delay: float | None = None,
     readiness_check_period: float = 5,
     readiness_failure_threshold: int = 1,
-    readiness_timeout: int = 60,
+    readiness_timeout: float | None = None,
     monitor_readiness: bool = False,
     upstream: list[AnyTask] | AnyTask | None = None,
     fallback: list[AnyTask] | AnyTask | None = None,
@@ -77,7 +78,7 @@ def my_function(ctx):
 | `color` | `None` (auto) | Standard SGR color code (`31`=red, `32`=green, `33`=yellow, `34`=blue, ... `90`-`97` for bright variants). Any value outside this set is silently ignored (no color applied) |
 | `icon` | `None` | Emoji or string prefix shown in terminal output |
 | `description` | `None` | Human-readable description shown in `zrb --help` |
-| `cli_only` | `False` | If `True`, task is hidden from the web UI runner's task listing. It has no effect on CLI vs. programmatic (`.run()`/`.async_run()`) execution — both still work regardless of this flag |
+| `cli_only` | `False` | If `True`, the task is not on the web: it is left out of the web UI runner's listing, and its page and task APIs answer 404 as for a path that names nothing. It has no effect on CLI vs. programmatic (`.run()`/`.async_run()`) execution — both still work regardless of this flag |
 
 ### Data & Configuration
 
@@ -90,22 +91,14 @@ def my_function(ctx):
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `execute_condition` | `True` | Boolean, f-string, or callable. If `False`/falsy, task is skipped |
+| `execute_condition` | `True` | Boolean, `Tpl` template (rendered, then read as a boolean), or callable taking `ctx`. If `False`/falsy, task is skipped. A bare string is a literal, not a template |
 | `retries` | `2` | Number of additional attempts on failure (3 total) |
+| `retry_if` | `None` | Predicate called with the exception; a falsy result fails the task immediately instead of retrying. `None` retries every failure |
 | `retry_period` | `0` | Seconds to wait between retries |
 
 ### Readiness Checks
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `readiness_check` | `None` | Task(s) that probe readiness (e.g., HTTP check) |
-| `readiness_check_delay` | `0.5` | Initial delay before first check |
-| `readiness_check_period` | `5` | Interval between checks (seconds) |
-| `readiness_failure_threshold` | `1` | Consecutive failures before declaring unready |
-| `readiness_timeout` | `60` | Max wait for a single re-check once `monitor_readiness=True`. Does **not** cap the initial readiness wait — see note below |
-| `monitor_readiness` | `False` | Keep checking periodically *after* ready |
-
-> **`readiness_timeout` only applies to periodic re-checks.** The *initial* wait for readiness is capped by the `ZRB_TASK_READINESS_TIMEOUT` environment variable (milliseconds, `0` = no cap), which defaults to `0`. So by default a readiness check that never completes waits forever, regardless of `readiness_timeout`. Set `ZRB_TASK_READINESS_TIMEOUT` to bound it.
+`readiness_check`, `readiness_check_delay`, `readiness_check_period`, `readiness_failure_threshold`, `readiness_timeout` and `monitor_readiness` work the same on every task type except `HttpCheck` and `TcpCheck`, which reject them; they are documented in [Readiness Checks → Parameters](../task-types/readiness-checks.md#readiness-parameters).
 
 ### Dependencies & Flow Control
 
@@ -131,13 +124,19 @@ def my_function(ctx):
 ### Using `input`, `env`, and `upstream` Together
 
 ```python
-from zrb import make_task, cli, StrInput, Env
+from zrb import make_task, cli, CmdTask, StrInput, Env
+
+build_task = CmdTask(name="build", cmd="echo build")
+test_task = CmdTask(name="test", cmd="echo test")
 
 @make_task(
     name="deploy",
     group=cli,
     input=StrInput(name="version", description="Release version"),
-    env=Env(name="DEPLOY_KEY", default=""),
+    env=[
+        Env(name="DEPLOY_KEY", default=""),
+        Env(name="ENVIRONMENT", default="dev"),
+    ],
     upstream=[build_task, test_task],
     execute_condition=lambda ctx: ctx.env.ENVIRONMENT == "staging",
     retries=1,
@@ -148,12 +147,13 @@ def do_deploy(ctx):
 
 ### Conditional Execution with Callable
 
-The `execute_condition` parameter accepts a lambda or function that receives `ctx`:
+The `execute_condition` parameter accepts a lambda or function that receives `ctx`. Declare any variable it reads as an `Env` with a default — `ctx.env` also exposes the OS environment, but reading a variable that is set nowhere raises `AttributeError`:
 
 ```python
 @make_task(
     name="cleanup",
     group=cli,
+    env=Env(name="SKIP_CLEANUP", default="false"),
     execute_condition=lambda ctx: ctx.env.SKIP_CLEANUP.lower() != "true"
 )
 def do_cleanup(ctx):
@@ -165,7 +165,7 @@ def do_cleanup(ctx):
 Useful when a task starts a server and needs to wait for it:
 
 ```python
-from zrb import make_task, HttpCheck
+from zrb import make_task, cli, HttpCheck
 
 @make_task(
     name="start-app",
@@ -177,7 +177,7 @@ def start_server(ctx):
     # ... start server ...
 ```
 
-The `HttpCheck` retries until the endpoint answers, so `start-app` is held until the server is actually serving. To put a ceiling on that wait, export `ZRB_TASK_READINESS_TIMEOUT` (milliseconds) — without it the wait is unbounded:
+The `HttpCheck` retries until the endpoint answers, so `start-app` is held until the server is actually serving — up to the 60s default ceiling, after which the task fails. Raise or lower that ceiling per task with `readiness_timeout=`, or for every task with `ZRB_TASK_READINESS_TIMEOUT` (milliseconds):
 
 ```bash
 ZRB_TASK_READINESS_TIMEOUT=120000 zrb start-app
@@ -190,7 +190,7 @@ ZRB_TASK_READINESS_TIMEOUT=120000 zrb start-app
 def compute_value(ctx):
     result = 42
     ctx.print(f"Computed: {result}")
-    return result  # Automatically available via ctx.xcom['compute'].pop()
+    return result  # Downstream tasks read it via ctx.xcom['compute'].pop()
 ```
 
 ---
@@ -210,4 +210,4 @@ def compute_value(ctx):
 
 > **Tip:** Use `@make_task` for 90% of your tasks. Reserve direct `Task()` instantiation for in-line lambda tasks and subclassing for reusable task types.
 
-🔖 [Documentation Home](../../README.md) > [Core Concepts](./) > The @make_task Decorator
+🔖 [Documentation Home](../README.md) > [Core Concepts](./) > The @make_task Decorator

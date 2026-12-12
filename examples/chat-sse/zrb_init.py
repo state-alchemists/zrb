@@ -15,11 +15,12 @@ EventDrivenUI handles the queue pattern automatically:
 Server-Sent Events provide real-time streaming:
 - Client connects to GET /stream and receives all output in real-time
 - Client sends messages via POST /chat
-- No polling, no missed messages!
+- No polling, no missed messages.
 
 ══════════════════════════════════════════════════════════════════════════════
 
 Usage:
+    pip install aiohttp            # not installed by a plain `pip install zrb`
     export OPENAI_API_KEY="your-key"
     cd /path/to/zrb/examples/chat-sse
     zrb llm chat
@@ -53,7 +54,7 @@ Usage:
     # Edit tool call args (when prompted)
     curl -X POST http://localhost:8000/chat \
         -H "Content-Type: application/json" \
-        -d '{"message": {"file_path": "/new/path/file.txt"}}'
+        -d '{"message": {"path": "/new/path/file.txt"}}'
 """
 
 import asyncio
@@ -64,9 +65,14 @@ from typing import Any
 from aiohttp import web
 
 from zrb.builtin.llm.chat import llm_chat
-from zrb.llm.approval import AnyApprovalChannel, ApprovalContext, ApprovalResult
-from zrb.llm.ui import EventDrivenUI
-from zrb.llm.util.history_formatter import format_history_as_text
+from zrb.llm.capabilities.approval import (
+    AnyApprovalChannel,
+    ApprovalContext,
+    ApprovalResult,
+)
+from zrb.llm.contracts.shared.input_source import InputProvenance
+from zrb.llm.contracts.util.history_formatter import format_history_as_text
+from zrb.llm.presentation.ui import EventDrivenUI
 from zrb.util.cli.style import remove_style
 
 SSE_HOST = os.environ.get("SSE_HOST", "localhost")
@@ -581,9 +587,11 @@ class SSEUI(EventDrivenUI):
         self._streaming_started = False
         server.set_ui(self)
 
-    def handle_incoming_message(self, text: str) -> None:
+    def handle_incoming_message(
+        self, text: str, source: InputProvenance | None = None
+    ) -> None:
         self._streaming_started = False
-        super().handle_incoming_message(text)
+        super().handle_incoming_message(text, source)
 
     async def print(self, text: str, kind: str = "text") -> None:
         """Broadcast each event with its kind for visual distinction."""
@@ -627,7 +635,7 @@ server.set_approval_channel(sse_approval)
 
 # create_ui_factory wires the 8 standard factory kwargs to the UI for us —
 # no hand-rolled factory boilerplate.
-from zrb.llm.ui import create_ui_factory
+from zrb.llm.presentation.ui import create_ui_factory
 
 # Add SSE UI alongside default terminal UI (dual mode)
 llm_chat.append_ui_factory(create_ui_factory(SSEUI, server=server))

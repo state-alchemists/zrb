@@ -1,0 +1,77 @@
+"""Every `Remember(...)` the reviewer prompt shows is a call the tool accepts.
+
+The prompt is the model's only view of the tool surface, and a model that
+follows an example literally must not get a validation error for it. `id` is
+required on every call, including an append to an existing day.
+"""
+
+import inspect
+import re
+
+from zrb.llm.capabilities.tool.memory import remember
+from zrb.llm.contracts.shared.prompt_text import get_prompt
+
+_CALL = re.compile(r"Remember\(([^)]*)\)")
+
+
+def _examples() -> "list[str]":
+    return _CALL.findall(get_prompt("memory_reviewer"))
+
+
+def test_the_prompt_shows_at_least_one_remember_call():
+    """The guard below is worthless if the pattern stops matching the prompt."""
+    assert _examples()
+
+
+def test_every_remember_example_names_the_date():
+    for arguments in _examples():
+        assert "id=" in arguments, arguments
+
+
+def test_every_remember_example_uses_a_parameter_the_tool_has():
+    accepted = set(inspect.signature(remember).parameters)
+    for arguments in _examples():
+        named = set(re.findall(r"(\w+)\s*=", arguments))
+        assert named <= accepted, f"unknown parameter in Remember({arguments})"
+
+
+def test_the_prompt_bends_the_pronoun_and_keeps_the_reason():
+    """A decision is the assistant's and reads as "I"; a project fact narrated the
+    same way is a lie in its voice. The reason stays either way."""
+    text = get_prompt("memory_reviewer")
+    assert "when the decision is the assistant's" in text
+    assert "the reason the turn gave for it" in text
+    assert "A fact narrated as `I` is a lie" in text
+
+
+def test_the_prompt_tells_the_reviewer_to_read_the_file():
+    """A return arrives cut at both ends, so a claim about what a file holds has
+    to be checked against the file. The reviewer carries `Read` for that, and a
+    tool nobody is told to use is a tool paid for in every prompt and never run."""
+    text = get_prompt("memory_reviewer")
+    assert "`Read` it rather than trusting the return" in text
+    assert "an edit made after the call in the transcript is still visible" in text
+
+
+def test_the_prompt_revises_the_write_the_turn_already_made():
+    """A turn that called `Remember` leaves the call in the transcript, and filing
+    beside it is how one subject came to hold two files."""
+    text = get_prompt("memory_reviewer")
+    assert "revise **that id**" in text
+    assert "reply `skip`" in text
+
+
+def test_the_prompt_says_a_full_day_is_written_back():
+    """A day that fills its page is still written back.
+
+    The reviewer appends without ever seeing the day, so the page being full is a
+    refusal it cannot read; the hook hands the body over and the prompt has to say
+    what to do with it. The rewrite lands under the point where the day is
+    compacted, not merely under the cap: fitting just under the cap frees nothing,
+    and the next append is refused against the same wall.
+    """
+    text = get_prompt("memory_reviewer")
+    assert "A day is compacted before it is full" in text
+    assert 'body_mode="w"' in text
+    assert "drop the weakest paragraph" in text
+    assert "under that point, not merely under the page's cap" in text

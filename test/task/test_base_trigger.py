@@ -9,6 +9,7 @@ from zrb.context.shared_context import SharedContext
 from zrb.session.session import Session
 from zrb.task.base.base_task import BaseTask
 from zrb.task.base_trigger import BaseTrigger
+from zrb.util.cli.style import CYAN
 from zrb.xcom.xcom import Xcom
 
 
@@ -58,7 +59,7 @@ class TestBaseTriggerProperties:
         assert checks[0].name == "test_trigger-check"
 
     def test_readiness_checks_default_is_memoized(self):
-        """Default readiness check is the same object across reads (regression)."""
+        """Default readiness check is the same object across reads."""
         trigger = BaseTrigger(name="test_trigger")
         first = trigger.readiness_checks
         second = trigger.readiness_checks
@@ -100,7 +101,6 @@ class TestBaseTriggerXCom:
 
         trigger.push_exchange_xcom(session, "test_data")
 
-        # Verify XCom queue was created via public API
         assert "my_queue" in session.shared_ctx.xcom
 
     def test_push_exchange_xcom(self):
@@ -110,7 +110,6 @@ class TestBaseTriggerXCom:
 
         trigger.push_exchange_xcom(session, "test_data")
 
-        # Verify via public API
         xcom = session.shared_ctx.xcom["my_queue"]
         data = xcom.pop()
         assert data == "test_data"
@@ -145,7 +144,6 @@ class TestBaseTriggerXCom:
 
         trigger.push_exchange_xcom(session, "test_data")
 
-        # Verify via public API
         assert "custom_queue" in session.shared_ctx.xcom
         data = trigger.pop_exchange_xcom(session)
         assert data == "test_data"
@@ -167,12 +165,13 @@ class TestBaseTriggerXCom:
 class RecordingCallback(AnyCallback):
     """Records the xcom payload it receives from its own session."""
 
-    def __init__(self, name: str, sink: list):
+    def __init__(self, name: str, sink: list, queue_name: str = "test_trigger"):
         self.name = name
         self.sink = sink
+        self.queue_name = queue_name
 
     async def async_run(self, parent_session, session):
-        data = session.shared_ctx.xcom["test_trigger"]
+        data = session.shared_ctx.xcom[self.queue_name]
         self.sink.append((self.name, list(data)))
         return "ok"
 
@@ -223,3 +222,65 @@ async def test_callback_failure_surfaces_from_fanout():
     # failure surfaces from that call.
     with pytest.raises(RuntimeError, match="callback exploded"):
         await trigger.exec_root_tasks(session)
+
+
+@pytest.mark.asyncio
+async def test_a_trigger_used_as_an_upstream_registers_its_queue():
+    """A trigger reached as another task's `upstream` answers a push made in
+    its own action, and fires its callback exactly once.
+
+    The queue is registered at registration, not only by `exec_root_tasks`, so
+    the documented `ctx.xcom[queue_name].push(...)` form works on a trigger that
+    was never a root.
+    """
+    sink: list = []
+    trigger = BaseTrigger(
+        name="upstream-trigger",
+        queue_name="events",
+        action=lambda ctx: ctx.xcom["events"].push("payload"),
+        callback=RecordingCallback("once", sink, queue_name="events"),
+    )
+    downstream = BaseTask(
+        name="downstream",
+        upstream=[trigger],
+        action=lambda ctx: "done",
+    )
+    shared_ctx = SharedContext(input={})
+    session = Session(shared_ctx=shared_ctx, state_logger=MagicMock())
+
+    result = await downstream.async_run(session=session)
+
+    assert result == "done"
+    assert "events" in shared_ctx.xcom
+    assert sink == [("once", ["payload"])]
+
+
+@pytest.mark.asyncio
+async def test_a_trigger_run_as_the_main_task_listens_on_its_queue_once():
+    """The `exec_root_tasks` path still registers, and only once: the trigger's
+    own chain reaches the same queue afterwards and must not register again."""
+    sink: list = []
+    trigger = BaseTrigger(
+        name="main-trigger",
+        queue_name="events",
+        action=lambda ctx: ctx.xcom["events"].push("payload"),
+        callback=RecordingCallback("once", sink, queue_name="events"),
+    )
+    session = Session(shared_ctx=SharedContext(input={}), state_logger=MagicMock())
+
+    await trigger.exec_root_tasks(session)
+
+    assert sink == [("once", ["payload"])]
+
+
+def test_a_trigger_gets_its_own_color_and_icon_by_default():
+    """`BaseTrigger` defaults to cyan and ✨ when neither is supplied."""
+    trigger = BaseTrigger(name="watch")
+    assert trigger.color == CYAN
+    assert trigger.icon == "✨"
+
+
+def test_an_explicit_color_or_icon_wins_over_the_trigger_default():
+    trigger = BaseTrigger(name="watch", color=99, icon="🔔")
+    assert trigger.color == 99
+    assert trigger.icon == "🔔"

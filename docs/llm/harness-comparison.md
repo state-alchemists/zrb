@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../../README.md) > [LLM](./) > Harness Comparison
+🔖 [Documentation Home](../README.md) > [LLM](./) > Harness Comparison
 
 # Choosing Between Agent Harnesses
 
@@ -18,7 +18,7 @@ Zrb's `zrb llm chat` is a coding agent with a pipeline engine underneath it. Cla
   - [Shipping an agent inside your own product](#shipping-an-agent-inside-your-own-product)
   - [You already have Claude Code assets](#you-already-have-claude-code-assets)
   - [Team access through a browser](#team-access-through-a-browser)
-- [Choose Zrb When… / Choose Another Harness When…](#choose-zrb-when-choose-another-harness-when)
+- [Choose Zrb When… / Choose Another Harness When…](#choose-zrb-when--choose-another-harness-when)
 
 ---
 
@@ -46,14 +46,14 @@ Nothing in the table is a knock against any tool — they simply optimize for di
 
 ## Prompt & Context: Override Granularity
 
-How much of the agent can you change, and at what resolution? The four harnesses span a spectrum, from per-section to whole-prompt.
+How much of the agent can you change, and at what resolution? The four standalone harnesses span a spectrum, from per-section to whole-prompt.
 
 **Zrb is the most granular.** The system prompt is seven named sections — five file-backed rule sections (`persona`, `principle`, `workflow`, `example`, `profile`) and two runtime-fact sections (`system_context`, `project_context`) — each overridable on its own:
 
 - **Per-section wording** — drop a same-named `.md` file onto the override chain (project `LLM_PROMPT_DIR` → env → base prompt dir → packaged `markdown/`).
-- **Section set and order** — `ZRB_LLM_INCLUDE_SECTIONS` / `include_sections=`.
-- **Standing extra content** — `system_prompt=` / `append_prompt()`.
-- **Per-turn volatile state** — `add_live_context()`.
+- **Section set and order** — `ZRB_LLM_INCLUDE_SECTIONS` / `PromptManager(include_sections=...)`.
+- **Standing extra content** — `system_prompt=` / `prompt_manager.append_prompt()`.
+- **Per-turn volatile state** — `prompt_manager.add_live_context()`.
 - **Model-class phrasing** — `ZRB_LLM_PROFILE` (`minimal` / `standard` / `capable` / `auto`).
 - **The whole prompt** — a full middleware can still rewrite everything.
 
@@ -138,6 +138,10 @@ Zrb's web UI serves **both** the task runner and the chat interface, behind auth
 - Your stack is JavaScript-first and Python in the loop is a dealbreaker.
 
 And the honest answer many teams land on: **they coexist.** Keep Claude Code or opencode open for hands-on coding; let zrb own the pipelines, schedules, and product embedding — sharing skills, agents, and hooks between them.
+
+### Measuring Instead of Arguing
+
+The table above compares architecture, not results, and "which agent is better at the work" is decided by results. `./zrb-test.sh eval` runs 16 fixture repositories through the real `zrb llm chat` entry point and scores behavior — does the module import, does the suite pass, did an out-of-scope file change — with token counts per task. One of them hides its answer deep inside a 76,000-character build log, the largest tool result the suite produces, so finding it takes a search or a careful read rather than a glance at the top — and that same task is what shows per-result pruning has not put the answer out of reach. Run it before and after a prompt, tool, or loop change; running the same tasks against another harness is how a head-to-head claim gets evidence. See [`test/eval/README.md`](../../test/eval/README.md).
 
 ---
 

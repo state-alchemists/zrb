@@ -1,5 +1,3 @@
-"""Tests for task_status.py - Task status tracking."""
-
 import datetime
 
 import pytest
@@ -154,7 +152,6 @@ class TestTaskStatusMarking:
         status.mark_as_terminated()
 
         assert status.is_terminated is True
-        # Should only have one TERMINATED entry
         terminated_count = sum(1 for h in status.history if h[0] == TASK_TERMINATED)
         assert terminated_count == 1
 
@@ -213,7 +210,21 @@ class TestTaskStatusReset:
         assert status.is_skipped is False
         assert status.is_failed is False
         assert status.is_permanently_failed is False
+        assert status.is_terminated is False
         assert status.history[-1][0] == TASK_RESET
+
+    def test_reset_clears_a_terminated_status(self):
+        """A reset task must be runnable again, including its downstream."""
+        from zrb.task_status.task_status import TaskStatus
+
+        status = TaskStatus()
+        status.mark_as_ready()
+        status.mark_as_terminated()
+        status.reset()
+        status.mark_as_ready()
+
+        assert status.is_terminated is False
+        assert status.allow_run_downstream is True
 
     def test_reset_history(self):
         """Test reset_history method."""
@@ -258,12 +269,7 @@ class TestTaskStatusAllowRunDownstream:
         assert status.allow_run_downstream is False
 
     def test_allow_run_downstream_when_ready_with_transient_failure(self):
-        """A ready task with a failed attempt mid-retry still allows downstream.
-
-        `is_failed` is per-attempt and cleared by the next mark_as_started;
-        blocking downstream on it raced with the retry loop of
-        readiness-checked tasks and silently dropped downstream tasks.
-        """
+        """A transient failure does not block downstream when ready."""
         from zrb.task_status.task_status import TaskStatus
 
         status = TaskStatus()

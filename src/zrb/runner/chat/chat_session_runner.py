@@ -1,44 +1,74 @@
 """Per-session chat loop: drains the SSE input queue, drives `LLMChatTask`.
 
-Multiple SSE sessions share one `LLMChatTask` instance. For each message this
-loop acquires `ChatSessionManager.task_lock`, points the task's public config
-(`ui_factories`, `approval_channels`, `history_manager`, `include_default_ui`)
-at the session's HTTP UI factory + approval channel, runs, then restores the
-prior config — all inside the lock, so a concurrent session can never clobber
-an in-flight run's wiring. The lock is held per message, not per session, so
-sessions still coexist; they just don't drive the shared task simultaneously.
+All SSE sessions share one `LLMChatTask`. Per message, under
+`ChatSessionManager.task_lock`, the task's UI/approval/history config is
+pointed at this session, the message runs, and the prior config is restored.
 """
 
 from __future__ import annotations
 
 import asyncio
 import traceback
-from typing import Any
+from typing import TYPE_CHECKING, TypedDict
 
 from zrb.config.config import CFG
 from zrb.context.shared_context import SharedContext
-from zrb.llm.tool.ambient_state import current_chat_session_id
-from zrb.runner.chat.chat_session_manager import ChatSession, ChatSessionManager
+from zrb.llm.contracts.shared.ambient_state import (
+    current_chat_session_id,
+    input_provenance,
+)
+from zrb.runner.chat.chat_session_manager import (
+    ChatSession,
+    ChatSessionManager,
+    QueuedMessage,
+)
 from zrb.runner.chat.http_ui import create_http_ui_factory
 from zrb.session.session import Session
 from zrb.util.contextvar_scope import scoped
+from zrb.util.exception import exception_summary
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from zrb.llm.capabilities.approval.any_approval_channel import AnyApprovalChannel
+    from zrb.llm.capabilities.history_manager.any_history_manager import (
+        AnyHistoryManager,
+    )
+    from zrb.llm.orchestration.task.chat.task import LLMChatTask
+    from zrb.llm.presentation.ui.any_ui import AnyUI
+    from zrb.runner.chat.http_chat import HTTPChatApprovalChannel
+
+
+class TaskConfigSnapshot(TypedDict):
+    """The shared task's mutable wiring, captured so one message cannot leak
+    its session's UI, approvals or history into the next."""
+
+    ui_factories: "list[Callable[..., AnyUI]]"
+    approval_channels: "list[AnyApprovalChannel]"
+    history_manager: "AnyHistoryManager | None"
+    include_default_ui: bool
 
 
 async def run_chat_session(
     session: ChatSession,
-    llm_chat_task: Any,
+    llm_chat_task: "LLMChatTask",
     session_manager: ChatSessionManager,
 ) -> None:
     """Drive an SSE chat session through `llm_chat_task` until cancelled."""
     current_task = asyncio.current_task()
-    # Always set: this coroutine is itself running on an asyncio task.
-    assert current_task is not None
+    if current_task is None:
+        raise RuntimeError(
+            "a chat session must be driven from inside a task it can be cancelled by"
+        )
 
-    # The per-session UI factory / approval channel are independent objects — safe
-    # to build once. The shared LLMChatTask is configured + driven under
-    # `session_manager.task_lock` per message (snapshot → apply → run → restore via
-    # the helpers below) so concurrent sessions never clobber each other's wiring.
     approval_channel = session.approval_channel
+    # The route hands a channel in before it starts the session: without one
+    # there is nobody to answer the tool calls this session will make.
+    if approval_channel is None:
+        raise RuntimeError(
+            "a chat session needs an approval channel; the route hands one in "
+            "before it starts the session"
+        )
     http_ui_factory = create_http_ui_factory(
         session_manager,
         session.session_id,
@@ -48,115 +78,36 @@ async def run_chat_session(
 
     try:
         session_manager.set_processing(session.session_id, False)
-
         while True:
-            llm_task: asyncio.Task | None = None
-            try:
-                queued = await asyncio.wait_for(
-                    session.input_queue.get(),
-                    timeout=CFG.LLM_INPUT_QUEUE_TIMEOUT / 1000,
-                )
-            except asyncio.TimeoutError:
-                if current_task.cancelling() > 0:
-                    # wait_for's timeout raced with an external cancel() and
-                    # consumed the CancelledError. Re-raising TimeoutError here
-                    # would fall into the generic Exception handler below and
-                    # the task would finish "successfully" despite being
-                    # cancelled — surface it as a real cancellation instead.
-                    raise asyncio.CancelledError()
+            queued = await _next_queued_message(session, current_task)
+            if queued is None:
                 continue
 
             message = queued["message"]
-            attachments = queued.get("attachments") or []
-
             session_manager.set_processing(session.session_id, True)
             CFG.LOGGER.info(f"Processing message: {message[:100]}")
             await session_manager.broadcast(session.session_id, f"[USER] {message}")
-
-            shared_ctx = SharedContext(
-                input={
-                    "message": message,
-                    "session": session.session_name,
-                    "yolo": "false",
-                    # Comma-joined paths, matching the CLI's `--attach` input
-                    # convention that `llm_chat`'s `attachment=` lambda reads
-                    # (`ctx.input.attach`, see `builtin/llm/chat.py`).
-                    "attach": ",".join(attachments),
-                    "model": "",
-                    # Explicit: without this key the task falls back to the CLI
-                    # input's default (True) and runs the *interactive* branch
-                    # per message — replaying full history to the SSE client and
-                    # tearing down LSP servers / firing SESSION_END hooks every turn.
-                    "interactive": "false",
-                }
+            session_obj = Session(
+                shared_ctx=_build_message_context(
+                    session.session_name, message, queued.get("attachments") or []
+                )
             )
-            session_obj = Session(shared_ctx=shared_ctx)
             try:
-                # Hold the lock across configure+run+restore so an in-flight run
-                # always sees this session's wiring.
-                async with session_manager.task_lock:
-                    saved = _snapshot_task_config(llm_chat_task)
-                    _apply_session_config(
+                with scoped(input_provenance, queued.get("source")):
+                    await _run_one_message(
+                        session,
+                        session_obj,
                         llm_chat_task,
-                        history_manager=session_manager.history_manager,
-                        ui_factory=http_ui_factory,
-                        approval_channel=approval_channel,
+                        session_manager,
+                        http_ui_factory,
+                        approval_channel,
                     )
-                    try:
-                        # Bound only around the spawn: asyncio.create_task
-                        # copies the current context, so the task keeps this
-                        # value for its whole run regardless of when this
-                        # `with` block exits (see ADR-0069's "spawn inside the
-                        # still-bound scope" invariant). Session.session_id is
-                        # the unique key — never session_name, which
-                        # ChatSessionManager never guarantees unique — so a
-                        # background process this run starts can only ever be
-                        # cleaned up by removing *this* session.
-                        with scoped(current_chat_session_id, session.session_id):
-                            llm_task = asyncio.create_task(
-                                _run_llm_message(
-                                    session_obj,
-                                    CFG.LLM_REQUEST_TIMEOUT / 1000,
-                                    llm_chat_task,
-                                    session_manager,
-                                    session.session_id,
-                                )
-                            )
-                        await llm_task
-                        CFG.LOGGER.info("LLM task completed")
-                    except asyncio.CancelledError:
-                        # Cancellation landed while awaiting the run. Awaiting a
-                        # Task does NOT cancel it, so cancel explicitly and wait
-                        # for it to unwind — otherwise the finally below restores
-                        # the shared task's wiring underneath a still-running run.
-                        if llm_task is not None and not llm_task.done():
-                            llm_task.cancel()
-                            try:
-                                await llm_task
-                            except asyncio.CancelledError:
-                                pass
-                            except Exception as unwind_error:
-                                # Don't crash the cancel path, but a failure
-                                # during unwind (e.g. history save) must not
-                                # disappear silently either.
-                                CFG.LOGGER.warning(
-                                    f"LLM task error during cancel-unwind: "
-                                    f"{unwind_error!r}"
-                                )
-                        raise
-                    finally:
-                        _apply_task_config(llm_chat_task, saved)
             except asyncio.CancelledError:
                 session_manager.set_processing(session.session_id, False)
                 raise
             except Exception as e:
-                # _run_llm_message already broadcast the error to the client.
-                # Keep the loop alive: one failed/timed-out request must not kill
-                # the session, or every queued message sits unprocessed until the
-                # browser happens to reopen the SSE stream.
-                CFG.LOGGER.error(f"LLM task error: {e}")
-                session_manager.set_processing(session.session_id, False)
-                continue
+                # Already broadcast; keep the loop alive for queued messages.
+                CFG.LOGGER.error(f"LLM task error: {exception_summary(e)}")
             session_manager.set_processing(session.session_id, False)
     except asyncio.CancelledError:
         raise
@@ -167,23 +118,101 @@ async def run_chat_session(
         session_manager.set_processing(session.session_id, False)
 
 
+async def _next_queued_message(
+    session: ChatSession, current_task: "asyncio.Task"
+) -> "QueuedMessage | None":
+    """The next queued message, or `None` when the poll timed out."""
+    try:
+        return await asyncio.wait_for(
+            session.input_queue.get(),
+            timeout=CFG.LLM_INPUT_QUEUE_TIMEOUT / 1000,
+        )
+    except asyncio.TimeoutError:
+        if current_task.cancelling() > 0:
+            # wait_for's timeout raced an external cancel() and swallowed it.
+            raise asyncio.CancelledError()
+        return None
+
+
+def _build_message_context(
+    session_name: str, message: str, attachments: list[str]
+) -> SharedContext:
+    """The `SharedContext` one queued message runs under."""
+    return SharedContext(
+        input={
+            "message": message,
+            "session": session_name,
+            "yolo": "false",
+            # Comma-joined, matching the CLI's `--attach` input.
+            "attach": ",".join(attachments),
+            "model": "",
+            # Otherwise the CLI default (True in a terminal) runs the
+            # interactive branch per message: history replay, SESSION_END hooks.
+            "interactive": "false",
+        }
+    )
+
+
+async def _run_one_message(
+    session: ChatSession,
+    session_obj: Session,
+    llm_chat_task: "LLMChatTask",
+    session_manager: ChatSessionManager,
+    http_ui_factory: "Callable[..., AnyUI]",
+    approval_channel: "HTTPChatApprovalChannel",
+) -> None:
+    """Configure the shared task for this session, run one message, restore it."""
+    llm_task: asyncio.Task | None = None
+    async with session_manager.task_lock:
+        saved = _snapshot_task_config(llm_chat_task)
+        _apply_session_config(
+            llm_chat_task,
+            history_manager=session_manager.history_manager,
+            ui_factory=http_ui_factory,
+            approval_channel=approval_channel,
+        )
+        try:
+            # create_task copies the context, so the run keeps this value.
+            with scoped(current_chat_session_id, session.session_id):
+                llm_task = asyncio.create_task(
+                    _run_llm_message(
+                        session_obj,
+                        CFG.LLM_REQUEST_TIMEOUT / 1000,
+                        llm_chat_task,
+                        session_manager,
+                        session.session_id,
+                    )
+                )
+            await llm_task
+            CFG.LOGGER.info("LLM task completed")
+        except asyncio.CancelledError:
+            await _unwind_cancelled_task(llm_task)
+            raise
+        finally:
+            _apply_task_config(llm_chat_task, saved)
+
+
+async def _unwind_cancelled_task(llm_task: "asyncio.Task | None") -> None:
+    """Cancel an in-flight run and wait for it to unwind before config is restored."""
+    if llm_task is None or llm_task.done():
+        return
+    llm_task.cancel()
+    try:
+        await llm_task
+    except asyncio.CancelledError:
+        pass
+    except Exception as unwind_error:
+        CFG.LOGGER.warning(f"LLM task error during cancel-unwind: {unwind_error!r}")
+
+
 async def _run_llm_message(
-    session_obj: Any,
+    session_obj: Session,
     timeout: float,
-    llm_chat_task: Any,
+    llm_chat_task: "LLMChatTask",
     session_manager: ChatSessionManager,
     session_id: str,
 ) -> None:
-    """Run one message through the chat task, reporting failures to the client.
-
-    Module-level rather than a closure over `run_chat_session`: it captured
-    only that function's own three parameters, and nesting it summed its seven
-    branches into the caller's mccabe score (22 against radon's 15), which is
-    what held the mccabe ratchet three points above real complexity.
-
-    Every exception is re-raised after broadcasting — the caller distinguishes
-    cancel from timeout from failure, and only needs the client already told.
-    """
+    """Run one message through the chat task; broadcast failures, then re-raise."""
     try:
         async with asyncio.timeout(timeout):
             await llm_chat_task.async_run(session=session_obj)
@@ -198,7 +227,7 @@ async def _run_llm_message(
         raise
 
 
-def _snapshot_task_config(llm_chat_task: Any) -> dict[str, Any]:
+def _snapshot_task_config(llm_chat_task: "LLMChatTask") -> TaskConfigSnapshot:
     """Capture the shared task's mutable wiring so it can be restored after a run."""
     return {
         "ui_factories": list(llm_chat_task.ui_factories),
@@ -209,10 +238,10 @@ def _snapshot_task_config(llm_chat_task: Any) -> dict[str, Any]:
 
 
 def _apply_session_config(
-    llm_chat_task: Any,
-    history_manager: Any,
-    ui_factory: Any,
-    approval_channel: Any,
+    llm_chat_task: "LLMChatTask",
+    history_manager: "AnyHistoryManager",
+    ui_factory: "Callable[..., AnyUI]",
+    approval_channel: "HTTPChatApprovalChannel",
 ) -> None:
     """Point the shared task at this session's UI factory / approval channel / history."""
     llm_chat_task.history_manager = history_manager
@@ -221,7 +250,9 @@ def _apply_session_config(
     llm_chat_task.include_default_ui = False
 
 
-def _apply_task_config(llm_chat_task: Any, config: dict[str, Any]) -> None:
+def _apply_task_config(
+    llm_chat_task: "LLMChatTask", config: TaskConfigSnapshot
+) -> None:
     """Restore a snapshot produced by `_snapshot_task_config`."""
     llm_chat_task.ui_factories = config["ui_factories"]
     llm_chat_task.approval_channels = config["approval_channels"]

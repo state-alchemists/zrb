@@ -5,6 +5,7 @@ from typing import Any, overload
 
 from zrb.attr.tpl import Tpl
 from zrb.attr.type import BoolAttr
+from zrb.config.config import CFG
 from zrb.context.any_context import AnyContext
 from zrb.context.print_fn import PrintFn
 from zrb.context.shared_context import SharedContext
@@ -20,26 +21,35 @@ from zrb.task.base.monitoring import BaseTaskMonitoring
 from zrb.task.base.operators import BaseTaskOperators
 from zrb.util.string.conversion import to_snake_case
 
+# `make_task` builds the task on behalf of the code that decorates a function.
+_MAKE_TASK_MODULE = "zrb.task.make_task"
+
+
+def _declaration_site(task: "BaseTask") -> tuple[str, int]:
+    """The file and line of the code that declared *task*.
+
+    Skips the task's own `__init__` chain and `make_task`, so a failure names
+    the user's `CmdTask(...)` or `@make_task` line and not a line inside zrb.
+    """
+    frame = inspect.currentframe()
+    while frame is not None:
+        is_own_init = (
+            frame.f_code.co_name == "__init__" and frame.f_locals.get("self") is task
+        )
+        is_this_helper = frame.f_code is _declaration_site.__code__
+        if not (
+            is_this_helper
+            or is_own_init
+            or frame.f_globals.get("__name__") == _MAKE_TASK_MODULE
+        ):
+            return frame.f_code.co_filename, frame.f_lineno
+        frame = frame.f_back
+    return "unknown", 0
+
 
 class BaseTask(AnyTask):
-    """
-    Implements a concrete task class `BaseTask` derived from the abstract base class `AnyTask`.
-
-    This class serves as a robust and flexible task implementation that can be tailored for
-    various execution scenarios within the Zrb framework. It supports functionalities such as:
-
-    - **Task Definition and Initialization:** Setting up task attributes like `name`, `color`,
-    `icon`, `description`, `cli_only`, `inputs`, `envs`, `action`, among others.
-    - **Dependency Management:** Managing task dependencies using properties and methods to
-    append upstreams, fallbacks, readiness checks, and successors, ensuring tasks are executed
-    in the correct order and conditions.
-    - **Execution Control:** Contains methods for both synchronous (`run`) and asynchronous
-    execution (`async_run`), alongside internal task lifecycle methods (`exec_root_tasks`,
-    `exec_chain`, `exec`).
-    - **Readiness and Monitoring:** Supports readiness checks, retry mechanisms, and monitoring
-    before task execution to ensure the task is executed under proper conditions.
-    - **Operator Overloading:** Implements operators to handle task chaining and dependencies
-    conveniently.
+    """The concrete `AnyTask`: an action plus dependency wiring, retries and
+    an optional readiness check. `CmdTask` and `LLMTask` override the action.
     """
 
     def __init__(
@@ -56,11 +66,12 @@ class BaseTask(AnyTask):
         execute_condition: BoolAttr = True,
         retries: int = 2,
         retry_period: float = 0,
+        retry_if: Callable[[BaseException], bool] | None = None,
         readiness_check: Sequence[AnyTask] | AnyTask | None = None,
-        readiness_check_delay: float = 0.5,
+        readiness_check_delay: float | None = None,
         readiness_check_period: float | None = 5,
         readiness_failure_threshold: int | None = 1,
-        readiness_timeout: int | None = 60,
+        readiness_timeout: float | None = None,
         monitor_readiness: bool = False,
         upstream: Sequence[AnyTask] | AnyTask | None = None,
         fallback: Sequence[AnyTask] | AnyTask | None = None,
@@ -69,14 +80,13 @@ class BaseTask(AnyTask):
     ):
         """Define a task.
 
-        Only `name` is required; every other parameter has a working default,
-        so `BaseTask(name="build")` is valid on its own.
-
         Args:
             name: Task name. Also the CLI sub-command name, so prefer
                 kebab-case (`build-image`).
-            color: 8-bit ANSI color code (0-255) for this task's log prefix.
-                Defaults to one derived from the name.
+            color: ANSI foreground color code for this task's log prefix, one
+                of `zrb.util.cli.style.VALID_COLORS` (30-37, 90-97); any other
+                value prints uncolored. Defaults to the next color in the
+                session's rotating palette.
             icon: Single-character emoji or glyph shown beside log lines.
             description: Help text shown by `zrb <group> <task> --help`.
                 Defaults to `name`.
@@ -97,18 +107,25 @@ class BaseTask(AnyTask):
             retries: Number of *additional* attempts after a failure. The
                 default of 2 means up to 3 total attempts.
             retry_period: Seconds to wait between retry attempts.
+            retry_if: Predicate called with the exception; a falsy result fails
+                the task without further retries. `None` retries every failure.
             readiness_check: Task(s) that must succeed before this task is
                 considered ready. Presence of any check turns this into a
                 long-running task: `run` returns once the checks pass, while
                 the action keeps running in the background.
             readiness_check_delay: Seconds to wait after starting the action
-                before the first readiness check.
+                before the first readiness check. `None` uses
+                `CFG.TASK_READINESS_DELAY` (500ms).
             readiness_check_period: Seconds between readiness checks once
                 monitoring, i.e. when `monitor_readiness` is True.
-            readiness_failure_threshold: Consecutive readiness-check failures
-                tolerated before the task is declared failed.
-            readiness_timeout: Seconds a single readiness check may take before
-                it counts as failed.
+            readiness_failure_threshold: Consecutive failed monitoring checks
+                after which the action is cancelled and restarted. Read only
+                while `monitor_readiness` is True.
+            readiness_timeout: Seconds the readiness checks may take. Past it,
+                the initial wait fails the task, and a monitoring round counts
+                as one failure toward `readiness_failure_threshold`. `None`
+                uses `CFG.TASK_READINESS_TIMEOUT` (60s); `0` or negative
+                removes the cap.
             monitor_readiness: When True, keep re-running readiness checks after
                 the task is ready and restart the action if they start failing.
             upstream: Task(s) that must complete before this one starts.
@@ -118,17 +135,8 @@ class BaseTask(AnyTask):
             print_fn: Callable receiving this task's output lines. Defaults to
                 printing to stdout.
         """
-        # Optimized stack retrieval
-        frame = inspect.currentframe()
-        if frame is not None:
-            caller_frame = frame.f_back
-            self.__decl_file = (
-                caller_frame.f_code.co_filename if caller_frame else "unknown"
-            )
-            self.__decl_line = caller_frame.f_lineno if caller_frame else 0
-        else:
-            self.__decl_file = "unknown"
-            self.__decl_line = 0
+        # Attached to raised exceptions by `exec_action`.
+        self.__decl_file, self.__decl_line = _declaration_site(self)
 
         self._name = name
         self._color = color
@@ -139,6 +147,7 @@ class BaseTask(AnyTask):
         self._envs = env
         self._retries = retries
         self._retry_period = retry_period
+        self._retry_if = retry_if
         self._upstreams = self._ensure_task_list(upstream)
         self._fallbacks = self._ensure_task_list(fallback)
         self._successors = self._ensure_task_list(successor)
@@ -162,30 +171,29 @@ class BaseTask(AnyTask):
     def _ensure_task_list(
         self, tasks: AnyTask | Sequence[AnyTask] | None
     ) -> list[AnyTask]:
-        """Normalize a single task or a collection of them into a list.
+        """Normalize a task or a sequence of tasks into a list.
 
-        Tests sequence-ness rather than `isinstance(tasks, list)`, matching
-        what these parameters' annotations promise. Narrowing it to `list`
-        sends a tuple down the single-task branch, where it is stored *as* a
-        task and surfaces much later as
-        `'tuple' object has no attribute 'name'`.
-
-        The test is on the *collection* side, not `isinstance(tasks, AnyTask)`.
-        Anything task-like that is not an `AnyTask` subclass — a stub, a
-        `MagicMock`, a duck-typed adapter — must still land on the single-task
-        branch, and testing the task side would send it to `list()` instead.
-
-        `str`/`bytes` are rejected outright rather than falling through: both
-        satisfy `Sequence`, so a bare string would otherwise spread into a list
-        of its own characters and fail somewhere far away.
+        Checks `Sequence` rather than `AnyTask` so duck-typed tasks count as one
+        task; `str`/`bytes` are rejected since they are sequences too.
         """
         if tasks is None:
             return []
         if isinstance(tasks, (str, bytes)):
             raise TypeError(f"Expected a task or a sequence of tasks, got {tasks!r}")
         if isinstance(tasks, Sequence):
+            self._reject_task_names(tasks)
             return list(tasks)
         return [tasks]
+
+    def _reject_task_names(self, tasks: Sequence[AnyTask]) -> None:
+        """Fail fast on `upstream=["build"]` instead of deep in the dependency walk."""
+        for task in tasks:
+            if isinstance(task, (str, bytes)):
+                raise TypeError(
+                    f"{self._name}: expected a task object, got the name {task!r}. "
+                    "A task is referenced by object, not by name: write [build], "
+                    "not ['build']."
+                )
 
     def __repr__(self):
         return f"<{self.__class__.__name__} name={self.name}>"
@@ -211,7 +219,7 @@ class BaseTask(AnyTask):
 
     @property
     def color(self) -> int | None:
-        """8-bit ANSI color code for this task's log prefix, if one was set."""
+        """ANSI foreground color code for this task's log prefix, if one was set."""
         return self._color
 
     @property
@@ -225,17 +233,13 @@ class BaseTask(AnyTask):
         return self._description if self._description is not None else self.name
 
     @property
-    def cli_only(self) -> bool:
+    def is_cli_only(self) -> bool:
         """Whether this task is hidden from the web UI."""
         return self._cli_only
 
     @property
     def execute_condition(self):
-        """The raw condition deciding whether this task runs.
-
-        Unevaluated: a bool, template string, or callable. Rendering it against
-        a context is the execution layer's job.
-        """
+        """The unevaluated run condition: a bool, template string, or callable."""
         return self._execute_condition
 
     @property
@@ -249,9 +253,16 @@ class BaseTask(AnyTask):
         return self._retry_period if self._retry_period is not None else 0
 
     @property
+    def retry_if(self) -> "Callable[[BaseException], bool] | None":
+        """Predicate gating retries; `None` retries every failure."""
+        return self._retry_if
+
+    @property
     def readiness_check_delay(self) -> float:
         """Seconds to wait after the action starts before checking readiness."""
-        return self._readiness_check_delay
+        if self._readiness_check_delay is not None:
+            return self._readiness_check_delay
+        return CFG.TASK_READINESS_DELAY / 1000
 
     @property
     def readiness_check_period(self) -> float:
@@ -264,7 +275,7 @@ class BaseTask(AnyTask):
 
     @property
     def readiness_failure_threshold(self) -> int:
-        """Consecutive readiness failures tolerated before failing (default 1)."""
+        """Failed monitoring checks in a row before the action restarts (default 1)."""
         return (
             self._readiness_failure_threshold
             if self._readiness_failure_threshold is not None
@@ -277,12 +288,10 @@ class BaseTask(AnyTask):
 
     @property
     def readiness_timeout(self) -> float:
-        """Seconds a single readiness check may take before failing (default 60).
-
-        An explicit non-positive value disables the cap, matching how
-        :mod:`zrb.task.base.monitoring` consumes it.
-        """
-        return self._readiness_timeout if self._readiness_timeout is not None else 60
+        """Seconds the readiness checks may take; non-positive disables the cap."""
+        if self._readiness_timeout is not None:
+            return self._readiness_timeout
+        return CFG.TASK_READINESS_TIMEOUT / 1000
 
     @property
     def monitor_readiness(self) -> bool:
@@ -333,7 +342,7 @@ class BaseTask(AnyTask):
 
     @property
     def fallbacks(self) -> list[AnyTask]:
-        """Returns the list of fallback tasks."""
+        """Tasks to run if this task ultimately fails."""
         return self._fallbacks
 
     def append_fallback(self, fallbacks: "AnyTask | Sequence[AnyTask]"):
@@ -342,7 +351,7 @@ class BaseTask(AnyTask):
 
     @property
     def successors(self) -> list[AnyTask]:
-        """Returns the list of successor tasks."""
+        """Tasks to run after this task succeeds."""
         return self._successors
 
     def append_successor(self, successors: "AnyTask | Sequence[AnyTask]"):
@@ -351,7 +360,7 @@ class BaseTask(AnyTask):
 
     @property
     def readiness_checks(self) -> list[AnyTask]:
-        """Returns the list of readiness check tasks."""
+        """Tasks that must succeed before this task is considered ready."""
         return self._readiness_checks
 
     def append_readiness_check(self, readiness_checks: "AnyTask | Sequence[AnyTask]"):
@@ -360,7 +369,7 @@ class BaseTask(AnyTask):
 
     @property
     def upstreams(self) -> list[AnyTask]:
-        """Returns the list of upstream tasks."""
+        """Tasks that must complete before this one starts."""
         return self._upstreams
 
     def append_upstream(self, upstreams: "AnyTask | Sequence[AnyTask]"):
@@ -368,12 +377,7 @@ class BaseTask(AnyTask):
         self._append_unique_tasks(upstreams, self._upstreams)
 
     def get_ctx(self, session: AnySession) -> AnyContext:
-        """Build this task's execution context within `session`.
-
-        The context carries resolved inputs, envs, and the logging helpers the
-        action uses. Call this when you need the same view of a session that
-        the action receives.
-        """
+        """Build the context this task's action receives within `session`."""
         return self._base_context.build_context(session)
 
     def run(
@@ -382,21 +386,19 @@ class BaseTask(AnyTask):
         str_kwargs: dict[str, str] | None = None,
         kwargs: dict[str, Any] | None = None,
     ) -> Any:
-        """
-        Synchronously runs the task and its dependencies, handling async setup and cleanup.
+        """Synchronously run the task and its dependencies.
 
-        Uses `asyncio.run()` internally, which creates a new event loop.
-        WARNING: Do not call this method from within an already running asyncio
-        event loop, as it will raise a RuntimeError. Use `async_run` instead
-        if you are in an async context.
+        Uses `asyncio.run()`, so calling it inside a running event loop raises
+        RuntimeError; use `async_run` there. A Ctrl+C / cancellation returns
+        None instead of raising.
 
         Args:
-            session (AnySession | None): The session to use. If None, a new one
-                might be created implicitly.
-            str_kwargs (dict[str, str]): String-based key-value arguments for inputs.
+            session: Session to run in. A new one is created when omitted.
+            str_kwargs: Input values as raw strings, parsed like CLI arguments.
+            kwargs: Input values as already-typed Python objects.
 
         Returns:
-            Any: The final result of the main task execution.
+            The result of the main task's action.
         """
         try:
             return asyncio.run(
@@ -408,12 +410,8 @@ class BaseTask(AnyTask):
                 )
             )
         except (asyncio.CancelledError, KeyboardInterrupt):
-            # Top-level interrupt (Ctrl+C / SIGINT), e.g. stopping
-            # `zrb server start`. The async layers deliberately re-raise
-            # cancellation so a cancelled session never looks successful to
-            # programmatic callers; at this synchronous process-entry boundary
-            # it just means the user asked to stop — exit quietly rather than
-            # dumping a CancelledError traceback.
+            # At this process-entry boundary cancellation means the user
+            # asked to stop.
             return None
 
     async def async_run(
@@ -423,9 +421,6 @@ class BaseTask(AnyTask):
         kwargs: dict[str, Any] | None = None,
     ) -> Any:
         """Run the task and its dependencies from inside an async context.
-
-        The async counterpart of `run`, and the one to use when an event loop
-        is already running.
 
         Args:
             session: Session to run in. A new one is created when omitted.
@@ -464,51 +459,28 @@ class BaseTask(AnyTask):
         return await self._base_execution.execute_task_action(session)
 
     async def exec_action(self, ctx: AnyContext) -> Any:
-        """Public wrapper around _exec_action for cross-module callers.
+        """Run `_exec_action`, noting this task's declaration site on errors.
 
-        Also the single choke point for enriching a raised exception with this
-        task's declaration site. Subclasses (`CmdTask`, `HttpCheck`,
-        `TcpCheck`, `Scaffolder`, `Scheduler`, ...) override `_exec_action`
-        wholesale rather than calling `super()`, so this enrichment lives here
-        instead of inside `_exec_action` — every subclass gets it regardless
-        of how it overrides the action itself.
+        Kept outside `_exec_action` because subclasses override that without
+        calling `super()`.
         """
         try:
             return await self._exec_action(ctx)
         except (KeyboardInterrupt, GeneratorExit):
             raise
         except BaseException as e:
-            additional_error_note = (
-                f"Task: {self.name} ({self.__decl_file}:{self.__decl_line})"
-            )
-            if hasattr(e, "add_note"):
-                e.add_note(additional_error_note)
-            elif hasattr(e, "__notes__"):
-                # fallback: use the __notes__ attribute directly
-                e.__notes__ = getattr(e, "__notes__", []) + [additional_error_note]
+            e.add_note(f"Task: {self.name} ({self.__decl_file}:{self.__decl_line})")
             raise e
 
     async def _exec_action(self, ctx: AnyContext) -> Any:
-        """
-        Execute the main action of the task.
-        This is the primary method to override in subclasses for custom action logic.
-        The default implementation handles the '_action' attribute (string or callable).
-
-        Args:
-            ctx (AnyContext): The execution context for this task.
-
-        Returns:
-            Any: The result of the action execution.
-        """
+        """Run the task's action; subclasses override this."""
         return await self._base_execution.run_default_action(ctx)
 
     def to_function(self) -> Callable[..., Any]:
         """Wrap this task as a plain Python function.
 
-        The returned function takes one keyword argument per task input, named
-        in snake_case, and carries a generated `__name__`, `__doc__`, and
-        `__signature__`. That makes it introspectable by anything expecting an
-        ordinary callable — `help()`, IDEs, and LLM tool registration alike.
+        The function takes one snake_case keyword argument per task input and
+        carries a generated `__name__`, `__doc__`, and `__signature__`.
 
         Returns:
             A callable running this task in a fresh session and returning its
@@ -535,29 +507,23 @@ class BaseTask(AnyTask):
         return fn_kwargs
 
     def _create_fn_docstring(self) -> str:
-
         stub_shared_ctx = SharedContext(print_fn=self._print_fn)
-        str_input_default_values = {}
-        for inp in self.inputs:
-            str_input_default_values[inp.name] = inp.get_default_str(stub_shared_ctx)
         doc = f"{self.description}\n\n"
         if len(self.inputs) > 0:
             doc += "Args:\n"
             for inp in self.inputs:
-                str_input_default = str_input_default_values.get(inp.name, "")
-                doc += (
-                    f"    {inp.name}: {inp.description} (default: {str_input_default})"
-                )
-                doc += "\n"
+                default = inp.get_default_str(stub_shared_ctx)
+                doc += f"    {inp.name}: {inp.description} (default: {default})\n"
         return doc
 
     def _create_fn_signature(self) -> inspect.Signature:
-        params = []
-        for inp in self.inputs:
-            params.append(
+        # KEYWORD_ONLY: `task_runner_fn(**kwargs)` takes no positional argument.
+        return inspect.Signature(
+            [
                 inspect.Parameter(
                     name=to_snake_case(inp.name),
-                    kind=inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                    kind=inspect.Parameter.KEYWORD_ONLY,
                 )
-            )
-        return inspect.Signature(params)
+                for inp in self.inputs
+            ]
+        )

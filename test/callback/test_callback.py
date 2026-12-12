@@ -37,20 +37,24 @@ def mock_parent_session():
 class TestCallbackBehavior:
     """Test Callback using only public methods and verifying behavior."""
 
+    def test_callback_exposes_the_task_it_runs(self, mock_task):
+        """Startup diagnostics follow this reference to see that a task reached
+        only through a trigger's callback is not orphaned."""
+        callback = Callback(mock_task, input_mapping={})
+
+        assert callback.task is mock_task
+
     @pytest.mark.asyncio
     async def test_callback_executes_task_and_maps_input(
         self, mock_task, mock_session, mock_parent_session
     ):
-        # Arrange
         callback = Callback(
             task=mock_task,
             input_mapping={"key": "value"},
         )
 
-        # Act
         result = await callback.async_run(mock_parent_session, mock_session)
 
-        # Assert
         assert result == "task_result"
         mock_task.async_run.assert_called_once_with(mock_session)
         assert mock_session.shared_ctx.input["key"] == "value"
@@ -64,7 +68,6 @@ class TestCallbackBehavior:
         queued value to its task, so it has no `render_input_mapping` flag to
         turn on — the `Tpl` wrapper is the whole opt-in.
         """
-        # Arrange
         mock_session.shared_ctx.render.side_effect = lambda t: (
             "from-xcom" if t == "{ctx.xcom['q'].pop()}" else t
         )
@@ -76,10 +79,8 @@ class TestCallbackBehavior:
             },
         )
 
-        # Act
         await callback.async_run(mock_parent_session, mock_session)
 
-        # Assert
         assert mock_session.shared_ctx.input["templated"] == "from-xcom"
         assert mock_session.shared_ctx.input["literal"] == "{not-a-template}"
 
@@ -87,7 +88,6 @@ class TestCallbackBehavior:
     async def test_callback_publishes_to_parent_queues(
         self, mock_task, mock_session, mock_parent_session
     ):
-        # Arrange
         callback = Callback(
             task=mock_task,
             input_mapping={},
@@ -95,15 +95,11 @@ class TestCallbackBehavior:
             session_name_queue="sessions",
         )
 
-        # Act
         await callback.async_run(mock_parent_session, mock_session)
 
-        # Assert
-        # Verify result was pushed to parent XCom
         assert "results" in mock_parent_session.shared_ctx.xcom
         assert mock_parent_session.shared_ctx.xcom["results"].pop() == "task_result"
 
-        # Verify session name was pushed to parent XCom
         assert "sessions" in mock_parent_session.shared_ctx.xcom
         assert mock_parent_session.shared_ctx.xcom["sessions"].pop() == "test_session"
 
@@ -127,14 +123,11 @@ class TestCallbackBehavior:
     async def test_callback_handles_task_error(
         self, mock_task, mock_session, mock_parent_session
     ):
-        # Arrange
         mock_task.async_run.side_effect = ValueError("Task Failed")
         callback = Callback(task=mock_task, input_mapping={}, error_queue="errors")
 
-        # Act
         result = await callback.async_run(mock_parent_session, mock_session)
 
-        # Assert
         assert result is None
         assert "errors" in mock_parent_session.shared_ctx.xcom
         error = mock_parent_session.shared_ctx.xcom["errors"].pop()
@@ -145,23 +138,19 @@ class TestCallbackBehavior:
     async def test_callback_maps_xcom_from_parent(
         self, mock_task, mock_session, mock_parent_session
     ):
-        # Arrange
         mock_parent_session.shared_ctx.xcom["parent_data"] = "secret_data"
         callback = Callback(
             task=mock_task, input_mapping={}, xcom_mapping={"parent_data": "child_data"}
         )
 
-        # Act
         await callback.async_run(mock_parent_session, mock_session)
 
-        # Assert
         assert mock_session.shared_ctx.xcom["child_data"] == "secret_data"
 
 
 @pytest.mark.asyncio
 async def test_async_run_logs_error_without_error_queue(mock_session):
-    """A callback failure must be visible in the log even when the user did
-    not configure an error_queue (it used to vanish silently)."""
+    """A callback failure is logged when no error queue is configured."""
     failing_task = MagicMock()
     failing_task.name = "failing"
     failing_task.async_run = AsyncMock(side_effect=ValueError("boom"))
@@ -178,3 +167,22 @@ async def test_async_run_logs_error_without_error_queue(mock_session):
     assert result is None
     mock_logger.error.assert_called_once()
     assert "boom" in str(mock_logger.error.call_args)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [SystemExit(1), GeneratorExit()],
+    ids=["SystemExit", "GeneratorExit"],
+)
+@pytest.mark.asyncio
+async def test_async_run_propagates_shutdown_signals(
+    mock_task, mock_session, mock_parent_session, error
+):
+    """A shutdown request must not be published as a task error."""
+    mock_task.async_run.side_effect = error
+    callback = Callback(task=mock_task, input_mapping={}, error_queue="errors")
+
+    with pytest.raises(type(error)):
+        await callback.async_run(mock_parent_session, mock_session)
+
+    assert "errors" not in mock_parent_session.shared_ctx.xcom

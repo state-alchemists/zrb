@@ -1,8 +1,8 @@
-🔖 [Documentation Home](../../README.md) > [Core Concepts](./) > Environments
+🔖 [Documentation Home](../README.md) > [Core Concepts](./) > Environments
 
 # Environment Variables (Env)
 
-In Zrb, environment variables (`Env`) are a powerful way to configure your tasks, manage secrets, and adapt your workflows to different deployment environments.
+In Zrb, environment variables (`Env`) configure your tasks, hold secrets, and adapt your workflows to different deployment environments.
 
 > This page is about `Env` — the variables *your tasks* read via `ctx.env`. Looking for Zrb's own runtime config knobs (log level, default editor, LLM provider, etc.) instead? See [Configuration: Environment Variables & Overrides](../configuration/env-vars.md).
 
@@ -120,6 +120,26 @@ task = cli.add_task(
 )
 ```
 
+### Custom Sources: `AnyEnv`
+
+To load variables from somewhere else (a secrets manager, a JSON file), subclass `AnyEnv` (`from zrb import AnyEnv`) and implement `update_context(shared_ctx)`, writing each variable onto `shared_ctx.env`. Envs are applied in order, so a later env wins on a name collision.
+
+```python
+import json
+
+from zrb import AnyEnv
+
+
+class JsonEnv(AnyEnv):
+    def __init__(self, path: str):
+        self._path = path
+
+    def update_context(self, shared_ctx):
+        with open(self._path) as f:
+            for key, value in json.load(f).items():
+                shared_ctx.env[key] = str(value)
+```
+
 ---
 
 ## Quick Reference
@@ -132,4 +152,4 @@ task = cli.add_task(
 
 ---
 
-🔖 [Documentation Home](../../README.md) > [Core Concepts](./) > Environments
+🔖 [Documentation Home](../README.md) > [Core Concepts](./) > Environments

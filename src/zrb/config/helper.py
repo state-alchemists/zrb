@@ -6,8 +6,21 @@ import re
 import shutil
 from functools import lru_cache
 
+# Re-exported so `is_termux` stays importable from here.
+from zrb.util.platform import is_termux  # noqa: F401
 
-def get_env(env_name: str | list[str], default: str = "", prefix: str = "ZRB") -> str:
+
+def get_env(
+    env_name: str | list[str], default: str = "", prefix: str | None = None
+) -> str:
+    """Read the first set variable among *env_name*, under *prefix*.
+
+    The prefix is resolved at call time from the white-label meta-variable
+    when the caller does not pass one, so a rebranded distribution is not
+    tied to the default ``ZRB`` namespace.
+    """
+    if prefix is None:
+        prefix = os.getenv("_ZRB_ENV_PREFIX", "ZRB")
     env_name_list = env_name if isinstance(env_name, list) else [env_name]
     for name in env_name_list:
         value = os.getenv(f"{prefix}_{name}", None)
@@ -20,34 +33,17 @@ def get_env(env_name: str | list[str], default: str = "", prefix: str = "ZRB") -
 def get_windows_posix_shell() -> str:
     """Absolute path to a real POSIX shell on Windows, or `""` when there is none.
 
-    Cached because it is on a hot path and its answer cannot change within a
-    run: `EnvField` re-evaluates `default_factory` on *every* `CFG.SHELL`
-    read, and `resolve_shell` calls this again for a bare `bash`/`sh`, so an
-    uncached lookup means a `shutil.which` PATH scan plus four `isfile` probes
-    per command executed. Tests that stub `shutil.which`/`os.path.isfile` must
-    call `get_windows_posix_shell.cache_clear()` first -- `conftest` does this
-    automatically.
+    `shutil.which("bash")` finds `System32\\bash.exe`, the WSL launcher,
+    which is not a usable shell here. Git for Windows' bash is located from
+    `git` on PATH, then the standard install roots, then PATH (rejecting hits
+    under the Windows directory). Returns "" on non-Windows platforms.
 
-    A bare `shutil.which("bash")` is not enough, which is what made this a
-    function. Windows ships `System32\\bash.exe` -- the WSL *launcher* -- and it
-    wins the PATH lookup on a stock install. It is not a shell: with no distro
-    installed it prints "Windows Subsystem for Linux has no installed
-    distributions" as UTF-16 on stdout and exits 1, so every command run
-    through it fails while looking like it produced output; and with a distro
-    installed it runs inside the WSL filesystem namespace, where the caller's
-    `D:\\...` working directory does not exist.
-
-    Git for Windows ships a genuine bash, so it is what "bash" should mean
-    here. It is located from `git` on PATH first (whatever prefix the user
-    installed into), then the standard install roots, and only then from PATH
-    -- and a PATH hit inside the Windows directory is rejected as the launcher
-    again. Returns "" on non-Windows platforms, which have no such ambiguity.
+    Cached: `CFG.SHELL` reads hit this on every command. Tests stubbing
+    `shutil.which`/`os.path.isfile` need `cache_clear()` (`conftest` does it).
     """
     if platform.system() != "Windows":
         return ""
-    # `ntpath`, not `os.path`: these are Windows paths, and on Windows the two
-    # are the same module anyway -- so building them this way costs nothing
-    # there and keeps the whole lookup testable from any platform.
+    # `ntpath` keeps the lookup testable from any platform.
     candidates = []
     git_path = shutil.which("git")
     if git_path:
@@ -74,14 +70,8 @@ def get_windows_posix_shell() -> str:
 
 
 def _is_in_windows_dir(path: str) -> bool:
-    """Whether *path* sits under the Windows directory -- where the only `bash`
-    is the WSL launcher.
-
-    Compared through `ntpath` rather than `os.path`: the paths are Windows
-    paths whichever platform is asking, and `ntpath.normcase` folds case and
-    slashes without consulting the running OS -- so this stays a pure string
-    question and the tests do not need a Windows host to ask it.
-    """
+    """Whether *path* sits under the Windows directory, where the only `bash`
+    is the WSL launcher."""
     system_root = os.getenv("SystemRoot") or "C:\\Windows"
     prefix = ntpath.normcase(system_root).rstrip("\\") + "\\"
     return ntpath.normcase(path).startswith(prefix)
@@ -94,13 +84,8 @@ def get_shell_name(shell: str) -> str:
     """The bare shell name behind a shell setting: `bash` for `bash`,
     `/bin/bash` and `C:\\Program Files\\Git\\bin\\bash.exe` alike.
 
-    Every name comparison against a shell setting has to go through here,
-    because a Windows setting is an absolute `.exe` path (see
-    `get_windows_posix_shell`, which `get_current_shell` returns directly):
-    `shell.endswith("bash")` answers False for `...\\bin\\bash.exe`, which is
-    the shell most likely to be configured on that platform. Both separators
-    are split on rather than using `os.path`, so the answer does not depend on
-    which platform is asking.
+    Compare shell settings through this: on Windows they are absolute `.exe`
+    paths. Both separators are split on, whatever the running platform.
     """
     return _EXE_SUFFIX.sub("", re.split(r"[\\/]", shell)[-1]).lower()
 
@@ -108,17 +93,11 @@ def get_shell_name(shell: str) -> str:
 def get_current_shell() -> str:
     """Return the name of a shell that actually exists on this system.
 
-    Every returned name is verified with ``shutil.which`` so callers never get a
-    shell that isn't installed (e.g. ``bash`` on a minimal Alpine image, or
-    PowerShell on a stripped-down Windows). Final fallbacks (``sh`` / ``cmd``)
-    are effectively always present on their respective platforms.
+    Names are verified with ``shutil.which``; the final fallbacks (``sh`` /
+    ``cmd``) are effectively always present.
     """
     if platform.system() == "Windows":
-        # Git Bash ships on GitHub's windows-latest runner (and is a common
-        # dev install), and most of zrb's own shell commands are written in
-        # POSIX syntax -- so a real POSIX shell is preferred over
-        # PowerShell/cmd, matching the POSIX branch below rather than assuming
-        # Windows means no POSIX shell is available.
+        # zrb's own shell commands are POSIX, so prefer Git Bash.
         posix_shell = get_windows_posix_shell()
         if posix_shell:
             return posix_shell
@@ -133,37 +112,6 @@ def get_current_shell() -> str:
         if shutil.which(candidate):
             return candidate
     return "sh"
-
-
-def is_termux() -> bool:
-    """Best-effort detection of a Termux (Android) terminal.
-
-    Termux exports ``TERMUX_VERSION`` and installs everything under a
-    ``com.termux`` prefix. Either signal is enough; both are checked so the
-    detection survives a stripped environment that drops ``TERMUX_VERSION``.
-    As a fallback, ``ANDROID_ROOT`` (set to ``/system`` on every Android
-    device) catches proot-based distros that lose ``TERMUX_VERSION`` and
-    ``PREFIX``.
-    Used to special-case keybindings: on Termux, Tab and Shift+Tab both emit
-    byte ``0x09``, so the terminal cannot tell them apart.
-    """
-    if os.getenv("TERMUX_VERSION"):
-        return True
-    if "com.termux" in os.getenv("PREFIX", ""):
-        return True
-    if os.getenv("ANDROID_ROOT") == "/system":
-        return True
-    return False
-
-
-def is_wsl() -> bool:
-    """Best-effort detection of Windows Subsystem for Linux.
-
-    WSL exports ``WSL_DISTRO_NAME`` (the distro name) on WSL2, and ``WSLENV``
-    (the cross-boundary env-var passlist) on both WSL1 and WSL2. Either
-    signal is enough.
-    """
-    return bool(os.environ.get("WSL_DISTRO_NAME") or os.environ.get("WSLENV"))
 
 
 def get_default_diff_edit_command(editor: str) -> str:
@@ -197,24 +145,50 @@ def get_default_diff_edit_command(editor: str) -> str:
 def get_log_level(level: str) -> int:
     level = level.upper()
     log_levels = {
-        "CRITICAL": logging.CRITICAL,  # 50
-        "FATAL": logging.CRITICAL,  # 50
-        "ERROR": logging.ERROR,  # 40
-        "WARN": logging.WARNING,  # 30
-        "WARNING": logging.WARNING,  # 30
-        "INFO": logging.INFO,  # 20
-        "DEBUG": logging.DEBUG,  # 10
-        "NOTSET": logging.NOTSET,  # 0
+        "CRITICAL": logging.CRITICAL,
+        "FATAL": logging.CRITICAL,
+        "ERROR": logging.ERROR,
+        "WARN": logging.WARNING,
+        "WARNING": logging.WARNING,
+        "INFO": logging.INFO,
+        "DEBUG": logging.DEBUG,
+        "NOTSET": logging.NOTSET,
     }
     if level in log_levels:
         return log_levels[level]
     return logging.WARNING
 
 
+def scale_token_threshold(factor: float, tokens: int) -> int:
+    return round(factor * tokens)
+
+
 def get_max_token_threshold(
     factor: float, max_tokens_per_minute: int, max_tokens_per_request: int
 ) -> int:
-    return round(factor * min(max_tokens_per_minute, max_tokens_per_request))
+    return scale_token_threshold(
+        factor, min(max_tokens_per_minute, max_tokens_per_request)
+    )
+
+
+CONVERSATIONAL_TRIGGER_DEFAULT_CEILING = 200_000
+"""Ceiling on the *default* compaction trigger, in tokens.
+
+The trigger defaults to the smaller of this and 75% of the model's budget. A
+window large enough to hold half a million tokens would otherwise let one
+conversation grow until it reaches the trigger, and every round re-sends the
+whole conversation, so the size the history is allowed to reach matters more
+than how often it is compressed: past this point the extra context is paid for
+on every round that follows.
+
+It is a ceiling on the *default* only. An explicitly configured
+`LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD` keeps the value it was
+given, clamped to that 75% budget and no further.
+
+Both places that compute the default apply it: the config default a reader
+sees, and `create_summarizer_history_processor`'s per-request recomputation
+against the run's actual model, which is the one the chat path uses.
+"""
 
 
 def limit_token_threshold(

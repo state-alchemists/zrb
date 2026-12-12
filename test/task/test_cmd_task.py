@@ -2,7 +2,9 @@ from functools import partial
 
 import pytest
 
+from zrb.attr.tpl import Tpl
 from zrb.cmd.cmd_result import CmdResult
+from zrb.cmd.cmd_val import Cmd
 from zrb.context.shared_context import SharedContext
 from zrb.session.session import Session
 from zrb.task.cmd_task import CmdTask
@@ -17,10 +19,9 @@ def mock_session():
 
 @pytest.mark.asyncio
 async def test_cmd_task_exec_success(mock_session):
-    """Test successful command execution via exec."""
+    """Successful command execution returns its result."""
     mock_cmd_result = CmdResult(output="output", error="", display="output")
 
-    # Create a simple function that returns a coroutine instead of an async function
     def mock_run_command(*args, **kwargs):
         async def _coro():
             return (mock_cmd_result, 0)
@@ -37,8 +38,6 @@ async def test_cmd_task_exec_success(mock_session):
 
         result = await task.exec(mock_session)
 
-        # We can't use assert_called_once() with side_effect
-        # but the test will fail if run_command isn't called
         assert result == mock_cmd_result
     finally:
         zrb.task.cmd_task.run_command = original_run_command
@@ -46,10 +45,9 @@ async def test_cmd_task_exec_success(mock_session):
 
 @pytest.mark.asyncio
 async def test_cmd_task_exec_failure(mock_session):
-    """Test command execution failure via exec."""
+    """Failed commands raise."""
     mock_cmd_result = CmdResult(output="", error="error", display="")
 
-    # Create a simple function that returns a coroutine instead of an async function
     def mock_run_command(*args, **kwargs):
         async def _coro():
             return (mock_cmd_result, 1)
@@ -72,8 +70,7 @@ async def test_cmd_task_exec_failure(mock_session):
 
 @pytest.mark.asyncio
 async def test_cmd_task_exec_failure_carries_task_context_note(mock_session):
-    """Regression: CmdTask overrides `_exec_action` wholesale, so it used to
-    lose BaseTask's "Task: name (file:line)" exception-enrichment note."""
+    """CmdTask errors carry BaseTask's "Task: name (file:line)" note."""
     mock_cmd_result = CmdResult(output="", error="error", display="")
 
     def mock_run_command(*args, **kwargs):
@@ -101,7 +98,7 @@ async def test_cmd_task_exec_failure_carries_task_context_note(mock_session):
 
 @pytest.mark.asyncio
 async def test_cmd_task_exec_signal_killed(mock_session):
-    """Negative return code (signal-killed) must raise (regression)."""
+    """A negative return code (signal-killed) must raise."""
     mock_cmd_result = CmdResult(output="", error="killed", display="")
 
     def mock_run_command(*args, **kwargs):
@@ -119,22 +116,22 @@ async def test_cmd_task_exec_signal_killed(mock_session):
         mock_session.register_task(task)
 
         with pytest.raises(
-            RuntimeError, match="Process test_cmd_killed exited \\(-9\\)"
-        ):
+            RuntimeError, match="Process test_cmd_killed exited \\(137\\)"
+        ) as raised:
             await task.exec(mock_session)
+
+        assert raised.value.return_code == 137
     finally:
         zrb.task.cmd_task.run_command = original_run_command
 
 
 @pytest.mark.asyncio
 async def test_cmd_task_exec_plain_print(mock_session):
-    """Test plain_print=True via exec."""
+    """`plain_print=True` reaches command execution."""
     mock_cmd_result = CmdResult(output="output", error="", display="output")
 
-    # Track call arguments
     call_args_list = []
 
-    # Create a simple function that returns a coroutine instead of an async function
     def mock_run_command(*args, **kwargs):
         async def _coro():
             call_args_list.append((args, kwargs))
@@ -152,7 +149,6 @@ async def test_cmd_task_exec_plain_print(mock_session):
 
         await task.exec(mock_session)
 
-        # Check that run_command was called
         assert len(call_args_list) == 1
         call_kwargs = call_args_list[0][1]
         print_method = call_kwargs["print_method"]
@@ -164,14 +160,12 @@ async def test_cmd_task_exec_plain_print(mock_session):
 
 @pytest.mark.asyncio
 async def test_cmd_task_exec_cwd(mock_session):
-    """Test custom cwd via exec."""
+    """A custom working directory reaches execution."""
     mock_cmd_result = CmdResult(output="output", error="", display="output")
     custom_cwd = "/tmp/custom_dir"
 
-    # Track call arguments
     call_args_list = []
 
-    # Create a simple function that returns a coroutine instead of an async function
     def mock_run_command(*args, **kwargs):
         async def _coro():
             call_args_list.append((args, kwargs))
@@ -193,7 +187,6 @@ async def test_cmd_task_exec_cwd(mock_session):
 
         await task.exec(mock_session)
 
-        # Check that run_command was called
         assert len(call_args_list) == 1
         call_kwargs = call_args_list[0][1]
         assert call_kwargs["cwd"] == custom_cwd
@@ -204,13 +197,11 @@ async def test_cmd_task_exec_cwd(mock_session):
 
 @pytest.mark.asyncio
 async def test_cmd_task_exec_env(mock_session):
-    """Test custom environment variables via exec."""
+    """Custom environment variables reach execution."""
     mock_cmd_result = CmdResult(output="output", error="", display="output")
 
-    # Track call arguments
     call_args_list = []
 
-    # Create a simple function that returns a coroutine instead of an async function
     def mock_run_command(*args, **kwargs):
         async def _coro():
             call_args_list.append((args, kwargs))
@@ -229,7 +220,6 @@ async def test_cmd_task_exec_env(mock_session):
 
         await task.exec(mock_session)
 
-        # Check that run_command was called
         assert len(call_args_list) == 1
         call_kwargs = call_args_list[0][1]
         env_map = call_kwargs["env_map"]
@@ -311,12 +301,11 @@ async def test_cmd_task_remote_with_password_exports_sshpass(mock_session):
 
 @pytest.mark.asyncio
 async def test_cmd_task_exec_remote(mock_session):
-    """Test remote command execution via exec."""
+    """Remote command execution builds the remote invocation."""
     mock_cmd_result = CmdResult(
         output="remote output", error="", display="remote output"
     )
 
-    # Track call arguments
     call_args_list = []
 
     def mock_run_command(*args, **kwargs):
@@ -356,10 +345,7 @@ async def test_cmd_task_exec_remote(mock_session):
     [
         ("bash", True),
         ("/bin/bash", True),
-        # The Windows default since `get_current_shell` started preferring Git
-        # Bash. A raw `shell.endswith("bash")` answers False here, which
-        # silently disabled the POSIX lint on the one platform whose default
-        # shell is a `.exe` path.
+        # Windows supplies Git Bash as an `.exe` path.
         ("C:\\Program Files\\Git\\bin\\bash.exe", True),
         ("/usr/bin/zsh", True),
         ("cmd", False),
@@ -393,3 +379,76 @@ async def test_cmd_task_warns_about_unrecommended_commands_by_shell_name(
     # independent record of everything the task printed.
     log = "".join(mock_session.shared_ctx.shared_log)
     assert ("unrecommended commands" in log) is should_warn
+
+
+# --- plain-string `cmd` with a `{ctx.` placeholder ---------------------------
+
+
+def _placeholder_error(cmd) -> str | None:
+    """The error building a task around `cmd` raises, or None."""
+    try:
+        CmdTask(name="greet", cmd=cmd)
+    except ValueError as e:
+        return str(e)
+    return None
+
+
+def test_a_plain_string_cmd_with_a_placeholder_fails_and_names_the_fix():
+    """A bare string is a literal, so `cmd="echo {ctx.input.name}"` would echo
+    the braces, exit 0, and simply be wrong."""
+    message = _placeholder_error("echo {ctx.input.name}")
+    assert message is not None
+    assert "Tpl(" in message
+    assert "`cmd`" in message
+
+
+def test_the_error_names_the_offending_entry_without_quoting_it():
+    """A `cmd` can carry a credential, and this error reaches stderr.
+
+    `redact_env_map` cannot be used here — it redacts by environment *name*,
+    and a command string has no names to go by — so the command text stays out
+    of the message, and the entry is identified by position instead.
+    """
+    secret = "sk-live-0123456789abcdef"
+    message = _placeholder_error(
+        f"curl -H 'Authorization: Bearer {secret}' {{ctx.input.url}}"
+    )
+    assert message is not None
+    assert secret not in message
+    assert "curl" not in message
+    assert "Tpl(" in message
+    assert "`cmd`" in message
+
+
+def test_a_tpl_cmd_is_accepted():
+    assert _placeholder_error(Tpl("echo {ctx.input.name}")) is None
+
+
+def test_a_cmd_wrapper_is_accepted():
+    """`Cmd` resolves through the context, exactly like `Tpl`."""
+    assert _placeholder_error(Cmd("echo {ctx.input.name}")) is None
+
+
+def test_a_callable_cmd_is_accepted():
+    """A callable builds its string at run time, so there is nothing to read."""
+    assert _placeholder_error(lambda ctx: "echo {ctx.input.name}") is None
+
+
+def test_a_plain_string_of_shell_braces_is_accepted():
+    """`${VAR}` and `awk '{print}'` are shell syntax, not placeholders.
+
+    Escaping those is the whole reason a bare string is a literal.
+    """
+    assert _placeholder_error("awk '{print $1}' && echo ${HOME}") is None
+
+
+def test_a_placeholder_inside_a_list_of_commands_names_its_position():
+    """The entry is identified by index, since its text is not quoted."""
+    message = _placeholder_error(["echo hi", "echo {ctx.input.name}"])
+    assert message is not None
+    assert "`cmd[1]`" in message
+    assert "echo {ctx.input.name}" not in message
+
+
+def test_a_list_of_tpls_is_accepted():
+    assert _placeholder_error([Tpl("echo {ctx.input.name}")]) is None

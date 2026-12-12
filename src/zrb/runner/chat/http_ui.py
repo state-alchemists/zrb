@@ -1,32 +1,41 @@
-"""HTTP-backed UI used by the FastAPI chat session runner.
-
-`HTTPUI` adapts `EventDrivenUI` so output is broadcast to SSE subscribers
-and tool-call confirmations are routed through the per-session
-`HTTPChatApprovalChannel`. The factory binds the session-specific
-collaborators that `LLMChatTask` cannot know about up-front.
-"""
+"""HTTP-backed UI for the chat session runner: output goes to SSE subscribers,
+confirmations through the per-session `HTTPChatApprovalChannel`."""
 
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import TYPE_CHECKING
 
-from zrb.llm.approval.any_approval_channel import ApprovalContext
-from zrb.llm.ui import EventDrivenUI, UIConfig
+from zrb.llm.capabilities.approval.any_approval_channel import ApprovalContext
+from zrb.llm.contracts.shared.input_source import InputProvenance
+from zrb.llm.presentation.ui import EventDrivenUI, UIConfig
 from zrb.runner.chat.chat_session_manager import ChatSessionManager
 from zrb.runner.chat.http_chat import HTTPChatApprovalChannel
 from zrb.util.cli.style import remove_style
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
-def create_http_ui_factory(  # noqa: C901 -- registration/factory fn; mccabe sums nested handlers into this line, radon scores each separately (near-trivial on its own)
+    from pydantic_ai import ToolApproved, ToolDenied
+    from pydantic_ai.messages import ToolCallPart
+
+    from zrb.llm.presentation.ui.any_ui import AnyUI
+
+
+# mccabe sums the nested `HTTPUI` methods and the `http_ui_factory` closure into
+# this line; radon scores each separately (each is trivial on its own).
+def create_http_ui_factory(  # noqa: C901 -- factory fn; nested handlers are trivial
     session_manager: ChatSessionManager,
     session_id: str,
     session_name: str,
     approval_channel: HTTPChatApprovalChannel,
-):
+) -> "Callable[..., AnyUI]":
     """Build a UI factory closed over per-session HTTP collaborators."""
 
     class HTTPUI(EventDrivenUI):
+        # Server shutdown must see the cancellation.
+        propagates_cancellation = True
+
         def __init__(self, **kwargs):
             self._session_manager = session_manager
             self._session_id = session_id
@@ -42,18 +51,14 @@ def create_http_ui_factory(  # noqa: C901 -- registration/factory fn; mccabe sum
                 )
 
         def append_markdown(self, markdown_text: str) -> None:
-            """Send the raw (unrendered) markdown for the browser to render.
-
-            Overrides `BaseUI.append_markdown`, which would otherwise run
-            `render_markdown` -- the CLI's ANSI/Unicode-art pipeline. The
-            browser has real renderers (a markdown parser, KaTeX, the
-            already-vendored `mermaid.min.js`), so the source is sent as-is
-            under its own kind rather than converted server-side.
-            """
+            """Send raw markdown for the browser to render, skipping the CLI renderer."""
             self.append_to_output(markdown_text, kind="markdown")
 
-        def handle_incoming_message(self, text: str) -> None:
-            """Put an incoming message into the input queue."""
+        def handle_incoming_message(
+            self, text: str, source: InputProvenance | None = None
+        ) -> None:
+            """Queue an ask-user answer; user turns use the session queue."""
+            del source
             self._input_queue.put_nowait(text)
 
         async def get_input(self, prompt: str) -> str:
@@ -69,7 +74,9 @@ def create_http_ui_factory(  # noqa: C901 -- registration/factory fn; mccabe sum
             finally:
                 self._waiting_for_input = False
 
-        async def confirm_tool_execution(self, call: Any) -> Any:
+        async def confirm_tool_execution(
+            self, call: "ToolCallPart"
+        ) -> "ToolApproved | ToolDenied | None":
             context = ApprovalContext(
                 tool_name=call.tool_name,
                 tool_args=call.args if isinstance(call.args, dict) else {},
@@ -87,37 +94,7 @@ def create_http_ui_factory(  # noqa: C901 -- registration/factory fn; mccabe sum
         ) -> None:
             """Process one message then return; multi-turn handled by session runner."""
             # Block until every submitted user message has been task_done()'d.
-            await self._message_queue.join()
-
-        async def run_async(self) -> str:
-            """Override so `CancelledError` propagates on server shutdown."""
-            self._process_messages_task = asyncio.create_task(
-                self.process_messages_loop()
-            )
-            if hasattr(self, "_background_tasks"):
-                self._background_tasks.add(self._process_messages_task)
-
-            if self._initial_message:
-                self.submit_user_message(self._llm_task, self._initial_message)
-
-            _was_cancelled = False
-            try:
-                await self._run_loop()
-            except asyncio.CancelledError:
-                _was_cancelled = True
-            finally:
-                self._process_messages_task.cancel()
-                try:
-                    await self._process_messages_task
-                except asyncio.CancelledError:
-                    pass
-                finally:
-                    if hasattr(self, "_background_tasks"):
-                        self._background_tasks.discard(self._process_messages_task)
-
-            if _was_cancelled:
-                raise asyncio.CancelledError()
-            return self.last_output
+            await self.message_queue.join()
 
     def http_ui_factory(
         ctx,

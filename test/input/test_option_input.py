@@ -5,7 +5,7 @@ from zrb.input.option_input import OptionInput
 
 
 def test_option_input_initialization():
-    """Test that OptionInput can be instantiated with basic parameters."""
+    """OptionInput accepts its basic parameters."""
     option_input = OptionInput(
         name="test_option",
         description="Test option description",
@@ -35,18 +35,14 @@ def test_option_input_to_html():
     shared_ctx = SharedContext(env={})
     html = option_input.to_html(shared_ctx)
 
-    # Check basic structure
     assert '<select name="color"' in html
     assert 'placeholder="Choose a color"' in html
 
-    # Check options
     assert '<option value="red"' in html
     assert '<option value="green"' in html
     assert '<option value="blue"' in html
 
-    # Check default selection
     assert 'value="green" selected' in html or 'selected" value="green"' in html
-    # red and blue should not be selected
     assert 'value="red" selected' not in html
     assert 'value="blue" selected' not in html
 
@@ -108,7 +104,6 @@ def test_option_input_update_shared_context():
     # Update with valid option
     option_input.update_shared_context(shared_ctx, str_value="no")
 
-    # Check value was set
     assert shared_ctx.input.choice == "no"
 
 
@@ -130,19 +125,15 @@ def test_option_input_update_shared_context_with_default():
 
 
 def test_option_input_option_completer():
-    """Test option completer functionality through public API."""
+    """Options are exposed through the public HTML API."""
     option_input = OptionInput(
         name="test",
         options=["apple", "banana", "cherry"],
     )
 
-    # Test completer through public API - prompt_cli_str or to_html uses completer
-    # The completer is an implementation detail, so we test the options behavior
-    # through the public to_html method which exercises the options handling
     shared_ctx = SharedContext(env={})
     html = option_input.to_html(shared_ctx)
 
-    # Verify options are present in HTML output
     assert "apple" in html
     assert "banana" in html
     assert "cherry" in html
@@ -176,7 +167,7 @@ def test_option_input_options_resolution():
 
     with patch("zrb.input.option_input.get_str_list_attr") as mock_get_list:
         mock_get_list.return_value = ["a", "b"]
-        html = option_input.to_html(shared_ctx)
+        option_input.to_html(shared_ctx)
 
         mock_get_list.assert_called_once()
 
@@ -267,8 +258,9 @@ class TestOptionInputPromptCli:
             patch("builtins.input", return_value="  red  "),
         ):
             result = option_input.prompt_cli_str(shared_ctx)
-            # Whitespace stripped value should match an option
-            assert result.strip() == "red"
+            # The prompt accepts the stripped value, so it must return the
+            # stripped value rather than padding the context rejects later.
+            assert result == "red"
 
     def test_prompt_cli_str_non_tty_multiple_invalid_inputs(self):
         """Test multiple invalid inputs before valid one."""
@@ -301,10 +293,7 @@ class TestOptionInputPromptCli:
         mock_session = MagicMock()
         mock_session.prompt.return_value = "blue"
 
-        # Both halves of `SharedContext.is_tty` have to say yes. On Windows the
-        # second one is a real GetConsoleMode probe against stdin, which pytest
-        # has replaced with a capture object -- so patching isatty alone leaves
-        # is_tty False there and the code falls through to `input()`.
+        # Patch both console checks so the prompt-toolkit path is used.
         with (
             patch("sys.stdin.isatty", return_value=True),
             patch("zrb.context.shared_context.is_real_console", return_value=True),
@@ -379,3 +368,30 @@ def test_option_input_to_html_escapes_options():
     assert "<img" not in rendered
     assert "&lt;img" in rendered
     assert "<b>desc</b>" not in rendered
+
+
+def test_option_input_rejects_a_value_outside_its_options():
+    """A `--flag` value must meet the same rule the interactive prompt enforces."""
+    option_input = OptionInput(name="role", options=["viewer", "editor"])
+    try:
+        option_input.update_shared_context(SharedContext(), str_value="admin")
+    except ValueError as e:
+        assert "'admin'" in str(e) and "viewer, editor" in str(e)
+    else:
+        raise AssertionError("expected ValueError")
+
+
+def test_option_input_accepts_a_listed_value_and_an_empty_one():
+    option_input = OptionInput(name="role", options=["viewer", "editor"])
+    ctx = SharedContext()
+    option_input.update_shared_context(ctx, str_value="editor")
+    assert ctx.input["role"] == "editor"
+    empty = OptionInput(name="env", options=["dev"], allow_empty=True)
+    empty.update_shared_context(ctx, str_value="")
+    assert ctx.input["env"] == ""
+
+
+def test_option_input_without_options_accepts_anything():
+    ctx = SharedContext()
+    OptionInput(name="free").update_shared_context(ctx, str_value="anything")
+    assert ctx.input["free"] == "anything"

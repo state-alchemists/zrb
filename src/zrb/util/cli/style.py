@@ -1,4 +1,10 @@
+import os
 import re
+import sys
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from zrb.config.config import Config
 
 BLACK = 30
 RED = 31
@@ -75,7 +81,7 @@ VALID_BACKGROUNDS = [
 BOLD = 1  # Bold or increased intensity
 FAINT = 2  # Faint, decreased intensity, or dim
 ITALIC = 3  # Italicized (not widely supported)
-UNDERLINE = 4  # Underline
+UNDERLINE = 4
 BLINK_SLOW = 5  # Slow blink (less than 150 per minute)
 BLINK_FAST = 6  # Rapid blink (MS-DOS style, not widely supported)
 REVERSED = 7  # Image negative, swap foreground and background colors
@@ -120,18 +126,36 @@ ICONS = [
 ]
 
 
-def remove_style(text):
-    """
-    Remove ANSI escape codes from a string.
-
-    Args:
-        text (str): The input string with potential ANSI escape codes.
-
-    Returns:
-        str: The string with ANSI escape codes removed.
-    """
+def remove_style(text: str) -> str:
     ansi_escape = re.compile(r"\x1B[@-_][0-?]*[ -/]*[@-~]")
     return ansi_escape.sub("", text)
+
+
+# What is left when a selection cuts a style sequence in half: the parameters
+# without the escape that opens them, or the escape without a closing byte.
+_STYLE_REMAINDER_HEAD = re.compile(r"^\[[0-9;]*m")
+_TRUNCATED_STYLE_TAIL = re.compile(r"\x1B(\[[0-9;]*)?$")
+
+
+def remove_selection_style(raw_text: str, start: int, text: str) -> str:
+    """Strip styling from a copied selection.
+
+    `text` is the selection prompt-toolkit took out of `raw_text` at `start`.
+    A selection can be cut inside a style sequence: mouse selection maps screen
+    cells back to buffer positions, and the `ESC` that opens a sequence occupies
+    no column at all, so a drag beginning at a colour boundary can start one
+    character *after* it. What survives is a parameter list with no escape in
+    front of it (`[0m`), or an escape with no terminating byte, and
+    `remove_style` must leave both alone — it only knows whole sequences.
+
+    The orphan at the head goes only when `raw_text` proves the cut happened, so
+    a selection of text that merely looks like a remainder keeps every
+    character.
+    """
+    stripped = remove_style(text)
+    if start > 0 and raw_text[start - 1] == "\x1b":
+        stripped = _STYLE_REMAINDER_HEAD.sub("", stripped)
+    return _TRUNCATED_STYLE_TAIL.sub("", stripped)
 
 
 def stylize(
@@ -140,18 +164,8 @@ def stylize(
     background: int | None = None,
     style: int | None = None,
 ):
-    """
-    Apply ANSI escape codes to a string for terminal styling.
-
-    Args:
-        text (str): The input string to stylize.
-        color (int | None): The foreground color code.
-        background (int | None): The background color code.
-        style (int | None): The text style code (e.g., bold, underline).
-
-    Returns:
-        str: The stylized string with ANSI escape codes.
-    """
+    if not is_color_enabled():
+        return text
     code_parts = []
     if style is not None and style in VALID_STYLES:
         code_parts.append(str(style))
@@ -164,94 +178,68 @@ def stylize(
     return text
 
 
+def is_color_enabled() -> bool:
+    """Whether to emit ANSI styling.
+
+    Any non-empty ``NO_COLOR`` disables it (no-color.org) and ``FORCE_COLOR``
+    enables it; otherwise it is on while stdout or stderr is a terminal, so
+    redirected and piped runs stay plain.
+    """
+    if os.environ.get("NO_COLOR"):
+        return False
+    if os.environ.get("FORCE_COLOR"):
+        return True
+    if _terminal_override is not None:
+        return _terminal_override
+    return any(_is_terminal(stream) for stream in (sys.stdout, sys.stderr))
+
+
+_terminal_override: bool | None = None
+
+
+def set_color_enabled(enabled: bool | None) -> None:
+    """Pin the terminal half of `is_color_enabled`; `None` restores detection.
+
+    For code that points fd 1/2 at a pipe it renders back to the terminal
+    itself (the chat TUI's stream capture): the pipe is not a TTY, but the
+    output still ends up on one. `NO_COLOR` and `FORCE_COLOR` still win.
+    """
+    global _terminal_override
+    _terminal_override = enabled
+
+
+def _is_terminal(stream: Any) -> bool:
+    try:
+        return stream is not None and stream.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
 def stylize_section_header(text: str):
-    """
-    Stylize text as a section header.
-
-    Args:
-        text (str): The input string.
-
-    Returns:
-        str: The stylized section header string.
-    """
     return stylize(f" {text} ", color=BLACK, background=BG_WHITE, style=UNDERLINE)
 
 
 def stylize_green(text: str):
-    """
-    Stylize text with green foreground color.
-
-    Args:
-        text (str): The input string.
-
-    Returns:
-        str: The stylized string.
-    """
     return stylize(text, color=GREEN)
 
 
 def stylize_blue(text: str):
-    """
-    Stylize text with blue foreground color.
-
-    Args:
-        text (str): The input string.
-
-    Returns:
-        str: The stylized string.
-    """
     return stylize(text, color=BLUE)
 
 
 def stylize_cyan(text: str):
-    """
-    Stylize text with cyan foreground color.
-
-    Args:
-        text (str): The input string.
-
-    Returns:
-        str: The stylized string.
-    """
     return stylize(text, color=CYAN)
 
 
 def stylize_magenta(text: str):
-    """
-    Stylize text with magenta foreground color.
-
-    Args:
-        text (str): The input string.
-
-    Returns:
-        str: The stylized string.
-    """
     return stylize(text, color=MAGENTA)
 
 
 def stylize_yellow(text: str):
-    """
-    Stylize text with yellow foreground color.
-
-    Args:
-        text (str): The input string.
-
-    Returns:
-        str: The stylized string.
-    """
     return stylize(text, color=YELLOW)
 
 
 def stylize_red(text: str):
-    """
-    Stylize text with red foreground color.
-
-    Args:
-        text (str): The input string.
-
-    Returns:
-        str: The stylized string.
-    """
     return stylize(text, color=RED)
 
 
@@ -295,15 +283,19 @@ def _resolve_style(name: str) -> int | None:
     return _STYLE_NAME_MAP.get(name.lower().strip()) if name else None
 
 
-def stylize_muted(text: str) -> str:
-    from zrb.config.config import (
-        CFG,  # lazy: zrb internal (heavy via transitive — CFG composes 15 mixins)
-    )
+def _cfg() -> "Config":
+    # lazy: zrb internal (heavy via transitive — CFG composes 15 mixins)
+    from zrb.config.config import CFG
 
+    return CFG
+
+
+def stylize_muted(text: str) -> str:
+    cfg = _cfg()
     return stylize(
         text,
-        color=_resolve_color(CFG.CLI_COLOR_MUTED),
-        style=_resolve_style(CFG.CLI_STYLE_MUTED),
+        color=_resolve_color(cfg.CLI_COLOR_MUTED),
+        style=_resolve_style(cfg.CLI_STYLE_MUTED),
     )
 
 
@@ -316,84 +308,60 @@ def stylize_log(text: str) -> str:
 
 
 def stylize_warning(text: str) -> str:
-    from zrb.config.config import (
-        CFG,  # lazy: zrb internal (heavy via transitive — CFG composes 15 mixins)
-    )
-
+    cfg = _cfg()
     return stylize(
         text,
-        color=_resolve_color(CFG.CLI_COLOR_WARNING),
-        style=_resolve_style(CFG.CLI_STYLE_WARNING),
+        color=_resolve_color(cfg.CLI_COLOR_WARNING),
+        style=_resolve_style(cfg.CLI_STYLE_WARNING),
     )
 
 
 def stylize_error(text: str) -> str:
-    from zrb.config.config import (
-        CFG,  # lazy: zrb internal (heavy via transitive — CFG composes 15 mixins)
-    )
-
+    cfg = _cfg()
     return stylize(
         text,
-        color=_resolve_color(CFG.CLI_COLOR_ERROR),
-        style=_resolve_style(CFG.CLI_STYLE_ERROR),
+        color=_resolve_color(cfg.CLI_COLOR_ERROR),
+        style=_resolve_style(cfg.CLI_STYLE_ERROR),
     )
 
 
 def stylize_success(text: str) -> str:
-    from zrb.config.config import (
-        CFG,  # lazy: zrb internal (heavy via transitive — CFG composes 15 mixins)
-    )
-
+    cfg = _cfg()
     return stylize(
         text,
-        color=_resolve_color(CFG.CLI_COLOR_SUCCESS),
-        style=_resolve_style(CFG.CLI_STYLE_SUCCESS),
+        color=_resolve_color(cfg.CLI_COLOR_SUCCESS),
+        style=_resolve_style(cfg.CLI_STYLE_SUCCESS),
     )
 
 
 def stylize_highlight(text: str) -> str:
-    from zrb.config.config import (
-        CFG,  # lazy: zrb internal (heavy via transitive — CFG composes 15 mixins)
-    )
-
+    cfg = _cfg()
     return stylize(
         text,
-        color=_resolve_color(CFG.CLI_COLOR_HIGHLIGHT),
-        style=_resolve_style(CFG.CLI_STYLE_HIGHLIGHT),
+        color=_resolve_color(cfg.CLI_COLOR_HIGHLIGHT),
+        style=_resolve_style(cfg.CLI_STYLE_HIGHLIGHT),
     )
 
 
 def stylize_info(text: str) -> str:
-    from zrb.config.config import (
-        CFG,  # lazy: zrb internal (heavy via transitive — CFG composes 15 mixins)
-    )
-
+    cfg = _cfg()
     return stylize(
         text,
-        color=_resolve_color(CFG.CLI_COLOR_INFO),
-        style=_resolve_style(CFG.CLI_STYLE_INFO),
+        color=_resolve_color(cfg.CLI_COLOR_INFO),
+        style=_resolve_style(cfg.CLI_STYLE_INFO),
     )
 
 
 def stylize_todo_project(text: str) -> str:
-    from zrb.config.config import (
-        CFG,  # lazy: zrb internal (heavy via transitive — CFG composes 15 mixins)
-    )
-
-    return stylize(text, color=_resolve_color(CFG.CLI_COLOR_TODO_PROJECT))
+    cfg = _cfg()
+    return stylize(text, color=_resolve_color(cfg.CLI_COLOR_TODO_PROJECT))
 
 
 def stylize_todo_context(text: str) -> str:
-    from zrb.config.config import (
-        CFG,  # lazy: zrb internal (heavy via transitive — CFG composes 15 mixins)
-    )
-
-    return stylize(text, color=_resolve_color(CFG.CLI_COLOR_TODO_CONTEXT))
+    cfg = _cfg()
+    return stylize(text, color=_resolve_color(cfg.CLI_COLOR_TODO_CONTEXT))
 
 
 def stylize_todo_keyval(text: str) -> str:
-    from zrb.config.config import (
-        CFG,  # lazy: zrb internal (heavy via transitive — CFG composes 15 mixins)
-    )
-
-    return stylize(text, color=_resolve_color(CFG.CLI_COLOR_TODO_KEYVAL))
+    cfg = _cfg()
+    return stylize(text, color=_resolve_color(cfg.CLI_COLOR_TODO_KEYVAL))

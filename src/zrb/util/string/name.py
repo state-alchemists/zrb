@@ -1,4 +1,5 @@
 import random
+import re
 import string
 
 PREFIXES = [
@@ -70,18 +71,8 @@ SUFFIXES = [
 def get_random_name(
     separator: str = "-", add_random_digit: bool = True, digit_count: int = 4
 ) -> str:
-    """
-    Generate a random name consisting of a prefix, a suffix, and an optional
-    random digit string.
-
-    Args:
-        separator (str): The separator to join the parts of the name.
-        add_random_digit (bool): Whether to append a random digit string.
-        digit_count (int): The number of random digits to append if add_random_digit is True.
-
-    Returns:
-        str: The generated random name.
-    """
+    """A random name: a prefix, a suffix, and an optional random digit
+    string, joined by `separator`."""
     prefix = random.choice(PREFIXES)
     suffix = random.choice(SUFFIXES)
     parts = [prefix, suffix]
@@ -89,3 +80,39 @@ def get_random_name(
         random_digit = "".join(random.choices(string.digits, k=digit_count))
         parts.append(random_digit)
     return separator.join(parts)
+
+
+def is_random_name(name: str) -> bool:
+    """Whether *name* has the shape `get_random_name()` gives by default —
+    a prefix, a suffix and four digits — and so was most likely generated."""
+    return _RANDOM_NAME.fullmatch(name) is not None
+
+
+def has_random_name_prefix(name: str) -> bool:
+    """Whether *name* is a generated name, alone or followed by a `-topic`
+    (`bold-arch-1234`, `bold-arch-1234-greetings`)."""
+    return _RANDOM_NAME_PREFIX.fullmatch(name) is not None
+
+
+def get_conversation_key(name: str) -> str:
+    """The stable identity of a conversation: its generated name without a
+    `-topic` (`bold-arch-1234-greetings` -> `bold-arch-1234`), else *name*.
+
+    A conversation is renamed after its first message, but what hangs off it
+    (sub-agent transcripts, live sessions) keeps this key, so a rename moves
+    one history file and nothing else."""
+    match = _RANDOM_NAME.match(name)
+    if match and (match.end() == len(name) or name[match.end()] == "-"):
+        return match.group(0)
+    return name
+
+
+def safe_segment(name: str) -> str:
+    """A filesystem-safe single path segment for *name* (also used for the
+    per-agent-type subdirectory, which is the agent name)."""
+    safe = "".join(c for c in name if c.isalnum() or c in (" ", ".", "_", "-")).strip()
+    return safe or "default"
+
+
+_RANDOM_NAME = re.compile(rf"(?:{'|'.join(PREFIXES)})-(?:{'|'.join(SUFFIXES)})-\d{{4}}")
+_RANDOM_NAME_PREFIX = re.compile(_RANDOM_NAME.pattern + r"(?:-.+)?")

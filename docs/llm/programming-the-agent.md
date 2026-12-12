@@ -1,10 +1,19 @@
-🔖 [Documentation Home](../../README.md) > [LLM](./) > Programming the Agent
+🔖 [Documentation Home](../README.md) > [LLM](./) > Programming the Agent
 
 # Programming the Agent
 
-`zrb llm chat` is a turnkey AI coding assistant — file tools, an interactive TUI, permission prompts, and conversation history all work out of the box. But Zrb does not stop at configuration. Every behavior of the agent is a value you can supply or a Python callable you can register, **in the same file where you define the rest of your automation** — no separate SDK, no plugin runtime, no JSON schema.
+`zrb llm chat` works out of the box: file tools, an interactive TUI, permission prompts and conversation history. Every behavior of the agent is also a value you can supply or a Python callable you can register, **in the same file where you define the rest of your automation**.
 
 This page is the map. Each capability links to its dedicated guide; the two that have no other home — **dynamic prompts** and **history processors** — are documented in full below.
+
+## Table of Contents
+
+- [When do you actually need this?](#when-do-you-actually-need-this)
+- [The capabilities at a glance](#the-capabilities-at-a-glance)
+- [Programming the prompt](#programming-the-prompt)
+- [History processors](#history-processors)
+- [The agent as a pipeline node](#the-agent-as-a-pipeline-node)
+- [See also](#see-also)
 
 ## When do you actually need this?
 
@@ -25,21 +34,26 @@ For "chat with my codebase," you never touch any of it. You reach for Python whe
 | Lifecycle hooks | `task.append_hook_factory(...)` — fire on tool calls, prompts, session start/end | [Hook System](hooks.md) |
 | Permission policy | `permissions=PermissionPolicy(...)` — allow / ask / deny per tool | [Permission Policy](permission-policy.md) |
 | Filesystem sandbox | `sandbox=SandboxPolicy(...)` (or `True`/`False`) — contain file/shell access | [Sandbox](sandbox.md) |
-| Approval channel | `task.append_approval_channel(...)` — async approval over any transport | [Permission Policy](permission-policy.md) |
+| Approval channel | `approval_channel=...` / `chat_task.append_approval_channel(...)` — async approval over any transport | [LLMChatTask API Reference](../task-types/llmchat-task.md) |
 | Model routing | `model=lambda ctx: ...` — pick the model per request | [`examples/model-tiering`](../../examples/model-tiering) |
 | Prompt (string → template → callable → sections) | `message=`, `system_prompt=`, `prompt_manager=` | [Programming the Prompt](programming-the-prompt.md) |
 | History processors | `history_processors=[fn]` — prune / redact / summarize | ↓ below |
 | Custom UI | `ui=...` / `ui_factory=...` — TUI, web/SSE, chat bot | [Custom UI](llm-custom-ui.md) |
+| Voice interaction | `enable_dictation(...)` / `enable_speech(...)` — input, spoken events, and TTS backends | [Programming the Voice](programming-the-voice.md) |
 
 A custom tool is just a typed function — its signature and docstring are the spec the model sees:
 
 ```python
+from zrb import LLMChatTask
+
 async def get_open_incidents(team: str) -> str:
     """Return the current open incidents for a given team."""
     return my_oncall_db.query(team)  # your code, in-process
 
 chat = LLMChatTask(name="ops-chat", tools=[get_open_incidents])
 ```
+
+A task you construct starts bare: this one has only that tool and no system-prompt sections. To add the tool to `zrb llm chat` instead, or to give your own task zrb's tools, see [LLM Recipes](recipes.md).
 
 ## Programming the prompt
 
@@ -62,7 +76,9 @@ pm.add_live_context("sprint", lambda ctx: f"Active sprint: {load_current_sprint(
 
 ## History processors
 
-A history processor is an async callable that receives the running message history and returns a (possibly modified) one. They run between tool-call iterations — use them to keep the context window affordable, strip sensitive data, or inject retrieved context.
+A history processor is an async callable that receives the conversation history and returns a (possibly modified) one. They run once per run, before the request is sent (and are skipped when a `PreCompact` hook blocks compaction) — use them to keep the context window affordable, strip sensitive data, or inject retrieved context.
+
+Each processor is called as `processor(messages, reserved_tokens)`, where `reserved_tokens` is the system prompt's token count, so accept that second argument even if you ignore it.
 
 ```python
 HistoryProcessor = Callable[..., Awaitable[list[ModelMessage]]]
@@ -71,7 +87,7 @@ HistoryProcessor = Callable[..., Awaitable[list[ModelMessage]]]
 Register one or more — they run in sequence:
 
 ```python
-async def redact_secrets(messages):
+async def redact_secrets(messages, reserved_tokens=0):
     for m in messages:
         ...  # scrub tokens / keys from message parts
     return messages
@@ -83,16 +99,16 @@ LLMTask(name="safe-agent", history_processors=[redact_secrets])
 For the common case — automatic summarization once the conversation grows past a token threshold — Zrb ships a factory so you don't write the windowing logic yourself:
 
 ```python
-from zrb.llm.summarizer.history_summarizer import create_summarizer_history_processor
+from zrb.llm.engine.summarizer.history_summarizer import create_summarizer_history_processor
 
 summarizer = create_summarizer_history_processor(
     conversational_token_threshold=40_000,  # summarize older turns past this
-    summary_window=6,                        # keep this many recent turns verbatim
+    summary_window=6,                        # keep about this many recent messages verbatim
 )
 LLMTask(name="long-chat", history_processors=[summarizer])
 ```
 
-A processor that raises is logged and skipped — a broken processor degrades gracefully rather than killing the run.
+Processors are not wrapped: an exception raised by your processor fails the run, so catch what you can recover from inside it. (The built-in summarizer does this itself: if summarization fails, it leaves the history unchanged.)
 
 ## The agent as a pipeline node
 
@@ -137,10 +153,11 @@ For an **interactive** variant, swap `LLMTask` for `LLMChatTask` and seed the co
 ## See also
 
 - [Programming the Prompt](programming-the-prompt.md) — string → template → callable → `PromptManager`, and how to feed a `CmdTask`'s output into the model
+- [Programming the Voice](programming-the-voice.md) — practical voice recipes, dictation input, spoken responses, and TTS backends
 - [LLM Assistant & AI Tasks](llm-integration.md) — TUI, `LLMTask`/`LLMChatTask` usage, troubleshooting
 - [Extending the LLM](extending-the-llm.md) — tools, sub-agents, context management
 - [LLMChatTask API Reference](../task-types/llmchat-task.md) — the full builder API
 - [LLM Chat Request Lifecycle](llm-chat-lifecycle.md) — how a turn flows end to end
 - [Hook System](hooks.md) · [Permission Policy](permission-policy.md) · [Custom UI](llm-custom-ui.md)
 
-🔖 [Documentation Home](../../README.md) > [LLM](./) > Programming the Agent
+🔖 [Documentation Home](../README.md) > [LLM](./) > Programming the Agent

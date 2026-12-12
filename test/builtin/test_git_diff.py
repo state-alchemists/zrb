@@ -4,8 +4,8 @@ import pytest
 
 from zrb.builtin import git as git_module
 from zrb.context.shared_context import SharedContext
+from zrb.git.diff_model import DiffResult
 from zrb.session.session import Session
-from zrb.util.git.diff_model import DiffResult
 
 
 async def _coro(val=None):
@@ -15,6 +15,15 @@ async def _coro(val=None):
 @pytest.fixture
 def mock_print():
     return mock.MagicMock()
+
+
+@pytest.fixture(autouse=True)
+def mock_worktrees():
+    with mock.patch(
+        "zrb.builtin.git.get_worktrees",
+        new=mock.MagicMock(side_effect=lambda *a, **k: _coro({})),
+    ):
+        yield
 
 
 @pytest.fixture
@@ -41,7 +50,6 @@ async def test_get_git_diff_all_types(session, mock_print):
         ) as mock_get_diff,
     ):
 
-        # Get the task object
         get_diff_task = git_module.get_git_diff
 
         result = await get_diff_task.async_run(
@@ -81,7 +89,6 @@ async def test_get_git_diff_only_created(session, mock_print):
         ) as mock_get_diff,
     ):
 
-        # Get the task object
         get_diff_task = git_module.get_git_diff
 
         result = await get_diff_task.async_run(
@@ -119,7 +126,6 @@ async def test_get_git_diff_no_changes(session, mock_print):
         ) as mock_get_diff,
     ):
 
-        # Get the task object
         get_diff_task = git_module.get_git_diff
 
         result = await get_diff_task.async_run(
@@ -168,7 +174,6 @@ async def test_prune_local_branches_deletes_merged_non_protected(session, mock_p
         ) as mock_delete_branch,
     ):
 
-        # Get the task object
         prune_task = git_module.prune_local_branches
 
         await prune_task.async_run(
@@ -191,6 +196,70 @@ async def test_prune_local_branches_deletes_merged_non_protected(session, mock_p
             "/fake/repo", "feature-a", print_method=mock.ANY
         )
         mock_delete_branch.assert_any_call("/fake/repo", "fix-b", print_method=mock.ANY)
+
+
+@pytest.mark.asyncio
+async def test_prune_local_branches_removes_merged_worktree(session, mock_print):
+    branches = ["main", "feature-a"]
+
+    with (
+        mock.patch(
+            "zrb.builtin.git.get_repo_dir",
+            new=mock.MagicMock(side_effect=lambda *a, **k: _coro("/fake/repo")),
+        ),
+        mock.patch(
+            "zrb.builtin.git.get_branches",
+            new=mock.MagicMock(side_effect=lambda *a, **k: _coro(branches)),
+        ),
+        mock.patch(
+            "zrb.builtin.git.get_current_branch",
+            new=mock.MagicMock(side_effect=lambda *a, **k: _coro("main")),
+        ),
+        mock.patch(
+            "zrb.builtin.git.get_worktrees",
+            new=mock.MagicMock(
+                side_effect=lambda *a, **k: _coro(
+                    {
+                        "main": ["/fake/repo"],
+                        "feature-a": [
+                            "/fake/repo/.zrb/worktree/feature-a",
+                            "/fake/repo/.zrb/worktree/feature-a-copy",
+                        ],
+                    }
+                )
+            ),
+        ) as mock_get_worktrees,
+        mock.patch(
+            "zrb.builtin.git.is_branch_merged",
+            new=mock.MagicMock(side_effect=lambda *a, **k: _coro(True)),
+        ),
+        mock.patch(
+            "zrb.builtin.git.remove_worktree",
+            new=mock.MagicMock(side_effect=lambda *a, **k: _coro()),
+        ) as mock_remove_worktree,
+        mock.patch(
+            "zrb.builtin.git.delete_branch",
+            new=mock.MagicMock(side_effect=lambda *a, **k: _coro()),
+        ) as mock_delete_branch,
+    ):
+        await git_module.prune_local_branches.async_run(
+            session=session, kwargs={"preserved_branch": "main"}
+        )
+
+    mock_get_worktrees.assert_called_once_with("/fake/repo", print_method=mock.ANY)
+    assert mock_remove_worktree.call_args_list == [
+        mock.call(
+            "/fake/repo", "/fake/repo/.zrb/worktree/feature-a", print_method=mock.ANY
+        ),
+        mock.call(
+            "/fake/repo",
+            "/fake/repo/.zrb/worktree/feature-a-copy",
+            print_method=mock.ANY,
+        ),
+    ]
+    mock_delete_branch.assert_called_once_with(
+        "/fake/repo", "feature-a", print_method=mock.ANY
+    )
 
 
 @pytest.mark.asyncio
@@ -219,14 +288,13 @@ async def test_prune_local_branches_skips_non_merged(session, mock_print):
         mock.patch(
             "zrb.builtin.git.is_branch_merged",
             new=mock.MagicMock(side_effect=_is_merged_side_effect),
-        ) as mock_is_branch_merged,
+        ),
         mock.patch(
             "zrb.builtin.git.delete_branch",
             new=mock.MagicMock(side_effect=lambda *a, **k: _coro()),
         ) as mock_delete_branch,
     ):
 
-        # Get the task object
         prune_task = git_module.prune_local_branches
 
         await prune_task.async_run(
@@ -272,7 +340,6 @@ async def test_prune_local_branches_handles_delete_error(session, mock_print):
         ) as mock_delete_branch,
     ):
 
-        # Get the task object
         prune_task = git_module.prune_local_branches
 
         await prune_task.async_run(

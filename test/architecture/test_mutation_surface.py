@@ -17,12 +17,12 @@ specific cases" section and R6's own row for the reasoning.
 import importlib
 
 ORDERED_COLLECTIONS = {
-    "zrb.llm.tool.registry:tool_registry": [
+    "zrb.llm.contracts.shared.tool_registry:tool_registry": [
         ("tool", "tools"),
         ("tool_factory", "tool_factories"),
         ("toolset_factory", "toolset_factories"),
     ],
-    "zrb.llm.prompt.registry:prompt_registry": [("prompt", "prompts")],
+    "zrb.llm.capabilities.prompt.registry:prompt_registry": [("prompt", "prompts")],
     "zrb.builtin.llm.chat:llm_chat": [
         ("tool", "tools"),
         ("tool_factory", "tool_factories"),
@@ -42,9 +42,9 @@ ORDERED_COLLECTIONS = {
 }
 
 KEYED_COLLECTIONS = {
-    "zrb.llm.skill.registry:skill_registry": [("skill", "skills")],
-    "zrb.llm.agent.subagent.registry:sub_agent_registry": [("agent", "agents")],
-    "zrb.llm.hook.registry:hook_registry": [("hook", "hooks")],
+    "zrb.llm.capabilities.skill.registry:skill_registry": [("skill", "skills")],
+    "zrb.llm.orchestration.subagent.registry:sub_agent_registry": [("agent", "agents")],
+    "zrb.llm.capabilities.hook.registry:hook_registry": [("hook", "hooks")],
 }
 
 # Every component a user may replace (R8) — a single-value slot
@@ -157,7 +157,7 @@ def _singularize(plural: str) -> str:
 
 # TODO(follow-up): web_auth_config is a genuine hybrid — real user-list
 # storage plus auth callbacks, not a thin CFG.WEB_AUTH_* wrapper — so folding
-# it into CFG is out of scope here (R12, ADR-0090/0091). Exempted
+# it into CFG is out of scope here (R12, ADR-0090). Exempted
 # until that follow-up lands.
 _R12_EXEMPT = {"web_auth_config"}
 
@@ -210,9 +210,9 @@ def test_managers_expose_the_same_roster_api():
     it here.
     """
     for path in (
-        "zrb.llm.skill.manager:skill_manager",
-        "zrb.llm.agent.subagent.manager:sub_agent_manager",
-        "zrb.llm.hook.manager:hook_manager",
+        "zrb.llm.capabilities.skill.manager:skill_manager",
+        "zrb.llm.orchestration.subagent.manager.manager:sub_agent_manager",
+        "zrb.llm.capabilities.hook.manager.manager:hook_manager",
     ):
         manager = _load(path)
         missing = [n for n in MANAGER_ROSTER_API if not hasattr(manager, n)]

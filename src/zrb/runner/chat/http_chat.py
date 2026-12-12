@@ -1,16 +1,21 @@
+from __future__ import annotations
+
 import asyncio
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
-from zrb.llm.approval.any_approval_channel import (
+from zrb.llm.capabilities.approval.any_approval_channel import (
     AnyApprovalChannel,
     ApprovalContext,
     ApprovalResult,
 )
 
 if TYPE_CHECKING:
-    from zrb.runner.chat.chat_session_manager import ChatSessionManager
+    from zrb.runner.chat.chat_session_manager import (
+        ChatSessionManager,
+        PendingApproval,
+    )
 
 
 class HTTPChatApprovalChannel(AnyApprovalChannel):
@@ -25,7 +30,7 @@ class HTTPChatApprovalChannel(AnyApprovalChannel):
     def is_waiting_for_edit(self) -> bool:
         return self._waiting_for_edit_tool_call_id is not None
 
-    def get_editing_args(self) -> dict[str, Any] | None:
+    def get_editing_args(self) -> dict[str, object] | None:
         if self._waiting_for_edit_tool_call_id is None:
             return None
         context = self._pending_context.get(self._waiting_for_edit_tool_call_id)
@@ -44,8 +49,8 @@ class HTTPChatApprovalChannel(AnyApprovalChannel):
     def has_pending_approvals(self) -> bool:
         return len(self._pending) > 0
 
-    def get_pending_approvals(self) -> list[dict[str, Any]]:
-        result = []
+    def get_pending_approvals(self) -> list[PendingApproval]:
+        result: list[PendingApproval] = []
         for tool_call_id, ctx in self._pending_context.items():
             result.append(
                 {
@@ -76,10 +81,8 @@ class HTTPChatApprovalChannel(AnyApprovalChannel):
         except asyncio.CancelledError:
             self._pending.pop(context.tool_call_id, None)
             self._pending_context.pop(context.tool_call_id, None)
-            # Edit mode must be released too. Leaving it set strands the
-            # channel: is_waiting_for_edit() stays true forever, so the next
-            # approval gets routed down the edit path and its answer is
-            # swallowed against this now-dead tool call.
+            # Release edit mode too, or the next approval is routed down the
+            # edit path against this dead call.
             if self._waiting_for_edit_tool_call_id == context.tool_call_id:
                 self._waiting_for_edit_tool_call_id = None
             raise
@@ -89,13 +92,16 @@ class HTTPChatApprovalChannel(AnyApprovalChannel):
     ) -> None:
         await self.session_manager.broadcast(self.session_id, message)
 
-    def handle_response(self, response: str, tool_call_id: str | None = None) -> bool:
-        if self._waiting_for_edit_tool_call_id:
-            if self._handle_edit_response(response):
+    def handle_response(
+        self, response: object, tool_call_id: str | None = None
+    ) -> bool:
+        # Only text can be parsed as edited args; a structured body cannot be
+        # an edit response, and reaching `handle_edit_response` with one would
+        # crash on `str.strip`.
+        if self._waiting_for_edit_tool_call_id and isinstance(response, str):
+            if self.handle_edit_response(response):
                 return True
-            # The edit slot was stale (its run was cancelled) and has now been
-            # cleared. Fall through so this response can still answer whatever
-            # approval is genuinely pending, instead of being dropped.
+            # The stale edit slot was cleared; answer a pending approval instead.
         if tool_call_id and tool_call_id in self._pending:
             self._apply_response(tool_call_id, response)
             return True
@@ -110,8 +116,7 @@ class HTTPChatApprovalChannel(AnyApprovalChannel):
     ) -> bool:
         """Resolve a pending edit with args parsed from ``response`` text.
 
-        Returns True only when a pending tool call actually consumed the
-        response, so callers never report success for a dropped answer.
+        Returns True only when a pending tool call consumed the response.
         """
         claimed_id = self._claim_edit_tool_call_id(tool_call_id)
         if claimed_id is None:
@@ -130,7 +135,7 @@ class HTTPChatApprovalChannel(AnyApprovalChannel):
         return True
 
     def handle_edit_response_obj(
-        self, args: dict, tool_call_id: str | None = None
+        self, args: dict[str, object], tool_call_id: str | None = None
     ) -> bool:
         """Resolve a pending edit with already-decoded ``args``.
 
@@ -148,11 +153,8 @@ class HTTPChatApprovalChannel(AnyApprovalChannel):
     def _claim_edit_tool_call_id(self, tool_call_id: str | None) -> str | None:
         """Take ownership of the awaiting edit slot, or return None.
 
-        Edit mode is a single slot, so a response aimed at a different call is
-        not an edit response and leaves the slot intact. A slot whose future is
-        already gone (the run was cancelled underneath us) is stale: it gets
-        cleared so the channel recovers, but None is still returned because
-        nothing consumed the response.
+        A response for a different call leaves the slot intact; a stale slot
+        (its future is gone) is cleared and still yields None.
         """
         waiting_id = self._waiting_for_edit_tool_call_id
         if waiting_id is None:
@@ -165,16 +167,11 @@ class HTTPChatApprovalChannel(AnyApprovalChannel):
         self._waiting_for_edit_tool_call_id = None
         return waiting_id
 
-    def _handle_edit_response(self, response: str) -> bool:
-        return self.handle_edit_response(response)
-
     def _schedule_broadcast(self, message: str) -> None:
         """Fire a broadcast from a synchronous callback.
 
-        The task is held in ``_broadcast_tasks`` until it finishes: with no
-        strong reference the loop is free to garbage-collect it mid-flight and
-        the client would silently never see the message. Failures are logged
-        here rather than surfacing as "Task exception was never retrieved".
+        The task is held in ``_broadcast_tasks`` so it is not garbage-collected
+        mid-flight; failures are logged by the done callback.
         """
         task = asyncio.create_task(
             self.session_manager.broadcast(self.session_id, message)
@@ -190,7 +187,7 @@ class HTTPChatApprovalChannel(AnyApprovalChannel):
         if error is not None:
             CFG.LOGGER.warning(f"Failed to broadcast approval update: {error!r}")
 
-    def _apply_response(self, tool_call_id: str, response: str) -> None:
+    def _apply_response(self, tool_call_id: str, response: object) -> None:
         if tool_call_id not in self._pending:
             return
         if not isinstance(response, str):
@@ -228,7 +225,7 @@ class HTTPChatApprovalChannel(AnyApprovalChannel):
                 ApprovalResult(approved=False, message=f"User denied: {response}")
             )
 
-    def _parse_edited_content(self, content: str) -> dict | None:
+    def _parse_edited_content(self, content: str) -> dict[str, object] | None:
         content = content.strip()
         if content.startswith("```"):
             lines = content.split("\n")

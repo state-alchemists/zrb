@@ -3,8 +3,8 @@
 `SimpleUI` runs the message loop, slash-command dispatch and tool approvals;
 a subclass supplies the two ends of the conversation — `print()` to show
 output and `get_input()` to read a line. `create_ui_factory` wires the class
-into the built-in `llm_chat` task, so `zrb llm chat` uses it in place of the
-default terminal UI.
+into the built-in `llm_chat` task, and `include_default_ui = False` makes
+`zrb llm chat` use it in place of the default terminal UI.
 
 Usage:
     zrb llm chat                              # Start chat with this UI
@@ -13,8 +13,12 @@ Usage:
 
 Which base class to subclass:
 
-    AnyUI           The full UI contract. For tool confirmations outside a
-                    chat loop; everything below implements it for you.
+    AnyUI           The whole contract: nine members of its own — the writer,
+                    the event loop, the locality flag, the MultiUI parent
+                    link, and one accessor per role — plus the five roles it
+                    hands out (display, input, picker, session, tools). For
+                    tool confirmations outside a chat loop; everything below
+                    implements it for you.
     SimpleUI        Implement print() and get_input(). For backends that
                     block waiting for a line — a CLI, a log, a simple socket.
                     Used here.
@@ -31,7 +35,7 @@ import asyncio
 import os
 
 from zrb.builtin.llm.chat import llm_chat
-from zrb.llm.ui import SimpleUI, create_ui_factory
+from zrb.llm.presentation.ui import SimpleUI, create_ui_factory
 
 # =============================================================================
 # Configuration (optional)
@@ -41,7 +45,7 @@ LOG_FILE = os.environ.get("ZRB_CHAT_LOG_FILE", None)
 
 
 # =============================================================================
-# MinimalUI - Just 2 methods to implement!
+# MinimalUI: two methods to implement
 # =============================================================================
 
 
@@ -77,11 +81,13 @@ class MinimalUI(SimpleUI):
 
 
 # =============================================================================
-# Integration with zrb - Just 1 line!
+# Integration with zrb: one line
 # =============================================================================
 
 # The simplest way: use create_ui_factory
 llm_chat.ui_factories = [create_ui_factory(MinimalUI, log_file=LOG_FILE)]
+# Without this, the default terminal UI runs alongside MinimalUI (dual mode).
+llm_chat.include_default_ui = False
 
 # That's it! When user runs `zrb llm chat`, it uses MinimalUI.
 # No need to handle the factory parameters - create_ui_factory does it for you.

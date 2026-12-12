@@ -1,8 +1,9 @@
-"""LLM UI runtime knobs: status / refresh / flush intervals and buffer size."""
+"""LLM UI runtime settings."""
 
 from __future__ import annotations
 
-from zrb.config.env_field import EnvField
+from zrb.config.env_field import EnvField, on_off
+from zrb.util.string.conversion import to_boolean
 
 
 class LLMUIRuntimeMixin:
@@ -11,9 +12,11 @@ class LLMUIRuntimeMixin:
     def __init__(self):
         self.DEFAULT_LLM_UI_STATUS_INTERVAL: str = "1000"
         self.DEFAULT_LLM_UI_LONG_STATUS_INTERVAL: str = "60000"
-        self.DEFAULT_LLM_UI_REFRESH_INTERVAL: str = "500"
+        self.DEFAULT_LLM_UI_REFRESH_INTERVAL: str = "3000"
         self.DEFAULT_LLM_UI_FLUSH_INTERVAL: str = "500"
         self.DEFAULT_LLM_UI_MAX_BUFFER_SIZE: str = "2000"
+        self.DEFAULT_LLM_UI_PASTE_MERGE_WINDOW: str = "100"
+        self.DEFAULT_LLM_UI_SHOW_RUNTIME_TIMERS_ENABLED: str = "on"
         super().__init__()
 
     LLM_UI_STATUS_INTERVAL = EnvField(
@@ -25,7 +28,7 @@ class LLMUIRuntimeMixin:
     )
 
     LLM_UI_REFRESH_INTERVAL = EnvField(
-        int, doc="Interval in milliseconds for UI refresh."
+        int, doc="Interval in milliseconds between idle repaints of the pane."
     )
 
     LLM_UI_FLUSH_INTERVAL = EnvField(
@@ -33,3 +36,18 @@ class LLMUIRuntimeMixin:
     )
 
     LLM_UI_MAX_BUFFER_SIZE = EnvField(int, doc="Maximum buffer size for UI output.")
+
+    LLM_UI_PASTE_MERGE_WINDOW = EnvField(
+        int,
+        doc="Merge user messages submitted within this many milliseconds of the "
+        "previous one into a single queued message — heals multi-line pastes that "
+        "a terminal without bracketed paste split into one submit per line. "
+        "Set to 0 to disable.",
+    )
+
+    LLM_UI_SHOW_RUNTIME_TIMERS_ENABLED = EnvField(
+        to_boolean,
+        serialize=on_off,
+        doc="Show how long zrb has been working on the current turn, and how "
+        "long the running tool call has taken, in the status bar.",
+    )

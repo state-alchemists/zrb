@@ -1,5 +1,7 @@
+import os
 import shutil
 import textwrap
+from typing import NamedTuple
 
 from zrb.builtin.group import config_group
 from zrb.config.config import CFG
@@ -13,71 +15,163 @@ _INDENT = "    "
 _MIN_WIDTH = 60
 
 
-def _terminal_width() -> int:
-    """Usable width, floored so a narrow or unknown terminal still reads."""
-    return max(shutil.get_terminal_size(fallback=(100, 24)).columns, _MIN_WIDTH)
+class _ConfigEntry(NamedTuple):
+    env_var: str
+    value: str
+    default: str
+    is_set: bool
+    is_secret: bool
+    description: str
 
 
-def _render_entries(entries: list[tuple[str, str, str]]) -> str:
+@make_task(
+    name="explain",
+    description="📖 Show configuration reference",
+    input=StrInput(
+        name="keyword",
+        description="Filter by name or description (optional)",
+        prompt="Keyword to filter (leave empty for all)",
+        default="",
+        always_prompt=False,
+    ),
+    retries=0,
+    group=config_group,
+    alias="explain",
+)
+def explain_config(ctx: AnyContext) -> None:
+    entries = _get_entries(ctx.input.keyword)
+    if not entries:
+        ctx.print("No matching configuration entries found.")
+        return
+    if len(entries) == 1:
+        ctx.print(_render_detail(entries[0]), plain=True)
+        return
+    ctx.print(_render_entries(entries), plain=True)
+
+
+def _get_entries(keyword: str) -> list[_ConfigEntry]:
+    """Every config field whose name or description matches *keyword*."""
+    entries: list[_ConfigEntry] = []
+    seen: set[str] = set()
+    normalized = keyword.lower()
+    for cls in type(CFG).__mro__:
+        for name, field in vars(cls).items():
+            if not isinstance(field, EnvField) or name in seen:
+                continue
+            seen.add(name)
+            entry = _get_entry(name, field)
+            if _should_include_entry(entry, normalized):
+                entries.append(entry)
+    return sorted(entries, key=lambda entry: entry.env_var)
+
+
+def _get_entry(name: str, field: EnvField) -> _ConfigEntry:
+    value, default = _get_display_value(name, field)
+    description = (field.__doc__ or "").replace("{ENV_PREFIX}", CFG.ENV_PREFIX)
+    return _ConfigEntry(
+        env_var=field.env_key(CFG.ENV_PREFIX),
+        value=value,
+        default=default,
+        is_set=_has_env_value(field),
+        is_secret=field.secret,
+        description=description,
+    )
+
+
+def _get_display_value(name: str, field: EnvField) -> tuple[str, str]:
+    """A field's display value and default, or ``("(error)", "")`` if unreadable."""
+    try:
+        raw = getattr(CFG, name)
+        if field.secret:
+            return ("[set]" if raw not in (None, "") else "[unset]"), ""
+        value = "" if raw is None else field.serialize(raw)
+        return value, field.get_default(CFG)
+    except (ValueError, TypeError):
+        return "(error)", ""
+
+
+def _has_env_value(field: EnvField) -> bool:
+    """Whether a non-empty env var chose this setting; empty reads as default."""
+    return any(os.environ.get(key) for key in field.get_read_keys(CFG.ENV_PREFIX))
+
+
+def _should_include_entry(entry: _ConfigEntry, keyword: str) -> bool:
+    return (
+        not keyword
+        or keyword in entry.env_var.lower()
+        or keyword in entry.description.lower()
+    )
+
+
+def _render_entries(entries: list[_ConfigEntry]) -> str:
     """Render entries as a definition list, one knob per block::
 
-        ZRB_LLM_MODEL = openai:gpt-5.6-luna
+        ENV_PREFIX_LLM_MODEL = openai:gpt-5.6-luna (set)
             Primary LLM model identifier.
 
-    A definition list rather than columns because names run to 52 characters:
-    a column wide enough to hold one unwrapped leaves roughly ten for the
-    description on an 80-column terminal. Stacking gives every field the full
-    width, and the name — the thing being looked up — never wraps.
+    `(set)` marks a value chosen in the environment or `zrb_init.py`;
+    `(default)` one zrb fell back to.
 
-    Descriptions carry intentional newlines (a knob with several options
-    documents them as a bulleted list), so each line wraps independently;
-    reflowing the whole description as one paragraph would run the bullets
-    together.
+    Names run to 52 characters, too wide for columns. Each description line
+    wraps independently, preserving bulleted lists.
     """
-    width = _terminal_width()
-    truncated_any = False
+    width = _get_terminal_width()
     blocks: list[str] = []
-    for env_var, value, description in entries:
-        flat, was_truncated = _one_line_value(value, width - len(env_var) - 3)
-        truncated_any = truncated_any or was_truncated
-        header = stylize_cyan(env_var)
-        if flat:
-            header = f"{header} = {stylize_green(flat)}"
-        lines = [header]
-        lines.extend(_wrap_description(description, width))
-        blocks.append("\n".join(lines))
+    truncated = False
+    for entry in entries:
+        block, was_truncated = _render_entry(entry, width)
+        blocks.append(block)
+        truncated = truncated or was_truncated
     rendered = "\n\n".join(blocks)
-    if truncated_any:
+    if truncated:
         rendered += "\n\n" + stylize_muted(
-            "Some values are shortened. Run `zrb config explain <NAME>` "
+            f"Some values are shortened. Run `{CFG.ROOT_GROUP_NAME} config explain <NAME>` "
             "for one knob to see its full value."
         )
     return rendered
 
 
-def _render_detail(env_var: str, value: str, description: str) -> str:
+def _render_entry(entry: _ConfigEntry, width: int) -> tuple[str, bool]:
+    source = _get_source_label(entry)
+    value, was_truncated = _get_one_line_value(
+        entry.value, width - len(entry.env_var) - len(source) - 4
+    )
+    header = stylize_cyan(entry.env_var)
+    if value:
+        header = f"{header} = {stylize_green(value)}"
+    header = f"{header} {stylize_muted(source)}"
+    lines = [header, *_wrap_description(entry.description, width)]
+    return "\n".join(lines), was_truncated
+
+
+def _render_detail(entry: _ConfigEntry) -> str:
     """Full, untruncated view of a single knob.
 
-    Reached when a filter narrows to one entry, which makes it the escape
-    hatch for the list view's shortening. Value lines are emitted verbatim
-    under their own heading, so a multi-line value such as ``ZRB_BANNER``
-    keeps its shape instead of being flattened to fit beside a name.
+    Shown when a filter narrows to one entry; value lines are verbatim, so a
+    multi-line value such as ``ENV_PREFIX_BANNER`` keeps its shape.
     """
-    lines = [stylize_cyan(env_var), ""]
-    lines.append(stylize_muted("Value:"))
-    if value == "":
-        lines.append(f"{_INDENT}{stylize_muted('(empty)')}")
-    else:
-        lines.extend(
-            f"{_INDENT}{stylize_green(line)}" for line in value.splitlines() or [""]
-        )
-    if description.strip():
+    lines = [stylize_cyan(entry.env_var), ""]
+    lines.append(stylize_muted(f"Value {_get_source_label(entry)}:"))
+    lines.extend(_get_verbatim_lines(entry.value))
+    if entry.is_set and not entry.is_secret:
+        lines.extend(["", stylize_muted("Default:")])
+        lines.extend(_get_verbatim_lines(entry.default))
+    if entry.description.strip():
         lines.extend(["", stylize_muted("Description:")])
-        lines.extend(_wrap_description(description, _terminal_width()))
+        lines.extend(_wrap_description(entry.description, _get_terminal_width()))
     return "\n".join(lines)
 
 
-def _one_line_value(value: str, budget: int) -> tuple[str, bool]:
+def _get_terminal_width() -> int:
+    """Usable width, floored so a narrow or unknown terminal still reads."""
+    return max(shutil.get_terminal_size(fallback=(100, 24)).columns, _MIN_WIDTH)
+
+
+def _get_source_label(entry: _ConfigEntry) -> str:
+    return "(set)" if entry.is_set else "(default)"
+
+
+def _get_one_line_value(value: str, budget: int) -> tuple[str, bool]:
     """Collapse *value* to a single line within *budget*, flagging truncation."""
     flat = " ".join(value.split())
     budget = max(budget, 20)
@@ -105,59 +199,7 @@ def _wrap_description(description: str, width: int) -> list[str]:
     return out
 
 
-def _collect_entries(keyword: str) -> list[tuple[str, str, str]]:
-    seen: set[str] = set()
-    entries: list[tuple[str, str, str]] = []
-    kw = keyword.lower()
-
-    for cls in type(CFG).__mro__:
-        for attr_name, attr_val in vars(cls).items():
-            if not isinstance(attr_val, EnvField) or attr_name in seen:
-                continue
-            seen.add(attr_name)
-            env_var = attr_val.env_key(CFG.ENV_PREFIX)
-            try:
-                raw = getattr(CFG, attr_name)
-                if attr_val.secret:
-                    # Never display a secret; only whether it is configured.
-                    value = "[set]" if raw not in (None, "") else "[unset]"
-                else:
-                    value = "" if raw is None else attr_val.serialize(raw)
-            except Exception:
-                value = "(error)"
-            description = (attr_val.__doc__ or "").replace(
-                "{ENV_PREFIX}", CFG.ENV_PREFIX
-            )
-            if kw and kw not in env_var.lower() and kw not in description.lower():
-                continue
-            entries.append((env_var, value, description))
-
-    return sorted(entries, key=lambda x: x[0])
-
-
-@make_task(
-    name="explain",
-    description="📖 Show configuration reference",
-    input=StrInput(
-        name="keyword",
-        description="Filter by name or description (optional)",
-        prompt="Keyword to filter (leave empty for all)",
-        default="",
-        always_prompt=False,
-    ),
-    retries=0,
-    group=config_group,
-    alias="explain",
-)
-def explain_config(ctx: AnyContext) -> None:
-    entries = _collect_entries(ctx.input.keyword)
-    if not entries:
-        ctx.print("No matching configuration entries found.")
-        return
-    # A filter that narrows to exactly one knob is a request to see that knob,
-    # so nothing is elided — this is how a shortened value in the list view is
-    # recovered in full.
-    if len(entries) == 1:
-        ctx.print(_render_detail(*entries[0]), plain=True)
-        return
-    ctx.print(_render_entries(entries), plain=True)
+def _get_verbatim_lines(value: str) -> list[str]:
+    if value == "":
+        return [f"{_INDENT}{stylize_muted('(empty)')}"]
+    return [f"{_INDENT}{stylize_green(line)}" for line in value.splitlines()]

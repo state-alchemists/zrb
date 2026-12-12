@@ -1,23 +1,26 @@
+from __future__ import annotations
+
 import asyncio
 import traceback
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from zrb.attr.type import StrDictAttr
 from zrb.callback.any_callback import AnyCallback
 from zrb.config.config import CFG
 from zrb.session.any_session import AnySession
-from zrb.task.any_task import AnyTask
 from zrb.util.attr import get_str_dict_attr
 from zrb.util.string.conversion import to_snake_case
 from zrb.xcom.xcom import Xcom
 
+if TYPE_CHECKING:
+    from zrb.task.any_task import AnyTask
+
 
 class Callback(AnyCallback):
-    """
-    Represents a callback that runs a task after a trigger or scheduler event.
+    """Run a task after a trigger or scheduler event.
 
-    It handles input mapping and can publish results and session names
-    back to the parent session via XCom.
+    Maps inputs in, and can publish the result, error and session name back to
+    the parent session's xcom.
     """
 
     def __init__(
@@ -29,8 +32,7 @@ class Callback(AnyCallback):
         error_queue: str | None = None,
         session_name_queue: str | None = None,
     ):
-        """
-        Initializes a new instance of the Callback class.
+        """Define a callback.
 
         Args:
             task: The task to be executed by the callback.
@@ -55,6 +57,11 @@ class Callback(AnyCallback):
         self._error_queue = error_queue
         self._session_name_queue = session_name_queue
 
+    @property
+    def task(self) -> AnyTask:
+        """The task this callback runs."""
+        return self._task
+
     async def async_run(self, parent_session: AnySession, session: AnySession) -> Any:
         self._maybe_publish_session_name_to_parent_session(
             parent_session=parent_session, session=session
@@ -74,18 +81,19 @@ class Callback(AnyCallback):
             result = await self._task.async_run(session)
             self._maybe_publish_result_to_parent_session(parent_session, result)
             return result
-        except (asyncio.CancelledError, KeyboardInterrupt):
-            # Cancellation is not a task error to publish — swallowing it here
-            # would make cancelled callbacks "complete" and block shutdown.
+        except (
+            asyncio.CancelledError,
+            KeyboardInterrupt,
+            SystemExit,
+            GeneratorExit,
+        ):
+            # Swallowing a shutdown request would block it.
             raise
         except BaseException as e:
             ctx = session.get_ctx(self._task)
             ctx.print(traceback.format_exc())
             self._maybe_publish_error_to_parent_session(parent_session, e)
-            # Swallowed on purpose (a raised error here fail-fasts the whole
-            # trigger fan-out, cancelling sibling callbacks), but never
-            # silently: make the failure visible in the log even when no
-            # error_queue was configured.
+            # Not re-raised: that would cancel sibling callbacks in the fan-out.
             CFG.LOGGER.error(f"Callback task '{self._task.name}' failed: {e!r}")
 
     def _maybe_publish_session_name_to_parent_session(

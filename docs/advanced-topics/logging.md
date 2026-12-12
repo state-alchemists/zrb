@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../../README.md) > [Advanced Topics](./) > Logging
+🔖 [Documentation Home](../README.md) > [Advanced Topics](./) > Logging
 
 # Logging in Zrb
 
@@ -34,7 +34,7 @@ export ZRB_LOGGING_LEVEL=ERROR   # Only errors
 export ZRB_LOGGING_LEVEL=CRITICAL # Only critical errors
 ```
 
-Valid values: `CRITICAL`, `ERROR`, `WARN`, `WARNING`, `INFO`, `DEBUG`, `NOTSET`.
+Valid values: `CRITICAL`, `FATAL`, `ERROR`, `WARN`, `WARNING`, `INFO`, `DEBUG`, `NOTSET` (case-insensitive; anything else falls back to `WARNING`).
 
 ### Log Output Format
 
@@ -45,6 +45,23 @@ Valid values: `CRITICAL`, `ERROR`, `WARN`, `WARNING`, `INFO`, `DEBUG`, `NOTSET`.
 ```
 
 Format: `%(asctime)s %(levelname)s: %(message)s` (ISO-8601 date, styled with faint ANSI coloring).
+
+### Keeping the lines: `ZRB_LOGGING_FILE`
+
+A terminal is not a record. The chat UI repaints its own screen, so a warning written to stderr is painted over by the next frame and never read again — which is how a fault that only appears while the machine is busy stays undiagnosable. Point zrb at a file and the same lines are kept:
+
+```bash
+export ZRB_LOGGING_FILE=~/.zrb/zrb.log         # off when empty (the default)
+export ZRB_LOGGING_FILE_LEVEL=DEBUG            # the file alone; default: ZRB_LOGGING_LEVEL
+export ZRB_LOGGING_FILE_MAX_BYTES=10485760     # 10 MiB, then rotate; 0 never rotates
+export ZRB_LOGGING_FILE_BACKUP_COUNT=3         # how many rotated files to keep
+```
+
+The handler is installed at CLI startup, before any init source loads, so a warning raised while starting up is kept too. Its directory is created when missing, and a file that cannot be opened is reported rather than fatal: a chat that cannot log still runs. File lines also carry the logger's name — `2026-10-25 16:20:14 WARNING zrb.llm.presentation.speech.pcm_player: Speech stuttered: …` — because a file is read out of context.
+
+Installing twice adds nothing, so `CFG.LOGGER` never writes one line to the same file twice.
+
+Only what goes through `CFG.LOGGER` is kept. A few startup diagnostics print to stderr directly — a failing init source, a mistyped variable — and stay on the terminal.
 
 ### Root Logger (`CFG.LOGGER`)
 
@@ -68,9 +85,10 @@ Some modules create their own named loggers via `logging.getLogger(__name__)`. T
 | Logger Name | Module |
 |---|---|
 | `zrb.util.dir_search` | `src/zrb/util/dir_search.py` |
-| `zrb.llm.hook.*` | Hook system (loader, executor, manager, matcher) |
-| `zrb.llm.snapshot.manager` | Snapshot system |
-| `zrb.llm.ui.*` | UI implementations |
+| `zrb.util.owner_only` | `src/zrb/util/owner_only.py` |
+| `zrb.llm.capabilities.hook.*` | Hook system (loader, executor, manager, matcher) |
+| `zrb.llm.capabilities.snapshot.manager` | Snapshot system |
+| `zrb.llm.presentation.ui.*` | UI implementations |
 
 ### Common Debugging Usage
 
@@ -86,11 +104,11 @@ The agent runner and approval channels use `CFG.LOGGER.debug()` extensively. Set
 
 ## Task-Level Context Logging
 
-Zrb tasks have built-in logging methods on the `Context` object, independent of the Python logging module. These print formatted messages to stderr during task execution:
+Zrb tasks have built-in logging methods on the `Context` object, independent of the Python logging module. These print formatted messages to stderr during task execution. Like `print`, they take any number of values and join them with spaces (no `%`-style formatting):
 
 ```python
 ctx.log_debug("Starting task")
-ctx.log_info("Processing item %d", item_id)
+ctx.log_info(f"Processing item {item_id}")
 ctx.log_warning("Disk space low")
 ctx.log_error("Failed to connect")
 ctx.log_critical("Fatal error")
@@ -100,7 +118,7 @@ ctx.log_critical("Fatal error")
 |---|---|---|
 | `log_debug(msg)` | `<= DEBUG` | `[DEBUG]` in faint style |
 | `log_info(msg)` | `<= INFO` | `[INFO]` in faint style |
-| `log_warning(msg)` | `<= INFO` | `[WARNING]` in bold yellow |
+| `log_warning(msg)` | `<= WARNING` | `[WARNING]` in bold yellow |
 | `log_error(msg)` | `<= ERROR` | `[ERROR]` in bold red |
 | `log_critical(msg)` | `<= CRITICAL` | `[CRITICAL]` in bold red |
 
@@ -120,13 +138,15 @@ The level gate is controlled by `CFG.LOGGING_LEVEL` (or an override on the `Shar
 
 ## Session Log Directory
 
-Zrb persists session state (task execution records, LLM chat history) to disk:
+Zrb persists session state (task execution records) to disk. LLM chat history is stored separately, under `ZRB_LLM_HISTORY_DIR` (default `~/.zrb/llm-history/`; see [LLM configuration](../configuration/llm-config.md)).
 
 | Variable | Default | Description |
 |---|---|---|
 | `ZRB_SESSION_LOG_DIR` | `~/.zrb/session` | Directory for session logs and execution history |
+| `ZRB_SESSION_LOG_RETENTION` | `30d` | How long a session's log is kept (`2w`, `90d`, …; `0` = keep all). Older logs are pruned at most once per `ZRB_SESSION_LOG_PRUNE_INTERVAL`, the first time a session is logged |
+| `ZRB_SESSION_LOG_PRUNE_INTERVAL` | `1d` | How often that retention is enforced per directory (`6h`, `1w`, …; `0` = on every process's first write). Every `zrb` command is its own process, so this keeps each from walking the whole timeline |
 
-These are JSON records of task runs, not Python log output. They are used internally for session restore and audit trails.
+These are JSON records of task runs, not Python log output. The web UI reads them to show a run's progress and its history.
 
 ---
 
@@ -145,4 +165,4 @@ zrb llm chat
 export ZRB_SESSION_LOG_DIR=/var/log/zrb-sessions
 ```
 
-🔖 [Documentation Home](../../README.md) > [Advanced Topics](./) > Logging
+🔖 [Documentation Home](../README.md) > [Advanced Topics](./) > Logging

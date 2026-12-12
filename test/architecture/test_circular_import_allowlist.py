@@ -1,62 +1,13 @@
-"""Guards against a `# lazy: circular` workaround creeping back in unreviewed.
+"""Guard circular imports with an allowlist and isolated module imports.
 
-Every one of these previously in the tree turned out, on inspection, to be
-one of: a stale comment (the cycle it described no longer existed — code had
-moved on), a mislabeled heavy-dependency or test-patch-seam deferral (a real
-reason, just not this one), or a real cycle caused by a package `__init__.py`
-eagerly re-exporting names nothing outside the package actually imported
-(fixed by trimming the re-export, not by deferring the import). None were an
-irreducible design constraint. See `zrb.llm.tool/__init__.py`'s and
-`zrb.llm.prompt/__init__.py`'s docstrings for the two real cases of the last
-pattern.
-
-This doesn't ban a new one — a genuine cycle can still happen — it just
-requires it to be declared here, in the same diff, with a reason, instead of
-landing silently. Bumping `CIRCULAR_IMPORT_ALLOWLIST` off zero should be rare
-enough that it always gets a second look.
-
-An audit found 17 comments giving a circular-import justification in
-non-canonical wording, invisible to the regex below (empirically confirmed —
-by hoisting each import to module level in a scratch copy and observing the
-resulting `ImportError` — rather than taken on the comment's word). Of those
-17, 12 were mislabeled (8 plain "transitively heavy" imports with no real
-cycle, 4 test-patch-seam imports already justified elsewhere) and reworded to
-their real category. The other 6 (a 6th, in `hook/creator.py`, surfaced
-separately during a later change) were genuine — and all 6 have since been
-eliminated, not just deferred:
-
-- `hook/creator.py`'s `create_agent` import cycled because two eager
-  importers within `zrb.llm.agent`'s import closure (`hook/manager.py`,
-  `agent/hook_agent.py`) each imported its functions at module level.
-  Deferring those two importers' own imports (not `hook/creator.py`'s)
-  removed it from the closure entirely.
-- The other 5 (in `agent/run/setup.py` and `live_context.py`) all traced back
-  to the same root cause: two genuinely dependency-free "leaf" modules —
-  ambient `ContextVar` state and `ToolReturn` construction — lived *inside*
-  the `zrb.llm.agent` package (`agent/run/runtime_state.py`,
-  `agent/tool_result.py`) purely by original placement, with no actual need
-  for anything else in that package. Importing either from outside forced
-  Python to run `zrb.llm.agent`'s package `__init__` first (parent packages
-  load before submodules), which is what made `zrb.llm.ui`, `zrb.llm.tool`,
-  and `live_context.py` circular with `zrb.llm.agent` whenever they needed
-  either one. Moving both out to top-level `zrb.llm.agent_state` and
-  `zrb.llm.agent_tool_result` — genuinely dependency-free locations, not
-  nested under anything `zrb.llm.agent`'s own `__init__` reaches — removed
-  the edge at its source. Confirmed by re-running the same hoist-and-import
-  check after the move: every one of the 5 imports that used to raise
-  `ImportError` now succeeds, so they were hoisted to real module-level
-  imports too (the "lazy" tag on them is gone entirely, not recategorized).
-
-This is why the allowlist below is empty rather than a lingering "these 6 are
-just how it is" list. A useful diagnostic for finding more of this shape:
-`zrb.llm.agent` and `zrb.llm.ui`'s eager-import closures are each ~400 of
-this repo's ~430 zrb modules (computed by walking every module-level import
-transitively, excluding `if TYPE_CHECKING:` blocks) — a module reachable
-from many places, like the two moved here, is invisible to a fix that only
-defers the one import site you happened to find, since the others keep it
-reachable regardless.
+The allowlist records each `# lazy: circular` count; isolated imports expose
+cycles hidden by package initialization; the package allowlist keeps two
+packages from importing each other at runtime.
 """
 
+import ast
+import json
+import os
 import re
 import subprocess
 import sys
@@ -64,14 +15,31 @@ import textwrap
 from pathlib import Path
 
 import pytest
+from llm_layers import _LAYERS
 
 REPO_ROOT = Path(__file__).parents[2]
 SRC = REPO_ROOT / "src" / "zrb"
 
-# Path relative to src/zrb -> number of "# lazy: circular" occurrences
-# expected in that file. Add an entry in the same diff that introduces a
-# genuine circular-import workaround, with a reason in the comment itself.
-CIRCULAR_IMPORT_ALLOWLIST: dict[str, int] = {}
+# Relative path -> expected `# lazy: circular` count; additions need reasons.
+CIRCULAR_IMPORT_ALLOWLIST: dict[str, int] = {
+    # Pipecat and its re-exporting backend package form a genuine cycle; defer the
+    # backend half where the pipeline is built.
+    "llm/presentation/speech/backend/pipecat/backend.py": 1,
+    # zrb.llm.engine.agent is a lazy facade; its registration adapter resolves
+    # engine pieces on first call to avoid pulling pydantic_ai at import time.
+    "llm/engine/agent/__init__.py": 2,
+    # The interactive session loop reads the typed message and puts the stored
+    # conversation back on screen. `orchestration/task/chat/execution.py` imports
+    # `presentation/ui/fallback/resolution.py` for `resolve_ui`, so importing the
+    # task package back at module level would make the two packages import each
+    # other; the helpers are needed once per session instead.
+    "llm/presentation/ui/session.py": 1,
+    # The page transport answers where this session's voice is, so the microphone,
+    # speaker and text box packages ask it — and the built-in transport it falls
+    # back to is built from those same three classes. Deferred at the one place
+    # that builds it, so the resolver is whole before anything that asks it loads.
+    "llm/presentation/page_transport.py": 1,
+}
 
 
 def _circular_import_counts() -> dict[str, int]:
@@ -94,19 +62,66 @@ def test_circular_import_workarounds_match_the_allowlist():
     )
 
 
-# --- The behavioural half: does each package actually import on its own? -----
-#
-# The check above counts *workarounds*, so it is blind to a cycle carrying no
-# workaround because import order happens to mask it. `zrb/__init__.py` masks
-# exactly that: whichever subpackage it names first is fully loaded before the
-# later lines reach the same modules by another route, so a loop between two of
-# them never gets the chance to fail.
-#
-# A plain `import zrb.llm.ui` cannot expose it either — parent packages load
-# before submodules, so `zrb/__init__.py` runs first and pre-warms
-# `sys.modules` with the very modules under test. Stubbing the parents leaves
-# the package's own import closure and nothing else, which is the thing whose
-# self-sufficiency this asserts.
+# Package pairs allowed to import each other at runtime (imports under
+# `TYPE_CHECKING` or inside a function excluded); additions need reasons.
+PACKAGE_CYCLE_ALLOWLIST: set[frozenset[str]] = {
+    # `util/load.py` reports a failed user-code load through `zrb_print`, which
+    # routes to the running task's context; that context state is owned by
+    # `zrb.context`, not by a helper package.
+    frozenset({"zrb.context", "zrb.util"}),
+}
+
+
+def _package_of(module: str) -> str:
+    parts = module.split(".")
+    if len(parts) > 2 and parts[1] == "llm":
+        # The 4.0 layout names the layer in the path: `zrb.llm.<layer>.<unit>`.
+        # Before it, a unit sat directly under `llm/` and three parts were the
+        # package. Both are read here while the move is half done.
+        depth = 4 if len(parts) > 3 and parts[2] in _LAYERS else 3
+        return ".".join(parts[:depth])
+    return ".".join(parts[:2])
+
+
+def _runtime_imports(tree: ast.Module) -> list[str]:
+    found: list[str] = []
+    pending: list[ast.stmt] = list(tree.body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if isinstance(node, ast.If) and "TYPE_CHECKING" in ast.unparse(node.test):
+            pending.extend(node.orelse)
+            continue
+        if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            found.append(node.module)
+        for field in ("body", "orelse", "finalbody", "handlers"):
+            pending.extend(getattr(node, field, None) or [])
+    return [module for module in found if module.startswith("zrb.")]
+
+
+def _package_cycles() -> set[frozenset[str]]:
+    edges: set[tuple[str, str]] = set()
+    for path in SRC.rglob("*.py"):
+        module = ".".join(("zrb", *path.relative_to(SRC).with_suffix("").parts))
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for target in _runtime_imports(tree):
+            edges.add((_package_of(module), _package_of(target)))
+    return {frozenset({a, b}) for a, b in edges if a != b and (b, a) in edges}
+
+
+def test_packages_do_not_import_each_other():
+    actual = _package_cycles()
+    assert actual == PACKAGE_CYCLE_ALLOWLIST, (
+        "Two packages import each other at runtime. Move the shared piece to "
+        "the lower package, or under `TYPE_CHECKING` when it is only an "
+        "annotation; a fixed cycle is removed from PACKAGE_CYCLE_ALLOWLIST in "
+        f"the same diff.\nactual={sorted(map(sorted, actual))}"
+    )
+
+
+# Isolated imports catch cycles hidden by parent-package preloading.
+
 
 _ISOLATED_IMPORT = textwrap.dedent("""
     import importlib
@@ -128,28 +143,131 @@ _ISOLATED_IMPORT = textwrap.dedent("""
     importlib.import_module(target)
     """)
 
+# 492 modules, each needing a clean `zrb` import: a fresh interpreter apiece spent
+# most of its time re-importing the same third-party packages. A cycle is between
+# zrb modules, so third-party code may stay loaded; this server imports it once,
+# then forks one child per module, which starts from no `zrb` module at all.
+_FORK_SERVER = textwrap.dedent("""
+    import contextlib
+    import importlib
+    import json
+    import os
+    import sys
+    import traceback
 
-def _all_packages() -> list[str]:
-    return sorted(
-        ".".join(("zrb", *path.parent.relative_to(SRC).parts))
-        for path in SRC.rglob("__init__.py")
-        if path.parent != SRC
-    )
+    reply = os.fdopen(os.dup(1), "w")
+    os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+    for name in sys.argv[2].split(","):
+        with contextlib.suppress(Exception):
+            importlib.import_module(name)
+    isolated_import = open(sys.argv[3], encoding="utf-8").read()
+    # A forked child must skip the parent's exit handlers.
+    hard_exit = getattr(os, "_exit")
+
+    def import_in_child(target, write_end):
+        sys.argv = ["", target, sys.argv[1]]
+        try:
+            exec(isolated_import, {})
+        except BaseException:
+            os.write(write_end, traceback.format_exc().encode())
+            hard_exit(1)
+        hard_exit(0)
+
+    for line in sys.stdin:
+        target = line.strip()
+        read_end, write_end = os.pipe()
+        pid = os.fork()
+        if pid == 0:
+            os.close(read_end)
+            import_in_child(target, write_end)
+        os.close(write_end)
+        with os.fdopen(read_end, "rb") as pipe:
+            error = pipe.read().decode(errors="replace")
+        _, status = os.waitpid(pid, 0)
+        reply.write(json.dumps({"ok": status == 0, "error": error}) + "\\n")
+        reply.flush()
+    """)
+
+_THIRD_PARTY = (
+    "pydantic,pydantic_ai,fastmcp,mcp,prompt_toolkit,fastapi,openai,anthropic,rich"
+)
 
 
-@pytest.mark.parametrize("package", _all_packages())
-def test_every_package_imports_with_its_parents_stubbed(package: str):
-    result = subprocess.run(
-        [sys.executable, "-c", _ISOLATED_IMPORT, package, str(REPO_ROOT / "src")],
-        capture_output=True,
+def _all_modules() -> list[str]:
+    """Return importable package and module targets under `zrb`."""
+    targets = set()
+    for path in SRC.rglob("*.py"):
+        relative = path.parent if path.name == "__init__.py" else path.with_suffix("")
+        parts = relative.relative_to(SRC).parts
+        if all(part.isidentifier() for part in parts):
+            targets.add(".".join(("zrb", *parts)))
+    targets.discard("zrb")
+    return sorted(targets)
+
+
+@pytest.fixture(scope="session")
+def isolated_import(tmp_path_factory):
+    """`isolated_import(module)` is `(ok, error)` for importing it with its
+    parents stubbed, in a process that has no other `zrb` module loaded."""
+    if not hasattr(os, "fork"):
+
+        def in_fresh_interpreter(module: str) -> tuple[bool, str]:
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    _ISOLATED_IMPORT,
+                    module,
+                    str(REPO_ROOT / "src"),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            return result.returncode == 0, result.stderr
+
+        yield in_fresh_interpreter
+        return
+    script = tmp_path_factory.mktemp("isolated-import") / "isolated_import.py"
+    script.write_text(_ISOLATED_IMPORT, encoding="utf-8")
+    server = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            _FORK_SERVER,
+            str(REPO_ROOT / "src"),
+            _THIRD_PARTY,
+            str(script),
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
         text=True,
     )
-    assert result.returncode == 0, (
-        f"`{package}` cannot be imported on its own — its import closure "
+
+    def in_forked_child(module: str) -> tuple[bool, str]:
+        assert server.stdin is not None and server.stdout is not None
+        server.stdin.write(module + "\n")
+        server.stdin.flush()
+        answer = json.loads(server.stdout.readline())
+        return answer["ok"], answer["error"]
+
+    try:
+        yield in_forked_child
+    finally:
+        if server.stdin is not None:
+            server.stdin.close()
+        server.wait(timeout=30)
+
+
+@pytest.mark.parametrize("module", _all_modules())
+def test_every_module_imports_with_its_parents_stubbed(module: str, isolated_import):
+    ok, error = isolated_import(module)
+    assert ok, (
+        f"`{module}` cannot be imported on its own — its import closure "
         "contains a cycle that is currently masked by whatever else loads "
         "first. Fix it at the source: trim the package __init__ re-export "
         "that drags a heavy sibling in, move a dependency-free leaf module out "
         "of the package it doesn't belong to, or — only when both directions "
         "are genuine — defer one import with a `# lazy: circular` tag and add "
-        f"it to CIRCULAR_IMPORT_ALLOWLIST above.\n{result.stderr[-1500:]}"
+        f"it to CIRCULAR_IMPORT_ALLOWLIST above.\n{error[-1500:]}"
     )

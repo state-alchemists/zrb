@@ -1,4 +1,6 @@
 import asyncio
+import inspect
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -8,8 +10,9 @@ from zrb.env.env import Env
 from zrb.input.str_input import StrInput
 from zrb.session.session import Session
 from zrb.task.base.base_task import BaseTask
+from zrb.task.cmd_task import CmdTask
+from zrb.task.make_task import make_task
 
-# Create mock instances
 mock_any_context = Mock()
 mock_any_task = Mock()
 
@@ -20,15 +23,11 @@ def test_base_task_init():
     assert task.color is None
     assert task.icon is None
     assert task.description == "test_task"
-    assert task.cli_only is False
+    assert task.is_cli_only is False
 
 
 def test_base_task_explicit_zero_readiness_values_are_kept():
-    """Explicit 0 must survive: monitoring treats timeout <= 0 as "no cap".
-
-    Falsy-value coercion used to turn an explicit readiness_timeout=0 into
-    60, making the documented "disable the cap" value unreachable.
-    """
+    """Explicit 0 must survive: monitoring treats timeout <= 0 as "no cap"."""
     task = BaseTask(
         name="test_task",
         readiness_timeout=0,
@@ -83,7 +82,7 @@ def test_base_task_properties():
     assert task.color == 1
     assert task.icon == "icon"
     assert task.description == "description"
-    assert task.cli_only is True
+    assert task.is_cli_only is True
 
 
 def test_base_task_envs_property():
@@ -111,6 +110,29 @@ def test_base_task_inputs_property():
 def test_base_task_fallbacks_property():
     task = BaseTask(name="test_task")
     assert task.fallbacks == []
+
+
+def test_base_task_rejects_a_task_name_where_a_task_belongs():
+    """A task name where a task belongs fails at construction."""
+    # `Any`: the type checker forbids this, but `zrb_init.py` is unchecked.
+    name_strings: Any = ["build"]
+    builders = (
+        lambda: BaseTask(name="t", upstream=name_strings),
+        lambda: BaseTask(name="t", fallback=name_strings),
+        lambda: BaseTask(name="t", successor=name_strings),
+        lambda: BaseTask(name="t", readiness_check=name_strings),
+    )
+    for build in builders:
+        with pytest.raises(TypeError) as exc_info:
+            build()
+        assert "expected a task object" in str(exc_info.value)
+        assert "not ['build']" in str(exc_info.value)
+    # The single-value form is rejected too, and so is a bare name on append.
+    single_name: Any = "build"
+    with pytest.raises(TypeError):
+        BaseTask(name="t", upstream=single_name)
+    with pytest.raises(TypeError):
+        BaseTask(name="t").append_upstream(name_strings)
 
 
 def test_base_task_append_fallback():
@@ -171,12 +193,7 @@ def test_base_task_run():
 
 
 def test_base_task_run_swallows_top_level_cancel():
-    """Ctrl+C / SIGINT at the sync entry exits quietly, no traceback.
-
-    The async layers re-raise CancelledError so a cancelled session never
-    looks successful to programmatic callers; run() (the asyncio.run boundary)
-    must absorb it and return None instead of dumping a traceback.
-    """
+    """Ctrl+C at the sync `run()` boundary returns None instead of raising."""
 
     def cancelling_action(ctx):
         raise asyncio.CancelledError()
@@ -223,9 +240,9 @@ async def test_base_task_exec():
 
 
 @pytest.mark.asyncio
-async def test_base_task_execute_condition_skipped():
+async def test_base_task_execute_condition_skipped_still_runs_its_downstreams():
     """
-    When a task is skipped, its successors should still be executed.
+    A skipped task's `>>` downstream tasks still run.
     """
     called_tasks = []
 
@@ -257,12 +274,7 @@ async def test_base_task_execute_condition_skipped():
 
 @pytest.mark.asyncio
 async def test_exec_action_enriches_exceptions_from_overridden_exec_action():
-    """Regression: subclasses that override `_exec_action` wholesale (CmdTask,
-    HttpCheck, TcpCheck, Scaffolder, Scheduler, ...) used to lose the base
-    class's "Task: name (file:line)" exception-enrichment note, because it
-    lived inside `_exec_action` itself rather than around the call to it.
-    The enrichment must apply regardless of how `_exec_action` is overridden.
-    """
+    """The "Task: name (file:line)" note applies even when `_exec_action` is overridden."""
 
     class RaisingTask(BaseTask):
         async def _exec_action(self, ctx):
@@ -274,6 +286,51 @@ async def test_exec_action_enriches_exceptions_from_overridden_exec_action():
 
     notes = getattr(exc_info.value, "__notes__", [])
     assert any("Task: raising_task" in note for note in notes)
+
+
+class _RaisingCmdTask(CmdTask):
+    async def _exec_action(self, ctx):
+        raise ValueError("boom")
+
+
+class _RaisingCustomTask(BaseTask):
+    """A user-defined task whose own `__init__` calls `super().__init__`."""
+
+    def __init__(self, name: str):
+        super().__init__(name=name)
+
+    async def _exec_action(self, ctx):
+        raise ValueError("boom")
+
+
+def _declaration_note(task: BaseTask) -> str:
+    with pytest.raises(ValueError) as exc_info:
+        asyncio.run(task.exec_action(mock_any_context))
+    (note,) = [n for n in exc_info.value.__notes__ if n.startswith("Task: ")]
+    return note
+
+
+class TestDeclarationSiteNote:
+    """The note on a failure names the line that declared the task, not a line
+    inside zrb, however the task was constructed."""
+
+    def test_names_the_line_that_constructed_a_task_subclass(self):
+        line = inspect.currentframe().f_lineno + 1  # type: ignore[union-attr]
+        task = _RaisingCmdTask(name="declared-cmd", cmd="")
+        assert _declaration_note(task).endswith(f"({__file__}:{line})")
+
+    def test_names_the_line_that_constructed_a_user_subclass_with_its_own_init(self):
+        line = inspect.currentframe().f_lineno + 1  # type: ignore[union-attr]
+        task = _RaisingCustomTask("declared-custom")
+        assert _declaration_note(task).endswith(f"({__file__}:{line})")
+
+    def test_names_the_decorated_function_of_make_task(self):
+        @make_task(name="declared-decorated", retries=0)
+        def decorated(ctx):
+            raise ValueError("boom")
+
+        note = _declaration_note(decorated)
+        assert f"({__file__}:" in note
 
 
 class TestBaseTaskToFunction:
@@ -320,6 +377,26 @@ class TestBaseTaskToFunction:
         assert "param1" in param_names
         assert "my_param" in param_names
 
+    def test_to_function_signature_is_keyword_only(self):
+        """The signature matches the wrapper, which accepts no positional argument."""
+        import inspect
+
+        from zrb.input.str_input import StrInput
+
+        task = BaseTask(name="test_task", input=[StrInput(name="target_env")])
+        fn = task.to_function()
+        (parameter,) = fn.__signature__.parameters.values()
+        assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
+
+    def test_to_function_rejects_a_positional_call(self):
+        """A positional call fails, as the signature advertises."""
+        from zrb.input.str_input import StrInput
+
+        task = BaseTask(name="test_task", input=[StrInput(name="target_env")])
+        fn = task.to_function()
+        with pytest.raises(TypeError):
+            fn("prod")
+
     def test_to_function_signature_empty(self):
         """Test to_function signature with no inputs."""
         import inspect
@@ -329,3 +406,59 @@ class TestBaseTaskToFunction:
         sig = fn.__signature__
         assert isinstance(sig, inspect.Signature)
         assert len(sig.parameters) == 0
+
+
+@pytest.mark.asyncio
+async def test_retry_if_stops_before_burning_remaining_attempts():
+    """A failure the predicate rejects fails the task on the first attempt."""
+    attempts = []
+
+    def action(ctx):
+        attempts.append(1)
+        raise ValueError("bad credentials")
+
+    task = BaseTask(
+        name="permanent",
+        action=action,
+        retries=2,
+        retry_if=lambda e: False,
+    )
+    session = Session(shared_ctx=SharedContext())
+    session.register_task(task)
+    with pytest.raises(ValueError):
+        await task.exec_chain(session)
+    assert len(attempts) == 1
+
+
+@pytest.mark.asyncio
+async def test_retry_if_allows_retry_and_defaults_to_retrying_everything():
+    accepted = []
+    rejected = []
+
+    def make_action(sink):
+        def action(ctx):
+            sink.append(1)
+            if len(sink) < 3:
+                raise ValueError("transient")
+            return "done"
+
+        return action
+
+    retrying = BaseTask(
+        name="retrying",
+        action=make_action(accepted),
+        retries=2,
+        retry_if=lambda e: True,
+    )
+    session = Session(shared_ctx=SharedContext())
+    session.register_task(retrying)
+    assert await retrying.exec_chain(session) == "done"
+    assert len(accepted) == 3
+
+    # retry_if unset keeps the pre-existing "retry every failure" behavior.
+    default = BaseTask(name="default", action=make_action(rejected), retries=2)
+    assert default.retry_if is None
+    session2 = Session(shared_ctx=SharedContext())
+    session2.register_task(default)
+    assert await default.exec_chain(session2) == "done"
+    assert len(rejected) == 3

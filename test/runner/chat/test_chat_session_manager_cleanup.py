@@ -24,10 +24,8 @@ class TestChatSessionManagerCleanup:
 
     @pytest.mark.asyncio
     async def test_remove_session_clears_its_activity_registry_bucket(self):
-        """Removing a session must not leave its (now-empty) activity bucket
-        behind in agent_activity_registry -- one dict entry per session_id
-        ever seen would otherwise accumulate for the process's life."""
-        from zrb.llm.agent.activity import agent_activity_registry
+        """Removing a session drops its agent_activity_registry bucket."""
+        from zrb.llm.contracts.shared.agent_activity import agent_activity_registry
         from zrb.runner.chat.chat_session_manager import ChatSessionManager
 
         manager = await ChatSessionManager.get_instance()
@@ -42,11 +40,32 @@ class TestChatSessionManagerCleanup:
         assert agent_activity_registry.tracked_session_count() == before
 
     @pytest.mark.asyncio
+    async def test_remove_session_closes_its_feature_state(self):
+        """A web session never fires SESSION_END, so removal closes feature state."""
+        from zrb.contextvars import current_chat_session_id
+        from zrb.llm.contracts.shared.feature_config import FeatureSessions
+        from zrb.runner.chat.chat_session_manager import ChatSessionManager
+
+        closed: list[str] = []
+        sessions = FeatureSessions(lambda: "state", closed.append)
+        manager = await ChatSessionManager.get_instance()
+        await manager.create_session(session_id="feature-leak")
+        token = current_chat_session_id.set("feature-leak")
+        try:
+            sessions.get()
+        finally:
+            current_chat_session_id.reset(token)
+
+        await manager.remove_session("feature-leak")
+
+        assert closed == ["state"]
+
+    @pytest.mark.asyncio
     async def test_remove_session_clears_its_live_subagent_session_bucket(self):
-        """Same leak, same fix, for the "talk to a running sub-agent
-        directly" registry (live_session.py) -- it must not outlive session
-        teardown either."""
-        from zrb.llm.agent.subagent.live_session import live_subagent_session_registry
+        """Removing a session drops its live sub-agent session bucket."""
+        from zrb.llm.orchestration.subagent.live_session import (
+            live_subagent_session_registry,
+        )
         from zrb.runner.chat.chat_session_manager import ChatSessionManager
 
         manager = await ChatSessionManager.get_instance()
@@ -65,13 +84,12 @@ class TestChatSessionManagerCleanup:
     async def test_remove_session_cleans_up_its_background_shell_processes(
         self, tmp_path
     ):
-        """A background Shell(background=True) process this session started
-        must not outlive session removal -- the per-message teardown
-        deliberately skips it (it must survive across messages in the same
-        session), and full-shutdown cancellation never reached it either."""
-        from zrb.llm.tool.ambient_state import current_chat_session_id
-        from zrb.llm.tool.shell import run_shell_command
-        from zrb.llm.tool.shell_background import get_shell_background_registry
+        """A background shell process does not outlive session removal."""
+        from zrb.llm.capabilities.tool.shell import run_shell_command
+        from zrb.llm.capabilities.tool.shell.background import (
+            get_shell_background_registry,
+        )
+        from zrb.llm.contracts.shared.ambient_state import current_chat_session_id
         from zrb.runner.chat.chat_session_manager import ChatSessionManager
         from zrb.util.contextvar_scope import scoped
 
@@ -93,14 +111,12 @@ class TestChatSessionManagerCleanup:
     async def test_remove_session_does_not_kill_another_sessions_process_with_the_same_name(
         self, tmp_path
     ):
-        """Regression: `session_name` is a client-supplied display label
-        `create_session` never enforces unique -- two different, concurrently
-        active sessions CAN share one. Cleanup must key off the unique
-        session_id, never that name, or removing one session could kill a
-        same-named session's still-running background process."""
-        from zrb.llm.tool.ambient_state import current_chat_session_id
-        from zrb.llm.tool.shell import run_shell_command
-        from zrb.llm.tool.shell_background import get_shell_background_registry
+        """Cleanup keys off session_id, since `session_name` is not unique."""
+        from zrb.llm.capabilities.tool.shell import run_shell_command
+        from zrb.llm.capabilities.tool.shell.background import (
+            get_shell_background_registry,
+        )
+        from zrb.llm.contracts.shared.ambient_state import current_chat_session_id
         from zrb.runner.chat.chat_session_manager import ChatSessionManager
         from zrb.util.contextvar_scope import scoped
 
@@ -156,7 +172,6 @@ class TestChatSessionManagerCleanup:
 
         manager = await ChatSessionManager.get_instance()
 
-        # Create a session with a running task coroutine
         async def long_running():
             await asyncio.sleep(100)
 
@@ -170,7 +185,6 @@ class TestChatSessionManagerCleanup:
         # Cancel all sessions
         await manager.cancel_all_sessions()
 
-        # Verify task was cancelled
         assert task.cancelled() or task.done()
 
     def test_get_active_tasks_with_running_task(self):
@@ -200,10 +214,8 @@ class TestChatSessionManagerCleanup:
             active_tasks = manager.get_active_tasks()
             assert len(active_tasks) == 1
             assert active_tasks[0] == task
-            # Cancel the task
             task.cancel()
             loop.run_until_complete(asyncio.sleep(0))
-            # Now task should not be in active list
             active_tasks = manager.get_active_tasks()
             assert len(active_tasks) == 0
         finally:

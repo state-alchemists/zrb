@@ -1,4 +1,6 @@
-🔖 [Documentation Home](../../README.md) > [LLM](./) > LLM Chat Request Lifecycle
+🔖 [Documentation Home](../README.md) > [LLM](./) > LLM Chat Request Lifecycle
+
+> **Contributor page.** This is a code tour for people changing zrb itself: it names source files and internal classes, which change between releases. To *use* or *program* the agent, start at [the LLM docs index](./README.md). For the design behind each stage, see [Architecture](../architecture/README.md).
 
 # Anatomy of a `zrb llm chat` Request
 
@@ -29,7 +31,7 @@ flowchart TD
     Serve --> Run["src/zrb/runner/cli.py :: cli.run(argv)"]
 ```
 
-`serve_cli()` configures the root logger, then loads every `zrb_init.py` it can find walking from `cwd` up to `$HOME` (this is how task definitions in parent directories become available — see [tasks-and-lifecycle.md](../core-concepts/tasks-and-lifecycle.md#the-zrb_initpy-file)). It then calls `cli.run(sys.argv[1:])`.
+`serve_cli()` configures the root logger, loads any `ZRB_INIT_MODULES` / `ZRB_INIT_SCRIPTS`, then loads every `zrb_init.py` found between the filesystem root and `cwd`, outermost first (this is how task definitions in parent directories become available — see [tasks-and-lifecycle.md](../core-concepts/tasks-and-lifecycle.md#the-zrb_initpy-file)). It then calls `cli.run(sys.argv[1:])`.
 
 `cli` (`src/zrb/runner/cli.py`) is an `AnyGroup` populated at import time with the built-in `llm chat` task plus anything user `zrb_init.py` files registered.
 
@@ -44,7 +46,7 @@ flowchart TD
     Task -->|the resolved task| Lifecycle["src/zrb/task/base/lifecycle.py :: run_task_async()"]
 ```
 
-`Group.extract_node(["llm", "chat", "summarise this repo"])` returns the `llm_chat` task plus residual args. `run_task_async()` builds a `Session` + `SharedContext`, then enters the standard task execution lifecycle (the 5-step flow described in [architecture.md](../contributing/architecture.md#the-task-execution-lifecycle)).
+`Group.extract_node(["llm", "chat", "summarise this repo"])` returns the `llm_chat` task plus residual args. `Cli._run_task()` builds a `Session` + `SharedContext` and calls `task.run()`, which reaches `run_task_async()` and enters the standard task execution lifecycle (the 5-step flow described in [architecture.md](../contributing/architecture.md#the-task-execution-lifecycle)).
 
 For non-LLM tasks, the lifecycle ends here. For an `LLMChatTask`, the action handler delegates into the chat machinery.
 
@@ -54,21 +56,17 @@ For non-LLM tasks, the lifecycle ends here. For an `LLMChatTask`, the action han
 
 ```mermaid
 flowchart TD
-    Exec["src/zrb/llm/task/chat/execution.py :: ChatExecution.exec_action()"]
+    Exec["src/zrb/llm/orchestration/task/chat/execution.py :: ChatExecution.exec_action()"]
     Exec -->|builds the inner LLMTask inline| Build["inner LLMTask — tools, toolsets, system prompt, capabilities"]
-    Exec -->|resolves| Running["src/zrb/llm/task/chat/running.py — resolve UIs, triggers, commands"]
+    Exec -->|resolves| Running["src/zrb/llm/orchestration/task/chat/running.py → src/zrb/llm/presentation/ui/session.py — resolve UIs, triggers, commands"]
 ```
 
-`LLMChatTask` (`src/zrb/llm/task/chat/task.py`) is a plain `BaseTask` subclass
-that composes its behavior as parts (ADR-0035): `ChatExecution`
-(`execution.py`) owns `exec_action`, `ChatRunning` (`running.py`) resolves
-UIs/triggers/commands. Since 2.65.3 these are **composed attributes**
-(`self._execution`, `self._running`), not base classes.
+`LLMChatTask` (`src/zrb/llm/orchestration/task/chat/task.py`) is a plain `BaseTask` subclass that composes its behavior as parts: `ChatExecution` (`execution.py`) owns `exec_action`, `ChatRunning` (`running.py`) resolves triggers and commands and hands an interactive run to `run_interactive_session` (`ui/session.py`). Since 2.65.3 these are **composed attributes** (`self._execution`, `self._running`), not base classes.
 
 Three things happen here:
 
-1. **Build the inner `LLMTask`** with the resolved tools, toolsets, system prompt, capabilities, and history processors (inside `ChatExecution.exec_action`). Heavy collaborator: `zrb.llm.prompt.PromptManager` assembles the system prompt; `zrb.llm.skill.SkillManager`, `zrb.llm.hook.HookManager`, and `zrb.llm.agent.subagent.sub_agent_manager` contribute their respective pieces.
-2. **Resolve UIs** from `ui_factories` (or fall back to the default TUI). For `zrb llm chat`, this ends up being the prompt-toolkit UI in `src/zrb/llm/ui/default/ui.py`. See [llm-custom-ui.md](./llm-custom-ui.md) for the UI factory contract.
+1. **Build the inner `LLMTask`** with the resolved tools, toolsets, system prompt, capabilities, and history processors (inside `ChatExecution.exec_action`). Heavy collaborator: `zrb.llm.capabilities.prompt.manager.PromptManager` assembles the system prompt; `zrb.llm.capabilities.skill.SkillManager`, `zrb.llm.capabilities.hook.HookManager`, and `zrb.llm.orchestration.subagent.sub_agent_manager` contribute their respective pieces.
+2. **Resolve UIs** from `ui_factories` (or fall back to the default TUI). For `zrb llm chat`, this ends up being the prompt-toolkit UI in `src/zrb/llm/presentation/ui/default/ui.py`. See [llm-custom-ui.md](./llm-custom-ui.md) for the UI factory contract.
 3. **Wrap approval channels** — if multiple are present, in a `MultiplexApprovalChannel`. Otherwise the single channel passes through.
 
 The chat task then calls into the inner `LLMTask` execution path.
@@ -79,13 +77,13 @@ The chat task then calls into the inner `LLMTask` execution path.
 
 ```mermaid
 flowchart TD
-    Inner["src/zrb/llm/task/llm_task.py :: LLMTask._exec_action()"] --> Create["src/zrb/llm/agent/common.py :: create_agent()"]
-    Create -->|"builds a pydantic_ai.Agent"| RunAgent["src/zrb/llm/agent/run/runner.py :: run_agent()"]
+    Inner["src/zrb/llm/orchestration/task/llm_task.py :: LLMTask._exec_action()"] --> Create["src/zrb/llm/engine/agent/common.py :: create_agent()"]
+    Create -->|"builds a pydantic_ai.Agent"| RunAgent["src/zrb/llm/engine/agent/run/runner.py :: run_agent()"]
 ```
 
 `LLMTask._exec_action()` resolves dynamic attributes (model, system prompt, message), calls `create_agent()` to build a `pydantic_ai.Agent`, then enters `run_agent()`.
 
-`run_agent()` is where five agent and permission `ContextVar`s get bound: `current_ui`, `current_tool_confirmation`, `current_yolo`, `current_approval_channel`, and `current_permission_policy`. They're reset in the matching `finally`. (`current_agent_mode` is *not* bound here — it is set by the plan-mode tools.) See [maintainer-guide.md#context-propagation-internals](../contributing/maintainer-guide.md#context-propagation-internals) for the full ContextVar map.
+`run_agent()` is where the per-run agent and permission `ContextVar`s get bound — among them `current_ui`, `current_tool_confirmation`, `current_yolo`, `current_hook_manager`, `current_model`, `current_llm_limiter`, `current_agent_run_scope`, `current_approval_channel`, `current_permission_policy`, and `current_sandbox_policy`. They're bound on an `ExitStack` and reset when the run ends. The agent mode gets its own per-run scope (`enter_agent_mode_scope()`), so concurrent runs don't share plan/build state; the plan-mode tools switch it within that scope. See [Context Propagation](../technical-specs/context-propagation.md) for the full ContextVar map.
 
 ---
 
@@ -93,29 +91,23 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    Loop["src/zrb/llm/agent/run/runner.py :: _execution_loop()"] --> Sanitize["sanitize_history() — history_utils.py"]
+    Loop["src/zrb/llm/engine/agent/run/execution.py :: _execution_loop()"] --> Sanitize["sanitize_history() — history_utils.py"]
     Sanitize --> Stream["agent.run(event_stream_handler=...) — pydantic_ai"]
     Stream --> Collect["collect events and tool calls"]
     Collect -->|exception| Retry["retry_loop.py — retry, strip thinking, or give up"]
-    Collect -->|result.output / result.all_messages()| Post["sanitize_history(result) — history_utils.py"]
+    Collect -->|"result.output / result.all_messages()"| Post["sanitize_history(result) — history_utils.py"]
     Retry --> Sanitize
-    Post -->|next turn| Sanitize
+    Post -->|"deferred tool approvals, empty completion, Stop-hook continuation"| Sanitize
 ```
 
-This is the heart. Every turn:
+This is the heart. Every round of the loop:
 
-1. **Sanitize history** before the model call. Four steps in fixed order: `filter_nil_content` → `sanitize_orphaned_tool_calls` → drop empty messages → `ensure_alternating_roles`. Why each step exists, and which providers' bugs each one neutralises, is documented in [maintainer-guide.md#llm-history-sanitization-layer](../contributing/maintainer-guide.md#llm-history-sanitization-layer).
-2. **Stream events** from `pydantic_ai` via the `event_stream_handler` passed to `agent.run()` — the handler also registers the live `RunContext` on the UI, so a message sent mid-turn can be steered into this same run instead of queuing (ADR-0078). `result_output`/`run_history` come from `agent.run()`'s direct return value, not a stream-witnessed event; `_execution_loop` re-fires a synthetic `AgentRunResultEvent` through the per-event handler afterward so usage accounting keeps working. The OpenAI client also gets a runtime monkey-patch from `openai_patch.py` so it never serialises `"content": null` when there are tool calls.
+1. **Sanitize history** before the model call. Three steps in fixed order (`_SANITIZE_STEPS`): `filter_nil_content` → `sanitize_orphaned_tool_calls` → `ensure_alternating_roles`; the first two also drop messages left with no parts, so there is no separate empty-message pass. Why each step exists, and which providers' bugs each one neutralises, is documented in [LLM History Sanitization](../technical-specs/llm-history-sanitization.md).
+2. **Stream events** from `pydantic_ai` via the `event_stream_handler` passed to `agent.run()` — the handler registers the live `RunContext` on the UI, and at each checkpoint (the history has grown and ends in a model request, so the next request is about to be assembled) asks the UI to hand the ready queued messages to this same run, which is how a message typed mid-turn is read inside it instead of after it: the entry being edited and any inside its one-second grace stay in the queue, and `Ctrl+G` sends everything now (ADR-0078, ADR-0116). `result_output`/`run_history` come from `agent.run()`'s direct return value, not a stream-witnessed event; `_execution_loop` re-fires a synthetic `AgentRunResultEvent` through the per-event handler afterward so usage accounting keeps working. The OpenAI client also gets a runtime monkey-patch from `openai_patch.py` so it never serialises `"content": null` when there are tool calls.
 3. **Classify exceptions** (`error_classifier.py`) and decide whether to retry, strip thinking parts, or give up (`retry_loop.py`).
 4. **Sanitize the result history** after a successful turn so the next call sees a provider-clean message list.
 
-If the loop hits compression because the conversation exceeded `LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD` (or the message count exceeded `LLM_HISTORY_SUMMARIZATION_WINDOW`), control transfers to:
-
-```
-src/zrb/llm/summarizer/history_summarizer.py :: summarize_history()
-```
-
-…which produces a "kept" slice and runs all four sanitization steps on it before handing back. Tool-call/return pairs that get split across the compression boundary are scrubbed in step 2.
+Compression happens *before* the loop starts, in one processor pass: `run_agent()` calls `_prepare_history()`, which fires `PreCompact`, runs the agent's history processors, then fires `PostCompact`. The summarizer is one of those processors (`create_summarizer_history_processor()` in `src/zrb/llm/engine/summarizer/history_summarizer/summary_processor.py`), and one pass covers both tiers — an oversized tool result is replaced by its own summary in place, then the older turns are condensed if the conversation is still over its budget. It compresses when the conversation crosses 75% of `LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD`, or when the message count exceeds `LLM_HISTORY_SUMMARIZATION_WINDOW` (a backstop for many small messages). It keeps the newest turns that fit 40% of that threshold verbatim, archives those it replaces to `<LLM_HISTORY_DIR>/verbatim/<session>.md` word for word, drops any tool return whose call was summarized away, and re-alternates roles. When that archive write succeeds the summary names its path, so the agent can read back what the summary compressed; when it fails, the block goes out without the pointer rather than failing the turn. Any orphaned tool *call* left in the kept slice is scrubbed by step 2 on the next sanitize pass.
 
 ---
 
@@ -126,7 +118,7 @@ While the agent streams events, three side channels are active:
 ```mermaid
 flowchart LR
     Events([agent events]) --> Stream["stream_response.create_event_handler()"]
-    Events --> Hooks["HookManager.execute_hooks(NOTIFICATION)"]
+    Events --> Hooks["HookManager.execute_hooks(PRE_TOOL_USE / POST_TOOL_USE, …)"]
     Events --> Tool{"tool call?"}
     Stream --> Out["UI.append_to_output()"]
     Hooks --> Side["hook side-effects"]
@@ -134,27 +126,31 @@ flowchart LR
     Tool -->|execution| Exec["pydantic_ai runs the tool → ToolReturnPart back to history"]
 ```
 
-Tool approval flow:
-- If the tool is intrinsically interactive (e.g. `AskUserQuestion`, registered via `register_always_auto_approve`), it is auto-approved first — a separate prompt would render before the question itself (ADR-0062).
-- If `current_yolo` is `True` (or the tool is in the selective YOLO set), the tool runs immediately.
-- Otherwise the call goes through `current_tool_confirmation` (terminal) or `current_approval_channel` (remote). For HTTP chat, `MultiplexApprovalChannel` lets the SSE backend handle the prompt.
+Tool approval flow (the cascade in `agent/run/deferred_calls.py::_resolve_approval`; the first stage with a verdict wins):
+- If the tool is intrinsically interactive (e.g. `AskUserQuestion`, registered via `register_always_auto_approve`), it is auto-approved first — a separate prompt would render before the question itself.
+- Tool policies (e.g. `auto_approve(...)`, the shell-safety policy) and then the permission policy may approve or deny.
+- If the permission policy had no rule for the call, a tool the harness approves by default (the memory verbs, `ReadToolResult`, the sub-agent messages, `EnterWorktree` — `register_default_auto_approve`, populated by `apply_common_tools`) runs here. A rule that says `ask` or `deny` was already final above, so this only removes prompts nobody asked for.
+- If neither decided and `current_yolo` is `True` (or the tool is in the selective YOLO set), the tool runs.
+- A `PermissionRequest` hook may decide next.
+- When the approval channel or the terminal prompt produces an answer, the observe-only `PermissionResolved` hook fires.
+- Otherwise the call goes to `current_approval_channel` if one is set, else to `current_tool_confirmation` (the terminal prompt). For HTTP chat, `MultiplexApprovalChannel` lets the SSE backend handle the prompt. A call that neither mechanism answers is denied rather than left unresolved: every deferred approval carries a real verdict, because `DeferredToolResults` accepts only `bool`, `ToolApproved`, or `ToolDenied`.
 
-UI streaming uses `prompt_toolkit` for the default TUI; HTTP chat uses SSE. Both implement the same `AnyUI`. See `src/zrb/llm/ui/base/ui.py` for the contract; [llm-custom-ui.md](./llm-custom-ui.md) for authoring.
+UI streaming uses `prompt_toolkit` for the default TUI; HTTP chat uses SSE. Both implement the same `AnyUI`. See `src/zrb/llm/presentation/ui/any_ui/__init__.py` for the contract (`base/ui.py` is the shared base class); [llm-custom-ui.md](./llm-custom-ui.md) for authoring.
 
-Hook events fire at well-defined points (USER_PROMPT_SUBMIT, PRE_TOOL_USE, POST_TOOL_USE, POST_TOOL_USE_FAILURE, NOTIFICATION, SESSION_START, SESSION_END, …). See [hooks.md](./hooks.md) for the full event list and authoring patterns.
+Hook events fire at well-defined points (USER_PROMPT_SUBMIT, PRE_TOOL_USE, POST_TOOL_USE, POST_TOOL_USE_FAILURE, PERMISSION_REQUEST, PERMISSION_RESOLVED, NOTIFICATION, SESSION_START, SESSION_END, …). See [hooks.md](./hooks.md) for the full event list and authoring patterns.
 
-### Tracing an AGENT-type hook (journal-compliance)
+### Tracing an AGENT-type hook (the memory reviewer)
 
-The built-in journal-compliance judge (`llm/hook/journal_compliance.py`, see [hooks.md](./hooks.md#built-in-example-the-journal-compliance-judge)) is the one hook type whose builder can't live in `hook/creator.py` next to the command/prompt builders — building an agent means importing the agent subsystem, which already depends on `hook.manager` to fire `PreToolUse`/`PostToolUse`, so a direct import back would recreate that cycle. If it misbehaves, the real call path crosses that seam:
+The built-in memory reviewer (`llm/capabilities/hook/builtin/memory_reviewer.py`, see [hooks.md](./hooks.md#the-memory-reviewer)) is the one hook type whose builder can't live in `hook/execution/creator.py` next to the command/prompt builders — building an agent means importing the agent subsystem, which already depends on `hook.manager` to fire `PreToolUse`/`PostToolUse`, so a direct import back would recreate that cycle. If it misbehaves, the real call path crosses that seam:
 
-1. `journal_compliance.py::register_journal_compliance_hook` — a hook factory, seeded into every fresh `HookManager`'s `_hook_factories` (`hook/manager.py.__init__`). Builds the `HookConfig`: system prompt, `LogActivity`/`WriteJournalNote`/`SearchJournal` tools, and the `event_data.wrote_files` matcher.
-2. `agent/run/runner.py` fires `HookEvent.STOP`, computing `wrote_files` via `hook/turn_evidence.py`.
-3. `hook/manager.py::_select_inner_hook`, for `HookType.AGENT`, calls `get_agent_hook_builder()` (`hook/agent_hook_registry.py`) instead of importing the agent package directly — that's the circular-dependency seam.
-4. `agent/__init__.py` imports `agent/hook_agent.py` as an import side effect at package load, which calls `register_agent_hook_builder(create_agent_hook)`. This is *why* the registry already has a builder by the time step 3 runs in any real process (every entry point imports `zrb.llm.agent` before a hook manager ever scans).
-5. `agent/hook_agent.py::create_agent_hook` resolves `tools` (config-gated on `LLM_JOURNAL_ENABLED`) and calls `run_llm_hook` (`hook/creator.py`) — the actual LLM round-trip.
-6. Back in `hook/manager.py`: matcher evaluation (`matcher.py`), priority sort, and — since journal-compliance is `async: true` — fire-and-forget dispatch and drain/timeout handling on shutdown.
+1. `memory_reviewer.py::register_memory_reviewer_hook` — a hook factory, seeded into every fresh `HookManager`'s `_hook_factories` (`hook/manager/manager.py.__init__`). It registers three hooks: `memory-event-log` and `memory-interrupt-log` whenever `LLM_MEMORY_ENABLED` is on, each through `register_hook_config` and then swapped by `_register_log_hook` for a callable that writes the line and builds no agent (the registry does not refuse a duplicate, so `_register_log_hook` checks the name itself — a re-scan of a live manager would otherwise add a second copy); and `memory-reviewer` itself, on the `memory_reviewer` system prompt with `SearchMemory`/`Remember`/`Forget`/`Read`, when `LLM_MEMORY_REVIEWER_ENABLED` is on as well.
+2. `agent/run/runner.py` fires `HookEvent.STOP`, computing `wrote_files`, `changed_paths` (via `hook/turn_evidence.py`) and `memory_due` — true on every completed turn while `LLM_MEMORY_ENABLED` is on, whether or not the reviewer is, because the log hooks match it and the reviewer's own switch decides whether it joins them.
+3. `hook/manager/manager.py::_select_inner_hook`, for `HookType.AGENT`, calls `get_agent_hook_builder()` (`hook/agent_hook_registry.py`) instead of importing the agent package directly — that's the circular-dependency seam.
+4. `agent/__init__.py` imports `agent/hook_agent.py` from its PEP 562 `__getattr__`, so the `register_agent_hook_builder(create_agent_hook)` call fires the first time anything resolves `create_agent`, `run_agent`, `AnyToolConfirmation` or `create_summarizer_agent`. This is *why* the registry already has a builder by the time step 3 runs in any real process (every entry point resolves one of those names while building its agent, before a hook manager ever scans).
+5. `agent/hook_agent.py::create_agent_hook` resolves `tools` through `resolve_agent_hook_tools` — the memory tools live behind factories rather than the static registry — and calls `run_llm_hook` (`hook/execution/creator.py`), the actual LLM round-trip.
+6. Back in `hook/manager/manager.py`: matcher evaluation (`matcher.py`), priority sort, and — since the reviewer is `async: true` — fire-and-forget dispatch and drain/timeout handling on shutdown.
 
-A hook-only test that never imports `zrb.llm.agent` sees `get_agent_hook_builder()` return `None` at step 3 and gets a logged "agent hooks unavailable" placeholder instead — expected, not a bug.
+A hook-only test that never imports `zrb.llm.engine.agent` sees `get_agent_hook_builder()` return `None` at step 3 and gets a logged "agent hooks unavailable" placeholder instead — expected, not a bug.
 
 ---
 
@@ -162,14 +158,16 @@ A hook-only test that never imports `zrb.llm.agent` sees `get_agent_hook_builder
 
 ```mermaid
 flowchart LR
-    Save["src/zrb/llm/history_manager/file_history_manager.py :: save()"]
-    Save -->|default path| File["~/.zrb/llm/history/&lt;session_name&gt;.json"]
+    Save["src/zrb/llm/capabilities/history_manager/file_history_manager/manager.py :: save()"]
+    Save -->|default path| File["~/.zrb/llm-history/&lt;session_name&gt;.json"]
 ```
 
-After the loop terminates (success, error, or user exit):
-- The final history is sanitized one more time and persisted by the active `HistoryManager`.
-- If snapshot/rewind is enabled, `SnapshotManager` writes a checkpoint.
-- The five agent-level `ContextVar`s reset (their `finally` block in `run_agent()`).
+Persistence happens per turn, not only at exit:
+- If rewind is enabled, the UI takes a `SnapshotManager` filesystem snapshot *before* each turn (`ui/turn_snapshot.py`).
+- During a turn, `LLMTask` checkpoints the history (without a backup) at each tool-call round trip; after the turn it saves the final history, with a timestamped backup, through the active `HistoryManager` (default directory: `LLM_HISTORY_DIR`).
+- The run's `ContextVar`s reset when `run_agent()` returns.
+
+When the session ends (user exit or error):
 - Background tasks (refresh loop, system-info loop, message queue, triggers) are cancelled and awaited (`UI.cleanup_background_tasks()` in `default/lifecycle.py`).
 
 Control returns up through `LLMChatTask._exec_action` → `run_task_async` → `cli.run` → `serve_cli` → process exit.
@@ -184,21 +182,21 @@ Control returns up through `LLMChatTask._exec_action` → `run_task_async` → `
 | Task tree resolution | `src/zrb/runner/cli.py`, `src/zrb/group/{any_group,group}.py` |
 | Task execution lifecycle | `src/zrb/task/base/{execution,lifecycle,monitoring}.py` |
 | `llm chat` task definition | `src/zrb/builtin/llm/chat.py` |
-| Chat task + parts | `src/zrb/llm/task/chat/{task,running,execution}.py` |
-| Inner LLM task | `src/zrb/llm/task/llm_task.py` |
-| Agent factory | `src/zrb/llm/agent/common.py` |
-| Run loop | `src/zrb/llm/agent/run/runner.py` |
-| History sanitization | `src/zrb/llm/agent/run/history_utils.py`, `src/zrb/llm/message.py` |
-| OpenAI serializer patch | `src/zrb/llm/agent/run/openai_patch.py` |
-| Retry / error classification | `src/zrb/llm/agent/run/{retry_loop,error_classifier}.py` |
-| Compression / summarisation | `src/zrb/llm/summarizer/history_summarizer.py` |
-| Default TUI | `src/zrb/llm/ui/default/ui.py` (composes `base/ui.py` + 7 parts: lifecycle, output, confirmation, selection, message editing, agent picker, keybindings) |
+| Chat task + parts | `src/zrb/llm/orchestration/task/chat/{task,running,execution}.py` |
+| Inner LLM task | `src/zrb/llm/orchestration/task/llm_task.py` |
+| Agent factory | `src/zrb/llm/engine/agent/common.py` |
+| Run loop | `src/zrb/llm/engine/agent/run/runner.py` (`run_agent`), `src/zrb/llm/engine/agent/run/execution.py` (`_execution_loop`) |
+| History sanitization | `src/zrb/llm/engine/agent/run/history_utils.py`, `src/zrb/llm/contracts/shared/message.py` |
+| OpenAI serializer patch | `src/zrb/llm/engine/agent/run/openai_patch.py` |
+| Retry / error classification | `src/zrb/llm/engine/agent/run/{retry_loop,error_classifier}.py` |
+| Compression / summarisation | `src/zrb/llm/engine/summarizer/history_summarizer/summary_processor.py`, `src/zrb/llm/engine/summarizer/history_summarizer/summary_flow.py` |
+| Default TUI | `src/zrb/llm/presentation/ui/default/ui.py` (composes `base/ui.py` + 9 parts: lifecycle, output, confirmation, selection, message editing, agent picker, side question, keybindings, previous message history) |
 | HTTP chat UI | `src/zrb/runner/chat/http_ui.py` + SSE backend |
-| Hooks | `src/zrb/llm/hook/manager.py`, `creator.py`, `process_{io,kill}.py`, `matcher.py`, `agent_hook_registry.py`, `journal_compliance.py` |
-| Sub-agents | `src/zrb/llm/agent/subagent/` |
-| Permission policy | `src/zrb/llm/permission/` |
-| Persistence | `src/zrb/llm/history_manager/file_history_manager.py` |
-| Snapshots | `src/zrb/llm/snapshot/manager.py` |
+| Hooks | `src/zrb/llm/capabilities/hook/manager/manager.py`, `creator.py`, `process_{io,kill}.py`, `matcher.py`, `agent_hook_registry.py`, `memory_reviewer.py` |
+| Sub-agents | `src/zrb/llm/orchestration/subagent/` |
+| Permission policy | `src/zrb/llm/capabilities/permission/` |
+| Persistence | `src/zrb/llm/capabilities/history_manager/file_history_manager/` |
+| Snapshots | `src/zrb/llm/capabilities/snapshot/manager.py` |
 | ContextVars index | `src/zrb/contextvars.py` |
 
 ---
@@ -211,4 +209,4 @@ Control returns up through `LLMChatTask._exec_action` → `run_task_async` → `
 - [Tasks & Execution Lifecycle](../core-concepts/tasks-and-lifecycle.md) — the generic task lifecycle this doc layers on top of
 - [Hooks](./hooks.md), [LLM Custom UI](./llm-custom-ui.md), [LSP Support](./lsp-support.md), [MCP Support](./mcp-support.md) — extension points
 
-🔖 [Documentation Home](../../README.md) > [LLM](./) > LLM Chat Request Lifecycle
+🔖 [Documentation Home](../README.md) > [LLM](./) > LLM Chat Request Lifecycle

@@ -1,18 +1,18 @@
-"""Locks in three conventions AGENTS.md documents but nothing previously
-enforced mechanically, repo-wide:
+"""Locks in three conventions AGENTS.md documents, repo-wide:
 
 1. A part reaches its owner or a sibling only through a public property or
    method — never a raw `_private` attribute on another object (AGENTS.md's
    part-boundary rule).
 2. Business logic (everything outside the presentation layer) stays free of
-   web/TUI framework imports — `llm/ui`, `llm/app`, `runner`, and `input` are
+   web/TUI framework imports — `llm/presentation/ui`, `llm/app`, `runner`, and `input` are
    the presentation layer and are exempt; everything else (task engine, LLM
    agent/tool/permission/history/hook machinery, builtins, ...) is consumed
    by both the CLI and the web runner, so it cannot depend on either's
    framework.
 3. Every extension point (an ABC or Protocol a user implements to plug into
-   zrb) is `Any<Thing>` in `any_<thing>.py` — R9. `AnyTask`, `AnyInput`,
-   `AnyUI`, `AnyApprovalChannel`, ... are the pattern; a capability-check
+   zrb) is `Any<Thing>` in `any_<thing>.py`, or a role of one in
+   `any_<thing>/<role>.py` — R9. `AnyTask`, `AnyInput`, `AnyUI`,
+   `AnyApprovalChannel`, ... are the pattern; a capability-check
    Protocol used only for a local `isinstance` probe, or a callback-signature
    Protocol, is not an extension point (see `EXTENSION_POINT_EXCEPTIONS` and
    `_is_callable_only_protocol`).
@@ -30,7 +30,7 @@ enforced mechanically, repo-wide:
 Verified clean against the whole tree before being turned into a test: rule 1
 trips on exactly 3 legitimate patterns (`super()` delegation, the singleton
 `__new__` pattern that stashes state directly on `cls`, and one third-party
-monkeypatch in `llm/agent/run/openai_patch.py`), each handled below instead of
+monkeypatch in `llm/engine/agent/run/openai_patch.py`), each handled below instead of
 suppressed by a growing per-file allowlist. If a genuinely new exception shows
 up, extend `_PrivateAccessVisitor` or `MONKEYPATCH_EXCEPTIONS` — don't widen
 the private-name check itself, that's the whole point of the rule.
@@ -46,11 +46,11 @@ SRC = REPO_ROOT / "src" / "zrb"
 # One-off, by-name exceptions to rule 1 — see the module docstring. Keep this
 # short; if it grows, the visitor's pattern-matching is the better fix.
 MONKEYPATCH_EXCEPTIONS = {
-    "src/zrb/llm/agent/run/openai_patch.py",
+    "src/zrb/llm/engine/agent/run/openai_patch.py",
 }
 
 # Directories that ARE the presentation layer, exempt from rule 2.
-FRAMEWORK_EXEMPT_DIRS = ("llm/ui", "llm/app", "runner", "input")
+FRAMEWORK_EXEMPT_DIRS = ("llm/presentation/ui", "llm/app", "runner", "input")
 FORBIDDEN_IMPORT_PREFIXES = ("fastapi", "starlette", "prompt_toolkit")
 
 # One-off, by-name exceptions to rule 3 (R9) — see
@@ -64,14 +64,24 @@ EXTENSION_POINT_EXCEPTIONS = {
     # apply_common_tools's minimal duck-typed host requirement — no public
     # object exposes a "host: CommonToolHost" slot.
     "CommonToolHost",
-    # llm/agent/spill.py's payload store — only LocalFileStore implements it
+    # llm/engine/agent/spill.py's payload store — only LocalFileStore implements it
     # today, and default_spill_store is a hardcoded module singleton with no
     # public way to swap it yet (dead extensibility, like the old
     # LLMConfig.model_settings, which R12 found and deleted).
     "OverflowStore",
-    # run_agent_task's isinstance check for "can this UI feed the activity
-    # panel" — a capability probe, not a slot any task/UI constructor takes.
+    # Two isinstance checks — run_agent_task's "can this UI feed the activity
+    # panel", and the sub-agent messaging tool's "is this a sub-agent with a
+    # parent" — capability probes, not slots any task/UI constructor takes.
     "HasActivityTracking",
+    # llm/capabilities/tool/shell/command/output.py's narrowing of "can this UI render a command's output
+    # as one live line" — the same kind of probe: no constructor takes a
+    # "live shell UI" slot, and a UI that lacks the methods simply isn't one.
+    "_LiveShellUI",
+    # llm/contracts/util/layered_registry.py's TypeVar bound — the shape an item needs
+    # (`name`, `path`), not a slot anything takes.
+    "RegistryItem",
+    # llm/contracts/util/roster.py's TypeVar bound — likewise a shape, not a slot.
+    "RosterItem",
 }
 
 
@@ -144,8 +154,9 @@ def _forbidden_import(tree: ast.AST) -> str | None:
 
 def test_no_part_reaches_another_objects_private_state():
     """A part reaches owner/sibling state via `self._llm_task.tools` (public),
-    never `self._llm_task._tools` (private) — see AGENTS.md's "Mixin means
-    reusable" section, the paragraph on how a part reaches what it needs.
+    never `self._llm_task._tools` (private) — see
+    `docs/contributing/which-pattern.md`'s Mixin vs. part section, the
+    paragraph on how a part reaches what it needs.
     """
     offenders = {}
     for path in _iter_py_files():
@@ -164,7 +175,7 @@ def test_no_part_reaches_another_objects_private_state():
 
 def test_business_logic_stays_free_of_presentation_frameworks():
     """fastapi/starlette belong to `runner/`; prompt_toolkit belongs to
-    `llm/ui/` and `llm/app/` (and `input/`, for its own CLI prompting) — not
+    `llm/presentation/ui/` and `llm/app/` (and `input/`, for its own CLI prompting) — not
     the engine, agent, tool, or permission code both the CLI and the web
     runner drive.
     """
@@ -225,6 +236,24 @@ def _snake(name: str) -> str:
     return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s1).lower()
 
 
+def _names_its_contract(path: Path, class_name: str) -> bool:
+    """Whether *class_name* sits in the file or package role R9 names.
+
+    `Any<Thing>` is `any_<thing>.py`; a role of it is
+    `any_<thing>/<role>.py`, so `AnyUIDisplay` may sit in `any_ui/display.py`.
+    """
+    stem = _snake(class_name.removeprefix("Any"))
+    if path.name == "__init__.py":
+        return path.parent.name == f"any_{stem}"
+    if path.name == f"any_{stem}.py":
+        return True
+    for parent in path.parents:
+        prefix = parent.name.removeprefix("any_")
+        if prefix != parent.name and f"{prefix}_{path.stem}" == stem:
+            return True
+    return False
+
+
 def test_every_extension_point_is_named_any_thing_in_any_thing_py():
     """R9. An ABC/Protocol that names a slot on a public object — the thing a
     user implements to plug into zrb — is `Any<Thing>` in `any_<thing>.py`,
@@ -244,11 +273,13 @@ def test_every_extension_point_is_named_any_thing_in_any_thing_py():
                 or node.name in EXTENSION_POINT_EXCEPTIONS
             ):
                 continue
-            expected_file = f"any_{_snake(node.name.removeprefix('Any'))}.py"
-            if not node.name.startswith("Any") or path.name != expected_file:
+            if not node.name.startswith("Any") or not _names_its_contract(
+                path, node.name
+            ):
                 offenders.append(f"{path.relative_to(SRC)}:{node.lineno} {node.name}")
     assert not offenders, (
-        "Extension point(s) not named Any<Thing> in any_<thing>.py (R9): "
+        "Extension point(s) not named Any<Thing> in any_<thing>.py, or a role "
+        "in any_<thing>/<role>.py (R9): "
         f"{offenders}"
     )
 

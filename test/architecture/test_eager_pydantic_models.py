@@ -1,16 +1,16 @@
 """Keeps pydantic's model machinery out of every `import zrb`.
 
 Declaring a `BaseModel` subclass at module level is what costs: it eagerly
-loads `pydantic.main` and the schema-construction machinery behind it — worth
-~19ms on `import zrb`, paid by whichever module in the closure declares one
-first, and separate from whatever pydantic submodules are already loaded.
+loads `pydantic.main` and the schema-construction machinery behind it, paid by
+whichever module in the closure declares one first, and separate from whatever
+pydantic submodules are already loaded.
 
-The 23 `llm/tool/*.py` modules that do `from pydantic import Field` are not
-free — measured at ~31ms for `pydantic.fields` plus `pydantic.types` — but
-they do not pull `pydantic.main` or the schema-construction machinery, which
-is what this file is about. Deferring `Field` is a separate, larger question:
-it is evaluated at `def` time inside `Annotated[...]` tool signatures, so it
-cannot simply move into a function body.
+The modules under `llm/capabilities/tool/` that do `from pydantic import
+Field` are not free, but they do not pull `pydantic.main` or the
+schema-construction machinery, which is what this file is about. Deferring
+`Field` is a separate, larger question: it is evaluated at `def` time inside
+`Annotated[...]` tool signatures, so it cannot simply move into a function
+body.
 
 So the fix is never "convert the model to a dataclass" — the models here are
 pydantic on purpose, and two of them (`web_schema/token.py`'s

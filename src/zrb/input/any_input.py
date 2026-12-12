@@ -1,8 +1,6 @@
 """Interface every Zrb task input implements.
 
-Docstrings here are the contract. `inspect.getdoc` walks the MRO, so concrete
-inputs (`StrInput`, `BoolInput`, ...) inherit these descriptions and only need
-their own docstring where behaviour actually differs.
+Concrete inputs inherit these docstrings via `inspect.getdoc`.
 """
 
 from abc import ABC, abstractmethod
@@ -46,7 +44,7 @@ class AnyInput(ABC):
     @property
     @abstractmethod
     def is_secret(self) -> bool:
-        """Whether the input value considered as secret value."""
+        """Whether the input's value is treated as a secret."""
 
     @property
     @abstractmethod

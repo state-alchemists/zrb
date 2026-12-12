@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../../README.md) > [Core Concepts](./) > Tasks & Execution Lifecycle
+🔖 [Documentation Home](../README.md) > [Core Concepts](./) > Tasks & Execution Lifecycle
 
 # Tasks & Execution Lifecycle
 
@@ -13,13 +13,14 @@ A `Task` is the fundamental unit of work in Zrb. It represents a discrete action
 - [Execution Dependencies](#execution-dependencies-upstreams)
 - [Flow Control](#flow-control-successors-fallbacks-and-conditions)
 - [The Execution Lifecycle](#the-execution-lifecycle-how-it-works)
+- [Running a Task from Python](#running-a-task-from-python)
 - [Quick Reference](#quick-reference)
 
 ---
 
 ## The `zrb_init.py` File
 
-This is your magic file. When you run `zrb`, it searches for `zrb_init.py` in the current directory and then recursively in all parent directories up to the filesystem root. This creates a powerful inheritance system where tasks defined in a parent directory are available to all its subdirectories.
+This is the file zrb reads first. When you run `zrb`, it searches for `zrb_init.py` in the current directory and then recursively in all parent directories up to the filesystem root. Tasks defined in a parent directory are therefore available to every subdirectory.
 
 ```mermaid
 flowchart LR
@@ -99,7 +100,7 @@ build = cli.add_task(
 )
 ```
 
-`color` accepts standard SGR color codes. Common values: `31` red, `32` green, `33` yellow, `34` blue, `35` magenta, `36` cyan (plus `90`-`97` for bright variants). Values outside this set are silently ignored (no color applied). When `None` (default), Zrb assigns a color automatically based on the task's position in the pipeline.
+`color` accepts standard SGR color codes. Common values: `31` red, `32` green, `33` yellow, `34` blue, `35` magenta, `36` cyan (plus `90`-`97` for bright variants). Values outside this set are silently ignored (no color applied). When `None` (default), Zrb assigns one automatically from a rotating palette.
 
 ---
 
@@ -117,13 +118,14 @@ from zrb import cli, CmdTask
 task_a = cli.add_task(CmdTask(name="task-a", cmd="echo A"))
 task_b = cli.add_task(CmdTask(name="task-b", cmd="echo B"))
 task_c = cli.add_task(CmdTask(name="task-c", cmd="echo C"))
+task_d = cli.add_task(CmdTask(name="task-d", cmd="echo D"))
 
 # task_a runs before task_b
 task_a >> task_b 
 # Equivalent to: task_b << task_a
 
 # A task can trigger multiple downstreams:
-task_b >> [task_c, other_task]
+task_b >> [task_c, task_d]
 
 # Multiple tasks can trigger a single downstream:
 task_c << [task_a, task_b]
@@ -145,19 +147,33 @@ task_c = cli.add_task(
 )
 ```
 
+### Method C: `append_*` After Construction
+
+Every edge also has a method, useful when the other task is defined later or in another module. Each takes one task or a list, and skips a task already present:
+
+```python
+task_c.append_upstream([task_a, task_b])
+task_c.append_successor(notify)
+task_c.append_fallback(rollback)
+task_c.append_readiness_check(check_port)
+```
+
 ---
 
 ## Flow Control: Successors, Fallbacks, and Conditions
 
 ### Conditional Execution (`execute_condition`)
 
-If `execute_condition` evaluates to `False`, the task skips its action but gracefully unblocks its downstreams.
+If `execute_condition` evaluates to `False`, the task skips its action but gracefully unblocks its downstreams. Its `successor` tasks are skipped along with it — never run — and because a skipped task satisfies `allow_run_downstream`, anything waiting on one of those successors still resolves instead of hanging. A skipped task is not run later either, whichever upstream reaches it next, and a task that already started is never marked skipped over its own outcome.
 
 ```python
+from zrb import Env, cli, make_task
+
 @make_task(
     name="deploy",
     group=cli,
-    # Can be a boolean, f-string, or callable
+    env=Env(name="ENVIRONMENT", default="development"),
+    # Can be a boolean, a Tpl template, or a callable taking ctx
     execute_condition=lambda ctx: ctx.env.ENVIRONMENT == "production"
 )
 def deploy_app(ctx): ...
@@ -168,6 +184,8 @@ def deploy_app(ctx): ...
 Tasks that execute *only if* the main task completes successfully.
 
 ```python
+from zrb import cli, CmdTask, Task
+
 notify_success = Task(name="notify", action=lambda ctx: print("Success!"))
 
 main_job = cli.add_task(
@@ -180,6 +198,8 @@ main_job = cli.add_task(
 Tasks that execute *only if* the main task fails permanently.
 
 ```python
+from zrb import cli, CmdTask
+
 alert = CmdTask(name="alert", cmd="echo 'CRITICAL FAILURE'")
 
 flaky_job = cli.add_task(
@@ -192,6 +212,8 @@ flaky_job = cli.add_task(
     )
 )
 ```
+
+A fallback belongs to the task that names it. Two tasks may name the same fallback, and it then runs for whichever of them fails, no matter which one finishes first; a task that succeeds only writes off its own claim on it.
 
 ---
 
@@ -224,6 +246,32 @@ flowchart TB
 
 ---
 
+## Running a Task from Python
+
+A task can run without the CLI. All three forms run its upstreams first, in a new session unless you pass one:
+
+```python
+from zrb import StrInput, Task
+
+greet = Task(
+    name="greet",
+    input=StrInput("user-name", default="world"),
+    action=lambda ctx: f"Hello, {ctx.input.user_name}",
+)
+
+greet.run(kwargs={"user-name": "Ann"})          # typed values, keyed by input name
+greet.run(str_kwargs={"user-name": "Ann"})      # strings, parsed as CLI values
+await greet.async_run(kwargs={"user-name": "Ann"})  # inside a running event loop
+
+greet_fn = greet.to_function()   # a plain function: greet_fn(user_name="Ann")
+```
+
+`run` uses `asyncio.run()`, so it raises inside an already running loop; use `async_run` there. `run` returns `None` on Ctrl+C instead of raising. `to_function()` takes one snake_case keyword per input, upstreams' included, and carries a generated signature and docstring.
+
+`task.inputs` and `task.envs` include those inherited from upstreams; `task.own_inputs` and `task.own_envs` list only the ones declared on the task itself.
+
+---
+
 ## Quick Reference
 
 | Task Creation | Syntax |
@@ -246,4 +294,4 @@ flowchart TB
 
 ---
 
-🔖 [Documentation Home](../../README.md) > [Core Concepts](./) > Tasks & Execution Lifecycle
+🔖 [Documentation Home](../README.md) > [Core Concepts](./) > Tasks & Execution Lifecycle

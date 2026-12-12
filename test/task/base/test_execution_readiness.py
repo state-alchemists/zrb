@@ -3,23 +3,20 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from zrb.config.config import CFG
 from zrb.context.any_context import AnyContext
+from zrb.llm.orchestration.task.chat.task import LLMChatTask
+from zrb.llm.orchestration.task.llm_task import LLMTask
 from zrb.session.any_session import AnySession
 from zrb.task.base.base_task import BaseTask
 from zrb.task.base.execution import BaseTaskExecution
+from zrb.task.cmd_task import CmdTask
 from zrb.task_status.task_status import TaskStatus
 
 
 @pytest.mark.asyncio
 async def test_readiness_check_exception_fails_fast_beside_a_polling_check():
-    """One failing check fails the task even when a sibling never returns.
-
-    Regression: gathering the checks with return_exceptions=True waited for all
-    of them. Readiness checks poll until they succeed (HttpCheck/TcpCheck never
-    return on their own), so the failure never surfaced and the run hung — the
-    exact hazard the fail-fast path below exists to avoid. The polling sibling
-    must be cancelled instead.
-    """
+    """One failing check fails the task even when a sibling check never returns."""
     never = asyncio.Event()
     polling_cancelled = asyncio.Event()
 
@@ -117,13 +114,7 @@ async def test_incomplete_readiness_check_fails_task_instead_of_hanging():
 
 @pytest.mark.asyncio
 async def test_readiness_failure_runs_fallbacks_and_skips_successors():
-    """Readiness failure is a permanent failure — fallbacks must fire.
-
-    The retry loop pairs mark_as_permanently_failed with skip_successors +
-    execute_fallbacks; the readiness fail-fast path must do the same, or a
-    `fallback=` on a server task silently never runs when the readiness check
-    (rather than the action) is what dies.
-    """
+    """Readiness failure is a permanent failure: fallbacks run, successors are skipped."""
     check_task = BaseTask(name="check_task")
     check_task.exec_chain = AsyncMock(side_effect=ValueError("port closed"))
 
@@ -174,13 +165,7 @@ async def test_readiness_failure_runs_fallbacks_and_skips_successors():
 
 @pytest.mark.asyncio
 async def test_readiness_failure_surfaces_action_error_without_rerunning_fallbacks():
-    """When the action itself crashed, its error is the root cause.
-
-    The retry loop's terminal path already marked the task permanently failed
-    and ran the fallbacks — the readiness fail-fast path must not run them a
-    second time, and must raise the action's exception (not the readiness
-    symptom).
-    """
+    """When the action itself crashed, its error is raised and fallbacks run once."""
     check_task = BaseTask(name="check_task")
     check_task.exec_chain = AsyncMock(side_effect=ValueError("port closed"))
 
@@ -226,13 +211,7 @@ async def test_readiness_failure_surfaces_action_error_without_rerunning_fallbac
 
 @pytest.mark.asyncio
 async def test_readiness_failure_after_completed_action_does_not_run_fallbacks():
-    """A completed action already ran its successors and skipped its fallbacks.
-
-    When readiness then fails (short action + broken check), stacking
-    mark_as_permanently_failed on a completed task and firing fallbacks AFTER
-    the successors would be contradictory. The readiness error still
-    propagates so the run fails visibly.
-    """
+    """A completed action keeps its outcome; the readiness error still propagates."""
     check_task = BaseTask(name="check_task")
     check_task.exec_chain = AsyncMock(side_effect=ValueError("port closed"))
 
@@ -284,12 +263,7 @@ async def test_readiness_failure_after_completed_action_does_not_run_fallbacks()
 
 @pytest.mark.asyncio
 async def test_diamond_upstreams_run_readiness_task_once():
-    """Two upstreams completing in the same tick must not double-run the task.
-
-    `is_started` must be set before the readiness path's first suspension
-    point. Set it only inside the created action task and both upstream chains
-    pass `is_allowed_to_run`, running the action twice concurrently.
-    """
+    """Two upstreams completing in the same tick must not double-run the task."""
     executions = []
 
     check = BaseTask(name="check", action=lambda ctx: "ok")
@@ -306,3 +280,101 @@ async def test_diamond_upstreams_run_readiness_task_once():
     await d.async_run()
 
     assert executions == ["d"]
+
+
+@pytest.mark.asyncio
+async def test_initial_readiness_wait_is_bounded_by_task_readiness_timeout():
+    """A readiness check that never returns fails the task instead of hanging."""
+    never = asyncio.Event()
+
+    async def poll_forever(_session):
+        await never.wait()
+
+    polling_check = BaseTask(name="polling_check")
+    polling_check.exec_chain = poll_forever
+
+    task = BaseTask(
+        name="task",
+        readiness_check=polling_check,
+        readiness_check_delay=0,
+        readiness_timeout=1,
+    )
+    execution = BaseTaskExecution(task)
+
+    session = MagicMock(spec=AnySession)
+    session.is_terminated = False
+
+    ctx = MagicMock(spec=AnyContext)
+    ctx.xcom = MagicMock()
+    ctx.xcom.get.return_value = None
+
+    task_status = MagicMock(spec=TaskStatus)
+    task_status.is_permanently_failed = False
+    task_status.is_completed = False
+    session.get_task_status.side_effect = lambda t: (
+        task_status if t is task else MagicMock(spec=TaskStatus)
+    )
+
+    with patch.object(task, "get_ctx", return_value=ctx):
+        with patch.object(
+            execution,
+            "execute_action_with_retry",
+            new=AsyncMock(return_value="result"),
+        ):
+            with pytest.raises(asyncio.TimeoutError):
+                await asyncio.wait_for(
+                    execution.execute_action_until_ready(session), timeout=10
+                )
+
+    task_status.mark_as_ready.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_unset_readiness_timeout_falls_back_to_cfg():
+    """`readiness_timeout=None` reads CFG.TASK_READINESS_TIMEOUT (ms -> s)."""
+    task = BaseTask(name="task")
+
+    with patch("zrb.task.base.base_task.CFG") as mock_cfg:
+        mock_cfg.TASK_READINESS_TIMEOUT = 90000
+        assert task.readiness_timeout == 90
+
+    explicit = BaseTask(name="explicit", readiness_timeout=5)
+    assert explicit.readiness_timeout == 5
+
+
+@pytest.mark.parametrize(
+    "task_factory",
+    [
+        pytest.param(lambda: BaseTask(name="t"), id="BaseTask"),
+        pytest.param(lambda: CmdTask(name="t"), id="CmdTask"),
+        pytest.param(lambda: LLMTask(name="t"), id="LLMTask"),
+        pytest.param(lambda: LLMChatTask(name="t"), id="LLMChatTask"),
+    ],
+)
+def test_cfg_readiness_timeout_reaches_every_task_class(task_factory):
+    """`ZRB_TASK_READINESS_TIMEOUT` applies to every task class, not just BaseTask."""
+    task = task_factory()
+
+    with patch("zrb.task.base.base_task.CFG") as mock_cfg:
+        mock_cfg.TASK_READINESS_TIMEOUT = 90000
+        assert task.readiness_timeout == 90
+
+
+def test_default_readiness_timeout_is_finite():
+    """The shipped default caps the wait instead of disabling it."""
+    assert CFG.TASK_READINESS_TIMEOUT > 0
+
+
+def test_tasks_sharing_a_readiness_check_both_become_ready():
+    """The second task waits for the check the first one started."""
+
+    async def slow_check(_ctx):
+        await asyncio.sleep(0.2)
+        return True
+
+    check = BaseTask(name="db-ready", action=slow_check)
+    a = BaseTask(name="a", action="a", readiness_check=check, retries=0)
+    b = BaseTask(name="b", action="b", readiness_check=check, retries=0)
+    main = BaseTask(name="main", upstream=[a, b], action="main ok", retries=0)
+
+    assert main.run() == "main ok"

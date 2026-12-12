@@ -6,13 +6,26 @@ A `Group` is one word in a command line. Nesting groups nests the words, so
 the same task object can appear under two names without being redefined.
 """
 
-from typing import Any, TypeVar
+from typing import Any, NamedTuple, TypeVar
 
 from zrb.group.any_group import AnyGroup, NodeNotFoundError
 from zrb.task.any_task import AnyTask
+from zrb.task.lazy_task import resolve_task
 from zrb.util.string.suggestion import format_suggestion
 
 _T = TypeVar("_T", bound=AnyTask)
+
+
+class TaskReplacement(NamedTuple):
+    """A registration that overwrote an earlier task under the same alias.
+
+    Recorded by `Group.add_task` so startup diagnostics can tell an intended
+    built-in shadow from two project tasks colliding.
+    """
+
+    alias: str
+    replaced: AnyTask
+    replacement: AnyTask
 
 
 class Group(AnyGroup):
@@ -27,8 +40,7 @@ class Group(AnyGroup):
         db.add_task(Task(name="migrate", action=lambda ctx: ...))
         # -> zrb db migrate
 
-    `subgroups` and `subtasks` are returned alphabetically by alias, which is
-    what makes `--help` output stable rather than insertion-ordered.
+    `subgroups` and `subtasks` are sorted by alias so `--help` output is stable.
     """
 
     def __init__(
@@ -46,6 +58,8 @@ class Group(AnyGroup):
         self._description = description
         self._groups: dict[str, AnyGroup] = {}
         self._tasks: dict[str, AnyTask] = {}
+        # Aliases add_task overwrote; read only by startup diagnostics.
+        self.replacements: list[TaskReplacement] = []
 
     def __repr__(self):
         return f"<{self.__class__.__name__} name={self._name}>"
@@ -93,7 +107,19 @@ class Group(AnyGroup):
         Returns:
             The registered group — the newly built one when *group* was a
             string, otherwise *group* itself.
+
+        Raises:
+            TypeError: *group* is neither an `AnyGroup` nor a string.
         """
+        # zrb_init.py is not type-checked.
+        if not isinstance(
+            group, (AnyGroup, str)
+        ):  # pyright: ignore[reportUnnecessaryIsInstance]
+            raise TypeError(
+                f"add_group expects a Group or a str, got "
+                f"{type(group).__name__}. A string is shorthand for "
+                f"Group(that_string)."
+            )
         real_group = Group(group) if isinstance(group, str) else group
         alias = alias if alias is not None else real_group.name
         self._groups[alias] = real_group
@@ -102,13 +128,9 @@ class Group(AnyGroup):
     def add_task(self, task: _T, alias: str | None = None) -> _T:
         """Register *task* under this group and return it, so calls can chain.
 
-        Registering a second task under an alias already in use **replaces**
-        the first, silently and by design: it is how a project shadows a
-        built-in, as [CI/CD](../../docs/advanced-topics/ci-cd.md) describes for
-        `zrb test` and `zrb lint`. The flip side is that two of your own tasks
-        sharing a name means the later one wins with no warning — if a task
-        seems to have vanished, look for a duplicate `name=` before anything
-        else.
+        A second task under an alias already in use silently replaces the
+        first; that is how a project shadows a built-in. Each replacement is
+        logged on `replacements` for startup diagnostics.
 
         Args:
             task: The task to expose.
@@ -117,23 +139,26 @@ class Group(AnyGroup):
 
         Returns:
             *task*, unchanged.
+
+        Raises:
+            TypeError: *task* is not an `AnyTask`.
         """
+        # zrb_init.py is not type-checked.
+        if not isinstance(
+            task, AnyTask
+        ):  # pyright: ignore[reportUnnecessaryIsInstance]
+            raise TypeError(_wrong_task_type_message(task))
         alias = alias if alias is not None else task.name
+        replaced = self._tasks.get(alias)
+        if replaced is not None and replaced is not task:
+            self.replacements.append(TaskReplacement(alias, replaced, task))
         self._tasks[alias] = task
         return task
 
     def _remove_registered(
         self, items: dict[str, Any], target: Any, item_type: type, label: str
     ) -> dict[str, Any]:
-        """Shared object/alias/name removal logic for remove_group/remove_task.
-
-        A string `target` is matched against aliases first and against
-        registered-item *names* second, so an alias always wins when the two
-        disagree.
-
-        Raises:
-            ValueError: Nothing matched, so the call would silently do nothing.
-        """
+        """Remove *target* by object, else by alias, else by name."""
         original_len = len(items)
         if isinstance(target, item_type):
             new_items = {
@@ -144,13 +169,11 @@ class Group(AnyGroup):
             if len(new_items) == original_len:
                 raise ValueError(f"Cannot remove {label} {target} from {self}")
             return new_items
-        # target is string, try to remove by alias
         new_items = {
             alias: existing for alias, existing in items.items() if alias != target
         }
         if len(new_items) < original_len:
             return new_items
-        # if alias removal didn't work, try to remove by name
         new_items = {
             alias: existing
             for alias, existing in items.items()
@@ -163,22 +186,20 @@ class Group(AnyGroup):
     def remove_group(self, group: "AnyGroup | str"):
         """Unregister a subgroup, by object, by alias, or by name.
 
-        A string is matched against aliases first and against group *names*
-        second, so an alias always wins when the two disagree.
+        A string matches aliases before names.
 
         Raises:
-            ValueError: Nothing matched, so the call would silently do nothing.
+            ValueError: Nothing matched.
         """
         self._groups = self._remove_registered(self._groups, group, AnyGroup, "group")
 
     def remove_task(self, task: "AnyTask | str"):
         """Unregister a task, by object, by alias, or by name.
 
-        A string is matched against aliases first and against task *names*
-        second, so an alias always wins when the two disagree.
+        A string matches aliases before names.
 
         Raises:
-            ValueError: Nothing matched, so the call would silently do nothing.
+            ValueError: Nothing matched.
         """
         self._tasks = self._remove_registered(self._tasks, task, AnyTask, "task")
 
@@ -213,7 +234,7 @@ class Group(AnyGroup):
         return {
             alias: subtask
             for alias, subtask in self.subtasks.items()
-            if not web_only or (web_only and not subtask.cli_only)
+            if not web_only or not subtask.is_cli_only
         }
 
     def get_all_subtasks(self, web_only: bool = False) -> list[AnyTask]:
@@ -221,7 +242,7 @@ class Group(AnyGroup):
         subtasks = [
             subtask
             for subtask in self.subtasks.values()
-            if not web_only or (web_only and not subtask.cli_only)
+            if not web_only or not subtask.is_cli_only
         ]
         for subgroup in self.subgroups.values():
             subtasks += subgroup.get_all_subtasks(web_only)
@@ -244,31 +265,18 @@ class Group(AnyGroup):
         Raises:
             NodeNotFoundError: If no matching task or group is found for a
                 given argument.
+
+        A `LazyTask` reached on the path is resolved before returning, so this
+        is the single point where a command line turns into the real task and
+        the module that declares it loads.
         """
         node: "AnyGroup | AnyTask" = self
-        node_path = []
-        residual_args = []
+        node_path: list[str] = []
+        residual_args: list[str] = []
         for index, name in enumerate(args):
-            task = node.get_task_by_alias(name)
-            if web_only and task is not None and task.cli_only:
-                task = None
-            group = node.get_group_by_alias(name)
-            # Only ignore empty groups if web_only is True
-            if (
-                group is not None
-                and web_only
-                and len(group.get_all_subtasks(web_only)) == 0
-            ):
-                group = None
+            task, group = _match_task_and_group(node, name, web_only)
             if task is None and group is None:
-                # `node` is always a group here: the loop breaks as soon as
-                # it resolves to a task. The isinstance narrows it for the
-                # type checker, which cannot see that from the loop body.
-                candidates = (
-                    sorted([*node.subtasks, *node.subgroups])
-                    if isinstance(node, AnyGroup)
-                    else []
-                )
+                candidates: list[str] = sorted([*node.subtasks, *node.subgroups])
                 raise NodeNotFoundError(
                     f"Invalid subcommand: {self.name} {' '.join(args)}."
                     f"{format_suggestion(name, candidates)}"
@@ -285,4 +293,39 @@ class Group(AnyGroup):
                 node = task
                 residual_args = args[index + 1 :]
                 break
+        if isinstance(node, AnyTask):
+            node = resolve_task(node)
         return node, node_path, residual_args
+
+
+def _match_task_and_group(
+    node: "AnyGroup", name: str, web_only: bool
+) -> "tuple[AnyTask | None, AnyGroup | None]":
+    """The task and group *node* offers under *name*, with the web-only filter applied.
+
+    *node* is always a group: looking a name up is what turns the command line
+    into the next node. Either result may be None: a name can be a task, a
+    group, both, or neither.
+    """
+    task = node.get_task_by_alias(name)
+    if web_only and task is not None and task.is_cli_only:
+        task = None
+    group = node.get_group_by_alias(name)
+    if group is not None and web_only and len(group.get_all_subtasks(web_only)) == 0:
+        group = None
+    return task, group
+
+
+def _wrong_task_type_message(task: Any) -> str:
+    """Name what was passed, and the nearest thing that would have worked."""
+    got = type(task).__name__
+    if callable(task):
+        return (
+            f"add_task expects a Task, got a bare {got}. Wrap it with the "
+            "@make_task decorator (`from zrb import make_task`), or build a "
+            "Task explicitly: Task(name=..., action=your_function)."
+        )
+    return (
+        f"add_task expects a Task, got {got}. Build one first, e.g. "
+        "CmdTask(name=..., cmd=...) or Task(name=..., action=...)."
+    )

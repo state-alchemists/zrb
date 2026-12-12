@@ -1,13 +1,17 @@
+import os
 import sys
 from typing import Any
 
 from zrb.config.config import CFG
-from zrb.config.web_auth_config import WebAuthConfig, web_auth_config
+from zrb.config.web_auth_config import web_auth_config
 from zrb.context.any_context import AnyContext
+from zrb.context.any_shared_context import AnySharedContext
 from zrb.context.shared_context import SharedContext
 from zrb.group.any_group import AnyGroup
 from zrb.group.group import Group
-from zrb.runner.common_util import get_task_str_kwargs
+from zrb.group.root_group import set_root_group
+from zrb.runner.common_util import HELP_FLAGS, get_residual_args, get_task_str_kwargs
+from zrb.runner.web_bind import refuse_insecure_bind
 from zrb.session.session import Session
 from zrb.session_state_logger.session_state_logger_factory import session_state_logger
 from zrb.task.any_task import AnyTask
@@ -16,25 +20,15 @@ from zrb.util.cli.style import (
     stylize_highlight,
     stylize_muted,
     stylize_section_header,
-    stylize_warning,
 )
-from zrb.util.string.conversion import double_quote
+from zrb.util.string.conversion import shell_quote
 
 
 class Cli(Group):
-    """The root command group, and the entry point `zrb` dispatches through.
-
-    Import the ready-made `cli` singleton rather than constructing this — a
-    second instance holds a separate task tree that nothing runs.
-    """
+    """The root command group `zrb` dispatches through. Use the `cli` singleton."""
 
     def __init__(self):
-        """Build the root group.
-
-        Takes no arguments: `name`, `description`, and `banner` are read from
-        config on each access rather than fixed at construction, so changing
-        `ROOT_GROUP_NAME` is reflected without rebuilding the tree.
-        """
+        """Build the root group; `name`, `description` and `banner` are read from CFG."""
         super().__init__(name="_zrb")
 
     @property
@@ -67,22 +61,25 @@ class Cli(Group):
         if isinstance(node, AnyGroup):
             self._show_group_info(node)
             return
-        if "h" in str_kwargs or "help" in str_kwargs:
+        if HELP_FLAGS & str_kwargs.keys():
             self._show_task_info(node)
             return
         task_str_kwargs = get_task_str_kwargs(
             task=node, str_args=str_args, str_kwargs=str_kwargs, cli_mode=True
         )
+        residual_args = get_residual_args(node, str_args, str_kwargs)
         session = None
         try:
-            result, session = self._run_task(node, str_args, task_str_kwargs)
+            result, session = self._run_task(node, residual_args, task_str_kwargs)
             if result is not None:
                 print(result)
             return result
         finally:
-            run_command = self._get_run_command(node, node_path, task_str_kwargs)
+            shared_ctx = session.shared_ctx if session is not None else None
+            run_command = self._get_run_command(
+                node, node_path, task_str_kwargs, shared_ctx
+            )
             self._print_run_command(run_command)
-            # Print conversation name at the very end (for LLM chat tasks)
             self.print_conversation_name(node, session)
 
     def _print_run_command(self, run_command: str):
@@ -115,23 +112,48 @@ class Cli(Group):
         task: AnyTask,
         node_path: list[str],
         task_str_kwargs: dict[str, str],
+        shared_ctx: AnySharedContext | None = None,
     ) -> str:
         parts = [self.name] + node_path
-        secret_input_names = {
-            task_input.name for task_input in task.inputs if task_input.is_secret
-        }
+        # A default may read a sibling input or an environment variable, so
+        # resolve it against the completed run when there is one. The fallback
+        # keeps those inputs too: this helper only runs when the task already
+        # resolved, and the hint must not be able to fail the run it describes.
+        context = shared_ctx or SharedContext(
+            input=dict(task_str_kwargs), env=dict(os.environ)
+        )
+        # Secrets never echo; an empty value whose default is also empty says
+        # nothing, while an empty value overriding a real default must stay.
+        omitted = set()
+        for task_input in task.inputs:
+            if task_input.is_secret:
+                omitted.add(task_input.name)
+                continue
+            if task_str_kwargs.get(task_input.name) != "":
+                continue
+            try:
+                default = task_input.get_default_str(context)
+            except (AttributeError, KeyError, TypeError, ValueError):
+                # The run took the explicit empty value and never evaluated
+                # this default. Keep the empty value so the hint reproduces it.
+                continue
+            if default == "":
+                omitted.add(task_input.name)
         parts += [
             self.get_run_command_param(key, val)
             for key, val in task_str_kwargs.items()
-            if key not in secret_input_names
+            if key not in omitted
         ]
         return " ".join(parts)
 
     def get_run_command_param(self, key: str, val: str) -> str:
-        """Format a single ``--key val`` CLI param, quoting `val` if needed."""
-        if '"' in val or "'" in val or " " in val or val == "":
-            return f"--{key} {double_quote(val)}"
-        return f"--{key} {val}"
+        """Format a single ``--key val`` CLI param, quoting `val` so the command
+        a reader copies runs the same value this run did.
+
+        The hint is printed to be copy-pasted, so a value like `a;b` or
+        `$(whoami)` has to survive the shell it is pasted into.
+        """
+        return f"--{key} {shell_quote(val)}"
 
     def _run_task(
         self, task: AnyTask, args: list[str], run_kwargs: dict[str, str]
@@ -139,6 +161,11 @@ class Cli(Group):
         shared_ctx = SharedContext(args=args)
         session = Session(shared_ctx=shared_ctx, root_group=self)
         result = task.run(session, str_kwargs=run_kwargs)
+        status = session.get_task_status(task)
+        if not (status.is_completed or status.is_skipped):
+            # `run()` absorbs an interrupt and returns None for library
+            # callers; the shell must still see a stopped run as a failure.
+            raise KeyboardInterrupt
         return result, session
 
     def _show_task_info(self, task: AnyTask):
@@ -184,37 +211,47 @@ class Cli(Group):
     def _extract_kwargs_from_args(
         self, args: list[str]
     ) -> tuple[dict[str, Any], list[str]]:
-        residual_args = []  # To store positional arguments
-        kwargs = {}  # To store options as a dictionary
+        residual_args = []
+        kwargs = {}
         i = 0
         while i < len(args):
             arg = args[i]
             if arg.startswith("--"):
-                # Handle key-value pairs like --keyword=value
                 if "=" in arg:
                     key, value = arg[2:].split("=", 1)
                     kwargs[key] = value
                 else:
-                    # Handle flags like --this followed by a value or set to True
+                    # `--key value`, or a bare `--flag` when no value follows.
+                    # Like argparse, a negative number is a value, any other
+                    # dash-prefixed word a flag (`--key=-x` passes one).
                     key = arg[2:]
-                    # Check if the next item is a value or another flag
-                    if i + 1 < len(args) and not args[i + 1].startswith("-"):
+                    if i + 1 < len(args) and _is_value(args[i + 1]):
                         kwargs[key] = args[i + 1]
-                        i += 1  # Skip the next argument as it's a value
+                        i += 1
                     else:
                         kwargs[key] = "true"
             elif arg.startswith("-"):
-                # Handle short flags like -t or -n
-                key = arg[1:]
-                kwargs[key] = "true"
+                kwargs[arg[1:]] = "true"
             else:
-                # Anything else is considered a positional argument
                 residual_args.append(arg)
             i += 1
         return kwargs, residual_args
 
 
+def _is_value(arg: str) -> bool:
+    if not arg.startswith("-"):
+        return True
+    try:
+        float(arg)
+    except ValueError:
+        return False
+    return True
+
+
 cli = Cli()
+# The tree the task tools walk, registered where it is built: `zrb.llm` reads it
+# through `zrb.group.root_group` rather than importing this module.
+set_root_group(cli)
 
 
 @make_task(name="version", description="🌟 Get current version", retries=0, group=cli)
@@ -239,12 +276,11 @@ async def start_server(_: AnyContext):
     # lazy: heavy third-party
     from uvicorn import Config, Server
 
-    # lazy: zrb internal (heavy via transitive) — pulls in fastapi + the full
-    # web route tree; keep it off the CLI-only import path.
+    # lazy: transitively heavy via internal — pulls in fastapi + the web routes
     from zrb.runner.web_app import configure_uvicorn_logging, create_web_app
 
     configure_uvicorn_logging()
-    _warn_if_insecure_bind(CFG.WEB_HTTP_HOST, web_auth_config)
+    refuse_insecure_bind(CFG.WEB_HTTP_HOST, web_auth_config)
     app = create_web_app(cli, web_auth_config, session_state_logger)
     server = Server(
         Config(
@@ -256,45 +292,3 @@ async def start_server(_: AnyContext):
         )
     )
     await server.serve()
-
-
-_LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
-
-
-def _warn_if_insecure_bind(host: str, auth_config: WebAuthConfig) -> None:
-    """Warn (never refuse) when a network-exposed bind is not actually safe.
-
-    A non-loopback bind is a legitimate, intentional choice for LAN/container
-    deployments, so this never blocks startup — it only makes the risk
-    impossible to miss. Inspect the effective auth object because callers may
-    override the CFG-backed defaults programmatically.
-    """
-    if host in _LOOPBACK_HOSTS:
-        return
-    if not auth_config.enable_auth:
-        print(
-            stylize_warning(
-                f"\nWarning: binding to '{host}' without authentication "
-                "(WEB_AUTH_ENABLED=off) exposes task execution to anyone who "
-                "can reach this host. Set WEB_AUTH_ENABLED=on, or bind to "
-                "127.0.0.1 (the default)."
-            ),
-            file=sys.stderr,
-        )
-        return
-    stale_defaults = []
-    if auth_config.super_admin_password == CFG.DEFAULT_WEB_SUPER_ADMIN_PASSWORD:
-        stale_defaults.append("WEB_SUPER_ADMIN_PASSWORD")
-    if auth_config.secret_key == CFG.DEFAULT_WEB_SECRET_KEY:
-        stale_defaults.append("WEB_SECRET_KEY")
-    if stale_defaults:
-        print(
-            stylize_warning(
-                f"\nWarning: binding to '{host}' with authentication enabled, "
-                f"but {' and '.join(stale_defaults)} still has its default, "
-                "publicly-documented value. Anyone who read zrb's docs has "
-                "these credentials. Set them to unique values before "
-                "exposing this server."
-            ),
-            file=sys.stderr,
-        )

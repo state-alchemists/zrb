@@ -1,73 +1,92 @@
 from collections import deque
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Iterable
+from typing import Any, Self, SupportsIndex
 
 
-class Xcom(deque):
+class Xcom(deque[Any]):
     """A cross-task message queue, reachable as `ctx.xcom[task_name]`.
 
-    One task pushes a value, another pops it. This is the supported way to move
-    data between tasks: a task's return value is pushed onto its own queue
-    automatically, so a downstream task reads it with
-    `ctx.xcom["upstream-task"].pop()`.
+    A task's return value is pushed onto its own queue, so a downstream task
+    reads it with `ctx.xcom["upstream-task"].pop()`.
 
-    Two usage styles share one object, which is worth keeping straight:
-
-    * **Queue** — `push`/`pop`/`peek`. `pop` takes the *oldest* value (FIFO),
-      matching `peek`.
-    * **Single variable** — `set`/`get`. `set` discards everything but the
-      newest value, and `get` returns that newest value.
-
-    Mixing them is what surprises people: after several `push` calls, `pop`
-    returns the first value while `get` returns the last.
-
-    Note `pop` is FIFO here, which deliberately differs from `deque.pop`. Use
-    `popright` for the LIFO behaviour `deque.pop` normally has.
+    * **Queue** — `push`/`pop`/`peek`. `pop` takes the *oldest* value (FIFO,
+      unlike `deque.pop`; use `popright` for LIFO).
+    * **Single variable** — `set`/`get`. `set` keeps only the new value, and
+      `get` returns the newest value.
+    * **Reordering** — `rotate` and `reverse` rearrange what is already there,
+      so neither pushes nor pops, and neither fires a callback.
     """
 
-    def __repr__(self):
+    push_callbacks: list[Callable[[], Any]]
+    pop_callbacks: list[Callable[[], Any]]
+
+    def __new__(cls, *args: object, **kwargs: object) -> Self:
+        # `deque`'s constructor arguments are consumed by its own `__init__`;
+        # `__new__` only adds the callback lists, so `Xcom`'s public
+        # constructor stays `deque`'s.
+        xcom = super().__new__(cls)
+        xcom.push_callbacks = []
+        xcom.pop_callbacks = []
+        return xcom
+
+    def __repr__(self) -> str:
         class_name = self.__class__.__name__
         return f"<{class_name} {list(self)}>"
 
-    def append(self, value):
+    def append(self, value: Any) -> None:
         """Add a value to the end of the queue and fire push callbacks."""
         super().append(value)
         self.__call_push_callbacks()
 
-    def appendleft(self, value):
+    def appendleft(self, value: Any) -> None:
         """Add a value to the front of the queue and fire push callbacks."""
         super().appendleft(value)
         self.__call_push_callbacks()
 
-    def extend(self, values):
+    def extend(self, values: Iterable[Any]) -> None:
         """Add every value to the end of the queue, firing push callbacks once."""
         super().extend(values)
         self.__call_push_callbacks()
 
-    def extendleft(self, values):
+    def extendleft(self, values: Iterable[Any]) -> None:
         """Prepend every value (in reverse), firing push callbacks once."""
         super().extendleft(values)
         self.__call_push_callbacks()
 
-    def insert(self, index, value):
+    def __iadd__(self, values: Iterable[Any]) -> Self:
+        """`xcom += [...]` extends the queue, firing push callbacks once."""
+        # `deque.__iadd__` is `extend`, and inheriting it would push values
+        # without firing the push callbacks a trigger fans out on.
+        self.extend(values)
+        return self
+
+    def insert(self, index: int, value: Any) -> None:
         """Insert a value at *index*, firing push callbacks."""
         super().insert(index, value)
         self.__call_push_callbacks()
 
-    def remove(self, value):
+    def remove(self, value: Any) -> None:
         """Remove the first matching value, firing pop callbacks."""
         super().remove(value)
         self.__call_pop_callbacks()
 
-    def __setitem__(self, index, value):
-        super().__setitem__(index, value)
+    def clear(self) -> None:
+        """Empty the queue, firing pop callbacks when there was something there."""
+        if len(self) > 0:
+            super().clear()
+            self.__call_pop_callbacks()
+
+    def __setitem__(self, index: "SupportsIndex | slice", value: Any) -> None:
+        # `deque.__setitem__` is two overloads -- (SupportsIndex, value) and
+        # (slice, iterable) -- which no single forwarding call can satisfy.
+        super().__setitem__(index, value)  # pyright: ignore[reportArgumentType]
         self.__call_push_callbacks()
 
-    def push(self, value):
+    def push(self, value: Any) -> None:
         """Add a value to the end of the queue. Alias of `append`."""
         self.append(value)
 
-    def popleft(self):
+    def popleft(self) -> Any:
         """Remove and return the oldest value, firing pop callbacks.
 
         Raises:
@@ -77,11 +96,8 @@ class Xcom(deque):
         self.__call_pop_callbacks()
         return value
 
-    def pop(self):
+    def pop(self) -> Any:
         """Remove and return the oldest value. Alias of `popleft`.
-
-        Overrides `deque.pop`, which removes from the right. Use `popright` for
-        that behaviour.
 
         Raises:
             IndexError: If the queue is empty.
@@ -98,17 +114,12 @@ class Xcom(deque):
         self.__call_pop_callbacks()
         return value
 
-    def peek(self):
-        """Return the oldest value without removing it.
-
-        The non-destructive counterpart of `pop`, so both see the same element.
+    def peek(self) -> Any:
+        """Return the oldest value (what `pop` would return) without removing it.
 
         Raises:
             IndexError: If the queue is empty.
         """
-        # Queue semantics: non-destructive `pop`. `pop()`/`popleft()` remove
-        # from the left (oldest first), so `peek()` returns that same front
-        # element without removing it.
         if len(self) > 0:
             return self[0]
         else:
@@ -121,57 +132,42 @@ class Xcom(deque):
     def get(self, default_value: Any = None) -> Any:
         """Return the newest value without removing it, or `default_value`.
 
-        Pairs with `set` for single-variable use. Unlike `peek`, this never
-        raises on an empty queue, and it reads the *newest* value rather than
-        the oldest — so for a task that ran more than once (readiness
+        Pairs with `set`. For a task that ran more than once (readiness
         monitoring re-executes it), this is the latest result.
         """
-        # Single-variable semantics (paired with `set()`): return the current
-        # value, i.e. the most recently pushed one. `set()` keeps only the
-        # latest, so for set-based usage this is that single element; for a
-        # plain-push task that ran more than once (readiness-monitored re-exec)
-        # it is the latest result, not a stale earlier one.
         if len(self) > 0:
             return self[-1]
         return default_value
 
-    def set(self, new_value: Any):
-        """Replace the contents with a single value.
+    def set(self, new_value: Any) -> None:
+        """Replace the contents with a single value. Pairs with `get`.
 
-        Pairs with `get` for single-variable use: everything already queued is
-        discarded, so the queue holds exactly `new_value`.
+        The old contents are replaced rather than consumed, so no pop callback
+        fires; the push callback fires once, with the queue already holding only
+        the new value.
         """
-        self.push(new_value)
-        while len(self) > 1:
-            self.pop()
+        if len(self) > 0:
+            super().clear()
+        self.append(new_value)
 
-    def append_push_callback(self, callback: Callable[[], Any]):
+    def append_push_callback(self, callback: Callable[[], Any]) -> None:
         """Register a zero-argument callback fired after every push.
 
-        Callbacks run in registration order and receive nothing — read the
-        queue itself for the value. Used to wake tasks waiting on this queue.
+        Callbacks run in registration order; read the queue for the value.
         """
-        if not hasattr(self, "push_callbacks"):
-            self.push_callbacks: list[Callable[[], Any]] = []
         self.push_callbacks.append(callback)
 
-    def append_pop_callback(self, callback: Callable[[], Any]):
+    def append_pop_callback(self, callback: Callable[[], Any]) -> None:
         """Register a zero-argument callback fired after every pop.
 
         Fires for `pop`, `popleft`, and `popright` alike.
         """
-        if not hasattr(self, "pop_callbacks"):
-            self.pop_callbacks: list[Callable[[], Any]] = []
         self.pop_callbacks.append(callback)
 
-    def __call_push_callbacks(self):
-        if not hasattr(self, "push_callbacks"):
-            return
+    def __call_push_callbacks(self) -> None:
         for callback in self.push_callbacks:
             callback()
 
-    def __call_pop_callbacks(self):
-        if not hasattr(self, "pop_callbacks"):
-            return
+    def __call_pop_callbacks(self) -> None:
         for callback in self.pop_callbacks:
             callback()

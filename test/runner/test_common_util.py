@@ -109,7 +109,7 @@ class TestGetTaskStrKwargs:
                 task=mock_task,
                 str_args=[],
                 str_kwargs={},
-                cli_mode=True,  # CLI mode enabled
+                cli_mode=True,
             )
 
         assert result["input1"] == "prompted_value"

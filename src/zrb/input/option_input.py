@@ -1,5 +1,5 @@
 import html
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from zrb.attr.type import StrAttr, StrListAttr
 from zrb.context.any_shared_context import AnySharedContext
@@ -40,7 +40,7 @@ class OptionInput(BaseInput):
             allow_positional_parsing=allow_positional_parsing,
             always_prompt=always_prompt,
         )
-        self._options = options if options is not None else []
+        self._options: StrListAttr = options if options is not None else []
 
     def to_html(self, shared_ctx: AnySharedContext) -> str:
         name = html.escape(self.name)
@@ -56,6 +56,22 @@ class OptionInput(BaseInput):
         lines.append("</select>")
         return "\n".join(lines)
 
+    def update_shared_context(
+        self,
+        shared_ctx: AnySharedContext,
+        str_value: str | None = None,
+        value: Any = None,
+    ):
+        """Store the value, rejecting one outside `options` as the prompt does."""
+        options = get_str_list_attr(shared_ctx, self._options)
+        candidate = str_value if value is None else value
+        if options and candidate not in (None, "") and candidate not in options:
+            raise ValueError(
+                f"Invalid value for input '{self.name}': {candidate!r}. "
+                f"Choose one of: {', '.join(options)}."
+            )
+        super().update_shared_context(shared_ctx, str_value=str_value, value=value)
+
     def _prompt_cli_str(self, shared_ctx: AnySharedContext) -> str:
         prompt_message = self.prompt_message
         default_value = self.get_default_str(shared_ctx)
@@ -63,12 +79,14 @@ class OptionInput(BaseInput):
         option_str = ", ".join(options)
         if default_value != "":
             prompt_message = f"{prompt_message} ({option_str}) [{default_value}]"
-        value = self._get_value_from_user_input(shared_ctx, prompt_message, options)
-        if value.strip() != "" and value.strip() not in options:
+        value = self._get_value_from_user_input(
+            shared_ctx, prompt_message, options
+        ).strip()
+        if value != "" and value not in options:
             value = self._prompt_cli_str(shared_ctx)
-        if value.strip() == "":
+        if value == "":
             value = default_value
-        return value
+        return value.strip()
 
     def _get_value_from_user_input(
         self, shared_ctx: AnySharedContext, prompt_message: str, options: list[str]
@@ -77,7 +95,7 @@ class OptionInput(BaseInput):
         from prompt_toolkit import PromptSession
 
         if shared_ctx.is_tty:
-            reader = PromptSession()
+            reader: "PromptSession[str]" = PromptSession()
             option_completer = self._get_option_completer(options)
             return reader.prompt(f"{prompt_message}: ", completer=option_completer)
         return input(f"{prompt_message}: ")
@@ -95,7 +113,7 @@ class OptionInput(BaseInput):
                 self, document: Document, complete_event: CompleteEvent
             ):
                 search_pattern = document.get_word_before_cursor(WORD=True)
-                candidates = []
+                candidates: list[tuple[float, str]] = []
                 for option in self._options:
                     matched, score = fuzzy_match(option, search_pattern)
                     if matched:

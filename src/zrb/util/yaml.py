@@ -1,18 +1,12 @@
+from functools import cache
 from typing import Any
 
 
 def yaml_dump(obj: Any, key: str = "") -> str:
-    """
-    Convert any Python object to a YAML string representation.
-
-    Args:
-        obj: Any Python object to convert to YAML
-
-    Returns:
-        str: YAML string representation of the object
-
-    Rules:
-    - Any non-first level multiline string should be rendered as block (using `|`)
+    """Rules:
+    - Any non-first level multiline string is rendered as a block (using `|`)
+      when PyYAML can carry it losslessly that way; a value with trailing
+      whitespace on a line is quoted instead, so nothing is dropped
     - None values are rendered correctly (not omitted)
     - Non-primitive/list/dict/set objects are ignored
     """
@@ -25,46 +19,34 @@ def yaml_dump(obj: Any, key: str = "") -> str:
         obj_to_dump = get_obj_value(processed_obj, key_parts)
     else:
         obj_to_dump = processed_obj
-    yaml.add_representer(str, _multiline_string_presenter)
     yaml_str = yaml.dump(
         obj_to_dump,
+        Dumper=_multiline_dumper(),
         default_flow_style=False,
         allow_unicode=True,
         sort_keys=False,
         explicit_end=False,
         width=float("inf"),
     )
-    if not isinstance(obj_to_dump, (dict, list)):
-        # PyYAML appends '...\n' (document-end) for top-level scalars.
-        # So, we remove it.
-        if yaml_str.endswith("...\n"):
-            yaml_str = yaml_str[:-4]
+    # PyYAML appends a '...\n' document-end marker to top-level scalars.
+    if not isinstance(obj_to_dump, (dict, list)) and yaml_str.endswith("...\n"):
+        yaml_str = yaml_str[:-4]
     return yaml_str
 
 
 def edit_obj(obj: Any, key: str, val: str) -> Any:
-    """
-    Edit a property or subproperty of an object using YAML syntax.
-
-    Args:
-        obj: The object to edit
-        key: The key to edit, can be nested with '.' as separator
-        val: The string value to set, will be parsed as YAML
-
-    Returns:
-        Any: The modified object
+    """`key` nests with '.' as separator; `val` is parsed as YAML before being set.
 
     Example:
-        edit({"a": {"b": 1}}, "a.b", "2") -> {"a": {"b": 2}}
-        edit({"flag": False}, "flag", "true") -> {"flag": True}
-        edit({"a": 1}, "", "2") -> 2  # Replace entire object with scalar
-        edit({"a": 1}, "", "b: 2") -> {"a": 1, "b": 2}  # Patch dict if obj is dict
+        edit_obj({"a": {"b": 1}}, "a.b", "2") -> {"a": {"b": 2}}
+        edit_obj({"flag": False}, "flag", "true") -> {"flag": True}
+        edit_obj({"a": 1}, "", "2") -> 2  # Replace entire object with scalar
+        edit_obj({"a": 1}, "", "b: 2") -> {"a": 1, "b": 2}  # Patch dict if obj is dict
     """
     parsed_value = load_yaml(val)
 
     if not key:
         if isinstance(obj, dict) and isinstance(parsed_value, dict):
-            # Patch/merge the dict values
             return {**obj, **parsed_value}
         return parsed_value
 
@@ -74,21 +56,17 @@ def edit_obj(obj: Any, key: str, val: str) -> Any:
 
 def _sanitize_obj(obj: Any) -> Any:
     """Process a value for YAML conversion."""
-    if obj is None:
-        return None
-    elif isinstance(obj, (int, float, bool, str)):
+    if obj is None or isinstance(obj, (int, float, bool, str)):
         return obj
-    elif isinstance(obj, (list, tuple)):
+    if isinstance(obj, (list, tuple)):
         return [_sanitize_obj(item) for item in obj if not _is_complex_obj(item)]
-    elif isinstance(obj, dict):
+    if isinstance(obj, dict):
         return {k: _sanitize_obj(v) for k, v in obj.items() if not _is_complex_obj(v)}
-    elif isinstance(obj, set):
+    if isinstance(obj, set):
         return [
             _sanitize_obj(item) for item in sorted(obj) if not _is_complex_obj(item)
         ]
-    else:
-        # Ignore non-primitive/list/dict/set objects
-        return None
+    return None
 
 
 def _is_complex_obj(obj: Any) -> bool:
@@ -97,13 +75,34 @@ def _is_complex_obj(obj: Any) -> bool:
     )
 
 
+@cache
+def _multiline_dumper() -> type:
+    """A `yaml.Dumper` that renders multiline strings as blocks.
+
+    A subclass, so the representer does not leak into every other
+    `yaml.dump` in the process, as registering it on `yaml.Dumper` would.
+    """
+    # lazy: heavy third-party
+    import yaml
+
+    class MultilineDumper(yaml.Dumper):
+        pass
+
+    MultilineDumper.add_representer(str, _multiline_string_presenter)
+    return MultilineDumper
+
+
 def _multiline_string_presenter(dumper, data):
-    """Custom representer for multiline strings."""
+    """Custom representer for multiline strings.
+
+    The value is passed through unchanged, and `|` is only a request: PyYAML
+    drops the block style for a quoted scalar by itself when the content cannot
+    survive a block losslessly (trailing spaces, a trailing tab). Rstripping and
+    rejoining the lines first would eat trailing whitespace and the final
+    newline of a value, which `yaml_dump` is also used to edit.
+    """
     if "\n" in data:
-        # Clean up the string for block style
-        lines = [line.rstrip() for line in data.splitlines()]
-        clean_data = "\n".join(lines)
-        return dumper.represent_scalar("tag:yaml.org,2002:str", clean_data, style="|")
+        return dumper.represent_scalar("tag:yaml.org,2002:str", data, style="|")
     return dumper.represent_scalar("tag:yaml.org,2002:str", data)
 
 
@@ -119,8 +118,7 @@ def load_yaml(value_str: str) -> Any:
     if value_str == "":
         return ""
     try:
-        parsed = yaml.safe_load(value_str)
-        return parsed
+        return yaml.safe_load(value_str)
     except yaml.YAMLError:
         return value_str
 
@@ -139,7 +137,7 @@ def set_obj_value(obj: Any, keys: list[str], value: Any) -> Any:
         else:
             obj[current_key] = value
         return obj
-    elif isinstance(obj, list):
+    if isinstance(obj, list):
         try:
             index = int(current_key)
             if 0 <= index < len(obj):
@@ -154,19 +152,13 @@ def set_obj_value(obj: Any, keys: list[str], value: Any) -> Any:
         except ValueError:
             raise KeyError(f"Cannot use non-integer key '{current_key}' with list")
         return obj
-    else:
-        if remaining_keys:
-            new_obj = {current_key: set_obj_value({}, remaining_keys, value)}
-            return new_obj
-        else:
-            return {current_key: value}
+    if remaining_keys:
+        return {current_key: set_obj_value({}, remaining_keys, value)}
+    return {current_key: value}
 
 
 def get_obj_value(obj: Any, keys: list[str]) -> Any:
-    """
-    Get a value from a nested structure using a list of keys.
-    Returns None if the key path does not exist.
-    """
+    """Get a value from a nested structure; None if the key path does not exist."""
     current_val = obj
     for key in keys:
         if isinstance(current_val, dict):

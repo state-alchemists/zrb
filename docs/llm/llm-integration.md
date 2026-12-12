@@ -1,10 +1,10 @@
-🔖 [Documentation Home](../../README.md) > [LLM](./) > LLM Integration
+🔖 [Documentation Home](../README.md) > [LLM](./) > LLM Integration
 
 # LLM Integration (AI Assistant)
 
-Zrb comes with a powerful, built-in AI assistant that can understand your codebase, perform actions on your behalf, and automate complex software engineering tasks.
+Zrb comes with a built-in AI assistant that can read your codebase, perform actions on your behalf, and carry out multi-step software engineering tasks.
 
-This page covers the end-user surface: the interactive TUI, troubleshooting, and embedding `LLMTask`/`LLMChatTask` in your own project. To register custom tools, delegate to sub-agents, override model capabilities, or tune context management, see [Extending the LLM](extending-the-llm.md). Deciding between zrb and a standalone coding agent (Claude Code, opencode, DeepSeek Harness, Pi)? See [Choosing Between Agent Harnesses](harness-comparison.md).
+This page covers the end-user surface: the interactive TUI and embedding `LLMTask`/`LLMChatTask` in your own project. To register custom tools, delegate to sub-agents, override model capabilities, or tune context management, see [Extending the LLM](extending-the-llm.md). Deciding between zrb and a standalone coding agent (Claude Code, opencode, DeepSeek Harness, Pi)? See [Choosing Between Agent Harnesses](harness-comparison.md).
 
 ---
 
@@ -12,6 +12,7 @@ This page covers the end-user surface: the interactive TUI, troubleshooting, and
 
 - [Interactive Chat](#interactive-chat-zrb-llm-chat)
   - [TUI Commands](#tui-commands)
+  - [Queued Messages](#queued-messages)
   - [Session Token Tracking](#session-token-tracking)
   - [Approval Policies](#approval-policies)
   - [Troubleshooting: Voice & Photo](#troubleshooting-voice--photo)
@@ -26,7 +27,7 @@ This page covers the end-user surface: the interactive TUI, troubleshooting, and
 
 ## Interactive Chat (`zrb llm chat`)
 
-The primary way to interact with AI Assistant is through an interactive terminal user interface (TUI).
+The primary way to interact with the AI assistant is through the terminal user interface (TUI).
 
 ```bash
 zrb llm chat "Can you help me refactor the user authentication service?"
@@ -38,28 +39,76 @@ This launches a full-screen chat application where you can have a conversation w
 
 | Command | Description |
 |---------|-------------|
-| `/q`, `/bye`, `/quit`, `/exit` | Exit the application |
+| `/q`, `:q`, `/bye`, `/quit`, `/exit` | Exit the application |
 | `/info`, `/help` | Show all available commands |
 | `/compress`, `/compact` | Summarize conversation to free context |
 | `/model <name>` | Switch LLM model (e.g., `/model openai:gpt-4o`) |
+| `/set <name> <value>` | Change a setting for the rest of the process, e.g. `/set LLM_SHOW_TOOL_CALL_RESULT_ENABLED on`. Any `CFG` field settable from Python is accepted (name without the `ZRB_` prefix, case-insensitive); Tab completes names, and values with model names, `on`/`off`, or the current value. `/set model`, `/set small_model` and `/set multimodal_model` switch that model live, like `/model`. Nothing is written to disk |
 | `/yolo` or `/yolo <tools>` | Toggle auto-execute mode. With tool names (e.g., `/yolo Write,Edit`), selectively auto-approve only those tools |
-| `/load <name>` | Load a named session |
+| `/load <name>`, `/resume <name>` | Load a named session, and re-register its saved sub-agent transcripts as idle sessions you can message |
 | `/save <name>` | Save current session |
-| `/attach <file_path>` | Attach a file to next message (capped by `LLM_MAX_ATTACHMENT_BYTES`, default 20MB; content is sniffed against its extension) |
-| `/photo [device]` | Capture a photo from the camera and attach it to the next message (device is optional; auto-detected per platform) |
+| `/attach <file_path>` | Attach a file to next message (capped by `LLM_MAX_ATTACHMENT_BYTES`, default 20MB; content is sniffed against its extension). Pasting a message that is only file paths attaches them the same way — iTerm2's "Save to Temp File and Paste Path" for a clipboard image, or files dragged into the terminal. Text files (`.md`, `.txt`, `.csv`, `.html`) stay pasted as text |
+| `/photo [device]`, `/p [device]` | Capture a photo from the camera and attach it to the next message (device is optional and tab-completes; auto-detected per platform) |
+| `/screenshot [display]`, `/ss [display]` | Capture the screen and attach it to the next message (display is optional and tab-completes; see [Screenshot](voice-camera.md#screenshot)) |
 | `>` or `/redirect` (bare) | Copy last AI response to clipboard |
 | `>` or `/redirect <file_path>` | Save last AI response to a file |
 | `/copy` (bare) | Copy full conversation transcript to clipboard |
 | `/copy <file_path>` | Save full conversation transcript to file |
 | `!` or `/exec <shell_cmd>` | Execute shell command |
-| `/btw <text>` | Inject a side note for the next turn without sending it as a message (runs while the assistant is thinking) |
+| `/btw <question>` | Ask a side question answered by a separate agent that sees the conversation but has **no tools** — it cannot read a file or run a command, so it answers from what is already in context. The exchange is not saved to history, and it is shown in a panel above the input (`Enter` closes it without submitting the draft; `Esc` also closes it) rather than scrolled into the transcript. Works while the assistant is thinking |
 | `/plan` | Toggle [Plan Mode](./plan-mode.md) (read-only discovery) |
-| `/rewind [n\|sha]` | List or restore filesystem + history [snapshots](../configuration/llm-config.md#6-rewind--snapshots) (requires `ZRB_LLM_ENABLE_REWIND`) |
-| `/voice` | Toggle push-to-talk voice dictation on/off (enabled automatically when `vosk` is installed and `ZRB_LLM_VOICE_ENABLED` is unset; see [Voice Dictation](../configuration/llm-config.md#23-voice-dictation)) |
+| `/rewind [n\|sha]` | List or restore filesystem + history [snapshots](../configuration/llm-context.md#rewind--snapshots) (on by default; `ZRB_LLM_REWIND_ENABLED`) |
+| `/voice`, `/v` | Record speech: a pause or `/voice` again stops, and the transcript is submitted like typed text — it queues for the next turn (or answers a prompt already on screen). Needs `zrb[voice]` |
+| `/handsfree` | Switch hands-free voice input on or off: every utterance becomes a turn, or answers the pending approval |
+| `/speech` | Switch reading replies aloud on or off |
 
 > 💡 **Tip:** Any `/command` that matches a loaded skill will be executed as a skill.
 >
-> The token(s) that trigger each command are configurable — see [Slash Command Aliases](../configuration/llm-config.md#17-slash-command-aliases).
+> The token(s) that trigger each command are configurable — see [Slash Command Aliases](../configuration/llm-tui.md#slash-command-aliases). `/photo`, `/screenshot`, `/voice`, `/handsfree` and `/speech` come from [Voice and camera](voice-camera.md) and are configured there.
+
+A `/btw` answer arrives in a full-width panel docked above the input, the same place a question or the sub-agent picker appears: the question first, then the answer, at twelve rows that scroll instead of pushing the conversation away. Typing under the panel starts a message in the input, where `Backspace`, `Delete` and the arrow keys edit it as usual. `Enter` closes the panel and leaves the draft unsent, wherever the focus was — except over a prompt waiting for an answer, which is answered first; `Esc` also closes it, and a second `/btw` replaces its answer. Nothing from the exchange enters the transcript or the saved history, which is the point of asking on the side — and if the assistant is mid-turn when you ask, the answer does not disturb it.
+
+### Recalling Previous Messages
+
+With nothing queued, `↑` in the input box walks back through messages you sent before, newest first: the user messages of the conversation you loaded (`/load`, or `--session` at startup), then every message you have submitted in any session. `↓` walks forward and finally restores what you were typing.
+
+The cross-session list is kept in `ZRB_LLM_PREVIOUS_MESSAGE_HISTORY_DIR` (default `~/.zrb/llm-previous-message-history/`), capped at `ZRB_LLM_PREVIOUS_MESSAGE_HISTORY_MAX_ENTRIES` (default 1000; `0` keeps all). Writing it is best-effort: an unwritable directory never breaks a turn.
+
+### Queued Messages
+
+A submitted message never goes straight into the model's context: it joins the queue and runs when the turn ahead of it finishes. That holds mid-turn too, so a correction typed while the assistant is thinking stays in the queue where you can still edit or drop it — and once it is neither being edited nor younger than one second, the running turn takes it at its next model request, so an instruction given mid-turn is read inside that turn rather than after it. What is waiting is listed above the input box, oldest first, with the one recalled for editing marked `▸`:
+
+```text
+ 📥 2 queued · ↑ edit · Ctrl+X drop · Ctrl+G send now
+  1. fix the parser bug
+ ▸2. and run the tests
+```
+
+The panel names the three keys that act on the queue, so the accelerator is visible exactly when it matters. `Ctrl+G` skips both waits: it sends everything queued into the running turn at once.
+
+| Key | What it does |
+|-----|--------------|
+| `↑` | Recall the newest queued message into the input box. Press it again to walk to older ones |
+| `↓` | Walk back toward the newest, then restore whatever you were typing before the first recall |
+| `Enter` | Replace the queued message with the edited text, in place — rather than submitting a new one |
+| `Ctrl+X` | Drop the recalled message: it leaves the queue and its echoed line is taken out of every transcript. The input goes back to whatever you were typing before the recall |
+| `Ctrl+G` | Send the queued messages into the running turn now, without waiting for the rest of the turn or for the grace window |
+
+A message is delivered by the run itself at each clean boundary — the start of its next model request — with two exceptions. One is the message you are editing: while it sits in the input box after `↑`, it is held back, and the messages queued behind it still go; press `Enter` and it rejoins the queue at the next boundary. The other is a message younger than one second, so that a typo can still be caught with `↑` after `Enter`. `Ctrl+G` ignores both rules, because it is you asking.
+
+The echoed `💬` line stays in the transcript above, so the whole of a queued message is always readable; the panel repeats only its first line. A multi-line paste in a terminal without bracketed paste arrives as one submit per Enter keystroke: lines submitted within `ZRB_LLM_UI_PASTE_MERGE_WINDOW` (default 100 ms) of a still-queued message are appended to it, so the model reads one message instead of a turn per line. The message loop holds a fresh keyboard submission for the rest of that window before it starts the turn, so an idle loop cannot take the first line up before the second arrives, and the window is measured from after the echo and the redraw, so a slow Markdown render cannot expire it in the middle of the paste.
+
+`Ctrl+X` reaches every transcript. In a `MultiUI` — the terminal plus a Telegram bot, say — the queue entry is shared but each UI keeps its own echo, so all of them lose the line; if the message's turn started while you had it recalled, it is left running and only the recall is dropped. Either way the input goes back to your pre-recall draft, so a recalled message you dropped cannot be sent again by a later `Enter`.
+
+`Ctrl+G` flushes the queue into the turn that is running now instead of waiting for it to finish, and one muted line under the transcript says which of four things happened:
+
+```text
+ ⏩ sent 2 queued message(s) into this turn (1 still waiting)
+```
+
+The queued messages are handed to the live turn when there is one, so the model reads them at its next request. While an approval or a question is waiting for you the queue waits with it (`⏩ waiting for your answer, so the queue runs after it`) — the turn is blocked on your answer, so it does not matter that a turn is still running. Without a live turn to hand them to, a running turn is interrupted and the queue runs as its own turn right after (`⏩ interrupted the turn, so the queue runs next`); and with nothing queued the key does nothing (`⏩ nothing was queued`). If the turn ends partway through — the run finished between two messages — the ones already sent stay sent and the rest wait, which the line names: `⏩ sent 1 queued message(s), then the run ended (1 still waiting)` when no turn is left, or `⏩ sent 1 queued message(s), then the run ended — interrupted the turn so the rest run next` when a turn was still running and got interrupted for the remainder. A queued `/exec` job is never handed to the model, and it holds the queue's order: only the messages *before* it are sent, so a follow-up like "report the command's result" cannot jump ahead of the command it refers to. With an `/exec` job at the head nothing is sent and the turn is interrupted instead, so the queue runs first to last. `Ctrl+G` is not a submit: what you are typing stays in the input box for you to edit or send with `Enter`.
+
+A delivered message leaves the panel, and its echo line changes marker from `⏳` to `⏩` in every transcript, so what the model actually read stays on screen while what is still waiting stays in the list.
 
 ### Session Token Tracking
 
@@ -69,9 +118,13 @@ The TUI status bar tracks accumulated LLM token usage across all requests in a s
 💸 1.5k in · 34 out
 ```
 
+When the provider reports them, cached input tokens (`· 1.2k cached`) and the current context size (`· 🧠 3.4k ctx`) are appended.
+
 The counters reset whenever you switch conversations via `/load`, since past sessions' spend is not persisted. Tokens are tracked per-UI instance — in a `MultiUI` setup each child UI maintains its own totals.
 
 There are no configuration knobs for this feature; it always appears (non-zero after the first request) and uses the theme's `FAINT` style.
+
+While the assistant is working, the status bar also shows how long it has been working (`⏳ zrb is working (1m 12s)`) and, while a tool call runs, that tool and its elapsed time (`🧰 Shell 8s`). `ZRB_LLM_UI_SHOW_RUNTIME_TIMERS_ENABLED=off` hides both.
 
 ### Approval Policies
 
@@ -79,84 +132,19 @@ By default, Zrb prompts for confirmation before executing most tools. This is co
 
 | Mode | Behavior |
 |------|----------|
-| **YOLO off** | All tools require confirmation |
+| **YOLO off** | Tools require confirmation unless a tool policy auto-approves them (the built-in chat auto-approves, e.g., `Read`/`LS`/`Glob`/`Grep` inside the current directory or the worktree the session entered, `WebSearch`/`WebFetch`, and safe shell commands) |
 | **YOLO on** | All tools auto-approved |
 | **Selective YOLO** | Only specified tools auto-approved (e.g., `/yolo Write,Edit`) |
 | **Permission Policy** | Fine-grained `ALLOW`/`DENY`/`ASK` rules that can override YOLO |
 | **Plan Mode** | Strict read-only mode for discovery. See [Plan Mode](./plan-mode.md) |
 
-**Safe Command Policy:** The `Shell` tool automatically approves known-safe read-only commands (e.g., `ls`, `git status`, `cat`, `grep`) without requiring YOLO mode. Commands with dangerous shell metacharacters (`>`, `|`, `;`, `&`, `` ` ``, `$()`, `\n`, `\r`) always require explicit approval. Known-safe prefixes include `ls`, `cat`, `grep`, `git status`, `printenv`, and similar read-only commands — note that bare `env` is intentionally excluded as `env FOO=1 rm -rf x` can execute arbitrary commands.
+**Safe Command Policy:** The `Shell` tool automatically approves known-safe read-only commands (e.g., `ls`, `cat`, `grep`) without requiring YOLO mode. Commands with dangerous shell metacharacters (`>`, `|`, `;`, `&`, `` ` ``, `$()`, `<()`, `\n`, `\r`) always require explicit approval. Known-safe prefixes include `ls`, `cat`, `grep`, `printenv`, and similar read-only commands — note that bare `env` is intentionally excluded as `env FOO=1 rm -rf x` can execute arbitrary commands. **No git command is on the list**, not even `git status` or `git diff`: a repository's own `core.fsmonitor`, `diff.external` or textconv configuration makes git run a program of its choosing with no flag to inspect, so git commands go to the approval prompt (or the judge) instead.
+
+An allowlisted command stops being auto-approved, and goes to the normal approval prompt, when it carries a flag that runs a program or writes a file: `rg --pre` / `--pre-glob` / `--hostname-bin`, `sort -o` / `--output` / `--compress-program`, `uniq INPUT OUTPUT` (the second file is written), and `file -C` / `--compile`. Abbreviated long options (`sort --out=out.txt`) count as well, and so does an argument for these four commands that begins with `$` or `{`, because the shell could expand it into one of those flags after the check. The same commands without those flags (`rg pattern`, `sort file`, `uniq file`) stay auto-approved.
 
 ### Troubleshooting: Voice & Photo
 
-`/voice` and `/photo` depend on OS-level microphone/camera access, so failures are usually platform setup, not a zrb bug.
-
-**Voice (`/voice`):**
-
-| Symptom | Solution |
-|---------|----------|
-| `/voice` says voice dictation is disabled | Voice auto-enables when `vosk` is installed and `ZRB_LLM_VOICE_ENABLED` is unset. Otherwise: `pip install sounddevice vosk numpy`, or set `ZRB_LLM_VOICE_ENABLED=true` after installing a backend — see [Voice Dictation](../configuration/llm-config.md#23-voice-dictation) |
-| `RuntimeError` mentioning `sounddevice` or `vosk` | Those are optional dependencies: `pip install sounddevice vosk numpy` (or switch `ZRB_LLM_VOICE_MODE` to `openai`/`google`/`multimodal`) |
-| Recording starts but no audio is captured | Check OS microphone permissions for your terminal app; on Linux, check that PulseAudio/PipeWire is running |
-| No sound on WSL | WSL2 needs WSLg (Windows 11) or a PulseAudio server bridged from Windows for audio passthrough |
-| Termux: no microphone access | Install `termux-api` (`pkg install termux-api`) and the Termux:API app from F-Droid; grant microphone permission to Termux:API in Android settings |
-
-**Photo (`/photo`):**
-
-| Symptom | Solution |
-|---------|----------|
-| "Camera capture failed" with no other detail | Install `ffmpeg` — it's the capture backend on every desktop platform |
-| macOS: capture fails or returns a black frame | Grant your terminal app camera access in **System Settings > Privacy & Security > Camera** — easy to miss, since the OS doesn't always prompt for a CLI tool |
-| Linux: no camera found | Check `/dev/video0` exists and your user is in the `video` group (`sudo usermod -aG video $USER`, then re-login) |
-| Windows: capture fails or picks the wrong camera | Auto-detection parses `ffmpeg -f dshow -list_devices true -i dummy`; if it fails or the machine has multiple cameras, run that command yourself to find the device name and pass it explicitly: `/photo "<device name>"` |
-| WSL: no camera found / `/dev/video0` never appears, even after `usbipd attach` | `usbipd-win` alone is not enough — see [WSL2 camera passthrough](#wsl2-camera-passthrough-building-a-custom-kernel) below |
-| WSL: capture hangs and the camera light stays on ("Camera capture failed" with a `capture timed out` detail) | `/dev/video0` exists, but usbipd-win's USB/IP tunnel can't sustain the video stream — see the note at the end of [WSL2 camera passthrough](#wsl2-camera-passthrough-building-a-custom-kernel) |
-| WSL: `usbipd attach` fails with `Device busy (exported)` even after `usbipd bind` | Windows itself is still holding the camera. This is common for a laptop's **built-in/integrated camera** — Windows' Frame Server keeps a handle on it (for Windows Hello, the Camera app, background video-conferencing processes, etc.) and often won't release it even when nothing appears to be using it, sometimes not even after a reboot. An **external USB webcam** attaches far more reliably than an integrated one. If you must use the integrated camera, try closing Windows Hello/Camera/Teams/Zoom first, or as a last resort disable the built-in camera in Device Manager before attaching (`usbipd attach --wsl --busid=<id>`) — re-enable it afterward to use it on Windows again |
-| Termux (native or `proot-distro`): "Camera capture failed" | Install the Termux:API app (F-Droid) and `pkg install termux-api`. `/photo` works from inside `proot-distro` too — the capture writes to Termux's real home directory rather than a temp path, so it's visible from both native Termux and a proot guest |
-
-#### WSL2 camera passthrough: building a custom kernel
-
-[usbipd-win](https://github.com/dorssel/usbipd-win) only does USB-level passthrough — it gets the webcam enumerated on WSL2's USB bus (confirm with `lsusb` and `dmesg | tail`, which show the device even when nothing else works). Turning that into a `/dev/video0` node is the kernel's job, and the stock `microsoft-standard-WSL2` kernel ships with **no camera driver at all** — no `uvcvideo`, no v4l2 core, not even as a loadable module (`sudo modprobe uvcvideo` fails with `Module uvcvideo not found`). There is no config flag or package that fixes this; you have to build a custom kernel.
-
-1. Match your exact running kernel version so the config is a known-good starting point:
-   ```bash
-   uname -r   # e.g. 5.15.153.1-microsoft-standard-WSL2
-   ```
-2. Install build tooling, then clone the matching tag from Microsoft's kernel repo (the tag `linux-msft-wsl-<version>` always exists for a version that's actually running):
-   ```bash
-   sudo apt-get install -y build-essential flex bison libelf-dev libncurses-dev libssl-dev bc dwarves git
-   git clone --depth 1 -b linux-msft-wsl-5.15.153.1 \
-     https://github.com/microsoft/WSL2-Linux-Kernel.git ~/wsl2-kernel-build/src
-   ```
-3. Base the config on the *currently running* kernel (guarantees every WSL2-specific option — hyperv, 9p, hv_sock — stays correct), then turn on USB Video Class support:
-   ```bash
-   cd ~/wsl2-kernel-build/src
-   zcat /proc/config.gz > .config
-   ./scripts/config --enable MEDIA_SUPPORT --enable MEDIA_CAMERA_SUPPORT \
-     --enable MEDIA_USB_SUPPORT --enable MEDIA_SUPPORT_FILTER --enable VIDEO_DEV \
-     --module USB_VIDEO_CLASS --enable USB_VIDEO_CLASS_INPUT_EVDEV
-   make olddefconfig
-   ```
-4. Build and install:
-   ```bash
-   make -j$(nproc)
-   sudo make modules_install -j$(nproc)
-   sudo depmod -a && sync   # see the gotcha below — do this before anything else
-   ```
-5. Copy `vmlinux` to your Windows filesystem and point `.wslconfig` at it:
-   ```bash
-   cp vmlinux /mnt/c/Users/<you>/wsl2-uvc-vmlinux
-   ```
-   ```ini
-   # C:\Users\<you>\.wslconfig -- this is machine-wide, applies to every WSL2 distro
-   [wsl2]
-   kernel=C:\Users\<you>\wsl2-uvc-vmlinux
-   ```
-6. From PowerShell: `wsl --shutdown`, then reopen WSL. Verify with `uname -r -v` (look for a trailing `+`), reattach the camera (`usbipd attach --wsl --busid=<id>`), and confirm `/dev/video0` exists.
-
-**Gotcha:** `wsl --shutdown` force-powers-off the VM without flushing disk cache first — it is not a clean guest shutdown. If a `make modules_install` hasn't been `sync`ed to disk yet, ext4's journal replay silently rolls it back on the next boot, and `/dev/video0` goes missing again with `modprobe uvcvideo` failing as if the module was never built. Always run `sync` right after `modules_install`/`depmod`, before triggering any `wsl --shutdown`.
-
-**Even after the driver works:** ffmpeg's default v4l2 negotiation requests raw YUYV at the camera's max resolution (often 1080p, ~165 Mbps uncompressed), which usbipd-win's USB/IP tunnel can't sustain — the capture hangs indefinitely with the camera light stuck on and no frame ever delivered. zrb works around this automatically by requesting MJPEG (compressed on-camera) at 640x480 first, falling back to the raw negotiation for cameras that don't support MJPEG; a 15-second capture timeout is the backstop if a given camera/setup hangs regardless. If `/photo` still times out at that point, try an external USB webcam — integrated ones are consistently less reliable over USB/IP.
+How `/photo`, `/voice`, `/handsfree` and `/speech` work, and how to configure them, is in [Voice and Camera](voice-camera.md). They depend on OS-level microphone/camera access, so failures are usually platform setup, not a zrb bug. Symptom-by-symptom fixes (macOS/Linux/Windows/WSL/Termux, including building a WSL2 kernel with camera support) are in [Voice & Photo Troubleshooting](voice-photo-troubleshooting.md).
 
 ---
 
@@ -166,15 +154,16 @@ You can also integrate the LLM directly into your automated workflows using two 
 
 ### `LLMTask` (Single-Shot)
 
-Use `LLMTask` for single-shot requests where you need the LLM to process input and return a result without conversational history.
+Use `LLMTask` for single-shot requests where you need the LLM to process input and return a result. Each run is one turn; give it a fixed `conversation_name` and later runs continue that conversation.
 
 ```python
-from zrb import LLMTask, Tpl, cli
+from zrb import LLMTask, StrInput, Tpl, cli
 
 summarize_task = cli.add_task(
     LLMTask(
         name="summarize",
         system_prompt="You are an expert summarizer.",
+        input=StrInput(name="text"),
         message=Tpl("Please summarize the following text: {ctx.input.text}")
     )
 )
@@ -186,13 +175,13 @@ Use `LLMChatTask` to create your own fully customizable, interactive chat interf
 
 ```python
 from zrb import LLMChatTask, Tpl, cli, StrInput
-from zrb.llm.ui import UIConfig
+from zrb.llm.presentation.ui import UIConfig
 
 custom_chat = cli.add_task(
     LLMChatTask(
         name="custom-chat",
         ui_config=UIConfig(greeting="Hello from your custom assistant!"),
-        input=[StrInput(name="user_message", ...)],
+        input=[StrInput(name="user_message", description="Your message")],
         message=Tpl("{ctx.input.user_message}")
     )
 )
@@ -202,12 +191,7 @@ custom_chat = cli.add_task(
 
 ### Comparison
 
-| Feature | `LLMTask` | `LLMChatTask` |
-|---------|-----------|---------------|
-| **Use case** | Single-shot processing | Interactive chat |
-| **History** | None | Persistent session |
-| **TUI** | No | Yes |
-| **Custom tools** | Yes | Yes |
+`LLMTask` is single-shot (one turn per run, history kept under its `conversation_name`) with no TUI; `LLMChatTask` is an interactive chat with a persistent session. Both take custom tools. Full feature matrix: [LLMChatTask API Reference → Comparison with LLMTask](../task-types/llmchat-task.md#comparison-with-llmtask).
 
 ---
 
@@ -225,4 +209,4 @@ custom_chat = cli.add_task(
 
 ---
 
-🔖 [Documentation Home](../../README.md) > [LLM](./) > LLM Integration
+🔖 [Documentation Home](../README.md) > [LLM](./) > LLM Integration

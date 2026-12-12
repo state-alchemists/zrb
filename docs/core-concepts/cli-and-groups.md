@@ -1,8 +1,8 @@
-🔖 [Documentation Home](../../README.md) > [Core Concepts](./) > CLI & Groups
+🔖 [Documentation Home](../README.md) > [Core Concepts](./) > CLI & Groups
 
 # CLI Integration & Grouping
 
-Zrb is fundamentally designed for the command line. You don't just build a pipeline; you build a fully functional CLI application for your team. Every task you create can be instantly invoked from your terminal.
+Zrb is built for the command line: every task you create is also a CLI command, so a pipeline doubles as a CLI application for your team.
 
 ---
 
@@ -65,7 +65,7 @@ zrb docker run
 
 ### Deep Nesting
 
-Groups can be nested infinitely. You can add a group inside another group!
+Groups nest without limit: a group may hold another group.
 
 ```python
 from zrb import cli, Group, CmdTask
@@ -78,11 +78,17 @@ aws_group.add_task(CmdTask(name="deploy", cmd="aws s3 sync ..."))
 
 **Execution:** `zrb cloud aws deploy`
 
+### Group Options
+
+- `add_group` also takes a string: `cli.add_group("cloud")` is shorthand for `cli.add_group(Group("cloud"))`. Either form returns the registered group.
+- `Group(name, description=None, banner=None)`: `banner` is text printed above the group's help listing (`zrb cloud` with no task).
+- `group.get_task_by_alias("deploy")` and `group.get_group_by_alias("aws")` return the registered object, or `None`. They match aliases only, not names.
+
 ---
 
 ## Group & Task Aliases
 
-You can provide aliases when adding a task or a group. This is useful if you want the command name to differ from the Python object name, or if you want multiple ways to call the same task.
+You can provide aliases when adding a task or a group. This is useful if you want the command name to differ from the Python object name, or, by registering it twice, to offer more than one name.
 
 ```python
 from zrb import cli, CmdTask
@@ -99,6 +105,17 @@ Now you can execute it quickly:
 zrb rm-all
 ```
 
+The alias replaces the task's name in that group, so `zrb remove-all-containers` no longer resolves. To keep both, register the task twice:
+
+```python
+cli.add_task(task)
+cli.add_task(task, alias="rm-all")
+```
+
+### Overriding a Built-in Task
+
+Registering a different task under an alias already in use replaces the first one. This is how a project shadows a built-in task: add your own task under the same name in the same group. Two of *your own* tasks colliding this way is reported as a warning at startup, since it is usually a mistake.
+
 ---
 
 ## Removing Tasks and Groups
@@ -109,9 +126,12 @@ If you are overriding a default `zrb_init.py` (e.g., from a parent directory) an
 from zrb import cli
 
 # Assuming a 'legacy-deploy' task was added in a parent directory's zrb_init.py
+# (removing a name that does not exist raises ValueError)
 cli.remove_task("legacy-deploy")
 cli.remove_group("old-tools")
 ```
+
+`remove_task` and `remove_group` accept the object itself, an alias, or a name; a string is matched against aliases first, then names.
 
 ---
 
@@ -128,4 +148,4 @@ cli.remove_group("old-tools")
 
 ---
 
-🔖 [Documentation Home](../../README.md) > [Core Concepts](./) > CLI & Groups
+🔖 [Documentation Home](../README.md) > [Core Concepts](./) > CLI & Groups

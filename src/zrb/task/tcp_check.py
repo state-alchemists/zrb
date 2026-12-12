@@ -1,15 +1,21 @@
 import asyncio
-from collections.abc import Sequence
+from typing import Unpack
 
-from zrb.attr.type import BoolAttr, IntAttr, StrAttr
+from zrb.attr.type import IntAttr, StrAttr
 from zrb.config.config import CFG
 from zrb.context.any_context import AnyContext
-from zrb.context.print_fn import PrintFn
-from zrb.env.any_env import AnyEnv
-from zrb.input.any_input import AnyInput
-from zrb.task.any_task import AnyTask
 from zrb.task.base.base_task import BaseTask
+from zrb.task.base.params import (
+    CheckTaskParams,
+    reject_non_check_params,
+    reject_non_positive_interval,
+)
 from zrb.util.attr import get_int_attr, get_str_attr
+
+# `open_connection` has no timeout of its own, so a blackholed host would wait
+# for the OS (minutes). Bound each probe instead of relying on the parent's
+# readiness timeout, which an explicit 0 removes.
+_MIN_PROBE_TIMEOUT = 1.0
 
 
 class TcpCheck(BaseTask):
@@ -17,20 +23,10 @@ class TcpCheck(BaseTask):
         self,
         name: str,
         *,
-        color: int | None = None,
-        icon: str | None = None,
-        description: str | None = None,
-        cli_only: bool = False,
-        input: Sequence[AnyInput | None] | AnyInput | None = None,
-        env: Sequence[AnyEnv | None] | AnyEnv | None = None,
         host: StrAttr = "localhost",
         port: IntAttr = 80,
         interval: float | None = None,
-        execute_condition: BoolAttr = True,
-        upstream: Sequence[AnyTask] | AnyTask | None = None,
-        fallback: Sequence[AnyTask] | AnyTask | None = None,
-        successor: Sequence[AnyTask] | AnyTask | None = None,
-        print_fn: PrintFn | None = None,
+        **kwargs: Unpack[CheckTaskParams],
     ):
         """Define a task that passes once a TCP port accepts connections.
 
@@ -40,43 +36,35 @@ class TcpCheck(BaseTask):
             host: Host to connect to. A literal, a `Tpl` rendered against the
                 context, or a callable taking it.
             port: Port to connect to.
-            interval: Seconds between attempts. Defaults to the readiness check
-                period.
+            interval: Seconds between attempts. Defaults to
+                `CFG.TCP_CHECK_INTERVAL`.
 
-        Every parameter `BaseTask` accepts is also accepted here and behaves
-        identically, except for the eight that only make sense on a task
-        something else waits for: `retries` and `retry_period`, and the
-        `readiness_check`, `readiness_check_delay`, `readiness_check_period`,
-        `readiness_failure_threshold`, `readiness_timeout` and
-        `monitor_readiness` cluster. This task *is* a readiness check — it
-        retries by connecting on its own `interval` (so `retries` is fixed at
-        0), and giving it a readiness check would nest one inside itself.
+        Every other parameter is `BaseTask`'s, except the retry and readiness
+        settings, which belong on the task being checked.
         """
+        reject_non_check_params("TcpCheck", dict(kwargs))
         super().__init__(
             name=name,
-            color=color,
-            icon=icon,
-            description=description,
-            cli_only=cli_only,
-            input=input,
-            env=env,
-            execute_condition=execute_condition,
+            **kwargs,
             retries=0,
-            upstream=upstream,
-            fallback=fallback,
-            successor=successor,
-            print_fn=print_fn,
         )
         self._host = host
         self._port = port
-        # Read lazily at run time (like every other CFG read) so an env change
-        # after task definition still takes effect.
+        # None resolves CFG at run time.
         self._interval = interval
 
     def _get_interval(self) -> float:
         if self._interval is not None:
-            return self._interval
-        return CFG.TCP_CHECK_INTERVAL / 1000
+            source, interval = "`interval`", self._interval
+        else:
+            configured = CFG.TCP_CHECK_INTERVAL
+            source = (
+                f"`{CFG.ENV_PREFIX}_TCP_CHECK_INTERVAL` "
+                f"(milliseconds, currently {configured})"
+            )
+            interval = configured / 1000
+        reject_non_positive_interval("TcpCheck", source, interval)
+        return interval
 
     def _get_host(self, ctx: AnyContext) -> str:
         return get_str_attr(ctx, self._host, "localhost")
@@ -91,10 +79,11 @@ class TcpCheck(BaseTask):
         while True:
             try:
                 ctx.log_info(f"Checking TCP connection on {host}:{port}")
-                _, writer = await asyncio.open_connection(host, port)
-                # The successful connection is the readiness signal. Close the
-                # writer to avoid leaking the socket, but a cleanup error must not
-                # flip success back into a retry.
+                _, writer = await asyncio.wait_for(
+                    asyncio.open_connection(host, port),
+                    timeout=_MIN_PROBE_TIMEOUT,
+                )
+                # Connecting is the signal; a close error must not force a retry.
                 try:
                     writer.close()
                     await writer.wait_closed()
@@ -102,8 +91,10 @@ class TcpCheck(BaseTask):
                     ctx.log_info(f"Error closing probe connection: {close_error}")
                 ctx.log_info(f"Connection to {host}:{port} established successfully")
                 return True
-            except asyncio.TimeoutError as e:
-                ctx.log_info(f"Timeout error {e}")
+            except asyncio.TimeoutError:
+                ctx.log_info(
+                    f"No response from {host}:{port} within " f"{_MIN_PROBE_TIMEOUT}s"
+                )
             except Exception as e:
                 ctx.log_info(f"Error: {e}")
             await asyncio.sleep(interval)

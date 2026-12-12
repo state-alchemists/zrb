@@ -22,7 +22,7 @@ or turned from optional into required.
 
 To accept an intentional change, review the diff and regenerate:
 
-    ZRB_UPDATE_API_SNAPSHOT=1 pytest test/test_public_api_contract.py
+    UPDATE_API_SNAPSHOT=1 pytest test/test_public_api_contract.py
 """
 
 import inspect
@@ -103,63 +103,52 @@ def build_surface() -> dict:
 def snapshot() -> dict:
     """Load the golden file, regenerating it first when explicitly requested."""
     current = build_surface()
-    if os.environ.get("ZRB_UPDATE_API_SNAPSHOT"):
+    if os.environ.get("UPDATE_API_SNAPSHOT"):
         SNAPSHOT_PATH.write_text(json.dumps(current, indent=2, sort_keys=True) + "\n")
     assert SNAPSHOT_PATH.exists(), (
         f"{SNAPSHOT_PATH} is missing. Generate it with "
-        "ZRB_UPDATE_API_SNAPSHOT=1 pytest test/test_public_api_contract.py"
+        "UPDATE_API_SNAPSHOT=1 pytest test/test_public_api_contract.py"
     )
     return json.loads(SNAPSHOT_PATH.read_text())
 
 
 def test_exported_names_are_unchanged(snapshot):
-    # Arrange / Act
     current = build_surface()["__all__"]
-    # Assert
     assert current == snapshot["__all__"], (
         "zrb.__all__ changed. Removing an export breaks user code; adding one is "
-        "fine but must be recorded via ZRB_UPDATE_API_SNAPSHOT=1."
+        "fine but must be recorded via UPDATE_API_SNAPSHOT=1."
     )
 
 
 def test_exported_class_constructors_are_unchanged(snapshot):
-    # Arrange
     current = build_surface()["classes"]
-    # Act
     drifted = {
         name: (snapshot["classes"][name]["init"], spec["init"])
         for name, spec in current.items()
         if name in snapshot["classes"]
         and spec["init"] != snapshot["classes"][name]["init"]
     }
-    # Assert
     assert not drifted, _render_drift(drifted, "constructor parameters")
 
 
 def test_exported_class_members_are_unchanged(snapshot):
-    # Arrange
     current = build_surface()["classes"]
-    # Act
     drifted = {
         name: (snapshot["classes"][name]["members"], spec["members"])
         for name, spec in current.items()
         if name in snapshot["classes"]
         and spec["members"] != snapshot["classes"][name]["members"]
     }
-    # Assert
     assert not drifted, _render_drift(drifted, "members")
 
 
 def test_exported_functions_are_unchanged(snapshot):
-    # Arrange
     current = build_surface()["functions"]
-    # Act
     drifted = {
         name: (snapshot["functions"][name], spec)
         for name, spec in current.items()
         if name in snapshot["functions"] and spec != snapshot["functions"][name]
     }
-    # Assert
     assert not drifted, _render_drift(drifted, "function parameters")
 
 
@@ -178,7 +167,7 @@ def _render_drift(drifted: dict, subject: str) -> str:
             lines.append(f"    reordered: {expected} -> {actual}")
     lines.append(
         "Removals and reorderings break user code. If the change is intended, "
-        "regenerate with ZRB_UPDATE_API_SNAPSHOT=1."
+        "regenerate with UPDATE_API_SNAPSHOT=1."
     )
     return "\n".join(lines)
 
@@ -227,3 +216,11 @@ def test_unknown_attribute_still_raises_attribute_error():
     except AttributeError:
         return
     raise AssertionError("a bogus attribute did not raise AttributeError")
+
+
+@pytest.mark.parametrize("name", ["LLMConfig", "llm_config", "UICommands", "fstring"])
+def test_a_retired_export_fails_with_what_to_use_instead(name):
+    with pytest.raises(ImportError, match="removed in 3.0.0") as excinfo:
+        exec(f"from zrb import {name}", {})
+    assert "upgrading-guide.md" in str(excinfo.value)
+    assert not isinstance(excinfo.value, AttributeError)

@@ -33,17 +33,12 @@ class TodoTaskModel:
         self.completion_date = completion_date
 
     def get_additional_info_length(self):
-        """
-        Calculate the length of the additional information string (projects, contexts, keyval).
-
-        Returns:
-            int: The length of the combined additional information string.
-        """
+        """Length of the `+project`, `@context` and `key:value` text this task appends."""
         results = []
         for project in self.projects:
-            results.append(f"@{project}")
+            results.append(f"+{project}")
         for context in self.contexts:
-            results.append(f"+{context}")
+            results.append(f"@{context}")
         for key, val in self.keyval.items():
             results.append(f"{key}:{val}")
         return len(", ".join(results))

@@ -1,10 +1,13 @@
-from typing import TYPE_CHECKING, Callable, TypeVar
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import TYPE_CHECKING, TypeVar
 
 from zrb.config.config import CFG
-from zrb.task.any_task import AnyTask
 
 if TYPE_CHECKING:
     from zrb.runner.web_schema.user import User
+    from zrb.task.any_task import AnyTask
 
 T = TypeVar("T")
 
@@ -105,7 +108,9 @@ class WebAuthConfig:
 
     @property
     def secure_cookies(self) -> bool:
-        return self._override_or(self._secure_cookies, CFG.WEB_AUTH_SECURE_COOKIES)
+        return self._override_or(
+            self._secure_cookies, CFG.WEB_AUTH_SECURE_COOKIES_ENABLED
+        )
 
     @secure_cookies.setter
     def secure_cookies(self, secure: bool):
@@ -214,7 +219,7 @@ web_auth_config = WebAuthConfig()
 def _user_cls() -> type["User"]:
     # lazy: transitively heavy -- web_schema/user.py declares a pydantic model,
     # so importing it eagerly pulled pydantic.main and the schema-construction
-    # machinery into every `import zrb` (~19ms). Every annotation in this
+    # machinery into every `import zrb`. Every annotation in this
     # module is already a string, so these three constructions are the only
     # sites that need the real class.
     from zrb.runner.web_schema.user import User

@@ -15,15 +15,15 @@ class TestLLMConfigSetters:
         config.LLM_HISTORY_DIR = "/tmp/history"
         assert os.environ["ZRB_LLM_HISTORY_DIR"] == "/tmp/history"
 
-    def test_llm_journal_dir_setter(self, monkeypatch):
+    def test_llm_notes_dir_setter(self, monkeypatch):
         config = Config()
-        config.LLM_JOURNAL_DIR = "/tmp/journal"
-        assert os.environ["ZRB_LLM_JOURNAL_DIR"] == "/tmp/journal"
+        config.LLM_NOTES_DIR = "/tmp/notes"
+        assert os.environ["ZRB_LLM_NOTES_DIR"] == "/tmp/notes"
 
-    def test_llm_journal_index_file_setter(self, monkeypatch):
+    def test_llm_memory_dir_setter(self, monkeypatch):
         config = Config()
-        config.LLM_JOURNAL_INDEX_FILE = "journal.md"
-        assert os.environ["ZRB_LLM_JOURNAL_INDEX_FILE"] == "journal.md"
+        config.LLM_MEMORY_DIR = "/tmp/memory"
+        assert os.environ["ZRB_LLM_MEMORY_DIR"] == "/tmp/memory"
 
     def test_llm_model_setter_with_value(self, monkeypatch):
         config = Config()
@@ -139,25 +139,37 @@ class TestLLMConfigSetters:
         config.LLM_PLUGIN_DIRS = ["p1", "p2"]
         assert os.environ["ZRB_LLM_PLUGIN_DIRS"] == os.pathsep.join(["p1", "p2"])
 
+    def test_llm_worktree_dir_setter(self, monkeypatch):
+        config = Config()
+        config.LLM_WORKTREE_DIR = "/tmp/worktrees"
+        assert os.environ["ZRB_LLM_WORKTREE_DIR"] == "/tmp/worktrees"
+
+    def test_llm_worktree_dir_defaults_under_the_zrb_home(self, monkeypatch):
+        monkeypatch.delenv("ZRB_LLM_WORKTREE_DIR", raising=False)
+        config = Config()
+        assert config.LLM_WORKTREE_DIR == os.path.expanduser(
+            os.path.join("~", f".{config.ROOT_GROUP_NAME}", "wt")
+        )
+
     def test_llm_show_tool_call_detail_setter_true(self, monkeypatch):
         config = Config()
-        config.LLM_SHOW_TOOL_CALL_DETAIL = True
-        assert os.environ["ZRB_LLM_SHOW_TOOL_CALL_DETAIL"] == "on"
+        config.LLM_SHOW_TOOL_CALL_DETAIL_ENABLED = True
+        assert os.environ["ZRB_LLM_SHOW_TOOL_CALL_DETAIL_ENABLED"] == "on"
 
     def test_llm_show_tool_call_detail_setter_false(self, monkeypatch):
         config = Config()
-        config.LLM_SHOW_TOOL_CALL_DETAIL = False
-        assert os.environ["ZRB_LLM_SHOW_TOOL_CALL_DETAIL"] == "off"
+        config.LLM_SHOW_TOOL_CALL_DETAIL_ENABLED = False
+        assert os.environ["ZRB_LLM_SHOW_TOOL_CALL_DETAIL_ENABLED"] == "off"
 
     def test_llm_show_tool_call_result_setter_true(self, monkeypatch):
         config = Config()
-        config.LLM_SHOW_TOOL_CALL_RESULT = True
-        assert os.environ["ZRB_LLM_SHOW_TOOL_CALL_RESULT"] == "on"
+        config.LLM_SHOW_TOOL_CALL_RESULT_ENABLED = True
+        assert os.environ["ZRB_LLM_SHOW_TOOL_CALL_RESULT_ENABLED"] == "on"
 
     def test_llm_show_tool_call_result_setter_false(self, monkeypatch):
         config = Config()
-        config.LLM_SHOW_TOOL_CALL_RESULT = False
-        assert os.environ["ZRB_LLM_SHOW_TOOL_CALL_RESULT"] == "off"
+        config.LLM_SHOW_TOOL_CALL_RESULT_ENABLED = False
+        assert os.environ["ZRB_LLM_SHOW_TOOL_CALL_RESULT_ENABLED"] == "off"
 
     def test_llm_include_sections_setter_list(self, monkeypatch):
         config = Config()
@@ -171,23 +183,23 @@ class TestLLMConfigSetters:
 
     def test_llm_search_project_setter_true(self, monkeypatch):
         config = Config()
-        config.LLM_SEARCH_PROJECT = True
-        assert os.environ["ZRB_LLM_SEARCH_PROJECT"] == "on"
+        config.LLM_SEARCH_PROJECT_ENABLED = True
+        assert os.environ["ZRB_LLM_SEARCH_PROJECT_ENABLED"] == "on"
 
     def test_llm_search_project_setter_false(self, monkeypatch):
         config = Config()
-        config.LLM_SEARCH_PROJECT = False
-        assert os.environ["ZRB_LLM_SEARCH_PROJECT"] == "off"
+        config.LLM_SEARCH_PROJECT_ENABLED = False
+        assert os.environ["ZRB_LLM_SEARCH_PROJECT_ENABLED"] == "off"
 
     def test_llm_search_home_setter_true(self, monkeypatch):
         config = Config()
-        config.LLM_SEARCH_HOME = True
-        assert os.environ["ZRB_LLM_SEARCH_HOME"] == "on"
+        config.LLM_SEARCH_HOME_ENABLED = True
+        assert os.environ["ZRB_LLM_SEARCH_HOME_ENABLED"] == "on"
 
     def test_llm_search_home_setter_false(self, monkeypatch):
         config = Config()
-        config.LLM_SEARCH_HOME = False
-        assert os.environ["ZRB_LLM_SEARCH_HOME"] == "off"
+        config.LLM_SEARCH_HOME_ENABLED = False
+        assert os.environ["ZRB_LLM_SEARCH_HOME_ENABLED"] == "off"
 
     def test_llm_config_dir_names_setter(self, monkeypatch):
         config = Config()
@@ -218,10 +230,9 @@ class TestLLMConfigSetters:
         )
 
     def test_enable_tiktoken_setter(self, monkeypatch):
-        # Renamed from USE_TIKTOKEN (ADR-0026).
         config = Config()
-        config.ENABLE_TIKTOKEN = True
-        assert os.environ["ZRB_ENABLE_TIKTOKEN"] == "on"
+        config.TIKTOKEN_ENABLED = True
+        assert os.environ["ZRB_TIKTOKEN_ENABLED"] == "on"
 
     def test_tiktoken_encoding_name_setter(self, monkeypatch):
         config = Config()

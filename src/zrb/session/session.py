@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
-from typing import TYPE_CHECKING, Any, Coroutine
+from collections.abc import Coroutine, Iterator
+from typing import TYPE_CHECKING, Any
 
 from zrb.config.config import CFG
 from zrb.context.any_shared_context import AnySharedContext
@@ -16,8 +18,9 @@ if TYPE_CHECKING:
         SessionStateLog,
         TaskStatusStateLog,
     )
+    from zrb.task.any_task import AnyTask
+
 from zrb.session_state_logger.session_state_logger_factory import session_state_logger
-from zrb.task.any_task import AnyTask
 from zrb.task_status.task_status import TaskStatus
 from zrb.util.cli.style import (
     BLUE,
@@ -33,11 +36,11 @@ from zrb.util.cli.style import (
     YELLOW,
     remove_style,
 )
-from zrb.util.run import gather_fail_fast, gather_isolated
+from zrb.util.run import cancel_and_settle, gather_isolated
+from zrb.util.secret import SECRET_MASK
+from zrb.util.string.conversion import to_snake_case
 from zrb.util.string.name import get_random_name
 from zrb.xcom.xcom import Xcom
-
-SECRET_MASK = "***"
 
 
 class Session(AnySession):
@@ -65,6 +68,7 @@ class Session(AnySession):
         self._task_status: dict[AnyTask, TaskStatus] = {}
         self._upstreams: dict[AnyTask, list[AnyTask]] = {}
         self._downstreams: dict[AnyTask, list[AnyTask]] = {}
+        self._unneeded_from: dict[AnyTask, set[AnyTask]] = {}
         self._context: dict[AnyTask, Context] = {}
         self._shared_ctx = shared_ctx
         self._shared_ctx.set_session(self)
@@ -72,21 +76,21 @@ class Session(AnySession):
         self._action_coros: dict[AnyTask, asyncio.Task[Any]] = {}
         self._monitoring_coros: dict[AnyTask, asyncio.Task[Any]] = {}
         self._coros: list[asyncio.Task[Any]] = []
-        self._colors = [
-            GREEN,
-            YELLOW,
-            BLUE,
-            MAGENTA,
-            CYAN,
-            BRIGHT_GREEN,
-            BRIGHT_YELLOW,
-            BRIGHT_BLUE,
-            BRIGHT_MAGENTA,
-            BRIGHT_CYAN,
-        ]
-        self._icons = ICONS
-        self._color_index = 0
-        self._icon_index = 0
+        self._colors = itertools.cycle(
+            [
+                GREEN,
+                YELLOW,
+                BLUE,
+                MAGENTA,
+                CYAN,
+                BRIGHT_GREEN,
+                BRIGHT_YELLOW,
+                BRIGHT_BLUE,
+                BRIGHT_MAGENTA,
+                BRIGHT_CYAN,
+            ]
+        )
+        self._icons = itertools.cycle(ICONS)
         self._is_terminated = False
         self._main_task: AnyTask | None = None
         self._main_task_path: list[str] = []
@@ -142,9 +146,7 @@ class Session(AnySession):
         if self._main_task is None:
             return None
         xcom: Xcom = self.shared_ctx.xcom[self._main_task.name]
-        # Use get() (single-variable, latest value) rather than peek() (queue
-        # front, oldest): the final result is the main task's most recent run,
-        # not a stale first push from a readiness-monitored re-execution.
+        # Latest value: a readiness-monitored task may have re-run.
         return xcom.get()
 
     @property
@@ -166,11 +168,7 @@ class Session(AnySession):
     def _build_task_status_log(
         self,
     ) -> tuple[dict[str, "TaskStatusStateLog"], str]:
-        """Flatten every task's status history and find the earliest timestamp.
-
-        The start time falls out of the same pass since it's just the minimum
-        of each task's own flattened history, computed as we go.
-        """
+        """Flatten every task's status history and find the earliest timestamp."""
         task_status_log: dict[str, TaskStatusStateLog] = {}
         log_start_time = ""
         for task, task_status in self._task_status.items():
@@ -198,11 +196,7 @@ class Session(AnySession):
         return task_status_log, log_start_time
 
     def _sanitize_input(self) -> dict[str, Any]:
-        """Mask secret input values and stringify non-JSON-serializable ones.
-
-        Secrets are masked before the log reaches any persistence layer or
-        HTTP consumer; only the CLI prompt echoes them verbatim.
-        """
+        """Mask secret input values and stringify non-JSON-serializable ones."""
         secret_names = self._get_secret_input_names()
         sanitized_input: dict[str, Any] = {}
         for key, value in self.shared_ctx.input.items():
@@ -210,7 +204,6 @@ class Session(AnySession):
                 sanitized_input[key] = SECRET_MASK
                 continue
             try:
-                # Test if value is serializable
                 json.dumps(value)
                 sanitized_input[key] = value
             except (TypeError, OverflowError):
@@ -218,22 +211,26 @@ class Session(AnySession):
         return sanitized_input
 
     def _get_secret_input_names(self) -> set[str]:
-        """Collect names of secret inputs declared by every registered task."""
-        return {
-            task_input.name
-            for task in self._task_status
-            for task_input in task.inputs
-            if task_input.is_secret
-        }
+        """Collect names of secret inputs declared by every registered task.
+
+        `BaseInput.update_shared_context` also stores a hyphenated input under
+        its snake_case alias, so masking only the declared name would persist
+        the value under the alias.
+        """
+        secret_names: set[str] = set()
+        for task in self._task_status:
+            for task_input in task.inputs:
+                if not task_input.is_secret:
+                    continue
+                secret_names.add(task_input.name)
+                secret_names.add(to_snake_case(task_input.name))
+        return secret_names
 
     def as_state_log(self) -> "SessionStateLog":
-        """Snapshot this session as a serializable pydantic log.
-
-        Captures each task's status history and timings. This is what the web
-        UI polls and what the session-state logger persists.
-        """
+        """Snapshot this session as a serializable log (polled by the web UI, persisted by the state logger)."""
         task_status_log, log_start_time = self._build_task_status_log()
         sanitized_input = self._sanitize_input()
+        final_result = self.final_result
 
         return _state_log_models().SessionStateLog(
             name=self.name,
@@ -241,9 +238,7 @@ class Session(AnySession):
             main_task_name="" if self._main_task is None else self._main_task.name,
             path=self.task_path,
             final_result=(
-                remove_style(f"{self.final_result}")
-                if self.final_result is not None
-                else ""
+                remove_style(f"{final_result}") if final_result is not None else ""
             ),
             finished=self.is_terminated,
             log=self.shared_ctx.shared_log,
@@ -278,8 +273,7 @@ class Session(AnySession):
             return
         previous = self._action_coros.get(task)
         if previous is not None and previous is not scheduled and not previous.done():
-            # A re-defer would orphan the still-running action (never awaited
-            # by wait_deferred, invisible to terminate). Cancel it first.
+            # Otherwise the old action is orphaned: never awaited or terminated.
             previous.cancel()
         self._action_coros[task] = scheduled
 
@@ -296,10 +290,9 @@ class Session(AnySession):
         ]
 
     def _reap_finished_coro(self, coro: asyncio.Task[Any]) -> bool:
-        """Return True when *coro* is done, retrieving (and logging) its exception.
+        """Return True when *coro* is done, logging its exception if any.
 
-        Pruning a finished task without reading its exception silently discards
-        the failure ("Task exception was never retrieved").
+        Reading the exception avoids "Task exception was never retrieved".
         """
         if not coro.done():
             return False
@@ -310,79 +303,112 @@ class Session(AnySession):
         return True
 
     async def wait_deferred(self):
-        await self._wait_deferred_monitoring()
-        await self._wait_deferred_action()
-        # Drain: a trigger callback can defer NEW coros while this batch is
-        # awaited; a single gather over a snapshot would never await those.
+        await self._wait_deferred_action_and_monitoring()
+        # Loop: a trigger callback can defer new coros while a batch is awaited.
         while self._coros:
             batch = self._coros
             self._coros = []
             await gather_isolated(*batch)
 
-    async def _wait_deferred_action(self):
-        # gather_fail_fast: these are the deferred bodies of long-running tasks,
-        # which never return on their own. Waiting for the siblings to settle
-        # would hang the run after one has already failed — two long-running
-        # tasks (a `frontend` + `backend` start) where one crashes must exit
-        # non-zero immediately, not block until the survivor is killed.
-        if len(self._action_coros) == 0:
-            return
-        task_coros = self._action_coros.values()
-        await gather_fail_fast(*task_coros)
+    async def _wait_deferred_action_and_monitoring(self):
+        # Watched together and fail fast: monitoring loops and long-running
+        # actions never return on their own, so waiting on either group first
+        # would hide a failure in the other. The dicts are re-read each round
+        # because a monitor restarts its action under a new coro.
+        while True:
+            monitors = list(self._monitoring_coros.values())
+            actions = list(self._action_coros.items())
+            watched = monitors + [coro for _, coro in actions]
+            failed = next((coro for coro in monitors if _has_failed(coro)), None)
+            if failed is None:
+                failed = next(
+                    (
+                        coro
+                        for task, coro in actions
+                        if _has_failed(coro, tolerate_cancel=self._is_restartable(task))
+                    ),
+                    None,
+                )
+            if failed is not None:
+                await cancel_and_settle(watched)
+                await failed
+                return
+            pending = [coro for coro in watched if not coro.done()]
+            if not pending:
+                return
+            try:
+                await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+            except BaseException:
+                await cancel_and_settle(watched)
+                raise
 
-    async def _wait_deferred_monitoring(self):
-        # Same as above: a monitoring loop (Scheduler/BaseTrigger) polls forever
-        # by design, so it must be cancelled on a sibling's failure, not awaited.
-        if len(self._monitoring_coros) == 0:
-            return
-        task_coros = self._monitoring_coros.values()
-        await gather_fail_fast(*task_coros)
+    def _is_restartable(self, task: AnyTask) -> bool:
+        # A monitor cancels its task's action to restart it; until the session
+        # ends, that cancellation is not a failure.
+        return task in self._monitoring_coros and not self._is_terminated
 
     def register_task(self, task: AnyTask):
-        self._register_task_graph(task, set())
+        # Iterative to avoid recursion limits. `done` marks fully registered
+        # subtrees so diamonds are walked once; a task reappearing on `path`
+        # (the ancestor chain) is a cycle.
+        done: set[int] = set()
+        path: set[int] = set()
 
-    def _register_task_graph(self, task: AnyTask, ancestors: set[int]) -> None:
-        # `ancestors` holds the ids of tasks on the current traversal path. A
-        # task that reappears in its own ancestor chain is a circular dependency
-        # (a task that waits on itself) — fail fast with a clear message instead
-        # of recursing forever (RecursionError / hang). The set is path-scoped,
-        # so legitimate diamonds (a shared upstream reached via two branches)
-        # still register and link correctly.
-        if id(task) in ancestors:
-            raise ValueError(
-                f"Circular task dependency detected involving '{task.name}'"
-            )
-        self._register_single_task(task)
-        next_ancestors = ancestors | {id(task)}
-        for readiness_check in task.readiness_checks:
-            self._register_task_graph(readiness_check, next_ancestors)
-        for successor in task.successors:
-            self._register_task_graph(successor, next_ancestors)
-        for fallback in task.fallbacks:
-            self._register_task_graph(fallback, next_ancestors)
-        for upstream in task.upstreams:
-            self._register_task_graph(upstream, next_ancestors)
-            if task not in self._downstreams[upstream]:
-                self._downstreams[upstream].append(task)
-            if upstream not in self._upstreams[task]:
-                self._upstreams[task].append(upstream)
+        def _children(t: AnyTask) -> Iterator[AnyTask]:
+            yield from t.readiness_checks
+            yield from t.successors
+            yield from t.fallbacks
+            yield from t.upstreams
+
+        def _enter(t: AnyTask) -> bool:
+            if id(t) in done:
+                return False
+            if id(t) in path:
+                raise ValueError(
+                    f"Circular task dependency detected involving '{t.name}'"
+                )
+            self._register_single_task(t)
+            path.add(id(t))
+            return True
+
+        if not _enter(task):
+            return
+        stack = [(task, iter(_children(task)))]
+        while stack:
+            parent, children = stack[-1]
+            try:
+                child = next(children)
+            except StopIteration:
+                # Link edges post-order so an aborted (cyclic) walk leaves no
+                # dangling edge.
+                for upstream in parent.upstreams:
+                    if parent not in self._downstreams[upstream]:
+                        self._downstreams[upstream].append(parent)
+                    if upstream not in self._upstreams[parent]:
+                        self._upstreams[parent].append(upstream)
+                done.add(id(parent))
+                path.discard(id(parent))
+                stack.pop()
+                continue
+            if not _enter(child):
+                continue
+            stack.append((child, iter(_children(child))))
 
     def get_root_tasks(self, task: AnyTask) -> list[AnyTask]:
+        # Iterative pre-order walk: upstreams in declaration order, each once.
         visited: set[int] = set()
         root_tasks: list[AnyTask] = []
-
-        def _traverse(t: AnyTask) -> None:
-            if id(t) in visited:
-                return
-            visited.add(id(t))
-            upstreams = self._upstreams.get(t, [])
+        stack = [task]
+        while stack:
+            current = stack.pop()
+            if id(current) in visited:
+                continue
+            visited.add(id(current))
+            upstreams = self._upstreams.get(current, [])
             if not upstreams:
-                root_tasks.append(t)
+                root_tasks.append(current)
             else:
-                for upstream in upstreams:
-                    _traverse(upstream)
-
-        _traverse(task)
+                stack.extend(reversed(upstreams))
         return root_tasks
 
     def get_next_tasks(self, task: AnyTask) -> list[AnyTask]:
@@ -413,27 +439,26 @@ class Session(AnySession):
     def _get_color(self, task: AnyTask) -> int:
         if task.color is not None:
             return task.color
-        chosen = self._colors[self._color_index]
-        self._color_index += 1
-        if self._color_index >= len(self._colors):
-            self._color_index = 0
-        return chosen
+        return next(self._colors)
 
     def _get_icon(self, task: AnyTask) -> str:
         if task.icon is not None:
             return task.icon
-        chosen = self._icons[self._icon_index]
-        self._icon_index += 1
-        if self._icon_index >= len(self._icons):
-            self._icon_index = 0
-        return chosen
+        return next(self._icons)
 
     def is_allowed_to_run(self, task: AnyTask):
+        """Whether ``task`` may run now: not ended, not skipped, upstreams done.
+
+        A skipped task is refused here, not only where the skip was decided: a
+        successor marked skipped by one upstream can be reached again from
+        another upstream's chain, and running it there would execute an action
+        the graph has already written off.
+        """
         if self.is_terminated:
             return False
         self._register_single_task(task)
         task_status = self.get_task_status(task)
-        if task_status.is_started or task_status.is_completed:
+        if task_status.is_started or task_status.is_completed or task_status.is_skipped:
             return False
         unfulfilled_upstreams = [
             upstream
@@ -442,11 +467,30 @@ class Session(AnySession):
         ]
         return len(unfulfilled_upstreams) == 0
 
+    def mark_as_unneeded_from(self, task: AnyTask, predecessor: AnyTask) -> None:
+        """Record that *predecessor* no longer needs *task* to run.
+
+        The write-off belongs to the edge: another predecessor may still need
+        *task*, so its own status is left alone and only this pair is refused.
+        """
+        self._unneeded_from.setdefault(predecessor, set()).add(task)
+
+    def is_needed_from(self, task: AnyTask, predecessor: AnyTask) -> bool:
+        """Whether *predecessor* still needs *task* to run."""
+        unneeded = self._unneeded_from.get(predecessor)
+        return unneeded is None or task not in unneeded
+
+
+def _has_failed(coro: asyncio.Task[object], tolerate_cancel: bool = False) -> bool:
+    if not coro.done():
+        return False
+    if coro.cancelled():
+        return not tolerate_cancel
+    return coro.exception() is not None
+
 
 def _state_log_models():
-    # lazy: transitively heavy -- session_state_log declares pydantic models,
-    # so importing it eagerly pulled pydantic.main and the schema-construction
-    # machinery into every `import zrb`. Only as_state_log() needs them.
+    # lazy: transitively heavy -- session_state_log declares pydantic models.
     from zrb.session_state_log import session_state_log
 
     return session_state_log

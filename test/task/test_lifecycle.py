@@ -148,11 +148,7 @@ async def test_run_and_cleanup_session_none():
 
 @pytest.mark.asyncio
 async def test_execute_root_tasks_index_error_propagates():
-    """IndexError from a task action propagates like any other failure.
-
-    Swallowing it into `return None` would make a failed pipeline look
-    successful (CLI exit 0).
-    """
+    """IndexError from a task action propagates like any other failure."""
     task = BaseTask(name="task")
     ctx_mock = MagicMock()
     task.get_ctx = MagicMock(return_value=ctx_mock)
@@ -193,40 +189,6 @@ async def test_execute_root_tasks_cancelled_error():
 
     # Cleanup still runs: session terminated despite the propagated cancel.
     session.terminate.assert_called()
-
-
-@pytest.mark.asyncio
-async def test_execute_root_tasks_no_log_state_task():
-    """Final state logged even when log_state_task is None."""
-    task = BaseTask(name="task")
-    ctx_mock = MagicMock()
-    task.get_ctx = MagicMock(return_value=ctx_mock)
-    lifecycle = BaseTaskLifecycle(task, BaseTaskContext(task))
-
-    session = MagicMock(spec=Session)
-    session.get_root_tasks = MagicMock(return_value=[task])
-    session.is_allowed_to_run = MagicMock(return_value=True)
-    session.wait_deferred = AsyncMock()
-    session.final_result = "done"
-    session.is_terminated = False
-
-    def terminate():
-        session.is_terminated = True
-
-    session.terminate.side_effect = terminate
-    task.exec_chain = AsyncMock(return_value=None)
-
-    # Patch create_task to close the coroutine (avoids "never awaited" warning)
-    # and return None so log_state_task path hits the else branch
-    def mock_create_task(coro, *args, **kwargs):
-        coro.close()
-        return None
-
-    with patch("asyncio.create_task", side_effect=mock_create_task):
-        result = await lifecycle.execute_root_tasks(session)
-
-    assert result == "done"
-    session.state_logger.write.assert_called()
 
 
 @pytest.mark.asyncio
@@ -287,8 +249,7 @@ async def test_log_session_state_cancelled():
 
 @pytest.mark.asyncio
 async def test_log_session_state_cancelled_logs_when_ctx_logging_fails(caplog):
-    """A broken diagnostic log (e.g. a stream closing mid-shutdown) must not
-    propagate, but the swallow itself must now be observable."""
+    """A failing diagnostic log is swallowed but logged at debug level."""
     task = BaseTask(name="task")
     ctx_mock = MagicMock()
     ctx_mock.log_debug.side_effect = RuntimeError("stream closed")
@@ -342,3 +303,122 @@ async def test_log_session_state_exception_logs_when_ctx_logging_fails(caplog):
             await lifecycle.log_session_state(session)
 
     assert "Session state logger cleanup failed: stream closed" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_log_session_state_with_wakeup_does_not_wait_out_the_tick():
+    """A supplied wakeup ends the interval wait."""
+    task = BaseTask(name="task")
+    task.get_ctx = MagicMock()
+    lifecycle = BaseTaskLifecycle(task, BaseTaskContext(task))
+
+    session = MagicMock(spec=Session)
+    session.is_terminated = False
+    session.state_logger = MagicMock()
+
+    wakeup = asyncio.Event()
+
+    def write_side_effect(_state):
+        # The session ends as soon as the first state is written, so from here
+        # on only the wakeup can end the wait.
+        session.is_terminated = True
+        wakeup.set()
+
+    session.state_logger.write.side_effect = write_side_effect
+
+    slept = []
+
+    async def recording_sleep(duration):
+        # Returning at once keeps the test fast, while recording the call still
+        # catches a fallback to the interval.
+        slept.append(duration)
+
+    with patch("asyncio.sleep", new=recording_sleep):
+        await lifecycle.log_session_state(session, wakeup)
+
+    assert slept == [], "the interval was awaited although a wakeup was given"
+    assert session.state_logger.write.call_count >= 1
+
+
+@pytest.mark.asyncio
+async def test_execute_root_tasks_wakes_the_state_logger_on_termination():
+    """Terminating the session wakes the state logger instead of waiting out its tick."""
+    task = BaseTask(name="task")
+    task.exec_chain = AsyncMock(return_value=None)
+    task.get_ctx = MagicMock()
+    lifecycle = BaseTaskLifecycle(task, BaseTaskContext(task))
+
+    session = MagicMock(spec=Session)
+    session.get_root_tasks.return_value = [task]
+    session.is_allowed_to_run.return_value = True
+    session.wait_deferred = AsyncMock()
+    session.final_result = "final"
+    session.is_terminated = False
+
+    def terminate():
+        session.is_terminated = True
+
+    session.terminate.side_effect = terminate
+
+    supplied: list[asyncio.Event | None] = []
+    spawn = lifecycle.log_session_state
+
+    async def recording_log_session_state(session_arg, wakeup=None):
+        supplied.append(wakeup)
+        return await spawn(session_arg, wakeup)
+
+    lifecycle.log_session_state = recording_log_session_state
+
+    assert await lifecycle.execute_root_tasks(session) == "final"
+
+    # The logger is handed a wakeup, and terminating the session sets it, so the
+    # await that follows cannot last until the interval expires.
+    assert len(supplied) == 1
+    assert supplied[0] is not None
+    assert supplied[0].is_set()
+
+
+@pytest.mark.asyncio
+async def test_run_and_cleanup_gives_a_leftover_task_its_grace_before_cancelling(
+    monkeypatch,
+):
+    """Cleanup must not cancel the run's own task: the grace elapses, then it warns."""
+    import zrb.task.base.lifecycle as lifecycle_module
+
+    monkeypatch.setattr(lifecycle_module, "_CLEANUP_GRACE_PERIOD", 0.05)
+
+    task = BaseTask(name="task")
+    task.exec_root_tasks = AsyncMock(return_value="result")
+    ctx_mock = MagicMock()
+    task.get_ctx = MagicMock(return_value=ctx_mock)
+    lifecycle = BaseTaskLifecycle(task, BaseTaskContext(task))
+
+    session = MagicMock(spec=Session)
+    session.is_terminated = False
+
+    release = asyncio.Event()
+
+    async def ignore_the_first_cancel():
+        try:
+            await release.wait()
+        except asyncio.CancelledError:
+            # Only the cleanup's second cancel, after the grace, ends this.
+            await release.wait()
+
+    leftover = asyncio.create_task(ignore_the_first_cancel())
+    await asyncio.sleep(0)
+    try:
+        assert await lifecycle.run_and_cleanup(session=session) == "result"
+    finally:
+        release.set()
+        await asyncio.gather(leftover, return_exceptions=True)
+
+    # `all_tasks` holds the run's own task; cancelling it aborted the grace.
+    current = asyncio.current_task()
+    assert current is not None
+    assert current.cancelling() == 0
+    assert leftover.cancelled()
+    warnings = " ".join(
+        str(call.args[0]) for call in ctx_mock.log_warning.call_args_list
+    )
+    assert "did not stop within" in warnings

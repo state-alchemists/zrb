@@ -1,13 +1,19 @@
 def truncate_chars(text: str, max_chars: int) -> str:
-    """Hard-cap a string at ``max_chars``, appending an omission marker.
-
-    For clamping single short values (e.g. free-text denial reasons) where
-    the directional ``truncate_text`` is overkill.
-    """
+    """Hard-cap a string at ``max_chars`` *total*, omission marker included."""
     if len(text) <= max_chars:
         return text
-    omitted = len(text) - max_chars
-    return text[:max_chars] + f" ...[TRUNCATED {omitted} chars]"
+    # The marker grows with the count it names, so reserve room for the longest
+    # form and then name the smaller count the shorter head actually dropped.
+    room = max_chars - len(_omission_marker(len(text)))
+    if room <= 0:
+        # No room for the marker inside the cap; the cap still holds.
+        return text[: max(0, max_chars)]
+    return text[:room] + _omission_marker(len(text) - room)
+
+
+def _omission_marker(omitted: int) -> str:
+    """The marker naming how many characters were dropped."""
+    return f" ...[TRUNCATED {omitted} chars]"
 
 
 def truncate_text(text: str, max_chars: int, keep: str = "head") -> tuple[str, bool]:
@@ -56,20 +62,29 @@ def truncate_items(items: list, max_chars: int) -> tuple[list, int]:
 def truncate_display(text: str, max_chars: int) -> str:
     """Clip ``text`` to ``max_chars`` *total*, ending in an ellipsis.
 
-    The terse counterpart to :func:`truncate_chars`. That one appends
-    ``...[TRUNCATED N chars]`` because it serves an audit trail, where knowing
-    how much was dropped matters more than fitting a column; this one is for
-    screen output, where the budget is the whole point and the result must not
-    exceed ``max_chars``.
-
-    Shared by ``history_formatter`` and ``stream_response`` so the live stream
-    and the exported transcript elide a tool call identically.
+    The result never exceeds ``max_chars``.
     """
     if len(text) <= max_chars:
         return text
     if max_chars < 3:
-        # Too little room for the ellipsis to fit within max_chars; a hard
-        # cut with no ellipsis is the only way to honor the "never exceed
-        # max_chars" contract at this end of the domain.
+        # No room for the ellipsis within max_chars.
         return text[:max_chars]
     return text[: max_chars - 3] + "..."
+
+
+def truncate_head_tail(text: str, head: int, tail: int) -> str:
+    """Keep ``head`` characters at the start and ``tail`` at the end, naming
+    the gap.
+
+    A cut from one end can invert a meaning: the bottom of a shell output is
+    where the sentence saying the three failures were retried and passed sits,
+    and the top is where it says three failed. A reader that acts on the text
+    gets both ends and the number of characters it did not see.
+    """
+    if len(text) <= head + tail:
+        return text
+    omitted = len(text) - head - tail
+    marker = f" ...[TRUNCATED {omitted} chars]"
+    if tail <= 0:
+        return text[:head] + marker
+    return f"{text[:head]}{marker}... {text[-tail:]}"

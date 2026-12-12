@@ -1,0 +1,80 @@
+🔖 [Documentation Home](../README.md) > [Contributing](./) > Code Map
+
+# Code Map
+
+`ls src/zrb/`, each module's docstring and its test are the authority; this page is the orientation map you hold before opening them. For a symptom-to-file lookup, use the [Change Map](../architecture/change-map.md); for the design of a subsystem, follow [Architecture](../architecture/README.md).
+
+| Path | What is in it |
+| --- | --- |
+| `attr/`, `env/`, `input/` | Deferred-evaluation attribute types, `Env`, `Input` |
+| `builtin/` | Pre-packaged user-executable tasks (`zrb <group> <task>`) |
+| `callback/`, `xcom/` | Task callbacks, and the per-task FIFO queue tasks exchange values through |
+| `cmd/`, `content_transformer/` | Building and running shell and SSH commands: the `command/` package keeps `run_command` and its public re-exports, while `policy`, `shell`, `process` and `stream` own one job each; `remote.py` builds the SSH script. `Scaffolder` content rewriting |
+| `config/` | The `CFG` singleton, composed from mixins under `mixins/`. `CFG.FOO` access stays flat regardless of which mixin owns it |
+| `context/`, `session/`, `session_state_log*/` | Three-tier context (SharedContext → Session → Context) and run state |
+| `dot_dict/`, `util/` | `DotDict`, plus string/file/truncation helpers. At runtime `util/` imports only `zrb.attr`'s type aliases and, for `util/load.py`'s `zrb_print`, `zrb.context`; package cycles are guarded by `test_packages_do_not_import_each_other` |
+| `git/` | Git commands and subtree config behind the `zrb git` builtins |
+| `group/`, `task_status/` | CLI group tree (`root_group.py` registers the tree so `llm/` need not import `runner/`), per-task status tracking |
+| `llm/` | Everything LLM — see below |
+| `llm_plugin/` | The built-in skills and agents that ship with zrb |
+| `remote/` | `Host`/`Target` inventories (`host_inventory`, `target_inventory`) and the fan-out executor behind `zrb remote run/check` (ADR-0110) |
+| `runner/` | `cli.py`, `web_app.py` + `web_route/`, `web_bind.py` (the fail-closed bind check), and `chat/` (the chat session HTTP layer) |
+| `task/` | The task engine: `BaseTask`, `Task`, `CmdTask`, `HttpCheck`, `TcpCheck`, `Scheduler`, `Scaffolder`, `RsyncTask`, and the `make_task` decorator. Shared constructor keywords live once in `base/params.py` |
+| `contextvars.py` | Canonical index of every ambient `ContextVar`, its owning module, and its typed wrapper |
+
+Inside `llm/`:
+
+The five-directory layout (`contracts/ capabilities/ engine/ orchestration/
+presentation/`) is complete: those five are the whole of `llm/`, and a path
+states its layer. The ratchet reads a unit's layer from the directory it sits
+in, and no unit is left to move.
+
+| Path | What is in it |
+| --- | --- |
+| `contracts/shared/` | The vocabulary every other package speaks, at L0: the ambient state a run publishes (`ambient_state`, `agent_state`, `agent_activity`, `agent_tool_result`), the two seams a higher package registers itself into (`agent_runner` to build and run an agent, `delegation_api` to reach the sub-agent manager and live-session registry), the resolved persona both sub-agent builders take (`sub_agent_build`), `tool_registry`, the message shapes (`message`, `message_text`), and the helpers that cut, observe and log a run (`shell_cut`, `stream_observer`, `input_source`, `factory_resolver`, `feature_config`, `usage_log`), the per-request usage rows `request_log` writes beside the summed ones ([ADR-0143](../adr/adr-0143.md)), plus the prompt text read by name (`prompt_text`, its bundled sections beside it in `markdown/`). A seam names the contracts it fronts under `if TYPE_CHECKING:` only — the engine and the subagent package register into them while they load, so a runtime import back would close the cycle (`test/architecture/test_seam_module_imports.py`). Moved here from the top of `llm/` (ADR-0088) |
+| `engine/agent/` | Agent construction and the run loop. `run/runner.py` is the entry point; `gates.py` enforces permission denials and the sandbox. `tool_seed.py` writes down the built-in tool surface and installs it as `tool_registry`'s lazy seed when the module is imported, so the engine answers "what is `Read`?" without reaching a host. Its contracts are `any_agent.py`, `any_agent_result.py` and `any_agent_runner.py`. The L0 facade `shared/agent_runner.py` names `create_agent`/`run_agent` for lower layers, and the two protocols under `if TYPE_CHECKING:` |
+| `orchestration/subagent/` | Sub-agent definitions, discovery and delegation sessions — a layer above `agent/`. Its contracts are `any_sub_agent_definition.py`, `any_sub_agent_manager.py`, `any_live_sub_agent_session.py` and `any_live_session_registry.py`. Nothing in `agent/` imports it: an agent hook resolves its `tools:` against `shared/tool_registry.py`. `KNOWN_UPWARD_EDGES` (`test/architecture/test_llm_layering_ratchet.py`) is empty, and may only stay that way |
+| `presentation/ui/` | The UI implementations; `AnyUI` and its five role contracts live in `presentation/ui/any_ui/__init__.py` and `presentation/ui/any_ui/<role>.py`. Every role is reached as an accessor — `ui.display`, `ui.input`, `ui.picker`, `ui.session`, `ui.tools` — so the aggregate declares nine members, not fifty. `MultiUI` — the composite that fans one turn out to several interfaces — is a package, `presentation/ui/multi/`, with one module per job (`state`, `fanout`, `tools`, `turn`, `streaming`, `input`, `run`). The prompt_toolkit TUI lives under `presentation/ui/default/app/` |
+| `presentation/ui/fallback/` | The UI pieces L0 may construct (`StdUI`, `UIStateDefaultsMixin`, the `resolve_ui`/`create_combined_ui` resolver). It is a floor inside `presentation/ui/`: `presentation/ui/__init__.py` imports nothing eagerly and the layering ratchet scores this prefix as L0, so a headless run reaches it without loading prompt_toolkit |
+| `capabilities/approval/`, `capabilities/permission/` | The approval channel, and the permission ruleset (`policy.py`, `state.py`) |
+| `contracts/config/` | LLM-specific config: model resolution, the rate limiter |
+| `orchestration/custom_command/` | Slash commands that answer without the model: `usage/` (`/usage`), `goal/` (`/goal`), `todo/` (`/todo`) and the skills built from markdown. `session_state.py` holds what the three share — the session a UI is showing, and how a stored timestamp reads in a panel |
+| `capabilities/history_manager/`, `engine/summarizer/` | Conversation persistence and two-tier summarization |
+| `capabilities/hook/` | Claude-compatible lifecycle hooks |
+| `capabilities/lsp/`, `capabilities/sandbox/`, `capabilities/snapshot/` | Language-server clients, the opt-in FS sandbox, filesystem snapshots |
+| `contracts/memory/` | The persistent store behind `Remember`/`Forget`/`SearchMemory` — `paths`, `model` (the fact and diary shapes), `store` (the locked write transaction), `render` (the core, `## Recent` and the delta), `search`, and `migrate` (a notes directory → memory, on first use or by `zrb memory migrate`). A leaf: it imports `config` and `util` only. It replaced the journal, whose code was deleted in 3.33.0 (ADR-0138) |
+| `presentation/camera/`, `presentation/screenshot/`, `presentation/dictation/`, `presentation/speech/`, `presentation/emotion/` | Optional chat features — `/photo`, `/screenshot`, speech-to-text input, replies read aloud, the reply's and the prompt's emotion fired as a hook. Each is one `enable_*` call plus a config dataclass; all but `emotion/` also have a `backend/` package. None is known to the UI (ADR-0102) |
+| `presentation/voice/` | The Pipecat STT/TTS service registry that `dictation/` and `speech/` select their backend from |
+| `capabilities/prompt/` | System-prompt composition — `manager.py`, `profile.py`, `live_context/`. The text it composes comes from `shared/prompt_text.py`, which reads a section by name and fills its placeholders; that half is L0, because a tool building its own small agent needs a system prompt and `tool/` may not import `prompt/` |
+| `capabilities/skill/` | Skill discovery and activation |
+| `orchestration/task/` | `llm_task.py` (`LLMTask`) and `task/chat/` (`LLMChatTask`) — both `BaseTask` subclasses that build pydantic-ai agents internally |
+| `capabilities/tool/` | Agent-callable tools, grouped by domain: `file/`, `delegate/`, `shell/`, `plan/`, `web/` and `code/` are packages whose `__init__` re-exports their public names; a tool that is one module stays a module |
+| `capabilities/tool_call/` | Tool-call rendering, argument formatting, and tool policies |
+| `contracts/util/` | LLM-side helpers: streaming, PDF/clipboard capture, history formatting, model capabilities. A leaf: it imports nothing from `zrb.llm` at runtime but the `agent/types.py` contract, so `shared/` can depend on it without a cycle |
+| `orchestration/common_tools.py` | Registers the shared baseline used by `LLMChatTask`, `LLMTask` and `SubAgentManager` |
+| `orchestration/resumed_session.py` | Builds the `LLMChatTask` a resumed delegated session runs as. A third unit of the orchestration layer, so `subagent/` and `task/` never name each other: this module names `task/` lazily, and `subagent/` names this one |
+
+`llm_plugin/` is split into core and optional content: `core_skills/` (always-on methodology baseline), `skills/` (utility skills, gated by `CFG.LLM_BUILTIN_SKILLS_ENABLED`), `core_agents/` (always-on sub-agents), and `agents/` (optional sub-agents, gated by `CFG.LLM_BUILTIN_AGENTS_ENABLED`). Each skill is `SKILL.md` or `SKILL.py`; each agent is `*.agent.md`. The toggles suppress only optional built-in content — user, project and plugin skills and agents always load (ADR-0054).
+
+## An `__init__.py` is optional
+
+A package here does not need an `__init__.py`: many directories under `src/zrb` are implicit namespace packages, including packages a reader works in daily (`cmd/`, `util/`, `config/`, `group/`, `runner/`). The file earns its place two ways: it curates names with a re-export (`llm/presentation/ui/`, `llm/capabilities/tool/`), or it carries a package-level note (`llm/contracts/shared/` explains its layer rule). `zrb/llm/` itself has none, so that a narrow `zrb.llm.capabilities.sandbox` import does not pull the whole LLM stack (changelog 2.58.0). Add one when the package has something to curate or say — not to make it "real".
+
+## Test tree
+
+`test/` mirrors the `src/` hierarchy. The mirror is a *naming* rule, not a completeness claim: where a test exists it sits at the mirrored path, but many modules are covered through a caller instead. `test/architecture/test_test_tree_mirrors_src.py` checks the shape.
+
+## Registration steps that fail silently without a test
+
+- **A new task under `builtin/`** must also be imported in `builtin/__init__.py` and added to its `__all__`, or it never appears in the CLI. Guarded by `test/builtin/test_registration_completeness.py`, including the scan for a module `__init__.py` never imports. A task that exists only as another task's `upstream=` dependency belongs in that file's `INTERNAL_TASKS` map, with its reason.
+- **A new tool under `llm/capabilities/tool/`** must also be registered *and* `tag()`-ed with a `Capability` in `llm/engine/agent/tool_seed.py` (`seed_default_tools`), or it resolves to `Capability.UNKNOWN` (denied in plan mode). Guarded by `test_every_registered_tool_carries_a_known_capability` in `test/llm/orchestration/test_common_tools.py`. A *third-party* or MCP tool may stay untagged — `UNKNOWN` is deliberately safe-by-default there.
+
+`hook/manager/manager.py` builds a `HookType.AGENT` hook through a registration seam (`hook/agent_hook_registry.py`), because `zrb.llm.engine.agent` itself depends on `hook.manager`. The real builder (`agent/hook_agent.py`) registers when any name re-exported by `zrb.llm.engine.agent` is first resolved (ADR-0096); if it is missing, the hook fails with a logged warning instead of crashing. The engine also registers its `AgentRunner` adapter at import, so lower layers call `zrb.llm.contracts.shared.agent_runner.create_agent`/`run_agent`.
+
+## LLM prompt system
+
+See `src/zrb/llm/capabilities/prompt/manager.py` and [Prompts](../architecture/2-extension-surface/prompts.md) for the design, defaults and profile ladder. Section wording lives in `src/zrb/llm/contracts/shared/markdown/`, read by `src/zrb/llm/contracts/shared/prompt_text.py`. ADR-0049 records the invariants.
+
+---
+
+🔖 [Documentation Home](../README.md) > [Contributing](./) > Code Map

@@ -3,59 +3,15 @@
 import asyncio
 import json
 import os
+import sys
+import tempfile as tempfile_module
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
+from conftest import _mock_sm
+from httpx import AsyncClient
 
-from zrb.config.web_auth_config import web_auth_config
-from zrb.runner.web_app import create_web_app
-from zrb.session_state_logger.session_state_logger_factory import session_state_logger
-
-# Module-level cache for the app
-_cached_app = None
-_mock_sm = MagicMock()
-
-
-@pytest.fixture(autouse=True)
-def mock_heavy_runners():
-    with (
-        patch(
-            "zrb.runner.chat.chat_api_route.run_chat_session", new_callable=AsyncMock
-        ),
-        patch("zrb.llm.agent.common.create_agent"),
-    ):
-        yield
-
-
-@pytest.fixture
-def app():
-    global _cached_app
-    if _cached_app is None:
-        mock_root = MagicMock()
-        mock_root.name = "root"
-        mock_root.tasks = []
-        mock_root.groups = []
-        mock_root.extract_node.return_value = (MagicMock(), ["llm", "chat"], [])
-        # We patch get_instance_sync before creating the app so serve_chat_api gets our mock
-        with patch(
-            "zrb.runner.chat.chat_api_route.ChatSessionManager.get_instance_sync",
-            return_value=_mock_sm,
-        ):
-            _cached_app = create_web_app(
-                root_group=mock_root,
-                web_auth_config=web_auth_config,
-                session_state_logger=session_state_logger,
-            )
-    return _cached_app
-
-
-@pytest_asyncio.fixture
-async def client(app):
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        yield ac
+from zrb.runner.chat.chat_api_route import save_uploaded_attachment
 
 
 @pytest.mark.asyncio
@@ -67,6 +23,21 @@ async def test_list_sessions(client: AsyncClient):
     data = response.json()
     assert "sessions" in data
     assert isinstance(data["sessions"], list)
+
+
+@pytest.mark.asyncio
+async def test_list_sessions_clamps_a_non_positive_limit(client: AsyncClient):
+    """A zero page size must not divide by zero; it asks for one session."""
+    _mock_sm.get_sessions.return_value = []
+    _mock_sm.get_sessions_count.return_value = 3
+
+    response = await client.get("/api/v1/chat/sessions?limit=0")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["limit"] == 1
+    assert data["total_pages"] == 3
+    _mock_sm.get_sessions.assert_called_with(page=1, limit=1)
 
 
 @pytest.mark.asyncio
@@ -126,28 +97,38 @@ async def test_post_message_creates_session(client: AsyncClient):
     assert response.json().get("status") == "sent"
 
 
+@pytest.fixture
+def uploaded_png(tmp_path, monkeypatch) -> str:
+    """A file the upload handler wrote, in an upload dir under `tmp_path`."""
+    monkeypatch.setattr(tempfile_module, "tempdir", str(tmp_path))
+    return save_uploaded_attachment("test", "a.png", b"\x89PNG\r\n\x1a\n")
+
+
 @pytest.mark.asyncio
-async def test_post_message_forwards_attachments(client: AsyncClient):
+async def test_post_message_forwards_attachments(client: AsyncClient, uploaded_png):
     """Attachment paths in the request body reach send_input as a kwarg."""
     _mock_sm.get_session.return_value = MagicMock()
     _mock_sm.send_input = AsyncMock()
 
     response = await client.post(
         "/api/v1/chat/sessions/test/messages",
-        json={"message": "look", "attachments": ["/tmp/a.png"]},
+        json={"message": "look", "attachments": [uploaded_png]},
     )
 
     assert response.status_code == 200
-    assert _mock_sm.send_input.await_args.kwargs["attachments"] == ["/tmp/a.png"]
+    assert _mock_sm.send_input.await_args.kwargs["attachments"] == [uploaded_png]
 
 
 @pytest.mark.asyncio
-async def test_post_message_defaults_attachments_to_empty_list(client: AsyncClient):
+@pytest.mark.parametrize("body", [{}, {"attachments": []}, {"attachments": None}])
+async def test_post_message_defaults_attachments_to_empty_list(
+    client: AsyncClient, body
+):
     _mock_sm.get_session.return_value = MagicMock()
     _mock_sm.send_input = AsyncMock()
 
     response = await client.post(
-        "/api/v1/chat/sessions/test/messages", json={"message": "hi"}
+        "/api/v1/chat/sessions/test/messages", json={"message": "hi", **body}
     )
 
     assert response.status_code == 200
@@ -155,80 +136,129 @@ async def test_post_message_defaults_attachments_to_empty_list(client: AsyncClie
 
 
 @pytest.mark.asyncio
-async def test_upload_attachment_success(client: AsyncClient, tmp_path):
-    dest = tmp_path / "saved.png"
-    with patch(
-        "zrb.runner.chat.chat_api_route.save_uploaded_attachment",
-        return_value=str(dest),
-    ) as mock_save:
-        response = await client.post(
-            "/api/v1/chat/sessions/test/attachments",
-            files={"file": ("photo.png", b"\x89PNG\r\n\x1a\n" + b"rest", "image/png")},
-        )
+@pytest.mark.parametrize("attachments", [0, False, "", {}])
+async def test_post_message_rejects_falsy_attachments_that_are_not_a_list(
+    client: AsyncClient, attachments
+):
+    """Falsy values that are not a list are rejected, not coerced into `[]`."""
+    _mock_sm.get_session.return_value = MagicMock()
+    _mock_sm.send_input = AsyncMock()
 
-    assert response.status_code == 200
-    data = response.json()
-    assert data["path"] == str(dest)
-    assert data["name"] == "photo.png"
-    mock_save.assert_called_once()
-    assert mock_save.call_args[0][0] == "test"
-    assert mock_save.call_args[0][1] == "photo.png"
-
-
-@pytest.mark.asyncio
-async def test_upload_attachment_rejects_unsupported_type(client: AsyncClient):
     response = await client.post(
-        "/api/v1/chat/sessions/test/attachments",
-        files={"file": ("evil.xyz", b"whatever", "application/octet-stream")},
+        "/api/v1/chat/sessions/test/messages",
+        json={"message": "look", "attachments": attachments},
     )
+
     assert response.status_code == 400
-    assert "Unsupported file type" in response.json()["error"]
+    assert "attachments" in response.json()["error"]
+    _mock_sm.send_input.assert_not_called()
+
+
+async def _post_attachment_path(client: AsyncClient, path: str):
+    _mock_sm.get_session.return_value = MagicMock()
+    _mock_sm.send_input = AsyncMock()
+    return await client.post(
+        "/api/v1/chat/sessions/test/messages",
+        json={"message": "look", "attachments": [path]},
+    )
 
 
 @pytest.mark.asyncio
-async def test_upload_attachment_rejects_spoofed_content(client: AsyncClient):
+async def test_post_message_rejects_a_path_outside_the_upload_dir(
+    client: AsyncClient, uploaded_png, tmp_path
+):
+    outside = tmp_path / "outside.png"
+    outside.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    response = await _post_attachment_path(client, str(outside))
+
+    assert response.status_code == 400
+    assert "upload" in response.json()["error"]
+    _mock_sm.send_input.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_post_message_rejects_dotdot_traversal_out_of_the_upload_dir(
+    client: AsyncClient, uploaded_png, tmp_path
+):
+    (tmp_path / "outside.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    # <upload root>/<session>/../../outside.png
+    traversal = os.path.join(os.path.dirname(uploaded_png), "..", "..", "outside.png")
+
+    response = await _post_attachment_path(client, traversal)
+
+    assert response.status_code == 400
+    _mock_sm.send_input.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges")
+async def test_post_message_rejects_a_symlink_out_of_the_upload_dir(
+    client: AsyncClient, uploaded_png, tmp_path
+):
+    outside = tmp_path / "outside.png"
+    outside.write_bytes(b"\x89PNG\r\n\x1a\n")
+    link = os.path.join(os.path.dirname(uploaded_png), "link.png")
+    os.symlink(outside, link)
+
+    response = await _post_attachment_path(client, link)
+
+    assert response.status_code == 400
+    _mock_sm.send_input.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_post_message_rejects_an_upload_path_that_is_not_a_file(
+    client: AsyncClient, uploaded_png
+):
+    missing = os.path.join(os.path.dirname(uploaded_png), "missing.png")
+
+    response = await _post_attachment_path(client, missing)
+
+    assert response.status_code == 400
+    _mock_sm.send_input.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_post_message_rejects_a_path_with_a_nul_byte(
+    client: AsyncClient, uploaded_png
+):
+    response = await _post_attachment_path(client, uploaded_png + "\0.png")
+
+    assert response.status_code == 400
+    _mock_sm.send_input.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("message", [None, 123, 1.5, ["a"], True])
+async def test_post_message_rejects_a_non_string_message(client: AsyncClient, message):
+    """A malformed `message` returns 400."""
     response = await client.post(
-        "/api/v1/chat/sessions/test/attachments",
-        files={"file": ("fake.png", b"not actually a png", "image/png")},
+        "/api/v1/chat/sessions/test/messages", json={"message": message}
     )
+
     assert response.status_code == 400
-    assert "doesn't look like" in response.json()["error"]
+    assert "message" in response.json()["error"]
 
 
 @pytest.mark.asyncio
-async def test_upload_attachment_rejects_oversized(client: AsyncClient, monkeypatch):
-    from zrb.config.config import CFG
+@pytest.mark.parametrize("attachments", [5, "abc", [1], [None], {"path": "/a.png"}])
+async def test_post_message_rejects_attachments_that_are_not_a_list_of_strings(
+    client: AsyncClient, attachments
+):
+    """Queued attachments are joined into a string, so a malformed entry would
+    raise inside the session loop and end it; the request is refused instead."""
+    _mock_sm.get_session.return_value = MagicMock()
+    _mock_sm.send_input = AsyncMock()
 
-    monkeypatch.setattr(CFG, "LLM_MAX_ATTACHMENT_BYTES", 4)
     response = await client.post(
-        "/api/v1/chat/sessions/test/attachments",
-        files={"file": ("photo.png", b"\x89PNG\r\n\x1a\n" + b"rest", "image/png")},
+        "/api/v1/chat/sessions/test/messages",
+        json={"message": "look", "attachments": attachments},
     )
+
     assert response.status_code == 400
-    assert "too large" in response.json()["error"]
-
-
-@pytest.mark.asyncio
-async def test_upload_attachment_forbidden_without_access(client: AsyncClient):
-    no_access_user = MagicMock()
-    no_access_user.can_access_task.return_value = False
-    mock_task = MagicMock()
-
-    with (
-        patch(
-            "zrb.runner.chat.chat_api_route.get_user_from_request",
-            new=AsyncMock(return_value=no_access_user),
-        ),
-        patch(
-            "zrb.runner.chat.chat_api_route.get_llm_chat_task",
-            new=AsyncMock(return_value=mock_task),
-        ),
-    ):
-        response = await client.post(
-            "/api/v1/chat/sessions/test/attachments",
-            files={"file": ("photo.png", b"\x89PNG\r\n\x1a\n" + b"rest", "image/png")},
-        )
-    assert response.status_code == 403
+    assert "attachments" in response.json()["error"]
+    _mock_sm.send_input.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -265,12 +295,7 @@ async def test_approval_action_waiting_edit_non_json_returns_400(client: AsyncCl
 async def test_unhandled_json_edit_is_never_retried_as_a_text_response(
     client: AsyncClient,
 ):
-    """A missed edit must not be re-sent down the is_json=False path.
-
-    handle_response cannot parse a dict, so retrying there denies the pending
-    tool call outright — a raced edit turning into a spurious denial. The route
-    must report the miss without a second, text-mode attempt.
-    """
+    """A missed edit must not be retried as text."""
     _mock_sm.get_session.return_value = MagicMock()
     _mock_sm.is_waiting_for_edit.return_value = True
     _mock_sm.has_pending_approvals.return_value = True
@@ -295,10 +320,7 @@ async def test_unhandled_json_edit_is_never_retried_as_a_text_response(
 async def test_approval_action_dict_without_pending_edit_falls_through_to_send(
     client: AsyncClient,
 ):
-    """No edit slot and nothing pending: the dict is still an ordinary message.
-
-    Skipping the text-mode retry must not swallow this pre-existing path.
-    """
+    """A dict without a pending edit remains an ordinary message."""
     _mock_sm.get_session.return_value = MagicMock()
     _mock_sm.is_waiting_for_edit.return_value = False
     _mock_sm.has_pending_approvals.return_value = False
@@ -380,12 +402,7 @@ async def test_post_message_dict_is_json_serialized(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_routes_forbid_user_without_task_access(client: AsyncClient):
-    """With a resolvable chat task, a user who can't access it gets 403.
-
-    The chat routes must pass the user to `can_access_task`; dropping it would
-    let an unauthorized client reach the `llm chat` agent (tool/shell
-    execution).
-    """
+    """Users without access receive 403 before task execution."""
     no_access_user = MagicMock()
     no_access_user.can_access_task.return_value = False
     mock_task = MagicMock()
@@ -438,42 +455,11 @@ async def test_routes_allow_user_with_task_access(client: AsyncClient):
         assert response.status_code == 200
 
 
-def testsave_uploaded_attachment_writes_file_and_returns_path():
-    from zrb.runner.chat.chat_api_route import save_uploaded_attachment
-
-    path = save_uploaded_attachment("some-session", "photo.png", b"data")
-    try:
-        assert os.path.isfile(path)
-        assert os.path.basename(path).endswith("_photo.png")
-        with open(path, "rb") as f:
-            assert f.read() == b"data"
-    finally:
-        os.remove(path)
-
-
-@pytest.mark.asyncio
-async def testget_llm_chat_task_returns_none_when_missing():
-    """Internal helper returns None when the chat node isn't registered."""
-    from zrb.group.any_group import NodeNotFoundError
-    from zrb.runner.chat.chat_api_route import get_llm_chat_task
-
-    mock_root = MagicMock()
-    mock_root.extract_node.side_effect = NodeNotFoundError("nope")
-    result = await get_llm_chat_task(mock_root)
-    assert result is None
-
-
 @pytest.mark.asyncio
 async def test_cleared_stale_edit_slot_is_not_reported_as_still_waiting(
     client: AsyncClient,
 ):
-    """Don't tell a client that just sent JSON args to "send JSON args".
-
-    An unhandled claim clears a stale edit slot, so the edit state captured
-    before handle_approval_response is out of date by the time the route builds
-    its error. Re-reading it lets the response describe what is actually
-    pending.
-    """
+    """A stale edit slot is not reported as pending."""
     _mock_sm.get_session.return_value = MagicMock()
     # True on the pre-call read, False afterwards: the stale slot was cleared.
     _mock_sm.is_waiting_for_edit.side_effect = [True, False]

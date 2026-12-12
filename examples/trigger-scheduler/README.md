@@ -39,7 +39,7 @@ cd examples/trigger-scheduler
 # Run trigger (fires callbacks for each queue item)
 zrb queue-trigger
 
-# Run scheduler (runs on schedule)
+# Run scheduler (keeps running and fires every minute; Ctrl+C to stop)
 zrb minutely
 
 # Run trigger with multiple items
@@ -88,5 +88,4 @@ input_mapping={
 }
 ```
 
-Maps the popped queue value to the task's input. `Tpl` is what asks for
-rendering — a bare string would be passed through as a literal.
+Maps the popped queue value to the task's input. `Tpl` is what asks for rendering — a bare string would be passed through as a literal.

@@ -1,14 +1,18 @@
+from __future__ import annotations
+
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from zrb.attr.type import BoolAttr
 from zrb.context.any_context import AnyContext
 from zrb.context.print_fn import PrintFn
 from zrb.env.any_env import AnyEnv
-from zrb.group.any_group import AnyGroup
 from zrb.input.any_input import AnyInput
 from zrb.task.any_task import AnyTask
 from zrb.task.base.base_task import BaseTask
+
+if TYPE_CHECKING:
+    from zrb.group.any_group import AnyGroup
 
 
 def make_task(
@@ -22,12 +26,13 @@ def make_task(
     env: Sequence[AnyEnv | None] | AnyEnv | None = None,
     execute_condition: BoolAttr = True,
     retries: int = 2,
+    retry_if: Callable[[BaseException], bool] | None = None,
     retry_period: float = 0,
     readiness_check: Sequence[AnyTask] | AnyTask | None = None,
-    readiness_check_delay: float = 0.5,
+    readiness_check_delay: float | None = None,
     readiness_check_period: float = 5,
     readiness_failure_threshold: int = 1,
-    readiness_timeout: int = 60,
+    readiness_timeout: float | None = None,
     monitor_readiness: bool = False,
     upstream: Sequence[AnyTask] | AnyTask | None = None,
     fallback: Sequence[AnyTask] | AnyTask | None = None,
@@ -52,19 +57,13 @@ def make_task(
         def greet(ctx):
             return f"Hello, {ctx.input.name}"
 
-        # `greet` is now an AnyTask; `zrb greet --name you` runs it.
-
-    Passing `group=` registers the task in one step, which is the whole reason
-    to prefer this over building a `Task` and registering it separately.
-
     Args:
         name: Task name, and the CLI sub-command name. Prefer kebab-case.
         group: Group to register the task under. When None the task is returned
             unregistered and is reachable only from Python.
         alias: CLI word addressing it inside *group*. Defaults to `name`.
 
-    Every other parameter is `BaseTask`'s and behaves identically, except
-    `action`, which is the decorated function.
+    Every other parameter is `BaseTask`'s; `action` is the decorated function.
 
     Returns:
         A decorator that replaces the function with the built task.
@@ -82,6 +81,7 @@ def make_task(
             action=fn,
             execute_condition=execute_condition,
             retries=retries,
+            retry_if=retry_if,
             retry_period=retry_period,
             readiness_check=readiness_check,
             readiness_check_delay=readiness_check_delay,

@@ -1,7 +1,18 @@
 # This is the master registration list for `zrb <group> <task>` CLI discovery.
 # A new task module under `builtin/` must be imported here AND added to
 # `__all__` below, or it silently never appears in the CLI (no error).
+#
+# `llm_chat` is the one name reached through `__getattr__` below, because its
+# module builds an `LLMChatTask` out of pydantic and pydantic-ai: importing it
+# here would load both on every command, `zrb --help` included.
+# `builtin/llm/deferred.py` registers a stand-in the CLI resolves on dispatch.
 
+# `import typing` rather than `from typing import TYPE_CHECKING`: the AST check in
+# `test/builtin/test_registration_completeness.py` reads every `from` import here
+# as a task that must appear in `__all__`.
+import typing
+
+import zrb.builtin.llm.deferred  # noqa: F401 — registers `llm chat` without importing it
 from zrb.builtin.base64 import decode_base64, encode_base64, validate_base64
 from zrb.builtin.case import convert_case, slugify
 from zrb.builtin.changelog import generate_changelog
@@ -28,9 +39,9 @@ from zrb.builtin.json import (
     yaml_to_json,
 )
 from zrb.builtin.jwt import decode_jwt, encode_jwt, validate_jwt
-from zrb.builtin.llm.chat import llm_chat
 from zrb.builtin.llm.please import please
 from zrb.builtin.md5 import hash_md5, sum_md5, validate_md5
+from zrb.builtin.memory import migrate_notes
 from zrb.builtin.number import convert_base
 from zrb.builtin.python import format_python_code
 from zrb.builtin.random import (
@@ -40,6 +51,7 @@ from zrb.builtin.random import (
     shuffle_values,
     throw_dice,
 )
+from zrb.builtin.remote import remote_check, remote_run
 from zrb.builtin.searxng.start import start_searxng
 from zrb.builtin.setup.asdf.asdf import setup_asdf
 from zrb.builtin.setup.latex.ubuntu import setup_latex_on_ubuntu
@@ -74,6 +86,10 @@ from zrb.builtin.uuid import (
     validate_uuid_v5,
 )
 
+if typing.TYPE_CHECKING:
+    # Declares the name for pyright; the runtime import lives in `__getattr__`.
+    from zrb.builtin.llm.chat import llm_chat
+
 __all__ = [
     "explain_config",
     "generate_changelog",
@@ -106,6 +122,7 @@ __all__ = [
     "get_json",
     "json_to_yaml",
     "minify_json",
+    "migrate_notes",
     "validate_json",
     "yaml_to_json",
     "decode_jwt",
@@ -123,6 +140,8 @@ __all__ = [
     "generate_token",
     "shuffle_values",
     "throw_dice",
+    "remote_check",
+    "remote_run",
     "start_searxng",
     "setup_asdf",
     "setup_latex_on_ubuntu",
@@ -156,3 +175,17 @@ __all__ = [
     "validate_uuid_v4",
     "validate_uuid_v5",
 ]
+
+
+def __getattr__(name: str):
+    """Resolve `llm_chat` on first access (PEP 562).
+
+    `builtin/llm/deferred.py` holds the stand-in registered on the CLI tree;
+    `resolve()` imports its module, which is the import this file defers.
+    """
+    if name != "llm_chat":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    # lazy: zrb.builtin.llm.chat builds an LLMChatTask out of pydantic_ai
+    from zrb.builtin.llm.deferred import llm_chat
+
+    return llm_chat.resolve()

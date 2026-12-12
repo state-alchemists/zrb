@@ -4,8 +4,8 @@ import pytest
 
 from zrb.builtin import git_subtree as git_subtree_module
 from zrb.context.shared_context import SharedContext
+from zrb.git.subtree_model import SingleSubTreeConfig, SubTreeConfig
 from zrb.session.session import Session
-from zrb.util.git.subtree_model import SingleSubTreeConfig, SubTreeConfig
 
 
 async def _coro(val=None):
@@ -25,7 +25,7 @@ def session(mock_print):
 
 @pytest.fixture
 def mock_git_commit_upstream():
-    """Mocks the git operations performed by the upstream git-commit task."""
+    """Mock upstream git commit operations."""
     with (
         mock.patch(
             "zrb.builtin.git.add",
@@ -62,7 +62,6 @@ async def test_git_add_subtree_success(session, mock_print, mock_git_commit_upst
         ) as mock_add_subtree,
     ):
 
-        # Get the task object
         add_subtree_task = git_subtree_module.git_add_subtree
 
         await add_subtree_task.async_run(
@@ -75,7 +74,6 @@ async def test_git_add_subtree_success(session, mock_print, mock_git_commit_upst
             },
         )
 
-        # Ensure upstream git_commit was called
         assert mock_add.called
         assert mock_commit.called
 
@@ -118,12 +116,10 @@ async def test_git_pull_subtree_success(session, mock_print, mock_git_commit_ups
         ) as mock_pull_subtree,
     ):
 
-        # Get the task object
         pull_subtree_task = git_subtree_module.git_pull_subtree
 
         await pull_subtree_task.async_run(session=session)
 
-        # Ensure upstream git_commit was called
         assert mock_add.called
         assert mock_commit.called
 
@@ -168,13 +164,11 @@ async def test_git_pull_subtree_no_config(
         ) as mock_pull_subtree,
     ):
 
-        # Get the task object
         pull_subtree_task = git_subtree_module.git_pull_subtree
 
         with pytest.raises(ValueError, match="No subtrees.json"):
             await pull_subtree_task.async_run(session=session)
 
-        # Ensure upstream git_commit was called
         assert mock_add.called
         assert mock_commit.called
 
@@ -210,13 +204,11 @@ async def test_git_pull_subtree_handles_error(
         ) as mock_pull_subtree,
     ):
 
-        # Get the task object
         pull_subtree_task = git_subtree_module.git_pull_subtree
 
         with pytest.raises(Exception, match="Pull failed"):
             await pull_subtree_task.async_run(session=session)
 
-        # Ensure upstream git_commit was called
         assert mock_add.called
         assert mock_commit.called
 
@@ -253,12 +245,10 @@ async def test_git_push_subtree_success(session, mock_print, mock_git_commit_ups
         ) as mock_push_subtree,
     ):
 
-        # Get the task object
         push_subtree_task = git_subtree_module.git_push_subtree
 
         await push_subtree_task.async_run(session=session)
 
-        # Ensure upstream git_commit was called
         assert mock_add.called
         assert mock_commit.called
 
@@ -303,13 +293,11 @@ async def test_git_push_subtree_no_config(
         ) as mock_push_subtree,
     ):
 
-        # Get the task object
         push_subtree_task = git_subtree_module.git_push_subtree
 
         with pytest.raises(ValueError, match="No subtrees.json"):
             await push_subtree_task.async_run(session=session)
 
-        # Ensure upstream git_commit was called
         assert mock_add.called
         assert mock_commit.called
 
@@ -345,13 +333,11 @@ async def test_git_push_subtree_handles_error(
         ) as mock_push_subtree,
     ):
 
-        # Get the task object
         push_subtree_task = git_subtree_module.git_push_subtree
 
         with pytest.raises(Exception, match="Push failed"):
             await push_subtree_task.async_run(session=session)
 
-        # Ensure upstream git_commit was called
         assert mock_add.called
         assert mock_commit.called
 

@@ -1,14 +1,4 @@
-"""Smoke tests for the page-rendering routes.
-
-`test/runner/web_route/` held only API-route tests, so every page module except
-login/logout was unexercised: a template renamed on one side of
-`get_template("home_page/view.html")` failed at request time and nothing caught
-it.
-
-These assert the two things a page route owes its caller — the status code, and
-that it reached for the template it claims — with the Jinja environment mocked,
-because rendering real templates would test Jinja rather than the routing.
-"""
+"""Smoke tests for page routes and their selected templates."""
 
 from unittest.mock import MagicMock, patch
 
@@ -90,13 +80,7 @@ def test_chat_page_renders_on_every_alias(path, rendered, auth_config):
 def test_404_serves_a_page_for_the_ui_and_json_for_the_api(
     path, expect_html_page, auth_config
 ):
-    """The handler branches on the `/api` prefix, and that branch is the point.
-
-    Asserting only "a missing route 404s" would pass without the handler
-    registered at all, since FastAPI 404s on its own. What is worth pinning is
-    that a browser gets the rendered error page while an API client keeps the
-    JSON body its caller can parse.
-    """
+    """UI paths get the rendered error page; API paths get JSON."""
     module = "zrb.runner.web_route.error_page.serve_default_404"
     app = FastAPI()
 
@@ -196,6 +180,52 @@ def test_node_page_routes_to_group_task_and_errors(auth_config):
     root = MagicMock()
     root.extract_node.return_value = (neither, ["odd"], [])
     assert request(root, anon, "/ui/odd").status_code == 404
+
+
+def test_node_page_hides_a_cli_only_task_behind_a_generic_404(auth_config):
+    """A CLI-only task is not on the web, and the page must not name it: the
+    error's `Did you mean` candidates include the hidden names of its group."""
+    from contextlib import ExitStack
+
+    from zrb.group.group import Group
+    from zrb.runner.web_route.node_page.node_page_route import serve_node_page
+    from zrb.task.base.base_task import BaseTask
+
+    module = "zrb.runner.web_route.node_page.node_page_route"
+    root = Group(name="zrb")
+    root.add_task(BaseTask(name="start-server", cli_only=True))
+    root.add_task(BaseTask(name="deploy"))
+    anon = MagicMock()
+    anon.can_access_task.return_value = True
+    anon.can_access_group.return_value = True
+    messages = []
+
+    def error_page(user, root_group, status_code, message):
+        messages.append((status_code, message))
+        return HTMLResponse(f"error-{status_code}", status_code=status_code)
+
+    def request(path):
+        with ExitStack() as stack:
+            app = FastAPI()
+            stack.enter_context(
+                patch(f"{module}.show_task_page", return_value=HTMLResponse("task"))
+            )
+            stack.enter_context(
+                patch(f"{module}.show_error_page", side_effect=error_page)
+            )
+            stack.enter_context(
+                patch(f"{module}.get_user_from_request", return_value=anon)
+            )
+            serve_node_page(app, root, auth_config)
+            return TestClient(app).get(path)
+
+    # The ordinary sibling still renders: this is not a blanket refusal.
+    assert request("/ui/deploy").text == "task"
+
+    # The hidden task's own URL, and a near miss at it, both say only this.
+    assert request("/ui/start-server").status_code == 404
+    assert request("/ui/start-serve").status_code == 404
+    assert messages == [(404, "Not found"), (404, "Not found")]
 
 
 def test_node_page_undefined_path_is_422(auth_config):

@@ -70,7 +70,6 @@ def test_register_task(session):
 
     assert task.name in session.task_names
     assert isinstance(session.get_task_status(task), TaskStatus)
-    # Check XCom initialization
     assert task.name in session.shared_ctx.xcom
     assert isinstance(session.shared_ctx.xcom[task.name], Xcom)
 
@@ -99,13 +98,12 @@ def test_register_task_with_dependencies(session):
     assert "task" in session.task_names
     assert "upstream" in session.task_names
 
-    # Check if relationships are correctly built
-    # We can indirectly verify by checking is_allowed_to_run or get_root_tasks
+    # The upstream link is built at registration and visible through the
+    # public root query.
     roots = session.get_root_tasks(task)
     assert upstream in roots
-    assert (
-        task not in roots
-    )  # task has upstream, so it's not a root relative to itself in isolation?
+    # `task` has an upstream, so it is not its own root.
+    assert task not in roots
 
 
 def test_register_task_detects_circular_dependency(session):
@@ -210,7 +208,6 @@ async def test_defer_action_and_wait(session):
 
     session.defer_action(task, sample_coro())
 
-    # Verify task is registered
     assert task.name in session.task_names
 
     await session.wait_deferred()
@@ -220,13 +217,7 @@ async def test_defer_action_and_wait(session):
 async def test_failing_deferred_action_does_not_wait_for_a_never_ending_sibling(
     session,
 ):
-    """A crashed long-running task must fail the run immediately.
-
-    Regression: deferred action bodies were gathered with settle-all semantics,
-    but a long-running task's body never returns on its own. Running `frontend`
-    + `backend` where one crashes then blocked until the survivor was killed
-    instead of exiting non-zero. The survivor must be cancelled.
-    """
+    """A crashed task fails the run and cancels its survivor."""
     cancelled = asyncio.Event()
 
     async def serves_forever():
@@ -297,7 +288,7 @@ async def test_defer_coro_and_wait(session):
 
 @pytest.mark.asyncio
 async def test_defer_coro_after_terminate_is_cancelled():
-    """Coros deferred after terminate() are cancelled, not run (regression)."""
+    """Coros deferred after terminate() are cancelled, not run."""
     from zrb.context.shared_context import SharedContext
 
     shared_ctx = SharedContext()
@@ -319,7 +310,7 @@ async def test_defer_coro_after_terminate_is_cancelled():
 
 @pytest.mark.asyncio
 async def test_defer_action_after_terminate_is_cancelled():
-    """Actions deferred after terminate() are cancelled, not run (regression)."""
+    """Actions deferred after terminate() are cancelled, not run."""
     from zrb.context.shared_context import SharedContext
 
     shared_ctx = SharedContext()
@@ -406,7 +397,7 @@ def test_as_state_log_masks_secret_input():
     """Secret input values must be masked before reaching the state log."""
     from zrb.context.shared_context import SharedContext
     from zrb.input.password_input import PasswordInput
-    from zrb.session.session import SECRET_MASK
+    from zrb.util.secret import SECRET_MASK
 
     shared_ctx = SharedContext()
     shared_ctx.input["password"] = "hunter2"
@@ -435,6 +426,39 @@ def test_as_state_log_masks_secret_input():
     assert state_log.input["plain"] == "visible"
 
 
+def test_as_state_log_masks_hyphenated_secret_input_alias():
+    """`BaseInput.update_shared_context` stores a hyphenated input under its
+    snake_case alias as well as its declared name; masking only the declared
+    name wrote the secret to the state log under the alias."""
+    from zrb.context.shared_context import SharedContext
+    from zrb.input.password_input import PasswordInput
+    from zrb.util.secret import SECRET_MASK
+
+    shared_ctx = SharedContext()
+    password_input = PasswordInput(name="db-password")
+    password_input.update_shared_context(shared_ctx, str_value="s3cr3t")
+    assert shared_ctx.input["db-password"] == "s3cr3t"
+    assert shared_ctx.input["db_password"] == "s3cr3t"
+
+    task = MagicMock(spec=AnyTask)
+    task.name = "mytask"
+    task.readiness_checks = []
+    task.successors = []
+    task.fallbacks = []
+    task.upstreams = []
+    task.color = None
+    task.icon = None
+    task.inputs = [password_input]
+
+    session = Session(shared_ctx=shared_ctx)
+    session.register_task(task)
+    state_log = session.as_state_log()
+
+    assert state_log.input["db-password"] == SECRET_MASK
+    assert state_log.input["db_password"] == SECRET_MASK
+    assert "s3cr3t" not in str(state_log.input)
+
+
 def test_as_state_log_with_non_serializable_input():
     """Test as_state_log handles non-JSON-serializable inputs."""
     from zrb.context.shared_context import SharedContext
@@ -442,10 +466,8 @@ def test_as_state_log_with_non_serializable_input():
     shared_ctx = SharedContext()
     session = Session(shared_ctx=shared_ctx)
 
-    # Add a non-serializable value to input
     shared_ctx.input["normal"] = "value"
 
-    # Create a non-serializable object
     class NotSerializable:
         def __repr__(self):
             return "<NotSerializable>"

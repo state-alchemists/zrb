@@ -12,6 +12,27 @@ from zrb.input.option_input import OptionInput
 from zrb.input.str_input import StrInput
 from zrb.task.make_task import make_task
 
+_NAMESPACES = {
+    "dns": uuid.NAMESPACE_DNS,
+    "url": uuid.NAMESPACE_URL,
+    "oid": uuid.NAMESPACE_OID,
+    "x500": uuid.NAMESPACE_X500,
+}
+
+
+def _is_valid_uuid(id_value: str, version: int | None = None) -> bool:
+    """Whether *id_value* is a well-formed UUID, optionally of *version*.
+
+    The version has to be compared, not handed to the parser:
+    `uuid.UUID(value, version=N)` *sets* the version bits of whatever it reads,
+    so it accepts a v4 string as a v1 one. Omit *version* to accept any.
+    """
+    try:
+        parsed = uuid.UUID(id_value)
+    except (AttributeError, TypeError, ValueError):
+        return False
+    return version is None or parsed.version == version
+
 
 @make_task(
     name="generate-uuid-v1",
@@ -52,7 +73,7 @@ def generate_uuid_v1(ctx: AnyContext) -> str:
             name="namespace",
             description="Namespace for v3",
             prompt="Select a namespace",
-            options=["dns", "url", "oid", "x500"],
+            options=list(_NAMESPACES),
         ),
         StrInput(
             name="name",
@@ -64,13 +85,7 @@ def generate_uuid_v1(ctx: AnyContext) -> str:
     alias="generate",
 )
 def generate_uuid_v3(ctx: AnyContext) -> str:
-    ns_map = {
-        "dns": uuid.NAMESPACE_DNS,
-        "url": uuid.NAMESPACE_URL,
-        "oid": uuid.NAMESPACE_OID,
-        "x500": uuid.NAMESPACE_X500,
-    }
-    namespace = ns_map[ctx.input.namespace]
+    namespace = _NAMESPACES[ctx.input.namespace]
     result = str(uuid.uuid3(namespace, ctx.input.name))
     ctx.print(result)
     return result
@@ -99,7 +114,7 @@ uuid_group.add_task(generate_uuid_v4, alias="generate")
             name="namespace",
             description="Namespace for v5",
             prompt="Select a namespace",
-            options=["dns", "url", "oid", "x500"],
+            options=list(_NAMESPACES),
         ),
         StrInput(
             name="name",
@@ -111,13 +126,7 @@ uuid_group.add_task(generate_uuid_v4, alias="generate")
     alias="generate",
 )
 def generate_uuid_v5(ctx: AnyContext) -> str:
-    ns_map = {
-        "dns": uuid.NAMESPACE_DNS,
-        "url": uuid.NAMESPACE_URL,
-        "oid": uuid.NAMESPACE_OID,
-        "x500": uuid.NAMESPACE_X500,
-    }
-    namespace = ns_map[ctx.input.namespace]
+    namespace = _NAMESPACES[ctx.input.namespace]
     result = str(uuid.uuid5(namespace, ctx.input.name))
     ctx.print(result)
     return result
@@ -131,13 +140,7 @@ def generate_uuid_v5(ctx: AnyContext) -> str:
     alias="validate",
 )
 def validate_uuid(ctx: AnyContext) -> bool:
-    try:
-        uuid.UUID(ctx.input.id, version=1)
-        ctx.print("Valid UUID")
-        return True
-    except Exception:
-        ctx.print("Invalid UUID")
-        return False
+    return _is_valid_and_reported(ctx, None)
 
 
 @make_task(
@@ -148,13 +151,7 @@ def validate_uuid(ctx: AnyContext) -> bool:
     alias="validate",
 )
 def validate_uuid_v1(ctx: AnyContext) -> bool:
-    try:
-        uuid.UUID(ctx.input.id, version=1)
-        ctx.print("Valid UUID V1")
-        return True
-    except Exception:
-        ctx.print("Invalid UUID V1")
-        return False
+    return _is_valid_and_reported(ctx, 1)
 
 
 @make_task(
@@ -165,13 +162,7 @@ def validate_uuid_v1(ctx: AnyContext) -> bool:
     alias="validate",
 )
 def validate_uuid_v3(ctx: AnyContext) -> bool:
-    try:
-        uuid.UUID(ctx.input.id, version=3)
-        ctx.print("Valid UUID V3")
-        return True
-    except Exception:
-        ctx.print("Invalid UUID V3")
-        return False
+    return _is_valid_and_reported(ctx, 3)
 
 
 @make_task(
@@ -182,13 +173,7 @@ def validate_uuid_v3(ctx: AnyContext) -> bool:
     alias="validate",
 )
 def validate_uuid_v4(ctx: AnyContext) -> bool:
-    try:
-        uuid.UUID(ctx.input.id, version=4)
-        ctx.print("Valid UUID V4")
-        return True
-    except Exception:
-        ctx.print("Invalid UUID V4")
-        return False
+    return _is_valid_and_reported(ctx, 4)
 
 
 @make_task(
@@ -199,10 +184,11 @@ def validate_uuid_v4(ctx: AnyContext) -> bool:
     alias="validate",
 )
 def validate_uuid_v5(ctx: AnyContext) -> bool:
-    try:
-        uuid.UUID(ctx.input.id, version=5)
-        ctx.print("Valid UUID V5")
-        return True
-    except Exception:
-        ctx.print("Invalid UUID V5")
-        return False
+    return _is_valid_and_reported(ctx, 5)
+
+
+def _is_valid_and_reported(ctx: AnyContext, version: int | None) -> bool:
+    label = "UUID" if version is None else f"UUID V{version}"
+    is_valid = _is_valid_uuid(ctx.input.id, version)
+    ctx.print(f"Valid {label}" if is_valid else f"Invalid {label}")
+    return is_valid

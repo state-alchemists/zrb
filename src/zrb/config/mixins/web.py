@@ -23,7 +23,7 @@ class WebMixin:
         self.DEFAULT_WEB_REFRESH_TOKEN_COOKIE_NAME: str = "refresh_token"
         self.DEFAULT_WEB_SECRET_KEY: str = "zrb"
         self.DEFAULT_WEB_AUTH_ENABLED: str = "off"
-        self.DEFAULT_WEB_AUTH_SECURE_COOKIES: str = "on"
+        self.DEFAULT_WEB_AUTH_SECURE_COOKIES_ENABLED: str = "on"
         self.DEFAULT_WEB_AUTH_ACCESS_TOKEN_EXPIRE_MINUTES: str = "30"
         self.DEFAULT_WEB_AUTH_REFRESH_TOKEN_EXPIRE_MINUTES: str = "60"
         self.DEFAULT_WEB_TITLE: str = "Zrb"
@@ -54,7 +54,12 @@ class WebMixin:
     )
 
     WEB_COLOR = EnvField(
-        str, doc="Primary brand color for the web UI (CSS color value, e.g. #3b82f6)."
+        str,
+        doc=(
+            "Pico CSS theme color name for the web UI (`amber`, `blue`, ...); it "
+            "selects the bundled `pico.<color>.min.css`, so it is a name, not a "
+            "CSS color value. Empty uses Pico's default theme."
+        ),
     )
 
     WEB_HTTP_HOST = EnvField(
@@ -98,10 +103,9 @@ class WebMixin:
         to_boolean, serialize=on_off, doc="Enable/disable web authentication."
     )
 
-    WEB_AUTH_SECURE_COOKIES = EnvField(
+    WEB_AUTH_SECURE_COOKIES_ENABLED = EnvField(
         to_boolean,
         serialize=on_off,
-        aliases=["WEB_AUTH_SECURE_COOKIES", "WEB_ENABLE_SECURE_COOKIES"],
         doc=(
             "Set the Secure flag on auth cookies (sent over HTTPS only). "
             "Turn off for plain-HTTP deployments where browsers would "

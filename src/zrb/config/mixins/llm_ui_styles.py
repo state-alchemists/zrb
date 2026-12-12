@@ -1,9 +1,4 @@
-"""LLM UI style and assistant-identity settings.
-
-Style knobs take their defaults from the active theme (``CFG.THEME`` →
-``config/theme.py``); an explicitly set ``ZRB_LLM_UI_STYLE_*`` env overrides the
-theme. The three assistant-identity knobs are not themed.
-"""
+"""LLM UI style and assistant-identity settings."""
 
 from __future__ import annotations
 
@@ -26,8 +21,9 @@ class LLMUIStylesMixin:
         self.DEFAULT_LLM_ASSISTANT_NAME: str = "Zrb"
         self.DEFAULT_LLM_ASSISTANT_ASCII_ART: str = "default"
         self.DEFAULT_LLM_ASSISTANT_JARGON: str = ""
-        self.DEFAULT_LLM_UI_ENABLE_MARKDOWN_MATH: str = "on"
-        self.DEFAULT_LLM_UI_ENABLE_MARKDOWN_MERMAID: str = "on"
+        self.DEFAULT_LLM_UI_MARKDOWN_MATH_ENABLED: str = "on"
+        self.DEFAULT_LLM_UI_MARKDOWN_MERMAID_ENABLED: str = "on"
+        self.DEFAULT_LLM_UI_MARKDOWN_TABLE_LINES_ENABLED: str = "on"
         super().__init__()
 
     # Falls back to ROOT_GROUP_NAME, then capitalizes the first letter while
@@ -235,7 +231,7 @@ class LLMUIStylesMixin:
         doc="Rich style for inline markdown code spans.",
     )
 
-    LLM_UI_ENABLE_MARKDOWN_MATH = EnvField(
+    LLM_UI_MARKDOWN_MATH_ENABLED = EnvField(
         to_boolean,
         serialize=on_off,
         doc=(
@@ -245,12 +241,22 @@ class LLMUIStylesMixin:
         ),
     )
 
-    LLM_UI_ENABLE_MARKDOWN_MERMAID = EnvField(
+    LLM_UI_MARKDOWN_MERMAID_ENABLED = EnvField(
         to_boolean,
         serialize=on_off,
         doc=(
             "Render ```mermaid fenced blocks as Unicode diagram art when "
             "rendering markdown. A block termaid can't parse falls back to "
             "the raw fence."
+        ),
+    )
+
+    LLM_UI_MARKDOWN_TABLE_LINES_ENABLED = EnvField(
+        to_boolean,
+        serialize=on_off,
+        doc=(
+            "Draw a rule between the rows of a markdown table when rendering "
+            "markdown, so a row whose cell text wraps stays readable as one "
+            "row. Off leaves Rich's header rule alone."
         ),
     )

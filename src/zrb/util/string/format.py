@@ -1,5 +1,5 @@
 import ast
-import re
+from collections.abc import Callable
 from typing import Any
 
 # Safe builtins for template expression evaluation.
@@ -31,10 +31,11 @@ _SAFE_BUILTINS: dict[str, Any] = {
 
 
 def fstring_format(template: str, data: dict[str, Any]) -> str:
-    """
-    Format a string template using f-string-like syntax with data from a dictionary.
+    """Format a string template using f-string-like syntax with data from a dictionary.
 
     Expressions within curly braces `{}` are evaluated using the provided data.
+    A doubled brace is a literal one (`{{` → `{`, `}}` → `}`), so `{{{x}}}`
+    renders `{` + the value of `x` + `}`.
 
     **The template is the trust boundary, not ``data``.** Values in ``data`` are
     only bound as names, so untrusted values are harmless — but the template
@@ -42,50 +43,64 @@ def fstring_format(template: str, data: dict[str, Any]) -> str:
     (task definitions, input defaults) and never from end-user, LLM, or
     request-supplied strings.
 
-    Only safe builtins (type conversions, math utilities, iteration helpers) are
-    available, and dunder names are rejected before evaluation. Together those
-    block the usual sandbox escape, which reaches the real builtins by walking
-    the class hierarchy (``().__class__.__bases__[0].__subclasses__()``) — a
-    builtins whitelist alone cannot stop it, because plain attribute access is
-    not governed by the eval globals.
-
-    Args:
-        template (str): The string template to format.
-        data (dict[str, Any]): The dictionary containing data for expression evaluation.
-
-    Returns:
-        str: The formatted string.
+    Only safe builtins are available, and dunder names are rejected, which
+    blocks the class-hierarchy escape (``().__class__.__bases__...``).
 
     Raises:
         ValueError: If an expression in the template fails to evaluate, uses a
             dunder name, or the template is invalid.
     """
-    # Step 1: Replace escaped braces with unique tokens (temporary)
-    template = template.replace("{{", "\u0000").replace("}}", "\u0001")
-
-    # Step 2: Replace real expressions {expr}
     eval_globals: dict[str, Any] = {"__builtins__": _SAFE_BUILTINS}
 
-    def eval_expr(match: re.Match) -> str:
-        expr = match.group(1)
+    def eval_expr(expr: str) -> str:
         try:
             return str(eval(_compile_expression(expr), eval_globals, data))
         except Exception as e:
             raise ValueError(f"Error evaluating expression '{expr}': {e}")
 
-    rendered = re.sub(r"\{([^{}]+)\}", eval_expr, template)
+    return _render_template(template, eval_expr)
 
-    # Step 3: Restore escaped braces
-    return rendered.replace("\u0000", "{").replace("\u0001", "}")
+
+def _render_template(template: str, eval_expr: Callable[[str], str]) -> str:
+    """Walk *template* once, unescaping `{{`/`}}` and evaluating `{...}`.
+
+    A single pass is what makes `{{{x}}}` work: the first two braces are an
+    escaped `{`, the last two an escaped `}`, and the expression between them is
+    evaluated. Parking each escape as a sentinel instead would make that
+    template one expression whose text ends in the sentinel.
+    """
+    rendered: list[str] = []
+    index = 0
+    length = len(template)
+    while index < length:
+        char = template[index]
+        if char == "{" and template.startswith("{{", index):
+            rendered.append("{")
+            index += 2
+            continue
+        if char == "}" and template.startswith("}}", index):
+            rendered.append("}")
+            index += 2
+            continue
+        if char == "{":
+            close = template.find("}", index + 1)
+            expression = template[index + 1 : close] if close != -1 else ""
+            # `{}` and an unclosed `{` stay literal, as do nested braces: an
+            # expression is a single brace-free span.
+            if close != -1 and expression and "{" not in expression:
+                rendered.append(eval_expr(expression))
+                index = close + 1
+                continue
+        rendered.append(char)
+        index += 1
+    return "".join(rendered)
 
 
 def _compile_expression(expr: str) -> Any:
     """Parse and compile a template expression, rejecting dunder access.
 
-    Dunder attributes and names are the only route from the restricted builtins
-    back to the real ones, so refusing them keeps evaluation inside the
-    whitelist. Single-underscore names stay allowed — templates legitimately
-    touch private-ish attributes, and those cannot escape on their own.
+    Dunders are the only route back to the real builtins; single-underscore
+    names stay allowed.
     """
     tree = ast.parse(expr, mode="eval")
     for node in ast.walk(tree):

@@ -1,0 +1,283 @@
+"""The write verb: decide what a call means, refuse what cannot apply, dispatch.
+
+`remember` is the only way a memory changes. A fact, a loop, a diary entry and a
+handover are one call with different fields, so the validation happens here once
+and the fact and diary paths below it each own their merge.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from pydantic import Field
+
+from zrb.config.config import CFG
+from zrb.llm.capabilities.tool.memory.diary import write_diary
+from zrb.llm.capabilities.tool.memory.fact import write_fact
+from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
+from zrb.llm.contracts.memory.model import (
+    BODY_APPEND,
+    BODY_MODES,
+    BODY_REPLACE,
+    KIND_DIARY,
+    KIND_FACT,
+    KINDS,
+    body_limit,
+    compact_at,
+    date_error,
+)
+
+_NOT_A_KIND = (
+    f"`kind` is one of {', '.join(KINDS)}. A fact is a belief, a loop is a fact "
+    "you owe, a diary entry is a day."
+)
+
+
+@requires_purpose
+def remember(
+    id: Annotated[
+        str,
+        Field(
+            description=(
+                "The subject, kebab-case: `staging-ssh-port`, not a title or a "
+                "path. Re-using an id revises that claim — that is the whole "
+                "deduplication rule."
+            )
+        ),
+    ],
+    claim: Annotated[
+        str | None,
+        Field(
+            description=(
+                "One sentence, at most 160 characters, saying what is true. This "
+                "is what a future session reads; the evidence goes in `body`. "
+                "Omit it only when revising a diary that already has one — a "
+                "handover that moved does not rewrite the day's claim."
+            )
+        ),
+    ] = None,
+    kind: Annotated[
+        str | None,
+        Field(
+            description=(
+                "fact (default) for a belief; loop for a fact you owe and have "
+                "not closed; diary for a day. A diary entry's id is its date. "
+                "Omit it when revising: the existing kind is kept, so revising a "
+                "loop with the normal form does not turn it into a fact."
+            )
+        ),
+    ] = None,
+    pin: Annotated[
+        bool | None,
+        Field(
+            description=(
+                "True keeps the claim in the core, read on every first turn. "
+                "Omit to keep what the fact already says; False unpins."
+            )
+        ),
+    ] = None,
+    tags: Annotated[
+        list[str] | None,
+        Field(description="Free words search matches at medium weight."),
+    ] = None,
+    applies_when: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Prose saying when the claim stops being true, e.g. 'until "
+                "hosts/staging.yml changes'. Read by a later session, never "
+                "evaluated by code."
+            )
+        ),
+    ] = None,
+    source: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Where it came from: `user` for something they said, "
+                "`observed`, or `session <date>`. This is what separates 'you "
+                "told me' from 'I inferred it'."
+            )
+        ),
+    ] = None,
+    handover: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Diary only: the state of play for the next session, at most the "
+                "handover cap this tool's description states. It replaces the "
+                "day's previous handover."
+            )
+        ),
+    ] = None,
+    body: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Evidence: quotes, links, what was tried. Never injected, so it "
+                "may be as long as a page; the lengths this run enforces are in "
+                "this tool's description."
+            )
+        ),
+    ] = None,
+    body_mode: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Diary only: 'w' replaces the body (the default); 'a' appends this "
+                "paragraph to the one already stored, so adding to a day does not "
+                "mean reading it back and sending it again. An append is measured "
+                "against the diary body cap as the whole it becomes, and a replace "
+                "of a day that exists needs `body_digest`: a whole page can always "
+                "be shortened, so only the digest tells a compaction from an "
+                "erasure."
+            )
+        ),
+    ] = None,
+    body_digest: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Diary only, with body_mode='w', and required to replace a day that "
+                "already exists: the digest shown beside the body you read. A "
+                "rewrite naming no page is refused, because a first write of a day "
+                "has read nothing and would otherwise replace the day's morning with "
+                "its own evening. A digest that no longer matches the stored day is "
+                "refused instead of overwriting a paragraph written after you read "
+                "it; either refusal carries the day as it is now, with the digest "
+                "that answers it."
+            )
+        ),
+    ] = None,
+    purpose: Purpose = "",
+) -> str:
+    """Records a claim, an open loop, a diary entry, or a day's handover.
+
+    Use it when a later session would otherwise rediscover what this one learned:
+    a decision still in force, a root cause, a preference the user stated, a fact
+    about a host or a repository, or a thread left open. A moment between you and
+    the user belongs in the diary's body, quoted, with one line of why it
+    mattered — a note may not, because a note is a claim about the world.
+
+    The core is capped and enforced by refusal: if pinning would exceed it,
+    nothing is written and the refusal names the deficit. Forget something first
+    rather than shortening the claim to fit.
+    """
+    wanted_kind = kind.strip().lower() if kind is not None else None
+    id = id.strip()
+    if wanted_kind is None and date_error(id) is None:
+        # A date names a diary entry and nothing else, so a revision that omits
+        # `kind` lands on the day rather than being refused as a fact id.
+        wanted_kind = KIND_DIARY
+    if wanted_kind is not None and wanted_kind not in KINDS:
+        return f"{_NOT_A_KIND} [SYSTEM SUGGESTION]: retry with one of them."
+    problem = _not_a_diary_error(wanted_kind, body_mode, body_digest)
+    if problem:
+        return problem
+    if wanted_kind == KIND_DIARY:
+        problem = _diary_argument_error(pin, body_mode, body, body_digest)
+        if problem:
+            return problem
+        return write_diary(
+            id, claim, handover, source, body, _should_append(body_mode), body_digest
+        )
+    if claim is None:
+        return (
+            "A fact needs a `claim`: one sentence saying what is true. Omit it "
+            "only when revising a diary that already has one. [SYSTEM "
+            "SUGGESTION]: re-send with the sentence."
+        )
+    return write_fact(id, claim, wanted_kind, pin, tags, applies_when, source, body)
+
+
+def _remember_description() -> str:
+    """`remember`'s description with the lengths this run actually enforces.
+
+    A description is text a model reads, and a number typed into it has to be
+    maintained twice: a page length is a setting, not a constant. It is read here
+    rather than at import because `zrb_init.py` loads after the modules do
+    (R3, ADR-0090).
+    """
+    return (
+        f"{remember.__doc__ or ''}\n\n"
+        f"A page holds {body_limit(KIND_FACT)} characters for a fact and "
+        f"{body_limit(KIND_DIARY)} for a day, and the day is compacted from "
+        f"{compact_at(KIND_DIARY)}; a handover holds "
+        f"{CFG.LLM_MEMORY_HANDOVER_MAX_CHARS}."
+    )
+
+
+setattr(remember, "__description__", _remember_description)
+
+
+def _not_a_diary_error(
+    wanted_kind: str | None, body_mode: str | None, body_digest: str | None
+) -> str | None:
+    """Why a diary-only argument was sent to something that is not a diary.
+
+    Both arguments describe a page — one how it is written, the other which page
+    it replaces — and a fact has neither: its body is evidence about one subject,
+    replaced as a whole, so there is nothing for either to act on. Refusing is the
+    only honest answer, because ignoring one in silence would tell the caller its
+    write happened the way it asked.
+    """
+    if wanted_kind == KIND_DIARY:
+        return None
+    for argument, value in (("body_mode", body_mode), ("body_digest", body_digest)):
+        if value is not None:
+            return (
+                f"`{argument}` governs a diary body only: a fact's body is "
+                "evidence about one subject and is replaced as a whole, with "
+                "nothing to check it against. [SYSTEM SUGGESTION]: re-send "
+                "without it; nothing was written."
+            )
+    return None
+
+
+def _diary_argument_error(
+    pin: bool | None,
+    body_mode: str | None,
+    body: str | None,
+    body_digest: str | None,
+) -> str | None:
+    """Why these arguments do not fit a diary write, or ``None``.
+
+    A digest names the page a rewrite replaces. An append is already measured
+    against the day as it stands, inside the lock, so it cannot lose a paragraph
+    and it has nothing to check a digest against.
+    """
+    if pin is not None:
+        return (
+            "A diary entry never enters the core, so `pin` does not apply to one. "
+            "[SYSTEM SUGGESTION]: re-send without it; nothing was written."
+        )
+    problem = _body_mode_error(body_mode, body)
+    if problem:
+        return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
+    if body_digest is not None and _should_append(body_mode):
+        return (
+            "`body_digest` names the body a rewrite replaces; an append is "
+            "measured against the day as it stands. [SYSTEM SUGGESTION]: "
+            "re-send without it; nothing was written."
+        )
+    return None
+
+
+def _should_append(body_mode: str | None) -> bool:
+    """Whether *body_mode* asks for the paragraph to be added to the page."""
+    return (body_mode or "").strip().lower() == BODY_APPEND
+
+
+def _body_mode_error(body_mode: str | None, body: str | None) -> str | None:
+    """Why *body_mode* cannot govern this write, or ``None``."""
+    if body_mode is None:
+        return None
+    mode = body_mode.strip().lower()
+    if mode not in BODY_MODES:
+        return (
+            f"`body_mode` is {BODY_REPLACE!r} (replace the body) or "
+            f"{BODY_APPEND!r} (append to it); {body_mode!r} is neither."
+        )
+    if mode == BODY_APPEND and not (body or "").strip():
+        return "An append has nothing to append: `body` is empty."
+    return None

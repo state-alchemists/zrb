@@ -1,150 +1,88 @@
-🔖 [Documentation Home](../../README.md) > [Technical Specs](./llm-context.md)
+🔖 [Documentation Home](../README.md) > [Technical Specs](./llm-context.md)
 
-# LLM Journal System (Technical Specification)
+# LLM Notes Directory (Historical)
 
-Zrb provides a directory-based journal system for maintaining persistent context across LLM sessions. This allows the assistant to remember project-specific details, user preferences, and local environment information through a hierarchical file system structure.
+> **The journal and its code were removed in 3.33.0.** The memory store replaced it ([LLM Memory](./llm-memory.md), [ADR-0138](../adr/adr-0138.md)), and every module, tool, setting and hook this page used to document is gone — there is nothing here you can switch on. What survives is one description: the layout of an `~/.zrb/llm-notes` directory an older zrb wrote. That layout is still read, once, into the store, so the format has to stay written down after the system that wrote it stopped existing.
+
+The notes directory is `ZRB_LLM_NOTES_DIR` — `~/.zrb/llm-notes/` by default, and `~/.<ROOT_GROUP_NAME>/llm-notes/` in a white-labeled build. It holds notes, an activity log, and the indexes an older build rendered from them. The memory store lives inside it as `memory-v1`, and the notes an existing directory already contains are read into that store on first use, or explicitly with `zrb memory migrate` (§4).
 
 ---
 
 ## Table of Contents
 
-- [Overview](#1-overview)
-- [Storage Mechanism](#2-storage-mechanism)
-- [Prompt Injection](#3-prompt-injection)
-- [Automatic Creation](#4-automatic-creation)
-- [Configuration Placeholders](#5-configuration-placeholders)
-- [Documentation Separation](#6-documentation-separation)
+- [1. Storage Layout](#1-storage-layout)
+- [2. A Note](#2-a-note)
+- [3. The Day Files](#3-the-day-files)
+- [4. Reading These Notes Into Memory](#4-reading-these-notes-into-memory)
 
 ---
 
-## 1. Overview
+## 1. Storage Layout
 
-The journal is a directory of Markdown files organized hierarchically by topic or project, giving the assistant a structured place to keep context that outlives a single session.
-
-| Property | Value |
-|----------|-------|
-| Storage | Directory of Markdown files |
-| Organization | Hierarchical, by topic or project |
-| Entry point | `index.md`, the only file injected into a session |
-| Written by | `LogActivity` and `WriteJournalNote`, which own the on-disk format |
-
----
-
-## 2. Storage Mechanism
-
-Journal entries are stored in a directory structure with a central index file.
-
-| Setting | Environment Variable | Default |
-|---------|---------------------|---------|
-| Enabled | `ZRB_LLM_JOURNAL_ENABLED` | `on` |
-| Journal Directory | `ZRB_LLM_JOURNAL_DIR` | `~/.zrb/llm-notes/` |
-| Index File | `ZRB_LLM_JOURNAL_INDEX_FILE` | `index.md` |
-| Injected index cap | `ZRB_LLM_JOURNAL_INDEX_MAX_CHARS` | `2500` |
-
-`ZRB_LLM_JOURNAL_ENABLED=false` turns the whole subsystem off. There is no journal prompt section to suppress — the journal *is* its three tools (`SearchJournal`, `LogActivity`, `WriteJournalNote`), so the flag unregisters them in `apply_common_tools`, and `render_journal_index` checks the same flag for the `<journal-index>` injection. The model is then never told a journal exists (ADR-0055).
-
-`ZRB_LLM_JOURNAL_DIR` is **not** an off switch: clearing it falls back to `~/.zrb/llm-notes/` rather than disabling journaling.
-
-### Directory Organization
+A notes directory a journal wrote looks like this — the layout is described here, and nothing in today's code creates it:
 
 ```mermaid
 flowchart LR
-    Root["~/.zrb/llm-notes/"] --> Index["index.md — main index, auto-injected"]
-    Root --> PA["project-a/"]
-    Root --> PB["project-b/"]
-    Root --> Prefs["user-preferences.md — global preferences"]
-    PA --> PAD["design.md — design decisions"]
-    PA --> PAM["meeting-notes.md — meeting notes"]
-    PA --> PAA["api-spec.md — API specs"]
-    PB --> PBR["requirements.md — requirements"]
-    PB --> PBA["architecture.md — architecture"]
+    Root["~/.zrb/llm-notes/"] --> Index["index.md — root index"]
+    Root --> U["user/ — notes + index.md"]
+    Root --> AG["agent/ — notes + index.md"]
+    Root --> P["preferences/ — notes + index.md"]
+    Root --> PR["projects/ — notes + index.md"]
+    Root --> T["technical/ — notes + index.md"]
+    Root --> A["activity-log/ — YYYY/YYYY-MM/YYYY-MM-DD.md"]
+    Root --> M["memory-v1/ — the memory store"]
 ```
 
-### Index File Structure
-
-```markdown
-# Journal Index
-
-## Project A
-- [Design Decisions](project-a/design.md)
-- [Meeting Notes](project-a/meeting-notes.md)
-- [API Specifications](project-a/api-spec.md)
-
-## Project B  
-- [Requirements](project-b/requirements.md)
-- [Architecture](project-b/architecture.md)
-
-## Global Preferences
-- [User Preferences](user-preferences.md)
-```
+The five category directories are the only places `migrate` looks for notes, and `activity-log/` the only place it looks for days. `index.md` files are skipped: indexes, backlinks and the rendered HUD lines have no counterpart in the store.
 
 ---
 
-## 3. Prompt Injection
+## 2. A Note
 
-The `index.md` snapshot is deliberately kept **out of** the cached system prompt (`src/zrb/llm/prompt/live_context.py::render_journal_index`). Embedding the mutable index in the cached prefix would invalidate that cache every time the agent journaled mid-session (ADR-0042), so instead it travels through the conversation itself, as part of the `<live-context>` block appended to the latest **user** message — never the system prompt.
+A note is `<category>/<slug>.md`: a frontmatter block, then a `# Title`, an optional `## Context`, a `**Finding:**` paragraph, and an optional `## Source`. The frontmatter is what the migration reads.
 
-The index is only injected at the two moments it could otherwise be missing from context:
+| Key | Meaning | What the migration does with it |
+|---|---|---|
+| `slug` | The note's identity inside its category | Becomes the fact's `id`, category-prefixed when two categories share a slug. A note with no `slug` is skipped |
+| `hud_line` | One line stating what the note claims, and the line the index showed | Becomes the fact's `claim`. Absent, the first sentence of `**Finding:**`, then the `# Title`, is used |
+| `applies_when` | When the note stops holding: prose, or a `file:` / `version:` / `setting:` / `date:` form an older build could check | Kept verbatim as prose. The `not stated` placeholder an early version stored is dropped |
+| `applies_when_digest`, `applies_when_checkout` | The hash and the checkout a `file:` condition was stamped with | Nothing — the evaluator that read them is gone |
+| `status` | `active`, or `superseded` once another note replaced it | `superseded` becomes a retired fact with `reason: stale` |
+| `superseded_by` | `<category>/<slug>` of the note that replaced it | Nothing — the retirement is recorded, the pointer is not |
+| `pinned` | `true` when the note was meant to hold every turn | The fact's `pin`, so the claim lands in `core.md` |
+| `keywords` | Comma-separated lower-case words | The fact's `tags` after the category, at most six of them, each longer than two characters |
+| `repo` | The repository the note is about, or absent | Nothing — the fact carries the category as its tag instead |
+| `updated` | When the note was last written | The fact's `updated` |
 
-- **The first turn** — when history is still empty, `render_live_context(..., inject_journal_index=True)` appends the snapshot.
-- **History summarization** — `summarize_history` re-seeds the index into the freshly-compressed history so it survives compaction.
-
-On every other turn, the block is simply omitted — the agent is expected to already have it from earlier in the conversation.
-
-When present, the block is wrapped as its own tag inside the live-context payload:
-
-```
-<journal-index>
-Your persistent memory (index file: /abs/path/to/index.md). Use SearchJournal for full entries.
-[content of index.md, capped at ZRB_LLM_JOURNAL_INDEX_MAX_CHARS]
-</journal-index>
-```
-
-The header carries the **absolute path** of the index file, so the agent can `Read` the file directly when it needs more than the cap allows. The `SearchJournal` directive stays — searching is the intended interface for content, not dumping the whole file into context.
-
-When the content exceeds the cap it is cut **on a line boundary** and ` (...more)` is appended, and the block marks the truncation:
-
-```
-Your persistent memory (index file: /abs/path/to/index.md). Truncated at `(...more)`. Use SearchJournal for full entries.
-```
-
-Cutting on a line boundary matters because the entries are facts about the user — half a sentence is worse than none. Overflow is dropped from the **end**, so the index should be written most-durable-first. `WriteJournalNote` enforces that order when it creates the root index: identity and standing preferences first, unbounded "Recent Insights" last, so growth only ever evicts itself.
-
-Nothing is injected at all when the index file is missing, unreadable, or empty; when `ZRB_LLM_JOURNAL_INDEX_MAX_CHARS` is `0`; or when `ZRB_LLM_JOURNAL_ENABLED` is `false`. A missing block therefore does not prove an empty journal — and nothing tells the model so. Stating the caveat would cost either prompt weight or a tool docstring paid for on every request, so it is a known gap rather than shipped text (`render_journal_index`'s docstring records it). It matters only when `ZRB_LLM_JOURNAL_INDEX_MAX_CHARS` is `0` while the journal tools stay registered — a deliberate and unusual pairing.
+The body above the first `## ` heading — title removed — becomes the fact's body, which is evidence and is never injected.
 
 ---
 
-## 4. Automatic Creation
+## 3. The Day Files
 
-`search_journal` (`src/zrb/llm/tool/journal.py`, exposed to the agent as `SearchJournal`) calls `os.makedirs(..., exist_ok=True)` when the configured directory is absent and reports the same empty result an unmatched search returns.
+`activity-log/YYYY/YYYY-MM/YYYY-MM-DD.md` is one day. It holds a `- HH:MM — text` line per event, and a `## Handover` section: the state of play a session's first turn used to read.
 
-That behaviour is deliberate. Reporting a missing directory as an error made the whole memory layer read as unavailable, and the agent responded by declaring it could not journal rather than by writing its first note. An unwritten journal is *empty*, not broken.
+Line metadata the journal grew lives inside the text and is dropped on the way in:
 
-**The rest of the tree is created by the writers, not by the agent.** `LogActivity` and `WriteJournalNote` (`src/zrb/llm/tool/journal_write.py`) derive every path and timestamp themselves, create the root index and the five directory indexes on first write, and maintain the link graph — each note registered in its directory index, each forward link matched by a reciprocal backlink. The agent supplies content; the structure is code (ADR-0055).
+| In the file | Why the journal had it | In `log/` |
+|---|---|---|
+| `· imp 7` | ranked "today's five most important" | dropped |
+| `· project:bank` | grouped the day's line under a project for the week view | becomes the line's `(bank)` tag |
+| `Files: a.py, b.py` | listed the files an event touched | dropped |
 
----
+`## Handover` becomes that day's diary entry: the section's text is the `handover` field, its first sentence the `claim`, and `source: migrated`. A day file with no handover gets no diary entry — deriving a claim from the day's lines would be a guess wearing a date. Prose after the last log line counts as a handover when the heading is absent.
 
-## 5. Configuration Placeholders
-
-The journal system uses configuration placeholders that are automatically replaced in prompts:
-
-| Placeholder | Replaced With |
-|-------------|---------------|
-| `{CFG_LLM_JOURNAL_DIR}` | Journal directory path |
-| `{CFG_LLM_JOURNAL_INDEX_FILE}` | Index filename |
-| `{CFG_ROOT_GROUP_NAME}` | Root group name (e.g., "zrb") |
-| `{CFG_LLM_ASSISTANT_NAME}` | Assistant name |
-| `{CFG_ENV_PREFIX}` | Environment variable prefix |
+A day's log is merged, never rewritten: the reviewer writes into the same `log/<YYYY-MM-DD>.md`, so only lines the store does not already hold are added, sorted by clock time.
 
 ---
 
-## 6. Documentation Separation
+## 4. Reading These Notes Into Memory
 
-| Location | Content Type |
-|----------|-------------|
-| `AGENTS.md` | Technical documentation (architecture, conventions, patterns) |
-| Journal | Non-technical notes, reflections, project context |
+Two paths read the directory, and both use `src/zrb/llm/contracts/memory/migrate.py`:
 
-> 💡 **Best Practice:** Use `AGENTS.md` for rules the LLM must follow. Use the journal for information the LLM should remember.
+- **First use.** When the store has not been converted and still lives inside the notes directory (the default layout), the first memory operation converts: `paths.prepare()` reads the notes, writes the store, and only then writes `.version` at the notes root (`src/zrb/llm/contracts/memory/paths.py`, `src/zrb/llm/contracts/memory/migrate.py`). An upgrade that silently started an empty memory would look exactly like a memory that was lost. A note the pass cannot read — an I/O error or invalid UTF-8 — is counted and reported; readable notes still migrate, but `.version` is not written, so the next start retries the unreadable one instead of treating the directory as converted.
+- **The command.** `zrb memory migrate` does the same pass on demand, reading `CFG.LLM_NOTES_DIR`; `--dry_run=true` counts what it would write. It is the way to fill a store that was pointed somewhere else, and the way to see the counts before they exist.
 
-🔖 [Documentation Home](../../README.md) > [Technical Specs](./llm-context.md)
+Both are additive: no note is edited or deleted, a run interrupted by a crash continues on the next start rather than duplicating, and a second run changes nothing. What a migrated store contains, and the fact-by-fact mapping, is [LLM Memory → From the journal notes](./llm-memory.md#91-from-the-journal-notes).
+
+🔖 [Documentation Home](../README.md) > [Technical Specs](./llm-context.md)

@@ -11,6 +11,7 @@ from zrb import (
     CmdTask,
     Env,
     Group,
+    LLMTask,
     StrInput,
     Task,
     TcpCheck,
@@ -19,6 +20,20 @@ from zrb import (
     make_task,
 )
 from zrb.builtin.git import git_commit
+
+# Two paths for the same two tools, because this file is loaded by two zrbs: the
+# checkout (4.0, where a capability lives under `capabilities/`) and the released
+# 3.28.1 inside the review container (`_zrb.yml`, pinned by digest), which loads
+# the *base* branch's copy of this file. The old path is the only one that
+# version knows; the new one is the only one the tree will have after 4.0. The
+# bridge goes when that image is bumped, not before.
+try:
+    from zrb.llm.capabilities.tool import read_file as read_file_tool
+    from zrb.llm.capabilities.tool import run_shell_command as run_shell_command_tool
+except ImportError:  # pragma: no cover - the released zrb that runs the review
+    from zrb.llm.tool import read_file as read_file_tool
+    from zrb.llm.tool import run_shell_command as run_shell_command_tool
+
 from zrb.util.file import read_file
 
 _DIR = os.path.dirname(__file__)
@@ -94,7 +109,12 @@ format_code = code_group.add_task(
         description="Format Zrb code",
         cwd=_DIR,
         cmd=[
-            "isort . --profile black --force-grid-wrap 0 --skip-glob 'llm-challenges/**'",
+            # `isort .` does not read .gitignore, so the worktree copies under
+            # `.claude/` and `.zrb/` and the 35,000 files in `.venv` were sorted
+            # too: 67s, against 6s for the 1,353 tracked files. Black skips them
+            # on its own, which is why only the import sort was slow.
+            "isort . --profile black --force-grid-wrap 0 --skip-glob 'llm-challenges/**' "
+            "--skip-glob '.claude/**' --skip-glob '.zrb/**' --skip-glob '.venv/**'",
             "black . --extend-exclude 'llm-challenges'",
         ],
     ),
@@ -102,10 +122,20 @@ format_code = code_group.add_task(
 )
 _ = format_code >> git_commit
 
-_REVIEW_REPORT = "code-review.md"
+git_diff = CmdTask(
+    name="git-diff",
+    input=StrInput(
+        name="range",
+        description="Git range to review (e.g. origin/main...HEAD)",
+        prompt="Git range",
+        default="origin/main...HEAD",
+    ),
+    # --name-status, not --stat: stat elides long paths with "...".
+    cmd=Tpl('git diff --name-status "{ctx.input.range}"'),
+)
 
 review_code = code_group.add_task(
-    CmdTask(
+    LLMTask(
         name="review-code",
         description="🔍 Review changed code with the LLM reviewer",
         input=[
@@ -115,47 +145,46 @@ review_code = code_group.add_task(
                 prompt="Git range",
                 default="origin/main...HEAD",
             ),
-            StrInput(
-                name="output",
-                description="File to write the report to",
-                prompt="Report file",
-                default=_REVIEW_REPORT,
-            ),
         ],
-        cwd=_DIR,
-        env=[
-            Env(
-                name="REVIEW_RANGE",
-                default=Tpl("{ctx.input.range}"),
-                link_to_os=False,
-            ),
-            Env(
-                name="REVIEW_OUTPUT",
-                default=Tpl("{ctx.input.output}"),
-                link_to_os=False,
-            ),
-        ],
-        cmd=[
-            # `set -e`: CmdTask does not add one, and without it a failing
-            # `git diff --stat` (a range that does not resolve) left
-            # REVIEW_STAT empty and sent the reviewer off to review
-            # "Changed files: ." -- a confident report of nothing.
-            "set -e",
-            'REVIEW_STAT="$(git diff --stat "$REVIEW_RANGE")"',
-            (
-                "zrb llm chat --interactive false --yolo true --message"
-                ' "/review the changes in git range $REVIEW_RANGE.'
-                " Changed files:"
-                " $REVIEW_STAT."
-                " Write the full report as markdown to $REVIEW_OUTPUT,"
-                " overwriting it. Give every finding its own section with"
-                " Problem, Location (file:line) and Suggestion, and end the"
-                " report with a verdict line reading either"
-                " 'Request changes' or 'LGTM'."
-                ' Then print that verdict as a single line."'
-            ),
-        ],
+        tools=[read_file_tool, run_shell_command_tool],
+        yolo=True,
         retries=0,
+        message=Tpl(
+            "Review the changes in git range {ctx.input.range}."
+            " Changed files (status, path): {ctx.xcom['git-diff'].peek()}"
+            " Read the diff with git and read the files it touches,"
+            " including the callers of whatever the diff changes."
+            " The working tree is the base branch, not the change: a file the"
+            " diff touches is on disk as it was before it, so read the new side"
+            " with git show <right side of the range>:<path> and read the"
+            " callers from disk as usual."
+            " Report only defects the diff introduces or makes worse:"
+            " a wrong result, a crash, a leak, a security hole."
+            " Skip style, speculation, pre-existing behaviour, and limits"
+            " the code or docs already state that normal use cannot trigger."
+            " Every finding needs a concrete trigger: the input or state,"
+            " the path from normal use that reaches the code, and the wrong"
+            " outcome. If you cannot name all three, drop the finding."
+            " Check a claim before you report it: you have a shell, so run"
+            " a small `python -c` or git command to confirm a behaviour you"
+            " are unsure of, such as whether a regex matches or a function"
+            " returns what you assume."
+            " Do NOT run the test suite, build, or any linter --"
+            " CI already ran them in a separate step and a second run"
+            " here only burns minutes."
+            " Work directly: no skill activation, no delegation,"
+            " no plan -- go straight to reading the diff."
+            " Rank each finding Blocker (data loss, a crash, a wrong result"
+            " in normal use, a security hole), Major (a wrong result in a"
+            " realistic but uncommon case) or Minor. Report at most five,"
+            " most severe first."
+            " Your review should be in markdown format."
+            " Give every finding its own section with Severity, Problem,"
+            " Trigger, Location (file:line) and Suggestion, and end the"
+            " report with a verdict line reading 'LGTM' when there is no"
+            " Blocker or Major finding (Minor ones may still be listed),"
+            " otherwise 'Request changes'."
+        ),
     ),
     alias="review",
 )
@@ -163,26 +192,18 @@ review_code = code_group.add_task(
 
 @make_task(
     name="submit-comment",
-    description="💬 Post a markdown file as a comment on the current pull request",
-    input=StrInput(
-        name="file",
-        description="Markdown file to post",
-        prompt="Comment file",
-        default=_REVIEW_REPORT,
-    ),
-    # No retries: the POST is not idempotent. A 502 raised *after* GitHub
-    # created the comment would post it again on every attempt, and the other
-    # failure here (missing GITHUB_* variables) cannot be fixed by repeating.
-    retries=0,
+    description="💬 Post code review comment",
+    retries=2,
     group=cli,
 )
 def submit_comment(ctx: AnyContext):
-    """Post `--file` as a comment on the PR that triggered this run.
+    """Post the review report as a comment on the PR that triggered this run.
 
-    The PR number is read from GITHUB_EVENT_PATH -- the event payload GitHub
-    writes for every run -- rather than passed in from a workflow `${{ }}`
-    interpolation, so the task takes no argument but the file and works from
-    any workflow that sets the standard GitHub Actions variables.
+    The report is read from `review-code`'s xcom rather than a file, so the
+    reviewer never needs a file-writing tool. The PR number comes from
+    GITHUB_EVENT_PATH -- the event payload GitHub writes for every run --
+    rather than a workflow `${{ }}` interpolation, so this takes no argument
+    and works from any workflow setting the standard GitHub Actions variables.
     """
     token = os.environ.get("GITHUB_TOKEN", "")
     event_path = os.environ.get("GITHUB_EVENT_PATH", "")
@@ -200,13 +221,7 @@ def submit_comment(ctx: AnyContext):
         raise ValueError(
             f"Not running inside GitHub Actions? Missing: {', '.join(missing)}"
         )
-    if not os.path.isfile(ctx.input.file):
-        ctx.print(f"No file at {ctx.input.file} - nothing to post.")
-        return
-    body = read_file(ctx.input.file)
-    if body.strip() == "":
-        ctx.print(f"{ctx.input.file} is empty - nothing to post.")
-        return
+    body: str = ctx.xcom.get("review-code").peek()
     pr_number = json.loads(read_file(event_path)).get("pull_request", {}).get("number")
     if pr_number is None:
         raise ValueError("The event payload carries no pull_request.number")
@@ -230,6 +245,8 @@ def submit_comment(ctx: AnyContext):
         )
     ctx.print(f"Posted {len(body)} bytes to PR #{pr_number}")
 
+
+_ = git_diff >> review_code >> submit_comment
 
 # DOCKER ======================================================================
 

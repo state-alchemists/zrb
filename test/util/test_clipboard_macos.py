@@ -1,0 +1,339 @@
+"Public-API tests for clipboard image reading."
+
+from __future__ import annotations
+
+import builtins
+import io
+import os
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+from zrb.util.clipboard import get_clipboard_image
+
+
+@pytest.fixture
+def clean_env(monkeypatch):
+    "Strip every clipboard-relevant env var before each test."
+    for var in ("WSL_DISTRO_NAME", "WSLENV", "WAYLAND_DISPLAY", "DISPLAY"):
+        monkeypatch.delenv(var, raising=False)
+    return monkeypatch
+
+
+def _png_bytes() -> bytes:
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (4, 4), "red").save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _bmp_bytes() -> bytes:
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (4, 4), "green").save(buf, format="BMP")
+    return buf.getvalue()
+
+
+class _FakeProcess:
+    "Minimal async-process stand-in for `asyncio.create_subprocess_exec`."
+
+    def __init__(self, stdout: bytes = b"", returncode: int = 0):
+        self._stdout = stdout
+        self.returncode = returncode
+
+    async def communicate(self):
+        return (self._stdout, b"")
+
+
+def _block_pil_import(monkeypatch):
+    "Make `from PIL import ...` raise ImportError for the test scope."
+    real_import = builtins.__import__
+
+    def fail_pil(name, *args, **kwargs):
+        if name == "PIL" or name.startswith("PIL."):
+            raise ImportError("Pillow disabled for test")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fail_pil)
+
+
+@pytest.mark.asyncio
+async def test_macos_returns_png_when_pillow_finds_image(clean_env):
+    from PIL import Image
+
+    fake_img = Image.new("RGB", (8, 8), "blue")
+    clean_env.setattr("sys.platform", "darwin")
+    with patch("PIL.ImageGrab.grabclipboard", return_value=fake_img):
+
+        result = await get_clipboard_image()
+
+    assert isinstance(result, bytes)
+    assert result.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+@pytest.mark.asyncio
+async def test_macos_returns_none_when_clipboard_empty(clean_env):
+    clean_env.setattr("sys.platform", "darwin")
+    with patch("PIL.ImageGrab.grabclipboard", return_value=None):
+
+        result = await get_clipboard_image()
+
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_macos_falls_back_to_osascript_when_pillow_missing(clean_env, tmp_path):
+    "When Pillow is unavailable, osascript writes a tempfile we read back."
+    clean_env.setattr("sys.platform", "darwin")
+    _block_pil_import(clean_env)
+
+    payload = b"\x89PNG\r\n\x1a\nfake-png-bytes"
+    written: dict = {}
+
+    def _make_proc(*args, **kwargs):
+
+        script = args[2] if len(args) > 2 else ""
+
+        marker = 'POSIX file "'
+        start = script.find(marker) + len(marker)
+        end = script.find('"', start)
+        path = script[start:end]
+        with open(path, "wb") as fh:
+            fh.write(payload)
+        written["path"] = path
+        return _FakeProcess()
+
+    with patch("asyncio.create_subprocess_exec", new=AsyncMock(side_effect=_make_proc)):
+        result = await get_clipboard_image()
+
+    assert result == payload
+
+    assert not os.path.exists(written["path"])
+
+
+@pytest.mark.asyncio
+async def test_macos_osascript_returns_none_when_no_tempfile_written(clean_env):
+    clean_env.setattr("sys.platform", "darwin")
+    _block_pil_import(clean_env)
+
+    with patch(
+        "asyncio.create_subprocess_exec", new=AsyncMock(return_value=_FakeProcess())
+    ):
+        result = await get_clipboard_image()
+
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_windows_returns_png_when_pillow_finds_image(clean_env):
+    from PIL import Image
+
+    fake_img = Image.new("RGB", (4, 4), "white")
+    clean_env.setattr("sys.platform", "win32")
+    with patch("PIL.ImageGrab.grabclipboard", return_value=fake_img):
+
+        result = await get_clipboard_image()
+
+    assert isinstance(result, bytes)
+    assert result.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+@pytest.mark.asyncio
+async def test_windows_returns_none_when_clipboard_empty(clean_env):
+    clean_env.setattr("sys.platform", "win32")
+    with patch("PIL.ImageGrab.grabclipboard", return_value=None):
+
+        result = await get_clipboard_image()
+
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_windows_returns_none_when_pillow_missing(clean_env):
+    clean_env.setattr("sys.platform", "win32")
+    _block_pil_import(clean_env)
+
+    result = await get_clipboard_image()
+
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_wsl_powershell_returns_png_bytes(clean_env):
+    clean_env.setattr("sys.platform", "linux")
+    clean_env.setenv("WSL_DISTRO_NAME", "Ubuntu")
+    payload = _png_bytes()
+
+    with patch(
+        "asyncio.create_subprocess_exec",
+        new=AsyncMock(return_value=_FakeProcess(stdout=payload)),
+    ):
+        result = await get_clipboard_image()
+
+    assert result == payload
+
+
+@pytest.mark.asyncio
+async def test_wslenv_alone_also_triggers_powershell_path(clean_env):
+    "`WSLENV` set without `WSL_DISTRO_NAME` should still pick the WSL branch."
+    clean_env.setattr("sys.platform", "linux")
+    clean_env.setenv("WSLENV", "TERM/u")
+    payload = _png_bytes()
+
+    with patch(
+        "asyncio.create_subprocess_exec",
+        new=AsyncMock(return_value=_FakeProcess(stdout=payload)),
+    ):
+        result = await get_clipboard_image()
+
+    assert result == payload
+
+
+@pytest.mark.asyncio
+async def test_wsl_falls_through_when_powershell_yields_no_image(clean_env):
+    """No image in PowerShell → does not return the empty stdout."""
+    clean_env.setattr("sys.platform", "linux")
+    clean_env.setenv("WSL_DISTRO_NAME", "Ubuntu")
+
+    with patch(
+        "asyncio.create_subprocess_exec",
+        new=AsyncMock(return_value=_FakeProcess(stdout=b"")),
+    ):
+        result = await get_clipboard_image()
+
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_wayland_png_path_returns_image(clean_env):
+    clean_env.setattr("sys.platform", "linux")
+    clean_env.setenv("WAYLAND_DISPLAY", "wayland-0")
+    payload = _png_bytes()
+
+    with patch(
+        "asyncio.create_subprocess_exec",
+        new=AsyncMock(return_value=_FakeProcess(stdout=payload)),
+    ):
+        result = await get_clipboard_image()
+
+    assert result == payload
+
+
+@pytest.mark.asyncio
+async def test_wayland_bmp_is_reencoded_to_png(clean_env):
+    "When wl-paste returns BMP, output should still be valid PNG bytes."
+    clean_env.setattr("sys.platform", "linux")
+    clean_env.setenv("WAYLAND_DISPLAY", "wayland-0")
+    bmp = _bmp_bytes()
+
+    call_log: list[str] = []
+
+    def _per_mime(*args, **kwargs):
+        cmd = (
+            list(args[0]) if args and isinstance(args[0], (list, tuple)) else list(args)
+        )
+        mime = cmd[cmd.index("--type") + 1] if "--type" in cmd else ""
+        call_log.append(mime)
+        if mime == "image/bmp":
+            return _FakeProcess(stdout=bmp, returncode=0)
+        return _FakeProcess(stdout=b"", returncode=1)
+
+    with patch("asyncio.create_subprocess_exec", new=AsyncMock(side_effect=_per_mime)):
+        result = await get_clipboard_image()
+
+    assert isinstance(result, bytes)
+    assert result.startswith(b"\x89PNG\r\n\x1a\n")
+    assert "image/png" in call_log
+    assert "image/bmp" in call_log
+
+
+@pytest.mark.asyncio
+async def test_wayland_corrupt_non_png_returns_none(clean_env):
+    "If the BMP bytes can't be decoded by Pillow, fall through to xclip."
+    clean_env.setattr("sys.platform", "linux")
+    clean_env.setenv("WAYLAND_DISPLAY", "wayland-0")
+    garbage = b"\x00\x01not-an-image"
+
+    def _per_mime(*args, **kwargs):
+        cmd = (
+            list(args[0]) if args and isinstance(args[0], (list, tuple)) else list(args)
+        )
+        mime = cmd[cmd.index("--type") + 1] if "--type" in cmd else ""
+        if mime == "image/bmp":
+            return _FakeProcess(stdout=garbage, returncode=0)
+        return _FakeProcess(stdout=b"", returncode=1)
+
+    with patch("asyncio.create_subprocess_exec", new=AsyncMock(side_effect=_per_mime)):
+        result = await get_clipboard_image()
+
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_macos_osascript_unlink_failure_does_not_propagate(clean_env, tmp_path):
+    "If the post-read `os.unlink` fails, the data is still returned."
+    clean_env.setattr("sys.platform", "darwin")
+    _block_pil_import(clean_env)
+
+    payload = b"\x89PNG\r\n\x1a\nbytes"
+
+    def _make_proc(*args, **kwargs):
+        script = args[2] if len(args) > 2 else ""
+        marker = 'POSIX file "'
+        start = script.find(marker) + len(marker)
+        end = script.find('"', start)
+        path = script[start:end]
+        with open(path, "wb") as fh:
+            fh.write(payload)
+        return _FakeProcess()
+
+    real_unlink = os.unlink
+
+    def flaky_unlink(p, *a, **kw):
+        if "zrb_clipboard_img" in str(p):
+            raise OSError("simulated race")
+        return real_unlink(p, *a, **kw)
+
+    with patch("asyncio.create_subprocess_exec", new=AsyncMock(side_effect=_make_proc)):
+        with patch("zrb.util.clipboard.os.unlink", side_effect=flaky_unlink):
+            result = await get_clipboard_image()
+
+    assert result == payload
+
+
+@pytest.mark.asyncio
+async def test_macos_osascript_returns_none_when_binary_is_missing(clean_env, tmp_path):
+    "No osascript on PATH: no image, and no tempfile left behind."
+    clean_env.setattr("sys.platform", "darwin")
+    clean_env.setattr("tempfile.tempdir", str(tmp_path))
+    _block_pil_import(clean_env)
+
+    with patch(
+        "asyncio.create_subprocess_exec",
+        new=AsyncMock(side_effect=FileNotFoundError("osascript")),
+    ):
+        result = await get_clipboard_image()
+
+    assert result is None
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.asyncio
+async def test_macos_osascript_removes_tempfile_when_subprocess_raises(
+    clean_env, tmp_path
+):
+    "Cleanup also runs for failures the read path does not catch."
+    clean_env.setattr("sys.platform", "darwin")
+    clean_env.setattr("tempfile.tempdir", str(tmp_path))
+    _block_pil_import(clean_env)
+
+    with patch(
+        "asyncio.create_subprocess_exec",
+        new=AsyncMock(side_effect=RuntimeError("boom")),
+    ):
+        result = await get_clipboard_image()
+
+    assert result is None
+    assert list(tmp_path.iterdir()) == []

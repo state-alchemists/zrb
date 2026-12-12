@@ -4,11 +4,12 @@ import pytest
 
 from zrb.attr.tpl import Tpl
 from zrb.context.any_context import AnyContext
+from zrb.context.shared_context import SharedContext
 from zrb.session.any_session import AnySession
+from zrb.session.session import Session
 from zrb.task.base.base_task import BaseTask
 from zrb.task.base.execution import BaseTaskExecution
 from zrb.task_status.task_status import TaskStatus
-from zrb.xcom.xcom import Xcom
 
 
 @pytest.mark.asyncio
@@ -18,6 +19,9 @@ async def test_execute_task_chain_not_allowed():
     session = MagicMock(spec=AnySession)
     session.is_terminated = False
     session.is_allowed_to_run.return_value = False
+    # Refused for being started or blocked, not for being skipped: a skipped
+    # task is the one case that still visits its downstreams.
+    session.get_task_status.return_value.is_skipped = False
 
     result = await execution.execute_task_chain(session)
     assert result is None
@@ -80,79 +84,12 @@ async def test_execute_action_until_ready_no_checks():
 
 
 @pytest.mark.asyncio
-async def test_execute_action_with_retry_success():
-
-    async def mock_action(ctx):
-        return "ok"
-
-    # Set __name__ attribute on the function
-    mock_action.__name__ = "mock_action"
-
-    task = BaseTask(name="task", retries=1, retry_period=0, action=mock_action)
-    execution = BaseTaskExecution(task)
-
-    session = MagicMock(spec=AnySession)
-    status = MagicMock(spec=TaskStatus)
-    session.get_task_status.return_value = status
-
-    ctx = MagicMock(spec=AnyContext)
-    with patch.object(task, "get_ctx", return_value=ctx):
-        # Fix: Use a MagicMock that behaves like a dict but also has methods if needed
-        xcom_mock = MagicMock(spec=Xcom)
-        # Configure ctx.xcom.get to return our mock xcom
-        ctx.xcom = MagicMock()
-        ctx.xcom.get.return_value = xcom_mock
-
-        result = await execution.execute_action_with_retry(session)
-
-        assert result == "ok"
-        assert status.mark_as_completed.called
-        xcom_mock.push.assert_called_with("ok")
-
-
-@pytest.mark.asyncio
-async def test_execute_action_with_retry_failure():
-
-    async def mock_action(ctx):
-        raise Exception("boom")
-
-    # Set __name__ attribute on the function
-    mock_action.__name__ = "mock_action"
-
-    task = BaseTask(name="task", retries=0, retry_period=0, action=mock_action)
-    execution = BaseTaskExecution(task)
-
-    session = MagicMock(spec=AnySession)
-    status = MagicMock(spec=TaskStatus)
-    session.get_task_status.return_value = status
-
-    ctx = MagicMock(spec=AnyContext)
-    with patch.object(task, "get_ctx", return_value=ctx):
-        with pytest.raises(Exception, match="boom"):
-            await execution.execute_action_with_retry(session)
-
-        assert status.mark_as_failed.called
-        assert status.mark_as_permanently_failed.called
-
-        # The full traceback goes to log_debug (silent at default log level),
-        # never to log_error, so a permanently-failed task doesn't dump a raw
-        # traceback to the console by default.
-        assert any(
-            "Traceback (most recent call last)" in call.args[0]
-            for call in ctx.log_debug.call_args_list
-        )
-        for call in ctx.log_error.call_args_list:
-            assert "Traceback (most recent call last)" not in call.args[0]
-
-
-@pytest.mark.asyncio
 async def test_run_default_action_callable():
     ctx = MagicMock(spec=AnyContext)
 
     async def mock_action(ctx):
         return "result"
 
-    # Set __name__ attribute on the function
     mock_action.__name__ = "mock_action"
 
     task = BaseTask(name="task", action=mock_action)
@@ -175,15 +112,101 @@ async def test_execute_successors():
 
 
 @pytest.mark.asyncio
-async def test_execute_fallbacks():
-    f1 = BaseTask(name="f1")
-    f1.exec_chain = AsyncMock(return_value=None)
+async def test_skipped_task_skips_its_explicit_successors():
+    """A task skipped by its `execute_condition` never runs its `successor=` tasks.
 
-    task = BaseTask(name="task", fallback=[f1])
-    execution = BaseTaskExecution(task)
-    session = MagicMock(spec=AnySession)
-    await execution.execute_fallbacks(session)
-    assert f1.exec_chain.called
+    They are marked skipped the way the permanent-failure path marks them, which
+    `allow_run_downstream` counts as satisfied, so a task fed by one of them still
+    resolves instead of waiting forever on a successor nothing started.
+    """
+    called_tasks = []
+
+    def make_action(name):
+        def action(ctx):
+            called_tasks.append(name)
+
+        return action
+
+    successor = BaseTask(name="successor", action=make_action("successor"))
+    other = BaseTask(name="other", action=make_action("other"))
+    downstream = BaseTask(name="downstream", action=make_action("downstream"))
+    successor >> downstream
+    other >> downstream
+    main = BaseTask(
+        name="main",
+        execute_condition=False,
+        successor=[successor],
+        upstream=[other],
+    )
+
+    session = Session(shared_ctx=SharedContext())
+    for task in [main, successor, other, downstream]:
+        session.register_task(task)
+
+    await main.exec_root_tasks(session)
+
+    assert called_tasks == ["other", "downstream"]
+    assert session.get_task_status(main).is_skipped
+    assert session.get_task_status(successor).is_skipped
+    assert session.get_task_status(downstream).is_completed
+
+
+@pytest.mark.asyncio
+async def test_another_upstream_does_not_run_a_marked_skipped_successor():
+    """A skipped successor stays skipped when a second upstream reaches it.
+
+    `skipped` names `shared` as its successor, and `other` is also an upstream
+    of `shared`. Skipping `skipped` marks `shared` skipped; `other` then
+    completes and arrives at the same task. Running it there would execute an
+    action the graph already wrote off, and leave it both skipped and completed.
+
+    The successor is *not* also wired with `skipped >> shared`: registration
+    walks successors and upstreams together, so that pair is a cycle.
+    """
+    called_tasks = []
+
+    def make_action(name):
+        def action(ctx):
+            called_tasks.append(name)
+
+        return action
+
+    shared = BaseTask(name="shared", action=make_action("shared"))
+    skipped = BaseTask(name="skipped", execute_condition=False, successor=[shared])
+    other = BaseTask(name="other", action=make_action("other"))
+    main = BaseTask(name="main", action=make_action("main"), upstream=[skipped, other])
+    other >> shared
+
+    session = Session(shared_ctx=SharedContext())
+    for task in [main, skipped, shared, other]:
+        session.register_task(task)
+
+    await main.exec_root_tasks(session)
+
+    assert "shared" not in called_tasks
+    status = session.get_task_status(shared)
+    assert status.is_skipped
+    assert not status.is_completed
+
+
+def test_a_successor_that_already_started_is_not_marked_skipped():
+    """A successor already in flight owns its outcome; a skip cannot claim it.
+
+    Marking it skipped would let its downstreams run while its action is still
+    going, and a task that already finished would read as skipped.
+    """
+    successor = BaseTask(name="successor")
+    main = BaseTask(name="main", execute_condition=False, successor=[successor])
+    session = Session(shared_ctx=SharedContext())
+    for task in [main, successor]:
+        session.register_task(task)
+    session.get_task_status(successor).mark_as_started()
+
+    BaseTaskExecution(main).skip_successors(session)
+
+    status = session.get_task_status(successor)
+    assert status.is_started
+    assert not status.is_skipped
 
 
 @pytest.mark.asyncio
@@ -242,6 +265,15 @@ async def test_run_default_action_tpl_is_rendered():
     ctx.render.assert_called_once_with("{ctx.input.x}")
 
 
+def _fresh_status() -> MagicMock:
+    """A status for a task nothing has started, which is what a skip claims."""
+    status = MagicMock(spec=TaskStatus)
+    status.is_skipped = False
+    status.is_started = False
+    status.is_completed = False
+    return status
+
+
 def test_skip_successors_marks_tasks_skipped():
     """Test skip_successors marks tasks as skipped."""
     s1 = BaseTask(name="s1")
@@ -250,30 +282,11 @@ def test_skip_successors_marks_tasks_skipped():
     session = MagicMock(spec=AnySession)
 
     ctx = MagicMock(spec=AnyContext)
-    status = MagicMock(spec=TaskStatus)
-    status.is_skipped = False
+    status = _fresh_status()
 
     session.get_task_status.return_value = status
     with patch.object(task, "get_ctx", return_value=ctx):
         execution.skip_successors(session)
-
-    status.mark_as_skipped.assert_called_once()
-
-
-def test_skip_fallbacks_marks_tasks_skipped():
-    """Test skip_fallbacks marks tasks as skipped."""
-    f1 = BaseTask(name="f1")
-    task = BaseTask(name="task", fallback=[f1])
-    execution = BaseTaskExecution(task)
-    session = MagicMock(spec=AnySession)
-
-    ctx = MagicMock(spec=AnyContext)
-    status = MagicMock(spec=TaskStatus)
-    status.is_skipped = False
-
-    session.get_task_status.return_value = status
-    with patch.object(task, "get_ctx", return_value=ctx):
-        execution.skip_fallbacks(session)
 
     status.mark_as_skipped.assert_called_once()
 
@@ -310,8 +323,6 @@ async def test_execute_action_until_ready_with_readiness_checks():
 
     session.get_task_status.side_effect = get_status
 
-    # Use real asyncio.create_task and asyncio.gather — they properly await
-    # coroutines, avoiding "never awaited" warnings from closed coroutines.
     mock_exec = AsyncMock(return_value="result")
 
     with patch.object(task, "get_ctx", return_value=ctx):
@@ -326,12 +337,7 @@ async def test_execute_action_until_ready_with_readiness_checks():
 
 @pytest.mark.asyncio
 async def test_readiness_marks_ready_despite_transient_attempt_failure():
-    """Readiness completing between a failed attempt and its retry still marks ready.
-
-    `is_failed` is per-attempt (cleared by the next mark_as_started); gating
-    readiness on it silently dropped all downstream tasks whenever the checks
-    finished mid-retry. Only a PERMANENT failure may block mark_as_ready.
-    """
+    """Readiness completing between a failed attempt and its retry still marks ready."""
     check_task = BaseTask(name="check_task")
     check_task.exec_chain = AsyncMock(return_value=None)
 
@@ -415,12 +421,7 @@ async def test_readiness_does_not_mark_ready_when_permanently_failed():
 
 @pytest.mark.asyncio
 async def test_readiness_check_exception_fails_task_instead_of_hanging():
-    """A permanently failed readiness check fails the run instead of hanging.
-
-    Logging and dropping the exception while the (possibly never-ending)
-    action is still deferred leaves the whole run blocked in wait_deferred with
-    no error exit.
-    """
+    """A permanently failed readiness check fails the run instead of hanging."""
     check_task = BaseTask(name="check_task")
     check_task.exec_chain = AsyncMock(side_effect=ValueError("port closed"))
 

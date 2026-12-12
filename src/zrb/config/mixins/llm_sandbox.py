@@ -1,10 +1,6 @@
-"""LLM sandbox: filesystem containment for LLM-initiated tool calls.
+"""LLM tool sandbox configuration.
 
-The sandbox is **off by default** (see the default-off invariant in
-``zrb.llm.permission``). When enabled it constrains LLM tool calls in two
-layers: a Python-level filesystem gate for in-process file tools, and an
-OS-level wrapper (Seatbelt on macOS, bubblewrap on Linux) for shell commands.
-See ``zrb.llm.sandbox`` and docs/llm/sandbox.md.
+It gates in-process file tools and wraps shell commands when enabled.
 """
 
 from __future__ import annotations
@@ -12,10 +8,21 @@ from __future__ import annotations
 from zrb.config.env_field import EnvField, expanduser_path_list, on_off, path_list_join
 from zrb.util.string.conversion import to_boolean
 
-# Directories that commonly hold credentials. Defined here (config is a leaf
-# layer) so both the EnvField default and zrb.llm.sandbox can share one source
-# of truth. Entries that don't exist on a machine are silently skipped at
-# resolve time, so platform-specific paths are harmless cross-platform.
+
+def to_sandbox_fallback(raw: str) -> str:
+    """Normalize the fallback choice, rejecting anything that is not a choice.
+
+    A security control must not lose its meaning to case or whitespace: an
+    unrecognized value would otherwise reach the resolver and take whichever
+    branch the comparison happened to miss.
+    """
+    fallback = raw.strip().lower()
+    if fallback not in ("warn", "deny"):
+        raise ValueError(f"unknown sandbox fallback {raw!r}; use one of: warn, deny")
+    return fallback
+
+
+# Shared by the config default and sandbox resolver; missing paths are skipped.
 DEFAULT_LLM_SANDBOX_DENY_READ_PATHS: tuple[str, ...] = (
     "~/.ssh",
     "~/.aws",
@@ -45,7 +52,7 @@ class LLMSandboxMixin:
             DEFAULT_LLM_SANDBOX_DENY_READ_PATHS
         )
         self.DEFAULT_LLM_SANDBOX_FALLBACK: str = "warn"
-        self.DEFAULT_LLM_SANDBOX_ALLOW_ESCAPE: str = "true"
+        self.DEFAULT_LLM_SANDBOX_ALLOW_ESCAPE_ENABLED: str = "true"
         super().__init__()
 
     LLM_SANDBOX_ENABLED = EnvField(
@@ -73,8 +80,9 @@ class LLMSandboxMixin:
         doc=(
             "Colon-separated (semicolon on Windows) directories LLM tool "
             "calls may write to. Empty "
-            "(default) means automatic: the current working directory plus the "
-            "system temp directory."
+            "(default) means automatic: the current working directory, the "
+            "system temp directory, and LLM_WORKTREE_DIR. An explicit list is "
+            "exact; add the worktree directory there to use worktrees."
         ),
     )
 
@@ -89,6 +97,7 @@ class LLMSandboxMixin:
     )
 
     LLM_SANDBOX_FALLBACK = EnvField(
+        to_sandbox_fallback,
         doc=(
             "Behavior when no OS-level sandbox mechanism exists (Windows, or "
             "Linux without bwrap):\n"
@@ -97,7 +106,7 @@ class LLMSandboxMixin:
         ),
     )
 
-    LLM_SANDBOX_ALLOW_ESCAPE = EnvField(
+    LLM_SANDBOX_ALLOW_ESCAPE_ENABLED = EnvField(
         to_boolean,
         serialize=on_off,
         doc=(

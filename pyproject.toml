@@ -1,6 +1,6 @@
 [project]
 name = "zrb"
-version = "3.0.0"
+version = "4.13.0"
 description = "A terminal coding agent with a build system inside"
 authors = [{name = "Go Frendi Gunawan", email = "gofrendiasgard@gmail.com"}]
 license = "AGPL-3.0-or-later"
@@ -9,10 +9,23 @@ keywords = [
     "AI Agent", "Coding Agent", "LLM", "MCP", "Agentic",
     "Automation", "Task Runner", "DAG", "Pipeline", "Code Generator",
 ]
-requires-python = ">=3.11.0,<3.15.0"
+# 3.11.5, not 3.11.0: every soupsieve release that closes the four selector-DoS
+# advisories (3.0.2 and the whole 4.x line) declares `requires_python >=3.11.5`,
+# and nothing older is fixed. Three patch releases of the 3.11 line are the price.
+requires-python = ">=3.11.5,<3.15.0"
 dependencies = [
     "python-dotenv>=1.1.1,<2.0.0",
     "beautifulsoup4>=4.14.2,<5.0.0",
+    # Security fix: four advisories against soupsieve 2.9.2 — GHSA-mmhr-3c5m-f64f
+    # (CVE-2026-126190, high: polynomial-time denial of service in the descendant
+    # combinator, <4.0.0), GHSA-6655-6qjp-jx7x (CVE-2026-126191, high: exponential
+    # ReDoS in selector compilation, <=2.10), GHSA-4j63-6c4x-wfg4 (CVE-2026-126192,
+    # quadratic time in a general sibling combinator inside :has(), <=2.9.2) and
+    # GHSA-7g44-g9rc-x53w (CVE-2026-126193, uncontrolled recursion in the CSS
+    # parser, <=2.10). 4.0.0 closes the first three and 4.1.4 is the current
+    # release, so it clears all four. soupsieve is transitive via beautifulsoup4,
+    # which asks only >=1.6.1.
+    "soupsieve>=4.1.4,<5.0.0",
     "pdfplumber>=0.11.7,<0.12.0",
     "fastapi>=0.141.1,<0.142.0",
     "uvicorn>=0.52.4,<0.53.0",
@@ -20,7 +33,11 @@ dependencies = [
     # PyJWT and pyjwt normalize to the same distribution; consolidated to the
     # stricter pin so PEP-621 does not see a duplicate dependency.
     # Security fix: GHSA-xgmm-8j9v-c9wx (CVE-2026-48526) - JWT forgery via JWK-as-HMAC-secret confusion.
-    "PyJWT>=2.13.0,<3.0.0",
+    # Security fixes: GHSA-ffc3-869f-jxw9 (critical, asymmetric-PEM detection bypass), plus the
+    # high/medium HS-vs-asymmetric confusion and PyJWKClient issues (GHSA-9j54-fg26-wv3r,
+    # GHSA-9v7f-9g4p-ffgj, GHSA-r6x4-923q-g947, GHSA-w2cx-738m-mc7w, GHSA-p4g4-x82p-q773, ...)
+    # patched in 2.14.0, and GHSA-42vr-xj54-vc7v (RecursionError DoS) patched in 2.15.0.
+    "PyJWT>=2.15.0,<3.0.0",
     "ulid-py>=1.1.0,<2.0.0",
     "psutil>=7.0.0,<8.0.0",
     # NOTE: Look at https://github.com/pydantic/pydantic-ai/blob/main/pydantic_ai_slim/pyproject.toml
@@ -28,21 +45,65 @@ dependencies = [
     # Security fix: GHSA-4xgf-cpjx-pc3j - NestedSecretsSettingsSource follows symlinks outside secrets_dir.
     # pydantic-settings is transitive via pydantic-ai-slim → fastmcp-slim → mcp. Pin >=2.14.2.
     "pydantic-settings>=2.14.2",
-    "pydantic-ai-slim[mcp]>=2.41.0,<2.42.0",
+    "pydantic-ai-slim[mcp]>=2.77.0,<2.78.0",
+    # Security fix: GHSA-7xgj-8392-5q4r - a post-transform component authorization
+    # check is skipped on direct calls. Patched in 3.4.10. Held to 3.x on purpose:
+    # the fix is a patch release, while pydantic-ai-slim's `[mcp]` extra allows
+    # `>=3.3.0,<5`, so an unbounded update would take 4.x — a major bump of the MCP
+    # transport — for a medium advisory a patch already closes.
+    "fastmcp-slim>=3.4.11,<3.5",
+    # Security fix: GHSA-v4x8-3wr5-3wq8 (high) - ReadWriteLock's SQLite file is
+    # reopened by name, so a planted symlink or journal makes the lock's owner
+    # overwrite or unlink its own files; plus GHSA-9vhv-jxww-xfm5 and
+    # GHSA-567q-5qvw-pf92 (low, Windows side files and an oplock that defeats the
+    # stale break). All three patched in 4.2.1. The floor is 4.3.0 because the
+    # SoftFileLock and ReadWriteLock recovery paths took thirty further advisories
+    # after it - overlapping holders admitted through a live break name, a moved
+    # tree, a foreign-owned record, a directory swap, a Windows oplock, inode
+    # reuse - and that release is where all of them are closed. filelock arrives
+    # via huggingface-hub, which asks only for >=3.10.0.
+    "filelock>=4.3.0,<5.0",
+    # Security fix: CVE-2026-114603 - unbounded tracestate parsing. This floor used
+    # to sit on the `rag` extra, carried there by chromadb's OTLP exporter; the extra
+    # is gone but the package is not: pydantic-ai-slim (>=1.28.0) and mistralai
+    # (>=1.33.1) both pull opentelemetry-api, so the pin belongs to the base install.
+    # Security fix: GHSA-mf5v-w3w3-f6cg (CVE-2026-126360) - denial of service through
+    # quadratic-time traceparent parsing, patched in 1.45.2.
+    "opentelemetry-api>=1.45.2",
     # NOTE: Make sure the following dependencies are not conflicting with pydantic-ai-slim
     # `openai` is a core dependency (not an extra) because every OpenAI-compatible
     # provider routes through it — OpenAI, Ollama, DeepSeek, OpenRouter, Z.ai,
     # Cerebras, Together, and the rest.
-    # >=3.8.0 is a hard floor, not a preference: it's pydantic-ai's own `openai`
-    # extra floor as of 2.41.0. An older SDK is untested against this pydantic-ai
-    # version and may miss parameters `OpenAIChatModel` now sends unconditionally
-    # (e.g. `prompt_cache_options=`, required since openai 2.45.0).
-    "openai>=3.8.0",
+    # >=3.50.0 is a hard floor, not a preference: it's pydantic-ai-slim's own
+    # `openai` extra floor as of 2.77.0 (3.31.0 as of 2.65.0, 3.26.0 as of 2.61.0,
+    # 3.19.0 as of 2.54.0, 3.8.0 as of 2.41.0).
+    # We take `pydantic-ai-slim[mcp]`, not its `openai` extra, so the resolver
+    # never enforces that floor for us — it stayed at 3.19.0 while pydantic-ai
+    # moved from 2.54.0 to 2.61.0. An older SDK is untested against this
+    # pydantic-ai version and may miss parameters `OpenAIChatModel` sends
+    # unconditionally (e.g. `prompt_cache_options=`).
+    "openai>=3.50.0",
     "prompt-toolkit>=3",
     "rich>=13",
     # Security fix: GHSA/CVE-2026-59950 - Cross-Site WebSocket Hijacking via unvalidated Host/Origin
     # headers in the deprecated WebSocket server transport. We pin >=1.28.1.
     "mcp>=1.28.1,<2.0",
+    # Security fix: GHSA-6v38-4h7w-rj9h (critical) - JWS JSON deserialization accepts an empty
+    # signature; GHSA-7vr2-2fgp-9w7p - the incomplete algorithm-confusion fix still permits HMAC
+    # forgery with prefixed public keys; GHSA-c5mf-xmp2-59rc, GHSA-fch4-3c6x-j4gc, GHSA-q686-2qmg-hqc7
+    # and GHSA-x4rv-c3wx-4cr8 (medium: nonce opt-out via nonce_supported, wrong-audience JWT bearer
+    # grant, implicit-grant scope check, request_uri SSRF), all six patched in 1.9.0; and
+    # GHSA-8m4g-j4wp-wgcg (an empty HMAC key forges HS256/384/512) with GHSA-c73q-w75p-j82v, in 1.9.1.
+    # authlib arrives via pydantic-ai-slim's `mcp` extra -> fastmcp-slim[client], and mistralai's
+    # `agents` extra caps it below 2.0.
+    "authlib>=1.9.1",
+    # Security fix: GHSA-9pg5-8c7x-5hfx - the compact JWS size guard allocates attacker-controlled
+    # segments before rejecting them. Patched in 1.7.6. joserfc is authlib's JOSE backend (authlib
+    # asks >=1.6.1), and fastmcp-slim's `server` extra asks for it directly.
+    "joserfc>=1.7.6",
+    # Security fix: GHSA-45c3-73f7-pv4m - `dns.name.from_wire_parser()` burns CPU on crafted input.
+    # Patched in 2.9.0. dnspython arrives via email-validator, which fastapi's `standard` extra pulls.
+    "dnspython>=2.9.0",
     "requests>=2.33.0,<3.0.0",
     "tiktoken>=0.12.0,<0.13.0",
     "markdownify>=1.2.2,<2.0.0",
@@ -57,9 +118,13 @@ dependencies = [
     # (<0.9.0): termaid is pre-1.0.
     "termaid>=0.8.0,<0.9.0",
     # Security fix: CVE-2026-40192 - Decompression bomb via unlimited GZIP read in FITS decoding.
-    # Security fix: CVE-2026-59204 - DoS via memory-allocation state accumulation in the JPEG2000 decoder. We pin >=12.3.0.
-    # Pillow is a transitive dependency via pdfplumber. We pin >=12.3.0 to ensure the patched version is used.
-    "Pillow>=12.3.0",
+    # Security fix: CVE-2026-59204 - DoS via memory-allocation state accumulation in the JPEG2000 decoder.
+    # Pillow is a transitive dependency via pdfplumber. 39 advisories are open against 12.3.0 and every
+    # one of them is closed only by 13.0.0 -- including CVE-2026-112900 (argument injection into the
+    # Ghostscript call, RCE), CVE-2026-112902 (TIFF encoder memory disclosure) and CVE-2026-112403
+    # (JPEG heap overflow) -- so the floor is 13.0.0. It could not move earlier: pipecat-ai 1.12.0
+    # required `Pillow>=11.1.0,<13` and the resolver rejected 13.0.0 outright; 1.14.0 allows `<14`.
+    "Pillow>=13.0.0",
     # Security fix: CVE-2026-4539 - ReDoS vulnerability in AdlLexer (GUID regex).
     # pygments is a transitive dependency via rich and pytest. We pin >=2.20.0.
     "pygments>=2.20.0",
@@ -67,6 +132,10 @@ dependencies = [
     # (pulled in by pdfplumber) and google-auth. We pin >=46.0.7.
     # Security fix: GHSA-537c-gmf6-5ccf - Out-of-bounds read via statically linked OpenSSL. We pin >=48.0.1.
     "cryptography>=48.0.1",
+    # Security fix: certifi ships emSign root CAs whose intermediate keys are compromised, so a TLS
+    # peer built on them can be impersonated. certifi is transitive via requests, httpx and boto3.
+    # We pin >=2026.10.19.
+    "certifi>=2026.10.19",
     # Security fix: CVE-2026-42561 (GHSA-pp6c-gr5w-3c5g) - CPU exhaustion via unlimited multipart
     # header count and size in form-data submissions. python-multipart is transitive via mcp. We pin >=0.0.27.
     # Security fix: GHSA-5rvq-cxj2-64vf (CVE-2026-53539) - quadratic-time DoS via ; separators in url-encoded bodies. We pin >=0.0.30.
@@ -77,14 +146,24 @@ dependencies = [
     # for application/x-www-form-urlencoded, enabling DoS. We pin >=1.3.1.
     "starlette>=1.3.1",
     # Security fix: CVE-2026-44432 - urllib3 does not strip cookies on HTTP redirect from HTTPS.
-    # urllib3 is transitive via requests and boto3. We pin >=2.7.0.
-    "urllib3>=2.7.0",
+    # Security fixes: GHSA-8988-9cw3-xx77 (HTTPS proxy TLS override), GHSA-vxq7-64xx-v4gw
+    # (unbounded chunk-size line buffering) and GHSA-gh4c-6fx4-qh6g (chunked-deflate infinite
+    # loop), patched in 2.8.0. urllib3 is transitive via requests and boto3. We pin >=2.8.0.
+    "urllib3>=2.8.0",
     # Security fix: GHSA-65pc-fj4g-8rjx (CVE-2026-45409) - DoS via crafted input to idna.encode().
     # idna is transitive via requests, httpx, anyio (pydantic-ai). We pin >=3.15.
     "idna>=3.15",
+    # Security fix: CVE-2026-104874 - reference leak in MultiDict view operations.
+    # multidict is transitive via aiohttp in optional extras; we pin >=6.9.1.
+    "multidict>=6.9.1",
     # pydantic-ai-slim's HTTP layer moved to httpx2 (was httpx) as of 2.36.0.
     # >=2.7 matches pydantic-ai's own floor for it.
     "httpx2>=2.7.0",
+    # PEP 440 ordering for journal expiry conditions (`journal_expiry.py`): a
+    # development or postrelease build of zrb must compare against its release
+    # the way the packaging ecosystem reads it. Only pytest and the optional
+    # extras were pulling it in, so a bare install would not have it.
+    "packaging>=24.0,<26.0",
 ]
 
 [project.urls]
@@ -95,42 +174,71 @@ documentation = "https://github.com/state-alchemists/zrb"
 [project.optional-dependencies]
 # Install all extras:
 # - poetry install --all-extras
-# - pip install "zrb[rag,playwright,cohere,vertexai,google,anthropic,groq,mistral,xai,bedrock,huggingface,voyageai,voice,python]"
+# - pip install "zrb[playwright,cohere,vertexai,google,anthropic,groq,mistral,xai,bedrock,huggingface,voyageai,voice,python]"
 # Install a specific extra:
 # - poetry install -E voice
 # - pip install "zrb[voice]"
 python = [
-    "black>=26.3.1,<27.0.0",
+    # Security fix: CVE-2026-114134 - the GitHub Action installed an unvalidated `required-version`
+    # from pyproject.toml. Patched in 26.10.1.
+    "black>=26.10.1,<27.0.0",
     "isort>=7.0.0,<8.0.0",
 ]
 #
 # NOTE: Make sure these dependencies do not conflict with pydantic-ai-slim. Security
 # pins on transitive packages are annotated inline on the dependency that carries them.
-rag = ["chromadb>=1.3.5,<2.0.0"]
 playwright = ["playwright>=1.56.0,<2.0.0"]
 cohere = ["cohere>=5.20.6"]
-vertexai = [
-    "google-auth>=2.36.0",
-    # Security fix: CVE-2026-23491 - DoS via uncontrolled recursion in ASN.1 decoding (via google-auth).
-    # Security fix: CVE-2026-59886 - resource exhaustion via large exponents in univ.Real decoding. We pin >=0.6.4.
-    "pyasn1>=0.6.4",
-]
-google = ["google-genai>=2.18.0"]
-anthropic = ["anthropic>=1.3.0"]
+# Security fixes for pyasn1: GHSA-2qm8-x737-gmw5, GHSA-9m75-vc3g-4x39, GHSA-fm9c-5rcf-2q5p and GHSA-mm57-4v3p-rchx (high) - quadratic-time
+# decoding of constructed BIT STRING, constructed strings, indefinite-length ANY, schemaless
+# containers and binary REAL - patched in 0.6.5, after CVE-2026-23491 and CVE-2026-59886 in 0.6.4.
+# google-auth requires `pyasn1-modules`, and it is reachable from two extras: this one, and
+# `google` (google-genai -> google-auth). The floor is repeated in both on purpose -- one copy
+# leaves the other installation free to resolve 0.6.4. It stays out of the base dependencies on
+# purpose too: an install that touches no Google API must not pay for pyasn1.
+vertexai = ["google-auth>=2.36.0", "pyasn1>=0.6.5"]
+# >=2.34.0 matches pydantic-ai-slim's own `google` extra floor as of 2.77.0 (was 2.30.0
+# as of 2.65.0, 2.25.0 as of 2.54.0). The floor is load-bearing, not cosmetic:
+# pydantic-ai's Google model reads `usage_metadata.initial_prompt_token_count`, which
+# google-genai only exposes from 2.30.0, so a legal resolution below it answers every
+# Gemini response carrying usage metadata with AttributeError, and 2.77's
+# `GoogleInteractionsModel` maps `ContinuationInterruptedError`, a 2.34.0 exception.
+# `<3` is pydantic-ai's own cap, not an old habit: 3.0.0 moves the Gemini API
+# default from `v1beta` to `v1`, which `GoogleProvider` does not pin, and its
+# `types.py` carries an invalid `\/` escape whose SyntaxWarning fails any import
+# under `-W error`. Without the cap the lock resolved 3.6.1; 2.34.0 is the
+# newest 2.x release.
+# `pyasn1` repeats the `vertexai` extra's floor; see the comment there.
+google = ["google-genai>=2.34.0,<3", "pyasn1>=0.6.5"]
+# >=1.15.0 matches pydantic-ai-slim's own `anthropic` extra floor as of 2.65.0 (was
+# 1.12.1 as of 2.61.0, 1.9.0 as of 2.54.0). The 1.x line is the one pydantic-ai's
+# `AnthropicModel` is written against: it is built on httpx2 rather than httpx and
+# carries `temperature`/`top_p`/`top_k` in the request's `extra_body` instead of
+# `messages.create()`'s own arguments.
+anthropic = ["anthropic>=1.15.0"]
 groq = ["groq>=0.25.0"]
-# >=2.9.2 is pydantic-ai-slim's own mistral extra floor as of 2.41.0. This also
-# clears the mistralai==2.4.6 PyPI quarantine (GHSA, see pydantic-ai #5382) that
-# an explicit `!=2.4.6` exclusion used to be needed for.
-mistral = ["mistralai>=2.9.2"]
+# >=3.1.0 is pydantic-ai-slim's own mistral extra floor as of 2.65.0 (was 2.9.2 as of
+# 2.54.0) — a major SDK bump, and load-bearing: pydantic-ai's `_map_content` imports
+# the `ResourceChunk`/`ResourceLinkChunk` content types that 3.1.0 introduced, and
+# mistralai 3.x is built on httpx2 only, which is what pydantic-ai itself runs on.
+# This also clears the mistralai==2.4.6 PyPI quarantine (GHSA, see pydantic-ai #5382)
+# that an explicit `!=2.4.6` exclusion used to be needed for.
+mistral = ["mistralai>=3.1.0"]
 xai = [
-    # >=1.16.0 matches pydantic-ai's floor for the xAI SDK.
-    "xai-sdk>=1.16.0",
+    # >=1.21.0 matches pydantic-ai-slim's own `xai` extra floor as of 2.77.0
+    # (was 1.16.0 as of 2.65.0).
+    "xai-sdk>=1.21.0",
     # Security fix: GHSA-hg6j-4rv6-33pg (CVE-2026-47265) - cross-origin redirect leaks per-request cookies.
     # Security fix: GHSA-xcgm-r5h9-7989 (CVE-2026-54274) - incomplete WebSocket frame payloads bypass memory limits.
     # Security fix: GHSA-mfx4-hv73-q22v (CVE-2026-69243) - HTTP request smuggling via WebSocket upgrade.
     # Security fix: GHSA-mq44-7p77-q5h7 (CVE-2026-59881) - WebSocket client accepts compressed frames without negotiated permessage-deflate.
-    # Security fix: GHSA-cq5v-8q36-5273 (CVE-2026-69244) - out-of-bounds heap read in the C response parser. We pin >=3.14.3.
-    "aiohttp>=3.14.3",
+    # Security fix: GHSA-cq5v-8q36-5273 (CVE-2026-69244) - out-of-bounds heap read in the C response parser. We pin >=3.14.4.
+    # Security fixes, patched in 3.14.4: CVE-2026-111750 (pure-Python parser request smuggling),
+    # CVE-2026-111066 (file-descriptor exhaustion in multipart), CVE-2026-111064 (no initial
+    # request/header timeout), CVE-2026-111065 (connector pool exhaustion via Max-Age overflow),
+    # CVE-2026-111063 and CVE-2026-111749 (cookie scope and Host-Only bypass) and CVE-2026-111748
+    # (absolute-form request target spoofs Request.scheme).
+    "aiohttp>=3.14.4",
 ]
 bedrock = ["boto3>=1.42.63"]
 huggingface = [
@@ -147,8 +255,13 @@ voyageai = [
     # Security fix: GHSA-xcgm-r5h9-7989 (CVE-2026-54274) - incomplete WebSocket frame payloads bypass memory limits.
     # Security fix: GHSA-mfx4-hv73-q22v (CVE-2026-69243) - HTTP request smuggling via WebSocket upgrade.
     # Security fix: GHSA-mq44-7p77-q5h7 (CVE-2026-59881) - WebSocket client accepts compressed frames without negotiated permessage-deflate.
-    # Security fix: GHSA-cq5v-8q36-5273 (CVE-2026-69244) - out-of-bounds heap read in the C response parser. We pin >=3.14.3.
-    "aiohttp>=3.14.3",
+    # Security fix: GHSA-cq5v-8q36-5273 (CVE-2026-69244) - out-of-bounds heap read in the C response parser. We pin >=3.14.4.
+    # Security fixes, patched in 3.14.4: CVE-2026-111750 (pure-Python parser request smuggling),
+    # CVE-2026-111066 (file-descriptor exhaustion in multipart), CVE-2026-111064 (no initial
+    # request/header timeout), CVE-2026-111065 (connector pool exhaustion via Max-Age overflow),
+    # CVE-2026-111063 and CVE-2026-111749 (cookie scope and Host-Only bypass) and CVE-2026-111748
+    # (absolute-form request target spoofs Request.scheme).
+    "aiohttp>=3.14.4",
     # Security fix: GHSA-fv5p-p927-qmxr - SSRF via redirect bypass in HTMLHeaderTextSplitter.split_text_from_url().
     "langchain-text-splitters>=1.1.2",
     # Security fix: GHSA-3644-q5cj-c5c7 (CVE-2026-45134) - unsafe prompt-manifest deserialization.
@@ -160,6 +273,16 @@ voice = [
     "vosk>=0.3.45; sys_platform != 'darwin'",
     "sounddevice>=0.5.1",
     "numpy>=1.26.0",
+    # macOS voice processing, for echo cancellation (ADR-0111).
+    "pyobjc-framework-AVFoundation>=12.0; sys_platform == 'darwin'",
+    # The pipeline zrb's voice is moving onto (ADR-0107). Pinned to the minor:
+    # pipecat is pre-2.0 and moving under its users — `PipelineTask` is
+    # deprecated in favour of `PipelineWorker`, which no longer starts itself,
+    # and `WakeCheckFilter` goes away in 2.0.0 — so a minor bump is a migration
+    # rather than an upgrade. 1.14.0 is the first minor whose Pillow ceiling
+    # (`<14`) admits Pillow 13; it also lifts the onnxruntime cap from
+    # `~=1.24.3` to `<2`.
+    "pipecat-ai>=1.14.0,<1.15.0",
 ]
 
 [project.scripts]
@@ -195,10 +318,16 @@ exclude = [
 
 [tool.poetry.group.dev.dependencies]
 autopep8 = "^2.3.2"
+# The gate checks the house format (`./zrb-test.sh`), so its tools belong in the
+# environment the documented setup builds with `poetry install`. The same pair
+# ships in the `python` extra for people running `zrb code format`; keep the two
+# pins equal.
+black = ">=26.10.1,<27.0.0"
+isort = ">=7.0.0,<8.0.0"
 flake8 = "^7.2.0"
 # Pinned exact: pyright ships frequent releases that add diagnostics; a caret
 # range could break the CI type-gate on an unrelated auto-upgrade.
-pyright = "1.1.411"
+pyright = "1.1.414"
 # Security fix: CVE-2025-71176 - Local privilege escalation via /tmp/pytest-of-{user} directories.
 pytest = ">=9.0.3"
 pytest-cov = "^6.1.0"
@@ -207,19 +336,43 @@ pytest-asyncio = "^1.3.0"
 # ~33% average CPU utilization on a full run. Parallel workers overlap those
 # real-time waits instead of serializing them.
 pytest-xdist = "^3.6.1"
+# The suite drives real subprocesses, so a deadlock is a plausible failure mode.
+# Without a per-test cap it reads as a slow run until the job-level ceiling kills
+# the whole job, naming no test.
+pytest-timeout = "^2.3.1"
 tomlkit = "^0.13.3"
 radon = "^6.0.1"
 pdoc = ">=15"
+# The 'sensevoice' dictation backend's engine. Optional for users (no Termux
+# wheel), so it is not in the voice extra; here so pyright and the tests see it.
+sherpa-onnx = "^1.13.8"
 
 [tool.pytest.ini_options]
 # Pin the suite to `src/`. Without it `import zrb` resolves by whatever is on
 # sys.path, so a venv out of step with poetry.lock serves a stale
 # `site-packages/zrb` and the run reports green against code that is not in
-# the diff. `.coveragerc` omits `src/zrb/__main__.py` by the path this
-# guarantees.
+# the diff.
 pythonpath = ["src"]
 asyncio_default_fixture_loop_scope = "function"
-norecursedirs = "playground examples"
+# Opt-in, paid: each marked test is a real agent run. `./zrb-test.sh eval` sets
+# LLM_EVAL_RUN; without it the collected tests skip rather than fail.
+markers = [
+    "llm_eval: a paid, opt-in agent evaluation against a fixture repository",
+]
+# A deadlock detector, not a performance budget: the slowest honest tests wait
+# on real process termination, so the ceiling is generous.
+timeout = 60
+# Setting this replaces pytest's defaults, so they are restated ahead of the
+# project's own: `.*` keeps hidden directories such as `.venv/` and `.git/` out
+# of collection.
+norecursedirs = "*.egg .* _darcs build CVS dist node_modules venv {arch} playground examples"
+# Deprecations raised inside third-party packages zrb cannot change: pipecat
+# subclasses its own deprecated `AudioContextTTSService`, and starlette's
+# `TestClient` uses the old `anyio.abc.BlockingPortal` alias.
+filterwarnings = [
+    "ignore:`AudioContextTTSService` is deprecated:DeprecationWarning",
+    "ignore:The anyio.abc.BlockingPortal alias is deprecated:DeprecationWarning",
+]
 
 [build-system]
 requires = ["poetry-core>=1.0.0"]

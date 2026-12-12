@@ -21,17 +21,15 @@ class LLMCoreMixin:
     ENV_PREFIX: str
 
     def __init__(self):
-        # The one place this default lives — every resolution path (the
-        # model picker, ModelResolver's resolve_configured_model(), …) reads
-        # it from here rather than carrying a second hardcoded fallback.
+        # Shared by all model-resolution paths.
         self.DEFAULT_LLM_MODEL: str = "openai:gpt-5.6-luna"
         self.DEFAULT_LLM_SMALL_MODEL: str = ""
         self.DEFAULT_LLM_MULTIMODAL_MODEL: str = ""
         self.DEFAULT_LLM_BASE_URL: str = ""
         self.DEFAULT_LLM_API_KEY: str = ""
         self.DEFAULT_LLM_PROVIDER: str = ""
-        self.DEFAULT_LLM_SHOW_OLLAMA_MODELS: str = "on"
-        self.DEFAULT_LLM_SHOW_PYDANTIC_AI_MODELS: str = "on"
+        self.DEFAULT_LLM_SHOW_OLLAMA_MODELS_ENABLED: str = "on"
+        self.DEFAULT_LLM_SHOW_PYDANTIC_AI_MODELS_ENABLED: str = "on"
         self.DEFAULT_LLM_PERMISSIONS: str = ""
         self.DEFAULT_LLM_THINKING: str = ""
         super().__init__()
@@ -50,7 +48,7 @@ class LLMCoreMixin:
     LLM_MULTIMODAL_MODEL = EnvField(
         str,
         nullable=True,
-        doc="Multimodal model for image/file tasks. Falls back to LLM_MODEL when unset.",
+        doc="Multimodal model for image/file tasks. Unset means no multimodal model — the main model is never substituted.",
     )
 
     LLM_BASE_URL = EnvField(
@@ -76,13 +74,13 @@ class LLMCoreMixin:
         ),
     )
 
-    LLM_SHOW_OLLAMA_MODELS = EnvField(
+    LLM_SHOW_OLLAMA_MODELS_ENABLED = EnvField(
         to_boolean,
         serialize=on_off,
         doc="Enable/disable showing Ollama models in model completion.",
     )
 
-    LLM_SHOW_PYDANTIC_AI_MODELS = EnvField(
+    LLM_SHOW_PYDANTIC_AI_MODELS_ENABLED = EnvField(
         to_boolean,
         serialize=on_off,
         doc=(

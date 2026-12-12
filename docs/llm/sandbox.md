@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../../README.md) > [LLM](./) > Sandbox
+🔖 [Documentation Home](../README.md) > [LLM](./) > Sandbox
 
 # Sandbox: Filesystem Containment for LLM Tool Calls
 
@@ -8,16 +8,18 @@ The sandbox is **opt-in and off by default** (the same default-off invariant as 
 
 ## The Two Layers
 
-One `SandboxPolicy` (`zrb/llm/sandbox/`) drives two enforcement layers:
+One `SandboxPolicy` (`zrb/llm/capabilities/sandbox/`) drives two enforcement layers:
 
-1. **Python-level filesystem gate** (all platforms). `_sandbox_gate` in `agent/common.py` runs next to the permission gate for every tool call. It realpaths path-like arguments (`path`, `file_path`, `src`, `dst`, …) and blocks:
-   - **writes** outside the writable roots for `EDIT` and `UNKNOWN`-capability tools (`Write`, `Edit`, `RM`, `MV`, unvetted MCP tools) — including `worktree_path`, `ExitWorktree`'s deletion target (`EnterWorktree` computes its own destination internally, so it needs no caller-supplied path check),
-   - **reads** inside the deny-read list (credential directories such as `~/.ssh`, `~/.aws`, `~/.kube`) for every tool. A blocked call returns a `ToolReturn` with `metadata={"blocked": True}` and a `[SYSTEM SUGGESTION]`, so the model can adapt instead of crashing.
+1. **Python-level filesystem gate** (all platforms). `sandbox_gate` (`agent/gates.py`) runs right after the permission gate for every tool call. It realpaths every argument in the shared `PATH_ARG_KEYS` list — the snake_case and camelCase spellings of `path`, `file`/`fileName`, `dir`/`directoryPath`, `root`/`rootPath`, `source`/`sourcePath`, `dst`/`destinationPath`, `target`/`targetPath`, `worktree_path`/`worktreePath`; the permission layer matches `arg_pattern` against the same list, so the two cannot drift, and an MCP server or plugin tool written with `filePath` is covered too — plus the `pattern` a glob-shaped tool joins onto one, since an absolute pattern replaces that path outright — and blocks:
+   - **writes** outside the writable roots for `EDIT` and `UNKNOWN`-capability tools (`Write`, `Edit`, `RM`, `MV`, unvetted MCP tools) — including `worktree_path` for `EnterWorktree` resume / `ExitWorktree` removal. `EnterWorktree` additionally judges, before it creates anything, the repository root git resolves from its `cwd`; a resume writes nothing, so `cwd` is not judged when `worktree_path` is given,
+   - **reads** inside the deny-read list (credential directories such as `~/.ssh`, `~/.aws`, `~/.kube`) for every tool except `EXECUTE` ones (`Shell` is contained by the OS layer below, not by argument inspection). A read argument is blocked when it is inside a deny-read root **or when it contains one** (its parent): a recursive reader (`Grep`/`search_files`, which runs ripgrep over the whole root before any Python filter can drop a result, and `AnalyzeCode`) would otherwise open the denied files first. Blocking the argument stops the reader before it starts, and the model is told to pass a narrower path. Recursive readers still ask `is_read_allowed` for **every file they open** as a second layer, so a workspace symlink pointing into a deny-read root is skipped and its content never reported. A blocked call returns a `ToolReturn` with `metadata={"blocked": True}` and a `[SYSTEM SUGGESTION]`, so the model can adapt instead of crashing. The comparison folds case and then confirms by device and inode, so on a case-insensitive volume (macOS's default) `~/.SSH/KNOWN_HOSTS` is refused like `~/.ssh/known_hosts`, while on a case-sensitive volume a genuinely separate `~/.SSH` stays readable. `Glob`'s `pattern` is judged by the gate as well, and the tool itself refuses an absolute pattern or a join that lands outside the directory `path` named.
 2. **OS-level subprocess wrapper** (macOS, Linux). Every subprocess a tool spawns is wrapped through `build_sandboxed_argv`, which takes any discrete `argv` and prepends only the sandbox-dispatch prefix — immune to `cd`, symlink tricks, and check-then-use races. The `Shell` tool passes its `[shell, shell_flag, command]` (foreground or `background=True`); the worktree tools pass their discrete `git` argv directly:
    - **macOS** — `sandbox-exec -p <generated SBPL profile>` (Seatbelt). Deprecated-but-functional; Chrome, Bazel, and Codex still ship on it.
-   - **Linux** — `bwrap` (bubblewrap): read-only root bind, read-write binds for the writable roots, `tmpfs`/`/dev/null` masks over the deny-read paths. No PID/network unsharing, so process-group handling, timeout kill, and background-PID tracking keep working.
+   - **Linux** — `bwrap` (bubblewrap): read-only root bind, read-write binds for the writable roots, `tmpfs`/`/dev/null` masks over the deny-read paths, and a private PID namespace (`--unshare-pid`) so the mounted `/proc` lists only the sandbox's own processes and `/proc/<pid>/root` cannot cross into another process's mount namespace. Network stays open, and the host-side process-group kill, timeout and PID tracking keep working (the PIDs the shell reports are namespace-local).
 
-In v1 the sandbox isolates the **filesystem only** — network stays open (commands like `git pull` and `pip install` keep working).
+The sandbox isolates the **filesystem only** — network stays open (commands like `git pull` and `pip install` keep working).
+
+On Linux, the private PID namespace also changes what the shell tool can keep alive: the sandbox's processes die when it exits, and their PIDs are namespace-local, so `Shell(background=True)` is refused, a command that outruns its `timeout` is killed instead of being moved to the background, and no background PIDs are reported (they would be namespace-local, not host PIDs). Run such a command in the foreground, or set `ZRB_LLM_SANDBOX_OS_SHELL=off` to restore background shells and PID reports.
 
 ## Platform Matrix
 
@@ -37,11 +39,11 @@ When no OS mechanism is available (Windows, or Linux without `bwrap`), the polic
 | Variable | Default | Meaning |
 |---|---|---|
 | `ZRB_LLM_SANDBOX_ENABLED` | `false` | Master switch for both layers. |
-| `ZRB_LLM_SANDBOX_OS_SHELL` | `auto` | `auto` wraps spawned subprocesses (shell commands, worktree git calls) when a mechanism exists; `off` keeps only the Python FS gate. |
-| `ZRB_LLM_SANDBOX_WRITABLE_PATHS` | (empty) | Colon-separated (semicolon on Windows) writable roots. Empty = automatic: current working directory + system temp dir. |
+| `ZRB_LLM_SANDBOX_OS_SHELL` | `auto` | `auto` wraps spawned subprocesses (shell commands, worktree git calls) when a mechanism exists; `off` keeps only the Python FS gate. Any other value behaves as `auto`. |
+| `ZRB_LLM_SANDBOX_WRITABLE_PATHS` | (empty) | Colon-separated (semicolon on Windows) writable roots. Empty = automatic: the directory zrb was started in, the system temp dir, and `LLM_WORKTREE_DIR`. An explicit list is exact — add the worktree root to use worktrees. A tool's `cwd` argument never adds a root. The worktree tools' git calls write under the repository's `.git`, so start zrb at the repository root or list the root here. |
 | `ZRB_LLM_SANDBOX_DENY_READ_PATHS` | built-in list | Colon-separated (semicolon on Windows) never-read paths; setting it replaces the default credential-store list. |
-| `ZRB_LLM_SANDBOX_FALLBACK` | `warn` | `warn` / `deny` when no OS mechanism exists. |
-| `ZRB_LLM_SANDBOX_ALLOW_ESCAPE` | `true` | Whether `dangerously_skip_sandbox` is honored at all. Set `false` for non-interactive (CI) deployments. |
+| `ZRB_LLM_SANDBOX_FALLBACK` | `warn` | `warn` / `deny` when no OS mechanism exists. Any value other than `deny` behaves as `warn`, so check the spelling. |
+| `ZRB_LLM_SANDBOX_ALLOW_ESCAPE_ENABLED` | `true` | Whether `dangerously_skip_sandbox` is honored at all. Set `false` for non-interactive (CI) deployments. |
 
 The default deny-read list covers `~/.ssh`, `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.kube`, `~/.gnupg`, `~/.netrc`, `~/.npmrc`, `~/.pypirc`, `~/.git-credentials`, `~/.docker/config.json`, `~/.config/gh`, `~/Library/Keychains`, and `~/AppData/Roaming/gcloud`. Entries absent on a machine are skipped at resolve time, so the list is cross-platform-safe.
 
@@ -49,24 +51,26 @@ The system temp directory is **always writable**, even with explicit `WRITABLE_P
 
 Python API: both `LLMTask(..., sandbox=...)` and `LLMChatTask(..., sandbox=...)` accept `True`/`False` (config-derived policy with `enabled` forced) or a `SandboxPolicy` instance; `sandbox` is also a read/write property on both. Sub-agents inherit the parent run's policy through the `current_sandbox_policy` ContextVar, exactly like the permission policy.
 
+`SandboxPolicy.read_paths` is the read **allow**-list. Empty is the old behaviour: a read may go anywhere the deny list does not refuse. A non-empty list confines reads to those roots, and a deny root still refuses first — the allow-list narrows a read, it never lifts the floor. Unlike a deny root, a listed root that is not on disk yet is kept, because dropping it would widen the boundary. It is set in code rather than by configuration: the deployment's deny list is a floor, and a caller whose whole reason to read is one directory says so where it builds its agent — `AgentHookConfig.read_paths`, which a hook needs because `auto_approve` leaves it no user to ask.
+
+Inside a conversation, `/sandbox` (`ZRB_LLM_UI_COMMAND_SANDBOX`) flips containment for that session, and `/sandbox on` / `/sandbox off` names the state. The choice belongs to the session and to nothing else: it is obeyed by the next tool call, including one inside a turn already running, and it leaves the settings above exactly as the deployment set them — a second chat session in the same process keeps its own. The info bar's `Sandbox:` and the status bar's `🐚 sandboxed` both show it, and both answer with what a tool call would actually get — so a task that passes `sandbox=True` over a deployment that has it off reads as sandboxed too.
+
 ## Escape Hatch
 
 `Shell` (foreground or `background=True`) accepts `dangerously_skip_sandbox: bool = False`. A truthy value:
 
 - is **never auto-approved** — `bash_safe_command_policy` and `auto_approve` always route it to the human prompt, no matter how read-only the command looks;
-- is blocked outright when `ZRB_LLM_SANDBOX_ALLOW_ESCAPE=false`;
+- is blocked outright when `ZRB_LLM_SANDBOX_ALLOW_ESCAPE_ENABLED=false`;
 - prepends `[NOTE] executed outside the sandbox` to the tool output.
 
 ## Threat Model and Non-Goals
 
-The sandbox contains LLM-initiated filesystem damage: prompt injection, model mistakes, and over-broad approved commands. It is **not** a complete security boundary in v1. Known limits, by design:
+The sandbox contains LLM-initiated filesystem damage: prompt injection, model mistakes, and over-broad approved commands. It is **not** a complete security boundary. Known limits, by design:
 
-- **No network isolation** — data exfiltration over the network is not prevented (a later phase can add a domain-filtering proxy).
+- **No network isolation** — data exfiltration over the network is not prevented.
 - **Python-layer TOCTOU** — the FS gate realpaths at check time; a race between check and `open()` is theoretically possible for in-process tools. The OS shell layer has no such race (kernel-enforced per syscall).
 - **Windows shell gap** — no OS-level shell isolation exists; see the platform matrix.
 - **Setuid binaries on macOS** — a Seatbelt-sandboxed process cannot exec set[ug]id binaries regardless of profile. Notably `/bin/ps` (setuid root) and `sudo` fail with `Operation not permitted`; `pgrep`/`pkill` keep working.
-- **zrb-internal writes** (session logs, journal, snapshots) bypass the gate — only LLM-initiated tool calls are constrained.
+- **zrb-internal writes** (session logs, memory, snapshots) bypass the gate — only LLM-initiated tool calls are constrained.
 
-See [ADR-0065](../adr/adr-0065.md) for the full design rationale.
-
-🔖 [Documentation Home](../../README.md) > [LLM](./) > Sandbox
+🔖 [Documentation Home](../README.md) > [LLM](./) > Sandbox

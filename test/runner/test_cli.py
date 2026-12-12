@@ -1,4 +1,8 @@
-from unittest.mock import AsyncMock, MagicMock, patch
+import os
+import subprocess
+from unittest.mock import MagicMock, patch
+
+import pytest
 
 from zrb import Group, IntInput, PasswordInput, StrInput, Task
 from zrb.attr.tpl import Tpl
@@ -141,7 +145,6 @@ def test_show_help_for_task_with_description():
             action="echo 'detail'",
         )
     )
-    # Just running it to trigger print statements (captured by capsys if needed, but we just need coverage)
     cli.run(str_args=["detailed-task", "-h"])
 
 
@@ -240,18 +243,30 @@ def test_run_kwarg_without_value_becomes_true_flag():
 
 
 def test_get_run_command_param_quotes_strings_with_spaces():
-    """Values containing whitespace or quotes get double-quoted in the rerun hint."""
+    """A value with a space stays one argument, and a plain value stays bare."""
     cli = Cli()
-    out = cli.get_run_command_param("msg", "hello world")
-    assert out == '--msg "hello world"'
+    assert cli.get_run_command_param("flag", "true") == "--flag true"
+    # An empty value must still be given, so the default is not used instead.
+    assert cli.get_run_command_param("msg", "") in ('--msg ""', "--msg ''")
+    spaced = cli.get_run_command_param("msg", "hello world")
+    assert spaced in ('--msg "hello world"', "--msg 'hello world'")
 
-    # Already-quoted values get re-wrapped consistently
-    out2 = cli.get_run_command_param("msg", "")
-    assert out2 == '--msg ""'
 
-    # Plain values don't get quoted
-    out3 = cli.get_run_command_param("flag", "true")
-    assert out3 == "--flag true"
+def test_get_run_command_param_keeps_a_shell_metacharacter_inert():
+    """The hint is printed to be copy-pasted, so a shell must read `$(...)`, a
+    backtick, a `;` and a glob as the value itself, not as something to run."""
+    if os.name == "nt":
+        pytest.skip("POSIX quoting is what this pins")
+    cli = Cli()
+    for value in ["$(echo pwned)", "`echo pwned`", "a;echo pwned", "*"]:
+        param = cli.get_run_command_param("k", value)
+        done = subprocess.run(
+            ["sh", "-c", f"printf '%s\\n' {param}"],
+            capture_output=True,
+            text=True,
+        )
+        # Two words and nothing else: the flag, then the value unchanged.
+        assert done.stdout.splitlines() == ["--k", value]
 
 
 def test_run_command_omits_secret_input(capsys):
@@ -281,6 +296,98 @@ def test_run_command_omits_secret_input(capsys):
     assert "--username alice" in err
     assert "--password" not in err
     assert "super-secret" not in err
+
+
+def test_run_command_omits_an_empty_value_whose_default_is_empty(capsys):
+    cli = Cli()
+    cli.add_task(
+        Task(
+            name="greet",
+            input=[
+                StrInput("name", default="world"),
+                StrInput("title", default="", allow_empty=True),
+                StrInput("suffix", default="!", allow_empty=True),
+            ],
+            action="ok",
+        )
+    )
+
+    cli.run(str_args=["greet", "--name", "world", "--title", "", "--suffix", ""])
+
+    err = capsys.readouterr().err
+    assert "--name world" in err
+    assert "--title" not in err
+    # An empty value that overrides a non-empty default must survive a rerun,
+    # quoted however this platform's shell needs it.
+    assert cli.get_run_command_param("suffix", "") in err
+
+
+def test_run_command_resolves_a_default_against_a_sibling_input(capsys):
+    """The hint must not resolve an input default against an empty context.
+
+    A task that succeeded with an explicitly empty input still has to print a
+    rerun hint; a default reading `ctx.input.a` must see the value the run
+    used, not a fresh context with no inputs.
+    """
+    cli = Cli()
+    cli.add_task(
+        Task(
+            name="demo",
+            input=[
+                StrInput("a", default="alpha"),
+                StrInput("b", default=Tpl("{ctx.input.a}-suffix")),
+            ],
+            action="ok",
+        )
+    )
+
+    assert cli.run(str_args=["demo", "--a", "alpha", "--b="]) == "ok"
+
+    err = capsys.readouterr().err
+    assert "--a alpha" in err
+    assert cli.get_run_command_param("b", "") in err
+
+
+def test_run_command_keeps_an_explicit_empty_value_when_its_default_raises(capsys):
+    """The hint is cosmetic; a default the run skipped must not fail it."""
+    cli = Cli()
+    cli.add_task(
+        Task(
+            name="demo",
+            input=[
+                StrInput("a", default="alpha"),
+                StrInput("b", default=Tpl("{ctx.input.missing}-suffix")),
+            ],
+            action="ok",
+        )
+    )
+
+    assert cli.run(str_args=["demo", "--a", "alpha", "--b="]) == "ok"
+
+    err = capsys.readouterr().err
+    assert cli.get_run_command_param("b", "") in err
+
+
+def test_an_interrupted_run_reaches_the_shell_as_keyboard_interrupt():
+    """`Task.run()` absorbs Ctrl+C for library callers; the CLI must not."""
+    import asyncio
+
+    import pytest
+
+    def interrupted(ctx):
+        raise asyncio.CancelledError()
+
+    cli = Cli()
+    cli.add_task(Task(name="stop", action=interrupted, retries=0))
+
+    with pytest.raises(KeyboardInterrupt):
+        cli.run(str_args=["stop"])
+
+
+def test_a_skipped_task_is_not_an_interrupted_run():
+    cli = Cli()
+    cli.add_task(Task(name="skip", action="x", execute_condition=False))
+    assert cli.run(str_args=["skip"]) is None
 
 
 def test_conversation_name_printed_at_end(capsys):
@@ -321,154 +428,6 @@ def test_version_task_returns_version():
     assert result == CFG.VERSION
 
 
-def test_start_server_task_builds_and_serves_app():
-    """`server start` wires up the web app and awaits the uvicorn server."""
-    from zrb.runner.cli import cli
-
-    mock_server = MagicMock()
-    mock_server.serve = AsyncMock()
-    with (
-        patch("uvicorn.Config") as mock_config,
-        patch("uvicorn.Server", return_value=mock_server),
-        patch("zrb.runner.web_app.create_web_app") as mock_create,
-        patch("zrb.runner.web_app.configure_uvicorn_logging") as mock_log,
-    ):
-        cli.run(str_args=["server", "start"])
-
-    mock_log.assert_called_once()
-    mock_create.assert_called_once()
-    mock_config.assert_called_once()
-    assert mock_config.call_args.kwargs["host"] == "127.0.0.1"
-    mock_server.serve.assert_awaited_once()
-
-
-def test_start_server_warns_on_insecure_bind(monkeypatch, capsys):
-    """Non-loopback host + auth off prints a warning but still starts."""
-    from zrb.runner.cli import cli
-
-    monkeypatch.setenv("ZRB_WEB_HTTP_HOST", "0.0.0.0")
-    monkeypatch.setenv("ZRB_WEB_AUTH_ENABLED", "0")
-    mock_server = MagicMock()
-    mock_server.serve = AsyncMock()
-    with (
-        patch("uvicorn.Config") as mock_config,
-        patch("uvicorn.Server", return_value=mock_server),
-        patch("zrb.runner.web_app.create_web_app"),
-        patch("zrb.runner.web_app.configure_uvicorn_logging"),
-    ):
-        cli.run(str_args=["server", "start"])
-
-    assert mock_config.call_args.kwargs["host"] == "0.0.0.0"
-    assert "without authentication" in capsys.readouterr().err
-    mock_server.serve.assert_awaited_once()
-
-
-def test_start_server_warns_on_default_credentials_when_auth_enabled(
-    monkeypatch, capsys
-):
-    """Auth being *on* is not enough: the default password/secret are public
-    knowledge (documented in the repo), so a non-loopback bind still using
-    them must warn too, distinctly from the unauthenticated case."""
-    from zrb.runner.cli import cli
-
-    monkeypatch.setenv("ZRB_WEB_HTTP_HOST", "0.0.0.0")
-    monkeypatch.setenv("ZRB_WEB_AUTH_ENABLED", "1")
-    mock_server = MagicMock()
-    mock_server.serve = AsyncMock()
-    with (
-        patch("uvicorn.Config"),
-        patch("uvicorn.Server", return_value=mock_server),
-        patch("zrb.runner.web_app.create_web_app"),
-        patch("zrb.runner.web_app.configure_uvicorn_logging"),
-    ):
-        cli.run(str_args=["server", "start"])
-
-    err = capsys.readouterr().err
-    assert "without authentication" not in err
-    assert "WEB_SUPER_ADMIN_PASSWORD" in err
-    assert "WEB_SECRET_KEY" in err
-
-
-def test_start_server_uses_programmatic_auth_config_for_warning(monkeypatch, capsys):
-    """Warning decisions follow the auth object used by the web app, not only CFG."""
-    from zrb.config.web_auth_config import WebAuthConfig
-    from zrb.runner.cli import cli
-
-    monkeypatch.setenv("ZRB_WEB_HTTP_HOST", "0.0.0.0")
-    monkeypatch.setenv("ZRB_WEB_AUTH_ENABLED", "1")
-    auth_config = WebAuthConfig(enable_auth=False)
-    mock_server = MagicMock()
-    mock_server.serve = AsyncMock()
-    with (
-        patch("zrb.runner.cli.web_auth_config", auth_config),
-        patch("uvicorn.Config"),
-        patch("uvicorn.Server", return_value=mock_server),
-        patch("zrb.runner.web_app.create_web_app"),
-        patch("zrb.runner.web_app.configure_uvicorn_logging"),
-    ):
-        cli.run(str_args=["server", "start"])
-
-    err = capsys.readouterr().err
-    assert "without authentication" in err
-    mock_server.serve.assert_awaited_once()
-
-
-def test_start_server_no_warning_for_programmatic_custom_credentials(
-    monkeypatch, capsys
-):
-    """Programmatic auth overrides are evaluated instead of CFG defaults."""
-    from zrb.config.web_auth_config import WebAuthConfig
-    from zrb.runner.cli import cli
-
-    monkeypatch.setenv("ZRB_WEB_HTTP_HOST", "0.0.0.0")
-    monkeypatch.setenv("ZRB_WEB_AUTH_ENABLED", "0")
-    auth_config = WebAuthConfig(
-        enable_auth=True,
-        super_admin_password="programmatic-password",
-        secret_key="programmatic-secret",
-    )
-    mock_server = MagicMock()
-    mock_server.serve = AsyncMock()
-    with (
-        patch("zrb.runner.cli.web_auth_config", auth_config),
-        patch("uvicorn.Config"),
-        patch("uvicorn.Server", return_value=mock_server),
-        patch("zrb.runner.web_app.create_web_app"),
-        patch("zrb.runner.web_app.configure_uvicorn_logging"),
-    ):
-        cli.run(str_args=["server", "start"])
-
-    err = capsys.readouterr().err
-    assert "without authentication" not in err
-    assert "still has its default" not in err
-    mock_server.serve.assert_awaited_once()
-
-
-def test_start_server_no_warning_when_auth_enabled_with_custom_credentials(
-    monkeypatch, capsys
-):
-    """No warning at all once auth is on AND the defaults were changed."""
-    from zrb.runner.cli import cli
-
-    monkeypatch.setenv("ZRB_WEB_HTTP_HOST", "0.0.0.0")
-    monkeypatch.setenv("ZRB_WEB_AUTH_ENABLED", "1")
-    monkeypatch.setenv("ZRB_WEB_SUPER_ADMIN_PASSWORD", "a-unique-password")
-    monkeypatch.setenv("ZRB_WEB_SECRET_KEY", "a-unique-secret")
-    mock_server = MagicMock()
-    mock_server.serve = AsyncMock()
-    with (
-        patch("uvicorn.Config"),
-        patch("uvicorn.Server", return_value=mock_server),
-        patch("zrb.runner.web_app.create_web_app"),
-        patch("zrb.runner.web_app.configure_uvicorn_logging"),
-    ):
-        cli.run(str_args=["server", "start"])
-
-    err = capsys.readouterr().err
-    assert "without authentication" not in err
-    assert "still has its default" not in err
-
-
 def test_conversation_name_swallows_lookup_error():
     """A broken xcom lookup is caught, not propagated (defensive branch)."""
     cli = Cli()
@@ -476,3 +435,27 @@ def test_conversation_name_swallows_lookup_error():
     session.shared_ctx.xcom.get.side_effect = AttributeError("no xcom")
     # Should not raise despite the lookup blowing up.
     cli.print_conversation_name(MagicMock(), session)
+
+
+def test_a_negative_number_is_an_option_value():
+    cli = Cli()
+    cli.add_task(
+        Task(
+            name="neg",
+            input=IntInput(name="offset"),
+            action=Tpl("{ctx.input.offset}"),
+        )
+    )
+    assert cli.run(str_args=["neg", "--offset", "-5"]) == "-5"
+
+
+def test_args_exclude_positionals_consumed_as_inputs():
+    cli = Cli()
+    cli.add_task(
+        Task(
+            name="greet",
+            input=StrInput(name="name"),
+            action=lambda ctx: (ctx.input.name, ctx.args),
+        )
+    )
+    assert cli.run(str_args=["greet", "alice", "extra"]) == ("alice", ["extra"])

@@ -1,5 +1,20 @@
 from zrb.builtin.group import git_branch_group, git_group
+from zrb.config.env_field import comma_list
 from zrb.context.any_context import AnyContext
+from zrb.git.commands import (
+    add,
+    commit,
+    delete_branch,
+    get_branches,
+    get_current_branch,
+    get_diff,
+    get_repo_dir,
+    get_worktrees,
+    is_branch_merged,
+    pull,
+    push,
+    remove_worktree,
+)
 from zrb.input.bool_input import BoolInput
 from zrb.input.str_input import StrInput
 from zrb.task.make_task import make_task
@@ -9,18 +24,6 @@ from zrb.util.cli.style import (
     stylize_red,
     stylize_warning,
     stylize_yellow,
-)
-from zrb.util.git.commands import (
-    add,
-    commit,
-    delete_branch,
-    get_branches,
-    get_current_branch,
-    get_diff,
-    get_repo_dir,
-    is_branch_merged,
-    pull,
-    push,
 )
 
 
@@ -106,11 +109,9 @@ async def prune_local_branches(ctx: AnyContext) -> None:
     branches = await get_branches(repo_dir, print_method=ctx.print)
     ctx.print(stylize_muted("Get current branch"))
     current_branch = await get_current_branch(repo_dir, print_method=ctx.print)
-    preserved_branches = [
-        branch.strip()
-        for branch in ctx.input.preserved_branch.split(",")
-        if branch.strip() != ""
-    ]
+    ctx.print(stylize_muted("Get existing worktrees"))
+    worktrees = await get_worktrees(repo_dir, print_method=ctx.print)
+    preserved_branches = comma_list(ctx.input.preserved_branch)
     for branch in branches:
         if branch == current_branch or branch in preserved_branches:
             continue
@@ -119,8 +120,11 @@ async def prune_local_branches(ctx: AnyContext) -> None:
         if not is_merged:
             ctx.print(stylize_warning(f"Skipping non-merged branch: {branch}"))
             continue
-        ctx.print(stylize_muted(f"Removing local branch: {branch}"))
         try:
+            for worktree_path in worktrees.get(branch, []):
+                ctx.print(stylize_muted(f"Removing worktree: {worktree_path}"))
+                await remove_worktree(repo_dir, worktree_path, print_method=ctx.print)
+            ctx.print(stylize_muted(f"Removing local branch: {branch}"))
             await delete_branch(repo_dir, branch, print_method=ctx.print)
         except Exception as e:
             ctx.log_error(e)

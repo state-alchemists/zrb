@@ -3,6 +3,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from zrb.llm.contracts.shared.ambient_state import get_input_provenance
+from zrb.llm.contracts.shared.input_source import WEB_INPUT
 from zrb.runner.chat.chat_session_manager import ChatSession
 from zrb.runner.chat.chat_session_runner import run_chat_session
 
@@ -30,6 +32,16 @@ def mock_deps():
     return session, llm_chat_task, session_manager
 
 
+async def _wait_for(predicate, timeout=5):
+    """Poll for a runner-observable signal."""
+
+    async def _poll():
+        while not predicate():
+            await asyncio.sleep(0.001)
+
+    await asyncio.wait_for(_poll(), timeout=timeout)
+
+
 @pytest.mark.asyncio
 async def test_run_chat_session_success(mock_deps):
     session, llm_chat_task, session_manager = mock_deps
@@ -40,20 +52,16 @@ async def test_run_chat_session_success(mock_deps):
         run_chat_session(session, llm_chat_task, session_manager)
     )
 
-    # Give it a moment to process
-    await asyncio.sleep(0.01)
+    # Wait until the message reaches the LLM task.
+    await _wait_for(lambda: llm_chat_task.async_run.called)
 
-    # Verify the message was processed
     llm_chat_task.async_run.assert_called_once()
     session_manager.broadcast.assert_called_with("test-id", "[USER] hello")
 
-    # The web path must pin interactive off: falling back to the CLI default
-    # (True) replays full history to the SSE client and tears down LSP
-    # servers / fires SESSION_END hooks on every message.
+    # The web path must pin interactive off.
     run_session = llm_chat_task.async_run.call_args.kwargs["session"]
     assert run_session.shared_ctx.input["interactive"] == "false"
 
-    # Clean up
     task.cancel()
     try:
         await task
@@ -66,9 +74,32 @@ async def test_run_chat_session_success(mock_deps):
 
 
 @pytest.mark.asyncio
+async def test_run_chat_session_sets_web_input_provenance(mock_deps):
+    session, llm_chat_task, session_manager = mock_deps
+    observed = []
+
+    async def run_with_provenance(*args, **kwargs):
+        observed.append(get_input_provenance())
+
+    llm_chat_task.async_run.side_effect = run_with_provenance
+    session.input_queue.put_nowait(
+        {"message": "hello", "attachments": [], "source": WEB_INPUT}
+    )
+
+    task = asyncio.create_task(
+        run_chat_session(session, llm_chat_task, session_manager)
+    )
+    await _wait_for(lambda: observed)
+
+    assert observed == [WEB_INPUT]
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+@pytest.mark.asyncio
 async def test_run_chat_session_forwards_attachments_as_attach_input(mock_deps):
-    """Attachment paths queued alongside a message reach `ctx.input.attach`,
-    matching the CLI's own `--attach` convention (comma-separated paths)."""
+    """Queued attachment paths reach `ctx.input.attach`."""
     session, llm_chat_task, session_manager = mock_deps
     session.input_queue.put_nowait(
         {"message": "look at this", "attachments": ["/tmp/a.png", "/tmp/b.pdf"]}
@@ -77,7 +108,7 @@ async def test_run_chat_session_forwards_attachments_as_attach_input(mock_deps):
     task = asyncio.create_task(
         run_chat_session(session, llm_chat_task, session_manager)
     )
-    await asyncio.sleep(0.01)
+    await _wait_for(lambda: llm_chat_task.async_run.called)
 
     run_session = llm_chat_task.async_run.call_args.kwargs["session"]
     assert run_session.shared_ctx.input["attach"] == "/tmp/a.png,/tmp/b.pdf"
@@ -109,8 +140,12 @@ async def test_run_chat_session_timeout(mock_deps):
             run_chat_session(session, llm_chat_task, session_manager)
         )
 
-        # Wait for timeout to occur
-        await asyncio.sleep(0.1)
+        # Wait for the timeout broadcast instead of sleeping past it
+        def _saw_timeout():
+            messages = [c.args[1] for c in session_manager.broadcast.call_args_list]
+            return any("[TIMEOUT]" in m for m in messages)
+
+        await _wait_for(_saw_timeout)
 
         session_manager.broadcast.assert_any_call(
             "test-id", "[TIMEOUT] LLM request timed out"
@@ -135,7 +170,7 @@ async def test_run_chat_session_error(mock_deps):
         run_chat_session(session, llm_chat_task, session_manager)
     )
 
-    await asyncio.sleep(0.01)
+    await _wait_for(lambda: llm_chat_task.async_run.await_count >= 1)
 
     # Verify error was broadcasted (exactly once — no double [ERROR] broadcast)
     error_msgs = [
@@ -146,10 +181,9 @@ async def test_run_chat_session_error(mock_deps):
     assert len(error_msgs) == 1
     assert "API failure" in error_msgs[0]
 
-    # The loop must survive the failure: the next queued message is processed
-    # instead of sitting dead until the browser reopens the SSE stream.
+    # The loop survives the failure and processes the next queued message.
     session.input_queue.put_nowait({"message": "still alive?", "attachments": []})
-    await asyncio.sleep(0.01)
+    await _wait_for(lambda: llm_chat_task.async_run.await_count >= 2)
     assert llm_chat_task.async_run.call_count == 2
 
     task.cancel()
@@ -161,14 +195,7 @@ async def test_run_chat_session_error(mock_deps):
 
 @pytest.mark.asyncio
 async def test_run_chat_session_cancel_race_ends_as_cancellation(mock_deps):
-    """A cancel() eaten by wait_for's timeout must still cancel the session.
-
-    asyncio.wait_for can consume a CancelledError delivered in the same tick
-    as its timeout and raise TimeoutError instead. The loop detects this via
-    current_task.cancelling(), but must re-raise a real CancelledError — not
-    the TimeoutError, which would fall into the generic error handler and let
-    the task finish "successfully" while its canceller believes it cancelled.
-    """
+    """A cancel() swallowed by wait_for's timeout still cancels the session."""
     session, llm_chat_task, session_manager = mock_deps
 
     async def timeout_eating_cancel(coro, *args, **kwargs):
@@ -225,9 +252,7 @@ async def test_run_chat_session_input_timeout_loop(mock_deps):
 async def test_cancel_mid_run_cancels_inflight_llm_task_and_restores_config(
     mock_deps,
 ):
-    """Cancelling the session while an LLM run is in flight must explicitly
-    cancel (and reap) that run, restore the shared task's wiring, reset the
-    processing flag, and end as a real cancellation."""
+    """Cancellation reaps the LLM run and restores session state."""
     session, llm_chat_task, session_manager = mock_deps
 
     started = asyncio.Event()
@@ -258,9 +283,7 @@ async def test_cancel_mid_run_cancels_inflight_llm_task_and_restores_config(
 
 @pytest.mark.asyncio
 async def test_cancelled_llm_run_resets_processing_and_ends_as_cancellation(mock_deps):
-    """An LLM run that ends cancelled leaves the session in a clean state:
-    processing flag reset, wiring restored, and the session itself ends as a
-    cancellation rather than limping on."""
+    """A cancelled LLM run restores state and ends the session."""
     session, llm_chat_task, session_manager = mock_deps
 
     async def run_then_cancel(*args, **kwargs):
@@ -281,8 +304,7 @@ async def test_cancelled_llm_run_resets_processing_and_ends_as_cancellation(mock
 
 @pytest.mark.asyncio
 async def test_unexpected_setup_failure_broadcasts_and_ends_session(mock_deps):
-    """An exception outside the per-message machinery (e.g. the wiring itself
-    breaking) is broadcast to the client instead of vanishing."""
+    """Setup failures are broadcast to the client."""
     session, llm_chat_task, session_manager = mock_deps
     session_manager.set_processing = MagicMock(side_effect=RuntimeError("boom"))
 

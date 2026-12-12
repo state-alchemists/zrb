@@ -12,6 +12,7 @@ from zrb.util.cli.style import (
     RED,
     UNDERLINE,
     YELLOW,
+    remove_selection_style,
     remove_style,
     stylize,
     stylize_blue,
@@ -35,6 +36,48 @@ from zrb.util.cli.style import (
 )
 
 
+@pytest.fixture(autouse=True)
+def force_color(monkeypatch):
+    """These tests check the escape codes, so run as if on a terminal."""
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+
+
+class _Stream:
+    def __init__(self, is_tty: bool):
+        self._is_tty = is_tty
+
+    def isatty(self) -> bool:
+        return self._is_tty
+
+
+def test_no_color_disables_styling_even_when_forced(monkeypatch):
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert style.is_color_enabled() is False
+    assert stylize("x", color=RED) == "x"
+
+
+def test_styling_is_off_when_neither_stream_is_a_terminal(monkeypatch):
+    monkeypatch.delenv("FORCE_COLOR")
+    monkeypatch.setattr(style.sys, "stdout", _Stream(False))
+    monkeypatch.setattr(style.sys, "stderr", _Stream(False))
+    assert stylize("x", color=RED) == "x"
+
+
+def test_styling_is_on_when_either_stream_is_a_terminal(monkeypatch):
+    monkeypatch.delenv("FORCE_COLOR")
+    monkeypatch.setattr(style.sys, "stdout", _Stream(False))
+    monkeypatch.setattr(style.sys, "stderr", _Stream(True))
+    assert style.is_color_enabled() is True
+
+
+def test_a_closed_stream_counts_as_not_a_terminal(monkeypatch):
+    monkeypatch.delenv("FORCE_COLOR")
+    monkeypatch.setattr(style.sys, "stdout", None)
+    monkeypatch.setattr(style.sys, "stderr", None)
+    assert style.is_color_enabled() is False
+
+
 def test_remove_style_strips_ansi_codes():
     plain = remove_style(stylize("hello", color=RED, style=BOLD))
     assert plain == "hello"
@@ -42,6 +85,34 @@ def test_remove_style_strips_ansi_codes():
 
 def test_remove_style_leaves_unstyled_text_untouched():
     assert remove_style("plain text") == "plain text"
+
+
+def test_remove_selection_style_strips_whole_sequences():
+    assert remove_selection_style("x", 0, stylize("hello", color=RED)) == "hello"
+
+
+def test_a_selection_opening_after_an_escape_loses_the_orphan():
+    """A drag can begin one character past the ESC, leaving `[31m` behind."""
+    styled = stylize("result", color=RED)
+    start = styled.index("\x1b") + 1
+    copied = styled[start:]
+    assert remove_style(copied) == "[31mresult"
+    assert remove_selection_style(styled, start, copied) == "result"
+
+
+def test_a_selection_closing_inside_an_escape_drops_the_half_sequence():
+    styled = stylize("result", color=RED)
+    end = styled.index("\x1b[0m") + 1  # the selection ends on the bare ESC
+    copied = styled[:end]
+    assert remove_style(copied) == "result\x1b"
+    assert remove_selection_style(styled, 0, copied) == "result"
+
+
+def test_the_orphan_rule_needs_the_escape_in_the_buffer_not_the_shape():
+    """Text that merely looks like a remainder keeps every character."""
+    raw = "see [0m and [31m here"
+    assert remove_selection_style(raw, 0, raw[4:]) == "[0m and [31m here"
+    assert remove_selection_style(raw, 0, raw) == raw
 
 
 def test_stylize_no_args_returns_plain_text():
@@ -104,6 +175,16 @@ def test_physical_color_helpers_always_use_their_named_color(fn, color):
     # These are the fixed, non-configurable primitives every semantic helper
     # (and e.g. git-diff output) builds on — they must never read CFG.
     assert fn("x") == stylize("x", color=color)
+
+
+def test_the_light_theme_cli_colors_are_resolvable(monkeypatch):
+    """Every built-in light-theme color must name a color the CLI can emit."""
+    monkeypatch.setenv("ZRB_THEME", "light")
+    monkeypatch.setenv("FORCE_COLOR", "1")
+
+    assert stylize_warning("x") == stylize("x", color=RED, style=BOLD)
+    assert stylize_highlight("x") == stylize("x", color=BLUE, style=BOLD)
+    assert stylize_todo_project("x") == stylize("x", color=MAGENTA)
 
 
 @pytest.mark.parametrize(
@@ -189,3 +270,24 @@ def test_todo_helpers_read_only_color_from_cfg_no_style(fn, color_key, monkeypat
 def test_stylize_helpers_are_reachable_from_the_module_too():
     # Sanity check the public surface hasn't drifted from what's imported above.
     assert style.stylize_green("x") == stylize_green("x")
+
+
+def test_a_pinned_terminal_decision_overrides_detection(monkeypatch):
+    monkeypatch.delenv("FORCE_COLOR")
+    monkeypatch.setattr(style.sys, "stdout", _Stream(False))
+    monkeypatch.setattr(style.sys, "stderr", _Stream(False))
+    style.set_color_enabled(True)
+    try:
+        assert style.is_color_enabled() is True
+    finally:
+        style.set_color_enabled(None)
+    assert style.is_color_enabled() is False
+
+
+def test_no_color_wins_over_a_pinned_terminal_decision(monkeypatch):
+    monkeypatch.setenv("NO_COLOR", "1")
+    style.set_color_enabled(True)
+    try:
+        assert style.is_color_enabled() is False
+    finally:
+        style.set_color_enabled(None)

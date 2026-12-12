@@ -181,19 +181,36 @@ class TestChatSessionManagerApprovals:
         )
 
         result = manager.handle_approval_response(
-            "json-edit-test", '{"key": "value"}', is_json=True
+            "json-edit-test", {"key": "value"}, is_json=True
         )
         assert result["handled"] is True
         assert result["type"] == "edit"
 
     @pytest.mark.asyncio
-    async def test_handle_approval_response_json_without_pending_edit(self):
-        """Decoded args with no edit slot must not reach the approval handler.
+    async def test_handle_approval_response_json_refuses_a_non_object(self):
+        """Decoded args must be an object; text is not a dict of args."""
+        from zrb.runner.chat.chat_session_manager import ChatSessionManager
 
-        Regression: falling through handed the dict to handle_response, which
-        cannot parse it and denied the pending approval outright — a client that
-        raced edit-mode entry lost the tool call instead of retrying.
-        """
+        manager = await ChatSessionManager.get_instance()
+
+        mock_channel = MagicMock()
+        mock_channel.is_waiting_for_edit.return_value = False
+        mock_channel.handle_edit_response_obj = MagicMock()
+
+        await manager.create_session(
+            session_id="json-edit-not-an-object", approval_channel=mock_channel
+        )
+
+        result = manager.handle_approval_response(
+            "json-edit-not-an-object", '{"key": "value"}', is_json=True
+        )
+        assert result["handled"] is False
+        assert "object" in result["error"]
+        mock_channel.handle_edit_response_obj.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_handle_approval_response_json_without_pending_edit(self):
+        """Decoded args without an edit slot must not reach approval handling."""
         from zrb.runner.chat.chat_session_manager import ChatSessionManager
 
         manager = await ChatSessionManager.get_instance()
@@ -232,11 +249,7 @@ class TestChatSessionManagerApprovals:
 
     @pytest.mark.asyncio
     async def test_unconsumed_edit_response_falls_through_to_approval(self):
-        """A stale edit slot must not report success for a dropped answer.
-
-        The edit handler returning False means nothing consumed the response, so
-        it has to reach the live pending approval instead of being swallowed.
-        """
+        """An unconsumed edit response falls through to approval handling."""
         from zrb.runner.chat.chat_session_manager import ChatSessionManager
 
         manager = await ChatSessionManager.get_instance()

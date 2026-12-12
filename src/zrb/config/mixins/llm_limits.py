@@ -10,21 +10,19 @@ class LLMLimitsMixin:
     ENV_PREFIX: str
 
     def __init__(self):
+        # Off by default: the governor charges the whole history to a per-minute
+        # budget, so a long session is paced to a crawl. Providers already
+        # back-pressure with 429s, and the client retries handle that. Turn it on
+        # for a free tier that needs the client to pace itself.
+        self.DEFAULT_LLM_RATE_LIMIT_ENABLED: str = "off"
         self.DEFAULT_LLM_MAX_REQUEST_PER_MINUTE: str = "60"
         self.DEFAULT_LLM_MAX_TOKEN_PER_MINUTE: str = "128000"
         self.DEFAULT_LLM_MAX_TOKEN_PER_REQUEST: str = "128000"
         self.DEFAULT_LLM_THROTTLE_SLEEP: str = "1.0"
-        # Backstop for a run that stops converging. Chosen from measurement, not
-        # taste: the largest *legitimate* run observed in benchmarking was a
-        # 44-site migration at 79 tool calls, while the pathological case — a
-        # weak model re-editing the same nine files from memory — reached 343
-        # and would have kept going. 300 leaves ~4x headroom over real work and
-        # still cuts the loop well before a wall-clock timeout does.
+        # Generous for a long run, still bounding a runaway loop.
         self.DEFAULT_LLM_MAX_REQUEST_PER_RUN: str = "300"
-        # Mirrors LLM_MAX_AGENTS_IN_ROSTER's default: 10 concurrent sub-agent
-        # runs is generous for real fan-out (each is its own LLM run against
-        # the shared rate limiter, and possibly its own git worktree) while
-        # still bounding a model that requests an unreasonably large batch.
+        # Mirrors LLM_MAX_AGENTS_IN_ROSTER: generous for real fan-out, still
+        # bounding an unreasonable batch.
         self.DEFAULT_LLM_MAX_PARALLEL_DELEGATIONS: str = "10"
         self.DEFAULT_LLM_MAX_CONTEXT_RETRIES: str = "5"
         self.DEFAULT_LLM_TOOL_MAX_RETRIES: str = "3"
@@ -35,36 +33,64 @@ class LLMLimitsMixin:
         self.DEFAULT_LLM_REQUEST_TIMEOUT: str = "300000"
         self.DEFAULT_LLM_INPUT_QUEUE_TIMEOUT: str = "500"
         self.DEFAULT_LLM_SHELL_KILL_WAIT_TIMEOUT: str = "5000"
-        self.DEFAULT_LLM_BACKGROUND_WAIT_MAX: str = "300"
+        # 30 minutes: the reference harness's allowance for a foreground command
+        # that hit its timeout and was moved to the background.
+        self.DEFAULT_LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS: str = "1800"
+        # Off: a spoken message waits for a running command rather than moving
+        # it, because a misheard word must not disturb a build.
+        self.DEFAULT_LLM_VOICE_MOVES_SHELL_ENABLED: str = "0"
+        # A wait holds the turn, so the ceiling bounds how long one call can hide
+        # the conversation; a wait the ceiling cut now says how long it held.
+        self.DEFAULT_LLM_BACKGROUND_WAIT_MAX: str = "60"
+        # On: a command that ends while the session is idle is a result nobody
+        # is waiting on, which is the case a wake-up exists for.
+        self.DEFAULT_LLM_BACKGROUND_WAKE_ENABLED: str = "1"
+        # Five unattended turns in a row is enough to act on a result and see
+        # what it started; more is a loop, not a conversation.
+        self.DEFAULT_LLM_BACKGROUND_WAKE_MAX_CONSECUTIVE: str = "5"
         self.DEFAULT_LLM_WEB_PAGE_TIMEOUT: str = "30000"
         self.DEFAULT_LLM_WEB_HTTP_TIMEOUT: str = "30000"
         self.DEFAULT_LLM_MODEL_FETCH_TIMEOUT: str = "5000"
         self.DEFAULT_LLM_GIT_CMD_TIMEOUT: str = "5000"
         self.DEFAULT_LLM_MAX_OUTPUT_CHARS: str = "100000"
-        # 10x the model-facing cap: generous enough that a normal build, test
-        # run, or install still scrolls in full, small enough that a runaway
-        # command (an unscoped `git diff` in a dirty monorepo) cannot spend
-        # minutes of wall clock being printed.
-        self.DEFAULT_LLM_MAX_CONSOLE_OUTPUT_CHARS: str = "1000000"
+        # Console echo cap is set to the model-facing cap for performance
+        # in non-TTY contexts; normal builds still scroll in full.
+        self.DEFAULT_LLM_MAX_CONSOLE_OUTPUT_CHARS: str = "100000"
         self.DEFAULT_LLM_MAX_TOOL_RESULT_CHARS: str = "100000"
-        self.DEFAULT_LLM_ENABLE_TOOL_SPILL: str = "off"
+        self.DEFAULT_LLM_TOOL_SPILL_ENABLED: str = "off"
         self.DEFAULT_LLM_MAX_COMPLETION_FILES: str = "5000"
         # Image scaling — 1568px is Anthropic's no-extra-cost tier; JPEG q85 is
         # near-lossless for screenshots while halving size vs. PNG re-encode.
         self.DEFAULT_LLM_MAX_IMAGE_DIMENSION: str = "1568"
         self.DEFAULT_LLM_IMAGE_JPEG_QUALITY: str = "85"
-        # 20MB: comfortably above a phone photo or a few-minute voice memo,
-        # well under providers' own per-attachment ceilings (e.g. Anthropic's
-        # 32MB document / 5MB image limits), and small enough that a runaway
-        # `/attach` can't balloon the on-disk conversation history.
+        # 20MB: above a phone photo or voice memo, under provider ceilings,
+        # small enough to keep on-disk history bounded.
         self.DEFAULT_LLM_MAX_ATTACHMENT_BYTES: str = "20000000"
+        # On: a text-only model still gets a description or a clear refusal.
+        self.DEFAULT_LLM_READ_IMAGE_ENABLED: str = "on"
         super().__init__()
+
+    LLM_RATE_LIMIT_ENABLED = EnvField(
+        to_boolean,
+        serialize=on_off,
+        doc=(
+            "When on, the agent paces itself against LLM_MAX_REQUEST_PER_MINUTE "
+            "and LLM_MAX_TOKEN_PER_MINUTE before every model request.\n\n"
+            "Off by default. Each request is charged the whole context it sends, "
+            "so a long session against a 128k-token budget waits most of a minute "
+            "between steps while providers already return 429s that the retry "
+            "path handles. Turn it on for a free tier that needs client-side "
+            "pacing. The per-request cap (LLM_MAX_TOKEN_PER_REQUEST) still trims "
+            "the context to fit the window either way."
+        ),
+    )
 
     LLM_MAX_REQUEST_PER_MINUTE = EnvField(
         int,
         aliases=["LLM_MAX_REQUEST_PER_MINUTE", "LLM_MAX_REQUESTS_PER_MINUTE"],
         doc=(
-            "Maximum number of LLM requests allowed per minute.\n\n"
+            "Maximum number of LLM requests allowed per minute when "
+            "LLM_RATE_LIMIT_ENABLED is on.\n\n"
             "Default is conservative to accommodate free-tier LLM providers."
         ),
     )
@@ -75,7 +101,9 @@ class LLMLimitsMixin:
         aliases=["LLM_MAX_TOKEN_PER_MINUTE", "LLM_MAX_TOKENS_PER_MINUTE"],
         write_key="LLM_MAX_TOKENS_PER_MINUTE",
         doc=(
-            "Maximum number of LLM tokens allowed per minute.\n\n"
+            "Maximum number of LLM tokens allowed per minute when "
+            "LLM_RATE_LIMIT_ENABLED is on. The whole context a request sends "
+            "counts against it.\n\n"
             "Default is conservative to accommodate free-tier LLM providers."
         ),
     )
@@ -114,8 +142,6 @@ class LLMLimitsMixin:
         ),
     )
 
-    # --- Retries ----------------------------------------------------------
-
     LLM_MAX_CONTEXT_RETRIES = EnvField(
         int, doc="Maximum retries for context-related errors."
     )
@@ -123,7 +149,7 @@ class LLMLimitsMixin:
     LLM_TOOL_MAX_RETRIES = EnvField(int, doc="Maximum retries for tool calls.")
 
     LLM_MCP_MAX_RETRIES = EnvField(
-        int, doc="Maximum retries for MCP server connections."
+        int, doc="Maximum retries for a failing MCP tool call."
     )
 
     LLM_API_MAX_RETRIES = EnvField(
@@ -138,8 +164,6 @@ class LLMLimitsMixin:
         int,
         doc="Maximum seconds to wait between retries (honors Retry-After header).",
     )
-
-    # --- Timeouts ---------------------------------------------------------
 
     LLM_SSE_KEEPALIVE_TIMEOUT = EnvField(
         int, doc="Timeout in milliseconds for SSE keepalive messages."
@@ -157,12 +181,64 @@ class LLMLimitsMixin:
         int, doc="Timeout in milliseconds to wait after killing a shell process."
     )
 
+    LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS = EnvField(
+        int,
+        doc=(
+            "Seconds a command that outran its Shell timeout keeps running in "
+            "the background before the CLI kills it. The command is not killed at "
+            "the timeout itself, so the work it already did survives and the "
+            "model gets a handle to monitor. 0 disables this and restores the "
+            "kill-at-timeout behaviour. A command that is only a `sleep` is "
+            "always killed: a delay is the work, not a job to finish later. A "
+            "`sleep` guarding later work in the same command is a poll, not a "
+            "delay, and moves to the background like any other command."
+        ),
+    )
+
+    LLM_VOICE_MOVES_SHELL_ENABLED = EnvField(
+        to_boolean,
+        serialize=on_off,
+        doc=(
+            "Let a dictated message move a running Shell command to the "
+            "background, the way Ctrl+G does, so the words are read in the same "
+            "turn instead of after the command. Off (the default) keeps speech "
+            "waiting for the command: a misheard word must not take a build out "
+            "of the foreground. Speech never interrupts the turn either way — "
+            "this only decides whether a command steps aside."
+        ),
+    )
+
     LLM_BACKGROUND_WAIT_MAX = EnvField(
         int,
         doc=(
             "Maximum seconds a single GetDelegationResult/MonitorProcess `wait` "
-            "call may block before returning a 'still running' status. This one "
-            "is in SECONDS (LLM-facing), unlike the millisecond timeouts above."
+            "call may block before returning a 'still running' status. A wait the "
+            "ceiling cuts short says how long it held, and that the ceiling is why. "
+            "This one is in SECONDS (LLM-facing), unlike the millisecond timeouts "
+            "above."
+        ),
+    )
+
+    LLM_BACKGROUND_WAKE_ENABLED = EnvField(
+        to_boolean,
+        serialize=on_off,
+        doc=(
+            "Tell the session when a background Shell command ends, so a result "
+            "that arrives while nobody is typing is read instead of waiting for "
+            "the next message. A running turn reads it at its next model "
+            "request; an idle session takes a turn of its own. Off leaves the "
+            "exit to show up in the live context of the next turn."
+        ),
+    )
+
+    LLM_BACKGROUND_WAKE_MAX_CONSECUTIVE = EnvField(
+        int,
+        doc=(
+            "How many background-command wake-ups may reach a session in a row "
+            "with no message from the user in between; a wake-up past that is "
+            "left to the live context of the next turn. A turn started by a "
+            "wake-up can start another command, which wakes it again, so this "
+            "is what stops a loop. 0 removes the limit."
         ),
     )
 
@@ -187,8 +263,6 @@ class LLMLimitsMixin:
             "open-ended by nature."
         ),
     )
-
-    # --- Size caps --------------------------------------------------------
 
     LLM_MAX_OUTPUT_CHARS = EnvField(
         int,
@@ -217,10 +291,8 @@ class LLMLimitsMixin:
         ),
     )
 
-    LLM_ENABLE_TOOL_SPILL = EnvField(
+    LLM_TOOL_SPILL_ENABLED = EnvField(
         to_boolean,
-        aliases=["LLM_ENABLE_TOOL_SPILL", "LLM_TOOL_SPILL_ENABLED"],
-        write_key="LLM_ENABLE_TOOL_SPILL",
         serialize=on_off,
         doc=(
             "When on, a tool result whose model-facing text exceeds "
@@ -250,5 +322,16 @@ class LLMLimitsMixin:
             "Maximum file size (bytes) accepted by /attach and other "
             "attachment paths. Checked before the file is read. "
             "0 or negative disables the cap."
+        ),
+    )
+
+    LLM_READ_IMAGE_ENABLED = EnvField(
+        to_boolean,
+        serialize=on_off,
+        doc=(
+            "When on, Read on a PNG, JPEG, GIF or WebP file shows the image to "
+            "the model as an attachment (described via LLM_MULTIMODAL_MODEL "
+            "for a text-only model) instead of refusing it as binary. Capped "
+            "by LLM_MAX_ATTACHMENT_BYTES."
         ),
     )

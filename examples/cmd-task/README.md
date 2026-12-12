@@ -14,8 +14,7 @@ Run with: `zrb hello`
 
 ## Input Variables
 
-Wrap the command in `Tpl` to interpolate inputs with `{ctx.input.name}`. A bare
-string is a literal, so braces meant for the shell need no escaping:
+Wrap the command in `Tpl` to interpolate inputs with `{ctx.input.name}`. A bare string is a literal, so braces meant for the shell need no escaping:
 
 ```python
 cmd=Tpl("echo 'Hello, {ctx.input.name}!'")   # rendered
@@ -42,7 +41,7 @@ zrb ls-home
 # Environment variables
 zrb env-check
 
-# Retry example
+# Retry example (always fails, to show 4 attempts)
 zrb flaky
 
 ```
@@ -52,7 +51,7 @@ zrb flaky
 | Option | Description |
 |--------|-------------|
 | `cmd` | Command to run |
-| `cwd` | Working directory |
+| `cwd` | Working directory (no `~` expansion; use `os.path.expanduser`) |
 | `env` | Environment variables |
 | `retries` | Number of retries on failure |
 | `retry_period` | Seconds between retries |

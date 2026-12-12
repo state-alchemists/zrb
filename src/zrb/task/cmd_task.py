@@ -1,37 +1,64 @@
 import os
-from collections.abc import Sequence
+import re
 from functools import partial
+from typing import Unpack
 
-from zrb.attr.type import BoolAttr, IntAttr, StrAttr
+from zrb.attr.type import IntAttr, StrAttr
 from zrb.cmd.any_cmd_val import AnyCmdVal
 from zrb.cmd.cmd_result import CmdResult
 from zrb.cmd.cmd_val import CmdVal, SingleCmdVal
+from zrb.cmd.command import (
+    check_unrecommended_commands,
+    get_shell_flag,
+    run_command,
+)
+from zrb.cmd.remote import get_remote_cmd_script
 from zrb.config.config import CFG
 from zrb.config.helper import get_shell_name
 from zrb.context.any_context import AnyContext
-from zrb.context.print_fn import PrintFn
-from zrb.env.any_env import AnyEnv
-from zrb.input.any_input import AnyInput
-from zrb.task.any_task import AnyTask
 from zrb.task.base.base_task import BaseTask
+from zrb.task.base.params import BaseTaskParams
 from zrb.util.attr import get_int_attr, get_str_attr
-from zrb.util.cmd.command import check_unrecommended_commands, run_command
-from zrb.util.cmd.remote import get_remote_cmd_script
 from zrb.util.secret import redact_env_map
 from zrb.xcom.xcom import Xcom
 
 
 class CmdTaskError(RuntimeError):
-    """A shell command exited non-zero.
-
-    Carries `return_code` so `zrb <task>` can exit with the code the command
-    exited with instead of a flat 1 — a CmdTask wrapping a linter or a test
-    runner has an exit code that means something to whatever called zrb.
-    """
+    """A shell command exited non-zero; `return_code` becomes zrb's exit code."""
 
     def __init__(self, task_name: str, return_code: int) -> None:
+        # POSIX reports a signal-killed child as a negative return code. zrb's
+        # exit code follows the shell convention, 128 + the signal number.
+        if return_code < 0:
+            return_code = 128 - return_code
         super().__init__(f"Process {task_name} exited ({return_code})")
         self.return_code = return_code
+
+
+# A `{ctx.` in a plain string reaches the shell literally and may exit 0; the
+# static guard covers docs and examples, while `_reject_unrendered_placeholder`
+# handles user-defined commands.
+_PLACEHOLDER = re.compile(r"\{ctx\.")
+
+
+def _reject_unrendered_placeholder(task_name: str, cmd: CmdVal) -> None:
+    """Fail when a plain-string command carries a `{ctx.` placeholder.
+
+    `Tpl`, `Cmd`/`CmdPath` and callables resolve against context; plain strings
+    also allow shell braces such as `${VAR}` and `awk '{print}'`. The error
+    names `cmd` or `cmd[<index>]` without quoting possible credentials.
+    """
+    values = cmd if isinstance(cmd, list) else [cmd]
+    for index, value in enumerate(values):
+        if isinstance(value, str) and _PLACEHOLDER.search(value):
+            where = f"cmd[{index}]" if isinstance(cmd, list) else "cmd"
+            raise ValueError(
+                f"CmdTask({task_name!r}) has a `{{ctx.` placeholder in the plain "
+                f"string `{where}`. A bare string is a literal and is never "
+                "rendered, so the shell would receive those characters as "
+                "written. Wrap it in `Tpl(...)` to render it against the task "
+                "context."
+            )
 
 
 class CmdTask(BaseTask):
@@ -39,12 +66,6 @@ class CmdTask(BaseTask):
         self,
         name: str,
         *,
-        color: int | None = None,
-        icon: str | None = None,
-        description: str | None = None,
-        cli_only: bool = False,
-        input: Sequence[AnyInput | None] | AnyInput | None = None,
-        env: Sequence[AnyEnv | None] | AnyEnv | None = None,
         shell: StrAttr | None = None,
         shell_flag: StrAttr | None = None,
         remote_host: StrAttr | None = None,
@@ -53,37 +74,26 @@ class CmdTask(BaseTask):
         remote_password: StrAttr | None = None,
         remote_ssh_key: StrAttr | None = None,
         cmd: CmdVal = "",
-        cwd: str | None = None,
+        cwd: StrAttr | None = None,
         plain_print: bool = False,
         warn_unrecommended_command: bool | None = None,
         max_output_line: int = 1000,
         max_error_line: int = 1000,
         execution_timeout: int = 3600,
         is_interactive: bool = False,
-        execute_condition: BoolAttr = True,
-        retries: int = 2,
-        retry_period: float = 0,
-        readiness_check: Sequence[AnyTask] | AnyTask | None = None,
-        readiness_check_delay: float = 0.5,
-        readiness_check_period: float | None = 5,
-        readiness_failure_threshold: int | None = 1,
-        readiness_timeout: int | None = 60,
-        monitor_readiness: bool = False,
-        upstream: Sequence[AnyTask] | AnyTask | None = None,
-        fallback: Sequence[AnyTask] | AnyTask | None = None,
-        successor: Sequence[AnyTask] | AnyTask | None = None,
-        print_fn: PrintFn | None = None,
+        **kwargs: Unpack[BaseTaskParams],
     ):
         """Define a task that runs a shell command, locally or over SSH.
-
-        Every value below is a literal unless it is a `Tpl` or a callable, in
-        which case it is resolved against the task context at run time.
 
         Args:
             cmd: The command to run. A string, a `Tpl`, a callable taking the
                 context, a `Cmd`/`CmdPath`, or a list of any of these joined as
-                separate lines.
-            cwd: Working directory for the command. Defaults to the process's
+                separate lines. A plain string is a literal and is never
+                rendered, so a `{ctx.` placeholder in one reaches the shell as
+                written; that raises `ValueError` — wrap the command in `Tpl`
+                to have it rendered against the context.
+            cwd: Working directory for the command; a `Tpl` or callable is
+                resolved against the context. Defaults to the process's
                 current working directory, i.e. where `zrb` was invoked.
             shell: Shell binary to run under. Defaults to `CFG.SHELL`.
             shell_flag: Flag making the shell read the command, such as `-c`.
@@ -98,38 +108,18 @@ class CmdTask(BaseTask):
                 each line with the task name and icon.
             warn_unrecommended_command: Whether to warn about patterns that are
                 risky in a non-interactive shell. Defaults to the config setting.
-            max_output_line: How many trailing stdout lines to retain in the
-                result.
-            max_error_line: How many trailing stderr lines to retain in the
-                result.
+            max_output_line: Trailing stdout lines to retain in the result;
+                non-positive keeps every line. Dropped lines are reported.
+            max_error_line: Same as `max_output_line`, for stderr.
             execution_timeout: Seconds before the command is killed.
             is_interactive: When True, attach the command to the terminal so it can
                 prompt. Requires a TTY.
 
-        Every parameter `BaseTask` accepts is also accepted here and behaves
-        identically; see `BaseTask` for those.
+        Every other parameter is `BaseTask`'s.
         """
         super().__init__(
             name=name,
-            color=color,
-            icon=icon,
-            description=description,
-            cli_only=cli_only,
-            input=input,
-            env=env,
-            execute_condition=execute_condition,
-            retries=retries,
-            retry_period=retry_period,
-            readiness_check=readiness_check,
-            readiness_check_delay=readiness_check_delay,
-            readiness_check_period=readiness_check_period,
-            readiness_failure_threshold=readiness_failure_threshold,
-            readiness_timeout=readiness_timeout,
-            monitor_readiness=monitor_readiness,
-            upstream=upstream,
-            fallback=fallback,
-            successor=successor,
-            print_fn=print_fn,
+            **kwargs,
         )
         self._shell = shell
         self._shell_flag = shell_flag
@@ -146,16 +136,10 @@ class CmdTask(BaseTask):
         self._should_plain_print = plain_print
         self._should_warn_unrecommended_command = warn_unrecommended_command
         self._is_interactive = is_interactive
+        _reject_unrendered_placeholder(name, cmd)
 
     async def _exec_action(self, ctx: AnyContext) -> CmdResult:
-        """Run the configured command as a subprocess and return its result.
-
-        Args:
-            ctx (AnyContext): The task execution context.
-
-        Returns:
-            CmdResult: The captured stdout/stderr and exit code.
-        """
+        """Run the command as a subprocess and return its captured output."""
         cmd_script = self._get_cmd_script(ctx)
         ctx.log_debug(f"Script: {self.__get_multiline_repr(cmd_script)}")
         shell = self._get_shell(ctx)
@@ -164,8 +148,7 @@ class CmdTask(BaseTask):
         cwd = self._get_cwd(ctx)
         ctx.log_debug(f"Working directory: {cwd}")
         env_map = self.__get_env_map(ctx)
-        # Names kept, credential-looking values masked: DEBUG output is what
-        # users paste into bug reports.
+        # DEBUG output ends up in bug reports, so mask credential values.
         ctx.log_debug(
             f"Environment map: {redact_env_map(env_map, CFG.SECRET_ENV_PATTERNS)}"
         )
@@ -196,16 +179,13 @@ class CmdTask(BaseTask):
 
     def _get_should_warn_unrecommended_commands(self):
         if self._should_warn_unrecommended_command is None:
-            return CFG.SHOW_UNRECOMMENDED_COMMAND_WARNING
+            return CFG.SHOW_UNRECOMMENDED_COMMAND_WARNING_ENABLED
         return self._should_warn_unrecommended_command
 
     def _check_unrecommended_commands(
         self, ctx: AnyContext, shell: str, cmd_script: str
     ):
-        # `get_shell_name`, not `endswith`: on Windows `shell` is an absolute
-        # `...\bin\bash.exe` path, and a raw suffix test would silently skip
-        # the POSIX lint on the one platform whose default shell is now Git
-        # Bash -- i.e. exactly where these warnings matter most.
+        # By name, not suffix: on Windows `shell` is an absolute `bash.exe` path.
         if get_shell_name(shell) in ("bash", "zsh"):
             unrecommended_commands = check_unrecommended_commands(cmd_script)
             if unrecommended_commands:
@@ -215,35 +195,27 @@ class CmdTask(BaseTask):
 
     def __get_env_map(self, ctx: AnyContext) -> dict[str, str]:
         envs = {key: val for key, val in ctx.env.items()}
-        # SSHPASS must only exist for remote execution: exporting it into the
-        # environment of every local command would leak the credential to
-        # processes that never need it.
-        remote_password = self._get_remote_password(ctx)
+        # SSHPASS only for remote execution, so local commands never see it.
+        remote_password = self._get_remote_execution_password(ctx)
         if self._remote_host is not None and remote_password != "":
             envs["SSHPASS"] = remote_password
         envs["PYTHONUNBUFFERED"] = "1"
         return envs
 
+    def _get_remote_execution_password(self, ctx: AnyContext) -> str:
+        """The password to export as ``SSHPASS`` for this command, if any.
+
+        A subclass whose generated command can stay local even with
+        ``remote_host`` set overrides this to return ``""`` when the command
+        will not actually run over SSH.
+        """
+        return self._get_remote_password(ctx)
+
     def _get_shell(self, ctx: AnyContext) -> str:
         return get_str_attr(ctx, self._shell, CFG.SHELL)
 
     def _get_shell_flag(self, ctx: AnyContext) -> str:
-        default_shell_flags = {
-            "node": "-e",
-            "ruby": "-e",
-            "php": "-r",
-            "pwsh": "-Command",
-            "powershell": "-Command",
-            "cmd": "/c",
-        }
-        default_shell_flag = default_shell_flags.get(
-            get_shell_name(self._get_shell(ctx)), "-c"
-        )
-        return get_str_attr(
-            ctx,
-            self._shell_flag,
-            default_shell_flag,
-        )
+        return get_str_attr(ctx, self._shell_flag, get_shell_flag(self._get_shell(ctx)))
 
     def _get_remote_host(self, ctx: AnyContext) -> str:
         return get_str_attr(ctx, self._remote_host, "")
@@ -255,20 +227,13 @@ class CmdTask(BaseTask):
         return get_str_attr(ctx, self._remote_user, "")
 
     def _get_remote_password(self, ctx: AnyContext) -> str:
-        return get_str_attr(
-            ctx,
-            self._remote_password,
-            "",
-        )
+        return get_str_attr(ctx, self._remote_password, "")
 
     def _get_remote_ssh_key(self, ctx: AnyContext) -> str:
         return get_str_attr(ctx, self._remote_ssh_key, "")
 
     def _get_cwd(self, ctx: AnyContext) -> str:
-        cwd = get_str_attr(ctx, self._cwd, os.getcwd())
-        if cwd is None:
-            cwd = os.getcwd()
-        return os.path.abspath(cwd)
+        return os.path.abspath(get_str_attr(ctx, self._cwd, os.getcwd()))
 
     def _get_cmd_script(self, ctx: AnyContext) -> str:
         if self._remote_host is None:

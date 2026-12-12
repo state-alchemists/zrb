@@ -54,12 +54,22 @@ def test_handle_special_cron_patterns_monthly():
 
 
 def test_handle_special_cron_patterns_weekly():
-    dt = datetime.datetime(2024, 4, 29, 0, 0)  # Monday
+    # Sunday, which is what a crontab's `0 0 * * 0` means by @weekly.
+    dt = datetime.datetime(2024, 4, 28, 0, 0)  # Sunday
     assert handle_special_cron_patterns("@weekly", dt) is True
-    dt = datetime.datetime(2024, 4, 30, 0, 0)  # Tuesday
+    dt = datetime.datetime(2024, 4, 29, 0, 0)  # Monday
     assert handle_special_cron_patterns("@weekly", dt) is False
-    dt = datetime.datetime(2024, 4, 29, 0, 1)
+    dt = datetime.datetime(2024, 4, 28, 0, 1)
     assert handle_special_cron_patterns("@weekly", dt) is False
+
+
+def test_match_cron_reads_a_stepped_day_field_as_a_star():
+    # `*/2` is restricted in form and a star in cronie's sense, so the two day
+    # fields are ANDed: odd days that are also Mondays, not every Monday.
+    monday_on_an_even_day = datetime.datetime(2024, 9, 2, 0, 0)
+    assert match_cron("0 0 */2 * 1", monday_on_an_even_day) is False
+    monday_on_an_odd_day = datetime.datetime(2024, 9, 9, 0, 0)
+    assert match_cron("0 0 */2 * 1", monday_on_an_odd_day) is True
 
 
 def test_handle_special_cron_patterns_daily():
@@ -117,9 +127,9 @@ def test_match_cron_special_monthly():
 
 
 def test_match_cron_special_weekly():
-    dt = datetime.datetime(2025, 4, 28, 0, 0)  # Monday, April 28, 2025
+    dt = datetime.datetime(2025, 4, 27, 0, 0)  # Sunday, April 27, 2025
     assert match_cron("@weekly", dt) is True
-    dt = datetime.datetime(2025, 4, 29, 0, 0)  # Tuesday, April 29, 2025
+    dt = datetime.datetime(2025, 4, 28, 0, 0)  # Monday, April 28, 2025
     assert match_cron("@weekly", dt) is False
 
 
@@ -151,8 +161,8 @@ def test_match_cron_invalid_pattern():
 def test_match_cron_day_of_week_only_fires_on_that_day():
     """`0 0 * * 1` ("Mondays at midnight") must fire only on Mondays.
 
-    Regression test for the always-OR + DOW off-by-one bug, where a wildcard
-    day-of-month made the schedule fire every day.
+    A wildcard day-of-month must not widen the day-of-week restriction to
+    every day.
     """
     monday = datetime.datetime(2024, 5, 13, 0, 0)  # Monday
     tuesday = datetime.datetime(2024, 5, 14, 0, 0)  # Tuesday
@@ -206,3 +216,17 @@ def test_parse_cron_field_day_of_week_seven_is_valid():
     """match_cron parses day-of-week with max 7 (cron's Sunday alias)."""
     sunday = datetime.datetime(2024, 5, 12, 0, 0)
     assert match_cron("0 0 * * 7", sunday) is True
+
+
+def test_parse_cron_field_out_of_range_step_start_raises():
+    """A step start past the field's max raises instead of matching nothing."""
+    with pytest.raises(ValueError, match="out-of-range"):
+        parse_cron_field("70/5", 0, 59)
+
+
+def test_parse_cron_field_reversed_range_raises():
+    """A reversed range raises instead of matching nothing."""
+    with pytest.raises(ValueError, match="reversed"):
+        parse_cron_field("5-1", 0, 59)
+    with pytest.raises(ValueError, match="reversed"):
+        parse_cron_field("10-5/2", 0, 59)
