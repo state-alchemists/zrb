@@ -466,6 +466,11 @@ class _PreparedRequest:
 
     history: History
     reserved_tokens: int = 0
+    # Room the fit holds for the round-cost note, kept apart from what the system
+    # prompt costs: the note is not part of the prompt a reader is shown, and
+    # reporting its 64 tokens as prompt would misprice every resumed turn's
+    # composition and round budget.
+    note_reserve_tokens: int = 0
     before_tokens: int = 0
     before_messages: int = 0
     stage_tokens: int = 0
@@ -473,6 +478,11 @@ class _PreparedRequest:
     tokens: int = 0
     message_tokens: int = 0
     has_processors: bool = False
+
+    @property
+    def fit_reserve_tokens(self) -> int:
+        """What the window must keep clear: the prompt, and the note's room."""
+        return self.reserved_tokens + self.note_reserve_tokens
 
     @property
     def composition(self) -> "ContextComposition":
@@ -507,12 +517,16 @@ async def _prepare_history(
     """
     prepared = _PreparedRequest(history=message_history)
     # Counted before the processors so the summarizer's threshold includes it.
-    # The round-cost note rides after this fit, so the fit holds room for the one
-    # request that can carry a note and still be fitted: the first send of a
-    # turn resumed past the threshold.
     prepared.reserved_tokens = (
         limiter.count_tokens(system_prompt) if system_prompt else 0
-    ) + _round_meter_reserve(message_history, prompt_content, agent)
+    )
+    # The round-cost note rides after this fit, so the fit holds room for the one
+    # request that can carry a note and still be fitted: the first send of a turn
+    # resumed past the threshold. Held apart from the system prompt above, which
+    # is what the composition and the round budget report.
+    prepared.note_reserve_tokens = _round_meter_reserve(
+        message_history, prompt_content, agent
+    )
     CFG.LOGGER.debug(f"System prompt reserved tokens: {prepared.reserved_tokens}")
     await _compact_history(
         prepared, agent, limiter, typed_prompt, effective_hook_manager
@@ -592,7 +606,7 @@ def _fit_history_to_window(
     """Force-prune a history over the limit, then trim whole turns until it fits."""
     model = getattr(agent, "model", None)
     effective_limit = max(
-        0, limiter.get_effective_context_window(model) - prepared.reserved_tokens
+        0, limiter.get_effective_context_window(model) - prepared.fit_reserve_tokens
     )
     # Before the event, so the counts describe the history that is sent. The post-compact
     # hook's own context is prepended after this, so the prune cannot drop it.
@@ -610,7 +624,7 @@ def _fit_history_to_window(
         prepared.tokens = limiter.count_tokens(prepared.history)
 
     fitted = limiter.fit_context_window(
-        prepared.history, prompt_content, prepared.reserved_tokens, model=model
+        prepared.history, prompt_content, prepared.fit_reserve_tokens, model=model
     )
     if len(fitted) != len(prepared.history):
         prepared.history = fitted
@@ -675,11 +689,11 @@ def _fit_hook_context(
     fitted = limiter.fit_context_window(
         prepared.history,
         prompt_content,
-        prepared.reserved_tokens + context_tokens,
+        prepared.fit_reserve_tokens + context_tokens,
         model=model,
     )
     if not fitted and not _can_send_context_alone(
-        limiter, prompt_content, prepared.reserved_tokens, context, model
+        limiter, prompt_content, prepared.fit_reserve_tokens, context, model
     ):
         # Nothing survives beside the context and the context does not fit on its
         # own either. Saying so is the point: a request that cannot be sent helps
@@ -689,7 +703,7 @@ def _fit_hook_context(
             " do not fit beside the prompt."
         )
         prepared.history = limiter.fit_context_window(
-            prepared.history, prompt_content, prepared.reserved_tokens, model=model
+            prepared.history, prompt_content, prepared.fit_reserve_tokens, model=model
         )
         prepared.tokens = limiter.count_tokens(prepared.history)
         return

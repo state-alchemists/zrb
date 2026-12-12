@@ -40,7 +40,7 @@ from zrb.llm.engine.agent.run.round_meter import (
     _with_note,
     reserve_note_tokens,
 )
-from zrb.llm.engine.agent.run.runner import run_agent
+from zrb.llm.engine.agent.run.runner import _PreparedRequest, run_agent
 
 
 class RecordingModel(WrapperModel):
@@ -391,6 +391,21 @@ def test_a_switch_turned_off_or_a_model_that_cannot_batch_reserves_nothing():
         reserve_note_tokens(_history(21), None, TestModel(model_name="glm-4.7"), 20)
         == 0
     )
+
+
+def test_the_note_s_room_is_not_reported_as_prompt():
+    """The fit holds it back, but nothing may call it system-prompt cost.
+
+    The composition and the round budget report `reserved_tokens` as what the
+    prompt cost; the note's room is fit headroom for a line that is not the
+    prompt, so it stays out of that number.
+    """
+    prepared = _PreparedRequest(
+        history=[], reserved_tokens=100, note_reserve_tokens=NOTE_RESERVE_TOKENS
+    )
+
+    assert prepared.fit_reserve_tokens == 100 + NOTE_RESERVE_TOKENS
+    assert prepared.composition.prompt_tokens == 100
 
 
 @pytest.mark.asyncio
