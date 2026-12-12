@@ -12,7 +12,7 @@ How long conversations are summarized, what the memory store keeps across sessio
   - [The archive](#the-archive)
   - [The summary itself](#the-summary-itself)
   - [Other oversized content](#other-oversized-content)
-  - [Round cost, and the batch tool call nudge](#round-cost-and-the-batch-tool-call-nudge)
+  - [Round cost, the batch tool call nudge, and the round meter](#round-cost-the-batch-tool-call-nudge-and-the-round-meter)
 - [Memory & Notes Storage](#memory--notes-storage)
 - [Rewind & Snapshots](#rewind--snapshots)
   - [Python API](#python-api)
@@ -93,7 +93,7 @@ The same mechanism keeps one large repo or file read from blowing the context wi
 | `ZRB_LLM_REPO_ANALYSIS_SUMMARIZATION_TOKEN_THRESHOLD` | Token count triggering summarization of repo-analysis results | 40% of `MAX_TOKEN_PER_REQUEST` |
 | `ZRB_LLM_FILE_ANALYSIS_TOKEN_THRESHOLD` | Token count above which a single file's analysis is summarized | 40% of `MAX_TOKEN_PER_REQUEST` |
 
-### Round cost, and the batch tool call nudge
+### Round cost, the batch tool call nudge, and the round meter
 
 Every round re-sends the whole conversation, so a turn that issues sixty tool calls one at a time pays for its context sixty times: an agentic turn's input grows with rounds × history size, not with the output it produces. A response may carry several calls at once, and independent ones are cheaper together — that is the one lever that needs no threshold change.
 
@@ -107,6 +107,14 @@ A streak that mixed the tools names none of them: the same sentence reads `…ea
 
 `Shell`, `Write` and `Edit` are never counted — there the next call usually depends on what the previous one printed, so batching them would be wrong — and the reminder is said at most once per user turn: a turn that keeps issuing one lookup per round after being told stays silent for the rest of that turn, and a turn that begins after it is told again. The turn is the boundary, so an hour later, a new topic, or a conversation resumed after a compaction hears the rule afresh. It reaches sub-agents too, since a delegated run pays the same price.
 
+The nudge is a history processor, so it runs before a turn's first round and never inside the rounds that follow: a turn that has already made twenty calls has never been told what the twenty-first costs. `ZRB_LLM_ROUND_METER_AFTER_REQUESTS` (20 by default) closes that gap. Once a turn has made that many requests, every request after them carries one line — where the turn has got to, what the request re-sends, and the same rule:
+
+```text
+[SYSTEM SUGGESTION]: round cost — request 21 of this turn. It re-sends about 137k tokens of conversation, and every further round re-sends them again. Calls that do not depend on each other belong in one response.
+```
+
+The note is appended to the request and never written to the history: the screen, the saved conversation and what the next turn reads are unchanged, and the number is counted again from the history each time rather than remembered. It rides as one more part of the last request, after the prefix a provider can cache, so a long turn does not lose its cache to the reminder. Twenty requests is the threshold because a month of zrb's own turns, measured, put 22% of them past it and 76% of all input tokens in that 22%, while three turns in four finish inside seventeen requests and never see the note. `0` switches it off.
+
 `/usage` reports the shape beside the totals: **tool calls per round**. A window of several rounds averaging one call per round was issuing lookups serially; the same calls issued two or three to a response would have cost a fraction of the input tokens. A call here is a tool-call part the model wrote — a call that failed or was retried counts, and the output call that carries the answer does not — so the total in the footer and the per-tool table describe the same thing.
 
 The tokens have a shape too. On the round that opens a turn, `/usage` counts what the request was made of — the system prompt, the fitted history, and your own message — and prints that split beside the provider's own input for the same request. Both are shown because they answer different questions: the split says whether the history is the weight or the instructions are, and the gap between them says how much framing the provider adds over a local count. Tool definitions are not in the split, because their weight is a constant of the configuration rather than of the turn, and it moves with the number of visible tools rather than with their prose ([ADR-0058](../adr/adr-0058.md)).
@@ -116,8 +124,9 @@ The same arithmetic is what `/usage`'s one forward-looking line measures. A conv
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `ZRB_LLM_BATCH_TOOL_CALL_NUDGE_ENABLED` | Remind the model, once per user turn, that three consecutive rounds each carried a single lookup call — `Read`, `Grep`, `Glob` or `LS`, in any mix — on different arguments. `off` leaves the conversation untouched: the reminder is never injected. It is withheld too for a model whose `supports_parallel_tool_calls` is `False` | `on` |
+| `ZRB_LLM_ROUND_METER_AFTER_REQUESTS` | How many requests a turn may make before each further request carries the round-cost note: the request's number, the tokens it re-sends, and that independent calls belong in one response. The note rides the request and never the history. `0` switches it off, and it is withheld for a model whose `supports_parallel_tool_calls` is `False` | `20` |
 
-The reminder is withheld for a model on zrb's parallel-call deny-list (`supports_parallel_tool_calls` is `False`): the System Context already tells such a model to issue exactly one call per response, and a reminder arguing the other way would cost it both calls in the round. An unrecognised model is treated as able, since the list names only models known to malform.
+Neither the reminder nor the round-cost note is sent to a model on zrb's parallel-call deny-list (`supports_parallel_tool_calls` is `False`): the System Context already tells such a model to issue exactly one call per response, and either one arguing the other way would cost it both calls in the round. An unrecognised model is treated as able, since the list names only models known to malform.
 
 ## Memory & Notes Storage
 

@@ -742,24 +742,26 @@ def _paced_model(
     limiter: LLMLimiter,
     print_fn: Callable[..., object],
 ) -> "Model | None":
-    """The run's model behind `PacedModel`, or None when there is none to pace.
+    """The run's model behind the round meter and `PacedModel`, or None.
 
-    Every request this turn makes goes through it, the tool rounds included, so
-    the per-minute budget is spent per request rather than per turn. The size
-    the fit measured is credited to the first request and no other. An agent
-    without a real model — a mock, or one still named by string — makes no
-    request this could pace.
+    Every request this turn makes goes through both, the tool rounds included:
+    the meter rides a note on the requests after the turn has proved long
+    (`round_meter`), and the per-minute budget is spent per request rather than
+    per turn. The size the fit measured is credited to the first request and no
+    other. An agent without a real model — a mock, or one still named by string
+    — makes no request either could work on.
     """
     # lazy: heavy third-party
     from pydantic_ai.models import Model
 
     from zrb.llm.engine.agent.run.paced_model import PacedModel
+    from zrb.llm.engine.agent.run.round_meter import RoundMeterModel
 
     model = getattr(agent, "model", None)
     if not isinstance(model, Model):
         return None
     return PacedModel(
-        model,
+        RoundMeterModel(model, limiter, CFG.LLM_ROUND_METER_AFTER_REQUESTS),
         limiter,
         print_fn,
         estimated_tokens=prepared.tokens + prepared.message_tokens,
