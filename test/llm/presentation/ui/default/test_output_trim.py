@@ -97,3 +97,31 @@ def test_a_reader_scrolled_up_keeps_their_place(monkeypatch, editing_ui):
     new_text = editing_ui.output_field.text
     assert suffix in new_text  # the line being read survived the trim
     assert new_text[editing_ui.output_field.buffer.cursor_position :].startswith(suffix)
+
+
+def test_a_live_line_inside_the_trimmed_head_reopens_at_the_tail(ceiling, editing_ui):
+    """Its span names text that is gone; the next update must not splice there."""
+    editing_ui.update_shell_output("k", "echo one")
+    _append_lines(editing_ui, 0, 40)  # the line's own text is trimmed away
+    before = editing_ui.output_field.text
+    editing_ui.update_shell_output("k", "echo again")
+    after = editing_ui.output_field.text
+    assert after.startswith(before)  # a fresh line at the tail, nothing spliced
+    assert after.endswith("echo again")
+    assert after.count("echo again") == 1
+
+
+def test_a_block_the_cut_runs_through_is_closed(ceiling, editing_ui):
+    """A collapse after the trim cannot reach back into the removed head."""
+    editing_ui.mark_text_block_start()
+    editing_ui.append_to_output("streamed prose\n")
+    _append_lines(editing_ui, 0, 40)
+    assert editing_ui.collapse_text_block("collapsed", "full") is False
+
+
+def test_text_set_into_the_pane_is_trimmed_too(ceiling, editing_ui):
+    """A restored snapshot captured before a trim cannot bring the head back."""
+    editing_ui.set_output_text("y" * 500)
+    text = editing_ui.output_field.text
+    assert text.startswith("… ")
+    assert text.endswith("y" * 250)  # the newest half, with the head gone

@@ -281,7 +281,7 @@ class UIOutput:
         cut = len(text) // 2 if cut == -1 else cut + 1
         marker = _trim_marker(text[:cut])
         self._drop_blocks_before(cut)
-        self._spans.shift(0, len(marker) - cut)
+        self._spans.forget_before(cut, len(marker) - cut)
         return marker + text[cut:], cut, len(marker)
 
     def _drop_blocks_before(self, cut: int) -> None:
@@ -615,7 +615,16 @@ class UIOutput:
 
         buffer = self._ui.output_field.buffer
         follows_tail = buffer.cursor_position >= len(buffer.text)
-        cursor = len(text) if follows_tail else min(buffer.cursor_position, len(text))
+        # Restoring a pane — a sub-agent view closing, `/load`, a re-render —
+        # can put back text captured before a trim, so the ceiling is enforced
+        # here too, not only on the append path.
+        text, cut, marker = self._trim_oversized(text)
+        cursor = len(text)
+        if not follows_tail:
+            cursor = buffer.cursor_position
+            if cut:
+                cursor = cursor + marker - cut if cursor >= cut else marker
+            cursor = min(cursor, len(text))
         buffer.set_document(
             Document(text, cursor_position=cursor), bypass_readonly=True
         )

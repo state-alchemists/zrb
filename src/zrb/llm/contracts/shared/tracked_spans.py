@@ -90,6 +90,25 @@ class TrackedSpans:
             delta,
         )
 
+    def forget_before(self, cut: int, delta: int) -> None:
+        """Drop everything tracked inside a removed head, and shift the rest.
+
+        A span that started inside the head names text that is gone, so its
+        next update would splice at a stale — or negative — offset. Those are
+        dropped rather than shifted: a live keyed line reopens at the tail on
+        its next update, and an open block whose start went with the head is
+        closed, so the next chunk opens a fresh one. Only spans wholly at or
+        past `cut` move, by `delta`.
+        """
+        block = self.open_block
+        if block is not None and block.start < cut:
+            self.open_block = None
+        for spans in (self._tool_prepare_spans, self._shell_output_spans):
+            for key, (span_start, _span_end) in list(spans.items()):
+                if span_start < cut:
+                    spans.pop(key, None)
+        self.shift(cut, delta)
+
     def mark_block_start(self, kind: str) -> None:
         """Open a thinking (`"thinking"`) or final-text (`"streaming"`) block
         at the current tail."""
