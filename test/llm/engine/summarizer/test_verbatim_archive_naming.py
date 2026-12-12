@@ -122,7 +122,7 @@ async def test_an_archive_the_summary_cannot_name_is_not_written(tmp_path, monke
     """
     monkeypatch.setattr(CFG, "LLM_HISTORY_DIR", str(tmp_path), raising=False)
     monkeypatch.setattr(
-        "zrb.llm.engine.summarizer.summary_fitting.summary_cap",
+        "zrb.llm.engine.summarizer.history_summarizer.summary_fitting.summary_cap",
         lambda threshold: 150,
     )
     agent = MagicMock()
@@ -298,7 +298,7 @@ async def test_a_failed_archive_write_leaves_no_pointer(tmp_path, monkeypatch):
     from zrb.llm.engine.summarizer import summarize_history
 
     with patch(
-        "zrb.llm.engine.summarizer.summary_flow.archive_verbatim_history",
+        "zrb.llm.engine.summarizer.history_summarizer.summary_flow.archive_verbatim_history",
         return_value=None,
     ):
         new_history = await summarize_history(

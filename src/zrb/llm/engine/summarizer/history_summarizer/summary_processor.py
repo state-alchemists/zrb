@@ -19,11 +19,16 @@ from zrb.llm.contracts.shared.usage_log import (
     CompactionDetail,
 )
 from zrb.llm.engine.agent.summarizer import create_conversational_summarizer_agent
-from zrb.llm.engine.summarizer.history_assembly import _resolve_session_name
 from zrb.llm.engine.summarizer.history_splitter import (
     split_history,
 )
-from zrb.llm.engine.summarizer.summary_flow import summarize_history, summarize_messages
+from zrb.llm.engine.summarizer.history_summarizer.history_assembly import (
+    _resolve_session_name,
+)
+from zrb.llm.engine.summarizer.history_summarizer.summary_flow import (
+    summarize_history,
+    summarize_messages,
+)
 from zrb.util.cli.style import stylize_error, stylize_warning
 
 if TYPE_CHECKING:
