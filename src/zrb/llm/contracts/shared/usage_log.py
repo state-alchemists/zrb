@@ -54,6 +54,9 @@ _INT_FIELDS = (
 )
 # A tool return that did not succeed: it raised, or asked the model to retry.
 _FAILED_OUTCOMES = ("failed", "retried")
+# What closes a tool call: its own return, or the older retry prompt a provider
+# wrote before pydantic-ai folded retries into `ToolReturnPart(outcome="retried")`.
+_ANSWERING_KINDS = ("tool-return", "retry-prompt")
 # Record field -> `RunUsage` attribute, where the two names differ.
 _USAGE_ATTR = {"reasoning_tokens": "output_reasoning_tokens"}
 # What kind of work a line accounts for. A record of an unknown kind still counts
@@ -820,7 +823,9 @@ def count_tool_calls(
             unanswered.append((call_id, name))
         elif _is_failure(part, kind):
             errors[name] = errors.get(name, 0) + 1
-        if kind == "tool-return" and call_id:
+        if kind in _ANSWERING_KINDS and call_id:
+            # An older retry prompt answers the call it rejects just as a
+            # retried return does; without this its call is counted twice.
             answered.add(call_id)
     _count_the_unanswered(unanswered, answered, pending_call_ids, errors)
     return calls, errors

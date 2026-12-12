@@ -9,6 +9,7 @@ from pydantic_ai import AgentRunResultEvent, DeferredToolRequests
 from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
+    RetryPromptPart,
     ToolCallPart,
     ToolReturnPart,
 )
@@ -76,6 +77,21 @@ def test_a_call_that_got_no_result_is_a_failure():
 
     assert calls == {"read_file": 1}
     assert errors == {"read_file": 1}
+
+
+def test_a_legacy_retry_prompt_answers_its_call_once():
+    """Older history answers a call with a retry prompt; that is one failure."""
+    legacy = [
+        ModelResponse(parts=[ToolCallPart("Read", {"path": "x"}, "1")]),
+        ModelRequest(
+            parts=[RetryPromptPart("bad arguments", tool_name="Read", tool_call_id="1")]
+        ),
+    ]
+
+    calls, errors = count_tool_calls(legacy)
+
+    assert calls == {"Read": 1}
+    assert errors == {"Read": 1}
 
 
 def test_a_call_left_waiting_is_not_a_failure():
