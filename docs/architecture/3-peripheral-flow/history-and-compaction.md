@@ -71,7 +71,7 @@ flowchart TD
 | --- | --- | --- |
 | `LLMTaskHistory` | `src/zrb/llm/orchestration/task/history.py` | Picks the manager and the conversation name; saves what a failed or cancelled turn did |
 | `resolve_conversation_name` | `src/zrb/llm/orchestration/task/shared_getters.py` | The configured name, or a fresh random one when it is blank |
-| `FileHistoryManager` | `src/zrb/llm/capabilities/history_manager/file_history_manager.py` | The default store: a small LRU cache, load-time cleanup, validated atomic JSON writes, backups and retention |
+| `FileHistoryManager` | `src/zrb/llm/capabilities/history_manager/file_history_manager/manager.py` | The default store: a small LRU cache, load-time cleanup, validated atomic JSON writes, backups and retention |
 | `AnyHistoryManager` | `src/zrb/llm/capabilities/history_manager/any_history_manager.py` | The protocol a custom store implements: `load`, `update`, `save`, `search` |
 | `create_summarizer_history_processor` | `src/zrb/llm/engine/summarizer/history_summarizer/summary_processor.py` | Builds the processor that runs both tiers: first per-message, then the whole conversation |
 | `process_message_for_summarization` | `src/zrb/llm/engine/summarizer/message_processor.py` | Tier one: shrinks one oversized tool result, or truncates it if summarizing fails |
@@ -142,7 +142,7 @@ The cut in step 1 is chosen by budget, not by count ([ADR-0130](../../adr/adr-01
 | To… | Open | Then run |
 | --- | --- | --- |
 | Change naming or what a failed turn saves | `src/zrb/llm/orchestration/task/history.py` | `test/llm/orchestration/task/test_history.py` |
-| Change caching, file layout, backups or retention | `src/zrb/llm/capabilities/history_manager/file_history_manager.py` | `test/llm/capabilities/history_manager/` |
+| Change caching, file layout, backups or retention | `src/zrb/llm/capabilities/history_manager/file_history_manager/` | `test/llm/capabilities/history_manager/` |
 | Change when or how history is summarized | `src/zrb/llm/engine/summarizer/history_summarizer/summary_processor.py`, `src/zrb/llm/engine/summarizer/history_summarizer/summary_flow.py` | `test/llm/engine/summarizer/` |
 | Change what a round boundary records, or decide a mid-turn trigger check | `src/zrb/llm/engine/agent/run/round_budget.py` | `test/llm/engine/agent/run/test_round_budget.py` |
 | Change where the list may be cut | `src/zrb/llm/engine/summarizer/history_splitter.py` | `test/llm/engine/summarizer/` |

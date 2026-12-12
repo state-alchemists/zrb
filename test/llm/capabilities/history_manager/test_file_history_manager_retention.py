@@ -31,7 +31,14 @@ def _save(manager: FileHistoryManager, name: str) -> None:
 
 @pytest.fixture
 def retention():
-    with patch("zrb.llm.capabilities.history_manager.file_history_manager.CFG") as cfg:
+    with (
+        patch(
+            "zrb.llm.capabilities.history_manager.file_history_manager.retention.CFG"
+        ) as cfg,
+        patch(
+            "zrb.llm.capabilities.history_manager.file_history_manager.manager.CFG", cfg
+        ),
+    ):
         cfg.LLM_HISTORY_RETENTION = "1d"
         cfg.LLM_HISTORY_BACKUP_RETAIN = 0
         yield cfg
@@ -182,7 +189,7 @@ def test_a_retention_that_cannot_be_read_is_reported_and_prunes_nothing(
     old = _write(history_dir, "bold-arch-1234", age_seconds=3 * 86400)
 
     with patch(
-        "zrb.llm.capabilities.history_manager.file_history_manager.zrb_print"
+        "zrb.llm.capabilities.history_manager.file_history_manager.retention.zrb_print"
     ) as mock_print:
         _save(FileHistoryManager(str(history_dir)), "warm-base-0001")
 

@@ -158,7 +158,7 @@ A hook-only test that never imports `zrb.llm.engine.agent` sees `get_agent_hook_
 
 ```mermaid
 flowchart LR
-    Save["src/zrb/llm/capabilities/history_manager/file_history_manager.py :: save()"]
+    Save["src/zrb/llm/capabilities/history_manager/file_history_manager/manager.py :: save()"]
     Save -->|default path| File["~/.zrb/llm-history/&lt;session_name&gt;.json"]
 ```
 
@@ -195,7 +195,7 @@ Control returns up through `LLMChatTask._exec_action` → `run_task_async` → `
 | Hooks | `src/zrb/llm/capabilities/hook/manager/manager.py`, `creator.py`, `process_{io,kill}.py`, `matcher.py`, `agent_hook_registry.py`, `memory_reviewer.py` |
 | Sub-agents | `src/zrb/llm/orchestration/subagent/` |
 | Permission policy | `src/zrb/llm/capabilities/permission/` |
-| Persistence | `src/zrb/llm/capabilities/history_manager/file_history_manager.py` |
+| Persistence | `src/zrb/llm/capabilities/history_manager/file_history_manager/` |
 | Snapshots | `src/zrb/llm/capabilities/snapshot/manager.py` |
 | ContextVars index | `src/zrb/contextvars.py` |
 
