@@ -6,8 +6,8 @@ import sys
 
 import pytest
 
-from zrb.cmd import command
 from zrb.cmd.command import create_yielding_argv
+from zrb.cmd.command import shell as command_shell
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="/proc is Linux-only")
@@ -22,7 +22,7 @@ def test_the_command_is_the_oom_killers_first_pick_and_runs_niced():
 
 
 def test_windows_runs_the_command_unchanged(monkeypatch):
-    monkeypatch.setattr(command.os, "name", "nt")
+    monkeypatch.setattr(command_shell.os, "name", "nt")
 
     assert create_yielding_argv(["cmd", "/c", "dir"]) == ["cmd", "/c", "dir"]
 

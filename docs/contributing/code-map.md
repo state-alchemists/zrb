@@ -9,7 +9,7 @@
 | `attr/`, `env/`, `input/` | Deferred-evaluation attribute types, `Env`, `Input` |
 | `builtin/` | Pre-packaged user-executable tasks (`zrb <group> <task>`) |
 | `callback/`, `xcom/` | Task callbacks, and the per-task FIFO queue tasks exchange values through |
-| `cmd/`, `content_transformer/` | Building and running shell and SSH commands (`command.py`, `remote.py`), `Scaffolder` content rewriting |
+| `cmd/`, `content_transformer/` | Building and running shell and SSH commands: the `command/` package keeps `run_command` and its public re-exports, while `policy`, `shell`, `process` and `stream` own one job each; `remote.py` builds the SSH script. `Scaffolder` content rewriting |
 | `config/` | The `CFG` singleton, composed from mixins under `mixins/`. `CFG.FOO` access stays flat regardless of which mixin owns it |
 | `context/`, `session/`, `session_state_log*/` | Three-tier context (SharedContext → Session → Context) and run state |
 | `dot_dict/`, `util/` | `DotDict`, plus string/file/truncation helpers. At runtime `util/` imports only `zrb.attr`'s type aliases and, for `util/load.py`'s `zrb_print`, `zrb.context`; package cycles are guarded by `test_packages_do_not_import_each_other` |

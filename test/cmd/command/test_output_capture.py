@@ -54,7 +54,7 @@ async def _run(
     process.wait = AsyncMock(return_value=0)
     printed: list[str] = []
     with patch(
-        "zrb.cmd.command.asyncio.create_subprocess_exec",
+        "zrb.cmd.command.process.asyncio.create_subprocess_exec",
         new=AsyncMock(return_value=process),
     ):
         result, return_code = await run_command(
