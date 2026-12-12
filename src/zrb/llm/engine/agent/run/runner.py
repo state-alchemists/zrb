@@ -507,9 +507,12 @@ async def _prepare_history(
     """
     prepared = _PreparedRequest(history=message_history)
     # Counted before the processors so the summarizer's threshold includes it.
+    # The round-cost note rides after this fit, so the fit holds room for the one
+    # request that can carry a note and still be fitted: the first send of a
+    # turn resumed past the threshold.
     prepared.reserved_tokens = (
         limiter.count_tokens(system_prompt) if system_prompt else 0
-    )
+    ) + _round_meter_reserve(message_history, prompt_content, agent)
     CFG.LOGGER.debug(f"System prompt reserved tokens: {prepared.reserved_tokens}")
     await _compact_history(
         prepared, agent, limiter, typed_prompt, effective_hook_manager
@@ -747,9 +750,10 @@ def _paced_model(
     Every request this turn makes goes through both, the tool rounds included:
     the meter rides a note on the requests after the turn has proved long
     (`round_meter`), and the per-minute budget is spent per request rather than
-    per turn. The size the fit measured is credited to the first request and no
-    other. An agent without a real model — a mock, or one still named by string
-    — makes no request either could work on.
+    per turn. The meter is the outer wrapper, so the size paced is the request
+    as sent, the note included. The size the fit measured is credited to the
+    first request and no other. An agent without a real model — a mock, or one
+    still named by string — makes no request either could work on.
     """
     # lazy: heavy third-party
     from pydantic_ai.models import Model
@@ -760,11 +764,30 @@ def _paced_model(
     model = getattr(agent, "model", None)
     if not isinstance(model, Model):
         return None
-    return PacedModel(
-        RoundMeterModel(model, limiter, CFG.LLM_ROUND_METER_AFTER_REQUESTS),
+    return RoundMeterModel(
+        PacedModel(
+            model,
+            limiter,
+            print_fn,
+            estimated_tokens=prepared.tokens + prepared.message_tokens,
+        ),
         limiter,
-        print_fn,
-        estimated_tokens=prepared.tokens + prepared.message_tokens,
+        CFG.LLM_ROUND_METER_AFTER_REQUESTS,
+    )
+
+
+def _round_meter_reserve(
+    history: History, prompt_content: PromptMessage, agent: "Agent[None, Any]"
+) -> int:
+    """Tokens the fit keeps back for the note this first request may carry."""
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.engine.agent.run.round_meter import reserve_note_tokens
+
+    return reserve_note_tokens(
+        history,
+        prompt_content,
+        getattr(agent, "model", None),
+        CFG.LLM_ROUND_METER_AFTER_REQUESTS,
     )
 
 

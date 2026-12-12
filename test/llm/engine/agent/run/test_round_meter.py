@@ -33,10 +33,12 @@ from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.engine.agent.common import create_agent
 from zrb.llm.engine.agent.run.round_meter import (
     METER_MARKER,
+    NOTE_RESERVE_TOKENS,
     RoundMeterModel,
     _about_tokens,
     _requests_so_far,
     _with_note,
+    reserve_note_tokens,
 )
 from zrb.llm.engine.agent.run.runner import run_agent
 
@@ -61,6 +63,39 @@ class RecordingModel(WrapperModel):
             messages, model_settings, model_request_parameters, run_context
         ) as response_stream:
             yield response_stream
+
+
+class FailingModel(WrapperModel):
+    """A provider that refuses its second request, and answers the others."""
+
+    def __init__(self, wrapped):
+        super().__init__(wrapped)
+        self._requests = 0
+
+    async def request(self, messages, model_settings, model_request_parameters):
+        self._requests += 1
+        if self._requests == 2:
+            raise RuntimeError("provider unavailable")
+        return await super().request(messages, model_settings, model_request_parameters)
+
+
+class CountingLimiter(LLMLimiter):
+    """A real limiter that keeps the content each request was paced at.
+
+    Subclassed rather than mocked so the pacing a request is given is the pacing
+    a run gets: `acquire` still decides what fits, and nothing here waits.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.pacing_enabled = True
+        self.paced: list[list[ModelMessage]] = []
+
+    async def acquire(self, content, notifier=None, estimated_tokens=None):
+        self.paced.append(content)
+        await super().acquire(
+            content, notifier=notifier, estimated_tokens=estimated_tokens
+        )
 
 
 def echo() -> str:
@@ -307,3 +342,70 @@ async def test_a_long_turn_through_the_runner_carries_the_note_and_keeps_it_out_
     assert _notes(recorder.seen[0]) == []
     assert len(_notes(recorder.seen[1])) == 1
     assert _notes(history) == []
+
+
+@pytest.mark.asyncio
+async def test_the_paced_size_is_the_request_that_is_sent(monkeypatch):
+    """The note is added before pacing, not after it.
+
+    `PacedModel` spends the budget on the request it is handed. A meter wrapped
+    inside it would leave the note — a line the provider is charged for —
+    uncounted; outside it, the paced content is the request as sent.
+    """
+    field = type(CFG).LLM_ROUND_METER_AFTER_REQUESTS
+    monkeypatch.setenv(field.env_key(CFG.ENV_PREFIX), "1")
+    limiter = CountingLimiter()
+
+    await run_agent(
+        agent=create_agent(
+            model=TestModel(call_tools=["echo"]),
+            tools=[echo],
+            yolo=True,
+            resolve_model=False,
+        ),
+        message="ping",
+        message_history=[],
+        limiter=limiter,
+    )
+
+    assert len(limiter.paced) == 2
+    assert _notes(limiter.paced[0]) == []
+    assert len(_notes(limiter.paced[1])) == 1
+
+
+def test_the_fit_keeps_room_for_a_resumed_turn_s_note():
+    """A resumed turn's first send is fitted and carries a note, so it needs room."""
+    assert (
+        reserve_note_tokens(_history(21), None, TestModel(), 20) == NOTE_RESERVE_TOKENS
+    )
+
+
+def test_a_fresh_turn_reserves_nothing_for_the_note():
+    """The request that opens a turn is the turn's first, and never carries a note."""
+    assert reserve_note_tokens(_history(40), "ping", TestModel(), 20) == 0
+
+
+def test_a_switch_turned_off_or_a_model_that_cannot_batch_reserves_nothing():
+    assert reserve_note_tokens(_history(21), None, TestModel(), 0) == 0
+    assert (
+        reserve_note_tokens(_history(21), None, TestModel(model_name="glm-4.7"), 20)
+        == 0
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_request_that_got_no_answer_is_counted_before_the_next_one():
+    """A retry spends a request and leaves no response, so the count must add it.
+
+    Without this, a retried round is told it is the request it already was, and
+    a turn whose provider keeps failing reaches the threshold late.
+    """
+    model, recorder = _metered(after_requests=2, model=FailingModel(TestModel()))
+
+    await _request(model, _history(2))
+    with pytest.raises(RuntimeError):
+        await _request(model, _history(2))
+    await _request(model, _history(2))
+
+    assert "request 3 of this turn" in _notes(recorder.seen[0])[0]
+    assert "request 4 of this turn" in _notes(recorder.seen[2])[0]
