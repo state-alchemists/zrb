@@ -2,9 +2,9 @@
 
 > **Purpose**: Map the current Claude Code feature surface, assess where Zrb stands against each area, name the *substantive* difference even where the two overlap, and estimate the effort to close the gap.
 >
-> **Method**: Claude Code features are drawn from its shipped tool set, skill catalogue, CLI surface, and public documentation. Zrb features are drawn from a direct read of `src/zrb/`, `docs/adr/`, and `docs/changelog/`.
+> **Method**: Rewritten from scratch. Claude Code features come from the official documentation at `code.claude.com/docs` (CLI, commands, hooks, tools, permissions, settings, skills, sub-agents, workflows, sandboxing, worktrees, artifacts, code review, approvals, channels) and the changelog through **2.1.346 (2026-12-11)**, plus the tool set a live session exposes. Zrb features come from a direct read of `src/zrb/` at **4.13.0**, `docs/`, `docs/adr/`, and every changelog from 3.0.0 to 4.13.0. Every Zrb claim below is backed by a module that exists in the tree today.
 >
-> **Zrb version**: 3.0.0
+> **Versions compared**: Zrb **4.13.0** · Claude Code **2.1.346**
 >
 > **Legend**
 > - ✅ **Fully supported** — identical or functionally equivalent
@@ -12,52 +12,89 @@
 > - ❌ **Not supported** — absent
 > - 🔵 **Zrb-only** — Zrb has it; Claude Code does not
 >
-> **Reading note**: a shared ✅ rarely means *identical*. Claude Code is a managed, single-vendor product spanning terminal, desktop, web, IDE, Slack and cloud. Zrb is a self-hosted, any-provider Python framework in which the agent is one task type inside a DAG engine. The same capability is therefore reached by different mechanisms with different edges, and each section names that difference rather than stopping at "both have it".
+> **Reading note**: a shared ✅ rarely means *identical*. Claude Code is a managed, single-vendor product spanning terminal, desktop, web, mobile, IDE, Slack and cloud. Zrb is a self-hosted, any-provider Python framework in which the agent is one task type inside a DAG engine. The same capability is reached by different mechanisms with different edges, and each section names that difference rather than stopping at "both have it".
+
+---
+
+## What changed since the previous analysis (Zrb 3.0.0)
+
+The previous edition compared Zrb 3.0.0. Forty-odd Zrb releases and a large stretch of Claude Code releases later, the picture moved on both sides.
+
+**Gaps Zrb closed**
+
+| Former gap | Closed by | Version |
+| --- | --- | --- |
+| No auto-mode classifier | Shell risk judge: a conversation-blind small-model verdict per `Shell` call, optional auto-approve of "safe" commands | 3.39–3.41, 4.11 |
+| No cost view | `/usage [session\|today\|week\|all]` with per-model cost, cache share, per-tool, per-component, compaction and resume cost | 3.26–4.12 |
+| Rewind off by default | `LLM_REWIND_ENABLED` defaults **on** | 3.8.0 |
+| Background work was poll-only | A finished `Shell(background=True)` wakes the session that started it | 3.31.0 |
+| No inter-agent messaging | `SendMessageToSubagent` / `SendMessageToParent`, steered into the live run or queued | 3.16.0 |
+| Memory off by default, heavy to adopt | Journal replaced by an always-on memory store with reviewer/recall hooks | 3.33.0 |
+| Limited runtime configuration | `/set <NAME> <value>` changes any setting live | 3.14.0 |
+| No goal loop | `CreateGoal`/`UpdateGoal`/`ReadGoal` + finish-nudge judge + `/goal` | 4.9–4.10 |
+| No agent browser | Playwright `Browser*` tools with a URL guard | 4.7.0 |
+| Claude plugins only from a plain dir | Marketplace checkouts, installed plugins, claude.ai-synced skills, `$CLAUDE_CONFIG_DIR` | 3.38.0 |
+| `Read` could not show images | `Read` returns PNG/JPEG/GIF/WebP to the model | 3.23.0 |
+
+**Gaps Claude Code opened (or widened)**
+
+- **Auto mode became the default** starting mode in terminal and VS Code, with a prose-configured classifier covering *every* action, not just shell.
+- **Claude Ship**: `/ship`, `/steward`, `/autofix-pr`, Claude Approvals (`.claude/approvals.yml`), automatic GitHub Code Review, `ultrareview` in the cloud.
+- **Artifact templates**: Design, Slides, Docs, Sheets, Whiteboards, Motion, Data; `/design`, `/design-sync`, connector-backed pages, comment auto-reply.
+- **Agent view and background sessions**: `claude agents`, `--bg`, `/background`, `/fork`, a `daemon` supervisor, cross-session `SendMessage`/`ListAgents`.
+- **Workflows** went from feature to platform: saved workflows, plugin-shipped workflows, `ultracode` effort, up to 256 concurrent agents.
+- **Hooks** grew to ~35 events and five handler types (`command`, `http`, `mcp_tool`, `prompt`, `agent`).
+- **Mods**: JavaScript plugin modules that add panes, bands, status lines and themes.
+- **Channels** (Telegram, Discord, iMessage) push external events into a running session.
+
+**Claims in the old edition that were simply wrong** (corrected here): Zrb already had an `acceptEdits`-style mode on Shift+Tab, per-fan-out `isolate_worktree`, Mermaid/KaTeX rendering in TUI and web, an external diff-editor on `Edit` approval, a `prompt` hook handler type, and the agent `prompt` hook was never a "matcher kind". `zrb llm please` is a natural-language-to-shell helper, not a one-shot chat. All module paths in the old edition predate the 4.0.0 layer split (`zrb.llm.{contracts,capabilities,engine,orchestration,presentation}`, ADR-0144).
 
 ---
 
 ## Table of Contents
 
 1. [Distribution & Surfaces](#1-distribution--surfaces)
-2. [CLI Interface & Flags](#2-cli-interface--flags)
-3. [Interactive Terminal Mode](#3-interactive-terminal-mode)
+2. [CLI & Headless Mode](#2-cli--headless-mode)
+3. [Interactive Terminal](#3-interactive-terminal)
 4. [Slash Commands & Custom Commands](#4-slash-commands--custom-commands)
-5. [Memory & Project Context](#5-memory--project-context)
-6. [Hooks](#6-hooks)
-7. [MCP & Connectors](#7-mcp--connectors)
-8. [Subagents & Delegation](#8-subagents--delegation)
-9. [Agent Teams & the Workflow Runtime](#9-agent-teams--the-workflow-runtime)
-10. [Skills](#10-skills)
-11. [Plugins & Marketplace](#11-plugins--marketplace)
-12. [Permission Modes & Approval](#12-permission-modes--approval)
-13. [Auto Mode (Safety Classifier)](#13-auto-mode-safety-classifier)
-14. [Settings & Configuration](#14-settings--configuration)
-15. [Built-in Tools](#15-built-in-tools)
-16. [Tool-Definition Weight & Deferred Loading](#16-tool-definition-weight--deferred-loading)
-17. [IDE Integration](#17-ide-integration)
-18. [Sessions, Checkpointing & Rewind](#18-sessions-checkpointing--rewind)
-19. [Web UI & HTTP API](#19-web-ui--http-api)
-20. [Artifacts & Published Pages](#20-artifacts--published-pages)
-21. [Design & Data Visualization](#21-design--data-visualization)
-22. [Code Review & Security Tooling](#22-code-review--security-tooling)
-23. [GitHub / CI Integration](#23-github--ci-integration)
-24. [Sandboxing](#24-sandboxing)
-25. [Remote Control, Cloud & Channels](#25-remote-control-cloud--channels)
-26. [Scheduling & Loops](#26-scheduling--loops)
-27. [Worktree Isolation](#27-worktree-isolation)
-28. [Rate Limiting, Usage & Cost](#28-rate-limiting-usage--cost)
-29. [Platform Support](#29-platform-support)
-30. [LSP & Code Intelligence](#30-lsp--code-intelligence)
-31. [Compaction & Prompt Caching](#31-compaction--prompt-caching)
-32. [Prompt Composition & Model Adaptation](#32-prompt-composition--model-adaptation)
-33. [Voice Input](#33-voice-input)
-34. [Multimodal & Attachments](#34-multimodal--attachments)
-35. [Provider Coverage & Resilience](#35-provider-coverage--resilience)
-36. [Todos & Background Work](#36-todos--background-work)
-37. [Task Automation Framework](#37-task-automation-framework)
-38. [Editor Features (Vim, Diff Viewer)](#38-editor-features-vim-diff-viewer)
-39. [Feedback, Telemetry & Onboarding](#39-feedback-telemetry--onboarding)
-40. [Summary & Roadmap](#40-summary--roadmap)
+5. [Project Instructions](#5-project-instructions)
+6. [Persistent Memory](#6-persistent-memory)
+7. [Hooks](#7-hooks)
+8. [MCP & Connectors](#8-mcp--connectors)
+9. [Subagents & Delegation](#9-subagents--delegation)
+10. [Teams, Workflows & Cross-Session Messaging](#10-teams-workflows--cross-session-messaging)
+11. [Skills](#11-skills)
+12. [Plugins, Marketplace & Mods](#12-plugins-marketplace--mods)
+13. [Permission Modes & Rules](#13-permission-modes--rules)
+14. [Auto Mode vs the Shell Judge](#14-auto-mode-vs-the-shell-judge)
+15. [Settings & Configuration](#15-settings--configuration)
+16. [Built-in Tools](#16-built-in-tools)
+17. [Deferred Tool Loading](#17-deferred-tool-loading)
+18. [IDE Integration](#18-ide-integration)
+19. [Checkpointing, Rewind & Sessions](#19-checkpointing-rewind--sessions)
+20. [Web UI, HTTP API & SDK](#20-web-ui-http-api--sdk)
+21. [Artifacts & Docs](#21-artifacts--docs)
+22. [Design & Data Visualization](#22-design--data-visualization)
+23. [Code Review & Security Tooling](#23-code-review--security-tooling)
+24. [GitHub, CI & PR Automation](#24-github-ci--pr-automation)
+25. [Sandboxing](#25-sandboxing)
+26. [Remote Control, Cloud & Channels](#26-remote-control-cloud--channels)
+27. [Scheduling, Loops & Goals](#27-scheduling-loops--goals)
+28. [Worktree Isolation](#28-worktree-isolation)
+29. [Usage, Cost & Rate Limiting](#29-usage-cost--rate-limiting)
+30. [Platform Support](#30-platform-support)
+31. [LSP & Code Intelligence](#31-lsp--code-intelligence)
+32. [Compaction, Context & Prompt Caching](#32-compaction-context--prompt-caching)
+33. [Prompt Composition & Output Styles](#33-prompt-composition--output-styles)
+34. [Voice, Speech & Embodiment](#34-voice-speech--embodiment)
+35. [Multimodal & Attachments](#35-multimodal--attachments)
+36. [Provider Coverage & Resilience](#36-provider-coverage--resilience)
+37. [Todos, Tasks & Background Work](#37-todos-tasks--background-work)
+38. [Browser & Computer Use](#38-browser--computer-use)
+39. [Task Automation Framework](#39-task-automation-framework)
+40. [Editor Features (Vim, Diff)](#40-editor-features-vim-diff)
+41. [Feedback, Telemetry & Onboarding](#41-feedback-telemetry--onboarding)
+42. [Summary & Roadmap](#42-summary--roadmap)
 
 ---
 
@@ -65,51 +102,55 @@
 
 ### Claude Code
 
-A managed product with five first-party surfaces: the terminal CLI, a desktop app (macOS/Windows), a web app (`claude.ai/code`), IDE extensions (VS Code, JetBrains), and a Slack integration (Claude Tag, `/install-slack-app`). Sessions can run locally, in a cloud environment, or be dispatched from a phone to the desktop. A subscription or API billing relationship is required; models are Anthropic's only.
+A managed product with many first-party surfaces: the terminal CLI; a desktop app (macOS, Windows, Linux, WSL) with a Code tab; the web app at `claude.ai/code` running cloud sessions; VS Code and JetBrains extensions; iOS/Android apps (`/mobile`); Claude Tag (`@Claude` in Slack channels, org-governed); Claude in Chrome; GitHub Actions / GitLab CI; and self-hosted environments and runners (`claude self-hosted-runner`). Sessions run locally, in Anthropic's cloud or on a self-hosted pool, and move between them (`--cloud`, `/teleport`, Remote Control). Requires a claude.ai login or a provider account (Anthropic API, Bedrock, Vertex, Foundry, Claude Platform on AWS).
 
 ### Zrb
 
-Two surfaces: the terminal TUI (`prompt_toolkit`) and a self-hosted web UI (`zrb server start`) with an HTTP/SSE chat API. Distributed as a PyPI package (`pip install zrb`) plus install scripts; runs anywhere Python runs, including Termux. No account, no subscription, no telemetry — the user brings their own API key or points at a local Ollama.
+Two first-party surfaces: the terminal TUI (`prompt_toolkit`, `llm/presentation/ui/default/`) and a self-hosted web UI (`zrb server start`) with an HTTP/SSE chat API (`runner/chat/`). Distributed through PyPI with provider extras, `install.sh`, `install.ps1` and a Docker image (`stalchmst/zrb`); runs anywhere Python 3.11–3.14 runs, including Termux.
+
+Beyond those two, Zrb is a **pluggable UI framework** rather than a fixed product: `SimpleUI` → `EventDrivenUI` → `BaseUI` let a project put the agent behind Telegram, Discord or anything else (runnable `examples/chat-telegram/`, `chat-sse/`, `chat-minimal-ui/`), `MultiUI` fans one conversation across several of them at once, and **chat triggers** turn any async source into user turns. 🔵 A **face-server page** (3.40–4.2, `LLM_FACE_SERVER_URL`) lets a browser page — typically a phone — carry the microphone, speaker, camera and a typed-input box. No account, no subscription, no telemetry.
 
 **Status**: 🟡 **Partially supported**
 
-**Difference that matters**: this is the root fork in the road, and most later sections are downstream of it. Claude Code's surfaces are products the vendor operates; Zrb's are code the user runs. Zrb can never match the desktop/IDE/Slack/cloud footprint without becoming a hosted service, and Claude Code can never be `pip install`-ed into a private network with a self-hosted model.
+**Difference that matters**: still the root fork in the road. Claude Code's surfaces are products the vendor operates and connects (start on a phone, finish in the terminal). Zrb's are code the user runs and can re-skin; its surfaces are *libraries* for building surfaces. Zrb will not match desktop/IDE/Slack/mobile/cloud without becoming a hosted service; Claude Code cannot be `pip install`-ed into an air-gapped network with a local model.
 
 ---
 
-## 2. CLI Interface & Flags
+## 2. CLI & Headless Mode
 
 ### Claude Code
 
-Roughly seventy flags on `claude`: `-p/--print`, `--output-format`, `--input-format`, `--model`, `--fallback-model`, `--resume`, `--continue`, `--max-turns`, `--append-system-prompt`, `--permission-mode`, `--allowedTools`/`--disallowedTools`, `--add-dir`, `--mcp-config`, `--settings`, `--worktree`/`-w`, `--tmux`, `--sandbox`, `--remote-control`, `--channels`, `--agents`, `--session-id`, `--verbose`, `--debug`, plus subcommands (`claude mcp`, `claude config`, `claude plugin`, `claude remote-control`, `claude update`, `claude doctor`).
+Roughly 80 flags plus a subcommand tree: `-p/--print`, `--output-format text|json|stream-json`, `--input-format`, `--json-schema`, `--max-turns`, `--max-budget-usd`, `--bare`, `--permission-mode`, `--permission-prompt-tool`, `--allowedTools`/`--disallowedTools`/`--tools`, `-c`/`-r`/`--fork-session`/`--session-id`/`-n`, `-w/--worktree`, `--bg`, `--cloud`, `--remote-control`, `--channels`, `--effort`, `--model`, `--fallback-model`, `--advisor`, `--agent(s)`, `--plugin-dir`, `--settings`, `--setting-sources`, `--mcp-config`, `--strict-mcp-config`, `--system-prompt(-file)`, `--append-system-prompt(-file)`, `--add-dir`, `--from-pr`, `--include-hook-events`. Subcommands: `mcp`, `plugin`, `auth`, `agents`, `attach`, `logs`, `daemon`, `doctor`, `import`, `remote-control`, `ultrareview`, `auto-mode`, `gateway`, `purge`, `update`.
 
 ### Zrb
 
-`zrb llm chat` exposes seven inputs, each of which becomes a `--flag` automatically because Zrb derives CLI flags from a task's `Input` list: `--message`, `--model`, `--session`, `--yolo`, `--attach`, `--interactive`, `--sandbox`. `zrb llm please` is a one-shot variant. The wider CLI is the whole task tree (`zrb <group> <task>`) — `zrb config explain`, `zrb git changelog generate`, `zrb server start`, `zrb cron parse`, and ~25 built-in utility groups. Unrecognized flags now error rather than being silently discarded, and an unresolved subcommand suggests the closest name.
+`zrb llm chat` (also top-level `zrb chat`) now has **14 inputs**, each auto-derived into a flag: `--message` (falls back to piped stdin), `--model`, `--session`, `--yolo` (bool or a tool list such as `Write,Edit`), `--attach`, `--interactive`, `--sandbox`, `--voice`, `--volume`, `--thinking`, `--profile`, `--memory`, `--finish-nudge`, `--judge` (`on|off|auto-approve`). The last seven (3.41.0) write into `CFG` before the session starts (`builtin/llm/chat_flags.py`). Headless use is `zrb chat --message … --interactive false` or a pipe. `zrb please` is a different tool — natural language to a single shell command, copied to the clipboard.
+
+The wider CLI is the whole task tree: `util` (encode/hash/jwt/json/`cron`…), `http`, `git` (`changelog generate`, `subtree`, branch pruning), `llm`, `python`, `todo`, `shell`, `setup`, `searxng`, `config explain`, `memory migrate`, `remote run|check`, `server`. Unknown flags error.
 
 **Status**: 🟡 **Partially supported**
 
-**Difference that matters**: Zrb's flag surface is *generated*, so it is narrow by construction — the engine has `max_request_per_run`, permission rulesets, prompt overrides and history processors, but they are reachable only from `zrb_init.py` or the environment, not from a flag. Claude Code's flags are hand-written and cover its whole engine. Closing this is wiring, not invention: each missing flag is an `Input` plus a passthrough.
+**Difference that matters**: Zrb's flags are *generated* from task inputs, so the interactive knobs are covered and the scripting knobs are not. Missing for headless/CI use: `--max-turns` (engine has `LLM_MAX_REQUEST_PER_RUN`, env-only), `--system-prompt`/`--append-system-prompt`, `--continue`/`--resume` by recency, structured `--output-format json|stream-json`, `--json-schema`, `--permission-mode`, `--allowed-tools`/`--disallowed-tools` (only `--yolo <tools>`), `--add-dir`, `--max-budget-usd`, and `zrb mcp …`.
 
-**Effort to close**: **Low** (1 week) for `--max-turns`, `--system-prompt`/`--append-system-prompt`, `--resume`, `--continue`, `--output-format json`, `--permission-mode`, `--allowed-tools`/`--disallowed-tools`, `--add-dir`.
+**Effort to close**: **Low** (1 week) — each is an `Input` plus a passthrough to machinery that exists; `stream-json` reuses the SSE event shape.
 
 ---
 
-## 3. Interactive Terminal Mode
+## 3. Interactive Terminal
 
 ### Claude Code
 
-Full-screen terminal REPL: streaming output, Shift+Tab permission-mode cycling, Ctrl+T task list, Esc-Esc rewind, `@`-mention file completion, image paste, a thinking-block display, a context/usage indicator, vim mode, and a configurable keybinding file (`~/.claude/keybindings.json`) with chord support.
+Classic or full-screen renderer (`/tui`), `~/.claude/keybindings.json` with ~30 contexts and chords (`/keybindings`), vim editor mode via `/config`, Shift+Tab mode cycling, Esc-Esc rewind, Ctrl+T todo list, Ctrl+O transcript, Ctrl+R history, Ctrl+B background, Ctrl+G external editor, message queueing, Meta+P/O/T model/fast/thinking, configurable status line (`/statusline`), themes (`/theme`, custom and plugin themes), `/focus`, `/btw`, `/recap`, prompt suggestions.
 
 ### Zrb
 
-A `prompt_toolkit` application with streaming output, collapsible thinking and text blocks, markdown rendering, an agent picker, arrow-key choice selection, message editing, a sub-agent activity panel, a token/context indicator (input/output/cache-read/context size), and a `dark`/`light` theme knob (`ZRB_THEME`) that colors the TUI, markdown and CLI from one setting. Keybindings include `s-tab`, `c-c`, `c-d`, `c-j`, `c-k`, `c-o`, `c-v`, `c-y`, `c-space`, `tab`, arrows and `escape`; output-pane bindings handle scrollback. Redirection (`>`), inline shell (`!`), and completion for files, models, skills and commands.
+`prompt_toolkit` application with streaming, collapsible thinking/text blocks (Ctrl+O), markdown with table rules, Mermaid rendered as Unicode art (`termaid`), docked panels (3.29.0), a status bar (working timer, running tools, sandbox/judge badges, the hook holding the turn, goal badge `🎯 2/3`), and `ZRB_THEME`. Shift+Tab cycles `normal → accept_edits → plan` (Tab on Termux). 🔵 **Mid-turn steering**: queued messages are read at checkpoints, Up recalls a queued message, Ctrl+X drops it, **Ctrl+G injects it into the running turn** (or moves a running shell/delegation aside). 🔵 **Sub-agent picker**: Down on empty input lists live sub-agents; the pane switches to that sub-agent's transcript and typed messages go to it. `/btw` side-question panel, `@` file completion, `@agent` mention, argument completion for `/set`, `/load`, `/usage` and others, pasted file paths become attachments, Up recalls messages across sessions.
 
 **Status**: 🟡 **Partially supported**
 
-**Difference that matters**: the core loop is at parity and Zrb's thinking/text collapse and sub-agent panel are arguably richer. The gaps are a user-editable keybinding file, vim mode, and a Ctrl+T-style task overview.
+**Difference that matters**: the loop is at parity, and Zrb's steering and sub-agent picker are richer than anything Claude Code exposes in a single session. Gaps: a user-editable keybinding file, vim mode, a configurable status line, Esc-Esc rewind and an external-editor key for the prompt.
 
-**Effort to close**: **Medium** (2–3 weeks) — a keybindings JSON layer over `prompt_toolkit` (1 wk), vim mode via `prompt_toolkit`'s existing vi bindings (1–2 wk).
+**Effort to close**: **Medium** (2–3 weeks) — a keybindings JSON layer over the existing binding table (1 wk), `prompt_toolkit` vi mode (≤1 wk), a status-line template knob (2–3 d).
 
 ---
 
@@ -117,11 +158,11 @@ A `prompt_toolkit` application with streaming output, collapsible thinking and t
 
 ### Claude Code
 
-~60 built-in commands (`/help`, `/clear`, `/compact`, `/config`, `/cost`, `/usage`, `/model`, `/agents`, `/permissions`, `/diff`, `/export`, `/resume`, `/rewind`, `/mcp`, `/hooks`, `/doctor`, `/status`, `/artifacts`, `/tasks`, `/workflows`, `/skill-doctor`, `/loop`, `/schedule`, …) plus user- and project-defined commands as markdown files under `.claude/commands/` with frontmatter (`allowed-tools`, `argument-hint`, `model`, `disable-model-invocation`), `$ARGUMENTS`/`$1` substitution, `@file` references and `` !`cmd` `` shell injection. Plugins contribute namespaced commands.
+~100 commands, now unified with skills (legacy `.claude/commands/*.md` still read). Built-ins include `/plan`, `/model`, `/effort`, `/fast`, `/permissions`, `/mcp`, `/memory`, `/hooks`, `/agents`, `/tasks`, `/workflows`, `/rewind`, `/branch`, `/fork`, `/subtask`, `/resume`, `/clear`, `/compact`, `/context`, `/usage` (`/cost`, `/stats`), `/export`, `/copy`, `/share`, `/voice`, `/output-style`, `/sandbox`, `/remote-control`, `/teleport`, `/schedule`, `/goal`, `/advisor`, `/init`, `/doctor`, `/changelog`, `/restart`, plus bundled skills (`/code-review`, `/simplify`, `/security-review`, `/ship`, `/steward`, `/loop`, `/design`, `/dataviz`, `/fewer-permission-prompts`, `/skill-doctor`, `/eval-builder`, …). Custom commands support `$ARGUMENTS`/`$N`/`$name`, `@file`, `` !`cmd` `` and frontmatter.
 
 ### Zrb
 
-Sixteen command families, each an alias list configurable via `CFG.LLM_UI_COMMAND_*`, so the whole command vocabulary is rebindable (and white-labelable):
+**21 command families** in `config/mixins/llm_ui_commands.py`, each a comma-list env knob (so the whole vocabulary is rebindable and white-labelable), plus 5 in feature mixins:
 
 | Family | Default aliases |
 | --- | --- |
@@ -131,792 +172,827 @@ Sixteen command families, each an alias list configurable via `CFG.LLM_UI_COMMAN
 | info | `/info`, `/help` |
 | save / load | `/save` — `/load`, `/resume` |
 | rewind | `/rewind` |
-| yolo | `/yolo` |
-| redirect | `>`, `/redirect` |
-| exec | `!`, `/exec` |
-| model | `/model` |
-| btw | `/btw` |
-| plan | `/plan` |
-| copy | `/copy` |
-| voice | `/voice`, `/v` |
-| photo | `/photo`, `/p` |
+| yolo · sandbox · judge | `/yolo` · `/sandbox` · `/judge` |
+| redirect · exec | `>`, `/redirect` · `!`, `/exec` |
+| model · set | `/model` · `/set` |
+| btw · plan · copy | `/btw` · `/plan` · `/copy` |
+| usage · goal · todo · volume | `/usage` · `/goal` · `/todo` · `/volume` |
+| dictation · hands-free | `/voice`, `/v` · `/handsfree` |
+| camera · screenshot · speech | `/photo`, `/p` · `/screenshot`, `/ss` · `/speech` |
 
-Custom commands are built from skills and markdown files, resolved through `llm/custom_command/`, and wrapped in `PRE_COMMAND`/`POST_COMMAND` hooks. Per ADR-0093 a slash command is always *offered* — an unavailable one explains why rather than silently sending its text to the model.
+Custom commands come from user-invocable skills and programmatic `CustomCommand`/`ActionCommand` objects (`orchestration/custom_command/`), with `$ARGUMENTS`, `$1`, `$name`, `${name:-default}` substitution and `@path` expansion; `ActionCommand` runs Python without an LLM turn (3.9.0). Per ADR-0093 an unavailable command explains why rather than leaking its text to the model.
 
 **Status**: 🟡 **Partially supported**
 
-**Difference that matters**: Zrb's set is smaller but every alias is a config knob, which Claude Code's is not. Missing management commands are the ones whose underlying capability already exists and is simply not fronted: `/clear`, `/config`, `/permissions`, `/export`, `/status`, `/mcp`, `/hooks`, `/agents`, `/diff`, `/cost`.
+**Difference that matters**: `/cost` is now covered by `/usage` and `/config` largely by `/set`. Still missing: `/clear`, `/context`, `/permissions`, `/export`, `/status`, `/mcp`, `/hooks`, `/agents`, `/diff`, `/fork`/`/branch`, `/doctor`; no loader for `.claude/commands/*.md`; no `` !`cmd` `` injection.
 
-**Effort to close**: **Low** (1 week) — each is a handler over machinery that already exists.
-
----
-
-## 5. Memory & Project Context
-
-### Claude Code
-
-Two layers. **Project instructions**: `CLAUDE.md` at user (`~/.claude/`), project, and directory scope, with `@import` of other files and a `CLAUDE.local.md` for uncommitted personal notes. **Persistent memory**: a file-based per-project memory directory, one fact per file with typed frontmatter (`user` / `feedback` / `project` / `reference`), `[[wikilink]]` cross-references, and a `MEMORY.md` index loaded into every session; relevant memories are surfaced mid-conversation as system reminders.
-
-### Zrb
-
-**Project instructions**: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and `README.md` are discovered by an upward directory walk, split into project-scope (a mandated read) and user-scope (`~`-level docs presented as cross-project preferences, explicitly *not* project rules), and injected as a `Project Context` section. No `@import`, no `.local.md` variant.
-
-**Persistent memory**: 🔵 a structured **journal** (`llm/tool/journal.py`, `journal_write.py`) — typed Insight and Activity entries in a git-backed directory, bidirectional backlinks, an index file with a character cap, `SearchJournal` / `WriteJournalNote` / `LogActivity` / `DeleteJournalNote` tools, an auto-search that surfaces relevant entries per turn (`LLM_JOURNAL_AUTO_SEARCH_ENABLED`), a HUD that renders recent entries into live context, and a compliance hook that checks a turn produced an entry when it should have. The whole subsystem is gated by `LLM_JOURNAL_ENABLED`, enforced by the four tools simply not being registered — there is no prompt section describing the protocol.
-
-**Status**: ✅ **Fully supported** (different shape; Zrb advantage on structure, gap on `@import`/`.local`)
-
-**Difference that matters**: Claude Code's memory is a flat bag of one-fact files whose recall is a relevance match against descriptions. Zrb's journal is a *linked graph* with typed entries, backlinks, git history and an auto-search hook — closer to a lab notebook than a preference store, and it gets version-controlled with the project. Claude Code's advantage is that memory writing is a first-class always-on behavior with an explicit taxonomy; Zrb's is off by default and heavier to adopt.
-
-**Effort to close**: **Low** (3–4 days) for `CLAUDE.local.md` and `@import` expansion in the project-context section.
+**Effort to close**: **Low** (1–1.5 weeks) — handlers over existing machinery, plus a small markdown-command loader that reuses the skill command factory.
 
 ---
 
-## 6. Hooks
+## 5. Project Instructions
 
 ### Claude Code
 
-~14 lifecycle events — `PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Notification`, `Stop`, `SubagentStop`, `SessionStart`, `SessionEnd`, `PreCompact`, `PostCompact`, `PermissionRequest`, plus worktree and task events — configured in `settings.json` with `command` and `http` handler types, tool-name/glob/regex matchers, `if`/`once` conditions, `statusMessage`, and a JSON stdin payload the hook can answer with a decision object (`allow`/`deny`/`ask`, `additionalContext`).
+`CLAUDE.md` (or `AGENTS.md`) at managed, user, project and directory scope; `@import` of other files; `CLAUDE.local.md` for personal uncommitted notes; `.claude/rules/` with `paths`-scoped rule files; `claudeMdExcludes`; `/memory` to edit; `/init` to generate.
 
 ### Zrb
 
-Sixteen events, defined in `llm/hook/types.py`:
-
-`PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `UserPromptSubmit`, `PreCommand`, `PostCommand`, `PreCompact`, `PostCompact`, `SessionStart`, `SessionEnd`, `Stop`, `StopFailure`, `SubagentStart`, `SubagentStop`, `Notification`, `PermissionRequest`.
-
-Matchers cover `equals`, `contains`, `glob`, `regex`, plus `agent`, `command` and `prompt` matcher kinds. Handler types are `command` (Claude-compatible: same JSON stdin payload, same tool-name matchers, so `.claude/` command hooks are drop-in) and `agent` — 🔵 a hook that *is an LLM agent*, wired through a registration seam (`hook/agent_hook_registry.py`) so the hook manager does not import the agent stack it is imported by. Programmatic hooks attach directly to `BaseTask` and `LLMTask`.
-
-**Status**: 🟡 **Partially supported** — arguably a superset on control, a gap on transport
-
-**Difference that matters**: Zrb has three events Claude Code does not (`PostToolUseFailure`, `StopFailure`, `SubagentStart`) and a handler type Claude Code does not (an agent as a hook, used for the journal-compliance check). What is missing is the `http` handler, the `if`/`once`/`statusMessage` modifiers, and worktree/task lifecycle events.
-
-**Effort to close**: **Low–Medium** (1 week) — `http` handler (2 d), modifiers (2 d), the remaining events (2–3 d).
-
----
-
-## 7. MCP & Connectors
-
-### Claude Code
-
-Full MCP client: `stdio`, `sse`, `streamable-http` and WebSocket transports; OAuth for remote servers; server-provided **resources** (`@server:resource`) and **prompts** (surfaced as slash commands); `claude mcp add/list/remove`, `--mcp-config`, project/user/local scopes, `/mcp` management UI. First-party OAuth connectors ship for Asana, Atlassian, Box, Canva, Figma, HubSpot, Intercom, Linear, Notion and monday.com, and are host-designated as first-party (which grants them privileges a self-described server never gets).
-
-### Zrb
-
-`llm/tool/mcp.py` reads `.mcp.json`-style config from several locations, merges it, expands `${ENV_VAR}` references, and creates one toolset per server. Transports: **stdio** (`command`/`args`/`env`) and **HTTP** (`url`). Every toolset is `defer_loading()`-ed so a large third-party server does not inflate the prompt, and results are capped against a per-request token budget (`cap_mcp_result` / `frame_mcp_result`) with configurable retries.
+`AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and `README.md` are found by an upward walk (`capabilities/prompt/claude.py`). Since 3.32.0 the instruction files are **inlined** into a "Workspace Instructions" block, most specific first, within a 24 000-byte budget (`LLM_PROJECT_INSTRUCTIONS_MAX_BYTES`); README-type files are listed under "Documentation Files Found"; home-level files go under "User-Level Guidance" as cross-project preferences. A file that is only `@path` pointers (e.g. `CLAUDE.md` → `@AGENTS.md`) is recognized and skipped when its target is already inlined. Symlinked and hard-linked instruction files are refused. The built-in `init` skill generates an `AGENTS.md`.
 
 **Status**: 🟡 **Partially supported**
 
-**Difference that matters**: Zrb covers the two transports that matter for local and self-hosted servers and adds result capping Claude Code does not advertise — a third-party server cannot blow the context window. Missing: OAuth, SSE/WebSocket, resources, prompts-as-commands, a management CLI/UI, and any notion of a trusted first-party connector.
+**Difference that matters**: Zrb treats instruction files as an *attack surface* — link refusal, a byte budget, and since 4.9.0 general `@path` expansion is deliberately neutralized. Claude Code treats them as a *composition language* — imports, local overrides, path-scoped rules. Gaps: `CLAUDE.local.md`, `.claude/rules/` with `paths`, and a safe `@import` (bounded, inside-repo only).
 
-**Effort to close**: **Medium** (2–3 weeks) — SSE/WS (3 d), OAuth (1 wk), resources + prompts (1 wk), `zrb mcp add/list/remove` (2 d).
+**Effort to close**: **Low** (3–5 days).
 
 ---
 
-## 8. Subagents & Delegation
+## 6. Persistent Memory
 
 ### Claude Code
 
-The `Agent` tool with named agent types defined in `.claude/agents/*.md` frontmatter (`description`, `tools`, `model`, `isolation: worktree|remote`). A `fork` type inherits the parent's full context. Agents run in the background with completion notifications; `ListAgents` enumerates reachable agents and `SendMessage` continues one with its context intact. Natural-language auto-delegation routes work to a matching agent without an explicit call, and `/agents` provides a management UI.
+Auto memory: a per-repository directory (shared across worktrees) of one-fact markdown files with typed frontmatter (`user`/`feedback`/`project`/`reference`), `[[wikilink]]` cross-references and a `MEMORY.md` index loaded each session; relevant memories surface as system reminders. Toggled by `autoMemoryEnabled`; directory by `autoMemoryDirectory`; edited with `/memory`.
 
 ### Zrb
 
-`SubAgentManager` loads `*.agent.md` definitions from user, project and plugin roots. Frontmatter: `name`, `description`, `model`, `tools`, `agents` — and the definition object also carries `disallowed_tools`, `inherit_sections`, `agent_instance` and `agent_factory` for programmatic agents.
+The 3.0-era journal is **gone** (removed 3.33.0, ADR-0138), replaced by a memory store in `llm/contracts/memory/`:
 
-- **`DelegateToAgent`** — synchronous delegation, and fans out via its `tasks` argument for parallel sub-agents (capped by `LLM_MAX_PARALLEL_DELEGATIONS`). Loaded eagerly rather than deferred, because its schema carries the sub-agent roster and a model that must search before it can see which agents exist mostly does not delegate at all.
-- **`DelegateToAgentBackground`** + **`GetDelegationResult`** — background delegation with a live-context provider that reports running delegations every turn.
-- **`SearchAgent`** — the on-demand window onto the roster beyond `LLM_MAX_AGENTS_IN_ROSTER` (10).
-- Sub-agents inherit the caller's permission policy, sandbox and approval channel through ContextVars; delegate tools are filtered out of sub-agents so they cannot recurse; read-only agents are name-gated at tool resolution; sub-agent history is persisted and pruned; a sub-agent activity panel renders in the TUI.
+- **Tools**: `SearchMemory`, `Remember`, `Forget` (auto-approved).
+- **Layout**: `facts/<id>.md` (one ≤160-char claim per subject; kinds `fact` and `loop` — an open loop), `diary/<date>.md`, `week/`, `log/`, and a rendered `core.md` capped at `LLM_MEMORY_CORE_MAX_CHARS` (4 000; an overflowing write is refused). Retired claims keep a reason (`wrong`/`stale`/`done`). Text with prompt-injection markers is refused.
+- **Storage**: one per-user store (`~/.zrb/llm-notes/memory-v1`), owner-only permissions, git-backed (`LLM_MEMORY_GIT_ENABLED`).
+- **Built-in hooks**: `memory_reviewer` (Stop: a small model writes what the turn taught), `memory_recall` (UserPromptSubmit: lexical recall injected as context, no model call), `memory_week` (weekly one-sentence note).
+- **On by default** (`LLM_MEMORY_ENABLED=on`, `--memory` per run); `/usage` reports memory stats; `zrb memory migrate` converts old notes.
+
+**Status**: ✅ **Fully supported** (different shape)
+
+**Difference that matters**: Claude Code's memory is written by the main model following an instruction, per repository. Zrb's is written by a dedicated **reviewer hook** after each turn, is per *user* across projects, has a bounded core plus diary/week tiers and explicit retirement reasons, and recall costs no model call. Claude Code's per-repo scoping and `MEMORY.md` index are simpler to inspect; Zrb's is more disciplined about size and staleness but has no per-project partition.
+
+**Effort to close**: **Low** (3–5 days) for an optional per-project scope tag on facts.
+
+---
+
+## 7. Hooks
+
+### Claude Code
+
+~35 events: `SessionStart`, `Setup`, `SessionEnd`, `UserPromptSubmit`, `UserPromptExpansion`, `Stop`, `StopFailure`, `Interrupt`, `PreToolUse`, `PermissionRequest`, `PermissionDenied`, `PostToolUse`, `PostToolUseFailure`, `PostToolBatch`, `PreSkillShellCommand`, `MessageDisplay`, `SubagentStart`, `SubagentStop`, `TaskCreated`, `TaskCompleted`, `TeammateIdle`, `InstructionsLoaded`, `ConfigChange`, `CwdChanged`, `DirectoryAdded`, `FileChanged`, `WorktreeCreate`, `WorktreeRemove`, `PreCompact`, `PostCompact`, `PreModelSwitch`, `PostModelSwitch`, `Elicitation`, `ElicitationResult`, `Notification`. Handler types: `command`, `http`, `mcp_tool`, `prompt`, `agent` (experimental). Modifiers: `if` (a permission rule), `once`, `async`, `asyncRewake`, `statusMessage`, `timeout`, `onFailure`. Decision JSON with `permissionDecision`, `updatedInput`, `additionalContext`, `retry`. Admin controls: `allowManagedHooksOnly`, `allowedHttpHookUrls`.
+
+### Zrb
+
+**18 events** (`capabilities/hook/contracts/types.py`): `SessionStart`, `UserPromptSubmit`, `PreCommand`, `PostCommand`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `PermissionResolved` (3.29.0), `Notification`, `Stop`, `StopFailure`, `PreCompact`, `PostCompact`, `SessionEnd`, `SubagentStart`, `SubagentStop`, `Emotion` (3.22.0).
+
+**Three handler types**: `command` (Claude-compatible JSON stdin, so `.claude/settings.json` command hooks are drop-in), `prompt` (`PromptHookConfig`: template, system prompt, model, temperature) and 🔵 `agent` — a full LLM agent with `tools`, `auto_approve`, `render_policy`, `output_type`, `read_paths` (a sandbox read allow-list, 4.11.0). Matcher operators `equals`, `not_equals`, `contains`, `regex`, `glob`, `starts_with`, `ends_with` (each with `case_sensitive`); Claude-format `matcher` strings are mapped to per-event fields. Config: `async`, `enabled`, `timeout`, `env`, `priority`; `add_hook(…, index=)` slot placement (4.6.0); `updatedInput` replaces the tool input (4.2.0). Sources: built-in plugin, plugin dirs, `~/.claude`/`~/.zrb`, project dirs, `settings(.local).json`, and skill frontmatter `hooks:`. Built-in hooks: memory reviewer/recall/week and the finish-nudge Stop judge.
 
 **Status**: 🟡 **Partially supported**
 
-**Difference that matters**: the delegation *mechanics* are at parity or better — Zrb's policy/sandbox inheritance, `disallowed_tools` subtraction and roster capping have no direct Claude Code analogue. What is missing is **auto-delegation** (the model is told about agents but the harness never routes to one on its own), **`isolation:` per agent**, an inter-agent `SendMessage` channel, and an `/agents` UI.
+**Difference that matters**: Claude Code now has every event Zrb used to have exclusively, plus ~20 more (config, cwd, file, worktree, task, model-switch, elicitation). Zrb keeps `PreCommand`/`PostCommand`, `PermissionResolved` and `Emotion`, and its agent hooks are production-grade (they run the memory reviewer and finish gate by default). Missing: `http` and `mcp_tool` handlers, `if`/`once`/`statusMessage`/`asyncRewake`, worktree/task/cwd/file/config/model-switch events.
 
-**Effort to close**: **Medium** (2–3 weeks) — auto-delegation + `/agents` (2 wk), `isolation: worktree` on definitions (1 wk, after §27).
+**Effort to close**: **Low–Medium** (1–2 weeks) — `http` handler (2 d), modifiers (2–3 d), the events whose triggers already exist in Zrb (worktree, model switch, cwd, config via `/set`) (3–5 d).
 
 ---
 
-## 9. Agent Teams & the Workflow Runtime
+## 8. MCP & Connectors
 
 ### Claude Code
 
-Two orchestration layers above single delegation. **Agent teams**: multiple named agents (local sessions, teammates, or cloud sessions) addressable by name through `SendMessage`, each holding its own context, coordinating on a shared task. **The `Workflow` tool**: a JavaScript orchestration script — `agent()`, `parallel()`, `pipeline()`, `phase()`, typed schemas, `resumeFromRunId` caching — that deterministically fans dozens of agents out and pipelines their results, running in the background with `/workflows` for live progress and a per-session size guideline. Both are explicitly opt-in because of their token cost.
+Full MCP client: HTTP (recommended), stdio, SSE (deprecated, auto-fallback), WebSocket. Scopes local/project/user/plugin/claude.ai with precedence; OAuth (`/mcp`, `claude mcp login`); resources via `@` mentions and resource tools; prompts as commands; `list_changed`; MCP tasks; long calls auto-backgrounded; managed allow/deny lists. First-party connectors (Docs, Notion, Linear, Asana, Atlassian, Figma, Canva, Box, HubSpot, Intercom, monday.com) added with `claude mcp add --web`.
 
 ### Zrb
 
-No teams, no workflow runtime, no inter-agent messaging. The building blocks exist and are strong — a DAG engine with cycle detection, `DelegateToAgent(tasks=[...])` for fan-out, `DelegateToAgentBackground` for detached runs, and `LLMTask` so any agent is a node in a pipeline — but there is no script-driven orchestrator and no way for two running agents to address each other.
+`capabilities/tool/mcp.py` reads `mcp-config.json` files (Claude's `mcpServers` format) from home down to the cwd, merges them and expands `${VAR}`/`${VAR:-default}`. Transports: **stdio** and **URL** — the latter via FastMCP, giving Streamable HTTP or SSE for `/sse` URLs. A `prefix` key namespaces tool names (3.20.0). 🔵 **Config provenance**: a config file that appears or changes after first load is refused until restart (3.10.0), and editing it from the agent is a hard ask (4.0.0). Every toolset is deferred; results are capped against a token budget and framed as untrusted data; a `purpose` argument is injected into every MCP tool schema and stripped before forwarding.
+
+**Status**: 🟡 **Partially supported**
+
+**Difference that matters**: Zrb is stricter about what MCP config it trusts and what MCP output it lets into context. It lacks OAuth and custom headers, WebSocket, resources, prompts-as-commands, MCP tasks, a `zrb mcp add/list/remove` CLI, an `/mcp` view, and any connector catalogue.
+
+**Effort to close**: **Medium** (2–3 weeks) — headers + OAuth (1 wk), resources + prompts (1 wk), CLI + `/mcp` (2–3 d).
+
+---
+
+## 9. Subagents & Delegation
+
+### Claude Code
+
+`Agent` tool with definitions in `.claude/agents/*.md`: `name`, `description`, `tools`, `disallowedTools`, `model`, `permissionMode`, `maxTurns`, `skills`, `mcpServers`, `hooks`, `memory`, `background`, `effort`, `isolation: worktree`, `color`, `initialPrompt`, `omitClaudeMd`. Built-in types (Explore, Plan, general-purpose, claude-code-guide, web-fetch, statusline-setup). Fork mode (inherits context) on by default; custom sub-agents run in the background by default; Ctrl+B backgrounds a foreground run; `/subtask`; `SendMessage` resumes a stopped sub-agent; nesting depth 3, 20 concurrent; `/agents` UI.
+
+### Zrb
+
+`SubAgentManager` loads `*.agent.md`, `AGENT.md`, plain `.md` inside `agents/` (Claude layout), and Python `AGENT.py`/`*.agent.py` exporting a definition, a pydantic-ai `Agent` or a factory. Parsed frontmatter: `name`, `description`, `model`, `tools`, `disallowedTools`, `inherit_sections`. Built-ins: `generalist`, `code-reviewer`, `researcher`.
+
+- **`DelegateToAgent`** — one tool for sync and background (`background=True`) and parallel fan-out (`tasks=[…]`, capped by `LLM_MAX_PARALLEL_DELEGATIONS`), with a structured brief (`deliverable`, `task`, `non_goals`, `additional_context`). 🔵 Each fan-out task may set **`isolate_worktree`**; a clean worktree is removed, a dirty one kept and reported.
+- **`GetDelegationResult`**, **`SearchAgent`** (roster beyond `LLM_MAX_AGENTS_IN_ROSTER`).
+- **`SendMessageToSubagent`** / **`SendMessageToParent`** (3.16.0) — two-way, steered into a live run or queued; the user can also address a sub-agent directly from the TUI picker. A send-now key moves a running sync delegation to the background (3.29.0).
+- Sub-agents inherit permission policy, sandbox and approval channel through ContextVars; delegate tools are stripped so they cannot recurse; history persisted and pruned.
+
+**Status**: 🟡 **Partially supported**
+
+**Difference that matters**: Zrb's delegation mechanics — policy/sandbox inheritance, structured briefs, per-task worktree isolation, two-way messaging, user-addressable sub-agents — match or exceed Claude Code's. The gap is *definition expressiveness*: no `isolation`, `permissionMode`, `maxTurns`, `skills`, `mcpServers`, `hooks`, `memory`, `background` or `effort` in frontmatter, no fork-with-full-context type, no nesting, and no `/agents` UI.
+
+**Effort to close**: **Medium** (2 weeks) — map the missing frontmatter keys onto existing per-call options (1 wk), a fork type (3 d), `/agents` (2 d).
+
+---
+
+## 10. Teams, Workflows & Cross-Session Messaging
+
+### Claude Code
+
+Three layers above single delegation. **Workflows**: the `Workflow` tool runs a JavaScript script (`agent()`, `parallel()`, `pipeline()`, `phase()`, schemas, `resumeFromRunId`) in the background; up to 256 concurrent agents; saved workflows in `.claude/workflows/` and plugins; `/workflows` live view; `ultracode` effort. **Agent teams** (experimental): a lead, teammates, a shared task list and mailboxes. **Agent view and cross-session messaging**: `claude agents`, background sessions, a `daemon`, `ListAgents`/`SendMessage` across local, cloud and Remote-Control sessions; Claude Projects coordinates many cloud sessions.
+
+### Zrb
+
+No workflow runtime, no teams, no cross-session addressing. The building blocks are stronger than at 3.0: a DAG engine, parallel fan-out with a single background handle, a live sub-agent session registry, parent↔child messaging, `MultiUI` + triggers, goals with a finish gate, and `LLMTask` so any agent is a pipeline node.
 
 **Status**: ❌ **Not supported**
 
-**Difference that matters**: this is the largest genuine capability gap. Zrb can *fan out* (parallel delegation) and *chain* (the DAG), but a Zrb pipeline is authored in Python ahead of time by a developer, whereas a Claude Code workflow is authored by the model at request time and resumes from cached agent results. The Zrb DAG is closer to Airflow; the Workflow tool is closer to a map-reduce the agent writes for itself.
+**Difference that matters**: still the largest engine gap. A Zrb pipeline is authored in Python ahead of time by a developer; a Claude Code workflow is authored by the model at request time, resumes from cached agent results, and can be saved and shipped in a plugin. Zrb's messaging is a parent–child tree inside one process; Claude Code's is a namespace across sessions and machines.
 
-**Effort to close**: **High** (6–10 weeks) for a workflow runtime over the existing DAG + background delegate; **Very High** (2–3 months) for teams, which need a session-addressing protocol Zrb has no substrate for.
-
----
-
-## 10. Skills
-
-### Claude Code
-
-`SKILL.md` files with frontmatter (`name`, `description`, `allowed-tools`, `model`, `user-invocable`, `disable-model-invocation`, `argument-hint`, `paths`, `context`) discovered from `~/.claude/skills/`, `.claude/skills/`, and plugins. A skill loads its instructions into the turn, or runs in a subagent and returns a result. `/skill-doctor` and `claude plugin eval` audit skill quality. First-party skills ship for artifacts, design, dataviz, code review, security review, config, scheduling, and API reference.
-
-### Zrb
-
-`SKILL.md` **or `SKILL.py`** files, discovered from the same `.claude/`-compatible layout plus Zrb's own roots and plugin directories. Recognized frontmatter includes `name`, `description`, `allowed-tools`, `argument-hint`, `model`, `user-invocable`, `disable-model-invocation`, `context`, `agent`, `agents`, `skills`, `hooks`, `plugins`, `fork`. `ActivateSkill` loads one on demand; `SearchSkill` is the window onto the catalogue beyond `LLM_MAX_SKILLS_IN_CATALOG` (10). Skills also become custom slash commands.
-
-Built-in content is split four ways (ADR-0054): `core_skills/` (always-on methodology baseline — `core-coding`, `core-design`, `core-diagram`, `core-research`, `core-writing`), `skills/` (utility, gated by `LLM_ENABLE_BUILTIN_SKILLS` — `debug`, `git-summary`, `init`, `refactor`, `research`, `review`, `skill-creator`, `testing`), `core_agents/` (`generalist`), and `agents/` (gated by `LLM_ENABLE_BUILTIN_AGENTS` — `code-reviewer`, `researcher`). The toggles suppress only *optional built-in* content; user, project and plugin skills always load.
-
-**Status**: ✅ **Fully supported** (Zrb advantage on governance and `SKILL.py`)
-
-**Difference that matters**: Zrb reads Claude Code's skill layout as-is, adds executable Python skills, and adds a governance split Claude Code does not have — a user can disable the vendor's opinionated utility skills without losing their own. What Claude Code has that Zrb does not is `paths` scoping, `` !`cmd` `` injection, and the skill-quality tooling (`/skill-doctor`, `plugin eval`).
-
-**Effort to close**: **Low** (1 week) for the frontmatter gaps.
+**Effort to close**: **High** (6–10 weeks) for a model-authored workflow runtime over the DAG and fan-out; **Very High** (2–3 months) for cross-session addressing.
 
 ---
 
-## 11. Plugins & Marketplace
+## 11. Skills
 
 ### Claude Code
 
-A packaged plugin format bundling skills, agents, commands, hooks and MCP servers; installable from a marketplace; `claude plugin` CLI with install/list/eval; namespaced invocation (`plugin:skill`); `/reload-plugins`.
+`SKILL.md` with frontmatter `name`, `description`, `when_to_use`, `argument-hint`, `arguments`, `disable-model-invocation`, `user-invocable`, `allowed-tools`, `disallowed-tools`, `model`, `effort`, `context: fork`, `agent`, `background`, `hooks`, `paths`, `shell`. Substitutions (`$ARGUMENTS`, `${CLAUDE_SKILL_DIR}`, `${CLAUDE_SESSION_ID}`, …), `` !`cmd` `` injection, up to six skills per message, `skillOverrides`, `/skills`, `/reload-skills`, `/skill-doctor` (context cost and usage), `claude plugin eval` (graded eval suites).
 
 ### Zrb
 
-Plugin *consumption* only: `scan_plugin_dirs` walks `plugins/` directories and picks up their `skills/` (and agent) content, so a Claude Code plugin's skills and agents load. There is no packaging format, no install command, no marketplace, no namespacing, and no reload.
+`capabilities/skill/manager.py` discovers `SKILL.md`, 🔵 `SKILL.py`, and flat `*.skill.md`/`*.skill.py` from built-ins, `~/.claude`/`~/.zrb`, the project walk, plugin dirs, claude.ai-synced skills (`skills/synced/<bucket>/`, 3.38.0) and extra dirs. Parsed frontmatter: `name`, `description`, `disable-model-invocation`, `user-invocable`, `argument-hint`, `allowed-tools`, 🔵 `preload` (dependency skills render first, 3.26.0), `model`, `context`, `agent`, `hooks`. `ActivateSkill`/`SearchSkill`; activated skills are **re-attached after compaction** (3.26.0); user-invocable skills become slash commands. Built-ins: five `core-*` skills and `debug`, `git-summary`, `init`, `refactor`, `research`, `review`, `skill-creator`, `testing`.
+
+**Status**: 🟡 **Partially supported** (downgraded from ✅)
+
+**Difference that matters**: discovery and Claude-layout compatibility are excellent. But **`allowed-tools`, `model`, `context: fork` and `agent` are parsed and then never consumed** — a Claude skill that relies on them loads in Zrb and silently runs with the wrong tools, model or context. That is a correctness gap, not just a missing feature. Also missing: `paths`, `effort`, `` !`cmd` ``, `${CLAUDE_SKILL_DIR}`-style variables, and skill-quality tooling.
+
+**Effort to close**: **Low–Medium** (1–2 weeks) — enforce the four parsed keys (1 wk; `context: fork` reuses `DelegateToAgent`), add `paths` + `` !`cmd` `` (3 d), a `zrb llm skill lint` (2 d).
+
+---
+
+## 12. Plugins, Marketplace & Mods
+
+### Claude Code
+
+`claude plugin install|enable|disable|list|validate|configure|eval|marketplace`, `/plugin`, `/reload-plugins`; the `claude-plugins-official` marketplace; manifest `.claude-plugin/plugin.json` with `skills/`, `commands/`, `agents/`, `hooks/`, `.mcp.json`, `.lsp.json`, `monitors/`, `bin/`, `output-styles/`, `themes/`, `workflows/`, and `userConfig`. Namespaced `plugin:skill`. **Mods**: JavaScript modules that add panes, a band, a status line and themes, written with `/plugin-authoring`.
+
+### Zrb
+
+Consumption only, but of the real layouts: a plugin checkout, every plugin a marketplace checkout publishes (`marketplace.json` sources, path-escape-checked), and installed plugins through `installed_plugins.json` (3.38.0); the installed copy wins on conflicts. A plugin contributes **skills and agents**; hooks are read from each plugin root's `hooks.json`/`hooks/`. No `zrb plugin` command, no namespacing, no reload, no plugin MCP servers, commands, LSP servers, output styles or workflows.
+
+Zrb's native extension unit remains `zrb_init.py`: arbitrary Python that can add tools, hooks, UIs, triggers, prompt sections, live-context providers, voice services and tasks — more powerful than a manifest, but not packaged or distributable.
 
 **Status**: 🟡 **Partially supported**
 
-**Effort to close**: **Medium** (1–2 weeks) — a manifest + `zrb plugin add/list/remove` + reload. A marketplace is a hosting problem, not a code problem.
+**Difference that matters**: Claude Code plugins are a distribution format with a marketplace and a UI extension API; Zrb reads the skills and agents out of them and leaves the rest. Users who install a Claude plugin for its MCP server, commands or hooks get part of it.
+
+**Effort to close**: **Medium** (2–3 weeks) — plugin `.mcp.json` + `commands/` + namespacing (1 wk), `zrb plugin add|list|remove` over git (1 wk), reload (2–3 d). Mods have no meaningful analogue in a `prompt_toolkit` app beyond `zrb_init.py`.
 
 ---
 
-## 12. Permission Modes & Approval
+## 13. Permission Modes & Rules
 
 ### Claude Code
 
-Named modes cycled with Shift+Tab: `default` (ask), `acceptEdits`, `plan`, `bypassPermissions`. `settings.json` carries `permissions.allow`/`deny`/`ask` rules with tool-and-argument matchers (`Bash(git diff:*)`), `additionalDirectories`, and a `/permissions` UI. Hooks can intercept at `PermissionRequest`. `/fewer-permission-prompts` mines transcripts to propose an allowlist.
+Modes `default`, `acceptEdits`, `plan`, `auto` (now the default start mode in terminal and VS Code), `dontAsk` (deny anything that would prompt), `bypassPermissions`; Shift+Tab cycle, `--permission-mode`, `permissions.defaultMode`. Rules `Tool` / `Tool(specifier)` in allow/ask/deny lists (`Bash(git push *)`, `Edit(src/**)`, `WebFetch(domain:…)`, `mcp__server__tool`, `Workflow(name)`), at every settings scope, plus `additionalDirectories`, `/add-dir`, `/permissions` with "Recently blocked" tab, and admin locks.
 
 ### Zrb
 
-A **capability-tagged permission engine**. Every tool is tagged with a `Capability` — `read`, `edit`, `execute`, `network`, `delegate`, `meta`, or `unknown` — and `CFG.LLM_PERMISSIONS` accepts either a shorthand (`allow` / `ask` / `deny`) or a comma-separated `key:action` list where the key is a tool name, a capability, or `*`. Untagged tools resolve to `unknown` and are denied in plan mode, which is deliberately safe-by-default for third-party and MCP tools; a test (`test_every_registered_tool_carries_a_known_capability`) fails if a *built-in* tool is left untagged.
-
-On top of that: two agent modes (`BUILD` / `PLAN`) with `EnterPlanMode`/`ExitPlanMode` tools registered only in interactive sessions; a `yolo` setting that is `true`, `false`, or a *selective* frozenset of tool names (`--yolo Write,Edit`); Shift+Tab mode cycling; tool policies that inspect arguments (`bash_safe_command_policy` auto-approves read-only git subcommands and routes `commit`/`push`/`reset` to the user — which is why that rule never has to appear in the prompt); argument formatters and response handlers; and an approval channel abstraction (`TerminalApprovalChannel`, `NullApprovalChannel`, `MultiplexApprovalChannel`) that sub-agents inherit through a ContextVar. `permissions=` and `sandbox=` are first-class constructor arguments on the task.
-
-**Status**: 🟡 **Partially supported** — a stronger engine, a thinner presentation
-
-**Difference that matters**: Zrb's model is *capability-first*, Claude Code's is *pattern-first*. Zrb can say "deny everything that touches the network" in four characters; Claude Code needs to enumerate tools. Conversely Claude Code can say `Bash(git diff:*)` declaratively, where Zrb needs a tool policy in Python. The gaps are named presets (`acceptEdits`, `bypassPermissions` as words), a `--permission-mode` flag, a `/permissions` UI, and argument-level rules in config rather than code.
-
-**Effort to close**: **Low** (3–5 days) for presets + the flag; **Low–Medium** (1 week) for argument-pattern rules in `LLM_PERMISSIONS`.
-
----
-
-## 13. Auto Mode (Safety Classifier)
-
-### Claude Code
-
-An operating mode in which a safety classifier evaluates each proposed action, letting low-risk work proceed unprompted while routing genuinely risky actions to the user. It also steers *how* work is done — in auto mode the harness pushes file reads, searches and edits through Bash rather than the dedicated tools.
-
-### Zrb
-
-No classifier. The enforcement substrate exists — the capability engine, tool policies with argument inspection, and the FS/OS sandbox — but the decision is always rule-based, never model-judged.
-
-**Status**: ❌ **Not supported**
-
-**Difference that matters**: rules are predictable and auditable; a classifier is adaptive and catches cases no rule anticipated. Zrb's `bash_safe_command_policy` is the closest thing: a hand-written allowlist doing statically what the classifier does dynamically.
-
-**Effort to close**: **High** (4–6 weeks) — a small-model classifier layered onto `PermissionPolicy`, plus the evaluation set to trust it.
-
----
-
-## 14. Settings & Configuration
-
-### Claude Code
-
-Layered JSON: enterprise → user (`~/.claude/settings.json`) → project (`.claude/settings.json`) → local (`.claude/settings.local.json`), merged by scope, covering permissions, hooks, env, model, MCP servers, statusline, editor mode, and feature toggles. `/config` for interactive editing, `claude config` on the CLI, and an `update-config` skill for structured edits.
-
-### Zrb
-
-A single `CFG` singleton composed from 20 mixins, exposing **242 `EnvField` knobs** with a flat access surface (`CFG.FOO` regardless of owning mixin). Each field declares a type, a default (or `default_factory`), a doc string, nullability, and optional env aliases. 🔵 `zrb config explain` prints every knob with its doc, current value and source. The whole env prefix is configurable, so the tool can be white-labeled. Configuration channels are three (ADR-0091): environment variables, `zrb_init.py` (Python — where tools, hooks, prompts, policies and UIs are wired), and constructor arguments. `ZRB_INIT_STRICT` makes a failed init source fatal for CI; a broken init file is reported by file, line and exception type. `CFG` assignments fail fast on unknown names.
+A capability-tagged engine (`capabilities/permission/`): every tool carries `read`/`edit`/`execute`/`network`/`delegate`/`meta` (enforced by a test). `LLM_PERMISSIONS` takes `allow|ask|deny` or a `key:action` list; Python `Rule(key, action, arg_pattern=…)` adds argument globs over paths, commands, patterns, URLs and agent names, failing closed when a deny rule cannot judge. Modes on Shift+Tab: `normal → accept_edits → plan`, plus `yolo` (all or a tool list) and `custom`. Since 3.34.0 a **default-approve level** sits under user rules (memory, `ReadToolResult`, messaging, `EnterWorktree`, dry-run rename); 🔵 **hard asks** (4.0.0, ADR-0146) — a sandbox escape or an MCP-config write can never be auto-approved by anything. Documented precedence: always-approve → tool policy → permission policy → default-approve → yolo → shell judge → `PermissionRequest` hook → channel. Approval prompts show the call's `purpose`.
 
 **Status**: 🟡 **Partially supported**
 
-**Difference that matters**: Zrb's config is *discoverable* in a way Claude Code's is not — `config explain` is a genuine advantage, and `zrb_init.py` can express things no JSON file can (a custom tool, a model-routing function, a prompt section). What is missing is scoped JSON files: there is no per-project settings file merged over a user file, so team-shared configuration means committing a `zrb_init.py` and per-user overrides mean environment variables.
+**Difference that matters**: the engines are comparable in power; Zrb's has stronger fixed floors (hard asks) and capability tags, Claude Code's has the better *surface* — a rule syntax in config files, a `dontAsk` mode for CI, and a UI to inspect blocks. Missing in Zrb: `--permission-mode`, `dontAsk`, argument patterns in the env/config string (Python only), `/permissions`, `--add-dir`.
 
-**Effort to close**: **Low–Medium** (1 week) — a JSON layer resolved user → project → local and merged *under* the env vars, so precedence stays explicit-over-ambient.
+**Effort to close**: **Low** (1 week) — parse `Tool(pattern)` in `LLM_PERMISSIONS` into the existing `Rule`, add `dontAsk` and the flag, a read-only `/permissions`.
 
 ---
 
-## 15. Built-in Tools
+## 14. Auto Mode vs the Shell Judge
 
 ### Claude Code
 
-Roughly forty-five tools. File and search: `Read` (images, PDFs with page ranges, notebooks), `Write`, `Edit`, `Glob`, `Grep`, `NotebookEdit`. Execution: `Bash` (with `run_in_background`), `Monitor`, `TaskOutput`, `TaskStop`. Web: `WebFetch`, `WebSearch`. Orchestration: `Agent`, `ListAgents`, `SendMessage`, `Workflow`, `Skill`, `ToolSearch`. Control: `EnterPlanMode`, `ExitPlanMode`, `EnterWorktree`, `ExitWorktree`, `AskUserQuestion`, `EndConversation`, `TodoWrite` (deprecated). Scheduling: `CronCreate`, `CronDelete`, `CronList`, `ScheduleWakeup`. Product surface: `Artifact`, `DesignSync`, `ReportFindings`, `SendFeedback`, `ShareOnboardingGuide`, `PushNotification`, `RemoteTrigger`, `LSP`. Plus MCP connectors.
+Auto mode puts a classifier in front of **every action**. By default it trusts the working directory and the repo's remotes; rules are prose in `autoMode.{environment,allow,soft_deny,hard_deny}` with `$defaults` splicing, read only from user/managed/flag settings (never project). `claude auto-mode defaults|config|critique|reset`, `/auto-mode-setup`, a `PermissionDenied` hook, a server-side review layer, and fail-closed behavior in `-p` (exit 1 when an action could not be checked). Recent releases extended it to hook-script edits, sandboxed Bash and browser/simulator MCP actions.
 
 ### Zrb
 
-Forty-one tool names across ~33 modules, registered and capability-tagged in `llm/common_tools.py`:
+🔵-shaped **shell judge** (`engine/agent/shell_judge.py`, ADR-0141, 3.39–3.41): one small-model call per `Shell` command returning a structured `safe`/`caution`/`dangerous` verdict with a reason; deliberately **blind to the conversation** (sees only command, cwd, sandbox flag, dirty-file count) so a prompt injection cannot argue for itself; since 4.11 it can `Read` the script the command runs. Timeouts and over-long commands are `unknown`. `LLM_SHELL_JUDGE_ENABLED` and `…_AUTO_APPROVE_ENABLED` (both off by default), `/judge`, `--judge off|on|auto-approve`. It ranks below every explicit rule, hook `ask` and hard ask, and is documented as "not a security boundary".
 
-| Group | Tools |
-| --- | --- |
-| File | `Read`, `Write`, `Edit`, `LS`, `Glob`, `Grep`, `RM`, `MV` |
-| Analysis | `AnalyzeFile`, `AnalyzeCode` |
-| Execution | `Shell`, `MonitorProcess`, `RunZrbTask`, `ListZrbTask` |
-| Web | `WebSearch`, `WebFetch` |
-| LSP (8) | `LspFindDefinition`, `LspFindReferences`, `LspGetDiagnostics`, `LspGetDocumentSymbols`, `LspGetHoverInfo`, `LspGetWorkspaceSymbols`, `LspListServers`, `LspRenameSymbol` |
-| Plan / control | `TodoWrite`, `TodoRead`, `EnterPlanMode`, `ExitPlanMode`, `AskUserQuestion`, `ReadToolResult` |
-| Worktree | `EnterWorktree`, `ExitWorktree`, `ListWorktrees` |
-| Journal | `SearchJournal`, `WriteJournalNote`, `LogActivity`, `DeleteJournalNote` |
-| Skills / agents | `ActivateSkill`, `SearchSkill`, `SearchAgent`, `DelegateToAgent`, `DelegateToAgentBackground`, `GetDelegationResult` |
+**Status**: 🟡 **Partially supported** (upgraded from ❌)
 
-Registration is **conditional and per-run**: LSP tools appear only when a language server is installed (a `shutil.which` scan), worktree tools only inside a git repo, plan-mode and `AskUserQuestion` only in interactive sessions, journal tools only when `LLM_JOURNAL_ENABLED`, and `ReadToolResult` only when spill is on. Every one of those gates is a factory re-evaluated at each agent build, so toggling a knob mid-session takes effect on the next run.
+**Difference that matters**: same idea, different blast radius. Claude Code's classifier is a default-on policy layer over all tools with user-written prose rules; Zrb's judge is an opt-in advisor for shell only, with a stronger anti-injection design (no conversation in its prompt). Extending it to `Write`/`Edit` outside the repo, `WebFetch` and MCP calls, plus prose allow/deny rules, would close most of the gap.
 
-🔵 Beyond the roster: **tool-result spill** (ADR-0089) — a result over `LLM_MAX_TOOL_RESULT_CHARS` is written to a `0700` local store with symlink/`..`/absolute-path escape rejection, and the model gets a preview plus a `ReadToolResult` handle rather than a truncation. MCP results are capped against a token budget. Also a RAG builder (`create_rag_from_directory`) and PDF text extraction shared by `Read`, the attachment pipeline and `WebFetch`.
+**Effort to close**: **Medium** (3–4 weeks).
+
+---
+
+## 15. Settings & Configuration
+
+### Claude Code
+
+JSON settings at managed, user, project and local scope (`~/.claude/settings.json`, `.claude/settings.json`, `.claude/settings.local.json`, managed policy), `--settings`, `--setting-sources`; ~250 top-level keys (~40 managed-only); hundreds of env vars; `/config`.
+
+### Zrb
+
+**407 `EnvField` knobs** across **25 config mixins** (`src/zrb/config/mixins/`), documented in `docs/configuration/`, all `ZRB_`-prefixed with a configurable prefix (white-label). Every switch is named `*_ENABLED` (3.35.0); retired names print their replacement (`config/retired.py`). `zrb config explain [keyword]` (4.8.0), `/set <NAME> <value>` live in-session (3.14.0), `zrb_init.py` for code, constructor arguments for embedders, `ZRB_INIT_STRICT` fail-fast loading.
 
 **Status**: 🟡 **Partially supported**
 
-**Difference that matters**: the *coding-agent* tool surface is at parity, and Zrb's LSP block, spill store, `RunZrbTask` and journal tools have no Claude Code equivalent. The absences are all product-surface tools — `Artifact`, `DesignSync`, `ReportFindings`, `SendFeedback`, `ShareOnboardingGuide`, `PushNotification`, `RemoteTrigger`, `Workflow`, `SendMessage`, `ListAgents` — plus `NotebookEdit` and page-ranged PDF reads.
+**Difference that matters**: Zrb has more knobs and better discoverability per knob; Claude Code has *layered files* with merge rules and an enterprise-managed tier. A team cannot commit a Zrb settings file other than code (`zrb_init.py`) or a `.env` the shell loads.
 
-**Effort to close**: **Low** (3–4 days) for `NotebookEdit` and PDF page ranges. The product-surface tools are covered in their own sections.
+**Effort to close**: **Low** (1 week) — a user/project/local JSON (or TOML) layer resolved under env vars.
 
 ---
 
-## 16. Tool-Definition Weight & Deferred Loading
+## 16. Built-in Tools
 
 ### Claude Code
 
-Deferred tools are listed by name in system reminders with no schema; `ToolSearch` fetches full definitions on demand by keyword or `select:Name` before a tool can be called. This keeps a large tool roster off every request.
+58 tools: `Read` (text, images, PDFs, notebooks), `Write`, `Edit`, `NotebookEdit`, `Glob`, `Grep`, `Bash`, `PowerShell`, `Monitor`, `WebFetch`, `WebSearch`, `Agent`, `Skill`, `Workflow`, `SendMessage`, `ListAgents`, `SubagentHandback`, `ToolSearch`, `TaskCreate/Get/List/Update/Stop`, `ScheduleWakeup`, `CronCreate/List/Delete`, `RemoteTrigger`, `EnterPlanMode`, `ExitPlanMode`, `AskUserQuestion`, `EnterWorktree`, `ExitWorktree`, `Artifact`, `PushNotification`, `LSP`, `SendFeedback`, `SendUserFile`, `ShareOnboardingGuide`, `ReportFindings`, MCP resource tools, plugin/skill catalogue tools, `EndConversation`, and more.
 
 ### Zrb
 
-The same technique, from the other direction. Since pydantic-ai serializes every registered tool's docstring and parameter schema into every request, Zrb treats the *number of registered tools* as the only lever — hence the conditional registration above — and marks the rest `defer_loading=True` so their schemas materialize only when the provider's native tool search surfaces them: `AnalyzeCode`, `AnalyzeFile`, the worktree trio, all eight LSP tools, all four journal tools, `MonitorProcess`, `ListZrbTask`/`RunZrbTask`, plan-mode tools, and every MCP toolset. `DelegateToAgent` is the deliberate exception — its schema carries the sub-agent roster, and a model that has to search before it can see the roster mostly does not delegate at all. There is no prompt-side tool catalogue at all; what a tool does lives in its docstring, next to the schema.
+**53 tools** plus pydantic-ai's `search_tools`, registered conditionally (`engine/agent/tool_seed.py`, `orchestration/common_tools.py`, filterable by `LLM_TOOLS`):
+
+- **Always**: `Shell`, `LS`, `Glob`, `Read`, `Write`, `Edit`, `Grep`, `RM`, `MV`, `WebSearch`, `WebFetch`, `AnalyzeFile`, `AnalyzeCode`, `TodoWrite`, `TodoRead`, `CreateGoal`, `UpdateGoal`, `ReadGoal`, `MonitorProcess`, `ActivateSkill`, `SearchSkill`, `ListZrbTasks`, `RunZrbTask`.
+- **In a git repo**: `EnterWorktree`, `ExitWorktree`, `ListWorktrees`.
+- **When a language server exists**: 8 `Lsp*` tools.
+- **Interactive only**: `EnterPlanMode`, `ExitPlanMode`, `AskUserQuestion`.
+- **Memory on (default)**: `SearchMemory`, `Remember`, `Forget`.
+- **Main agent**: `DelegateToAgent`, `SearchAgent`, `GetDelegationResult`, `SendMessageToSubagent`; sub-agents get `SendMessageToParent`.
+- **Opt-in**: `ReadToolResult` (spill), five `Browser*` tools, `TakeScreenshot`, `TakePhoto`.
+
+Every acting tool takes a required `purpose` (3.37.0). `Read` shows images (3.23.0). 🔵 Lossless tool-result spill to an escape-checked store; 🔵 `RunZrbTask` makes the whole task tree callable.
+
+**Status**: 🟡 **Partially supported**
+
+**Difference that matters**: the coding core is at parity. Missing: `NotebookEdit` and notebook reads, PDF page ranges, `PowerShell`, model-callable scheduling (`Cron*`, `ScheduleWakeup`), `PushNotification`, `ReportFindings`, MCP resource tools. Product-surface tools (`Artifact`, `RemoteTrigger`, `ShareOnboardingGuide`) follow from §21/§26.
+
+**Effort to close**: **Low** (1–1.5 weeks) for notebooks, PDF ranges, `Cron*` over `Scheduler`, a desktop-notification tool, and a typed findings tool.
+
+---
+
+## 17. Deferred Tool Loading
+
+### Claude Code
+
+`ToolSearch` loads deferred tools on demand; MCP tools are the main deferred set; deferred tool names are listed in a system message so the model knows what exists.
+
+### Zrb
+
+Deferred: `AnalyzeCode`, `LspRenameSymbol`, `LspGetWorkspaceSymbols`, `ListZrbTasks`, `RunZrbTask`, `GetDelegationResult`, `SendMessageToSubagent`, and every MCP toolset. Since 4.8–4.9 the six LSP navigation tools, `AnalyzeFile` and worktree tools are visible, and on providers without native tool search the `search_tools` description names the withheld tools (`capabilities/tool/search_tool.py`). Hook agents get their tools un-deferred. `DelegateToAgent` is deliberately eager because its schema carries the roster.
 
 **Status**: ✅ **Fully supported**
 
-**Difference that matters**: functionally the same mechanism with the same rationale. Zrb additionally reasons about it as a *design constraint* — conditional registration is a token-budget decision documented in `common_tools.py`, and the journal-compliance hook strips `defer_loading` back off for the tools it names explicitly, since a hook that already knows the tool would only pay an extra round trip.
+**Difference that matters**: same mechanism; Zrb treats it as a per-provider design constraint (native tool search where the provider has it, a named catalogue where it does not).
 
 ---
 
-## 17. IDE Integration
+## 18. IDE Integration
 
 ### Claude Code
 
-VS Code and JetBrains extensions: inline diff review with per-hunk accept/reject, selection context, drag-and-drop attachments, and a panel session tied to the editor's workspace.
+VS Code (inline diffs, permission-mode indicator, worktree banner, hover rewind menu, voice) and JetBrains (diff viewer, selection sharing); `/ide`, `autoConnectIde`.
 
 ### Zrb
 
-None. The web UI is a separate application, not an editor plugin.
+None. The editor-adjacent pieces are the LSP client (§31) and the external diff editor on `Edit` approval (§40).
 
 **Status**: ❌ **Not supported**
 
-**Effort to close**: **Very High** (3–4 months per IDE) — and it competes directly with a vendor-maintained extension.
+**Effort to close**: **High** — an Agent Client Protocol (ACP) or LSP-style bridge reusing the HTTP chat API would be the cheapest route (4–6 weeks); a native extension per IDE is 3–4 months each.
 
 ---
 
-## 18. Sessions, Checkpointing & Rewind
+## 19. Checkpointing, Rewind & Sessions
 
 ### Claude Code
 
-`--resume`/`--continue`, `/resume` with a session picker, named sessions (`--session-id`), automatic checkpointing with Esc-Esc rewind and `/rewind`, and a checkpoint-based diff. Cloud sessions persist server-side.
+A checkpoint per prompt (100 kept, ~30-day sweep); `/rewind` (`/undo`, `/checkpoint`) or Esc-Esc with restore code / conversation / both / summarize-from-here; Bash-only changes not tracked. `--continue`, `--resume`, session picker, `--fork-session`, `/rename`, `/branch`, `/fork`, `/export`, `/copy`, `/share`, `claude purge`.
 
 ### Zrb
 
-`FileHistoryManager` persists conversations per named session with crash-safe writes; `/save`, `/load`, `/resume` and `--session` address them. `SnapshotManager` is a git-backed filesystem checkpointer — `take_snapshot`, `take_init_snapshot`, `list_snapshots`, `restore_snapshot`, commit messages carrying the message count so a snapshot maps back to a conversation turn, and a copy walk that skips ignored paths. `/rewind` restores one. Partial-run retry (`agent/run/partial_run.py`) resumes an interrupted run rather than restarting it. `/copy` exports the conversation. Session state is logged through `session_state_log*/`.
+Snapshots are git trees in a private bare store per directory (`capabilities/snapshot/`, ADR-0101), honoring `.gitignore`, covering nested repos, taken in the background — **on by default** since 3.8.0 (`LLM_REWIND_ENABLED`), self-disabling for huge or unwritable trees. Because they snapshot the working tree, 🔵 **shell-made changes are captured too**. `/rewind [index|sha]` restores files and conversation. `/save` and `/load`/`/resume` take a name (no picker); `/load` restores sub-agent sessions (3.16.0); conversation names are generated from the first message; goals and todos follow renames; 🔵 partial-run retry resumes an interrupted run.
 
-The one wrinkle: `LLM_ENABLE_REWIND` defaults to `off`.
+**Status**: ✅ **Fully supported**
 
-**Status**: ✅ **Fully supported** (with rewind opt-in rather than default)
+**Difference that matters**: Zrb's snapshot is more complete (shell edits included); Claude Code's session UX is better — a picker, `--continue`, fork/branch, Esc-Esc, summarize-from-here, `/export`.
 
-**Difference that matters**: mechanically equivalent, and Zrb's partial-run retry has no Claude Code analogue. The gaps are a session *picker* UI (Zrb takes a name), an Esc-Esc shortcut, and rewind being on by default.
+**Effort to close**: **Low** (1 week) — picker on bare `/load`, `--continue`, `/fork`, Esc-Esc, `/export` to markdown.
+
+---
+
+## 20. Web UI, HTTP API & SDK
+
+### Claude Code
+
+`claude.ai/code` (cloud), Remote Control from web/mobile into a local session, `claude gateway` (self-hosted SSO/policy gateway for cloud providers), and the **Agent SDK** (Python `claude-agent-sdk`, TypeScript `@anthropic-ai/claude-agent-sdk`) with the built-in tools, hooks, permissions, sessions and checkpointing. Headless `-p` with `stream-json` in/out.
+
+### Zrb
+
+🔵 `zrb server start` serves a task UI (`/ui/...`), a chat page (`/ui/chat`, with Mermaid and KaTeX) and APIs: login/logout/refresh-token, task inputs and sessions, and a chat API — `POST/GET /api/v1/chat/sessions`, `GET/POST/DELETE …/messages`, `POST …/attachments`, `GET …/approval`, `GET …/streaming` (SSE), `GET …/status`, with browser-side tool approval through `HTTPChatApprovalChannel`. Since 3.1.0 a non-loopback bind is **refused** unless auth is on with a strong password and secret (ADR-0087). The Python package itself is the SDK: `LLMTask`, `LLMChatTask`, UI base classes, approval channels, hooks and tools are public API pinned by a snapshot test.
+
+**Status**: 🔵 **Zrb advantage** on self-hosting; ✅ on SDK
+
+**Difference that matters**: Zrb gives you a server you run; Claude Code gives you a service you log into plus an SDK. Each lacks the other's shape.
+
+---
+
+## 21. Artifacts & Docs
+
+### Claude Code
+
+`Artifact` publishes HTML or markdown to a private claude.ai URL, versioned, shareable to org/folder/public with editor roles; templates for Design, Slides, Docs, Sheets, Whiteboards, Motion and Data; page databases (`db_*`), assets, comments that can be routed back to Claude with auto-reply; connector-backed pages that call MCP connectors per viewer; Claude Docs as a collaborative document connector. `/artifacts`, `Ctrl+]`.
+
+### Zrb
+
+None. The closest pieces are the web server (which could host pages) and the face-server page protocol (which is a device channel, not a publishing surface).
+
+**Status**: ❌ **Not supported**
+
+**Difference that matters**: a hosting and identity gap, not an engine gap. A self-hosted equivalent — versioned pages served from `zrb server`, a SQLite page store, comments relayed as chat triggers — is buildable, but sharing beyond the host requires the user to expose the server.
+
+**Effort to close**: **High** (6–8 weeks) for local artifacts with versions, a page DB and comment relay.
+
+---
+
+## 22. Design & Data Visualization
+
+### Claude Code
+
+`/design` drafts artboards on a Claude Design canvas published as an artifact (PNG/PDF export); `/design-sync` publishes a repo's React design system; `/slides`, `/whiteboard`, `/motion`; the `dataviz` skill with a validated palette, validator script, mark specs and interaction rules.
+
+### Zrb
+
+`core-design` is a **software-architecture** methodology (constraints → explore → decide → specify → plan), not visual design. `core-diagram` covers Mermaid class/ER/state/sequence/chart diagrams, and 🔵 those diagrams **render** — as Unicode art in the terminal (`util/cli/mermaid_diagram.py`, `termaid`) and natively in the web chat, alongside KaTeX math.
+
+**Status**: 🟡 **Partially supported** (diagrams); ❌ (visual design, dataviz)
+
+**Effort to close**: **Low** (3–5 days) for a dataviz skill; a canvas depends on §21.
+
+---
+
+## 23. Code Review & Security Tooling
+
+### Claude Code
+
+`/code-review [low…max|ultra] [--fix] [--comment] [--max-findings]` (ultra = multi-agent cloud review), `claude ultrareview --post`, `ReportFindings` typed output, `/security-review`, `/simplify` (four parallel quality agents), automatic GitHub Code Review with `REVIEW.md`, `/eval-builder` to tune review against past bugs.
+
+### Zrb
+
+The `review` skill (user-invocable only; correctness, OWASP Top 10, quality; `git diff HEAD` by default; large diffs go to the `code-reviewer` agent) with a fixed markdown report — summary, strengths, findings with severity and `file:line`, verdict. The repo's own CI runs a `review-code → submit-comment` DAG that posts the report as a single PR comment. Runtime safety aids (shell judge) are separate.
+
+**Status**: 🟡 **Partially supported**
+
+**Difference that matters**: Zrb's review is a good prompt; Claude Code's is a product with effort levels, structured findings, inline comments, `--fix`, and a review service. Missing: typed findings, effort levels, inline PR comments, `--fix`, a security-review skill and a simplify skill.
+
+**Effort to close**: **Low–Medium** (1–2 weeks) — a `ReportFindings`-style tool + `--fix`/`--comment` over `gh`/`glab` (1 wk), two skills (2–3 d), effort levels via fan-out (3 d).
+
+---
+
+## 24. GitHub, CI & PR Automation
+
+### Claude Code
+
+GitHub Actions and GitLab CI integrations; the Claude GitHub App (`/install-github-app`, `@claude` mentions); automatic Code Review on PR events; **Claude Approvals** (`.claude/approvals.yml`, custom classifiers, a PR check that can comment or approve); `/ship` (commit, push, open PR, review, watch until merged), `/steward` (watch only), `/autofix-pr` (cloud session fixes CI and review feedback).
+
+### Zrb
+
+`docs/advanced-topics/ci-cd.md` gives copy-paste templates for GitHub Actions, GitLab CI/CD and Bitbucket Pipelines over the `stalchmst/zrb` image; the repo ships a reusable `_zrb.yml` workflow (digest-pinned image, command passed by env) and a hardened `pull_request_target` review workflow (never checks out the head, enforced by a test). `gh`/`glab` are detected in the system context; there is no GitHub API code in the package beyond the review example.
+
+**Status**: 🟡 **Partially supported** (upgraded from ❌)
+
+**Difference that matters**: Zrb runs *in* CI; Claude Code also runs *around* the PR — watching checks, answering review comments, approving by policy. A Zrb `/ship`-like loop is feasible today (DAG + background wake + `gh`), but not packaged.
+
+**Effort to close**: **Medium** (2–3 weeks) — a packaged review Action (3 d), a `ship` skill + task that commits, opens a PR and polls checks/comments with background wake (1.5–2 wk). An approvals service is out of scope.
+
+---
+
+## 25. Sandboxing
+
+### Claude Code
+
+OS sandbox for `Bash`, `PowerShell` and `Monitor` on macOS, Linux and WSL2 (bubblewrap + socat on Linux): writes limited to the working directory and temp, **network limited to allowed domains** with prompts for others (`sandbox.network.allowedDomains`), credential paths unreadable by default, `excludedCommands`, `/sandbox` modes. Read/Edit/Write are governed by permission rules, not the sandbox.
+
+### Zrb
+
+`capabilities/sandbox/`: an FS policy applied to Zrb's own file tools (including `Grep`/`AnalyzeCode` per file, `(st_dev, st_ino)` containment) **and** an OS sandbox for `Shell` — bwrap on Linux (with `--unshare-pid` and private `/proc` since 4.0.0) and seatbelt on macOS. A default credential deny-read list (`~/.ssh`, `~/.aws`, `~/.kube`, `~/.config/gh`, keychains, …). `/sandbox on|off` per session (3.40.0), `LLM_SANDBOX_FALLBACK=warn|deny` elsewhere. Escaping (`run_sandboxed: false`) is a hard ask. Hook agents get a read allow-list (4.11.0). Egress hardening exists for `WebFetch` (http/https only, every redirect re-validated, loopback/metadata blocked) and for the browser (a validating CONNECT proxy) — **but shell network is unfiltered**, as documented.
+
+**Status**: 🟡 **Partially supported**
+
+**Difference that matters**: Zrb sandboxes *more* tools (its file tools obey the same policy) and has harder escape rules; Claude Code filters *network* for shell. Network is the remaining gap, and the browser's CONNECT proxy is most of the mechanism already.
+
+**Effort to close**: **Medium** (2 weeks) — `--unshare-net` + reuse the CONNECT proxy as an allowlisting egress for the shell; seatbelt network rules on macOS.
+
+---
+
+## 26. Remote Control, Cloud & Channels
+
+### Claude Code
+
+Remote Control (`/rc`, `claude remote-control`) drives a local session from web or mobile; cloud sessions on Anthropic or self-hosted infrastructure; `/teleport`; **Channels** (research preview): an MCP server pushes events into a running session — official Telegram, Discord and iMessage channels, sender allowlists, managed enablement.
+
+### Zrb
+
+`MultiUI` fans one session across backends with first-response-wins input; `MultiplexApprovalChannel` races approvals correctly (a failing UI never approves, 3.13.0); the HTTP chat API (§20); chat triggers turn any async source into turns (with attachments and approval replies). Telegram/Discord/SSE live as runnable examples rather than shipped channels. 🔵 The face-server page protocol (`AnyPageTransport`, ADR-0148) carries mic, speaker, camera and typed text from a phone; typed text becomes turns but never approvals. `zrb remote` is unrelated — SSH fleet execution (§39).
+
+**Status**: 🟡 **Partially supported**
+
+**Difference that matters**: Zrb's channel *mechanics* (triggers, multiplexed UIs and approvals) predate and match Claude Code Channels; what is missing is packaging — shipped channel implementations, a declarative channel contract, sender allowlists — and anything cloud.
+
+**Effort to close**: **Medium** (2–3 weeks) — promote the Telegram/Discord examples to opt-in built-ins with allowlists, and a WebSocket remote-control endpoint over the chat API. Cloud sessions are infrastructure, not code.
+
+---
+
+## 27. Scheduling, Loops & Goals
+
+### Claude Code
+
+`/loop [interval] [prompt]` (fixed or self-paced via `ScheduleWakeup`, `.claude/loop.md`), `CronCreate/List/Delete` (session cron, 30-day expiry), `/schedule` cloud routines, desktop scheduled tasks, and `/goal <condition>` — a small model judges the condition after each turn and keeps going until met.
+
+### Zrb
+
+`Scheduler` (a cron trigger in the DAG engine, `task/scheduler.py`, `zrb util cron parse`), not model-callable. Loop-adjacent mechanisms: **background wake** (3.31.0) — a finished background shell wakes its session, bounded by `LLM_BACKGROUND_WAKE_MAX_CONSECUTIVE`; and **goals** (4.9–4.10) — `CreateGoal`/`UpdateGoal`/`ReadGoal` set a per-session completion contract with rounds, the finish-nudge Stop judge (on by default, verdicts `done`/`unfinished`/`not-mine`) holds the turn to it, `/goal` shows it, and it follows `/save` and renames.
+
+**Status**: 🟡 **Partially supported**
+
+**Difference that matters**: goals are at parity (Zrb's is a tool-managed contract the model writes; Claude Code's is a user-stated condition). Timers are not: Zrb has no model-callable cron, no `/loop`, no self-paced wakeup, and nothing cloud-side.
+
+**Effort to close**: **Low** (1 week) — `Cron*` tools + `/loop` over `Scheduler`, delivering ticks through the same queue background wake uses.
+
+---
+
+## 28. Worktree Isolation
+
+### Claude Code
+
+`--worktree/-w` (`.claude/worktrees/<name>`, branch `worktree-<name>`, from a PR with `#1234`), `--tmux`, `EnterWorktree`/`ExitWorktree`, `isolation: worktree` on agent definitions, `.worktreeinclude`, `WorktreeCreate`/`WorktreeRemove` hooks (also replace git for other VCSs), `/batch` running 5–30 units each in its own worktree.
+
+### Zrb
+
+`EnterWorktree` (resumes an existing worktree, auto-approved), `ExitWorktree`, `ListWorktrees`, all visible in any git repo; worktrees live **outside** the checkout under `LLM_WORKTREE_DIR` (`~/.zrb/wt/<repo>-<digest>/`, 3.32.0), which the sandbox adds to writable roots; reads inside the active worktree are auto-approved; the live context lists the repo's worktrees. Fan-out tasks take `isolate_worktree` (clean ones auto-removed, dirty ones kept and reported); `zrb git` branch pruning also removes merged branches' worktrees.
+
+**Status**: 🟡 **Partially supported**
+
+**Difference that matters**: the mechanics are at parity and Zrb's fan-out isolation is effectively `/batch` without the name. Missing: `isolation:` on agent definitions, a `--worktree` launch flag (incl. from a PR), `.worktreeinclude`, and worktree hook events.
+
+**Effort to close**: **Low** (1 week).
+
+---
+
+## 29. Usage, Cost & Rate Limiting
+
+### Claude Code
+
+`/usage` (`/cost`, `/stats`): session cost, plan limits, activity; `/context`; `/insights`; usage credits; `--max-budget-usd`; `/fast` and `/effort`; prompt-cache TTL settings; OpenTelemetry cost metrics.
+
+### Zrb
+
+🔵 `/usage [session|today|week|all]` (3.26.0+): per-model runs, input/output/cache-read tokens and **cost**, prompt-cache share, per-tool usage, per-component rows (main, sub-agent, summarizer, shell judge, hooks — named since 4.12.0 — web fetch, dictation), compaction cost (ADR-0127), memory stats and the cost of resuming. Local JSONL logs per run and per request (`~/.zrb/llm-usage/`), with no prompt text. Cost comes from the provider/pydantic-ai pricing; unpriced runs show `—`. Rate limiting the caller controls: req/min, tok/min, tok/request, `Retry-After`-aware backoff, `LLM_MAX_REQUEST_PER_RUN` (300), per-request pacing (4.2.0), and a round meter that tells the model what its rounds cost (4.13.0).
+
+**Status**: ✅ **Fully supported** (upgraded from 🟡)
+
+**Difference that matters**: Zrb's usage view is more granular (per component, per hook, compaction and resume cost) and entirely local. Missing: a user-editable price map for providers pydantic-ai cannot price, a budget cap, and a `/context` breakdown.
+
+**Effort to close**: **Low** (3–5 days).
+
+---
+
+## 30. Platform Support
+
+### Claude Code
+
+macOS, Linux, Windows native (PowerShell tool), WSL/WSL2; desktop on all four; iOS/Android; computer use on macOS.
+
+### Zrb
+
+Python 3.11.5–3.14 on macOS, Linux and Windows, all three in CI (`test.yml`), `install.sh`/`install.ps1`, Docker image, 🔵 Termux with adaptive keybindings, a Termux camera backend and Termux speech. The OS sandbox falls back to `warn`/`deny` on Windows.
+
+**Status**: ✅ **Fully supported**
+
+**Difference that matters**: no mobile or desktop app, but Zrb runs *on* the phone (Termux), which Claude Code does not.
+
+---
+
+## 31. LSP & Code Intelligence
+
+### Claude Code
+
+An `LSP` tool (definitions, references, type errors) backed by code-intelligence plugins that declare servers in `.lsp.json`.
+
+### Zrb
+
+🔵 `capabilities/lsp/`: **8 tools** — `LspFindDefinition`, `LspFindReferences`, `LspGetDiagnostics`, `LspGetDocumentSymbols`, `LspGetWorkspaceSymbols`, `LspGetHoverInfo`, `LspRenameSymbol` (with dry run, auto-approved only when dry), `LspListServers` — over **24 server configurations** (21 servers + 3 legacy fallbacks), auto-detected on `$PATH`, with `LLM_LSP_PREFERRED_SERVERS`. Post-write diagnostics after every `Write`/`Edit`.
+
+**Status**: ✅ 🔵 **Zrb advantage**
+
+**Difference that matters**: Zrb ships the servers' configs and a richer tool set (workspace symbols, hover, rename); Claude Code needs a plugin per language but lets plugins add servers declaratively. Zrb could accept `.lsp.json` from plugins (§12) for symmetry.
+
+---
+
+## 32. Compaction, Context & Prompt Caching
+
+### Claude Code
+
+`/compact [instructions]`, auto-compaction near the window limit (`/autocompact`, idle compaction), `/context` grid, 1M-token windows by default on current models, `PreCompact`/`PostCompact`, prompt caching with 5-minute default and 1-hour opt-in.
+
+### Zrb
+
+Token-based two-tier summarization (`engine/summarizer/`): per-message pruning at 8 000 tokens, conversational compaction at 75% of the prompt budget (ceiling 200 000), a verbatim tail capped at 12 000 tokens, 🔵 a **verbatim archive** of what compaction replaced (3.25.0), skill bodies re-attached after compaction (3.26.0), timestamps in the summarizer transcript (4.11.0), every compaction's reason and cost logged to `/usage`. Caching: a byte-stable system prompt with volatile state isolated in a `<live-context>` block on the user turn, **plus** explicit requests — `anthropic_cache="5m"`, `openai_prompt_cache_retention="24h"` (`engine/agent/common.py`). `/compress`/`/compact` take no focus argument.
+
+**Status**: ✅ **Fully supported**
+
+**Difference that matters**: Zrb's compaction is more auditable (archive, reasons, cost); Claude Code's is more steerable (focus instructions, summarize-from-here, idle compaction, `/context`). Gap: `/compress <focus>`, `/context`.
 
 **Effort to close**: **Low** (2–3 days).
 
 ---
 
-## 19. Web UI & HTTP API
+## 33. Prompt Composition & Output Styles
 
 ### Claude Code
 
-`claude.ai/code` — a hosted web app. Nothing self-hosted.
+Output styles (Default, Proactive, Concise, Explanatory, Learning, custom markdown styles with `keep-coding-instructions`), `--system-prompt(-file)`, `--append-system-prompt(-file)`, per-sub-agent system prompts.
 
 ### Zrb
 
-🔵 A shipped, self-hosted web application (`zrb server start`): a home/node page for the task tree, a chat page with SSE streaming, task input and session APIs, JWT login/logout/refresh with configurable token expiry, browser-side tool approval, and a docs route. It binds to loopback by default and warns explicitly when bound to a non-loopback address (ADR-0087). The chat layer (`runner/chat/`) exposes `ChatSessionManager`, an SSE stream, and an HTTP API — an authorized external `POST /api/v1/chat/sessions/{id}/messages` pushes a message into a live session.
+🔵 Ordered sections (`LLM_INCLUDE_SECTIONS`: persona, principle, workflow, example, profile, system context, project context) × **per-model profiles** (`minimal`/`standard`/`capable`, with an `auto` ladder; `minimal` also drops delegate tools). Override chain per section: `{LLM_PROMPT_DIR}/{name}.md` → `ZRB_LLM_PROMPT_<NAME>` → base dir → bundled file (`.md` only; `@path` neutralized, 4.9.0). Pluggable live-context providers (time, git delta, worktrees, input source with an STT caveat, mode, goal, todos, background processes, memory). Behavior prompts for emotion, structured speech replies, batch nudging and the finish gate.
+
+**Status**: 🔵 **Zrb advantage** (composition) / 🟡 (no named output styles)
+
+**Difference that matters**: Zrb adapts the prompt to the *model's* capability; Claude Code adapts it to the *user's* preferred style. A Zrb output style is just another section override, so the gap is naming and a switch.
+
+**Effort to close**: **Low** (2–3 days) — `/style` over section overrides, plus `--system-prompt`/`--append-system-prompt` (§2).
+
+---
+
+## 34. Voice, Speech & Embodiment
+
+### Claude Code
+
+`/voice [hold|tap|off]` push-to-talk dictation, 20 languages, streamed to Anthropic; claude.ai login and a local microphone required.
+
+### Zrb
+
+🔵 A full voice stack in `llm/presentation/`, each part opt-in:
+
+- **Dictation**: `/voice` push-to-talk and `/handsfree`; backends `vosk` (default, **offline**), `openai`, `google`, `multimodal`, `sensevoice`, plus Pipecat `whisper`, `moonshine`, `funasr`; approve/deny by voice; wake words; **barge-in** (talk over Zrb) with model-free stop words and a small-model interrupt judge; macOS echo cancellation; follows device changes.
+- **Speech output**: `/speech`; `termux`, `say`, `espeak-ng`, `openai`, `gemini`, Pipecat `kokoro`, `piper`, `pocket`; reads replies, approvals and progress aloud, streamed sentence by sentence, with a voice per emotion, `/volume`, malformed-reply repair.
+- **Presets**: `LLM_VOICE=off|speak|turns|conversation`.
+- **Emotion**: six VRM labels, a reply-opening emoji stripped before display, an `Emotion` hook event that also carries the user's detected tone.
+- **Camera / screenshot**: `/photo`, `/screenshot`, agent tools `TakePhoto`/`TakeScreenshot`; a phone page can supply mic, speaker and camera.
+- Registries for STT/TTS services exported from `zrb`.
+
+**Status**: ✅ 🔵 **Zrb advantage**
+
+**Difference that matters**: Claude Code has dictation; Zrb has a conversational voice agent — offline-capable, any provider, with speech output, interruption and an embodiment hook.
+
+---
+
+## 35. Multimodal & Attachments
+
+### Claude Code
+
+`Read` handles images, PDFs (with page ranges) and notebooks; `NotebookEdit`; image paste; screenshots from Chrome and computer use.
+
+### Zrb
+
+`/attach`, `--attach`, pasted paths, triggers with attachments, `Read` on images (3.23.0), `/photo`, `/screenshot`, `BrowserScreenshot`. 🔵 **Describe-then-substitute**: when the main model is text-only, images and audio are described by `LLM_MULTIMODAL_MODEL` and the description substituted (`capabilities/tool/multimodal_describe.py`); anything else is dropped with a visible warning. Capability registry per model (image, audio, video, document input; parallel tool calls; forced tool choice) extendable via `model_capabilities.register`. Reloaded sessions show placeholders, not bytes (4.13.0).
+
+**Status**: 🟡 **Partially supported**
+
+**Difference that matters**: Zrb handles *any* model, including text-only ones; Claude Code assumes a multimodal model. Missing: PDF page ranges and Jupyter notebooks.
+
+**Effort to close**: **Low** (3–4 days).
+
+---
+
+## 36. Provider Coverage & Resilience
+
+### Claude Code
+
+Anthropic API, Claude Platform on AWS, Bedrock, Google Cloud, Microsoft Foundry and LLM gateways; Claude models only (Fable, Opus, Sonnet, Haiku generations, `[1m]` variants); `--fallback-model` / `fallbackModel` (up to 3); effort levels; advisor model.
+
+### Zrb
+
+🔵 Any provider pydantic-ai supports (OpenAI, Anthropic, Google/Vertex, Bedrock, Groq, Mistral, Cohere, xAI, Hugging Face, Ollama, any OpenAI-compatible base URL — which since 4.3.0 works without an API key). A resilience layer no single-vendor tool needs: three-step history sanitization (nil content, orphaned tool calls, role alternation); a retry loop for transient 429/5xx, prompt-too-long (drop a turn), invalid tool calls (one corrective message), missing `reasoning_content` (strip thinking), opaque 400s (collapse to text once) and stale deferred results; typed pydantic-ai errors classified first (3.26.0); empty-completion and parallel-tool-call guards; output salvage when retries run out; per-request pacing; `--thinking` across providers.
 
 **Status**: 🔵 **Zrb advantage**
 
-**Difference that matters**: Claude Code's web surface is the vendor's; Zrb's runs on the user's machine or their private network, which is the only option when the code cannot leave the building. The tradeoff is that Zrb's is a local server with no multi-device sync, sharing, or persistence beyond the host.
+**Difference that matters**: Claude Code can fall back across Claude models; Zrb can run on anything but has **no fallback chain** — a failing provider fails the run after retries.
+
+**Effort to close**: **Low** (3–5 days) for `LLM_FALLBACK_MODELS` via pydantic-ai's `FallbackModel`.
 
 ---
 
-## 20. Artifacts & Published Pages
+## 37. Todos, Tasks & Background Work
 
 ### Claude Code
 
-The `Artifact` tool publishes an HTML page to a private URL on claude.ai and redeploys to the same URL on update. Published pages can carry runtime capabilities: a small shared document database (get/list/query/set/update/str_replace/delete/batch with optimistic `if_version` concurrency and per-viewer private subtrees), an asset store for images/PDFs/fonts/text, viewer identity, the ability to ask Claude a question from the page, and the ability for the page to save new versions of itself. Around that: comment threads viewers can send to Claude, reply and resolve actions, live-update watches that wake the session on a republish, listing and reading of the user's own and shared artifacts, and pinning to the sidebar.
+`TaskCreate/Get/List/Update/Stop` (TodoWrite off by default), Ctrl+T checklist, `/tasks`, `run_in_background` for shell and sub-agents, `Monitor` streaming, Ctrl+B, background sessions (`--bg`, `/background`), long MCP calls auto-backgrounded.
 
 ### Zrb
 
-Nothing equivalent. The closest surface is the self-hosted web UI (§19), which serves the *agent*, not agent-produced pages. An agent can write an HTML file; there is no hosting, no versioned URL, no page-side database, no comments.
-
-**Status**: ❌ **Not supported**
-
-**Difference that matters**: this is the second-largest gap after orchestration, and it is a hosting gap rather than an engine gap. Artifacts turn a terminal answer into a shareable, stateful, commentable page — an output *channel*, not a capability of the model. Zrb could serve pages from its own web server (it already runs one), but the sharing, identity and durability story requires infrastructure a self-hosted tool does not have by default.
-
-**Effort to close**: **High** (6–8 weeks) for a local equivalent — serving versioned pages from the existing web server with a SQLite-backed page database and an asset store. Sharing beyond the host machine is out of scope without hosting.
-
----
-
-## 21. Design & Data Visualization
-
-### Claude Code
-
-A `design` skill producing multi-artboard design canvases as published artifacts with a visual editor (click-to-select, properties panel, inline editing, undo/redo, PNG/PDF export), a `DesignSync` tool, a `dataviz` skill carrying a validated palette and chart-form heuristics, and `artifact-design` / `artifact-diagramming` skills governing page design and inline-SVG diagrams. Mermaid renders natively in artifacts.
-
-### Zrb
-
-A `core-design` and a `core-diagram` core skill supply methodology — how to reason about a design or a diagram — with no rendering surface, no canvas, and no chart tooling.
-
-**Status**: 🟡 **Partially supported** (methodology only)
-
-**Difference that matters**: Zrb ships the *thinking*, Claude Code ships the thinking plus the canvas. Without §20 there is nowhere for a canvas to live, so this gap is downstream of Artifacts.
-
----
-
-## 22. Code Review & Security Tooling
-
-### Claude Code
-
-A `code-review` skill with effort levels, PR/branch/path targeting, `--comment` to post inline PR comments and `--fix` to apply findings; a `ReportFindings` tool that renders typed findings in the host UI with severity, category, verdict and per-finding outcome; a `security-review` skill; a `simplify` skill for quality-only cleanups.
-
-### Zrb
-
-A `review` skill (built-in, gated by `LLM_ENABLE_BUILTIN_SKILLS`) and a `code-reviewer` sub-agent (gated by `LLM_ENABLE_BUILTIN_AGENTS`). Findings come back as prose. 🔵 The repo also runs an LLM code-review step in its own CI. No structured finding type, no PR comment posting, no apply-fixes mode, no dedicated security review.
-
-**Status**: 🟡 **Partially supported**
-
-**Effort to close**: **Low–Medium** (1 week) — a structured findings schema plus `gh`/`glab` comment posting, over the review skill that already exists.
-
----
-
-## 23. GitHub / CI Integration
-
-### Claude Code
-
-A GitHub App with `@claude` PR/issue triggers, `/install-github-app`, official GitHub Actions, PR creation and review flows, and a Slack integration for the same.
-
-### Zrb
-
-Detects `gh` and `glab` and can drive them through `Shell`. 🔵 `zrb git changelog generate` is an LLM-driven changelog task, and `zrb git subtree` wraps subtree operations. No app, no triggers, no shipped Action templates.
-
-**Status**: ❌ **Not supported**
-
-**Effort to close**: **Low–Medium** (1 week) for GitHub/GitLab CI templates that run `zrb llm please` on a PR — which is most of the practical value. The hosted app is a product, not a feature.
-
----
-
-## 24. Sandboxing
-
-### Claude Code
-
-`--sandbox` and a `/sandbox` command; OS-level isolation with filesystem and **network** restrictions, an `excludedCommands` escape list, and a bash-first execution posture in auto mode.
-
-### Zrb
-
-An opt-in sandbox (`llm/sandbox/`) with two layers: a **filesystem policy** (`fs_policy.py`) enforced inside the file tools, and an **OS sandbox** (`os_sandbox.py`) using `bwrap` on Linux and `seatbelt` on macOS for shell commands. Knobs: `LLM_SANDBOX_ENABLED`, `LLM_SANDBOX_WRITABLE_PATHS`, `LLM_SANDBOX_DENY_READ_PATHS` (credential files denied by default), `LLM_SANDBOX_ALLOW_ESCAPE`, `LLM_SANDBOX_FALLBACK`, `LLM_SANDBOX_OS_SHELL`. Exposed as `--sandbox` on the chat task and as a `sandbox=` constructor argument, and inherited by sub-agents.
-
-**Status**: 🟡 **Partially supported**
-
-**Difference that matters**: filesystem and process isolation are at parity, including a deny-read list for credentials that Claude Code does not advertise. The missing piece is **network filtering** — a sandboxed Zrb shell can still reach the internet.
-
-**Effort to close**: **Medium** (2–3 weeks) — `bwrap --unshare-net` plus an allowlisting proxy on Linux; the macOS seatbelt profile can express network rules directly.
-
----
-
-## 25. Remote Control, Cloud & Channels
-
-### Claude Code
-
-**Remote Control**: drive a local session from claude.ai (`--remote-control`, `claude remote-control`), with `RemoteTrigger` and `PushNotification` tools reaching the user's other devices. **Cloud sessions**: agents running in a hosted environment, addressable from the local session, surviving the machine being off. **Channels**: MCP channel plugins push external events into a session (Telegram, Discord, iMessage, webhooks) via `--channels`, `channelsEnabled`, `allowedChannelPlugins`. **Dispatch**: phone → desktop.
-
-### Zrb
-
-🔵 `MultiUI` fans one session out over several UI backends simultaneously (terminal + web, and any user-written backend), broadcasting output and merging input first-response-wins; `MultiplexApprovalChannel` routes an approval request to several channels and denies only after every channel has finished without a result, so a slow human at the terminal is not pre-empted by a fast erroring channel. The HTTP chat API pushes external messages into a live session. Two extension ladders are documented (`SimpleUI` / `EventDrivenUI` / `BaseUI`) for writing new backends — the Telegram bot that used to ship is now only a documented example, not shipped code.
-
-No remote-control protocol, no cloud tier, no channel plugin contract, no push notifications.
-
-**Status**: 🟡 **Partially supported**
-
-**Difference that matters**: Zrb has the *multiplexing substrate* Channels needs and lacks the *contract* — adding a channel means writing a `BaseUI` subclass in Python, not dropping in a plugin. Cloud and Remote Control need infrastructure Zrb has no equivalent of.
-
-**Effort to close**: **Medium** (2–3 weeks) for a WebSocket remote-control endpoint on the existing web server plus a declarative channel-plugin contract over `MultiUI`. Cloud is **Very High**.
-
----
-
-## 26. Scheduling & Loops
-
-### Claude Code
-
-`CronCreate`/`CronDelete`/`CronList` as model-callable tools for in-session recurring or one-shot prompts; `ScheduleWakeup` for self-paced loops with a `stop` action and noop-streak tracking; a `/loop [interval] <prompt>` skill; a `/schedule` skill for cloud routines that run on a cron schedule whether or not the machine is on.
-
-### Zrb
-
-🔵 A `Scheduler` task type with validated cron parsing — wildcard steps inside lists, out-of-range rejection, `7` as Sunday, correct weekday/day-of-month semantics — deduped fired-minute ticks and drift-clamped sleeps, plus a `zrb cron parse` utility. Scheduling is a *task-engine primitive* wired up in Python.
-
-No `CronCreate`-style tools the model can call, no `/loop`, no self-pacing wakeup, no cloud tier.
-
-**Status**: 🟡 **Partially supported**
-
-**Difference that matters**: Zrb's cron implementation is more rigorous; Claude Code's is more *reachable* — the agent creates a schedule mid-conversation. Wrapping `Scheduler` as three tools closes most of it.
-
-**Effort to close**: **Low** (2–3 days) for in-session cron tools; **Low–Medium** (1 week) for a `/loop` equivalent; **Very High** for cloud.
-
----
-
-## 27. Worktree Isolation
-
-### Claude Code
-
-`--worktree`/`-w` and `--tmux` flags; `isolation: worktree` (and `isolation: remote`) in agent frontmatter so parallel agents cannot collide; `EnterWorktree`/`ExitWorktree` tools; `WorktreeCreate`/`WorktreeRemove` hooks; `worktree.symlinkDirectories`, `sparsePaths`, `bgIsolation`, `baseRef`; `.worktreeinclude`.
-
-### Zrb
-
-`EnterWorktree(branch_name)`, `ExitWorktree(worktree_path, keep_branch)` and `ListWorktrees()`, registered only inside a git repo and deferred-loaded, with structured `{"error": …}` results. `EnterWorktree` sets an `active_worktree` ContextVar injected into every system context and delegate message, so the model is reminded to pass `cwd`/absolute paths; `.zrb/worktree/` is auto-added to `.gitignore`; a stale-worktree guard clears the var when the path vanishes. Storage: `{git_root}/.zrb/worktree/{branch_name}`.
-
-**Status**: 🟡 **Partially supported**
-
-**Difference that matters**: the *tools* and the tracking are at parity. What is missing is worktree as a **policy** — pinning a sub-agent into its own worktree so a fan-out cannot collide — plus the CLI flag and the worktree hooks.
-
-**Effort to close**: **Medium** (2–3 weeks) — `--worktree` (1–2 d), `isolation:` on agent definitions (~1 wk, follows §8), worktree hook events (2 d).
-
----
-
-## 28. Rate Limiting, Usage & Cost
-
-### Claude Code
-
-`/usage` and `/cost` report token consumption and spend against a subscription or API budget; a context indicator in the TUI; automatic fallback and overage handling; prompt-cache TTL awareness surfaced to the agent.
-
-### Zrb
-
-🔵 A rate limiter (`llm/config/limiter.py`) enforcing requests-per-minute, tokens-per-minute and tokens-per-request with an O(n) context fit, a configurable throttle sleep, and backoff honoring `Retry-After`; `LLM_MAX_REQUEST_PER_RUN` caps a single run's tool loop; `LLM_API_MAX_RETRIES`/`LLM_API_MAX_WAIT` bound transient retries; a failure that survives them is classified and surfaced through the `StopFailure` hook. The TUI tracks session input/output tokens, cache-read tokens and current context size.
-
-No monetary cost tracking, no per-model pricing table, no budget cap, no `/cost`.
-
-**Status**: 🟡 **Partially supported**
-
-**Difference that matters**: Zrb's throttling is more capable than Claude Code exposes — it protects a self-hosted or low-tier provider from being hammered, which a managed platform handles server-side. What it lacks is the money view, and that is genuinely harder for Zrb: pricing is per-provider and changes, so a table would need maintaining across a dozen vendors.
-
-**Effort to close**: **Low–Medium** (3–5 days) for `/usage` plus a configurable per-model price map and a soft budget cap over the token counters that already exist.
-
----
-
-## 29. Platform Support
-
-### Claude Code
-
-macOS, Linux, Windows (native and WSL), with a desktop app on macOS and Windows.
-
-### Zrb
-
-macOS and Linux are first-class. Windows is supported and actively hardened — the default shell is a real POSIX shell selected and compared by name (ADR-0095), path config uses a `path_list` parser instead of colon-splitting, `is_tty` handles stdin redirected from `NUL`, journal links use forward slashes, and the CI runs a Windows test matrix. 🔵 Android/Termux is supported, with cold-import optimization and adaptive keybindings for that environment.
-
-**Status**: ✅ **Fully supported** (Termux is a Zrb-only surface)
-
----
-
-## 30. LSP & Code Intelligence
-
-### Claude Code
-
-An `LSP` tool for language-server-backed navigation.
-
-### Zrb
-
-🔵 A full LSP client stack with a working wire protocol and eight tools — definitions, references, diagnostics, document symbols, hover, **workspace symbols**, server listing, and **rename with a dry-run** — over a registry of 21 server configurations (`pyright`, `pylsp`, `jedi`, `typescript-language-server`, `gopls`, `rust-analyzer`, `clangd`, `jdtls`, `metals`, `kotlin-language-server`, `solargraph`, `ruby-lsp`, `intelephense`, `omnisharp`, `csharp-ls`, `lua-language-server`, `sourcekit-lsp`, and the json/yaml/html/css servers), with preferred-server ordering, an extensible registry, and post-write diagnostics that report errors introduced by an edit. Registration is gated on a server actually being installed.
-
-**Status**: ✅ 🔵 **Fully supported, Zrb advantage**
-
----
-
-## 31. Compaction & Prompt Caching
-
-### Claude Code
-
-Automatic context compaction when the window fills, `/compact [focus]` with optional focus instructions, `PreCompact`/`PostCompact` hooks, and provider-side prompt caching with a 1-hour TTL on this session's requests (5 minutes under overage).
-
-### Zrb
-
-Two-tier summarization (`llm/summarizer/`): a history splitter chooses the boundary, a chunk processor summarizes in parallel, and separate summarizer prompts exist for conversation, message, repo, file and web content. `/compress` and `/compact` trigger it manually; `PreCompact` and `POST_COMPACT` hooks fire around it; the summarizer model follows the main model's provider on a `/model` switch, and an unbuildable summarizer no longer fails the turn.
-
-🔵 **Provider-agnostic prefix caching**: the system prompt is byte-stable and everything volatile is isolated into a `<live-context>` block, so the cacheable prefix does not change between turns regardless of which provider is behind it.
+`TodoWrite`/`TodoRead` persisted per session (`~/.zrb/todos/`), re-injected into live context, broadcast to every UI, `/todo` docked panel (4.10.0); goals (§27); plan mode. `Shell(background=True)` + `MonitorProcess` (delta reads since 4.9.0); a command that outruns its timeout keeps running in the background; Ctrl+G moves a running shell aside; **a finished background shell wakes the session** (3.31.0). Background delegations surface through live context but **do not wake** the session.
 
 **Status**: ✅ **Fully supported**
 
-**Difference that matters**: Claude Code gets caching from its provider; Zrb has to *earn* it by construction, because a dozen providers cache differently and only a byte-stable prefix works for all of them. The one gap is `/compress <focus>` — Zrb's compaction takes no focus instruction.
+**Difference that matters**: parity on the loop. Missing: background *sessions* (a whole chat detached and re-attachable) and wake-on-completion for background delegations.
 
-**Effort to close**: **Low** (1–2 days).
-
----
-
-## 32. Prompt Composition & Model Adaptation
-
-### Claude Code
-
-A single tuned system prompt for a single vendor's models, with `--append-system-prompt` for additions and output-style presets.
-
-### Zrb
-
-🔵 `PromptManager` composes the prompt from ordered, individually-toggleable sections — `persona`, `principle`, `workflow`, `example`, `profile`, `system_context`, `project_context` — each a markdown file in `llm/prompt/markdown/` that is the single source of truth for its wording (no generator). The `profile` section resolves per model: three declared profiles (`minimal`, `standard`, `capable`) plus an `auto` model-id ladder, so a small local model gets more explicit phrasing than a frontier model. Project-level overrides live in `.zrb/llm/prompt/` as `.md` or `.py`. Live context (`live_context.py`) injects volatile state — pending todos, running background delegations, the active worktree, journal HUD entries — separately from the stable prefix. Skill and agent catalogues are capped (10 each) with search tools for the overflow.
-
-**Status**: 🔵 **Zrb advantage**
-
-**Difference that matters**: Claude Code writes one prompt for models it controls. Zrb writes a *composition* because it does not know what model is behind it — the profile ladder exists precisely because a 7B local model and a frontier model need different phrasing of the same rule.
+**Effort to close**: **Low** (2–3 days) for delegation wake; background sessions follow from §10.
 
 ---
 
-## 33. Voice Input
+## 38. Browser & Computer Use
 
 ### Claude Code
 
-Voice dictation in the desktop and mobile surfaces.
+Claude in Chrome (acts in the user's real Chrome with their sign-ins), a built-in browser pane in the desktop app, and computer use (desktop screenshots and control) on macOS.
 
 ### Zrb
 
-🔵 Terminal-safe press-to-talk (`/voice`, `/v`) with an offline Vosk default so no audio leaves the machine, plus API-backed STT backends. Terminal state is restored correctly around the capture.
+Five Playwright tools (4.7.0, `LLM_BROWSER_ENABLED`, off by default): `BrowserNavigate`, `BrowserSnapshot`, `BrowserClick`, `BrowserType`, `BrowserScreenshot`, with a persistent profile (`~/.zrb/browser-profile`) and a validating CONNECT proxy guarding egress. `TakeScreenshot` can see the desktop; nothing can control it.
 
-**Status**: ✅ 🔵 **Fully supported, offline by default**
+**Status**: 🟡 **Partially supported**
+
+**Difference that matters**: Zrb's browser is an agent-owned, sandboxed profile — safer, but not the user's signed-in browser. No desktop control.
+
+**Effort to close**: **Medium** (2–3 weeks) for attaching to a user Chrome via CDP with per-site approval; desktop control is a larger, platform-specific project.
 
 ---
 
-## 34. Multimodal & Attachments
+## 39. Task Automation Framework
 
 ### Claude Code
 
-Native image input on vision models; clipboard paste (including WSL screenshot paste); drag-as-attachment in the IDE; `@`-mention files; PDF reads with page ranges; Jupyter notebook reads and `NotebookEdit`.
+No general task framework. Scheduling, hooks and workflows cover parts of the space.
 
 ### Zrb
 
-🔵 A multimodal pipeline built for the case where the main model *cannot* see:
-- `LLM_MULTIMODAL_MODEL` designates a vision model to describe attachments when the main model is text-only; the description is substituted into the message.
-- Audio follows the same describe/transcribe fallback; video is kept for Gemini-class models and dropped-with-warning otherwise.
-- If no fallback model is configured, the attachment is dropped with an explicit `⚠️ Dropped <modality>` warning rather than being sent to a provider that will reject it.
-- Images auto-scale to `LLM_MAX_IMAGE_DIMENSION` (1568) at `LLM_IMAGE_JPEG_QUALITY` (85); opaque → JPEG, alpha → PNG.
-- A per-model capability registry drives all of this; `/model multimodal <name>` sets the vision model at runtime.
-- PDF text extraction is shared by `Read`, the attachment pipeline and `WebFetch`, with a binary fallback when extraction fails.
-- Clipboard paste (Ctrl+V), `/attach`, and `/photo` for camera capture.
-
-**Status**: ✅ 🔵 **Fully supported, Zrb advantage**
-
-**Difference that matters**: Claude Code assumes a vision model. Zrb assumes it might not have one — the describe-then-substitute path and the explicit drop warning are direct consequences of §35. The absences are page-ranged PDF reads and notebook support.
-
----
-
-## 35. Provider Coverage & Resilience
-
-### Claude Code
-
-One vendor (Anthropic), reached directly or through Bedrock/Vertex/Foundry, with a `--fallback-model` chain on overload. Provider quirks are invisible because the platform absorbs them.
-
-### Zrb
-
-🔵 Any model pydantic-ai can reach — OpenAI, Anthropic, Gemini, Ollama, xAI, Groq, HuggingFace, Cohere, Bedrock, Mistral, DeepSeek, GLM and more — with a resilience layer built for that reality:
-
-- **Four-stage history sanitization**: filter nil content → strip orphaned tool calls → drop empty messages → ensure alternating roles.
-- **Provider-specific 400 recovery**: DeepSeek's `reasoning_content` rejection retried with thinking parts stripped; GLM's empty `ValidationException` retried; Bedrock's nil-content rejection patched with a placeholder; and a **generic opaque-400** path that collapses the history to text-only and retries once, which works for providers nobody has characterized yet.
-- **Empty-completion guard**: a blank or leaked `"(tool call)"` completion is regenerated.
-- **Parallel-tool-call guard**: models known to malform parallel calls get `parallel_tool_calls=False` injected from the capability registry.
-- **Credential scoping** (ADR-0094): `ZRB_LLM_API_KEY` reaches only the provider it was configured for, so a stray exported vendor key cannot silently displace an explicit setting.
-- `request_limit=None` overrides pydantic-ai's 50-request tool-loop cap; `ModelRetry` is re-raised so the retry protocol works; a mid-session `/model` switch resolves through `ModelResolver` and reaches every consumer including the summarizer.
-
-**Status**: 🔵 **Zrb advantage**
-
-**Difference that matters**: this is Zrb's defining axis, and it *causes* several of the designs above — provider-agnostic caching (§31), model-adaptive prompts (§32), offline voice (§33), describe-then-substitute multimodal (§34). Claude Code never pays for this layer because it never needs it. The one thing Claude Code has that Zrb does not is an automatic fallback-model chain on overload.
-
----
-
-## 36. Todos & Background Work
-
-### Claude Code
-
-`TodoWrite` (a session checklist, now deprecated) and background bash tasks via `Bash(run_in_background)` with `TaskOutput`, `TaskStop`, `Monitor` for waiting on a condition, and Ctrl+T to list them. Background work re-invokes the session on completion.
-
-### Zrb
-
-🔵 A `TodoManager` persisting to `~/.zrb/todos/{session}.json` with `pending`/`in_progress`/`completed`/`cancelled` states, auto IDs, timestamps and progress. The tool surface is `TodoWrite` (replace-semantics, subsuming update and clear) plus `TodoRead` (ADR-0068). Sessions are isolated via ContextVar; a **todo progress card** pushes to every active UI after each change (TUI, stdout, web SSE); and pending todos are **re-injected into live context every turn**, so the plan survives across turns and summarization.
-
-Background execution: `Shell` supports background processes with a registry, and `MonitorProcess` polls one. There is no first-class background *task object* with its own lifecycle.
-
-**Status**: ✅ **Fully supported** (Zrb advantage on todos)
-
-**Difference that matters**: Claude Code's todos are ephemeral; Zrb's are persistent, re-injected and broadcast to every UI simultaneously. Conversely Claude Code's background tasks are first-class objects that wake the session on completion, where Zrb's are shell PIDs the model has to poll.
-
-**Effort to close**: **Low–Medium** (3–5 days) for a completion-notification path so a finished background process re-enters the turn rather than being polled.
-
----
-
-## 37. Task Automation Framework
-
-### Claude Code
-
-No equivalent. Claude Code is an agent; automation is delegated to the shell, CI, or the workflow runtime.
-
-### Zrb
-
-🔵 The other half of the product. `BaseTask`, `Task`, `CmdTask`, `LLMTask`, `HttpCheck`, `TcpCheck`, `Scheduler`, `Scaffolder`, `RsyncTask` and a `make_task` decorator, composed into a DAG with dependencies, retries, cycle detection (which now reports a clear error rather than a `RecursionError`), env/input inheritance resolved as one stateless upstream-first walk, per-task status tracking, an XCom-style FIFO queue for passing values between tasks, callbacks, and a session/context three-tier model. Every task is runnable from the CLI (`zrb <group> <task>`), from the web UI, and 🔵 **as an LLM tool** — `ListZrbTask` and `RunZrbTask` let the agent invoke the user's own task graph, which is "agent-in-pipeline" and "pipeline-in-agent" at the same time. A failed task names the environment variable that reveals its traceback, and `zrb <task>` exits with the command's own exit code.
+🔵 The DAG engine the agent lives inside: `BaseTask`, `Task`, `CmdTask`, `LLMTask`, `LLMChatTask`, `HttpCheck`, `TcpCheck`, `Scheduler`, `BaseTrigger`, `Scaffolder`, `RsyncTask`, `LazyTask` (3.23.0), `make_task`, with dependencies, retries, readiness checks, XCom, cycle detection and generated CLI and web UIs. Every task is callable as an LLM tool (`ListZrbTasks`/`RunZrbTask`) and every LLM run is a task. 🔵 `zrb remote run|check` (3.16–3.18, ADR-0110) runs commands across SSH host inventories with label filters and table/markdown/CSV/JSON reports.
 
 **Status**: 🔵 **Zrb-only**
 
-**Difference that matters**: this is why Zrb is not simply a Claude Code clone. The agent is one task type among many, so the same tool that chats can also run a deploy DAG, and the agent can call into that DAG.
-
 ---
 
-## 38. Editor Features (Vim, Diff Viewer)
+## 40. Editor Features (Vim, Diff)
 
 ### Claude Code
 
-Full Vim mode (`editorMode: "vim"`) with NORMAL/INSERT, navigation, text objects and `/` search; a `/diff` interactive viewer for uncommitted and per-turn changes with keyboard scrolling; IDE per-hunk accept/reject.
+Vim editor mode (`/config`), `vimInsertModeRemaps`, external editor (Ctrl+G), and diff viewing via the IDE or the built-in `cc-plugin-diff` mod.
 
 ### Zrb
 
-No Vim mode — standard `prompt_toolkit` input with multiline, history and reverse search. No in-TUI diff viewer; changes apply directly, `git diff` is available through `Shell`, and tool-approval dialogs render formatted edit previews at true terminal width (detected via fd 0, so diffs render correctly even when stdout is captured).
+No vim mode, no `/diff`. But answering `e` at an `Edit` approval opens 🔵 an **external diff editor** (`DIFF_EDIT_COMMAND_TPL`: VS Code/Cursor/Zed/Windsurf `--diff`, emacs `ediff`, `nvim -d`, `vimdiff`) and the edited text replaces the tool's arguments — editing a change *before* it applies. Approval diffs mark trailing whitespace and tabs (3.17.0).
 
-**Status**: ❌ **Not supported**
+**Status**: 🟡 **Partially supported** (upgraded from ❌)
 
-**Effort to close**: **Medium** (2–3 weeks) — Vim mode is mostly wiring `prompt_toolkit`'s existing vi bindings (1–2 wk); a `/diff` viewer over `unified_diff` + `rich` is 1–2 wk.
+**Effort to close**: **Low** (1 week) — `prompt_toolkit` vi mode (≤1 wk) and `/diff` over `git diff` + `rich` (2–3 d).
 
 ---
 
-## 39. Feedback, Telemetry & Onboarding
+## 41. Feedback, Telemetry & Onboarding
 
 ### Claude Code
 
-`SendFeedback` queues a structured local draft (type, area, failure mode, task category, labeled evidence bullets) that the user approves before anything is sent. `ShareOnboardingGuide` uploads an `ONBOARDING.md` and returns a link teammates open in Claude Code. `claude plugin eval` and `/skill-doctor` audit plugin and skill quality. `/fewer-permission-prompts` mines transcripts to propose a permission allowlist.
+`/feedback`, `SendFeedback` drafts, `/bug`/`/share` bundles, OpenTelemetry metrics and events (privacy-gated), `/team-onboarding` + `ShareOnboardingGuide`, `/fewer-permission-prompts` mining transcripts, `/insights`, `/powerup` lessons, `/import codex|gemini|cursor`, `/skill-doctor`, `claude plugin eval`.
 
 ### Zrb
 
-None of these. Zrb collects no telemetry by design and has no team-sharing surface, no plugin evaluation harness, and no transcript mining. 🔵 The repository does maintain a behavioural evaluation harness for the agent itself, but it lives outside the package.
+No remote telemetry by design. Local usage and request logs (§29); `ZRB_LOGGING_FILE`; a behavioral eval harness (`test/eval/`, 16 fixture repos) outside the package; `zrb memory migrate`.
 
-**Status**: ❌ **Not supported**
+**Status**: ❌ **Not supported** (by design for the vendor-facing parts)
 
-**Difference that matters**: most of this cluster only makes sense for a vendor with users to hear from and a team surface to share into. The two pieces that would transfer are a skill/plugin linter and transcript-mined permission suggestions — both are local, both are useful without a cloud.
+**Difference that matters**: what transfers to a self-hosted tool is local: an optional OTel exporter over the usage log, transcript-mined permission suggestions, a skill linter, and importing other agents' config.
 
-**Effort to close**: **Low–Medium** (1 week) for a `zrb llm skill lint` and a permission-suggestion pass over the session logs Zrb already writes.
+**Effort to close**: **Low–Medium** (1–2 weeks).
 
 ---
 
-## 40. Summary & Roadmap
+## 42. Summary & Roadmap
 
 ### Coverage at a glance
 
 | # | Area | Status | Note |
 |---|------|--------|------|
-| 1 | Distribution & Surfaces | 🟡 | Terminal + self-hosted web vs five vendor-operated surfaces |
-| 2 | CLI Flags | 🟡 | 7 generated inputs vs ~70 hand-written flags |
-| 3 | Interactive TUI | 🟡 | Parity on the loop; no keybinding file, no vim |
-| 4 | Slash Commands | 🟡 | 16 rebindable families vs ~60 built-ins |
-| 5 | Memory & Project Context | ✅ | Journal graph vs flat memory files; no `@import`/`.local` |
-| 6 | Hooks | 🟡 | 16 events + agent-as-hook; no `http` handler |
-| 7 | MCP & Connectors | 🟡 | stdio + http, deferred, result-capped; no OAuth/resources/prompts |
-| 8 | Subagents | 🟡 | Policy/sandbox inheritance, fan-out, background; no auto-delegation |
-| 9 | Teams & Workflow Runtime | ❌ | The largest engine gap |
-| 10 | Skills | ✅ | Reads `.claude/` layout, adds `SKILL.py` + governance split |
-| 11 | Plugins | 🟡 | Consumes plugin layout; no packaging or marketplace |
-| 12 | Permissions | 🟡 | Capability-tagged engine; no named presets or arg-pattern config |
-| 13 | Auto Mode | ❌ | Rule-based enforcement only |
-| 14 | Settings | 🟡 | 242 documented knobs + `config explain`; no scoped JSON files |
-| 15 | Built-in Tools | 🟡 | 41 tools, conditionally registered, with spill; no product-surface tools |
-| 16 | Deferred Tool Loading | ✅ | Same mechanism, treated as a design constraint |
-| 17 | IDE Integration | ❌ | — |
-| 18 | Sessions & Rewind | ✅ | Git-backed snapshots + partial-run retry; rewind off by default |
-| 19 | Web UI & HTTP API | 🔵 | Self-hosted, loopback-by-default, JWT-authed |
-| 20 | Artifacts | ❌ | Second-largest gap; a hosting gap, not an engine gap |
-| 21 | Design & Dataviz | 🟡 | Methodology skills, no canvas |
-| 22 | Code Review Tooling | 🟡 | Review skill + agent; no structured findings or PR comments |
-| 23 | GitHub / CI | ❌ | `gh`/`glab` via shell; no app or triggers |
-| 24 | Sandboxing | 🟡 | FS + bwrap/seatbelt + credential deny-read; no network filtering |
-| 25 | Remote, Cloud & Channels | 🟡 | MultiUI + multiplexed approvals + HTTP API; no protocol or cloud |
-| 26 | Scheduling | 🟡 | Rigorous `Scheduler`; not model-callable; no cloud |
-| 27 | Worktree Isolation | 🟡 | Tools + tracking + stale guard; no per-agent isolation |
-| 28 | Rate Limiting & Cost | 🟡 | Richer throttling than CC exposes; no money view |
-| 29 | Platform Support | ✅ | macOS/Linux/Windows-hardened + Termux |
-| 30 | LSP | ✅ 🔵 | 8 tools over 21 servers, rename with dry-run |
-| 31 | Compaction & Caching | ✅ | Two-tier summarization + byte-stable cacheable prefix |
-| 32 | Prompt Composition | 🔵 | Ordered sections × per-model profiles |
-| 33 | Voice | ✅ 🔵 | Offline Vosk by default |
-| 34 | Multimodal | ✅ 🔵 | Describe-then-substitute fallback; no page ranges/notebooks |
-| 35 | Provider Coverage | 🔵 | Any provider + a deep resilience layer |
-| 36 | Todos & Background | ✅ 🔵 | Persistent, re-injected, broadcast; background is poll-based |
-| 37 | Task Automation Framework | 🔵 | DAG engine; agent-in-pipeline both ways |
-| 38 | Vim & Diff Viewer | ❌ | — |
-| 39 | Feedback & Onboarding | ❌ | No telemetry by design |
+| 1 | Surfaces | 🟡 | Terminal + self-hosted web + UI framework vs many vendor surfaces |
+| 2 | CLI & Headless | 🟡 | 14 generated inputs; no headless/scripting flags |
+| 3 | Interactive TUI | 🟡 | Mid-turn steering + sub-agent picker; no keybinding file or vim |
+| 4 | Slash Commands | 🟡 | 21 rebindable families; `/usage`, `/set` close `/cost`, `/config` |
+| 5 | Project Instructions | 🟡 | Inlined, budgeted, link-safe; no `@import`, `.local`, rules |
+| 6 | Persistent Memory | ✅ | Reviewer-hook memory store, on by default |
+| 7 | Hooks | 🟡 | 18 events, agent hooks; CC now has ~35 events + `http` |
+| 8 | MCP | 🟡 | Provenance-checked, capped; no OAuth/resources/prompts |
+| 9 | Subagents | 🟡 | Strong mechanics + messaging; thin definition frontmatter |
+| 10 | Teams & Workflows | ❌ | Largest engine gap |
+| 11 | Skills | 🟡 | Parsed-but-ignored `allowed-tools`/`model`/`context`/`agent` |
+| 12 | Plugins & Mods | 🟡 | Reads skills/agents from marketplaces; no install or MCP |
+| 13 | Permissions | 🟡 | Capability engine + hard asks; no rule syntax in config |
+| 14 | Auto Mode | 🟡 | Shell-only, conversation-blind judge |
+| 15 | Settings | 🟡 | 407 knobs, `/set`, `config explain`; no layered files |
+| 16 | Built-in Tools | 🟡 | 53 tools; no notebooks, PDF ranges, cron tools |
+| 17 | Deferred Loading | ✅ | Per-provider design |
+| 18 | IDE | ❌ | — |
+| 19 | Rewind & Sessions | ✅ | Snapshots catch shell edits; weaker session UX |
+| 20 | Web UI & SDK | 🔵 | Self-hosted, loopback-enforced |
+| 21 | Artifacts & Docs | ❌ | Hosting gap |
+| 22 | Design & Dataviz | 🟡 | Mermaid/KaTeX render; no canvas |
+| 23 | Code Review | 🟡 | Skill + CI comment; no typed findings or `--fix` |
+| 24 | GitHub & PR Automation | 🟡 | CI templates; no `/ship`-style loop or approvals |
+| 25 | Sandboxing | 🟡 | Covers file tools too; no shell network filtering |
+| 26 | Remote & Channels | 🟡 | Triggers, MultiUI, face page; no shipped channels or cloud |
+| 27 | Scheduling & Goals | 🟡 | Goals at parity; no model-callable timers |
+| 28 | Worktrees | 🟡 | Fan-out isolation; no per-agent `isolation:` or `--worktree` |
+| 29 | Usage & Cost | ✅ | Per-component, per-hook, compaction and resume cost |
+| 30 | Platforms | ✅ | macOS/Linux/Windows + Termux |
+| 31 | LSP | ✅ 🔵 | 8 tools over 24 configs |
+| 32 | Compaction & Caching | ✅ | Archived, costed; no focus argument |
+| 33 | Prompt Composition | 🔵 | Per-model profiles; no named output styles |
+| 34 | Voice & Embodiment | ✅ 🔵 | Offline STT, TTS, barge-in, emotion |
+| 35 | Multimodal | 🟡 | Describe-then-substitute; no PDF ranges/notebooks |
+| 36 | Providers | 🔵 | Any provider + deep recovery; no fallback chain |
+| 37 | Todos & Background | ✅ | Background shell wakes the session |
+| 38 | Browser & Computer Use | 🟡 | Agent-owned Playwright browser |
+| 39 | Task Framework | 🔵 | DAG engine + SSH fleet execution |
+| 40 | Vim & Diff | 🟡 | External diff-edit on approval; no vim |
+| 41 | Feedback & Telemetry | ❌ | Local logs only, by design |
+
+**Tally** (41 rows; two rows carry ✅ 🔵): ✅ 9 · 🟡 24 · ❌ 4 · 🔵 6. At 3.0.0 the ❌ count was 7.
 
 ### Where Zrb is a genuine superset
 
-1. **Any provider**, with a resilience layer no single-vendor tool needs: four-stage history sanitization, provider-specific and generic opaque-400 recovery, an empty-completion guard, a parallel-tool-call guard, and credential scoping.
-2. **A task automation framework** the agent lives inside — DAG, dependencies, retries, cycle detection, scheduling — with every task callable as an LLM tool and every LLM run callable as a task.
-3. **Model-adaptive prompt composition**: ordered sections × declared per-model profiles, with project-level overrides.
-4. **A capability-tagged permission engine** (`read`/`edit`/`execute`/`network`/`delegate`/`meta`) with selective yolo, argument-inspecting tool policies, and inheritance into sub-agents.
-5. **A self-hosted web UI + HTTP chat API**, loopback by default, JWT-authed, with browser-side tool approval.
-6. **MultiUI + MultiplexApprovalChannel**: one session fanned across several backends, first-response-wins input, approvals raced correctly.
-7. **A structured journal**: typed entries, backlinks, git-backed, auto-searched per turn, HUD-rendered, with a compliance hook.
-8. **A richer LSP client**: 8 tools over 21 server configurations, workspace symbols, rename with dry-run, post-write diagnostics.
-9. **Lossless tool-result spill** to a `0700` escape-checked store instead of truncation, plus MCP result capping against a token budget.
-10. **Conditional tool registration** — LSP, worktree, journal, plan-mode and spill tools appear only when they can do anything — re-evaluated on every agent build.
-11. **Discoverable, white-labelable config**: 242 documented knobs, `zrb config explain`, a configurable env prefix, and a fail-fast init loader.
-12. **Rate limiting the caller controls**: req/min, tok/min, tok/request, `Retry-After`-aware backoff, and a classified `StopFailure`.
-13. **Persistent todos** re-injected into live context and broadcast to every UI.
-14. **Provider-agnostic prefix caching** via a byte-stable prompt and an isolated `<live-context>` block.
-15. **Offline voice** (Vosk by default) and **Termux support**.
-16. **Drop-in Claude Code compatibility**: reads `.claude/` skills, agents and command hooks — including the JSON stdin payload and tool-name matchers — as-is.
-17. **Self-hosted, no subscription, no telemetry**: bring your own key, or point at Ollama.
+1. **Any provider**, with a resilience layer a single-vendor tool never needs.
+2. **A task automation framework** the agent lives inside — DAG, retries, scheduling, SSH fleet execution — with tasks callable as tools and agents callable as tasks.
+3. **Model-adaptive prompt composition**: sections × per-model profiles, with section-level overrides.
+4. **A conversational voice stack**: offline dictation, speech output, barge-in, echo cancellation, emotion, phone face page.
+5. **A self-hosted web UI and chat API**, loopback-enforced, with browser-side approvals.
+6. **UI as a library**: `SimpleUI`/`EventDrivenUI`/`BaseUI`, `MultiUI`, triggers and multiplexed approvals.
+7. **Mid-turn steering** and a user-addressable sub-agent picker.
+8. **Stronger fixed safety floors**: hard asks, MCP config provenance, a conversation-blind shell judge, a sandbox that covers Zrb's own file tools.
+9. **Auditable context management**: verbatim compaction archive, compaction reasons and cost, skill re-attachment.
+10. **Granular local usage accounting** per component, per hook, per tool, with resume cost.
+11. **A disciplined memory store** written by a reviewer hook, with bounded core, tiers and retirement reasons.
+12. **A richer bundled LSP client** (8 tools, 24 configs, post-write diagnostics).
+13. **Snapshots that capture shell edits**, on by default.
+14. **Describe-then-substitute multimodal** for text-only models.
+15. **Discoverable, white-labelable config**: 407 knobs, `config explain`, `/set`, configurable prefix.
+16. **Drop-in Claude Code compatibility** for `.claude/` skills, agents, command hooks, marketplace and installed plugins, and claude.ai-synced skills.
+17. **No subscription, no telemetry**, runs on Termux and air-gapped.
 
 ### Recommended priority
 
-#### Phase 1 — high leverage, low effort (4–6 weeks)
+#### Phase 1 — correctness and exposure (4–6 weeks)
 
-1. Named permission presets (`acceptEdits`, `bypassPermissions`) + `--permission-mode` (3–5 d).
-2. CLI flags over engine capability that already exists: `--max-turns`, `--system-prompt`, `--resume`, `--continue`, `--output-format json`, `--allowed-tools`/`--disallowed-tools`, `--add-dir` (1 wk).
-3. Scoped JSON settings files merged *under* the env vars (1 wk).
-4. `CronCreate`/`CronDelete`/`CronList` wrapping the existing `Scheduler` (2–3 d).
-5. Management commands over existing machinery: `/clear`, `/config`, `/permissions`, `/export`, `/status`, `/mcp`, `/hooks`, `/agents`, `/cost` (1 wk).
-6. `/usage` + a per-model price map + a soft budget cap (3–5 d).
-7. `CLAUDE.local.md` + `@import` expansion (3–4 d).
-8. Rewind on by default + an Esc-Esc shortcut (2–3 d).
-9. `/compress <focus>` (1–2 d).
-10. `NotebookEdit` + page-ranged PDF reads (3–4 d).
-11. Background-process completion notification instead of polling (3–5 d).
+1. **Enforce skill frontmatter** Zrb already parses — `allowed-tools`, `model`, `context: fork`, `agent` — so imported Claude skills behave as written (1 wk). *This is a correctness bug, not a feature.*
+2. **Headless CLI**: `--max-turns`, `--system-prompt`/`--append-system-prompt`, `--continue`/`--resume`, `--output-format json|stream-json`, `--permission-mode` (+ `dontAsk`), `--allowed-tools`/`--disallowed-tools`, `--add-dir`, `--max-budget-usd` (1 wk).
+3. **Permission rule syntax** `Tool(pattern)` in `LLM_PERMISSIONS`, mapped onto the existing `Rule` (2–3 d).
+4. **Management commands**: `/clear`, `/context`, `/permissions`, `/status`, `/mcp`, `/hooks`, `/agents`, `/export`, `/diff` (1 wk).
+5. **Session UX**: picker on bare `/load`, `/fork`, Esc-Esc rewind, `/compress <focus>` (3–5 d).
+6. **Model-callable timers**: `Cron*` tools and `/loop` over `Scheduler`, delivered like background wake; delegation completion also wakes (1 wk).
+7. **Tools**: notebooks (`Read` + `NotebookEdit`), PDF page ranges, a typed `ReportFindings` (1 wk).
+8. **Instructions**: `CLAUDE.local.md`, `.claude/rules/` with `paths`, a bounded in-repo `@import`; `.claude/commands/*.md` loader (1 wk).
+9. **Provider fallback chain** (`LLM_FALLBACK_MODELS`) and a user price map + budget cap (1 wk).
 
-#### Phase 2 — medium effort (6–10 weeks)
+#### Phase 2 — capability (8–12 weeks)
 
-12. Network sandboxing (`bwrap --unshare-net` + allowlisting proxy; seatbelt rules on macOS) (2–3 wk).
-13. Natural-language auto-delegation + an `/agents` UI (2–3 wk).
-14. Worktree isolation as policy: `isolation:` on agent definitions, `--worktree`, worktree hook events (2–3 wk).
-15. Structured code-review findings + `gh`/`glab` PR comment posting (1 wk).
-16. MCP: SSE/WebSocket, OAuth, resources, prompts-as-commands, `zrb mcp` CLI (2–3 wk).
-17. Plugin packaging + `zrb plugin add/list/remove` + reload (1–2 wk).
-18. `http` hook handler + `if`/`once`/`statusMessage` + worktree/task events (1 wk).
-19. Skill frontmatter gaps: `paths`, `` !`cmd` `` injection (1 wk).
-20. A keybindings JSON layer + vim mode (2–3 wk).
-21. GitHub/GitLab CI templates running `zrb llm please` on a PR (1 wk).
-22. A WebSocket remote-control endpoint + a declarative channel-plugin contract over `MultiUI` (2–3 wk).
+10. Shell network sandboxing reusing the browser's CONNECT proxy (2 wk).
+11. Extend the judge into an auto mode: all acting tools, prose allow/deny rules, default-on option (3–4 wk).
+12. MCP: headers + OAuth, resources, prompts-as-commands, `zrb mcp` CLI (2–3 wk).
+13. Agent definitions: `isolation`, `permissionMode`, `maxTurns`, `skills`, `mcpServers`, `hooks`, `background`; a fork type; `--worktree` (2 wk).
+14. Hooks: `http` handler, `if`/`once`/`statusMessage`, worktree/model-switch/cwd/config events (1–2 wk).
+15. Plugins: `.mcp.json`, `commands/`, namespacing, `zrb plugin add|list|remove` (2 wk).
+16. A packaged `ship` loop — commit, PR, watch checks and comments via background wake — plus a review Action (2–3 wk).
+17. Keybindings file + vim mode + status-line template (2 wk).
+18. Layered settings files (1 wk).
+19. Ship Telegram/Discord as opt-in channels with sender allowlists (1–2 wk).
 
 #### Phase 3 — structural (3–6 months)
 
-23. A workflow runtime — script-orchestrated fan-out and pipelining over the existing DAG and background delegate (6–10 wk).
-24. Locally-hosted artifacts: versioned pages served from the existing web server, a SQLite page database, an asset store (6–8 wk).
-25. An auto-mode safety classifier layered onto `PermissionPolicy` (4–6 wk).
-26. Agent teams with inter-agent messaging (2–3 mo).
-27. IDE extensions (3–4 mo per IDE).
-28. Cloud sessions and cloud scheduling (infrastructure, not code).
+20. A model-authored **workflow runtime** over the DAG and fan-out, with resumable cached agent results (6–10 wk).
+21. **Local artifacts**: versioned pages from `zrb server`, a page store, comments relayed as triggers (6–8 wk).
+22. Cross-session agent addressing and background sessions (2–3 mo).
+23. An IDE bridge (ACP) over the chat API (4–6 wk), then native extensions.
+24. Cloud sessions and cloud scheduling (infrastructure, not code).
 
 ### Net assessment
 
-**Zrb is at parity on the local agent loop and a superset on everything that follows from being self-hosted and provider-agnostic.** File, shell, web and LSP tools; plan mode; a capability-tagged permission engine; an opt-in FS/OS sandbox; snapshot and rewind; two-tier summarization; deferred tool loading; skills that read Claude Code's own `.claude/` layout — all present, several better. Its distinctive designs are not decoration: provider-agnostic caching, per-model prompt profiles, describe-then-substitute multimodal, offline voice and deep 400-recovery all exist *because* Zrb targets a dozen providers, which is a problem Claude Code's managed platform does not have. On top of that sits a task automation framework with no Claude Code counterpart at all.
+**Since 3.0.0, Zrb closed most of the gaps that were about the agent loop itself.** It now has a safety judge, cost accounting, rewind by default, wake-on-background-completion, inter-agent messaging, goals with a finish gate, an always-on memory store, a browser, live settings and real Claude-plugin discovery. Three of the seven former ❌ rows (auto mode, GitHub/CI, diff editing) moved up, and the 🟡 usage row became ✅. On the local agent loop Zrb is at parity, and in several places — voice, steering, compaction auditability, safety floors, usage granularity, LSP — it is ahead.
 
-**Claude Code leads in three clusters, and all three lean on its being a vendor-operated product rather than a library.** *Orchestration at scale*: agent teams and the `Workflow` runtime, where Zrb has the building blocks (DAG, parallel delegation, background runs) but no script-driven orchestrator and no inter-agent addressing. *Output surfaces*: artifacts, the design canvas, IDE extensions, Slack, cloud sessions, remote control — a published, shareable, stateful page is not something a `pip install` can offer without hosting. *Adaptive safety*: the auto-mode classifier, against which Zrb's `bash_safe_command_policy` is a hand-written static approximation.
+**Claude Code did not stand still. It moved its lead from features to *platform*.** The distinctive Claude Code work of the last few months is mostly outside the loop:
+- **Ship**: PR watching, approvals, cloud review.
+- **Artifacts**: design, slides, docs and sheets as shareable stateful pages.
+- **Orchestration**: workflows as a saved, plugin-distributed asset; agent view; cross-session messaging.
+- **Policy**: auto mode on by default, with prose rules and admin locks.
+- **Extension**: mods, channels, ~35 hook events.
 
-**The rest of the gap is breadth of mechanical surface, not capability** — CLI flags, ~60 slash commands, layered JSON settings, network sandboxing, in-session cron tools, a cost view. Nearly every item in Phase 1 wraps machinery Zrb already has, which is why that phase is measured in days per item.
+Each of these leans on Claude Code being an operated service with identity, hosting and a marketplace.
 
-The honest summary: the two tools are converging on the same agent loop from opposite ends. Claude Code is a product growing an engine; Zrb is an engine growing a product. Zrb's remaining work in Phases 1–2 is almost entirely *exposure* — and its Phase 3 items are the places where Claude Code's product shape, not its engine, is the real differentiator.
+**Zrb's remaining gaps fall into three groups.**
+- **Surface (Phase 1).** Flags, commands, rule syntax and session UX. The machinery for each already exists.
+- **One correctness issue.** Skill frontmatter is parsed but not enforced. It deserves to be first because it makes imported Claude skills misbehave silently.
+- **Platform (Phase 3).** Workflows, artifacts, cross-session agents and IDE. These are where Zrb would have to become a host to compete. A self-hosted version of each is possible on top of the DAG, the web server and the trigger system Zrb already has.
+
+The summary from the last edition still holds, but sharper: Claude Code is a product growing a platform, and Zrb is an engine that has caught up on the loop. What remains for Zrb is exposure, plus a decision on how much platform a self-hosted tool should own.
 
 ---
 
-*Zrb 3.0.0 · Compared against the current Claude Code surface*
+*Zrb 4.13.0 · Claude Code 2.1.346 · 2026-12-12*
