@@ -62,7 +62,7 @@ def render_verbatim_messages(
 
     ``None`` renders without clipping, the way `message_to_text` reads it: the
     caller that has to know what the clip dropped compares the two forms rather
-    than re-implementing the rule (see `history_summarizer._clipped_tail`).
+    than re-implementing the rule (see `history_assembly._clipped_tail`).
     """
     return "\n".join(message_to_text(m, tool_output_limit) for m in messages)
 

@@ -82,7 +82,7 @@ async def test_a_resolved_tool_pair_spanning_almost_the_whole_history_is_still_k
     ]
 
     with patch(
-        "zrb.llm.engine.summarizer.history_summarizer.chunk_and_summarize",
+        "zrb.llm.engine.summarizer.summary_fitting.chunk_and_summarize",
         AsyncMock(return_value="<state_snapshot>Summary</state_snapshot>"),
     ):
         new_history = await summarize_history(
@@ -125,7 +125,7 @@ async def test_a_huge_tool_result_is_shortened_in_the_kept_tail():
     ]
 
     with patch(
-        "zrb.llm.engine.summarizer.history_summarizer.chunk_and_summarize",
+        "zrb.llm.engine.summarizer.summary_fitting.chunk_and_summarize",
         AsyncMock(return_value="<state_snapshot>Summary</state_snapshot>"),
     ):
         new_history = await summarize_history(
@@ -164,7 +164,7 @@ async def test_a_small_tool_result_is_kept_word_for_word():
     ]
 
     with patch(
-        "zrb.llm.engine.summarizer.history_summarizer.chunk_and_summarize",
+        "zrb.llm.engine.summarizer.summary_fitting.chunk_and_summarize",
         AsyncMock(return_value="<state_snapshot>Summary</state_snapshot>"),
     ):
         new_history = await summarize_history(
@@ -196,7 +196,7 @@ async def test_a_trailing_deferred_call_stays_in_native_message_form():
     ]
 
     with patch(
-        "zrb.llm.engine.summarizer.history_summarizer.chunk_and_summarize",
+        "zrb.llm.engine.summarizer.summary_fitting.chunk_and_summarize",
         AsyncMock(return_value="<state_snapshot>Summary</state_snapshot>"),
     ):
         new_history = await summarize_history(
@@ -239,7 +239,7 @@ async def test_resolved_pairs_before_a_deferred_call_are_still_flattened():
     ]
 
     with patch(
-        "zrb.llm.engine.summarizer.history_summarizer.chunk_and_summarize",
+        "zrb.llm.engine.summarizer.summary_fitting.chunk_and_summarize",
         AsyncMock(return_value="<state_snapshot>Summary</state_snapshot>"),
     ):
         new_history = await summarize_history(

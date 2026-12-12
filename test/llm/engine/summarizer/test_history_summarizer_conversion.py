@@ -143,7 +143,7 @@ async def test_last_user_intent_instruction_injection():
 
     with patch("zrb.llm.contracts.config.limiter.is_turn_start", return_value=False):
         with patch(
-            "zrb.llm.engine.summarizer.history_summarizer.validate_tool_pair_integrity",
+            "zrb.llm.engine.summarizer.history_assembly.validate_tool_pair_integrity",
             return_value=(True, []),
         ):
             await summarize_history(

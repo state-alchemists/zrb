@@ -17,7 +17,7 @@ from pydantic_ai.messages import (
 from zrb.config.config import CFG
 from zrb.config.helper import CONVERSATIONAL_TRIGGER_DEFAULT_CEILING
 from zrb.llm.contracts.config.limiter import LLMLimiter
-from zrb.llm.engine.summarizer import history_summarizer
+from zrb.llm.engine.summarizer import history_summarizer, summary_processor
 from zrb.llm.engine.summarizer.history_splitter import TAIL_BUDGET_RATIO, split_history
 
 
@@ -323,7 +323,7 @@ async def test_the_configured_tail_budget_reaches_the_split(tmp_path, monkeypatc
 
     monkeypatch.setattr(CFG, "LLM_HISTORY_DIR", str(tmp_path), raising=False)
     monkeypatch.setattr(CFG, "LLM_HISTORY_TAIL_BUDGET_RATIO", 0.25, raising=False)
-    monkeypatch.setattr(history_summarizer, "split_history", capture_split)
+    monkeypatch.setattr(summary_processor, "split_history", capture_split)
     agent = MagicMock()
     agent.run = AsyncMock(return_value=MagicMock(output="Summary content"))
     processor = history_summarizer.create_summarizer_history_processor(
@@ -360,7 +360,7 @@ async def test_the_per_request_trigger_stops_at_the_ceiling_too(monkeypatch):
         captured["threshold"] = conversational_token_threshold
         return messages
 
-    monkeypatch.setattr(history_summarizer, "_maybe_compress_history", capture_compress)
+    monkeypatch.setattr(summary_processor, "_maybe_compress_history", capture_compress)
     processor = history_summarizer.create_summarizer_history_processor(
         conversational_agent=MagicMock(),
         message_agent=MagicMock(),
@@ -401,7 +401,7 @@ async def test_a_project_default_trigger_is_not_recomputed_away(monkeypatch):
         captured["threshold"] = conversational_token_threshold
         return messages
 
-    monkeypatch.setattr(history_summarizer, "_maybe_compress_history", capture_compress)
+    monkeypatch.setattr(summary_processor, "_maybe_compress_history", capture_compress)
     processor = history_summarizer.create_summarizer_history_processor(
         conversational_agent=MagicMock(),
         message_agent=MagicMock(),
@@ -428,7 +428,7 @@ async def test_the_split_is_printed_so_a_tail_is_never_a_guess(tmp_path, monkeyp
         return_value=MagicMock(output="<state_snapshot>s</state_snapshot>")
     )
 
-    with patch("zrb.llm.engine.summarizer.history_summarizer.zrb_print") as printed:
+    with patch("zrb.llm.engine.summarizer.summary_flow.zrb_print") as printed:
         await history_summarizer.summarize_history(
             _turns(6),  # 12 messages, 10 tokens each; a 100-token trigger
             agent=agent,
