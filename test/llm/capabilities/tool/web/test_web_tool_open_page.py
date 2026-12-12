@@ -8,11 +8,11 @@ import pytest
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.web import (
+    open_page,
     open_web_page,
     run_blocking,
     search_internet,
 )
-from zrb.llm.capabilities.tool.web import tools as web_tools
 
 
 @pytest.fixture
@@ -61,9 +61,9 @@ async def test_open_web_page_summarizer_input_is_bounded(browser_path):
     with (
         patch.dict(os.environ, {f"{CFG.ENV_PREFIX}_LLM_MAX_OUTPUT_CHARS": "500"}),
         patch("playwright.async_api.async_playwright") as mock_playwright_ctx,
-        patch("zrb.llm.capabilities.tool.web.tools.create_agent"),
+        patch("zrb.llm.capabilities.tool.web.open_page.create_agent"),
         patch(
-            "zrb.llm.capabilities.tool.web.tools.run_agent", new_callable=AsyncMock
+            "zrb.llm.capabilities.tool.web.open_page.run_agent", new_callable=AsyncMock
         ) as mock_run_agent,
     ):
         mock_p = AsyncMock()
@@ -146,7 +146,7 @@ async def test_open_web_page_closes_browser_even_when_goto_fails(browser_path):
     with (
         patch("playwright.async_api.async_playwright") as mock_playwright_ctx,
         patch(
-            "zrb.llm.capabilities.tool.web.tools.fetch_page_fallback",
+            "zrb.llm.capabilities.tool.web.open_page.fetch_page_fallback",
             return_value=("f", [], False),
         ),
     ):
@@ -216,7 +216,9 @@ def test_notify_is_a_noop_with_no_current_ui():
     tests) must not raise -- this is a courtesy message, never load-bearing."""
     from zrb.llm.capabilities.tool.web import notify
 
-    with patch("zrb.llm.capabilities.tool.web.tools.get_current_ui", return_value=None):
+    with patch(
+        "zrb.llm.capabilities.tool.web.runtime.get_current_ui", return_value=None
+    ):
         notify("should not raise")  # must simply do nothing
 
 
@@ -226,7 +228,7 @@ def test_notify_forwards_to_the_current_uis_stream_to_parent():
     mock_ui = MagicMock()
     mock_ui.display = mock_ui
     with patch(
-        "zrb.llm.capabilities.tool.web.tools.get_current_ui", return_value=mock_ui
+        "zrb.llm.capabilities.tool.web.runtime.get_current_ui", return_value=mock_ui
     ):
         notify("hello")
 
@@ -243,7 +245,7 @@ def test_notify_swallows_a_broken_uis_exception():
     mock_ui.display = mock_ui
     mock_ui.stream_to_parent.side_effect = RuntimeError("ui exploded")
     with patch(
-        "zrb.llm.capabilities.tool.web.tools.get_current_ui", return_value=mock_ui
+        "zrb.llm.capabilities.tool.web.runtime.get_current_ui", return_value=mock_ui
     ):
         notify("should not raise either")  # must not propagate
 
@@ -254,13 +256,15 @@ async def test_open_web_page_notifies_before_fetching(browser_path):
     mock_ui.display = mock_ui
     with (
         patch(
-            "zrb.llm.capabilities.tool.web.tools.get_current_ui", return_value=mock_ui
+            "zrb.llm.capabilities.tool.web.runtime.get_current_ui", return_value=mock_ui
         ),
         patch(
             "playwright.async_api.async_playwright",
             side_effect=ImportError("No playwright"),
         ),
-        patch("zrb.llm.capabilities.tool.web.tools.get_web_page_response") as mock_get,
+        patch(
+            "zrb.llm.capabilities.tool.web.open_page.get_web_page_response"
+        ) as mock_get,
     ):
         mock_get.return_value = MagicMock(
             text="<html><body>hi</body></html>", headers={}
@@ -280,13 +284,15 @@ async def test_open_web_page_notifies_on_playwright_to_fallback_transition(
     mock_ui.display = mock_ui
     with (
         patch(
-            "zrb.llm.capabilities.tool.web.tools.get_current_ui", return_value=mock_ui
+            "zrb.llm.capabilities.tool.web.runtime.get_current_ui", return_value=mock_ui
         ),
         patch(
             "playwright.async_api.async_playwright",
             side_effect=RuntimeError("browser launch failed"),
         ),
-        patch("zrb.llm.capabilities.tool.web.tools.get_web_page_response") as mock_get,
+        patch(
+            "zrb.llm.capabilities.tool.web.open_page.get_web_page_response"
+        ) as mock_get,
     ):
         mock_get.return_value = MagicMock(
             text="<html><body>hi</body></html>", headers={}
@@ -304,7 +310,7 @@ async def test_search_internet_notifies_before_searching(mock_google_rss):
     mock_google_rss.return_value = {"query": "q", "results": [], "page": 1}
     with (
         patch(
-            "zrb.llm.capabilities.tool.web.tools.get_current_ui", return_value=mock_ui
+            "zrb.llm.capabilities.tool.web.runtime.get_current_ui", return_value=mock_ui
         ),
         patch.dict(os.environ, {f"{CFG.ENV_PREFIX}_SEARCH_INTERNET_METHOD": "other"}),
     ):
@@ -366,7 +372,7 @@ async def test_search_internet_returns_promptly_even_if_backend_never_returns(
 
     with (
         patch.dict(os.environ, {f"{CFG.ENV_PREFIX}_SEARCH_INTERNET_METHOD": "other"}),
-        patch("zrb.llm.capabilities.tool.web.tools.TIMEOUT_MARGIN_SECONDS", 0.05),
+        patch("zrb.llm.capabilities.tool.web.search_tool.TIMEOUT_MARGIN_SECONDS", 0.05),
         patch.dict(os.environ, {f"{CFG.ENV_PREFIX}_LLM_WEB_HTTP_TIMEOUT": "10"}),
     ):
         start = time.monotonic()
@@ -383,10 +389,10 @@ async def test_the_default_path_does_not_use_the_browser():
     """Chromium has its own resolver, so the public-only path cannot hold it to
     a validated address; it fetches over pinned HTTP connections instead."""
     with (
-        patch.object(web_tools, "_fetch_via_browser") as browser,
+        patch.object(open_page, "_get_page_via_browser") as browser,
         patch.object(
-            web_tools,
-            "_fetch_pinned_page",
+            open_page,
+            "_get_pinned_page",
             return_value=("pinned content", [], False),
         ) as pinned,
     ):
@@ -410,11 +416,11 @@ def test_fetch_page_fallback_detects_pdf_from_the_final_redirect_url():
     response.raise_for_status.return_value = None
 
     with (
-        patch.object(web_tools, "get_web_page_response", return_value=response),
+        patch.object(open_page, "get_web_page_response", return_value=response),
         patch("pdfplumber.open") as open_pdf,
     ):
         open_pdf.return_value.__enter__.return_value.pages = []
-        content, links, is_pdf = web_tools.fetch_page_fallback(
+        content, links, is_pdf = open_page.fetch_page_fallback(
             "https://example.com/download", "ua"
         )
 

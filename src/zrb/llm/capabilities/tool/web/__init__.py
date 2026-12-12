@@ -16,13 +16,14 @@ from zrb.llm.capabilities.tool.web.browser_tools import (
     navigate_browser,
     type_browser_text,
 )
-from zrb.llm.capabilities.tool.web.tools import (
+from zrb.llm.capabilities.tool.web.open_page import (
     convert_html_to_markdown,
     fetch_page_fallback,
-    normalize_search_result,
-    notify,
     open_web_page,
-    run_blocking,
+)
+from zrb.llm.capabilities.tool.web.runtime import notify, run_blocking
+from zrb.llm.capabilities.tool.web.search_tool import (
+    normalize_search_result,
     search_internet,
 )
 
