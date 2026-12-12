@@ -811,30 +811,63 @@ def count_tool_calls(
     errors: dict[str, int] = {}
     answered: set[str] = set()
     unanswered: list[tuple[str, str]] = []
+    for part in _tool_parts(messages):
+        kind, name, call_id = _named_part(part)
+        if not name or name == output_tool_name:
+            continue
+        if kind == "tool-call":
+            calls[name] = calls.get(name, 0) + 1
+            unanswered.append((call_id, name))
+        elif _is_failure(part, kind):
+            errors[name] = errors.get(name, 0) + 1
+        if kind == "tool-return" and call_id:
+            answered.add(call_id)
+    _count_the_unanswered(unanswered, answered, pending_call_ids, errors)
+    return calls, errors
+
+
+def _tool_parts(messages: Iterable[object]) -> Iterator[object]:
+    """Every part of every message, or nothing when a message holds none."""
     for message in messages:
-        for part in getattr(message, "parts", None) or ():
-            kind = getattr(part, "part_kind", "")
-            name = getattr(part, "tool_name", None)
-            if not isinstance(name, str) or not name:
-                continue
-            if output_tool_name and name == output_tool_name:
-                continue
-            call_id = getattr(part, "tool_call_id", "")
-            if kind == "tool-call":
-                calls[name] = calls.get(name, 0) + 1
-                unanswered.append((call_id if isinstance(call_id, str) else "", name))
-            elif kind == "retry-prompt" or (
-                kind == "tool-return"
-                and getattr(part, "outcome", "") in _FAILED_OUTCOMES
-            ):
-                errors[name] = errors.get(name, 0) + 1
-            if kind == "tool-return" and isinstance(call_id, str) and call_id:
-                answered.add(call_id)
+        yield from getattr(message, "parts", None) or ()
+
+
+def _named_part(part: object) -> tuple[str, str, str]:
+    """(kind, tool name, call id) of a part that names a tool, else empty strings.
+
+    A part with no name is not a tool part: a prose part, a reasoning part, or a
+    return the framework wrote for the whole response.
+    """
+    kind = getattr(part, "part_kind", "")
+    name = getattr(part, "tool_name", None)
+    if not isinstance(name, str) or not name:
+        return "", "", ""
+    call_id = getattr(part, "tool_call_id", "")
+    return kind, name, call_id if isinstance(call_id, str) else ""
+
+
+def _is_failure(part: object, kind: str) -> bool:
+    """Whether a part is a failure notice rather than a result."""
+    if kind == "retry-prompt":
+        return True
+    return kind == "tool-return" and getattr(part, "outcome", "") in _FAILED_OUTCOMES
+
+
+def _count_the_unanswered(
+    unanswered: list[tuple[str, str]],
+    answered: set[str],
+    pending_call_ids: Collection[str],
+    errors: dict[str, int],
+) -> None:
+    """Add one failure for every call that never got a result.
+
+    A call with no id cannot be matched to a result in a history written before
+    ids were kept; it is left out rather than guessed at.
+    """
     for call_id, name in unanswered:
         if not call_id or call_id in answered or call_id in pending_call_ids:
             continue
         errors[name] = errors.get(name, 0) + 1
-    return calls, errors
 
 
 def pending_tool_call_ids(output: object) -> set[str]:
