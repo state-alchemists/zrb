@@ -183,7 +183,9 @@ async def test_open_web_page_requests_fallback(browser_path):
             "playwright.async_api.async_playwright",
             side_effect=ImportError("No playwright"),
         ),
-        patch("zrb.llm.capabilities.tool.web.tools.get_web_page_response") as mock_get,
+        patch(
+            "zrb.llm.capabilities.tool.web.open_page.get_web_page_response"
+        ) as mock_get,
     ):
 
         mock_response = MagicMock()
@@ -212,7 +214,9 @@ async def test_open_web_page_pdf_url_skips_playwright(browser_path):
     fake_pdf.__enter__.return_value = fake_pdf
 
     with (
-        patch("zrb.llm.capabilities.tool.web.tools.get_web_page_response") as mock_get,
+        patch(
+            "zrb.llm.capabilities.tool.web.open_page.get_web_page_response"
+        ) as mock_get,
         patch("pdfplumber.open", return_value=fake_pdf) as mock_pdf_open,
         patch("playwright.async_api.async_playwright") as mock_playwright,
     ):
@@ -244,7 +248,7 @@ async def test_open_web_page_pdf_url_falls_back_to_playwright_on_http_error(
 
     with (
         patch(
-            "zrb.llm.capabilities.tool.web.tools.get_web_page_response",
+            "zrb.llm.capabilities.tool.web.open_page.get_web_page_response",
             side_effect=Exception("403 Forbidden"),
         ),
         patch("playwright.async_api.async_playwright") as mock_playwright_ctx,
@@ -278,7 +282,9 @@ async def test_open_web_page_pdf_text_not_html_converted(browser_path):
     fake_pdf.__enter__.return_value = fake_pdf
 
     with (
-        patch("zrb.llm.capabilities.tool.web.tools.get_web_page_response") as mock_get,
+        patch(
+            "zrb.llm.capabilities.tool.web.open_page.get_web_page_response"
+        ) as mock_get,
         patch("pdfplumber.open", return_value=fake_pdf),
     ):
         mock_response = MagicMock()
@@ -338,7 +344,9 @@ async def test_open_web_page_pdf_content_type_in_fallback(browser_path):
             "playwright.async_api.async_playwright",
             side_effect=ImportError("No playwright"),
         ),
-        patch("zrb.llm.capabilities.tool.web.tools.get_web_page_response") as mock_get,
+        patch(
+            "zrb.llm.capabilities.tool.web.open_page.get_web_page_response"
+        ) as mock_get,
         patch("pdfplumber.open", return_value=fake_pdf),
     ):
         mock_response = MagicMock()
@@ -359,7 +367,7 @@ async def test_open_web_page_error(browser_path):
             "playwright.async_api.async_playwright", side_effect=Exception("Major fail")
         ),
         patch(
-            "zrb.llm.capabilities.tool.web.tools.get_web_page_response",
+            "zrb.llm.capabilities.tool.web.open_page.get_web_page_response",
             side_effect=Exception("Requests fail"),
         ),
     ):
@@ -376,7 +384,7 @@ async def test_open_web_page_error_has_suggestion(browser_path):
             "playwright.async_api.async_playwright", side_effect=Exception("Major fail")
         ),
         patch(
-            "zrb.llm.capabilities.tool.web.tools.get_web_page_response",
+            "zrb.llm.capabilities.tool.web.open_page.get_web_page_response",
             side_effect=Exception("Requests fail"),
         ),
     ):
@@ -393,7 +401,7 @@ async def test_open_web_page_conversion_failure_is_not_mislabeled_as_fetch(
     with (
         patch("playwright.async_api.async_playwright") as mock_playwright_ctx,
         patch(
-            "zrb.llm.capabilities.tool.web.tools.convert_html_to_markdown",
+            "zrb.llm.capabilities.tool.web.open_page.convert_html_to_markdown",
             side_effect=RuntimeError("converter exploded"),
         ),
     ):
@@ -417,13 +425,15 @@ async def test_open_web_page_conversion_failure_is_not_mislabeled_as_fetch(
 async def test_open_web_page_with_summarization(browser_path):
     with (
         patch("playwright.async_api.async_playwright") as mock_playwright_ctx,
-        patch("zrb.llm.capabilities.tool.web.tools.create_agent") as mock_create_agent,
         patch(
-            "zrb.llm.capabilities.tool.web.tools.run_agent", new_callable=AsyncMock
+            "zrb.llm.capabilities.tool.web.open_page.create_agent"
+        ) as mock_create_agent,
+        patch(
+            "zrb.llm.capabilities.tool.web.open_page.run_agent", new_callable=AsyncMock
         ) as mock_run_agent,
         # The HTTP fallback must never be reached; fail loudly on a network escape.
         patch(
-            "zrb.llm.capabilities.tool.web.tools.get_web_page_response",
+            "zrb.llm.capabilities.tool.web.open_page.get_web_page_response",
             side_effect=AssertionError("network escape"),
         ),
     ):
@@ -469,7 +479,7 @@ def test_fetch_page_fallback_decodes_a_meta_declared_utf8_page():
     response.encoding = requests.utils.get_encoding_from_headers(response.headers)
 
     with patch(
-        "zrb.llm.capabilities.tool.web.tools.get_web_page_response",
+        "zrb.llm.capabilities.tool.web.open_page.get_web_page_response",
         return_value=response,
     ):
         content, _, _ = fetch_page_fallback("https://example.com", "agent")

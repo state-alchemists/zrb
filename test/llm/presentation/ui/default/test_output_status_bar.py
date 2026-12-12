@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 from zrb.config.config import CFG
 from zrb.llm.presentation.ui.base.confirmation_state import BaseUIConfirmationState
 from zrb.llm.presentation.ui.base.status_bar import RunningTool
+from zrb.llm.presentation.ui.default import output_chrome
 from zrb.llm.presentation.ui.default.output import UIOutput, format_elapsed
 
 
@@ -439,9 +440,7 @@ def test_format_elapsed():
 def test_status_bar_includes_current_working_duration():
     ui = MockOutputUI()
     ui.set_thinking(True)
-    with patch(
-        "zrb.llm.presentation.ui.default.output.time.monotonic", return_value=754.0
-    ):
+    with patch.object(output_chrome.time, "monotonic", return_value=754.0):
         ui.working_started_at = 0.0
         text = "".join(fragment[1] for fragment in ui.get_status_bar_text())
 
@@ -461,9 +460,7 @@ def test_status_bar_resets_working_duration_when_idle():
 def test_status_bar_includes_running_tool_duration():
     ui = MockOutputUI()
     ui.set_thinking(True)
-    with patch(
-        "zrb.llm.presentation.ui.default.output.time.monotonic", return_value=1000.0
-    ):
+    with patch.object(output_chrome.time, "monotonic", return_value=1000.0):
         ui.running_tool = RunningTool("Shell", "call_1", 995.0)
         text = "".join(fragment[1] for fragment in ui.get_status_bar_text())
 
@@ -475,9 +472,7 @@ def test_status_bar_hides_runtime_timers_when_disabled(monkeypatch):
     monkeypatch.setattr(CFG, "LLM_UI_SHOW_RUNTIME_TIMERS_ENABLED", False, raising=False)
     ui = MockOutputUI()
     ui.set_thinking(True)
-    with patch(
-        "zrb.llm.presentation.ui.default.output.time.monotonic", return_value=1000.0
-    ):
+    with patch.object(output_chrome.time, "monotonic", return_value=1000.0):
         ui.working_started_at = 0.0
         ui.running_tool = RunningTool("Shell", "call_1", 995.0)
         text = "".join(fragment[1] for fragment in ui.get_status_bar_text())
@@ -492,9 +487,8 @@ def test_the_judge_switch_says_auto_when_a_safe_verdict_may_skip():
     from prompt_toolkit.formatted_text import to_formatted_text
 
     ui = MockOutputUI()
-    with patch(
-        "zrb.llm.presentation.ui.default.output.is_shell_judge_auto_approve_enabled_for",
-        return_value=True,
+    with patch.object(
+        output_chrome, "is_shell_judge_auto_approve_enabled_for", return_value=True
     ):
         res = ui.get_info_bar_text()
     assert "AUTO" in "".join(t for _style, t, *_ in to_formatted_text(res))

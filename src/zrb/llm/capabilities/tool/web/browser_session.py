@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.web.pinned_proxy import PinnedProxy
-from zrb.llm.capabilities.tool.web.tools import (
+from zrb.llm.capabilities.tool.web.url_guard import (
     install_request_guard,
     resolve_proxy_addresses,
 )

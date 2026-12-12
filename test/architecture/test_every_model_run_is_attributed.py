@@ -45,7 +45,7 @@ _ROWS_COME_FROM_THE_RUN = {
     "llm/contracts/shared/subagent_turn.py",
     "llm/capabilities/tool/file/analyze.py",
     "llm/capabilities/tool/code/analysis.py",
-    "llm/capabilities/tool/web/tools.py",
+    "llm/capabilities/tool/web/open_page.py",
     "llm/capabilities/tool/multimodal_describe.py",
     "llm/presentation/dictation/backend/multimodal.py",
 }

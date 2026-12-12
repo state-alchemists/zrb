@@ -7,7 +7,7 @@ import requests
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.web import open_web_page
-from zrb.llm.capabilities.tool.web.tools import (
+from zrb.llm.capabilities.tool.web.url_guard import (
     UnsafeWebUrlError,
     get_web_page_response,
     install_request_guard,
@@ -116,7 +116,9 @@ def test_refuse_unsafe_web_url_allows_private_hosts_when_configured(monkeypatch)
 async def test_open_web_page_refuses_an_unsafe_url_before_any_fetch(url):
     with (
         patch("playwright.async_api.async_playwright") as mock_playwright,
-        patch("zrb.llm.capabilities.tool.web.tools.get_web_page_response") as mock_get,
+        patch(
+            "zrb.llm.capabilities.tool.web.open_page.get_web_page_response"
+        ) as mock_get,
     ):
         result = await open_web_page(url, summarize=False)
 
@@ -130,7 +132,9 @@ async def test_open_web_page_refuses_a_private_dns_answer_before_any_fetch():
     with (
         _resolve_to("10.1.2.3"),
         patch("playwright.async_api.async_playwright") as mock_playwright,
-        patch("zrb.llm.capabilities.tool.web.tools.get_web_page_response") as mock_get,
+        patch(
+            "zrb.llm.capabilities.tool.web.open_page.get_web_page_response"
+        ) as mock_get,
     ):
         result = await open_web_page("https://intranet.example.com/", summarize=False)
 
@@ -146,7 +150,9 @@ async def test_open_web_page_refuses_a_private_host_when_playwright_is_missing()
             "playwright.async_api.async_playwright",
             side_effect=ImportError("No playwright"),
         ),
-        patch("zrb.llm.capabilities.tool.web.tools.get_web_page_response") as mock_get,
+        patch(
+            "zrb.llm.capabilities.tool.web.open_page.get_web_page_response"
+        ) as mock_get,
     ):
         result = await open_web_page("http://10.0.0.5/", summarize=False)
 
@@ -202,7 +208,7 @@ def _ok_response() -> MagicMock:
 
 def _patch_session(session: MagicMock):
     return patch(
-        "zrb.llm.capabilities.tool.web.tools.requests.Session",
+        "zrb.llm.capabilities.tool.web.url_guard.requests.Session",
         return_value=session,
     )
 

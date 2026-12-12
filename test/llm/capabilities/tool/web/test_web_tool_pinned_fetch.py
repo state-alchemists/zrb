@@ -6,10 +6,10 @@ import pytest
 import requests
 
 from zrb.llm.capabilities.tool.web import open_web_page
-from zrb.llm.capabilities.tool.web.tools import (
+from zrb.llm.capabilities.tool.web.open_page import _get_pinned_page
+from zrb.llm.capabilities.tool.web.url_guard import (
     UnsafeWebUrlError,
-    _fetch_pinned_page,
-    _host_header,
+    _get_host_header,
     _PinnedAddressAdapter,
     get_pinned_web_page_response,
     is_public_address,
@@ -70,7 +70,7 @@ def _patch_pinned_sessions(responses: list):
 
     return (
         patch(
-            "zrb.llm.capabilities.tool.web.tools.requests.Session",
+            "zrb.llm.capabilities.tool.web.url_guard.requests.Session",
             side_effect=make_session,
         ),
         sessions,
@@ -101,7 +101,7 @@ def test_pinned_fetch_connects_to_the_validated_address_even_if_dns_changes(
     )
 
     with pytest.raises(requests.exceptions.ConnectionError):
-        _fetch_pinned_page("http://rebind.example.com/page", "agent")
+        _get_pinned_page("http://rebind.example.com/page", "agent")
 
     assert connected == ["93.184.216.34"]
     assert resolutions == ["rebind.example.com"]
@@ -254,5 +254,5 @@ def test_pinned_fetch_idna_encodes_a_unicode_hostname():
     assert unverified.cert_reqs == "CERT_NONE"
 
     # IP literals are not IDNA-encoded; explicit ports and IPv6 brackets stay.
-    assert _host_header("http://93.184.216.34:8080/page") == "93.184.216.34:8080"
-    assert _host_header("http://[::1]:8080/page") == "[::1]:8080"
+    assert _get_host_header("http://93.184.216.34:8080/page") == "93.184.216.34:8080"
+    assert _get_host_header("http://[::1]:8080/page") == "[::1]:8080"

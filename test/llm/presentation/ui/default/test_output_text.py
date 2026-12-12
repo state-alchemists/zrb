@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 
 from zrb.llm.presentation.ui.base.confirmation_state import BaseUIConfirmationState
 from zrb.llm.presentation.ui.base.persona_state import BaseUIPersonaState
+from zrb.llm.presentation.ui.default import output_chrome
 from zrb.llm.presentation.ui.default.output import UIOutput
 from zrb.util.cli.help_panel import HelpPanel
 
@@ -124,7 +125,7 @@ def test_get_agent_activity_text_scopes_by_conversation_session_name():
     reg.start("a", "researcher", session_id="test")
     reg.start("b", "reviewer", session_id="other-session")
 
-    with patch("zrb.llm.presentation.ui.default.output.agent_activity_registry", reg):
+    with patch.object(output_chrome, "agent_activity_registry", reg):
         frags = ui.get_agent_activity_text()
 
     rendered = "".join(text for _style, text in frags)
@@ -235,7 +236,7 @@ def test_get_info_bar_text_accepts_style_strings_with_spaces():
     ui = MockOutputUI()
     ui.yolo = True
 
-    with patch("zrb.llm.presentation.ui.default.output.CFG") as mock_cfg:
+    with patch.object(output_chrome, "CFG") as mock_cfg:
         mock_cfg.LLM_UI_STYLE_INFO_YOLO_ON = "ansired bold"
         mock_cfg.LLM_UI_STYLE_INFO_YOLO_PARTIAL = "ansiyellow bold"
         mock_cfg.LLM_UI_STYLE_INFO_YOLO_OFF = "ansigreen"
@@ -270,7 +271,7 @@ def test_get_agent_activity_text_shows_picker_hint_when_agents_running():
     reg = AgentActivityRegistry()
     reg.start("a1", "researcher", task="research x", session_id="test")
 
-    with patch("zrb.llm.presentation.ui.default.output.agent_activity_registry", reg):
+    with patch.object(output_chrome, "agent_activity_registry", reg):
         with patch(
             "zrb.llm.orchestration.subagent.live_session.live_subagent_session_registry",
             MagicMock(active=lambda session_id: []),
@@ -286,9 +287,7 @@ def test_get_agent_activity_text_omits_picker_hint_without_live_sessions():
     ui = MockOutputUI()
     no_activity = MagicMock(active=lambda session_id: [])
 
-    with patch(
-        "zrb.llm.presentation.ui.default.output.agent_activity_registry", no_activity
-    ):
+    with patch.object(output_chrome, "agent_activity_registry", no_activity):
         with patch(
             "zrb.llm.orchestration.subagent.live_session.live_subagent_session_registry",
             no_activity,
@@ -307,9 +306,7 @@ def test_get_agent_activity_text_shows_back_hint_while_viewing():
     running = MagicMock(active=lambda session_id: [object()])
     live = MagicMock(active=lambda session_id: [object()])
 
-    with patch(
-        "zrb.llm.presentation.ui.default.output.agent_activity_registry", running
-    ):
+    with patch.object(output_chrome, "agent_activity_registry", running):
         with patch(
             "zrb.llm.orchestration.subagent.live_session.live_subagent_session_registry",
             live,
@@ -329,7 +326,7 @@ def test_get_agent_activity_text_unchanged_when_not_viewing():
     reg = AgentActivityRegistry()
     reg.start("a", "researcher", task="research x", session_id="test")
 
-    with patch("zrb.llm.presentation.ui.default.output.agent_activity_registry", reg):
+    with patch.object(output_chrome, "agent_activity_registry", reg):
         with patch(
             "zrb.llm.orchestration.subagent.live_session.live_subagent_session_registry",
             MagicMock(active=lambda session_id: []),
