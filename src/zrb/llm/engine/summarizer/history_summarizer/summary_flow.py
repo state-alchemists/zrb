@@ -49,7 +49,7 @@ else:
 # the rate-limit budget caps the trigger, with the model's real context window
 # standing in for the model-blind request cap. The configured default adds a
 
-from zrb.llm.engine.summarizer.history_assembly import (
+from zrb.llm.engine.summarizer.history_summarizer.history_assembly import (
     _assemble_summarized_history,
     _clipped_tail,
     _create_summary_model_request,
@@ -58,7 +58,7 @@ from zrb.llm.engine.summarizer.history_assembly import (
     _verbatim_prefix,
     _without_prior_summaries,
 )
-from zrb.llm.engine.summarizer.summary_fitting import (
+from zrb.llm.engine.summarizer.history_summarizer.summary_fitting import (
     _build_summary_parts,
     _FittedSummary,
     _render_summary_content,

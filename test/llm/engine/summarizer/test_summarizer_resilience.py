@@ -112,7 +112,7 @@ def test_split_history_resilience():
 @pytest.mark.asyncio
 async def test_processor_survives_unbuildable_summarizer(monkeypatch):
     "A small model whose provider has no credentials must cost the history its"
-    import zrb.llm.engine.summarizer.summary_processor as hs
+    import zrb.llm.engine.summarizer.history_summarizer.summary_processor as hs
 
     def explode():
         raise Exception("Set the `OPENAI_API_KEY` environment variable")
@@ -153,7 +153,7 @@ async def test_auto_conversational_threshold_follows_the_runs_actual_model(
     of its known 1,000,000), so the same history compacts under one model and
     not the other.
     """
-    import zrb.llm.engine.summarizer.summary_processor as hs
+    import zrb.llm.engine.summarizer.history_summarizer.summary_processor as hs
 
     monkeypatch.setattr(hs, "summarize_history", AsyncMock(return_value=["COMPACTED"]))
     # Set well above both models' windows so the per-minute budget never binds
@@ -181,7 +181,7 @@ async def test_auto_conversational_threshold_is_still_capped_by_the_per_minute_b
     model-blind CFG default did -- a model's real context window only replaces
     the model-blind request cap, it doesn't drop the per-minute cap entirely.
     """
-    import zrb.llm.engine.summarizer.summary_processor as hs
+    import zrb.llm.engine.summarizer.history_summarizer.summary_processor as hs
 
     monkeypatch.setattr(hs, "summarize_history", AsyncMock(return_value=["COMPACTED"]))
     limiter = HeavyLimiter()
@@ -200,7 +200,7 @@ async def test_auto_conversational_threshold_is_still_capped_by_the_per_minute_b
 @pytest.mark.asyncio
 async def test_an_explicit_conversational_threshold_ignores_the_model(monkeypatch):
     "A threshold passed in stays fixed regardless of which model is running."
-    import zrb.llm.engine.summarizer.summary_processor as hs
+    import zrb.llm.engine.summarizer.history_summarizer.summary_processor as hs
 
     monkeypatch.setattr(hs, "summarize_history", AsyncMock(return_value=["COMPACTED"]))
     processor = create_summarizer_history_processor(
@@ -224,7 +224,7 @@ async def test_auto_message_threshold_follows_the_runs_actual_model(monkeypatch)
     window, which almost never happens. Pruning is deterministic and cheap, so
     its budget stays small and does not follow the model.
     """
-    import zrb.llm.engine.summarizer.summary_processor as hs
+    import zrb.llm.engine.summarizer.history_summarizer.summary_processor as hs
 
     captured_thresholds = []
 
@@ -267,7 +267,7 @@ async def test_auto_message_threshold_follows_the_runs_actual_model(monkeypatch)
 @pytest.mark.asyncio
 async def test_an_explicit_message_threshold_ignores_the_model(monkeypatch):
     "A message threshold passed in stays fixed regardless of which model is running."
-    import zrb.llm.engine.summarizer.summary_processor as hs
+    import zrb.llm.engine.summarizer.history_summarizer.summary_processor as hs
 
     captured_thresholds = []
 
@@ -308,7 +308,7 @@ async def test_auto_message_threshold_follows_a_pinned_conversational_threshold(
     history is summarized, the budget decides when one result is pruned. A
     pinned trigger must not drag the budget with it.
     """
-    import zrb.llm.engine.summarizer.summary_processor as hs
+    import zrb.llm.engine.summarizer.history_summarizer.summary_processor as hs
 
     captured_thresholds = []
 
@@ -345,7 +345,7 @@ async def test_tool_results_are_pruned_even_when_the_summarizer_cannot_be_built(
 ):
     """Pruning is deterministic; only compaction needs a model. A missing
     provider must not leave an oversized tool result in the history."""
-    import zrb.llm.engine.summarizer.summary_processor as hs
+    import zrb.llm.engine.summarizer.history_summarizer.summary_processor as hs
     from zrb.llm.engine.summarizer.tool_result_pruner import PRUNED_PREFIX
 
     def explode():

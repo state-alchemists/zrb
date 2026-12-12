@@ -13,7 +13,7 @@ from zrb.llm.contracts.shared.message import (
     validate_tool_pair_integrity,
 )
 from zrb.llm.contracts.shared.message_text import render_verbatim_messages
-from zrb.llm.engine.summarizer.summary_fitting import _SUMMARY_HEADER
+from zrb.llm.engine.summarizer.history_summarizer.summary_fitting import _SUMMARY_HEADER
 from zrb.llm.engine.summarizer.verbatim_archive import (
     conversation_key,
 )

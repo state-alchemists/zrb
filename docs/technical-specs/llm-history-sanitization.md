@@ -187,7 +187,7 @@ Two upstream changes were adopted: `ModelHTTPError` now carries `headers` and a 
 | `src/zrb/llm/engine/agent/run/error_classifier.py` | `is_missing_reasoning_content_error()`, `is_invalid_tool_call_error()` |
 | `src/zrb/llm/engine/agent/run/retry_loop.py` | Retry decisions including `strip_thinking_parts`, the opaque-400 fallback, and the deferred-mismatch recovery (`deferred_mismatch_retry_done` / `clear_results`) |
 | `src/zrb/llm/engine/agent/run/execution.py` | `_execution_loop`: never reapplies history processors mid-deferral |
-| `src/zrb/llm/engine/summarizer/history_assembly.py` | Drops orphaned tool returns from the kept slice and re-alternates roles after compression |
+| `src/zrb/llm/engine/summarizer/history_summarizer/history_assembly.py` | Drops orphaned tool returns from the kept slice and re-alternates roles after compression |
 
 ---
 

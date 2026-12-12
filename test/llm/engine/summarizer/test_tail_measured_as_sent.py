@@ -120,14 +120,17 @@ def _summarizer_agent() -> MagicMock:
 async def _summarize(messages: list, printed: MagicMock, **kwargs) -> list:
     with (
         patch(
-            "zrb.llm.engine.summarizer.summary_fitting.chunk_and_summarize",
+            "zrb.llm.engine.summarizer.history_summarizer.summary_fitting.chunk_and_summarize",
             AsyncMock(return_value="<state_snapshot>Summary</state_snapshot>"),
         ),
         patch(
-            "zrb.llm.engine.summarizer.summary_flow.archive_verbatim_history",
+            "zrb.llm.engine.summarizer.history_summarizer.summary_flow.archive_verbatim_history",
             return_value="written",
         ),
-        patch("zrb.llm.engine.summarizer.summary_flow.zrb_print", printed),
+        patch(
+            "zrb.llm.engine.summarizer.history_summarizer.summary_flow.zrb_print",
+            printed,
+        ),
     ):
         return await summarize_history(messages, agent=_summarizer_agent(), **kwargs)
 

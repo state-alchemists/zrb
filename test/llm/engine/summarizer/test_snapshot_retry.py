@@ -21,7 +21,7 @@ from pydantic_ai.messages import (
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.engine.summarizer import summarize_history
 
-JOURNAL_PATCH = "zrb.llm.engine.summarizer.summary_fitting.render_carried_context"
+JOURNAL_PATCH = "zrb.llm.engine.summarizer.history_summarizer.summary_fitting.render_carried_context"
 CHARS_PER_TOKEN = 4
 
 
@@ -54,7 +54,7 @@ def _quiet_dependencies():
     """
     with (
         patch(
-            "zrb.llm.engine.summarizer.summary_fitting.consolidate_summaries",
+            "zrb.llm.engine.summarizer.history_summarizer.summary_fitting.consolidate_summaries",
             new=AsyncMock(side_effect=_unchanged),
         ),
         patch(JOURNAL_PATCH, return_value=""),

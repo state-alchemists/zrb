@@ -11,7 +11,7 @@ passes.
 import pathlib
 import re
 
-from zrb.llm.engine.summarizer.summary_fitting import (
+from zrb.llm.engine.summarizer.history_summarizer.summary_fitting import (
     _SUMMARY_DROP_ORDER,
     _SUMMARY_SECTIONS,
     _is_state_snapshot_well_formed,

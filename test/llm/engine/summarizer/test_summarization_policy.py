@@ -17,8 +17,9 @@ from pydantic_ai.messages import (
 from zrb.config.config import CFG
 from zrb.config.helper import CONVERSATIONAL_TRIGGER_DEFAULT_CEILING
 from zrb.llm.contracts.config.limiter import LLMLimiter
-from zrb.llm.engine.summarizer import history_summarizer, summary_processor
+from zrb.llm.engine.summarizer import history_summarizer
 from zrb.llm.engine.summarizer.history_splitter import TAIL_BUDGET_RATIO, split_history
+from zrb.llm.engine.summarizer.history_summarizer import summary_processor
 
 
 class FixedLimiter(LLMLimiter):
@@ -428,7 +429,9 @@ async def test_the_split_is_printed_so_a_tail_is_never_a_guess(tmp_path, monkeyp
         return_value=MagicMock(output="<state_snapshot>s</state_snapshot>")
     )
 
-    with patch("zrb.llm.engine.summarizer.summary_flow.zrb_print") as printed:
+    with patch(
+        "zrb.llm.engine.summarizer.history_summarizer.summary_flow.zrb_print"
+    ) as printed:
         await history_summarizer.summarize_history(
             _turns(6),  # 12 messages, 10 tokens each; a 100-token trigger
             agent=agent,
