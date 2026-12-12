@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
-from pydantic_ai import AgentRunResultEvent
+from pydantic_ai import AgentRunResultEvent, DeferredToolRequests
 from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
@@ -24,7 +24,7 @@ from zrb.llm.contracts.shared.usage_log import (
     record_usage,
     usage_store_path,
 )
-from zrb.llm.engine.agent.run.runner import run_agent
+from zrb.llm.engine.agent.run.runner import _pending_tool_call_ids, run_agent
 
 JANUARY = datetime(2026, 1, 15, 9, 30, tzinfo=timezone.utc)
 
@@ -60,6 +60,31 @@ def test_calls_and_failures_are_counted_per_tool_name():
 
     assert calls == {"Read": 2, "Shell": 1}
     assert errors == {"Read": 1, "Shell": 1}
+
+
+def test_a_call_that_got_no_result_is_a_failure():
+    """A name that does not exist is answered with no tool return at all.
+
+    `/usage` read that silence as success and published a turn that had called
+    27 Reads it never made. A call with no result did not work, whatever the
+    reason the result is missing.
+    """
+    refused = [ModelResponse(parts=[ToolCallPart("read_file", {"path": "x"}, "1")])]
+
+    calls, errors = count_tool_calls(refused)
+
+    assert calls == {"read_file": 1}
+    assert errors == {"read_file": 1}
+
+
+def test_a_call_left_waiting_is_not_a_failure():
+    """An approval the user has yet to give is silence on purpose."""
+    waiting = [ModelResponse(parts=[ToolCallPart("Shell", {"command": "ls"}, "7")])]
+
+    calls, errors = count_tool_calls(waiting, pending_call_ids={"7"})
+
+    assert calls == {"Shell": 1}
+    assert errors == {}
 
 
 def test_a_message_without_tool_parts_counts_nothing():
@@ -207,6 +232,45 @@ async def test_the_runner_records_a_rounds_tool_calls_once(usage_dir):
     (record,) = read_records()
     assert record.tool_counts == {"Read": 2, "Shell": 1}
     assert record.tool_errors == {"Read": 1, "Shell": 1}
+
+
+@pytest.mark.asyncio
+async def test_the_runner_records_a_refused_tool_name_as_a_failure(usage_dir):
+    """A round that called a name which does not exist reports one failure."""
+    result = MagicMock()
+    result.output = "done"
+    result.all_messages.return_value = []
+    result.new_messages.return_value = [
+        ModelResponse(parts=[ToolCallPart("read_file", {"path": "x"}, "1")])
+    ]
+    result.usage = RunUsage(input_tokens=120, requests=1, tool_calls=1)
+    result.response.model_name = "test-model"
+    agent = MagicMock()
+    agent.run = _fake_run_from(result)
+
+    await run_agent(agent=agent, message="Hi", message_history=[], limiter=LLMLimiter())
+
+    (record,) = read_records()
+    assert record.tool_counts == {"read_file": 1}
+    assert record.tool_errors == {"read_file": 1}
+
+
+def test_a_deferred_round_names_the_calls_it_left_waiting():
+    """The ids the round paused on, so the counter can tell silence from failure.
+
+    `run_agent` cannot reach this through a mocked run — a deferred output sends
+    it into the approval path and waits for a person — so the helper is pinned
+    where the decision lives.
+    """
+    waiting = ToolCallPart("Shell", {"command": "ls"}, "7")
+    approving = ToolCallPart("Write", {"path": "x"}, "8")
+
+    ids = _pending_tool_call_ids(
+        DeferredToolRequests(calls=[waiting], approvals=[approving])
+    )
+
+    assert ids == {"7", "8"}
+    assert _pending_tool_call_ids("done") == set()
 
 
 @pytest.mark.asyncio

@@ -18,7 +18,7 @@ import dataclasses
 import json
 import os
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -783,23 +783,33 @@ def _parse_line(line: str) -> UsageRecord | None:
 def count_tool_calls(
     messages: Iterable[object],
     output_tool_name: str = "",
+    pending_call_ids: Collection[str] = (),
 ) -> tuple[dict[str, int], dict[str, int]]:
     """Calls and failures per tool name across a run's *messages*.
 
     Read off the messages the run already holds, once per round, so nothing
     runs per token or per tool call. A call is a tool-call part; a failure is a
     tool return whose outcome is `failed` or `retried` (the tool raised, the model
-    sent bad arguments, or the tool asked to be retried), or the older retry
-    prompt addressed to a tool. Parts are read by their `part_kind` rather than
-    their class, which keeps this module free of a `pydantic_ai` import. Only
-    names are kept — never arguments.
+    sent bad arguments, or the tool asked to be retried), the older retry
+    prompt addressed to a tool, or a call that never got a return at all — a
+    name that does not exist, or a round that stopped before the answer came
+    back. Parts are read by their `part_kind` rather than their class, which
+    keeps this module free of a `pydantic_ai` import. Only names are kept —
+    never arguments.
 
     *output_tool_name* is the agent's output tool: its call carries the answer
     rather than doing work, so it is left out of both maps. That makes the count
     a count of the tools the model reached for, which is what a reader asks.
+
+    *pending_call_ids* are the calls the run left waiting on purpose — deferred
+    for a tool this build does not host, or held for approval — so a call with
+    no result yet is not a failure. A caller that cannot say passes none, and
+    then every unanswered call counts as one.
     """
     calls: dict[str, int] = {}
     errors: dict[str, int] = {}
+    answered: set[str] = set()
+    unanswered: list[tuple[str, str]] = []
     for message in messages:
         for part in getattr(message, "parts", None) or ():
             kind = getattr(part, "part_kind", "")
@@ -808,13 +818,21 @@ def count_tool_calls(
                 continue
             if output_tool_name and name == output_tool_name:
                 continue
+            call_id = getattr(part, "tool_call_id", "")
             if kind == "tool-call":
                 calls[name] = calls.get(name, 0) + 1
+                unanswered.append((call_id if isinstance(call_id, str) else "", name))
             elif kind == "retry-prompt" or (
                 kind == "tool-return"
                 and getattr(part, "outcome", "") in _FAILED_OUTCOMES
             ):
                 errors[name] = errors.get(name, 0) + 1
+            if kind == "tool-return" and isinstance(call_id, str) and call_id:
+                answered.add(call_id)
+    for call_id, name in unanswered:
+        if not call_id or call_id in answered or call_id in pending_call_ids:
+            continue
+        errors[name] = errors.get(name, 0) + 1
     return calls, errors
 
 
