@@ -9,6 +9,7 @@ from zrb.llm.contracts.util.history_formatter import (
     format_args,
     format_timestamp,
     outcome_icon,
+    render_user_prompt_content,
     truncate,
 )
 from zrb.llm.contracts.util.live_context_block import split_live_context
@@ -57,11 +58,12 @@ class BaseUIReplay:
                 if getattr(part, "tool_name", None) != OUTPUT_TOOL_NAME:
                     self._replay_tool_return(part, pending_tool_calls)
             elif pkind == "user-prompt":
-                raw_content = getattr(part, "content", "") or ""
-                if isinstance(raw_content, str):
-                    content, live_context = split_live_context(raw_content)
-                else:
-                    content, live_context = str(raw_content), None
+                # Multimodal content is a list of text and attachment items;
+                # `str()` on it would paste the attachment's bytes and the
+                # repr of every part into the transcript.
+                content, live_context = split_live_context(
+                    render_user_prompt_content(getattr(part, "content", ""))
+                )
                 echo_user_message(
                     self._base_ui.append_to_output,
                     self._base_ui.display.append_markdown,

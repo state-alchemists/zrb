@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+from zrb.llm.engine.agent.types import BinaryContent
 from zrb.llm.presentation.ui.base.display import BaseUIDisplay
 from zrb.llm.presentation.ui.base.replay import BaseUIReplay
 from zrb.llm.presentation.ui.base.ui import BaseUI
@@ -79,6 +80,37 @@ def test_replay_non_string_content_is_not_split():
 
     kinds = [kind for _text, kind in ui.calls]
     assert "live_context" not in kinds
+
+
+def test_replay_names_an_attached_image_instead_of_writing_its_bytes():
+    """A multimodal prompt keeps its image as bytes beside the text. The
+    transcript says an image was attached; the bytes are nothing a reader can
+    use, and writing them out is what buried a reloaded conversation under its
+    own attachments."""
+    ui = MockUI()
+    image = BinaryContent(
+        data=b"\x89PNG\r\n\x1a\n" + b"\x00" * 16, media_type="image/png"
+    )
+    ui.replay_history([_user_message(["look at this", image])])
+
+    rendered = " ".join(text for text, _kind in ui.calls)
+    assert "look at this" in rendered
+    assert "[Binary Content: image/png]" in rendered
+    assert "\x89PNG" not in rendered
+    assert "media_type" not in rendered
+
+
+def test_replay_takes_the_live_context_off_a_multimodal_prompt():
+    ui = MockUI()
+    image = BinaryContent(data=b"\x89PNG", media_type="image/png")
+    live_block = "<live-context>\n- Time: now\n</live-context>"
+    ui.replay_history([_user_message(["look at this", image, live_block])])
+
+    user_line = next(text for text, kind in ui.calls if kind == "text")
+    live_context_line = next(text for text, kind in ui.calls if kind == "live_context")
+    assert "look at this" in user_line
+    assert "<live-context>" not in user_line
+    assert "- Time: now" in live_context_line
 
 
 def test_replay_shows_a_retried_tool_return_as_a_retry_not_a_failure():
