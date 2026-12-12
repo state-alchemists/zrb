@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from zrb.llm.capabilities.tool.delegate.runner import worktree_has_changes
+from zrb.llm.capabilities.tool.delegate.git_probe import has_worktree_changes
 
 _WORKTREE = "/repo/.zrb/worktree/delegate-x"
 
@@ -27,7 +27,7 @@ async def test_status_probe_disables_fsmonitor_and_hooks(monkeypatch):
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
 
-    assert await worktree_has_changes(_WORKTREE) is False
+    assert await has_worktree_changes(_WORKTREE) is False
 
     argv, kwargs = calls[0]
     assert argv[0] == "git"

@@ -74,7 +74,7 @@ flowchart TD
 | `SubAgentDefinition` | `src/zrb/llm/orchestration/subagent/definition.py` | One agent's data: prompt, model, `tools`, `disallowed_tools`, `inherit_sections` |
 | `SubAgentBuilding` | `src/zrb/llm/orchestration/subagent/building.py` | Turns a definition into an agent: model, named tools, toolsets, inherited prompt sections, yolo |
 | `resolve_tools_by_name` | `src/zrb/llm/contracts/shared/tool_resolver.py` | Looks tool names up (`Bash` maps to `Shell`), drops unknown names, never returns a delegate tool |
-| `DelegateToAgent` | `src/zrb/llm/capabilities/tool/delegate/runner.py` | The parent's tool: one task, or a `tasks` list run concurrently, each optionally in its own worktree; `background=true` starts it detached instead of waiting |
+| `DelegateToAgent` | `src/zrb/llm/capabilities/tool/delegate/tool.py` | The parent's tool: one task, or a `tasks` list run concurrently via `fan_out.py`, each optionally in its own worktree; `background=true` starts it detached instead of waiting |
 | `start_background_run` | `src/zrb/llm/capabilities/tool/delegate/background.py` | Starts a child detached under a fresh handle; `GetDelegationResult` collects it |
 | `run_agent_task` | `src/zrb/llm/capabilities/tool/delegate/runner.py` | One child's whole turn as the tool sees it: build, envelope, hooks, the run, transcript, result |
 | `run_subagent_turn` | `src/zrb/llm/contracts/shared/subagent_turn.py` | **The** sub-agent run call: the limiter, the usage tag, the captured grant. Both the tool and a live-session continuation go through it, so they cannot drift apart |
@@ -151,7 +151,7 @@ sequenceDiagram
 | Change discovery, search order or registration | `src/zrb/llm/orchestration/subagent/manager/manager.py` | `test/llm/orchestration/subagent/` |
 | Change what a child inherits (tools, prompt, yolo) | `src/zrb/llm/orchestration/subagent/building.py` | `test/llm/orchestration/subagent/manager/test_manager_building.py` |
 | Change how tool names resolve | `src/zrb/llm/contracts/shared/tool_resolver.py` | `test/llm/contracts/shared/test_tool_resolver.py` |
-| Change the envelope, fan-out or the child run | `src/zrb/llm/capabilities/tool/delegate/runner.py` | `test/llm/capabilities/tool/` |
+| Change the envelope, fan-out or the child run | `src/zrb/llm/capabilities/tool/delegate/runner.py`, `src/zrb/llm/capabilities/tool/delegate/fan_out.py`, `src/zrb/llm/capabilities/tool/delegate/tool.py` | `test/llm/capabilities/tool/delegate/` |
 | Change background handles and waiting | `src/zrb/llm/capabilities/tool/delegate/background.py` | `test/llm/capabilities/tool/delegate/test_delegate_background_results.py` |
 | Change follow-ups to a finished child | `src/zrb/llm/orchestration/subagent/live_session.py` | `test/llm/orchestration/subagent/test_live_session_registry.py` |
 | Change agent-to-agent messages | `src/zrb/llm/capabilities/tool/delegate/message.py`, `src/zrb/llm/orchestration/subagent/parent_message.py` | `test/llm/capabilities/tool/delegate/test_delegate_message.py` |

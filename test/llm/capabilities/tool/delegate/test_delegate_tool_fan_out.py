@@ -100,7 +100,7 @@ async def test_background_fan_out_is_collected_as_completed(
             return_value=("ok", []),
         ),
         patch(
-            "zrb.llm.capabilities.tool.delegate.runner.get_current_ui",
+            "zrb.llm.capabilities.tool.delegate.fan_out.get_current_ui",
             return_value=MagicMock(),
         ),
     ):
@@ -315,7 +315,7 @@ def test_create_delegate_tool_uses_default_manager():
     default.scan.return_value = []
 
     with patch(
-        "zrb.llm.capabilities.tool.delegate.runner.default_sub_agent_manager",
+        "zrb.llm.capabilities.tool.delegate.tool.default_sub_agent_manager",
         return_value=default,
     ):
         tool = create_delegate_to_agent_tool()
@@ -341,7 +341,7 @@ async def test_fan_out_does_not_flush_routine_output_to_main(mock_sub_agent_mana
             side_effect=run_and_write_to_buffer,
         ),
         patch(
-            "zrb.llm.capabilities.tool.delegate.runner.get_current_ui",
+            "zrb.llm.capabilities.tool.delegate.fan_out.get_current_ui",
             return_value=parent_ui,
         ),
     ):

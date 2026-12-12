@@ -445,12 +445,12 @@ async def test_a_sibling_that_raises_still_reports_its_own_error(manager):
     with (
         patch(RUN_AGENT, new_callable=AsyncMock) as run_agent,
         patch(
-            "zrb.llm.capabilities.tool.delegate.runner.current_head_sha",
+            "zrb.llm.capabilities.tool.delegate.fan_out.get_current_head_sha",
             new_callable=AsyncMock,
             return_value="base123",
         ),
         patch(
-            "zrb.llm.capabilities.tool.delegate.runner.enter_worktree",
+            "zrb.llm.capabilities.tool.delegate.fan_out.enter_worktree",
             side_effect=RuntimeError("no worktree"),
         ),
     ):

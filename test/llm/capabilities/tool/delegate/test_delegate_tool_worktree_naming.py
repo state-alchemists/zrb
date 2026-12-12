@@ -38,29 +38,29 @@ async def test_isolate_worktree_uses_distinct_branch_names_per_task(
             "zrb.llm.contracts.shared.subagent_turn.run_agent", new_callable=AsyncMock
         ) as mock_run_agent,
         patch(
-            "zrb.llm.capabilities.tool.delegate.runner.enter_worktree",
+            "zrb.llm.capabilities.tool.delegate.fan_out.enter_worktree",
             new_callable=AsyncMock,
         ) as mock_enter,
         patch(
-            "zrb.llm.capabilities.tool.delegate.runner.get_active_worktree",
+            "zrb.llm.capabilities.tool.delegate.fan_out.get_active_worktree",
             return_value="/wt",
         ),
         patch(
-            "zrb.llm.capabilities.tool.delegate.runner.exit_worktree",
+            "zrb.llm.capabilities.tool.delegate.fan_out.exit_worktree",
             new_callable=AsyncMock,
         ),
         patch(
-            "zrb.llm.capabilities.tool.delegate.runner.worktree_has_changes",
+            "zrb.llm.capabilities.tool.delegate.fan_out.has_worktree_changes",
             new_callable=AsyncMock,
             return_value=False,
         ),
         patch(
-            "zrb.llm.capabilities.tool.delegate.runner.current_head_sha",
+            "zrb.llm.capabilities.tool.delegate.fan_out.get_current_head_sha",
             new_callable=AsyncMock,
             return_value="base123",
         ),
         patch(
-            "zrb.llm.capabilities.tool.delegate.runner.worktree_has_new_commits",
+            "zrb.llm.capabilities.tool.delegate.fan_out.has_worktree_new_commits",
             new_callable=AsyncMock,
             return_value=False,
         ),
@@ -246,7 +246,7 @@ async def test_single_delegate_does_not_flush_routine_output_to_main(
             side_effect=run_and_write_to_buffer,
         ),
         patch(
-            "zrb.llm.capabilities.tool.delegate.runner.get_current_ui",
+            "zrb.llm.capabilities.tool.delegate.tool.get_current_ui",
             return_value=parent_ui,
         ),
     ):
