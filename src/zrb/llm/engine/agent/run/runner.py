@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, is_dataclass, replace
 from datetime import datetime
@@ -71,6 +71,7 @@ from zrb.llm.contracts.shared.usage_log import (
     RoundBudget,
     count_tool_calls,
     get_elapsed_ms,
+    pending_tool_call_ids,
     record_usage,
 )
 from zrb.llm.contracts.util.live_context_block import append_live_context
@@ -1102,6 +1103,7 @@ async def _stream_one_round(
             composition=cursor.take_composition(),
             turn=cursor.turn_id,
             budget=cursor.take_budget(),
+            pending_call_ids=pending_tool_call_ids(cursor.output),
         )
         # After the sum, so a reader who has the turn's line can find the
         # requests that made it. The round's own messages are what it sent.
@@ -1262,6 +1264,7 @@ def _record_run_usage(
     composition: "ContextComposition | None" = None,
     turn: str = "",
     budget: "RoundBudget | None" = None,
+    pending_call_ids: Collection[str] = (),
 ) -> None:
     """Write one usage-log line for the round that just finished.
 
@@ -1280,6 +1283,12 @@ def _record_run_usage(
     boundary (`round_budget`). It is written and not acted on: a rule that
     re-checks the trigger inside a running turn has to be decided on these rows.
 
+    *pending_call_ids* are the calls this round left waiting on purpose, so the
+    counter does not report them as failures: an approval the user has yet to
+    give, a call deferred to another process. Every other call without a result
+    is one — a name that does not exist, above all, which the provider answers
+    with no tool return at all.
+
     The session name is the UI's, because that is where a conversation's
     identity lives; a headless run records an empty one and `/usage` still sees
     its tokens in the day and week windows.
@@ -1291,6 +1300,7 @@ def _record_run_usage(
     calls, errors = count_tool_calls(
         new_messages if measured else [],
         output_tool_name=OUTPUT_TOOL_NAME,
+        pending_call_ids=pending_call_ids,
     )
     record_usage(
         usage,
