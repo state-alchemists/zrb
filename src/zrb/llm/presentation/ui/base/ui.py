@@ -24,9 +24,8 @@ import logging
 import os
 from collections.abc import AsyncIterable, Callable
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, TextIO, cast
+from typing import TYPE_CHECKING, Any, TextIO
 
-from zrb.config.config import CFG
 from zrb.context.any_context import AnyContext
 from zrb.llm.capabilities.history_manager.any_history_manager import AnyHistoryManager
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
@@ -42,7 +41,6 @@ from zrb.llm.capabilities.tool_call import (
 from zrb.llm.contracts.config.ui_config import UIConfig
 from zrb.llm.contracts.shared.agent_state import get_current_ui
 from zrb.llm.contracts.shared.input_source import (
-    BACKGROUND_INPUT,
     KEYBOARD_INPUT,
     InputProvenance,
 )
@@ -56,15 +54,10 @@ from zrb.llm.presentation.ui.base.display import BaseUIDisplay
 from zrb.llm.presentation.ui.base.message_queue import (
     MessageQueue,
     QueuedMessage,
-    raise_if_cancelling,
-    settle_previous_job,
-    submit_user_message_via_queue,
 )
+from zrb.llm.presentation.ui.base.messaging import BaseUIMessaging
 from zrb.llm.presentation.ui.base.persona_state import BaseUIPersonaState
-from zrb.llm.presentation.ui.base.queue_delivery import (
-    DeliveryReport,
-    send_queued_messages_now,
-)
+from zrb.llm.presentation.ui.base.queue_delivery import DeliveryReport
 from zrb.llm.presentation.ui.base.replay import BaseUIReplay
 from zrb.llm.presentation.ui.base.status_bar import BaseUIStatusBar, RunningTool
 from zrb.llm.presentation.ui.base.system_info import BaseUISystemInfo
@@ -218,7 +211,7 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
         self._trigger_tasks: list[asyncio.Task] = []
         self._base_triggers = BaseUITriggers(self)
         self.usage = BaseUIUsage()
-        self._message_queue: MessageQueue = MessageQueue()
+        self._base_messaging = BaseUIMessaging(self)
         self._active_run_context: Any = None
         self.shell_cut_signal = None  # the turn's cut signal, set by the runner
         self._process_messages_task: asyncio.Task | None = None
@@ -405,7 +398,7 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
     @property
     def message_queue(self) -> Any:
         """The pending-message queue."""
-        return self._message_queue
+        return self._base_messaging.message_queue
 
     btw_commands = _command_alias_property("btw", "`/btw` (side-question)")
     plan_commands = _command_alias_property("plan", "plan-mode-toggle")
@@ -1027,15 +1020,12 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
     @property
     def effective_message_queue(self) -> MessageQueue:
         """The queue submissions land on: the `MultiUI` parent's, else own."""
-        parent = self.multi_ui_parent
-        if parent is not None:
-            return parent.message_queue
-        return self._message_queue
+        return self._base_messaging.effective_message_queue
 
     @property
     def queued_message_count(self) -> int:
         """Messages waiting for the current turn to finish."""
-        return self.effective_message_queue.qsize()
+        return self._base_messaging.queued_message_count
 
     def send_queued_messages_now(
         self,
@@ -1044,39 +1034,17 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
         immediate_entry: QueuedMessage | None = None,
         move_shell: bool | None = None,
     ) -> DeliveryReport:
-        """Ask the owning UI to deliver queued messages; see `queue_delivery`."""
-        parent = self.multi_ui_parent
-        if parent is not None:
-            return parent.input.send_queued_messages_now(
-                may_interrupt=may_interrupt,
-                only_ready=only_ready,
-                immediate_entry=immediate_entry,
-                move_shell=move_shell,
-            )
-        report = send_queued_messages_now(
-            active_run_context=self.active_run_context,
-            queue=self.effective_message_queue,
-            is_turn_running=self.is_turn_running,
-            is_waiting_for_answer=self.is_waiting_for_answer,
-            cancel_turn=lambda: self.cancel_current_turn("send_now"),
+        """Deliver queued messages into the running turn; see `queue_delivery`."""
+        return self._base_messaging.send_queued_messages_now(
             may_interrupt=may_interrupt,
             only_ready=only_ready,
             immediate_entry=immediate_entry,
-            cut_signal=self.shell_cut_signal,
             move_shell=move_shell,
         )
-        self.redraw_echoes(report.delivered_entries)
-        return report
 
     def deliver_queued_messages_early(self) -> DeliveryReport:
-        """Hand the ready queued messages to the running turn at a checkpoint.
-
-        Called by the run loop as it builds its next model request, so a
-        message typed mid-turn is read within that turn instead of after it.
-        Only the entries the queue calls ready go — not one being edited, and
-        none inside its grace window — and nothing is interrupted (ADR-0078).
-        """
-        return self.send_queued_messages_now(may_interrupt=False, only_ready=True)
+        """Hand the ready queued messages to the running turn at a checkpoint."""
+        return self._base_messaging.deliver_queued_messages_early()
 
     def edit_queued_message(self, entry: QueuedMessage, new_text: str) -> bool:
         """Replace a still-queued message's text and redraw its echoes.
@@ -1091,15 +1059,8 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
         return True
 
     def delete_queued_message(self, entry: QueuedMessage) -> None:
-        """Drop a still-queued message and remove its echo from every UI.
-
-        No-op when its turn already started.
-        """
-        queue = self.effective_message_queue
-        if not queue.contains(entry):
-            return
-        queue.remove(entry)
-        broadcast_echo(self, lambda ui: ui.display.remove_echo(entry))
+        """Drop a still-queued message and remove its echo from every UI."""
+        self._base_messaging.delete_queued_message(entry)
 
     @property
     def output_field_width(self) -> int | None:
@@ -1112,43 +1073,7 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
 
     async def process_messages_loop(self):
         """Process jobs from queue, ensuring only one job runs at a time."""
-        while True:
-            try:
-                entry = await self._message_queue.get_ready()
-                try:
-                    await settle_previous_job(self._running_llm_task)
-                    await self._run_queued_job(entry)
-                finally:
-                    # Also when quitting ends the loop mid-job.
-                    self._message_queue.task_done()
-            except asyncio.CancelledError:
-                break
-            except RuntimeError as e:
-                # Event loop closed during shutdown.
-                logger.error(f"RuntimeError in message queue loop: {e}")
-                break
-            except Exception as e:
-                logger.error(f"Error in message queue loop: {e}")
-                try:
-                    await asyncio.sleep(CFG.LLM_UI_STATUS_INTERVAL / 1000)
-                except RuntimeError:
-                    break
-
-    async def _run_queued_job(self, entry: "QueuedMessage") -> None:
-        """Run one queued job to completion, absorbing its failure, and raise
-        `CancelledError` when the loop was cancelled meanwhile (quitting),
-        even if the job absorbed the cancel."""
-        current_task = asyncio.create_task(entry.run())
-        self._running_llm_task = current_task
-        try:
-            await current_task
-        except asyncio.CancelledError:
-            await settle_previous_job(current_task)
-        except Exception as e:
-            logger.error(f"Error executing job: {e}")
-        finally:
-            self._running_llm_task = None
-        raise_if_cancelling()
+        await self._base_messaging.process_messages_loop()
 
     def record_submitted_message(self, text: str) -> None:
         """Record a submitted user message for cross-session recall. No-op here."""
@@ -1161,40 +1086,17 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
     ) -> None:
         """Queue *user_message* for `llm_task`; prefer `submit_message` for
         this UI's own current task."""
-        parent_multi_ui = self.multi_ui_parent
-        if parent_multi_ui is not None:
-            # The parent broadcasts and records the message once.
-            return parent_multi_ui.submit_user_message(llm_task, user_message, source)
-        if source != BACKGROUND_INPUT:  # a notice is not something the user typed
-            self.record_submitted_message(user_message)
-        # Mid-turn the message only joins the queue; the marker says so.
-        marker = "⏳" if self.is_thinking else "💬"
-        submit_user_message_via_queue(
-            append_to_output=self.append_to_output,
-            stream_ai_response=lambda task, text, attachments: self.stream_ai_response(
-                cast("LLMTask", task), text, attachments
-            ),
-            queue=self._message_queue,
-            attachment_sources=[self],
-            echo_targets=[self],
-            llm_task=llm_task,
-            user_message=user_message,
-            marker=marker,
-            append_markdown=self.display.append_markdown,
-            source=source,
-        )
+        self._base_messaging.submit_user_message(llm_task, user_message, source)
 
     def submit_message(
         self, user_message: str, source: InputSource = KEYBOARD_INPUT
     ) -> None:
         """Queue *user_message* for the next turn (Ctrl+G sends it sooner)."""
-        self.submit_user_message(self.llm_task, user_message, source)
+        self._base_messaging.submit_message(user_message, source)
 
     def withdraw_message(self, user_message: str, source: InputSource) -> None:
         """Drop the queued message `submit_message` was given, if still waiting."""
-        entry = self.effective_message_queue.find_pending(user_message, source)
-        if entry is not None:
-            self.delete_queued_message(entry)
+        self._base_messaging.withdraw_message(user_message, source)
 
     def submit_message_now(
         self,
@@ -1203,17 +1105,11 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
         may_interrupt: bool = True,
         move_shell: bool | None = None,
     ) -> DeliveryReport:
-        """Send this message promptly without flushing other queued drafts.
-
-        *move_shell* says whether a running command may step aside for it; a
-        spoken message passes the run's `LLM_VOICE_MOVES_SHELL_ENABLED` setting here
-        rather than asking for the interrupt it deliberately does not do.
-        """
-        self.submit_message(user_message, source)
-        return self.send_queued_messages_now(
+        """Send this message promptly without flushing other queued drafts."""
+        return self._base_messaging.submit_message_now(
+            user_message,
+            source,
             may_interrupt=may_interrupt,
-            only_ready=True,
-            immediate_entry=self.effective_message_queue.peek_latest(),
             move_shell=move_shell,
         )
 

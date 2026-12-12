@@ -5,6 +5,7 @@ from prompt_toolkit.clipboard import ClipboardData
 from prompt_toolkit.key_binding import KeyBindings
 
 from zrb.llm.presentation.ui.base.message_queue import MessageQueue, QueuedMessage
+from zrb.llm.presentation.ui.base.messaging import BaseUIMessaging
 from zrb.llm.presentation.ui.base.ui import BaseUI
 from zrb.llm.presentation.ui.default.agent_picker import UIAgentPicker
 from zrb.llm.presentation.ui.default.keybindings import UIKeybindings
@@ -31,6 +32,7 @@ class MockUI:
         self.outputs = []
 
         self._message_queue = MessageQueue()
+        self._base_messaging = BaseUIMessaging(self)
         self.edit_queued_message = MagicMock(return_value=True)
 
         self._keybindings = UIKeybindings(self)
@@ -63,6 +65,10 @@ class MockUI:
         self._handle_custom_command = MagicMock(return_value=False)
 
         self.handle_confirmation = MagicMock(return_value=False)
+
+    @property
+    def message_queue(self):
+        return self._message_queue
 
     @property
     def effective_message_queue(self):

@@ -117,7 +117,7 @@ async def test_update_system_info_loop(base_ui):
         patch.object(
             base_ui, "update_system_info", new_callable=AsyncMock
         ) as mock_update,
-        patch("zrb.llm.presentation.ui.base.ui.CFG") as mock_cfg,
+        patch("zrb.llm.presentation.ui.base.system_info.CFG") as mock_cfg,
     ):
 
         mock_cfg.LLM_UI_STATUS_INTERVAL = 1  # 1ms

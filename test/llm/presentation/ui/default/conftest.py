@@ -6,6 +6,7 @@ import pytest
 
 from zrb.llm.presentation.ui.base.confirmation_state import BaseUIConfirmationState
 from zrb.llm.presentation.ui.base.message_queue import MessageQueue
+from zrb.llm.presentation.ui.base.messaging import BaseUIMessaging
 from zrb.llm.presentation.ui.base.ui import BaseUI
 from zrb.llm.presentation.ui.default.confirmation import UIConfirmation
 from zrb.llm.presentation.ui.default.message_editing import UIMessageEditing
@@ -66,6 +67,11 @@ class MockEditingUI:
         self._current_confirmation = None
         self._output = UIOutput(self)
         self._message_editing = UIMessageEditing(self)
+        self._base_messaging = BaseUIMessaging(self)
+
+    @property
+    def message_queue(self):
+        return self._own_message_queue
 
     @property
     def effective_message_queue(self):
