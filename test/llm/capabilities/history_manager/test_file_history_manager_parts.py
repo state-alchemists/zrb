@@ -244,7 +244,7 @@ def test_save_creates_backup_with_conflict_resolution(temp_history_dir):
 
     manager.update("test-session", messages)
     with patch(
-        "zrb.llm.capabilities.history_manager.file_history_manager.datetime"
+        "zrb.llm.capabilities.history_manager.file_history_manager.manager.datetime"
     ) as mock_dt:
         mock_dt.now.return_value = frozen_time
         manager.save("test-session")
@@ -291,7 +291,7 @@ def test_save_handles_os_error(temp_history_dir):
     from unittest.mock import patch
 
     with patch(
-        "zrb.llm.capabilities.history_manager.file_history_manager.tempfile.mkstemp",
+        "zrb.llm.capabilities.history_manager.file_history_manager.storage.tempfile.mkstemp",
         side_effect=OSError("disk full"),
     ):
         manager.save("os-error-session")

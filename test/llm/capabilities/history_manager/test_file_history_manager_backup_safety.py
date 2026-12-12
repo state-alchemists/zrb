@@ -19,7 +19,8 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from pydantic_ai.messages import ModelRequest, UserPromptPart
 
-import zrb.llm.capabilities.history_manager.file_history_manager as history_module
+import zrb.llm.capabilities.history_manager.file_history_manager.manager as manager_module
+import zrb.llm.capabilities.history_manager.file_history_manager.storage as storage_module
 from zrb.config.config import CFG
 from zrb.llm.capabilities.history_manager.file_history_manager import FileHistoryManager
 
@@ -110,7 +111,7 @@ def test_concurrent_saves_publish_one_complete_transcript(tmp_path, monkeypatch)
             stream.flush()
             second_written.set()
 
-    monkeypatch.setattr(history_module.json, "dump", coordinated_dump)
+    monkeypatch.setattr(storage_module.json, "dump", coordinated_dump)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [
@@ -164,7 +165,7 @@ def test_a_failed_replace_cleans_up_its_temporary_file(tmp_path, monkeypatch):
     def fail_replace(*args, **kwargs):
         raise OSError("disk full")
 
-    monkeypatch.setattr(history_module.os, "replace", fail_replace)
+    monkeypatch.setattr(storage_module.os, "replace", fail_replace)
 
     manager.save("hello", write_backup=False)
 
@@ -184,11 +185,16 @@ def test_a_symlinked_backups_root_cannot_receive_the_backup(tmp_path, monkeypatc
     reported.
     """
     reported: list[str] = []
+    record_print = lambda *values, **kwargs: reported.append(
+        " ".join(str(value) for value in values)
+    )
     monkeypatch.setattr(
-        "zrb.llm.capabilities.history_manager.file_history_manager.zrb_print",
-        lambda *values, **kwargs: reported.append(
-            " ".join(str(value) for value in values)
-        ),
+        "zrb.llm.capabilities.history_manager.file_history_manager.storage.zrb_print",
+        record_print,
+    )
+    monkeypatch.setattr(
+        "zrb.llm.capabilities.history_manager.file_history_manager.backup.zrb_print",
+        record_print,
     )
     history_dir = tmp_path / "history"
     history_dir.mkdir()
@@ -307,7 +313,7 @@ def test_two_backups_in_the_same_second_are_both_kept(tmp_path):
         def now(cls, tz=None):
             return fixed
 
-    with patch.object(history_module, "datetime", FixedDatetime):
+    with patch.object(manager_module, "datetime", FixedDatetime):
         first.save("same-second")
         second.save("same-second")
 
@@ -332,9 +338,9 @@ def test_windows_transient_replace_permission_error_is_retried(tmp_path, monkeyp
             raise PermissionError("Access is denied")
         return real_replace(src, dst)
 
-    monkeypatch.setattr(history_module.os, "name", "nt")
-    monkeypatch.setattr(history_module.os, "replace", flaky_replace)
-    monkeypatch.setattr(history_module.time, "sleep", lambda _: None)
+    monkeypatch.setattr(storage_module.os, "name", "nt")
+    monkeypatch.setattr(storage_module.os, "replace", flaky_replace)
+    monkeypatch.setattr(storage_module.time, "sleep", lambda _: None)
 
     manager.save("shared", write_backup=False)
 
@@ -355,9 +361,9 @@ def test_windows_persistent_replace_permission_error_fails_and_cleans_tmp(
     def always_denied(src, dst):
         raise PermissionError("Access is denied")
 
-    monkeypatch.setattr(history_module.os, "name", "nt")
-    monkeypatch.setattr(history_module.os, "replace", always_denied)
-    monkeypatch.setattr(history_module.time, "sleep", lambda _: None)
+    monkeypatch.setattr(storage_module.os, "name", "nt")
+    monkeypatch.setattr(storage_module.os, "replace", always_denied)
+    monkeypatch.setattr(storage_module.time, "sleep", lambda _: None)
 
     manager.save("locked", write_backup=False)
 

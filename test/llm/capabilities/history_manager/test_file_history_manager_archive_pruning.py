@@ -29,7 +29,14 @@ def history_dir(tmp_path):
 def retention():
     from unittest.mock import patch
 
-    with patch("zrb.llm.capabilities.history_manager.file_history_manager.CFG") as cfg:
+    with (
+        patch(
+            "zrb.llm.capabilities.history_manager.file_history_manager.retention.CFG"
+        ) as cfg,
+        patch(
+            "zrb.llm.capabilities.history_manager.file_history_manager.manager.CFG", cfg
+        ),
+    ):
         cfg.LLM_HISTORY_RETENTION = "30d"
         cfg.LLM_HISTORY_BACKUP_RETAIN = 0
         yield cfg
