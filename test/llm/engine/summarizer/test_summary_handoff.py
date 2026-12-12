@@ -22,20 +22,20 @@ from pydantic_ai.messages import (
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.config.limiter import LLMLimiter
-from zrb.llm.engine.summarizer import summarize_history
+from zrb.llm.engine.summarizer import summarize_history, summary_fitting
 
 # The one test below is about the cut itself, which the public API only reaches
 # through a model that answers badly twice; the helpers are the subject there.
-from zrb.llm.engine.summarizer.history_summarizer import (
+from zrb.llm.engine.summarizer.history_assembly import _VERBATIM_TAIL_HEADER
+from zrb.llm.engine.summarizer.summary_fitting import (
     _SUMMARY_HEADER,
-    _VERBATIM_TAIL_HEADER,
     _render_summary_content,
     _truncate_snapshot,
     summary_cap,
 )
 from zrb.llm.engine.summarizer.verbatim_archive import render_archive_pointer
 
-JOURNAL_PATCH = "zrb.llm.engine.summarizer.history_summarizer.render_carried_context"
+JOURNAL_PATCH = "zrb.llm.engine.summarizer.summary_fitting.render_carried_context"
 CHARS_PER_TOKEN = 4
 
 
@@ -68,7 +68,7 @@ def _quiet_dependencies():
     """
     with (
         patch(
-            "zrb.llm.engine.summarizer.history_summarizer.consolidate_summaries",
+            "zrb.llm.engine.summarizer.summary_fitting.consolidate_summaries",
             new=AsyncMock(side_effect=_unchanged),
         ),
         patch(JOURNAL_PATCH, return_value=""),
@@ -335,7 +335,7 @@ async def test_a_cap_below_the_framing_keeps_the_history_instead(tmp_path, monke
     """An over-cap turn is the failure the cap exists to prevent; skip instead."""
     messages = _history()
     monkeypatch.setattr(
-        "zrb.llm.engine.summarizer.history_summarizer.summary_cap", lambda _threshold: 5
+        "zrb.llm.engine.summarizer.summary_fitting.summary_cap", lambda _threshold: 5
     )
 
     history = await _compress(
@@ -372,10 +372,10 @@ async def test_the_schema_warning_promises_nothing_about_the_archive():
     the reader the originals were kept."""
     with (
         patch(
-            "zrb.llm.engine.summarizer.history_summarizer.archive_verbatim_history",
+            "zrb.llm.engine.summarizer.summary_flow.archive_verbatim_history",
             return_value=None,
         ),
-        patch("zrb.llm.engine.summarizer.history_summarizer.zrb_print") as printed,
+        patch("zrb.llm.engine.summarizer.summary_fitting.zrb_print") as printed,
     ):
         await _compress(_agent("Summary content", "Summary content"), _history())
 
@@ -418,13 +418,15 @@ async def test_the_block_records_when_the_summary_was_taken():
 async def test_a_later_compaction_records_its_own_time(monkeypatch):
     """A carried-forward fact keeps its observation time; the block's own line
     is always the new compaction's, never the previous summary's."""
-    import zrb.llm.engine.summarizer.history_summarizer as hs
-
-    monkeypatch.setattr(hs, "summary_timestamp", lambda: "2026-11-02T21:00:00+07:00")
+    monkeypatch.setattr(
+        summary_fitting, "summary_timestamp", lambda: "2026-11-02T21:00:00+07:00"
+    )
     first = await _compress(_agent(_snapshot("one")), _history())
     assert "2026-11-02T21:00:00+07:00" in _block(first)
 
-    monkeypatch.setattr(hs, "summary_timestamp", lambda: "2026-11-02T22:30:00+07:00")
+    monkeypatch.setattr(
+        summary_fitting, "summary_timestamp", lambda: "2026-11-02T22:30:00+07:00"
+    )
     second = await _compress(_agent(_snapshot("two")), first, force=True)
     assert "2026-11-02T22:30:00+07:00" in _block(second)
     assert _block(second).count("Summarized at: ") == 1

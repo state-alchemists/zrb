@@ -22,7 +22,7 @@ from pydantic_ai.messages import (
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.engine.summarizer import summarize_history
 
-JOURNAL_PATCH = "zrb.llm.engine.summarizer.history_summarizer.render_carried_context"
+JOURNAL_PATCH = "zrb.llm.engine.summarizer.summary_fitting.render_carried_context"
 CHARS_PER_TOKEN = 4
 
 
@@ -52,7 +52,7 @@ def _quiet_dependencies():
     would spend the fake outputs these tests count."""
     with (
         patch(
-            "zrb.llm.engine.summarizer.history_summarizer.consolidate_summaries",
+            "zrb.llm.engine.summarizer.summary_fitting.consolidate_summaries",
             new=AsyncMock(side_effect=_unchanged),
         ),
         patch(JOURNAL_PATCH, return_value=""),
@@ -197,7 +197,7 @@ async def test_a_compaction_with_nothing_to_archive_points_nowhere():
         for _ in range(3)
     ]
 
-    with patch("zrb.llm.engine.summarizer.history_summarizer.zrb_print") as printed:
+    with patch("zrb.llm.engine.summarizer.summary_flow.zrb_print") as printed:
         history = await _compress(_agent("Summary content"), [*prior, *_history()[2:]])
 
     assert "Summary content" in _summary_text(history)  # still compacted
