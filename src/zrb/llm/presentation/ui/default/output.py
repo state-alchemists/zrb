@@ -75,11 +75,16 @@ _OUTPUT_TRIM_CHARS = 2_000_000
 
 
 def _trim_marker(removed: str) -> str:
-    """The one line that stands in for a trimmed head."""
-    lines = removed.count("\n")
+    """The one line that stands in for a trimmed head.
+
+    A head that ends without a newline still lost a line's worth of text — a
+    long newline-free stream is one line — so the partial tail counts too,
+    otherwise the marker reads "0 earlier lines" about megabytes of output.
+    """
+    lines = removed.count("\n") + (1 if removed and not removed.endswith("\n") else 0)
     return (
-        f"… {lines:,} earlier lines trimmed from this pane; "
-        "/load re-reads the conversation from history\n"
+        f"… {lines:,} earlier {'line' if lines == 1 else 'lines'} trimmed from "
+        "this pane; /load re-reads the conversation from history\n"
     )
 
 
@@ -613,18 +618,16 @@ class UIOutput:
         # lazy: heavy third-party
         from prompt_toolkit.document import Document
 
+        # No trim here, deliberately. This is also how a viewed sub-agent's
+        # buffer reaches the pane, and `rendered_blocks` / `_spans` index the
+        # main transcript, not that buffer: trimming here would rebase the main
+        # spans by another buffer's cut, and the sync that compares the pane
+        # against the sub-agent's content would never settle. The ceiling lives
+        # on `append_to_output`, where the text being trimmed is the text whose
+        # offsets are tracked.
         buffer = self._ui.output_field.buffer
         follows_tail = buffer.cursor_position >= len(buffer.text)
-        # Restoring a pane — a sub-agent view closing, `/load`, a re-render —
-        # can put back text captured before a trim, so the ceiling is enforced
-        # here too, not only on the append path.
-        text, cut, marker = self._trim_oversized(text)
-        cursor = len(text)
-        if not follows_tail:
-            cursor = buffer.cursor_position
-            if cut:
-                cursor = cursor + marker - cut if cursor >= cut else marker
-            cursor = min(cursor, len(text))
+        cursor = len(text) if follows_tail else min(buffer.cursor_position, len(text))
         buffer.set_document(
             Document(text, cursor_position=cursor), bypass_readonly=True
         )

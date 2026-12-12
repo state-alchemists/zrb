@@ -30,7 +30,7 @@ def _append_lines(ui, start: int, stop: int) -> None:
 
 def _trimmed_count(text: str) -> int:
     """The number of lines the marker claims to have dropped."""
-    counted = text.split(" earlier lines trimmed")[0].rsplit("… ", 1)[-1]
+    counted = text.split(" earlier line")[0].rsplit("… ", 1)[-1]
     return int(counted.replace(",", ""))
 
 
@@ -119,9 +119,24 @@ def test_a_block_the_cut_runs_through_is_closed(ceiling, editing_ui):
     assert editing_ui.collapse_text_block("collapsed", "full") is False
 
 
-def test_text_set_into_the_pane_is_trimmed_too(ceiling, editing_ui):
-    """A restored snapshot captured before a trim cannot bring the head back."""
-    editing_ui.set_output_text("y" * 500)
+def test_a_viewed_buffer_is_shown_whole_and_the_main_blocks_survive(
+    ceiling, editing_ui
+):
+    """A sub-agent's buffer is not the text the main transcript's spans index."""
+    editing_ui.append_to_output("main line\n")
+    start = len(editing_ui.output_field.text)
+    editing_ui.append_to_output("a folded line\n")
+    end = len(editing_ui.output_field.text)
+    source = CollapsibleBlockSource("collapsed", "full")
+    editing_ui.rendered_blocks.append([start, end, source, None])
+    oversized_view = "z" * 500
+    editing_ui.set_output_text(oversized_view)
+    assert editing_ui.output_field.text == oversized_view
+    assert len(editing_ui.rendered_blocks) == 1
+
+
+def test_a_newline_free_head_is_counted_as_the_line_it_is(ceiling, editing_ui):
+    """A minified or base64-like stream is one line, not zero."""
+    editing_ui.append_to_output("z" * 500)
     text = editing_ui.output_field.text
-    assert text.startswith("… ")
-    assert text.endswith("y" * 250)  # the newest half, with the head gone
+    assert "1 earlier line trimmed" in text
