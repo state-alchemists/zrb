@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from zrb.llm.contracts.shared.agent_state import current_answer_presenter
-from zrb.llm.engine.agent.run.runner import _present_answer
+from zrb.llm.engine.agent.run.completion import _present_answer
 from zrb.llm.engine.agent.run.session_extension import ExtensionState
 
 

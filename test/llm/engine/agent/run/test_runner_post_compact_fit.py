@@ -92,7 +92,7 @@ async def _turn(
     manager = HookManager(search_dirs=[])
     manager.add_hook(hook, events=[HookEvent.POST_COMPACT])
     with patch(
-        "zrb.llm.engine.agent.run.runner.ensure_alternating_roles",
+        "zrb.llm.engine.agent.run.preparation.ensure_alternating_roles",
         side_effect=lambda x: x,
     ):
         await run_agent(

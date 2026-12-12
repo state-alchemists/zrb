@@ -31,6 +31,7 @@ from pydantic_ai.models.wrapper import WrapperModel
 from zrb.config.config import CFG
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.engine.agent.common import create_agent
+from zrb.llm.engine.agent.run.preparation import _paced_model, _PreparedRequest
 from zrb.llm.engine.agent.run.round_meter import (
     METER_MARKER,
     NOTE_RESERVE_TOKENS,
@@ -40,7 +41,7 @@ from zrb.llm.engine.agent.run.round_meter import (
     _with_note,
     reserve_note_tokens,
 )
-from zrb.llm.engine.agent.run.runner import _paced_model, _PreparedRequest, run_agent
+from zrb.llm.engine.agent.run.runner import run_agent
 
 
 class RecordingModel(WrapperModel):

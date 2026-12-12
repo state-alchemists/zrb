@@ -26,7 +26,7 @@ Change map (do this → open this)
 - Delegate without importing subagent: `src/zrb/llm/contracts/shared/delegation_api.py`.
 - Resume a sub-agent session without importing the chat task: `src/zrb/llm/orchestration/resumed_session.py`.
 - Add a tool: `src/zrb/llm/capabilities/tool/<family>.py` and register via `agent/tool_seed.py`.
-- Change the agent loop: `src/zrb/llm/engine/agent/run/runner.py`.
+- Change the agent loop: `src/zrb/llm/engine/agent/run/execution.py` (the `run_agent` entry point is `src/zrb/llm/engine/agent/run/runner.py`).
 - Change the prompt: `src/zrb/llm/capabilities/prompt/manager.py`.
 - Persist/compact history: `src/zrb/llm/capabilities/history_manager/*`.
 - UI behaviour: `src/zrb/llm/presentation/ui/*` and `src/zrb/llm/presentation/ui/fallback/*`.
