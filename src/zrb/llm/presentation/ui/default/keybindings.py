@@ -24,7 +24,7 @@ from zrb.llm.contracts.util.attachment import (
 from zrb.llm.contracts.util.image_scale import scale_image_bytes
 from zrb.llm.presentation.ui.base.queue_delivery import describe_delivery
 from zrb.llm.presentation.ui.default.app.keybinding import page_output
-from zrb.util.cli.style import remove_style, stylize_error, stylize_muted
+from zrb.util.cli.style import remove_selection_style, stylize_error, stylize_muted
 
 if TYPE_CHECKING:
     from typing import Any
@@ -226,13 +226,20 @@ class UIKeybindings:
         """Ctrl+C / Esc,C — copy selection, clear the draft, or exit.
 
         The output buffer holds raw ANSI codes (e.g. muted tool-call
-        detail); strip them so the clipboard gets plain text.
+        detail); strip them so the clipboard gets plain text, including the
+        sequence a selection can cut in half at either edge.
         """
         ui = self._ui
         focused = event.app.current_buffer
-        if focused.selection_state:
+        selection = focused.selection_state
+        if selection is not None:
+            # Both read before `copy_selection()`: it drops the selection state.
+            start = min(
+                selection.original_cursor_position, focused.document.cursor_position
+            )
+            document_text = focused.document.text
             data = focused.copy_selection()
-            data.text = remove_style(data.text)
+            data.text = remove_selection_style(document_text, start, data.text)
             if event.app.clipboard:
                 event.app.clipboard.set_data(data)
             focused.exit_selection()

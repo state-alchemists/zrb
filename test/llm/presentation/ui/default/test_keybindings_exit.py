@@ -7,6 +7,10 @@ pane is `focus_on_click`, so a click on the transcript puts it in
 
 from unittest.mock import MagicMock
 
+from prompt_toolkit.buffer import Buffer
+from prompt_toolkit.document import Document
+from prompt_toolkit.selection import SelectionState
+
 from zrb.llm.capabilities.hook.contracts.interface import HookEvent
 
 from .test_keybindings_focus import (  # noqa: F401  (fixtures)
@@ -21,7 +25,9 @@ from .test_keybindings_focus import (  # noqa: F401  (fixtures)
 
 def test_ctrl_c_selection(mock_ui, setup_bindings):
     event = create_mock_event()
-    event.app.current_buffer.selection_state = True
+    event.app.current_buffer.selection_state = SelectionState(
+        original_cursor_position=0
+    )
     trigger_binding(setup_bindings, "c-c", event)
     event.app.current_buffer.exit_selection.assert_called_once()
     assert not mock_ui.cancel_pending_confirmations.called
@@ -29,6 +35,23 @@ def test_ctrl_c_selection(mock_ui, setup_bindings):
     event.app.clipboard.set_data.assert_called_once()
     (sent_data,) = event.app.clipboard.set_data.call_args.args
     assert sent_data.text == "copied_text"
+
+
+def test_ctrl_c_strips_the_sequence_a_selection_cut_in_half(mock_ui, setup_bindings):
+    """A drag maps screen cells, and the ESC of a style occupies no column, so a
+    selection can begin one character after it: the clipboard used to get the
+    parameters with no escape in front (`[31mresult`)."""
+    raw = "\x1b[31mresult\x1b[0m\n"
+    start = 1
+    buffer = Buffer()
+    buffer.document = Document(raw, 0)
+    buffer.selection_state = SelectionState(original_cursor_position=start)
+    buffer.cursor_position = len(raw) - 1
+    event = create_mock_event()
+    event.app.current_buffer = buffer
+    trigger_binding(setup_bindings, "c-c", event)
+    (sent_data,) = event.app.clipboard.set_data.call_args.args
+    assert sent_data.text == "result"
 
 
 def test_ctrl_c_text_present(mock_ui, setup_bindings):
