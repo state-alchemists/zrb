@@ -114,26 +114,3 @@ def get_current_tool_session() -> str:
 def set_current_tool_session(session_name: str) -> None:
     """Set the session name that tool calls should default to."""
     set_current_session(session_name)
-
-
-__all__ = [
-    "active_worktree",
-    "interactive_mode",
-    "get_active_worktree",
-    "set_active_worktree",
-    "get_current_tool_session",
-    "set_current_tool_session",
-    "get_current_context_session",
-    "set_current_session",
-    "get_interactive_mode",
-    "set_interactive_mode",
-    "get_input_provenance",
-    "set_input_provenance",
-    "current_chat_session_id",
-    "get_current_chat_session_id",
-    "get_session_ownership_key",
-    "current_speech_voice",
-    "get_current_speech_voice",
-    "current_reply_emotion",
-    "get_current_reply_emotion",
-]

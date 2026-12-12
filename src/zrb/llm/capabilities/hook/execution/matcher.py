@@ -157,12 +157,3 @@ def _tool_name_candidates(field: str, value: object) -> list[object]:
     if field == "tool_name" and isinstance(value, str):
         candidates.extend(CLAUDE_TOOL_ALIASES.get(value, []))
     return candidates
-
-
-__all__ = [
-    "MATCHER_OPERATORS",
-    "CLAUDE_EVENT_MATCHER_FIELDS",
-    "CLAUDE_TOOL_ALIASES",
-    "evaluate_matchers",
-    "get_field_value",
-]

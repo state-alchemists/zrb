@@ -68,6 +68,3 @@ def register_tool_capabilities(capabilities: Mapping[str, Capability]) -> None:
 def get_tool_capability(tool_name: str) -> Capability:
     """The capability registered for *tool_name*, or `UNKNOWN` when none was."""
     return _capabilities.get().get(tool_name, Capability.UNKNOWN)
-
-
-__all__ = ["build_capability_map", "get_tool_capability", "register_tool_capabilities"]

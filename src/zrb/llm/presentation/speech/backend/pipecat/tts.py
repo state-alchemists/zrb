@@ -31,15 +31,6 @@ if TYPE_CHECKING:
     from pipecat.services.tts_service import TTSService
 
 logger = logging.getLogger(__name__)
-
-__all__ = [
-    "FIRST_CHUNK_TIMEOUT_SECONDS",
-    "SpeechRecorder",
-    "SpokenSentence",
-    "TTSPipeline",
-    "create_speech_sink",
-]
-
 #: Maximum wait for a sentence's first audio chunk.
 FIRST_CHUNK_TIMEOUT_SECONDS = 30.0
 

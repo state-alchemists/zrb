@@ -36,6 +36,7 @@ UPDATE_API_SNAPSHOT=1 pytest test/test_public_api_contract.py
 
 Review the snapshot diff as carefully as the code: it is the list of every caller you are about to break.
 
+- **`__all__` is for a facade.** It belongs in an `__init__.py` (the package's export list), in `zrb/contextvars.py` (the ContextVar index), in a module whose job is to re-export names it does not define, and in `agent_state.py` (the export list that index mirrors, pinned by a test). A regular module's public names are its definitions; an `__all__` there is a second list that drifts.
 - **A removed export** goes in `_RETIRED_EXPORTS` in `src/zrb/__init__.py`; a renamed or removed `CFG` knob keeps the old env key through `EnvField(aliases=[new, old], write_key=new)`, or goes in `RETIRED_SETTINGS` in `src/zrb/config/retired.py`. Both make zrb name the old name at startup instead of silently ignoring it.
 - **Docstrings are part of the surface.** Every public member of an exported class has one, and a class that adds constructor parameters documents them in its own `__init__` (`test/test_public_api_docs.py`).
 
