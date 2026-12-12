@@ -16,10 +16,12 @@ from pathlib import Path
 import pytest
 
 from zrb.config.config import CFG
-from zrb.llm.capabilities.tool.shell import command as shell_mod
 from zrb.llm.capabilities.tool.shell import run_shell_command
 from zrb.llm.capabilities.tool.shell.background import get_shell_background_registry
 from zrb.llm.capabilities.tool.shell.capture import StreamCapture
+from zrb.llm.capabilities.tool.shell.command import output as output_mod
+from zrb.llm.capabilities.tool.shell.command import process as process_mod
+from zrb.llm.capabilities.tool.shell.command import run as run_mod
 
 _PYTHON = shlex.quote(Path(sys.executable).as_posix())
 
@@ -286,7 +288,7 @@ async def test_a_private_pid_namespace_disables_adoption(tmp_path, monkeypatch):
     host PID, so keeping it under a handle would report work the registry
     cannot reach."""
     monkeypatch.setattr(
-        shell_mod, "has_private_pid_namespace", lambda policy, skip=False: True
+        run_mod, "has_private_pid_namespace", lambda policy, skip=False: True
     )
 
     result = await run_shell_command(_ticker_command(tmp_path), timeout=1)
