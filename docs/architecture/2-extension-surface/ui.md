@@ -72,7 +72,7 @@ flowchart TD
 
 | Part | Where | What it is responsible for |
 | --- | --- | --- |
-| `AnyUI` | `src/zrb/llm/presentation/ui/any_ui.py` | The contract: `ask_user`, `ask_user_choice`, `append_to_output`, `stream_to_parent`, `run_interactive_command`, `run_async`, plus the run-state properties (`is_thinking`, `yolo`, `model`, ...) and cancellation. It sits beside the implementations, and `ui/__init__.py` imports nothing eagerly, so naming the contract does not load the terminal client |
+| `AnyUI` | `src/zrb/llm/presentation/ui/any_ui/__init__.py` | The contract: `ask_user`, `ask_user_choice`, `append_to_output`, `stream_to_parent`, `run_interactive_command`, `run_async`, plus the run-state properties (`is_thinking`, `yolo`, `model`, ...) and cancellation. It sits beside the implementations, and `ui/__init__.py` imports nothing eagerly, so naming the contract does not load the terminal client |
 | `BaseUI` | `src/zrb/llm/presentation/ui/base/ui.py`, `src/zrb/llm/presentation/ui/base/messaging.py` | Shared chat logic: slash commands, history replay, snapshots, the side-question destination (`begin_side_question` and the three methods that end it), and the text fallback for `ask_user_choice`; the message queue, its loop and its submissions live in `messaging.py`. A turn is `stream_ai_response`, which is one call into `run_turn` |
 | `run_turn` | `src/zrb/llm/presentation/ui/turn_execution.py` | The one chat turn: the pre-turn snapshot, the header, the session it runs in (`build_turn_session`), the mode, the run, the answer handed to the display role, and both failure paths. It resets `last_result_data` before the run, so a failed turn cannot leave the previous reply as `last_output`. Beside it: `turn_snapshot.py` (the snapshot before a turn) and `turn_hooks.py` (the hooks around it) |
 | `UI` | `src/zrb/llm/presentation/ui/default/ui.py` | The full-screen prompt_toolkit terminal, built from parts: `UIOutput` (rendering), `UIConfirmation` (the approval queue), selection and keybindings |
@@ -134,7 +134,7 @@ sequenceDiagram
 
 | To… | Open | Then run |
 | --- | --- | --- |
-| Change the UI contract | `src/zrb/llm/presentation/ui/any_ui.py` | `test/llm/presentation/ui/test_extension_levels.py` |
+| Change the UI contract | `src/zrb/llm/presentation/ui/any_ui/__init__.py` | `test/llm/presentation/ui/test_extension_levels.py` |
 | Change the queue, turn or command handling | `src/zrb/llm/presentation/ui/base/` | `test/llm/presentation/ui/base/` |
 | Change terminal rendering or keys | `src/zrb/llm/presentation/ui/default/` | `test/llm/presentation/ui/default/` |
 | Change which UI a chat picks | `src/zrb/llm/presentation/ui/session.py` | `test/llm/orchestration/task/chat/test_running_sessions.py` |

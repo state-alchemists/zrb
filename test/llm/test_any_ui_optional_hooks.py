@@ -10,8 +10,8 @@ import pytest
 from zrb.llm.contracts.ui.any_ui_input import AnyUIInput
 from zrb.llm.contracts.util.delivery_report import DeliveryOutcome
 from zrb.llm.presentation.ui.any_ui import AnyUI, AnyUIDisplay
-from zrb.llm.presentation.ui.any_ui_session import AnyUISession
-from zrb.llm.presentation.ui.any_ui_tools import AnyUITools
+from zrb.llm.presentation.ui.any_ui.session import AnyUISession
+from zrb.llm.presentation.ui.any_ui.tools import AnyUITools
 from zrb.llm.presentation.ui.fallback.defaults import (
     UIDisplayDefaults,
     UIInputDefaults,

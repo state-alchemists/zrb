@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, TextIO
 
-from zrb.llm.presentation.ui.any_ui_display import AnyUIDisplay
+from zrb.llm.presentation.ui.any_ui.display import AnyUIDisplay
 from zrb.llm.presentation.ui.fallback.state_defaults import UIStateDefaultsMixin
 from zrb.util.cli.markdown import render_markdown
 

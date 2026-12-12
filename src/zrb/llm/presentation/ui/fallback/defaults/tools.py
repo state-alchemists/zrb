@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
-    from zrb.llm.presentation.ui.any_ui_tools import AnyUITools
+    from zrb.llm.presentation.ui.any_ui.tools import AnyUITools
 
 
 class UIToolsDefaults:

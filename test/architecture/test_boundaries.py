@@ -10,8 +10,9 @@
    by both the CLI and the web runner, so it cannot depend on either's
    framework.
 3. Every extension point (an ABC or Protocol a user implements to plug into
-   zrb) is `Any<Thing>` in `any_<thing>.py` — R9. `AnyTask`, `AnyInput`,
-   `AnyUI`, `AnyApprovalChannel`, ... are the pattern; a capability-check
+   zrb) is `Any<Thing>` in `any_<thing>.py`, or a role of one in
+   `any_<thing>/<role>.py` — R9. `AnyTask`, `AnyInput`, `AnyUI`,
+   `AnyApprovalChannel`, ... are the pattern; a capability-check
    Protocol used only for a local `isinstance` probe, or a callback-signature
    Protocol, is not an extension point (see `EXTENSION_POINT_EXCEPTIONS` and
    `_is_callable_only_protocol`).
@@ -235,6 +236,24 @@ def _snake(name: str) -> str:
     return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s1).lower()
 
 
+def _names_its_contract(path: Path, class_name: str) -> bool:
+    """Whether *class_name* sits in the file or package role R9 names.
+
+    `Any<Thing>` is `any_<thing>.py`; a role of it is
+    `any_<thing>/<role>.py`, so `AnyUIDisplay` may sit in `any_ui/display.py`.
+    """
+    stem = _snake(class_name.removeprefix("Any"))
+    if path.name == "__init__.py":
+        return path.parent.name == f"any_{stem}"
+    if path.name == f"any_{stem}.py":
+        return True
+    for parent in path.parents:
+        prefix = parent.name.removeprefix("any_")
+        if prefix != parent.name and f"{prefix}_{path.stem}" == stem:
+            return True
+    return False
+
+
 def test_every_extension_point_is_named_any_thing_in_any_thing_py():
     """R9. An ABC/Protocol that names a slot on a public object — the thing a
     user implements to plug into zrb — is `Any<Thing>` in `any_<thing>.py`,
@@ -254,11 +273,13 @@ def test_every_extension_point_is_named_any_thing_in_any_thing_py():
                 or node.name in EXTENSION_POINT_EXCEPTIONS
             ):
                 continue
-            expected_file = f"any_{_snake(node.name.removeprefix('Any'))}.py"
-            if not node.name.startswith("Any") or path.name != expected_file:
+            if not node.name.startswith("Any") or not _names_its_contract(
+                path, node.name
+            ):
                 offenders.append(f"{path.relative_to(SRC)}:{node.lineno} {node.name}")
     assert not offenders, (
-        "Extension point(s) not named Any<Thing> in any_<thing>.py (R9): "
+        "Extension point(s) not named Any<Thing> in any_<thing>.py, or a role "
+        "in any_<thing>/<role>.py (R9): "
         f"{offenders}"
     )
 

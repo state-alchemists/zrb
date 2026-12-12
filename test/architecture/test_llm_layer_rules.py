@@ -58,7 +58,7 @@ def test_a_contract_is_scored_where_it_lives():
     lower layer must name live under `contracts/`, so these are the paths as
     the tree holds them.
     """
-    assert _layer("presentation/ui/any_ui.py") == 4
+    assert _layer("presentation/ui/any_ui/__init__.py") == 4
     assert _layer("engine/agent/any_agent.py") == 2
     assert _layer("orchestration/subagent/any_sub_agent_manager.py") == 3
     # The one exemption left: the framework's own types, handed around by name.
@@ -77,7 +77,8 @@ def test_a_contract_exemption_names_a_path_the_tree_has():
 
 
 def test_a_floor_importing_its_own_package_contract_is_not_an_edge():
-    """`presentation/ui/fallback` reaching `presentation/ui/any_ui.py` is one unit.
+    """`presentation/ui/fallback` reaching `presentation/ui/any_ui/__init__.py` is one
+    unit.
 
     The floor scores L0 and the contract it builds with scores L4, so the two
     layers say the pair is upward — and the ratchet never reports it, because
@@ -87,11 +88,11 @@ def test_a_floor_importing_its_own_package_contract_is_not_an_edge():
     """
     assert (
         _unit("presentation/ui/fallback/echo_broadcast.py")
-        == _unit("presentation/ui/any_ui.py")
+        == _unit("presentation/ui/any_ui/__init__.py")
         == "presentation/ui"
     )
     assert _layer("presentation/ui/fallback/echo_broadcast.py") == 0
-    assert _layer("presentation/ui/any_ui.py") == 4
+    assert _layer("presentation/ui/any_ui/__init__.py") == 4
 
 
 def test_an_upward_import_is_refused():

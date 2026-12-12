@@ -47,7 +47,7 @@ from zrb.llm.contracts.shared.input_source import (
 from zrb.llm.contracts.util.spoken import shown_text
 from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand
 from zrb.llm.presentation.ui.any_ui import AnyUI
-from zrb.llm.presentation.ui.any_ui_display import AnyUIDisplay
+from zrb.llm.presentation.ui.any_ui.display import AnyUIDisplay
 from zrb.llm.presentation.ui.base.commands import BaseUICommands
 from zrb.llm.presentation.ui.base.confirmation_state import BaseUIConfirmationState
 from zrb.llm.presentation.ui.base.display import BaseUIDisplay

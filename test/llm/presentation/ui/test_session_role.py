@@ -10,7 +10,7 @@ pass every call-site test and still break the first subclass that overrides
 from __future__ import annotations
 
 from zrb.llm.presentation.ui.any_ui import AnyUI
-from zrb.llm.presentation.ui.any_ui_session import AnyUISession
+from zrb.llm.presentation.ui.any_ui.session import AnyUISession
 from zrb.llm.presentation.ui.fallback.state_defaults import UIStateDefaultsMixin
 
 
