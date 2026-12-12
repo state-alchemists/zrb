@@ -13,7 +13,7 @@ import pytest
 from zrb.llm.capabilities.tool.code.analysis import run_repo_agent
 from zrb.llm.capabilities.tool.file.analyze import analyze_file
 from zrb.llm.capabilities.tool.multimodal_describe import describe_binary_attachment
-from zrb.llm.capabilities.tool.web.tools import _summarize_web_content
+from zrb.llm.capabilities.tool.web.open_page import _summarize_web_content
 from zrb.llm.contracts.shared.usage_log import (
     COMPONENT_ANALYZE_CODE,
     COMPONENT_ANALYZE_FILE,
@@ -26,7 +26,7 @@ from zrb.llm.engine.agent.types import BinaryContent
 
 ANALYZE_FILE = "zrb.llm.capabilities.tool.file.analyze"
 ANALYZE_CODE = "zrb.llm.capabilities.tool.code.analysis"
-WEB_TOOLS = "zrb.llm.capabilities.tool.web.tools"
+WEB_OPEN_PAGE = "zrb.llm.capabilities.tool.web.open_page"
 DESCRIBE = "zrb.llm.capabilities.tool.multimodal_describe"
 
 
@@ -71,8 +71,8 @@ async def test_analyze_code_files_each_pass_under_itself():
 async def test_a_web_page_is_filed_under_the_fetch(tmp_path):
     seen: list[str] = []
     with (
-        patch(f"{WEB_TOOLS}.create_agent"),
-        patch(f"{WEB_TOOLS}.run_agent", new=_spy(seen)),
+        patch(f"{WEB_OPEN_PAGE}.create_agent"),
+        patch(f"{WEB_OPEN_PAGE}.run_agent", new=_spy(seen)),
     ):
         assert await _summarize_web_content("# page", "https://example.com") == "answer"
 

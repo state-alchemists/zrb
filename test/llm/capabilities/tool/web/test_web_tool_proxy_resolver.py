@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from zrb.config.config import CFG
-from zrb.llm.capabilities.tool.web.tools import (
+from zrb.llm.capabilities.tool.web.url_guard import (
     UnsafeWebUrlError,
     resolve_proxy_addresses,
 )

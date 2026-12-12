@@ -29,12 +29,14 @@ from zrb.llm.capabilities.tool.web.browser_session import (
     PageAction,
     get_browser_session,
 )
-from zrb.llm.capabilities.tool.web.tools import (
+from zrb.llm.capabilities.tool.web.runtime import (
     TIMEOUT_MARGIN_SECONDS,
-    UnsafeWebUrlError,
     notify,
-    refuse_unsafe_web_url,
     run_blocking,
+)
+from zrb.llm.capabilities.tool.web.url_guard import (
+    UnsafeWebUrlError,
+    refuse_unsafe_web_url,
 )
 from zrb.llm.capabilities.tool_call.untrusted_data import UNTRUSTED_DATA_NOTE
 from zrb.util.truncate import truncate_text
