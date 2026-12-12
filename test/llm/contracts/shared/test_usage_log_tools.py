@@ -19,12 +19,13 @@ from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.shared.usage_log import (
     COMPONENT_HOOK,
     count_tool_calls,
+    pending_tool_call_ids,
     read_records,
     record_agent_usage,
     record_usage,
     usage_store_path,
 )
-from zrb.llm.engine.agent.run.runner import _pending_tool_call_ids, run_agent
+from zrb.llm.engine.agent.run.runner import run_agent
 
 JANUARY = datetime(2026, 1, 15, 9, 30, tzinfo=timezone.utc)
 
@@ -265,12 +266,28 @@ def test_a_deferred_round_names_the_calls_it_left_waiting():
     waiting = ToolCallPart("Shell", {"command": "ls"}, "7")
     approving = ToolCallPart("Write", {"path": "x"}, "8")
 
-    ids = _pending_tool_call_ids(
+    ids = pending_tool_call_ids(
         DeferredToolRequests(calls=[waiting], approvals=[approving])
     )
 
     assert ids == {"7", "8"}
-    assert _pending_tool_call_ids("done") == set()
+    assert pending_tool_call_ids("done") == set()
+
+
+def test_an_auxiliary_run_held_for_approval_is_not_a_failure(usage_dir):
+    """A hook's run stops the same way a round's does, and is read the same way."""
+    waiting = ToolCallPart("Shell", {"command": "ls"}, "7")
+    result = MagicMock()
+    result.output = DeferredToolRequests(calls=[waiting])
+    result.new_messages.return_value = [ModelResponse(parts=[waiting])]
+    result.usage = RunUsage(input_tokens=40, requests=1, tool_calls=1)
+    result.response.model_name = "test-model"
+
+    record = record_agent_usage(result, component=COMPONENT_HOOK, when=JANUARY)
+
+    assert record is not None
+    assert record.tool_counts == {"Shell": 1}
+    assert record.tool_errors == {}
 
 
 @pytest.mark.asyncio

@@ -71,6 +71,7 @@ from zrb.llm.contracts.shared.usage_log import (
     RoundBudget,
     count_tool_calls,
     get_elapsed_ms,
+    pending_tool_call_ids,
     record_usage,
 )
 from zrb.llm.contracts.util.live_context_block import append_live_context
@@ -1102,7 +1103,7 @@ async def _stream_one_round(
             composition=cursor.take_composition(),
             turn=cursor.turn_id,
             budget=cursor.take_budget(),
-            pending_call_ids=_pending_tool_call_ids(cursor.output),
+            pending_call_ids=pending_tool_call_ids(cursor.output),
         )
         # After the sum, so a reader who has the turn's line can find the
         # requests that made it. The round's own messages are what it sent.
@@ -1314,36 +1315,6 @@ def _record_run_usage(
         turn=turn,
         budget=budget,
     )
-
-
-def _pending_tool_call_ids(output: object) -> set[str]:
-    """The calls this round left waiting, by id.
-
-    A deferred `output` is a round that stopped on purpose: the model asked for
-    tools this run hands to someone else, or for calls a person has yet to
-    approve. Those calls carry no tool return, and the counter would otherwise
-    read that silence as a failure. Anything else — a plain answer, a text
-    reply — leaves no call waiting.
-    """
-    # lazy: heavy third-party — a deferred output is rare, and the type is only
-    # needed where it can appear.
-    from pydantic_ai import DeferredToolRequests
-
-    if not isinstance(output, DeferredToolRequests):
-        return set()
-    waiting: list[object] = []
-    for field_name in ("calls", "approvals"):
-        parts = getattr(output, field_name, ())
-        # A test double standing in for the output carries neither as a list;
-        # nothing is waiting there, and nothing may be read out of a mock.
-        if isinstance(parts, (list, tuple)):
-            waiting.extend(parts)
-    waiting_ids: set[str] = set()
-    for part in waiting:
-        call_id = getattr(part, "tool_call_id", "")
-        if isinstance(call_id, str) and call_id:
-            waiting_ids.add(call_id)
-    return waiting_ids
 
 
 async def _recover_from_stream_error(

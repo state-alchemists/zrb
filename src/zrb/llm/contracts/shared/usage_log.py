@@ -611,6 +611,7 @@ def record_agent_usage(
     calls, errors = count_tool_calls(
         messages if measured else [],
         output_tool_name=OUTPUT_TOOL_NAME,
+        pending_call_ids=pending_tool_call_ids(getattr(result, "output", None)),
     )
     return record_usage(
         usage,
@@ -834,6 +835,37 @@ def count_tool_calls(
             continue
         errors[name] = errors.get(name, 0) + 1
     return calls, errors
+
+
+def pending_tool_call_ids(output: object) -> set[str]:
+    """The ids of the calls a run left waiting, not failed.
+
+    A deferred `output` is a run that stopped on purpose: the model asked for
+    tools this process hands to someone else, or for calls a person has yet to
+    approve. Those calls carry no tool return, and `count_tool_calls` would
+    read that silence as a failure, so a writer that can see the output hands
+    the ids over. Anything else — a plain answer, a sentence, a test double —
+    leaves nothing waiting.
+    """
+    # lazy: heavy third-party — a deferred output is rare, and this module's
+    # counter is otherwise free of pydantic_ai.
+    from pydantic_ai import DeferredToolRequests
+
+    if not isinstance(output, DeferredToolRequests):
+        return set()
+    waiting: list[object] = []
+    for field_name in ("calls", "approvals"):
+        parts = getattr(output, field_name, ())
+        # A test double standing in for the output carries neither as a list;
+        # nothing is waiting there, and nothing may be read out of a mock.
+        if isinstance(parts, (list, tuple)):
+            waiting.extend(parts)
+    waiting_ids: set[str] = set()
+    for part in waiting:
+        call_id = getattr(part, "tool_call_id", "")
+        if isinstance(call_id, str) and call_id:
+            waiting_ids.add(call_id)
+    return waiting_ids
 
 
 def _is_empty(usage: "RunUsage | UsageTotals") -> bool:
