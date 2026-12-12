@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
     from zrb.llm.engine.agent.types import ModelMessage
     from zrb.llm.presentation.ui.any_ui import AnyUI
-    from zrb.llm.presentation.ui.any_ui_display import AnyUIDisplay
+    from zrb.llm.presentation.ui.any_ui.display import AnyUIDisplay
     from zrb.llm.presentation.ui.base.message_queue import QueuedMessage
 
 

@@ -425,7 +425,7 @@ A caller typed against `AnyUI` reaches all of them this way. A class implementin
 
 ### The session role: `ui.session`
 
-`ui.session` is how a caller reads the conversation without depending on the whole UI object: which conversation is open, which model answers, whether a turn is running, the history and snapshot managers, and the token meters. `AnyUISession` in `zrb.llm.presentation.ui.any_ui_session` is that narrow contract, so a helper that only needs the model can be typed against it.
+`ui.session` is how a caller reads the conversation without depending on the whole UI object: which conversation is open, which model answers, whether a turn is running, the history and snapshot managers, and the token meters. `AnyUISession` in `zrb.llm.presentation.ui.any_ui.session` is that narrow contract, so a helper that only needs the model can be typed against it.
 
 The accessor returns the UI itself. Every UI in zrb answers for the role on the object — `BaseUI` holds the state, `MultiUI` reads it off its primary child, `BufferedUI` forwards the conversation name and the usage meter to the UI it wraps and takes the inert defaults for the rest, `StdUI` takes those defaults throughout — so a subclass that overrides one of these members keeps answering for it, and there is no second copy of the state to drift.
 

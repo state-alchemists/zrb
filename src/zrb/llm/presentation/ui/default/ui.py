@@ -19,7 +19,7 @@ from zrb.llm.contracts.shared.input_source import KEYBOARD_INPUT, InputProvenanc
 from zrb.llm.contracts.ui.any_ui_picker import AnyUIPicker
 from zrb.llm.contracts.util.history_formatter import extract_user_message_texts
 from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand
-from zrb.llm.presentation.ui.any_ui_display import AnyUIDisplay
+from zrb.llm.presentation.ui.any_ui.display import AnyUIDisplay
 from zrb.llm.presentation.ui.base.ui import BaseUI
 from zrb.llm.presentation.ui.default.agent_picker import UIAgentPicker
 from zrb.llm.presentation.ui.default.app.follow import OutputFollow

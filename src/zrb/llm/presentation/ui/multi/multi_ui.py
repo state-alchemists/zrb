@@ -16,7 +16,7 @@ above it without a forward declaration.
 """
 
 from zrb.llm.presentation.ui.any_ui import AnyUI
-from zrb.llm.presentation.ui.any_ui_display import AnyUIDisplay
+from zrb.llm.presentation.ui.any_ui.display import AnyUIDisplay
 from zrb.llm.presentation.ui.fallback.resolution import (
     register_ui_combiner,
     register_ui_main_getter,
