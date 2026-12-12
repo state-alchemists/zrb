@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from zrb.llm.presentation.speech import pcm_player
+from zrb.llm.presentation.speech import portaudio_lifecycle
 from zrb.llm.presentation.speech.backend.audio import SpeechAudio
 from zrb.llm.presentation.speech.pcm_player import PcmUtterance
 
@@ -23,12 +23,17 @@ def no_default_output_is_told_apart():
     """The machine's default output is read from the system, which a test does
     not have: nothing is told apart, and no sentence's device is remembered
     from another test, unless a test says what to read."""
+    portaudio_lifecycle.reset_default_output()
     with (
-        patch.object(pcm_player, "read_system_default_output", lambda sd: None),
-        patch.object(pcm_player, "read_portaudio_default_output", lambda sd: None),
-        patch.object(pcm_player, "_default_output", None),
+        patch.object(
+            portaudio_lifecycle, "read_system_default_output", lambda sd: None
+        ),
+        patch.object(
+            portaudio_lifecycle, "read_portaudio_default_output", lambda sd: None
+        ),
     ):
         yield
+    portaudio_lifecycle.reset_default_output()
 
 
 @contextmanager
@@ -36,9 +41,11 @@ def _the_machine_plays_on(system: "str | None", port_audio: "str | None"):
     """The output the machine is set to play on, and the one PortAudio opens
     without being asked for a device."""
     with (
-        patch.object(pcm_player, "read_system_default_output", lambda sd: system),
         patch.object(
-            pcm_player, "read_portaudio_default_output", lambda sd: port_audio
+            portaudio_lifecycle, "read_system_default_output", lambda sd: system
+        ),
+        patch.object(
+            portaudio_lifecycle, "read_portaudio_default_output", lambda sd: port_audio
         ),
     ):
         yield
