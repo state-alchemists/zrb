@@ -164,6 +164,8 @@ def create_mock_event(text=""):
     event.app.layout.focus = MagicMock()
 
     event.app.current_buffer.text = text
+    event.app.current_buffer.document.text = text
+    event.app.current_buffer.document.cursor_position = len(text)
     event.app.current_buffer.selection_state = None
     event.app.current_buffer.copy_selection = MagicMock(
         return_value=ClipboardData("copied_text")

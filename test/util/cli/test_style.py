@@ -12,6 +12,7 @@ from zrb.util.cli.style import (
     RED,
     UNDERLINE,
     YELLOW,
+    remove_selection_style,
     remove_style,
     stylize,
     stylize_blue,
@@ -84,6 +85,34 @@ def test_remove_style_strips_ansi_codes():
 
 def test_remove_style_leaves_unstyled_text_untouched():
     assert remove_style("plain text") == "plain text"
+
+
+def test_remove_selection_style_strips_whole_sequences():
+    assert remove_selection_style("x", 0, stylize("hello", color=RED)) == "hello"
+
+
+def test_a_selection_opening_after_an_escape_loses_the_orphan():
+    """A drag can begin one character past the ESC, leaving `[31m` behind."""
+    styled = stylize("result", color=RED)
+    start = styled.index("\x1b") + 1
+    copied = styled[start:]
+    assert remove_style(copied) == "[31mresult"
+    assert remove_selection_style(styled, start, copied) == "result"
+
+
+def test_a_selection_closing_inside_an_escape_drops_the_half_sequence():
+    styled = stylize("result", color=RED)
+    end = styled.index("\x1b[0m") + 1  # the selection ends on the bare ESC
+    copied = styled[:end]
+    assert remove_style(copied) == "result\x1b"
+    assert remove_selection_style(styled, 0, copied) == "result"
+
+
+def test_the_orphan_rule_needs_the_escape_in_the_buffer_not_the_shape():
+    """Text that merely looks like a remainder keeps every character."""
+    raw = "see [0m and [31m here"
+    assert remove_selection_style(raw, 0, raw[4:]) == "[0m and [31m here"
+    assert remove_selection_style(raw, 0, raw) == raw
 
 
 def test_stylize_no_args_returns_plain_text():

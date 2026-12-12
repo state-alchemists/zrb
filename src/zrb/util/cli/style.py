@@ -131,6 +131,33 @@ def remove_style(text: str) -> str:
     return ansi_escape.sub("", text)
 
 
+# What is left when a selection cuts a style sequence in half: the parameters
+# without the escape that opens them, or the escape without a closing byte.
+_STYLE_REMAINDER_HEAD = re.compile(r"^\[[0-9;]*m")
+_TRUNCATED_STYLE_TAIL = re.compile(r"\x1B(\[[0-9;]*)?$")
+
+
+def remove_selection_style(raw_text: str, start: int, text: str) -> str:
+    """Strip styling from a copied selection.
+
+    `text` is the selection prompt-toolkit took out of `raw_text` at `start`.
+    A selection can be cut inside a style sequence: mouse selection maps screen
+    cells back to buffer positions, and the `ESC` that opens a sequence occupies
+    no column at all, so a drag beginning at a colour boundary can start one
+    character *after* it. What survives is a parameter list with no escape in
+    front of it (`[0m`), or an escape with no terminating byte, and
+    `remove_style` must leave both alone — it only knows whole sequences.
+
+    The orphan at the head goes only when `raw_text` proves the cut happened, so
+    a selection of text that merely looks like a remainder keeps every
+    character.
+    """
+    stripped = remove_style(text)
+    if start > 0 and raw_text[start - 1] == "\x1b":
+        stripped = _STYLE_REMAINDER_HEAD.sub("", stripped)
+    return _TRUNCATED_STYLE_TAIL.sub("", stripped)
+
+
 def stylize(
     text: str,
     color: int | None = None,
