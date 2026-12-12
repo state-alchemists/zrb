@@ -34,7 +34,8 @@ _ROWS = re.compile(r"record_standalone_requests\(|record_round_requests\(")
 # The modules that define the writers rather than call them.
 _WRITER_MODULES = {
     "llm/contracts/shared/request_log.py",
-    "llm/contracts/shared/usage_log.py",
+    "llm/contracts/shared/usage_log/context.py",
+    "llm/contracts/shared/usage_log/store.py",
 }
 # A module that hands its run to the turn loop: its rows are the cursor's, and
 # the line here only names the component the run inherits. A tool that runs a
