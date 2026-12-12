@@ -1,0 +1,108 @@
+"""A local, append-only record of what each LLM run cost.
+
+The package splits the record by job: `model` owns the persisted shape and its
+conversions, `context` owns the ambient component and conversation a line is
+filed under, `store` writes and reads the month files, and `constants` holds
+the vocabularies both logs speak. The package re-exports every public name
+callers import from `zrb.llm.contracts.shared.usage_log`.
+"""
+
+from zrb.llm.contracts.shared.usage_log.constants import (
+    COMPACTION_FORCED,
+    COMPONENT_ANALYZE_CODE,
+    COMPONENT_ANALYZE_FILE,
+    COMPONENT_ATTACHMENT,
+    COMPONENT_AUTO_NAMER,
+    COMPONENT_DICTATION,
+    COMPONENT_HOOK,
+    COMPONENT_MAIN,
+    COMPONENT_OTHER,
+    COMPONENT_SHELL_JUDGE,
+    COMPONENT_SPEECH_REPAIR,
+    COMPONENT_SUBAGENT,
+    COMPONENT_SUMMARIZER,
+    COMPONENT_WEB_FETCH,
+    KIND_SUMMARIZATION,
+    KIND_TURN,
+    LIMIT_BOTH,
+    LIMIT_MESSAGE,
+    LIMIT_TOKEN,
+)
+from zrb.llm.contracts.shared.usage_log.context import (
+    current_component,
+    current_conversation_name,
+    usage_component,
+)
+from zrb.llm.contracts.shared.usage_log.model import (
+    CompactionDetail,
+    ContextComposition,
+    RoundBudget,
+    UsageRecord,
+    UsageTotals,
+    as_cost,
+    as_datetime,
+    as_int,
+    get_elapsed_ms,
+    record_to_dict,
+)
+from zrb.llm.contracts.shared.usage_log.store import (
+    count_tool_calls,
+    is_within_window,
+    parse_line,
+    pending_tool_call_ids,
+    read_month_file,
+    read_records,
+    record_agent_usage,
+    record_totals,
+    record_usage,
+    store_files,
+    store_path,
+    usage_store_path,
+)
+
+__all__ = [
+    "KIND_TURN",
+    "KIND_SUMMARIZATION",
+    "COMPONENT_MAIN",
+    "COMPONENT_SUMMARIZER",
+    "COMPONENT_HOOK",
+    "COMPONENT_AUTO_NAMER",
+    "COMPONENT_SHELL_JUDGE",
+    "COMPONENT_SUBAGENT",
+    "COMPONENT_SPEECH_REPAIR",
+    "COMPONENT_ANALYZE_FILE",
+    "COMPONENT_ANALYZE_CODE",
+    "COMPONENT_WEB_FETCH",
+    "COMPONENT_ATTACHMENT",
+    "COMPONENT_DICTATION",
+    "COMPONENT_OTHER",
+    "COMPACTION_FORCED",
+    "LIMIT_TOKEN",
+    "LIMIT_MESSAGE",
+    "LIMIT_BOTH",
+    "usage_component",
+    "current_component",
+    "current_conversation_name",
+    "record_to_dict",
+    "CompactionDetail",
+    "ContextComposition",
+    "RoundBudget",
+    "UsageRecord",
+    "UsageTotals",
+    "get_elapsed_ms",
+    "as_int",
+    "as_cost",
+    "as_datetime",
+    "usage_store_path",
+    "store_path",
+    "record_usage",
+    "record_totals",
+    "record_agent_usage",
+    "read_records",
+    "store_files",
+    "is_within_window",
+    "read_month_file",
+    "parse_line",
+    "count_tool_calls",
+    "pending_tool_call_ids",
+]

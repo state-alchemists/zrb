@@ -10,7 +10,6 @@ import pytest
 from pydantic_ai.usage import RunUsage
 
 from zrb.config.config import CFG
-from zrb.llm.contracts.shared import usage_log
 from zrb.llm.contracts.shared.usage_log import (
     COMPONENT_AUTO_NAMER,
     COMPONENT_MAIN,
@@ -20,6 +19,9 @@ from zrb.llm.contracts.shared.usage_log import (
     COMPONENT_SUMMARIZER,
     KIND_SUMMARIZATION,
     UsageTotals,
+)
+from zrb.llm.contracts.shared.usage_log import context as usage_context
+from zrb.llm.contracts.shared.usage_log import (
     read_records,
     record_agent_usage,
     record_totals,
@@ -137,8 +139,8 @@ def _ui_with_session(name: str) -> MagicMock:
 def _session_bound(name: str):
     """A conversation, as `record_totals` reads one: through the bound UI."""
     with (
-        patch.object(usage_log, "get_session_ui", lambda: _ui_with_session(name)),
-        patch.object(usage_log, "get_current_ui", lambda: None),
+        patch.object(usage_context, "get_session_ui", lambda: _ui_with_session(name)),
+        patch.object(usage_context, "get_current_ui", lambda: None),
     ):
         yield
 
@@ -184,8 +186,8 @@ def test_a_line_written_outside_a_conversation_names_no_session(usage_dir):
     """A headless task has no conversation to belong to, and inventing one
     would read as a session `/usage session` could never open."""
     with (
-        patch.object(usage_log, "get_session_ui", lambda: None),
-        patch.object(usage_log, "get_current_ui", lambda: None),
+        patch.object(usage_context, "get_session_ui", lambda: None),
+        patch.object(usage_context, "get_current_ui", lambda: None),
     ):
         record = record_agent_usage(_finished_run(), component=COMPONENT_OTHER)
     assert record is not None
