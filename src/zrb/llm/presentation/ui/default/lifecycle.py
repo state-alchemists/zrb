@@ -25,6 +25,26 @@ if TYPE_CHECKING:
     from zrb.llm.presentation.ui.default.ui import UI
 
 
+# Repaint cadences for the default UI's own loop. Fast while something is
+# happening on screen — the working dots, a confirmation waiting — and slow
+# when it is still, where the interval is `LLM_UI_REFRESH_INTERVAL`. That knob
+# used to be prompt-toolkit's own `refresh_interval`, which repainted the whole
+# screen twice a second whether or not anything had changed; it is this wait
+# now, so an install still seeing repaint artifacts can shorten it from the env.
+_ACTIVE_REPAINT_SECONDS = 0.25
+
+
+def idle_repaint_seconds() -> float:
+    """How long a still screen waits for its next repaint.
+
+    Read per iteration rather than at import, so a changed setting takes effect
+    on the next wait, and floored at the active cadence so a mistyped zero
+    cannot spin the loop. Public because the default UI's cadence is what a
+    reader of `LLM_UI_REFRESH_INTERVAL` is asking about.
+    """
+    return max(_ACTIVE_REPAINT_SECONDS, CFG.LLM_UI_REFRESH_INTERVAL / 1000)
+
+
 class UILifecycle:
     """Background-task lifecycle and exit handling for the default UI."""
 
@@ -152,9 +172,9 @@ class UILifecycle:
             try:
                 # Fast refresh animates thinking/confirmation; slow saves CPU.
                 if ui.is_thinking or ui.confirmation.current is not None:
-                    await asyncio.sleep(0.25)
+                    await asyncio.sleep(_ACTIVE_REPAINT_SECONDS)
                 else:
-                    await asyncio.sleep(3.0)
+                    await asyncio.sleep(idle_repaint_seconds())
             except RuntimeError:
                 break
 
