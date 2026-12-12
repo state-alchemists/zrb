@@ -57,6 +57,7 @@ class LLMContentMixin:
         self.DEFAULT_LLM_SUBAGENT_HISTORY_RETAIN: str = "50"
         self.DEFAULT_LLM_AUTO_NAME_ENABLED: str = "on"
         self.DEFAULT_LLM_BATCH_TOOL_CALL_NUDGE_ENABLED: str = "on"
+        self.DEFAULT_LLM_ROUND_METER_AFTER_REQUESTS: str = "20"
         self.DEFAULT_LLM_NOTES_DIR: str = ""
         self.DEFAULT_LLM_MEMORY_ENABLED: str = "on"
         self.DEFAULT_LLM_MEMORY_DIR: str = ""
@@ -528,6 +529,18 @@ class LLMContentMixin:
             "history. Never counted for Shell, Write or Edit, whose next call "
             "usually needs the previous output, and never sent to a model known "
             "to malform parallel calls. Default: on."
+        ),
+    )
+
+    LLM_ROUND_METER_AFTER_REQUESTS = EnvField(
+        int,
+        doc=(
+            "How many requests a turn may make before each further request "
+            "carries the round-cost note: the request's number in the turn, the "
+            "tokens it re-sends, and that calls which do not depend on each "
+            "other belong in one response. The note is appended to the outbound "
+            "request and never written to the history. 0 disables it. Never "
+            "sent to a model known to malform parallel calls. Default: 20."
         ),
     )
 

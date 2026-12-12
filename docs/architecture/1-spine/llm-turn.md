@@ -90,6 +90,7 @@ flowchart TD
 | `ModelResolver`, `resolve_configured_model` | `src/zrb/llm/contracts/config/model_resolver.py` | Turning a configured model name, API key and base URL into a pydantic-ai model; the small and multimodal models resolve the same way |
 | `LLMLimiter` | `src/zrb/llm/contracts/config/limiter.py` | Request and token rate limits, token counting, and fitting history into `max_token_per_request` before each request |
 | `PacedModel` | `src/zrb/llm/engine/agent/run/paced_model.py` | Spends the per-minute budget where the request is made: one entry per `request()`/`request_stream()`, so a turn's tool rounds are paced too |
+| `RoundMeterModel` | `src/zrb/llm/engine/agent/run/round_meter.py` | Says what the request costs where it is made: past the turn's request threshold, each one carries its number, the tokens it re-sends and the batching rule — appended to the send, never to the history |
 
 ### How it runs
 
