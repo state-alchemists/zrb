@@ -275,6 +275,26 @@ def _format_request(
     return lines
 
 
+def render_user_prompt_content(content) -> str:
+    """A user prompt's ``content`` as the one text a transcript shows.
+
+    A multimodal prompt is a sequence of text items interleaved with image,
+    audio, video and document attachments. The text is kept as it was typed, and
+    each attachment becomes a placeholder naming its media type: a reader needs
+    to know an image was attached, never what its bytes are. ``str()`` on the
+    sequence would write the attachment's bytes into the transcript.
+    """
+    if isinstance(content, str):
+        return content
+    if content is None:
+        return ""
+    if isinstance(content, (bytes, bytearray)):
+        return "[Binary Content]"
+    if isinstance(content, Sequence):
+        return "\n\n".join(format_multimodal_item(item) for item in content)
+    return str(content)
+
+
 def _render_user_content(content, full: bool = False) -> str:
     """Render a UserPromptPart's content, which may be plain text or a
     multimodal sequence (text interleaved with image/audio/video/document
