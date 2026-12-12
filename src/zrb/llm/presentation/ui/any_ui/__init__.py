@@ -45,9 +45,9 @@ from typing import Any, TextIO
 
 from zrb.llm.contracts.ui.any_ui_input import AnyUIInput
 from zrb.llm.contracts.ui.any_ui_picker import AnyUIPicker, ChoiceOption, ChoiceSpec
-from zrb.llm.presentation.ui.any_ui_display import AnyUIDisplay
-from zrb.llm.presentation.ui.any_ui_session import AnyUISession
-from zrb.llm.presentation.ui.any_ui_tools import AnyUITools
+from zrb.llm.presentation.ui.any_ui.display import AnyUIDisplay
+from zrb.llm.presentation.ui.any_ui.session import AnyUISession
+from zrb.llm.presentation.ui.any_ui.tools import AnyUITools
 
 __all__ = [
     "AnyUI",

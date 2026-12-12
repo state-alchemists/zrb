@@ -4,12 +4,12 @@ Four levels of abstraction over the same contract, in increasing order of
 control: `SimpleUI` (implement `print`/`get_input`), `EventDrivenUI`
 (callback-driven backends: Telegram, Discord, HTTP/WebSocket), `BaseUI` (full
 control), and the default prompt_toolkit `UI`. `AnyUI` and its five role
-contracts sit beside them in `any_ui.py` and `any_ui_<role>.py`; `MultiUI` fans
-one session out to several channels at once.
+contracts sit beside them in the `any_ui/` package (`any_ui/__init__.py` plus one
+module per role); `MultiUI` fans one session out to several channels at once.
 
 Every name resolves through PEP 562 `__getattr__` instead of an import here.
 Importing any submodule of this package runs this module first, and the contract
-in `any_ui.py` must stay importable from a headless run — an eager re-export
+in `any_ui/` must stay importable from a headless run — an eager re-export
 would load `BaseUI`, the message queue and prompt_toolkit behind
 `from zrb.llm.presentation.ui.any_ui import AnyUI`. `fallback/` holds the pieces an L0 caller
 may construct without the rest of this package.
@@ -31,9 +31,9 @@ if TYPE_CHECKING:
         ChoiceSpec,
     )
     from zrb.llm.presentation.ui.any_ui import AnyUI  # noqa: F401
-    from zrb.llm.presentation.ui.any_ui_display import AnyUIDisplay  # noqa: F401
-    from zrb.llm.presentation.ui.any_ui_session import AnyUISession  # noqa: F401
-    from zrb.llm.presentation.ui.any_ui_tools import AnyUITools  # noqa: F401
+    from zrb.llm.presentation.ui.any_ui.display import AnyUIDisplay  # noqa: F401
+    from zrb.llm.presentation.ui.any_ui.session import AnyUISession  # noqa: F401
+    from zrb.llm.presentation.ui.any_ui.tools import AnyUITools  # noqa: F401
     from zrb.llm.presentation.ui.base.ui import BaseUI  # noqa: F401
     from zrb.llm.presentation.ui.buffered.output import (  # noqa: F401
         BufferedOutputMixin,
@@ -54,11 +54,11 @@ if TYPE_CHECKING:
 _SOURCES = {
     # The contract and its five roles
     "AnyUI": "zrb.llm.presentation.ui.any_ui",
-    "AnyUIDisplay": "zrb.llm.presentation.ui.any_ui_display",
+    "AnyUIDisplay": "zrb.llm.presentation.ui.any_ui.display",
     "AnyUIInput": "zrb.llm.contracts.ui.any_ui_input",
     "AnyUIPicker": "zrb.llm.contracts.ui.any_ui_picker",
-    "AnyUISession": "zrb.llm.presentation.ui.any_ui_session",
-    "AnyUITools": "zrb.llm.presentation.ui.any_ui_tools",
+    "AnyUISession": "zrb.llm.presentation.ui.any_ui.session",
+    "AnyUITools": "zrb.llm.presentation.ui.any_ui.tools",
     "ChoiceOption": "zrb.llm.contracts.ui.any_ui_picker",
     "ChoiceSpec": "zrb.llm.contracts.ui.any_ui_picker",
     # Advanced API

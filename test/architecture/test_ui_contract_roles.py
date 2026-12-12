@@ -1,6 +1,6 @@
 """Keep `AnyUI`'s five roles a partition of its members, not a second copy.
 
-`any_ui.py` composes `AnyUIDisplay`, `AnyUIInput`, `AnyUIPicker`, `AnyUITools`
+`any_ui/__init__.py` composes `AnyUIDisplay`, `AnyUIInput`, `AnyUIPicker`, `AnyUITools`
 and `AnyUISession`. That only stays honest if each member is declared in exactly
 one place: a member declared twice can drift, and one declared nowhere is a
 member nobody promised. Read from the syntax, so an import cycle cannot hide it.
@@ -12,7 +12,7 @@ import pathlib
 REPO_ROOT = pathlib.Path(__file__).parents[2]
 LLM = REPO_ROOT / "src" / "zrb" / "llm"
 
-# The contract files, and the class each one declares. `any_ui.py` holds what
+# The contract files, and the class each one declares. `any_ui/__init__.py` holds what
 # belongs to the whole rather than to a role. A role belongs under `contracts/`
 # when a layer beneath `presentation/ui/` has to name it — `input` is named by `tool_call`,
 # `approval`, `dictation` and `custom_command`, and `picker` by `tool/ask.py` —
@@ -20,13 +20,13 @@ LLM = REPO_ROOT / "src" / "zrb" / "llm"
 # scores L4 with the object it is a part of. The other three are reached only
 # through an accessor, so they travel with the object.
 ROLE_FILES = {
-    "presentation/ui/any_ui_display.py": "AnyUIDisplay",
+    "presentation/ui/any_ui/display.py": "AnyUIDisplay",
     "contracts/ui/any_ui_input.py": "AnyUIInput",
     "contracts/ui/any_ui_picker.py": "AnyUIPicker",
-    "presentation/ui/any_ui_session.py": "AnyUISession",
-    "presentation/ui/any_ui_tools.py": "AnyUITools",
+    "presentation/ui/any_ui/session.py": "AnyUISession",
+    "presentation/ui/any_ui/tools.py": "AnyUITools",
 }
-CORE_FILE = "presentation/ui/any_ui.py"
+CORE_FILE = "presentation/ui/any_ui/__init__.py"
 CORE_CLASS = "AnyUI"
 
 # A role reached through an accessor instead of by inheritance: a UI hands out
@@ -218,9 +218,9 @@ def test_every_host_answers_every_member_of_the_role_it_hands_out():
     """
     from zrb.llm.contracts.ui.any_ui_input import AnyUIInput
     from zrb.llm.contracts.ui.any_ui_picker import AnyUIPicker
-    from zrb.llm.presentation.ui.any_ui_display import AnyUIDisplay
-    from zrb.llm.presentation.ui.any_ui_session import AnyUISession
-    from zrb.llm.presentation.ui.any_ui_tools import AnyUITools
+    from zrb.llm.presentation.ui.any_ui.display import AnyUIDisplay
+    from zrb.llm.presentation.ui.any_ui.session import AnyUISession
+    from zrb.llm.presentation.ui.any_ui.tools import AnyUITools
 
     roles = {
         "display": AnyUIDisplay,
