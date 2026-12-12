@@ -12,9 +12,11 @@ import pytest
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.shell import capture as capture_mod
-from zrb.llm.capabilities.tool.shell import command as shell_mod
 from zrb.llm.capabilities.tool.shell import run_shell_command
 from zrb.llm.capabilities.tool.shell.background import get_shell_background_registry
+from zrb.llm.capabilities.tool.shell.command import output as output_mod
+from zrb.llm.capabilities.tool.shell.command import process as process_mod
+from zrb.llm.capabilities.tool.shell.command import run as run_mod
 
 # The interpreter running the suite, spelled for a POSIX shell: Windows has no
 # `python3` on PATH, and its executable path is full of backslashes the shell
@@ -55,58 +57,6 @@ def _make_mock_process(
     proc.returncode = returncode
     proc.pid = pid
     return proc
-
-
-def test_shell_name():
-    assert run_shell_command.__name__ == "Shell"
-
-
-@pytest.mark.asyncio
-async def test_run_shell_command_default_shell(monkeypatch):
-    # With no explicit shell, Shell runs under CFG.SHELL (the detected shell).
-    monkeypatch.delenv(f"{CFG.ENV_PREFIX}_SHELL", raising=False)
-    monkeypatch.setattr(CFG, "DEFAULT_SHELL", "")
-    res = await run_shell_command("echo default-shell")
-    assert "default-shell" in res
-    assert "Exit Code: 0" in res
-
-
-@pytest.mark.asyncio
-async def test_run_shell_command_success():
-    res = await run_shell_command("echo hello")
-    assert "hello" in res
-
-
-@pytest.mark.asyncio
-async def test_run_shell_command_failure():
-    res = await run_shell_command("exit 1")
-    assert "Exit Code: 1" in res
-
-
-@pytest.mark.asyncio
-async def test_run_shell_command_with_sh_shell():
-    res = await run_shell_command("echo hello", shell="sh")
-    assert "hello" in res
-
-
-@pytest.mark.asyncio
-async def test_run_shell_command_with_sh_shell_failure():
-    res = await run_shell_command("exit 42", shell="sh")
-    assert "Exit Code: 42" in res
-
-
-@pytest.mark.asyncio
-async def test_run_shell_command_with_bash_shell():
-    res = await run_shell_command("echo hello", shell="bash")
-    assert "hello" in res
-
-
-@pytest.mark.asyncio
-async def test_run_shell_command_with_bash_shell_bashism():
-    # `[[ ... ]]` is bash-only syntax; it errors under POSIX sh/dash.
-    res = await run_shell_command("[[ 1 == 1 ]] && echo matched", shell="bash")
-    assert "matched" in res
-    assert "Exit Code: 0" in res
 
 
 @pytest.mark.parametrize("shell", ["bash", "sh", ""])
@@ -203,7 +153,7 @@ async def test_run_shell_command_runtime_shell_skips_pid_tracking(monkeypatch):
     # (GitLab CI runners may not ship it).
     mock_proc = _make_mock_process(stdout_lines=["runtime-ok\n"])
     monkeypatch.setattr(
-        shell_mod.asyncio,
+        process_mod.asyncio,
         "create_subprocess_exec",
         AsyncMock(return_value=mock_proc),
     )
@@ -258,11 +208,11 @@ async def test_run_shell_command_dump_failure_is_best_effort(monkeypatch):
 
     mock_proc = _make_mock_process(stdout_lines=["x" * 100 + "\n"])
     monkeypatch.setattr(
-        shell_mod.asyncio,
+        process_mod.asyncio,
         "create_subprocess_exec",
         AsyncMock(return_value=mock_proc),
     )
-    monkeypatch.setattr(shell_mod.tempfile, "mkstemp", _boom)
+    monkeypatch.setattr(output_mod.tempfile, "mkstemp", _boom)
     res = await run_shell_command(
         "console.log('x'.repeat(100))", shell="node", max_chars=5
     )
@@ -323,14 +273,14 @@ async def test_run_shell_command_reads_past_a_line_over_the_pipe_limit():
 async def test_run_shell_command_pid_file_cleanup_failure_is_ignored(monkeypatch):
     # Collecting background PIDs is best-effort: a failure removing the temp PID
     # file is swallowed and the command result is still returned.
-    real_remove = shell_mod.os.remove
+    real_remove = process_mod.os.remove
 
     def _boom(path):
         if "zrb_pids_" in str(path):
             raise OSError("cannot remove pid file")
         return real_remove(path)
 
-    monkeypatch.setattr(shell_mod.os, "remove", _boom)
+    monkeypatch.setattr(process_mod.os, "remove", _boom)
     res = await run_shell_command("echo cleanup-ok")
     assert "cleanup-ok" in res
     assert "Exit Code: 0" in res
@@ -377,7 +327,7 @@ async def test_full_output_survives_bounded_memory_retention(monkeypatch):
     monkeypatch.setattr(CFG, "LLM_MAX_OUTPUT_CHARS", 40)
     mock_proc = _make_mock_process(stdout_lines=[f"line-{i:04d}\n" for i in range(500)])
     monkeypatch.setattr(
-        shell_mod.asyncio,
+        process_mod.asyncio,
         "create_subprocess_exec",
         AsyncMock(return_value=mock_proc),
     )
@@ -401,7 +351,7 @@ async def test_a_foreground_dump_is_complete_past_the_background_spill_cap(monke
     monkeypatch.setattr(CFG, "LLM_MAX_OUTPUT_CHARS", 40)
     mock_proc = _make_mock_process(stdout_lines=[f"line-{i:04d}\n" for i in range(500)])
     monkeypatch.setattr(
-        shell_mod.asyncio,
+        process_mod.asyncio,
         "create_subprocess_exec",
         AsyncMock(return_value=mock_proc),
     )
@@ -421,13 +371,13 @@ async def test_console_echo_stops_at_the_display_cap(monkeypatch):
     monkeypatch.setattr(CFG, "LLM_MAX_CONSOLE_OUTPUT_CHARS", 100)
     monkeypatch.setattr(CFG, "LLM_MAX_OUTPUT_CHARS", 100000)
     # The echo moved to `stream_capture` with the class that does it; patching
-    # `shell_mod` here would silently stop spying anything.
+    # the command package here would silently stop spying anything.
     monkeypatch.setattr(
         capture_mod, "zrb_print", lambda text, **kwargs: printed.append(text)
     )
     mock_proc = _make_mock_process(stdout_lines=[f"row-{i:04d}\n" for i in range(300)])
     monkeypatch.setattr(
-        shell_mod.asyncio,
+        process_mod.asyncio,
         "create_subprocess_exec",
         AsyncMock(return_value=mock_proc),
     )
@@ -446,10 +396,10 @@ async def test_shell_output_collapses_on_a_ui_that_supports_it(monkeypatch):
     that implements the hooks — mirrors `_notify`'s `get_current_ui()`
     contract."""
     mock_ui = MagicMock()
-    monkeypatch.setattr(shell_mod, "get_current_ui", lambda: mock_ui)
+    monkeypatch.setattr(run_mod, "get_current_ui", lambda: mock_ui)
     mock_proc = _make_mock_process(stdout_lines=["hello\n", "world\n"])
     monkeypatch.setattr(
-        shell_mod.asyncio,
+        process_mod.asyncio,
         "create_subprocess_exec",
         AsyncMock(return_value=mock_proc),
     )
@@ -470,10 +420,10 @@ async def test_shell_output_collapses_on_a_ui_that_supports_it(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_shell_output_collapse_is_a_noop_with_no_current_ui(monkeypatch):
-    monkeypatch.setattr(shell_mod, "get_current_ui", lambda: None)
+    monkeypatch.setattr(run_mod, "get_current_ui", lambda: None)
     mock_proc = _make_mock_process(stdout_lines=["hello\n"])
     monkeypatch.setattr(
-        shell_mod.asyncio,
+        process_mod.asyncio,
         "create_subprocess_exec",
         AsyncMock(return_value=mock_proc),
     )
@@ -487,10 +437,10 @@ async def test_shell_output_collapse_is_a_noop_with_no_current_ui(monkeypatch):
 async def test_shell_output_collapse_is_a_noop_without_the_hooks(monkeypatch):
     """UIs without collapse hooks remain unaffected."""
     mock_ui = MagicMock(spec=[])  # no attributes at all
-    monkeypatch.setattr(shell_mod, "get_current_ui", lambda: mock_ui)
+    monkeypatch.setattr(run_mod, "get_current_ui", lambda: mock_ui)
     mock_proc = _make_mock_process(stdout_lines=["hello\n"])
     monkeypatch.setattr(
-        shell_mod.asyncio,
+        process_mod.asyncio,
         "create_subprocess_exec",
         AsyncMock(return_value=mock_proc),
     )

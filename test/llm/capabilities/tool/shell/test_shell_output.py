@@ -4,8 +4,10 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from zrb.config.config import CFG
-from zrb.llm.capabilities.tool.shell import command as shell_mod
 from zrb.llm.capabilities.tool.shell import run_shell_command
+from zrb.llm.capabilities.tool.shell.command import output as output_mod
+from zrb.llm.capabilities.tool.shell.command import process as process_mod
+from zrb.llm.capabilities.tool.shell.command import run as run_mod
 
 
 class _MockStreamReader:
@@ -79,10 +81,10 @@ async def test_shell_output_collapse_swallows_a_broken_uis_exception(
     mock_ui = MagicMock()
     mock_ui.update_shell_output.side_effect = RuntimeError("ui exploded")
     mock_ui.finish_shell_output.side_effect = RuntimeError("ui exploded")
-    monkeypatch.setattr(shell_mod, "get_current_ui", lambda: mock_ui)
+    monkeypatch.setattr(run_mod, "get_current_ui", lambda: mock_ui)
     mock_proc = _make_mock_process(stdout_lines=["hello\n"])
     monkeypatch.setattr(
-        shell_mod.asyncio,
+        process_mod.asyncio,
         "create_subprocess_exec",
         AsyncMock(return_value=mock_proc),
     )
@@ -104,7 +106,7 @@ async def test_two_parallel_shell_calls_each_get_their_own_collapsible_block(
     from zrb.llm.presentation.ui.buffered.ui import BufferedUI
 
     ui = BufferedUI(MagicMock())
-    monkeypatch.setattr(shell_mod, "get_current_ui", lambda: ui)
+    monkeypatch.setattr(run_mod, "get_current_ui", lambda: ui)
 
     def _interleaving_process(lines: list[str]) -> MagicMock:
         proc = MagicMock()
@@ -119,7 +121,7 @@ async def test_two_parallel_shell_calls_each_get_their_own_collapsible_block(
     cat_lines = [f"cat {i}\n" for i in range(1, 6)]
     calls = iter([_interleaving_process(dog_lines), _interleaving_process(cat_lines)])
     monkeypatch.setattr(
-        shell_mod.asyncio,
+        process_mod.asyncio,
         "create_subprocess_exec",
         AsyncMock(side_effect=lambda *a, **kw: next(calls)),
     )
@@ -172,11 +174,11 @@ async def test_a_flooded_command_that_times_out_is_moved_not_called_hung(monkeyp
     mock_proc.wait = _never_finishes
     mock_proc.returncode = None
     monkeypatch.setattr(
-        shell_mod.asyncio,
+        process_mod.asyncio,
         "create_subprocess_exec",
         AsyncMock(return_value=mock_proc),
     )
-    monkeypatch.setattr(shell_mod, "terminate_process", AsyncMock())
+    monkeypatch.setattr(process_mod, "terminate_process", AsyncMock())
 
     try:
         res = await run_shell_command("emit", shell="node", timeout=1)
@@ -196,7 +198,7 @@ async def test_timeout_without_output_still_reads_as_a_possible_hang(monkeypatch
     Adoption is off here because that is the only way a timeout still kills:
     with it on, every command that outlives its timeout is moved instead.
     """
-    monkeypatch.setattr(shell_mod, "terminate_process", AsyncMock())
+    monkeypatch.setattr(process_mod, "terminate_process", AsyncMock())
     monkeypatch.setattr(CFG, "LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS", 0)
 
     res = await run_shell_command("sleep 5", timeout=1)
@@ -228,13 +230,13 @@ async def test_a_timed_out_command_leaves_its_pipes_closed(monkeypatch):
     nothing about this path.
     """
     transports = []
-    close = shell_mod.close_transport
+    close = process_mod.close_transport
 
     def recording_close(process):
         close(process)
         transports.append(getattr(process, "_transport", None))
 
-    monkeypatch.setattr(shell_mod, "close_transport", recording_close)
+    monkeypatch.setattr(process_mod, "close_transport", recording_close)
     # Only a run with adoption turned off still kills at the timeout.
     monkeypatch.setattr(CFG, "LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS", 0)
 
@@ -255,7 +257,7 @@ def _noisy_lines(first: str, last: str, filler: int = 60) -> list[str]:
 
 async def _run_noisy(monkeypatch, lines: list[str], returncode: int, max_chars: int):
     monkeypatch.setattr(
-        shell_mod.asyncio,
+        process_mod.asyncio,
         "create_subprocess_exec",
         AsyncMock(
             return_value=_make_mock_process(stdout_lines=lines, returncode=returncode)

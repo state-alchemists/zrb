@@ -1,0 +1,244 @@
+"""The Shell tool: one command, its output, and where it may continue."""
+
+import asyncio
+import os
+from typing import Annotated
+
+from pydantic import Field
+
+from zrb.cmd.command import resolve_shell
+from zrb.config.config import CFG
+from zrb.llm.capabilities.permission import Capability, tag
+from zrb.llm.capabilities.sandbox import get_effective_sandbox_policy
+from zrb.llm.capabilities.sandbox.os_sandbox import (
+    SandboxUnavailableError,
+    format_sandbox_denied_message,
+    has_private_pid_namespace,
+)
+from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
+from zrb.llm.capabilities.tool.shell.command.output import (
+    build_stream_captures,
+    create_live_shell_output_pusher,
+    finish_shell_output,
+    format_output,
+    get_live_shell_ui,
+    present_result,
+)
+from zrb.llm.capabilities.tool.shell.command.process import (
+    build_sandboxed_shell_argv,
+    can_track_pids,
+    cleanup_temp_file,
+    close_transport_if_started,
+    collect_background_pids,
+    kill_if_still_running,
+    prepare_command,
+    start_background_shell,
+    start_process,
+    wait_for_exit_or_adopt,
+)
+from zrb.llm.contracts.shared.agent_state import get_current_ui
+
+
+@requires_purpose
+async def run_shell_command(
+    command: Annotated[str, Field(description="Non-interactive command.")],
+    purpose: Purpose = "",
+    cwd: Annotated[str, Field(description="Working directory.")] = "",
+    timeout: Annotated[
+        int,
+        Field(
+            description=(
+                "SECONDS, not milliseconds. Outrunning it moves the command to "
+                "the background (not killed), reported with a handle."
+            )
+        ),
+    ] = 120,
+    max_chars: Annotated[
+        int, Field(description="-1 uses the configured output limit.")
+    ] = -1,
+    shell: Annotated[
+        str,
+        Field(
+            description=(
+                "bash/zsh/sh (POSIX), pwsh/cmd (Windows), node/ruby/php "
+                "(runtime); empty is the user's default."
+            )
+        ),
+    ] = "",
+    dangerously_skip_sandbox: Annotated[
+        bool,
+        Field(description="True exits the OS sandbox and requires user approval."),
+    ] = False,
+    background: Annotated[
+        bool,
+        Field(
+            description=(
+                "True for long-running processes (server, watcher): returns a handle at once; "
+                "check with MonitorProcess."
+            )
+        ),
+    ] = False,
+    description: Annotated[
+        str, Field(description="Label for a background process; default the command.")
+    ] = "",
+) -> str:
+    """
+    Executes a non-interactive command in a shell. Returns truncated stdout/stderr.
+
+    Say why you are calling it: fill ``purpose`` with the reason, in plain
+    words ("Getting the biggest file in the directory") — a user listening to
+    zrb hears that instead of "Running a command.".
+
+    Use this to RUN things — builds, tests, linters, git, package managers,
+    scripts. Not to touch files: Read/Write/Edit for contents, Grep/Glob/LS to
+    search and list, RM/MV to remove and move. ``cat``, ``find``, ``sed -i`` and
+    shell redirects are the wrong tool — the file tools carry diagnostics
+    and path validation a shell command bypasses.
+
+    Call Shell, not Bash; pass ``shell="bash"`` for bash.
+
+    Several commands already known to run in order belong in one call: ``&&``
+    in bash/zsh/sh and cmd, a ``;`` sequence in PowerShell 5 (which has no
+    ``&&``), one small script for node/ruby/php. Never chain a step that needs
+    this one's output; each extra call re-sends the conversation.
+
+    stdin is closed — pass ``-y``, ``--yes``, or ``CI=true`` for prompts.
+    Output is truncated: a successful command keeps its tail, a failed one
+    keeps its beginning and its end. Full output is saved to a temp file whose
+    path is reported — Grep/Read it.
+
+    A command that outruns its ``timeout`` is not killed: it moves to the
+    background and the result carries a handle, so the work it already did is
+    not lost and no second copy has to be started. A delay moves the same way —
+    to wait for something, start it with ``background=True`` and call
+    ``MonitorProcess(wait=N)``, because a ``sleep`` past the timeout buys a
+    handle and waits for nothing.
+    While the Linux sandbox gives a command its own PID namespace, background
+    shells are refused, a timed-out command is killed instead, and its
+    namespace-local PIDs are not reported as background PIDs (they are not
+    host PIDs). Run it in the foreground, or set the OS shell sandbox to off
+    to use those features.
+
+    Prefer the bounded form: ``git diff --stat`` before ``git diff``,
+    ``--name-only`` before full contents, ``head``/``wc -l`` before a raw dump.
+    An unscoped command can emit hundreds of megabytes and be killed by its own
+    timeout. Prefer one call to several, too: ``git fetch && git rebase
+    origin/main`` costs one round where two calls cost two.
+    """
+    if background:
+        return await start_background_shell(
+            command, cwd, description, shell, dangerously_skip_sandbox
+        )
+    if max_chars < 0:
+        max_chars = CFG.LLM_MAX_OUTPUT_CHARS
+    cwd = cwd or os.getcwd()
+    resolved_shell, shell_flag = resolve_shell(shell)
+    private_pid_namespace = has_private_pid_namespace(
+        get_effective_sandbox_policy(), skip=dangerously_skip_sandbox
+    )
+    use_pid_tracking = can_track_pids(shell_flag, private_pid_namespace)
+
+    wrapper_command, temp_pid_file = prepare_command(command, use_pid_tracking)
+
+    try:
+        argv, sandbox_note = build_sandboxed_shell_argv(
+            resolved_shell,
+            shell_flag,
+            wrapper_command,
+            dangerously_skip_sandbox,
+        )
+    except SandboxUnavailableError as e:
+        cleanup_temp_file(temp_pid_file)
+        return (
+            f"{format_sandbox_denied_message(e)} Use the in-process file tools "
+            "instead, or ask the user to adjust the sandbox configuration."
+        )
+
+    process = None
+    # A command inside bwrap's PID namespace cannot outlive the sandbox, and
+    # its PIDs are namespace-local, so it is killed at the timeout instead of
+    # being adopted by the background registry.
+    allow_adopt = not private_pid_namespace
+    # Set when a timeout moved the command to the background instead of
+    # killing it; the pipe then belongs to the registry, not to this call.
+    handle: "str | None" = None
+    try:
+        process = await start_process(argv, cwd)
+        if process.stdout is None or process.stderr is None:
+            raise RuntimeError(
+                "the shell process started without the pipes its output is read from"
+            )
+
+        ui = get_current_ui()
+        live_ui = get_live_shell_ui(ui)
+        stdout_cap, stderr_cap = build_stream_captures(max_chars, live_ui is not None)
+        output_key = f"shell-{id(stdout_cap)}"
+        on_chunk = (
+            create_live_shell_output_pusher(live_ui, output_key, stdout_cap, stderr_cap)
+            if live_ui is not None
+            else None
+        )
+
+        moved = ""
+        drain_notices: list[str] = []
+        try:
+            moved, handle = await wait_for_exit_or_adopt(
+                process,
+                command,
+                stdout_cap,
+                stderr_cap,
+                on_chunk,
+                timeout,
+                drain_notices,
+                allow_adopt=allow_adopt,
+                temp_pid_file=temp_pid_file,
+            )
+        finally:
+            if live_ui is not None:
+                finish_shell_output(live_ui, output_key, stdout_cap, stderr_cap)
+
+        bg_pids = collect_background_pids(
+            temp_pid_file, process.pid, delete=handle is None
+        )
+
+        result = format_output(
+            command,
+            cwd,
+            stdout_cap,
+            stderr_cap,
+            process.returncode,
+            bg_pids,
+            moved,
+            timeout,
+            drain_notices[0] if drain_notices else None,
+            handle,
+            background_available=allow_adopt,
+        )
+        return present_result(result, sandbox_note, handle, timeout, moved)
+    except asyncio.CancelledError:
+        # Kill + reap while the loop is alive, else the orphan logs "Loop ...
+        # that handles pid N is closed" on exit. BaseException: a re-cancel
+        # landing on the reap must not skip the kill.
+        cleanup_temp_file(temp_pid_file)
+        try:
+            await kill_if_still_running(process)
+        except BaseException:
+            CFG.LOGGER.debug("Shell cleanup on cancel failed", exc_info=True)
+        raise
+    except Exception as e:
+        cleanup_temp_file(temp_pid_file)
+        await kill_if_still_running(process)
+        return (
+            f"Error executing command: {e}. "
+            "[SYSTEM SUGGESTION]: Check the command syntax and that any "
+            "referenced files or programs exist, then retry."
+        )
+    finally:
+        # An adopted process's pipes belong to the background registry now;
+        # closing them here would kill the output the caller can still poll.
+        if handle is None:
+            close_transport_if_started(process)
+
+
+run_shell_command.__name__ = "Shell"
+tag(run_shell_command, Capability.EXECUTE)

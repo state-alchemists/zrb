@@ -11,8 +11,10 @@ from zrb.llm.capabilities.sandbox.os_sandbox import (
     SandboxUnavailableError,
     format_sandbox_denied_message,
 )
-from zrb.llm.capabilities.tool.shell import command as shell_mod
 from zrb.llm.capabilities.tool.shell import run_shell_command
+from zrb.llm.capabilities.tool.shell.command import output as output_mod
+from zrb.llm.capabilities.tool.shell.command import process as process_mod
+from zrb.llm.capabilities.tool.shell.command import run as run_mod
 
 
 @pytest.mark.asyncio
@@ -44,7 +46,7 @@ async def test_run_shell_command_foreground_sandbox_deny(monkeypatch):
         raise OSError("cannot remove")
 
     monkeypatch.setattr("zrb.llm.capabilities.sandbox.build_sandboxed_argv", _deny)
-    monkeypatch.setattr(shell_mod.os, "remove", _boom)
+    monkeypatch.setattr(process_mod.os, "remove", _boom)
     res = await run_shell_command("echo hi")
     assert "refused by sandbox policy" in res
     assert "deny mode" in res
@@ -72,7 +74,7 @@ async def test_run_shell_command_cwd_does_not_widen_the_sandbox(monkeypatch, tmp
     # one, or `cwd="/"` makes the whole filesystem writable inside bwrap.
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
-        shell_mod,
+        process_mod,
         "get_effective_sandbox_policy",
         lambda: SandboxPolicy(enabled=True),
     )
@@ -88,7 +90,7 @@ async def test_run_shell_command_cwd_does_not_widen_the_sandbox(monkeypatch, tmp
         spawned.append(argv)
         raise OSError("not spawning in a test")
 
-    monkeypatch.setattr(shell_mod, "start_process", _capture)
+    monkeypatch.setattr(run_mod, "start_process", _capture)
     await run_shell_command("touch /etc/owned", cwd="/")
 
     argv = spawned[0]
@@ -113,7 +115,7 @@ async def test_background_shell_is_refused_in_a_private_pid_namespace(monkeypatc
         lambda: _Registry(),
     )
     monkeypatch.setattr(
-        shell_mod, "has_private_pid_namespace", lambda policy, skip=False: True
+        process_mod, "has_private_pid_namespace", lambda policy, skip=False: True
     )
 
     result = await run_shell_command("sleep 1", background=True)
@@ -131,7 +133,7 @@ async def test_private_pid_namespace_hides_background_pids(monkeypatch):
     """A namespace-local PID is not a host PID, so reporting it would let the
     model signal an unrelated process."""
     monkeypatch.setattr(
-        shell_mod, "has_private_pid_namespace", lambda policy, skip=False: True
+        run_mod, "has_private_pid_namespace", lambda policy, skip=False: True
     )
 
     result = await run_shell_command("sleep 1 & echo started")
