@@ -29,8 +29,10 @@ from zrb.llm.contracts.shared.usage_log.constants import (
     LIMIT_TOKEN,
 )
 from zrb.llm.contracts.shared.usage_log.context import (
+    current_caller,
     current_component,
     current_conversation_name,
+    usage_caller,
     usage_component,
 )
 from zrb.llm.contracts.shared.usage_log.model import (
@@ -82,6 +84,8 @@ __all__ = [
     "LIMIT_BOTH",
     "usage_component",
     "current_component",
+    "usage_caller",
+    "current_caller",
     "current_conversation_name",
     "record_to_dict",
     "CompactionDetail",

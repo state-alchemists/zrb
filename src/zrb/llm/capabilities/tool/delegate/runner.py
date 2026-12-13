@@ -96,6 +96,7 @@ async def run_agent_task(
                 agent=sub_agent,
                 message=full_message,
                 ui=ui,
+                name=agent_name,
                 # Own scope so read-before-overwrite tracking does not credit the
                 # parent's reads; empty string mints a fresh unique scope.
                 run_scope=session.run_scope if session is not None else "",

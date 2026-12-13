@@ -48,6 +48,7 @@ from zrb.llm.contracts.shared.usage_log import (
     COMPONENT_HOOK,
     get_elapsed_ms,
     record_agent_usage,
+    usage_caller,
     usage_component,
 )
 
@@ -456,10 +457,16 @@ async def run_llm_hook(
             # record *who* made it: `usage_component` is the ambient answer to
             # "which model call is this", and a `forget` inside a hook stamps
             # `hook_agent` on the claim rather than the conversation's own name.
-            # The lines the run records are attributed explicitly below, so this
+            # `usage_caller` adds the hook's own name, so the rounds this run
+            # writes are filed under this hook and not under all of them. The
+            # lines the run records are attributed explicitly below, so this
             # adds no line and moves none.
             policy = _hook_sandbox_policy(read_paths)
-            with sandbox_policy(policy), usage_component(COMPONENT_HOOK):
+            with (
+                sandbox_policy(policy),
+                usage_component(COMPONENT_HOOK),
+                usage_caller(hook_name),
+            ):
                 started_at = time.monotonic()
                 result = await agent.run(user_prompt)
         finally:

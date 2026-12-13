@@ -23,7 +23,11 @@ from zrb.llm.contracts.shared.agent_state import (
     current_approval_channel,
     current_tool_confirmation,
 )
-from zrb.llm.contracts.shared.usage_log import COMPONENT_SUBAGENT, usage_component
+from zrb.llm.contracts.shared.usage_log import (
+    COMPONENT_SUBAGENT,
+    usage_caller,
+    usage_component,
+)
 from zrb.util.contextvar_scope import scoped
 
 if TYPE_CHECKING:
@@ -60,6 +64,9 @@ class SubAgentTurn:
     # delegation's, so it remembers what earlier turns already read.
     run_scope: str
     limiter: "LLMLimiter"
+    # The name the sub-agent is registered under, so the lines its rounds write
+    # say which lane spent them rather than only that a lane did.
+    name: str = ""
     history: "list[ModelMessage]" = field(default_factory=list)
     authority: "AuthoritySnapshot | None" = None
     # Started where no parent run is bound, but still a sub-agent's turn.
@@ -76,7 +83,11 @@ async def run_subagent_turn(turn: SubAgentTurn) -> "tuple[object, list[object]]"
     for it from this side would make the two units import each other.
     """
     authority = turn.authority
-    with _bind_captured_approval(authority), usage_component(COMPONENT_SUBAGENT):
+    with (
+        _bind_captured_approval(authority),
+        usage_component(COMPONENT_SUBAGENT),
+        usage_caller(turn.name),
+    ):
         return await run_agent(
             agent=turn.agent,
             message=turn.message,

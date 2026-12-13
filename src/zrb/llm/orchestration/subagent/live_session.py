@@ -404,6 +404,7 @@ async def _continue_live_session(entry: LiveSubAgentSession) -> None:
                         agent=agent,
                         message=text,
                         ui=entry.buffered_ui,
+                        name=entry.agent_name,
                         run_scope=entry.run_scope,
                         limiter=get_run_llm_limiter(),
                         history=entry.history,

@@ -175,6 +175,10 @@ class UsageRecord:
     # rows add up to less than the component until the field has been written
     # for a whole window.
     hook: str = ""
+    # The sub-agent that spent them, by the name it is registered under, when
+    # `component` is `subagent`. Empty on every other line, and on every line
+    # written before this field existed.
+    agent: str = ""
     # The turn this line belongs to: the same id on every round of one turn and
     # on the per-request rows underneath it (`request_log`).
     turn: str = ""
@@ -235,6 +239,7 @@ class UsageRecord:
                 raw.get("component") or _LEGACY_COMPONENT.get(kind, COMPONENT_MAIN)
             ),
             hook=str(raw.get("hook") or ""),
+            agent=str(raw.get("agent") or ""),
             turn=str(raw.get("turn") or ""),
             tool_counts=_as_name_counts(raw.get("tool_counts")),
             tool_errors=_as_name_counts(raw.get("tool_errors")),

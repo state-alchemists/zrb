@@ -16,9 +16,12 @@ from zrb.llm.contracts.shared.usage_log.constants import (
     _FILE_SUFFIX,
     _INT_FIELDS,
     _MONTH_FORMAT,
+    COMPONENT_HOOK,
+    COMPONENT_SUBAGENT,
     KIND_TURN,
 )
 from zrb.llm.contracts.shared.usage_log.context import (
+    current_caller,
     current_component,
     current_conversation_name,
 )
@@ -142,6 +145,8 @@ def record_totals(
         # slug a rename appends, so an older name still names the same
         # conversation.
         session = current_conversation_name()
+    caller = current_caller()
+    resolved_component = component if component is not None else current_component()
     record = UsageRecord(
         timestamp=when if when is not None else datetime.now(timezone.utc),
         model=totals.model,
@@ -149,8 +154,12 @@ def record_totals(
         kind=kind,
         duration_ms=duration_ms,
         cost=totals.cost,
-        component=component if component is not None else current_component(),
-        hook=hook,
+        component=resolved_component,
+        # A writer that names the hook or the sub-agent passes it; every round
+        # underneath it inherits the name from the ambient caller instead, which
+        # is what puts a hook's later tool rounds under the hook that fired them.
+        hook=hook or (caller if resolved_component == COMPONENT_HOOK else ""),
+        agent=caller if resolved_component == COMPONENT_SUBAGENT else "",
         turn=turn,
         tool_counts=dict(tool_counts or {}),
         tool_errors=dict(tool_errors or {}),
