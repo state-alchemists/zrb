@@ -14,6 +14,10 @@ import pytest_asyncio
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.shell.background import get_shell_background_registry
+from zrb.llm.capabilities.tool.shell.background.registry import (
+    _BackgroundProcess,
+    _ending_words,
+)
 from zrb.llm.contracts.shared.agent_state import current_ui
 
 
@@ -80,3 +84,18 @@ async def test_the_ceiling_says_how_long_the_wait_really_held(ui, monkeypatch):
     assert handle in _running_handles(
         registry
     ), "the ceiling stops the wait, not the work"
+
+
+def _ending(returncode: int, deadline_stopped: bool = False) -> str:
+    record = _BackgroundProcess(process=object())  # type: ignore[arg-type]
+    record.returncode = returncode
+    record.deadline_stopped = deadline_stopped
+    return _ending_words(record)
+
+
+def test_a_deadline_stop_is_a_stop_whatever_code_the_platform_reports():
+    """A killed process reports a negative code on POSIX and a positive one on
+    Windows, so the record — not the sign — says who ended it."""
+    assert _ending(15, deadline_stopped=True) == "was stopped (exit 15)"
+    assert _ending(-15) == "was stopped (exit -15)"
+    assert _ending(0) == "finished (exit 0)"

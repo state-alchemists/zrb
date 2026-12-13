@@ -289,6 +289,11 @@ class _ShellBackgroundRegistry:
         if bp is None or not _is_still_running(bp):
             return
         bp.deadline = None
+        # Recorded here, before the stop reaches the process: on Windows the
+        # killed process's own exit wakes the session through `_wait_exit`,
+        # which would otherwise report a finish. On POSIX the same exit is the
+        # signal, so the sign alone happens to say the same thing.
+        bp.deadline_stopped = True
         seconds = CFG.LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS
         bp.stderr_cap.feed(
             f"\n[{CFG.ROOT_GROUP_NAME}] killed after {seconds}s in the background "
@@ -305,7 +310,6 @@ class _ShellBackgroundRegistry:
         # `_stop_process` cancels the wait task, so the exit code it would have
         # recorded is set here; a poll after the kill must not read "running".
         bp.returncode = bp.process.returncode
-        bp.deadline_stopped = True
         # Nobody asked for this stop: it is the end of the time the process was
         # given, which the session should hear like any other ending.
         self._wake_session(handle, bp)
