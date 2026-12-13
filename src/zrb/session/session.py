@@ -36,7 +36,7 @@ from zrb.util.cli.style import (
     YELLOW,
     remove_style,
 )
-from zrb.util.run import cancel_and_settle, gather_isolated
+from zrb.util.run import cancel_and_settle, gather_isolated, has_failed
 from zrb.util.secret import SECRET_MASK
 from zrb.util.string.conversion import to_snake_case
 from zrb.util.string.name import get_random_name
@@ -319,13 +319,13 @@ class Session(AnySession):
             monitors = list(self._monitoring_coros.values())
             actions = list(self._action_coros.items())
             watched = monitors + [coro for _, coro in actions]
-            failed = next((coro for coro in monitors if _has_failed(coro)), None)
+            failed = next((coro for coro in monitors if _has_stopped(coro)), None)
             if failed is None:
                 failed = next(
                     (
                         coro
                         for task, coro in actions
-                        if _has_failed(coro, tolerate_cancel=self._is_restartable(task))
+                        if self._has_action_stopped(task, coro)
                     ),
                     None,
                 )
@@ -346,6 +346,16 @@ class Session(AnySession):
         # A monitor cancels its task's action to restart it; until the session
         # ends, that cancellation is not a failure.
         return task in self._monitoring_coros and not self._is_terminated
+
+    def _has_action_stopped(self, task: AnyTask, coro: asyncio.Task[object]) -> bool:
+        """Whether a watched action ended in a way the deferred wait must act on.
+
+        A cancelled action counts unless a monitor will restart it, since that
+        cancellation *is* the restart.
+        """
+        if has_failed(coro):
+            return True
+        return coro.cancelled() and not self._is_restartable(task)
 
     def register_task(self, task: AnyTask):
         # Iterative to avoid recursion limits. `done` marks fully registered
@@ -481,12 +491,13 @@ class Session(AnySession):
         return unneeded is None or task not in unneeded
 
 
-def _has_failed(coro: asyncio.Task[object], tolerate_cancel: bool = False) -> bool:
-    if not coro.done():
-        return False
-    if coro.cancelled():
-        return not tolerate_cancel
-    return coro.exception() is not None
+def _has_stopped(coro: asyncio.Task[object]) -> bool:
+    """Whether a watched monitor ended in a way the deferred wait must act on.
+
+    A monitor that raised has failed; one that was cancelled is the session
+    being stopped, and the wait stops with it.
+    """
+    return has_failed(coro) or coro.cancelled()
 
 
 def _state_log_models():
