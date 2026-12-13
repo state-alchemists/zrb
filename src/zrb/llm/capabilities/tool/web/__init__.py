@@ -18,7 +18,7 @@ from zrb.llm.capabilities.tool.web.browser_tools import (
 )
 from zrb.llm.capabilities.tool.web.open_page import (
     convert_html_to_markdown,
-    fetch_page_fallback,
+    get_page_fallback,
     open_web_page,
 )
 from zrb.llm.capabilities.tool.web.runtime import notify, run_blocking
@@ -35,7 +35,7 @@ __all__ = [
     "click_browser_target",
     "close_browser_session",
     "convert_html_to_markdown",
-    "fetch_page_fallback",
+    "get_page_fallback",
     "get_browser_session",
     "get_browser_snapshot",
     "navigate_browser",

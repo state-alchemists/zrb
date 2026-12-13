@@ -109,7 +109,7 @@ async def open_web_page(
     }
 
 
-def fetch_page_fallback(url: str, user_agent: str) -> tuple:
+def get_page_fallback(url: str, user_agent: str) -> tuple:
     """Plain-HTTP fallback when playwright is unavailable or fails (sync, run off-loop)."""
     response = get_web_page_response(url, user_agent)
     return _extract_page_content(url, response)
@@ -158,7 +158,7 @@ async def _get_page_content(url: str) -> tuple:
         except Exception:
             notify(f"🔁 Browser fetch failed for {url}, retrying via plain HTTP...")
             return await run_blocking(
-                fetch_page_fallback, url, user_agent, timeout=fetch_timeout
+                get_page_fallback, url, user_agent, timeout=fetch_timeout
             )
     # Default public-only path: use IP-pinned HTTP so every hop connects only to
     # its validated address, preventing DNS rebinding.

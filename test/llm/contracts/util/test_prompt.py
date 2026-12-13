@@ -1,6 +1,6 @@
 from zrb.util.markdown import (
+    create_markdown_section,
     demote_markdown_headers,
-    make_markdown_section,
 )
 
 
@@ -51,7 +51,7 @@ def test_demote_markdown_headers_mixed_content():
 
 
 def test_make_prompt_section_empty_content():
-    result = make_markdown_section("Empty", "   ")
+    result = create_markdown_section("Empty", "   ")
     assert result == ""
 
 
@@ -59,7 +59,7 @@ def test_make_prompt_section_not_as_code():
     header = "Test Header"
     content = "# A Title\nSome text."
     expected = "# Test Header\n## A Title\nSome text.\n"
-    result = make_markdown_section(header, content, as_code=False)
+    result = create_markdown_section(header, content, as_code=False)
     assert result == expected
 
 
@@ -67,7 +67,7 @@ def test_make_prompt_section_as_code_simple():
     header = "Code Block"
     content = "print('hello')"
     expected = "# Code Block\n````\nprint('hello')\n````\n"
-    result = make_markdown_section(header, content, as_code=True)
+    result = create_markdown_section(header, content, as_code=True)
     assert result == expected
 
 
@@ -80,7 +80,7 @@ def test_make_prompt_section_as_code_with_backticks():
         "Here is some code: ```python\nprint('hello')\n```\n"
         "````\n"
     )
-    result = make_markdown_section(header, content, as_code=True)
+    result = create_markdown_section(header, content, as_code=True)
     assert result == expected
 
 
@@ -93,7 +93,7 @@ def test_make_prompt_section_as_code_with_four_backticks():
         "Code block: ````\nThis is tricky\n````\n"
         "`````\n"
     )
-    result = make_markdown_section(header, content, as_code=True)
+    result = create_markdown_section(header, content, as_code=True)
     assert result == expected
 
 
@@ -108,5 +108,5 @@ def test_make_prompt_section_as_code_with_mixed_backticks():
         f"{content.strip()}\n"
         f"{expected_fence}\n"
     )
-    result = make_markdown_section(header, content, as_code=True)
+    result = create_markdown_section(header, content, as_code=True)
     assert result == expected

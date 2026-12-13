@@ -26,12 +26,12 @@ from zrb.llm.capabilities.tool_call.always_approve import (
 )
 from zrb.llm.capabilities.tool_call.handler import ToolCallHandler
 from zrb.llm.capabilities.tool_call.judge_note import (
-    discard_judge_note,
     record_judge_note,
+    remove_judge_note,
 )
 from zrb.llm.capabilities.tool_call.override_registry import (
-    discard_override,
     record_override,
+    remove_override,
 )
 from zrb.llm.capabilities.tool_call.shell_call import (
     is_sandbox_off,
@@ -144,7 +144,7 @@ async def process_deferred_requests(
 
             # PostToolUse fires at execution, not approval.
         finally:
-            discard_judge_note(call.tool_call_id)
+            remove_judge_note(call.tool_call_id)
 
     return current_results
 
@@ -198,7 +198,7 @@ def rebuild_for_denials(
     CFG.LOGGER.debug("Tool was denied, clearing calls in deferred results")
     # Dropped calls never execute, so their recorded overrides would leak.
     for tool_call_id in current_results.calls:
-        discard_override(tool_call_id)
+        remove_override(tool_call_id)
     return DeferredToolResults(
         calls={},
         approvals=current_results.approvals,
@@ -512,7 +512,7 @@ async def _apply_shell_judge(
         and policy_decision != ASK
     ):
         CFG.LOGGER.debug(f"Shell judge approved a call: {verdict.reason}")
-        discard_judge_note(call.tool_call_id)
+        remove_judge_note(call.tool_call_id)
         # lazy: heavy third-party
         from pydantic_ai import ToolApproved
 

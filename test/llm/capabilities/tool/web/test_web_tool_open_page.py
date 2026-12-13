@@ -146,7 +146,7 @@ async def test_open_web_page_closes_browser_even_when_goto_fails(browser_path):
     with (
         patch("playwright.async_api.async_playwright") as mock_playwright_ctx,
         patch(
-            "zrb.llm.capabilities.tool.web.open_page.fetch_page_fallback",
+            "zrb.llm.capabilities.tool.web.open_page.get_page_fallback",
             return_value=("f", [], False),
         ),
     ):
@@ -403,7 +403,7 @@ async def test_the_default_path_does_not_use_the_browser():
     assert "pinned content" in result["content"]
 
 
-def test_fetch_page_fallback_detects_pdf_from_the_final_redirect_url():
+def test_get_page_fallback_detects_pdf_from_the_final_redirect_url():
     """A redirect may land on a `.pdf` the original URL did not name.
 
     PDF detection must use the final response URL; using the requested URL parses
@@ -420,7 +420,7 @@ def test_fetch_page_fallback_detects_pdf_from_the_final_redirect_url():
         patch("pdfplumber.open") as open_pdf,
     ):
         open_pdf.return_value.__enter__.return_value.pages = []
-        content, links, is_pdf = open_page.fetch_page_fallback(
+        content, links, is_pdf = open_page.get_page_fallback(
             "https://example.com/download", "ua"
         )
 

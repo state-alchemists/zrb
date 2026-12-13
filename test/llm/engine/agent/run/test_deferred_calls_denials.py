@@ -133,7 +133,7 @@ def test_rebuild_for_denials_with_denials():
 def test_rebuild_for_denials_discards_overrides_for_cleared_calls():
     """A call that was edited-and-approved but shares a batch with a denied
     call must not leak in override_registry once its whole batch is cleared
-    (see docs/adr/adr-0085.md and override_registry.discard_override)."""
+    (see docs/adr/adr-0085.md and override_registry.remove_override)."""
     from zrb.llm.capabilities.tool_call.override_registry import (
         pop_override_note,
         record_override,

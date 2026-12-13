@@ -464,12 +464,12 @@ async def test_open_web_page_with_summarization(browser_path):
         mock_run_agent.assert_called_once()
 
 
-def test_fetch_page_fallback_decodes_a_meta_declared_utf8_page():
+def test_get_page_fallback_decodes_a_meta_declared_utf8_page():
     import io
 
     import requests
 
-    from zrb.llm.capabilities.tool.web import fetch_page_fallback
+    from zrb.llm.capabilities.tool.web import get_page_fallback
 
     body = '<html><head><meta charset="utf-8"></head><body>Café 日本語</body></html>'
     response = requests.Response()
@@ -482,6 +482,6 @@ def test_fetch_page_fallback_decodes_a_meta_declared_utf8_page():
         "zrb.llm.capabilities.tool.web.open_page.get_web_page_response",
         return_value=response,
     ):
-        content, _, _ = fetch_page_fallback("https://example.com", "agent")
+        content, _, _ = get_page_fallback("https://example.com", "agent")
 
     assert "Café 日本語" in content

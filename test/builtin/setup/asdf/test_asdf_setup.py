@@ -17,21 +17,21 @@ def _action(task):
 
 def test_setup_asdf_on_bash():
     ctx = MagicMock()
-    with patch("zrb.builtin.setup.asdf.asdf.setup_asdf_sh_config") as mock_setup:
+    with patch("zrb.builtin.setup.asdf.asdf.append_asdf_sh_config") as mock_setup:
         _action(setup_asdf_on_bash)(ctx)
         mock_setup.assert_called_once()
 
 
 def test_setup_asdf_on_zsh():
     ctx = MagicMock()
-    with patch("zrb.builtin.setup.asdf.asdf.setup_asdf_sh_config") as mock_setup:
+    with patch("zrb.builtin.setup.asdf.asdf.append_asdf_sh_config") as mock_setup:
         _action(setup_asdf_on_zsh)(ctx)
         mock_setup.assert_called_once()
 
 
 def test_setup_asdf_on_powershell():
     ctx = MagicMock()
-    with patch("zrb.builtin.setup.asdf.asdf.setup_asdf_ps_config") as mock_setup:
+    with patch("zrb.builtin.setup.asdf.asdf.append_asdf_ps_config") as mock_setup:
         _action(setup_asdf_on_powershell)(ctx)
         mock_setup.assert_called_once()
 

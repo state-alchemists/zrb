@@ -27,7 +27,7 @@ from zrb.llm.engine.summarizer.verbatim_archive import (
     render_archive_pointer,
 )
 from zrb.util.cli.style import stylize_error, stylize_warning
-from zrb.util.markdown import make_markdown_section
+from zrb.util.markdown import create_markdown_section
 
 if TYPE_CHECKING:
     from pydantic_ai import Agent
@@ -329,7 +329,7 @@ def _render_summary_content(
         for part in (model_text, carried_block, archive_note)
         if part.strip()
     )
-    return make_markdown_section(
+    return create_markdown_section(
         _SUMMARY_HEADER,
         f"{_SUMMARY_PREAMBLE}\n\n"
         f"{_SUMMARY_TIMESTAMP_PREFIX}{summary_timestamp()}\n\n"

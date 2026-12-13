@@ -12,9 +12,9 @@ from zrb.llm.capabilities.tool_call.judge_note import (
     JUDGE_DANGEROUS,
     JUDGE_SAFE,
     JUDGE_UNKNOWN,
-    discard_judge_note,
     format_judge_line,
     read_judge_note,
+    remove_judge_note,
 )
 from zrb.llm.engine.agent.run.deferred_calls import (
     _apply_shell_judge,
@@ -65,9 +65,9 @@ def _is_shell(value: bool = True, sandbox_off: bool = False):
 
 @pytest.fixture(autouse=True)
 def _release_call():
-    discard_judge_note(_CALL_ID)
+    remove_judge_note(_CALL_ID)
     yield
-    discard_judge_note(_CALL_ID)
+    remove_judge_note(_CALL_ID)
 
 
 @pytest.mark.asyncio
