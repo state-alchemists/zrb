@@ -25,7 +25,7 @@ FACADE_BUDGETS = {
     "llm/presentation/ui/default/ui.py": 819,
     "llm/orchestration/task/chat/task.py": 1047,
     "llm/orchestration/task/llm_task.py": 824,
-    "llm/orchestration/subagent/manager/manager.py": 291,
+    "llm/orchestration/subagent/manager/manager.py": 154,
 }
 
 
