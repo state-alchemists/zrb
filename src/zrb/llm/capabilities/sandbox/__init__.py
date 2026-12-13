@@ -16,7 +16,7 @@ from zrb.llm.capabilities.sandbox.fs_policy import (
 from zrb.llm.capabilities.sandbox.os_sandbox import (
     ESCAPE_NOTE,
     SandboxUnavailableError,
-    build_sandboxed_argv,
+    create_sandboxed_argv,
     has_private_pid_namespace,
 )
 from zrb.llm.capabilities.sandbox.policy import (
@@ -51,7 +51,7 @@ __all__ = [
     "resolve_real",
     "ESCAPE_NOTE",
     "SandboxUnavailableError",
-    "build_sandboxed_argv",
+    "create_sandboxed_argv",
     "has_private_pid_namespace",
     "current_sandbox_policy",
     "get_current_sandbox_policy",

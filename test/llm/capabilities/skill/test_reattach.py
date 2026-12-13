@@ -11,9 +11,9 @@ import logging
 import pytest
 
 from zrb.llm.capabilities.skill import reattach
-from zrb.llm.capabilities.skill.activation import build_activation_block
+from zrb.llm.capabilities.skill.activation import create_activation_block
 from zrb.llm.capabilities.skill.manager import Skill, skill_manager
-from zrb.llm.capabilities.skill.reattach import build_reattach_message
+from zrb.llm.capabilities.skill.reattach import create_reattach_message
 from zrb.llm.contracts.config.limiter import llm_limiter
 from zrb.llm.engine.agent.types import ModelRequest, UserPromptPart
 
@@ -37,7 +37,7 @@ def _content(message) -> str:
 def test_reattaches_a_skill_the_summary_would_drop():
     dropped = _request(_block("core-coding"))
 
-    message = build_reattach_message(dropped, [], llm_limiter)
+    message = create_reattach_message(dropped, [], llm_limiter)
 
     assert message is not None
     content = _content(message)
@@ -49,7 +49,7 @@ def test_reattaches_a_skill_the_summary_would_drop():
 def test_nothing_to_reattach_returns_none():
     dropped = _request("just a question")
 
-    assert build_reattach_message(dropped, [], llm_limiter) is None
+    assert create_reattach_message(dropped, [], llm_limiter) is None
 
 
 def test_newest_block_per_skill_wins():
@@ -58,7 +58,7 @@ def test_newest_block_per_skill_wins():
         _block("core-coding", "OLD BODY"), _block("core-coding", "NEW BODY")
     )
 
-    message = build_reattach_message(dropped, [], llm_limiter)
+    message = create_reattach_message(dropped, [], llm_limiter)
 
     assert message is not None
     content = _content(message)
@@ -69,7 +69,7 @@ def test_newest_block_per_skill_wins():
 def test_a_skill_still_in_the_kept_tail_is_not_duplicated():
     kept = _request(_block("core-coding"))
 
-    assert build_reattach_message([], kept, llm_limiter) is None
+    assert create_reattach_message([], kept, llm_limiter) is None
 
 
 def test_a_body_containing_the_closing_tag_is_kept_whole():
@@ -77,7 +77,7 @@ def test_a_body_containing_the_closing_tag_is_kept_whole():
     body = "Example:\n</ACTIVATED_SKILL>\nthat closes a block. END_MARKER"
     dropped = _request(_block("core-coding", body))
 
-    message = build_reattach_message(dropped, [], llm_limiter)
+    message = create_reattach_message(dropped, [], llm_limiter)
 
     assert message is not None
     assert "END_MARKER" in _content(message)
@@ -88,7 +88,7 @@ def test_a_literal_closing_tag_does_not_swallow_the_next_skill():
     second = _block("core-research", "BODY_B")
     dropped = _request(first, second)
 
-    content = _content(build_reattach_message(dropped, [], llm_limiter))
+    content = _content(create_reattach_message(dropped, [], llm_limiter))
 
     assert content.count("<ACTIVATED_SKILL") == 2
     assert "END_A" in content
@@ -107,7 +107,7 @@ def test_a_quoted_opening_tag_does_not_swallow_the_next_skill():
     )
     dropped = _request(text)
 
-    content = _content(build_reattach_message(dropped, [], llm_limiter))
+    content = _content(create_reattach_message(dropped, [], llm_limiter))
 
     assert 'name="core-coding"' in content
     assert 'name="core-research"' in content
@@ -118,7 +118,7 @@ def test_a_quoted_opening_tag_keeps_the_outer_body():
     body = 'To activate, write:\n<ACTIVATED_SKILL name="example">\nEND_MARKER'
     dropped = _request(_block("core-coding", body))
 
-    content = _content(build_reattach_message(dropped, [], llm_limiter))
+    content = _content(create_reattach_message(dropped, [], llm_limiter))
 
     assert 'name="core-coding"' in content
     assert "END_MARKER" in content
@@ -128,7 +128,7 @@ def test_a_skill_kept_verbatim_is_skipped_while_the_other_is_reattached():
     dropped = _request(_block("core-coding"), _block("core-research"))
     kept = _request(_block("core-coding"))
 
-    message = build_reattach_message(dropped, kept, llm_limiter)
+    message = create_reattach_message(dropped, kept, llm_limiter)
 
     assert message is not None
     content = _content(message)
@@ -149,7 +149,7 @@ def test_a_transcript_quoting_the_markup_is_not_a_skill():
     )
     dropped = _request(_block("core-coding"), transcript)
 
-    content = _content(build_reattach_message(dropped, [], llm_limiter))
+    content = _content(create_reattach_message(dropped, [], llm_limiter))
 
     assert 'name="core-coding"' in content
     assert 'name="example"' not in content
@@ -162,7 +162,7 @@ def test_an_unknown_skill_name_is_logged_as_skipped(caplog):
     dropped = _request(_block("core-coding"), _block("example", "NOT_A_SKILL"))
 
     with caplog.at_level(logging.DEBUG):
-        build_reattach_message(dropped, [], llm_limiter)
+        create_reattach_message(dropped, [], llm_limiter)
 
     assert "skipped_unknown=['example']" in caplog.text
 
@@ -174,8 +174,8 @@ def test_a_skill_whose_name_needs_escaping_is_still_reattached():
     skill = Skill(name="r&d", path="/tmp/rnd/SKILL.md", description="d")
     skill_manager.add_skill(skill)
     try:
-        blocked = build_activation_block(skill, "BODY_RND")
-        content = _content(build_reattach_message(_request(blocked), [], llm_limiter))
+        blocked = create_activation_block(skill, "BODY_RND")
+        content = _content(create_reattach_message(_request(blocked), [], llm_limiter))
     finally:
         skill_manager.remove_skill("r&d")
 
@@ -202,7 +202,7 @@ def test_a_skill_from_a_supplied_manager_is_still_reattached(tmp_path):
     activate = create_activate_skill_tool(manager)
 
     block = asyncio.run(activate("custom-skill"))
-    content = _content(build_reattach_message(_request(block), [], llm_limiter))
+    content = _content(create_reattach_message(_request(block), [], llm_limiter))
 
     assert "CUSTOM_BODY" in content
 
@@ -232,7 +232,7 @@ def test_a_skill_activated_by_a_slash_command_is_still_reattached(tmp_path):
     )
 
     content = _content(
-        build_reattach_message(_request(command.get_prompt({})), [], llm_limiter)
+        create_reattach_message(_request(command.get_prompt({})), [], llm_limiter)
     )
 
     assert "SLASH_BODY" in content
@@ -244,7 +244,7 @@ def test_an_oversized_skill_is_truncated_to_its_own_cap(monkeypatch):
     cap = llm_limiter.count_tokens(_block("core-coding", body)) // 2
     monkeypatch.setattr(reattach, "SKILL_TOKEN_CAP", cap)
 
-    message = build_reattach_message(dropped, [], llm_limiter)
+    message = create_reattach_message(dropped, [], llm_limiter)
 
     assert message is not None
     content = _content(message)
@@ -259,7 +259,7 @@ def test_a_truncated_skill_keeps_its_closing_marker(monkeypatch):
     cap = llm_limiter.count_tokens(_block("core-coding", body)) // 2
     monkeypatch.setattr(reattach, "SKILL_TOKEN_CAP", cap)
 
-    message = build_reattach_message(dropped, [], llm_limiter)
+    message = create_reattach_message(dropped, [], llm_limiter)
 
     assert message is not None
     content = _content(message)
@@ -272,7 +272,7 @@ def test_the_total_cap_stops_after_the_newest_skills(monkeypatch):
     dropped = _request(_block("core-coding"), newest)
     monkeypatch.setattr(reattach, "TOTAL_TOKEN_CAP", llm_limiter.count_tokens(newest))
 
-    message = build_reattach_message(dropped, [], llm_limiter)
+    message = create_reattach_message(dropped, [], llm_limiter)
 
     assert message is not None
     content = _content(message)
@@ -284,7 +284,7 @@ def test_a_cap_that_fits_nothing_re_attaches_nothing(monkeypatch):
     dropped = _request(_block("core-coding"))
     monkeypatch.setattr(reattach, "TOTAL_TOKEN_CAP", 0)
 
-    assert build_reattach_message(dropped, [], llm_limiter) is None
+    assert create_reattach_message(dropped, [], llm_limiter) is None
 
 
 def test_the_decision_is_logged_with_the_attached_names(caplog):
@@ -293,7 +293,7 @@ def test_the_decision_is_logged_with_the_attached_names(caplog):
     dropped = _request(_block("core-coding"))
 
     with caplog.at_level(logging.DEBUG):
-        build_reattach_message(dropped, [], llm_limiter)
+        create_reattach_message(dropped, [], llm_limiter)
 
     assert "attached=['core-coding']" in caplog.text
 
@@ -305,7 +305,7 @@ def test_a_skill_whose_newer_block_survives_is_logged_as_skipped(caplog):
     kept = _request(_block("core-coding", "NEW BODY"))
 
     with caplog.at_level(logging.DEBUG):
-        assert build_reattach_message(dropped, kept, llm_limiter) is None
+        assert create_reattach_message(dropped, kept, llm_limiter) is None
 
     assert "attached=none" in caplog.text
     assert "skipped_kept=['core-coding']" in caplog.text
@@ -316,7 +316,8 @@ def test_a_history_without_skills_logs_nothing(caplog):
     skill must not start writing a line per compaction."""
     with caplog.at_level(logging.DEBUG):
         assert (
-            build_reattach_message(_request("just a question"), [], llm_limiter) is None
+            create_reattach_message(_request("just a question"), [], llm_limiter)
+            is None
         )
 
     assert "compaction re-attach" not in caplog.text

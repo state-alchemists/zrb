@@ -221,18 +221,18 @@ def prepare_command(command: str, use_pid_tracking: bool) -> tuple[str, str | No
     return wrapper_command, temp_pid_file
 
 
-def build_sandboxed_shell_argv(
+def create_sandboxed_shell_argv(
     shell: str, shell_flag: str, command: str, skip: bool
 ) -> tuple[list[str], str | None]:
     """Wrap the shell invocation per the sandbox policy; return ``(argv, note)``.
 
     Raises ``SandboxUnavailableError`` in fallback="deny" mode.
     """
-    # lazy: tests patch zrb.llm.capabilities.sandbox.build_sandboxed_argv; hoisting bypasses the mock
-    from zrb.llm.capabilities.sandbox import build_sandboxed_argv
+    # lazy: tests patch zrb.llm.capabilities.sandbox.create_sandboxed_argv; hoisting bypasses the mock
+    from zrb.llm.capabilities.sandbox import create_sandboxed_argv
 
     policy = get_effective_sandbox_policy()
-    return build_sandboxed_argv([shell, shell_flag, command], policy, skip=skip)
+    return create_sandboxed_argv([shell, shell_flag, command], policy, skip=skip)
 
 
 def collect_background_pids(

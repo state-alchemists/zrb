@@ -45,9 +45,9 @@ def apply_skill_frontmatter_hooks(
 ) -> None:
     """Parse a skill's `hooks:` block with *manager* and record it against *full_path*."""
     if isinstance(hooks_data, dict):
-        configs = manager.build_claude_format_configs({"hooks": hooks_data}, full_path)
+        configs = manager.create_claude_format_configs({"hooks": hooks_data}, full_path)
     elif isinstance(hooks_data, list):
-        configs = manager.build_hook_configs(hooks_data, full_path)
+        configs = manager.create_hook_configs(hooks_data, full_path)
     else:
         configs = []
     apply_skill_hook_configs(manager, full_path, configs)

@@ -62,7 +62,7 @@ async def please(ctx: AnyContext) -> str:
     model = str(ctx.input.model).strip() or resolve_configured_small_model()
     agent = create_agent(model=model, system_prompt=SYSTEM_PROMPT, yolo=True)
     started_at = time.monotonic()
-    result = await agent.run(build_user_message(str(ctx.input.message)))
+    result = await agent.run(create_user_message(str(ctx.input.message)))
     record_agent_usage(
         result,
         component=COMPONENT_OTHER,
@@ -94,7 +94,7 @@ def strip_code_fences(text: str) -> str:
     return stripped.strip("`").strip()
 
 
-def build_user_message(message: str) -> str:
+def create_user_message(message: str) -> str:
     """Compose the user message containing intent and runtime context."""
     return "\n".join(
         [

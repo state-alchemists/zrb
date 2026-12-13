@@ -1,7 +1,7 @@
 import re
 from collections.abc import Callable
 
-from zrb.llm.capabilities.skill.activation import build_activation_block
+from zrb.llm.capabilities.skill.activation import create_activation_block
 from zrb.llm.capabilities.skill.manager import Skill, SkillManager
 from zrb.llm.capabilities.skill.preload import format_preload_problems, resolve_preload
 from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand
@@ -47,14 +47,14 @@ def _build_prompt(skill_manager: SkillManager, skill: Skill, content: str) -> st
     """The skill body with any `preload:` dependencies ahead of it."""
     preloaded, problems = resolve_preload(skill_manager, skill)
     blocks = [
-        build_activation_block(
+        create_activation_block(
             dependency,
             skill_manager.get_skill_content(dependency.name) or dependency.description,
             preloaded_by=skill.name,
         )
         for dependency in preloaded
     ]
-    blocks.append(build_activation_block(skill, content))
+    blocks.append(create_activation_block(skill, content))
     if problems:
         blocks.append(format_preload_problems(problems))
     return "\n\n".join(blocks)

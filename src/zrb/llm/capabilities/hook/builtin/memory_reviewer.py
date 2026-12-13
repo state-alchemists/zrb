@@ -96,7 +96,7 @@ WITHHELD_LOG_TEXT = "a reply was kept out of the log: its text reads as an instr
 _DAY_APPEND_RESERVE = 600
 
 
-def build_memory_reviewer_hook_config() -> HookConfig:
+def create_memory_reviewer_hook_config() -> HookConfig:
     """The reviewer's `HookConfig`, on the configured small model."""
     return HookConfig(
         name=_NAME,
@@ -163,14 +163,14 @@ def register_memory_reviewer_hook(manager: "HookManager") -> None:
     if not CFG.LLM_MEMORY_ENABLED:
         return
     _register_log_hook(
-        manager, build_completed_log_hook_config(), create_completed_log_hook
+        manager, create_completed_log_hook_config(), create_completed_log_hook
     )
     _register_log_hook(
-        manager, build_interrupt_log_hook_config(), create_interrupt_log_hook
+        manager, create_interrupt_log_hook_config(), create_interrupt_log_hook
     )
     if CFG.LLM_MEMORY_REVIEWER_ENABLED:
         manager.register_hook_config(
-            build_memory_reviewer_hook_config(), source="builtin"
+            create_memory_reviewer_hook_config(), source="builtin"
         )
 
 
@@ -200,7 +200,7 @@ def _register_log_hook(
     manager.add_hook(factory(), config.events, config)
 
 
-def build_interrupt_log_hook_config() -> HookConfig:
+def create_interrupt_log_hook_config() -> HookConfig:
     """The hook a cancelled turn runs: one event line, no model call.
 
     The `AgentHookConfig` is the shape `HookManager.add_hook` expects for a
@@ -229,7 +229,7 @@ def build_interrupt_log_hook_config() -> HookConfig:
     )
 
 
-def build_completed_log_hook_config() -> HookConfig:
+def create_completed_log_hook_config() -> HookConfig:
     """The hook a completed turn runs: one event line, no model call.
 
     Registered separately from the reviewer so the line survives

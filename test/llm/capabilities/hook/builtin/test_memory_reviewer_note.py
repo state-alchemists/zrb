@@ -11,8 +11,8 @@ from zrb.llm.capabilities.hook.builtin.memory_reviewer import (
     _day_note,
     _open_loops_note,
     _reviewer_note,
-    build_completed_log_hook_config,
-    build_memory_reviewer_hook_config,
+    create_completed_log_hook_config,
+    create_memory_reviewer_hook_config,
 )
 from zrb.llm.capabilities.hook.contracts.interface import HookContext
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
@@ -230,8 +230,8 @@ def test_a_day_with_no_entry_names_the_date_so_one_can_be_created(store_dir):
 
 def test_the_note_is_offered_to_the_reviewer_but_not_to_the_log_hooks(store_dir):
     """The log hooks build no agent, so a note would be read for nothing."""
-    assert build_memory_reviewer_hook_config().config.input_note is _reviewer_note
-    assert build_completed_log_hook_config().config.input_note is None
+    assert create_memory_reviewer_hook_config().config.input_note is _reviewer_note
+    assert create_completed_log_hook_config().config.input_note is None
 
 
 def test_the_note_names_the_loops_that_are_still_open(store_dir):

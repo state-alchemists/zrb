@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from zrb.llm.capabilities.tool.ask import ask_user_question, build_choice_spec
+from zrb.llm.capabilities.tool.ask import ask_user_question, create_choice_spec
 from zrb.llm.contracts.shared.ambient_state import (
     get_interactive_mode,
     set_interactive_mode,
@@ -39,7 +39,7 @@ def test_ask_user_question_registers_itself_as_always_auto_approve():
 
 
 def test_build_choice_spec_carries_counter_and_header():
-    spec = build_choice_spec(
+    spec = create_choice_spec(
         2, 3, {"question": "Pick a DB?", "options": [{"label": "PG"}]}
     )
     assert spec["index"] == 2
@@ -50,7 +50,7 @@ def test_build_choice_spec_carries_counter_and_header():
 
 
 def test_build_choice_spec_carries_context_and_recommended_flags():
-    spec = build_choice_spec(
+    spec = create_choice_spec(
         1,
         1,
         {
@@ -70,12 +70,12 @@ def test_build_choice_spec_carries_context_and_recommended_flags():
 def test_build_choice_spec_does_not_strip_unknown_option_keys():
     """A UI may render per-option keys this module knows nothing about."""
     options = [{"label": "Postgres", "recommended": True, "cost": "high"}]
-    spec = build_choice_spec(1, 1, {"question": "Which DB?", "options": options})
+    spec = create_choice_spec(1, 1, {"question": "Which DB?", "options": options})
     assert spec["options"][0]["cost"] == "high"
 
 
 def test_build_choice_spec_context_defaults_to_empty():
-    spec = build_choice_spec(1, 1, {"question": "Pick", "options": [{"label": "A"}]})
+    spec = create_choice_spec(1, 1, {"question": "Pick", "options": [{"label": "A"}]})
     assert spec["context"] == ""
 
 
@@ -113,7 +113,7 @@ async def test_context_and_recommendation_reach_the_ui():
 
 
 def test_format_choice_spec_renders_numbered_text():
-    spec = build_choice_spec(
+    spec = create_choice_spec(
         1,
         1,
         {
@@ -129,7 +129,7 @@ def test_format_choice_spec_renders_numbered_text():
 
 
 def test_format_choice_spec_multi_select_hint_and_counter():
-    spec = build_choice_spec(
+    spec = create_choice_spec(
         2, 4, {"question": "Pick", "options": [{"label": "A"}], "multi_select": True}
     )
     text = format_choice_spec(spec)

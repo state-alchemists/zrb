@@ -120,7 +120,7 @@ class BaseTaskContext:
     def __init__(self, task: "BaseTask") -> None:
         self._task = task
 
-    def build_context(self, session: AnySession) -> AnyContext:
+    def create_context(self, session: AnySession) -> AnyContext:
         """Get the task's context from the session and apply its envs."""
         ctx = session.get_ctx(self._task)
         for env in self._task.envs:

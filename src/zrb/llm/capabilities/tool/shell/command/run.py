@@ -17,19 +17,19 @@ from zrb.llm.capabilities.sandbox.os_sandbox import (
 )
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
 from zrb.llm.capabilities.tool.shell.command.output import (
-    build_stream_captures,
     create_live_shell_output_pusher,
+    create_stream_captures,
     finish_shell_output,
     format_output,
     get_live_shell_ui,
     present_result,
 )
 from zrb.llm.capabilities.tool.shell.command.process import (
-    build_sandboxed_shell_argv,
     can_track_pids,
     cleanup_temp_file,
     close_transport_if_started,
     collect_background_pids,
+    create_sandboxed_shell_argv,
     kill_if_still_running,
     prepare_command,
     start_background_shell,
@@ -141,7 +141,7 @@ async def run_shell_command(
     wrapper_command, temp_pid_file = prepare_command(command, use_pid_tracking)
 
     try:
-        argv, sandbox_note = build_sandboxed_shell_argv(
+        argv, sandbox_note = create_sandboxed_shell_argv(
             resolved_shell,
             shell_flag,
             wrapper_command,
@@ -171,7 +171,7 @@ async def run_shell_command(
 
         ui = get_current_ui()
         live_ui = get_live_shell_ui(ui)
-        stdout_cap, stderr_cap = build_stream_captures(max_chars, live_ui is not None)
+        stdout_cap, stderr_cap = create_stream_captures(max_chars, live_ui is not None)
         output_key = f"shell-{id(stdout_cap)}"
         on_chunk = (
             create_live_shell_output_pusher(live_ui, output_key, stdout_cap, stderr_cap)

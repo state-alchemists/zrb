@@ -38,7 +38,7 @@ def resolve_history_manager(task: "LLMChatTask") -> "AnyHistoryManager":
     return default_history_manager() if manager is None else manager
 
 
-def build_session_history_config(
+def create_session_history_config(
     task: "LLMChatTask", history_manager: "AnyHistoryManager"
 ) -> "HistoryConfig":
     """The task's history knobs, with *history_manager* and the live session.

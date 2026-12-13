@@ -24,7 +24,7 @@ class PartialRunAccumulator:
     """Collects tool calls/results from stream events for retry context.
 
     Events are recorded during ``_execution_loop``'s ``async for event in stream``.
-    On cancellation or error, ``build_summary()`` produces a prose description
+    On cancellation or error, ``create_summary()`` produces a prose description
     of tool calls and results accumulated before interruption.
     """
 
@@ -32,7 +32,7 @@ class PartialRunAccumulator:
     # pending calls are keyed by tool_call_id rather than held in one slot.
     _pending_calls: dict[str, tuple[str, str]] = field(default_factory=dict)
     # Public output: (tool_name, args_preview, result_preview) for each tool that
-    # completed before the run was interrupted. Read by ``build_summary()`` and by
+    # completed before the run was interrupted. Read by ``create_summary()`` and by
     # callers deciding whether a summary is worth appending.
     completed_tools: list[tuple[str, str, str]] = field(default_factory=list)
     has_partial_text: bool = False
@@ -86,7 +86,7 @@ class PartialRunAccumulator:
                 )
                 self.completed_tools.append((*pending, result_preview))
 
-    def build_summary(self) -> str:
+    def create_summary(self) -> str:
         lines: list[str] = []
         lines.append("[SYSTEM: PREVIOUS ATTEMPT FAILED]")
 

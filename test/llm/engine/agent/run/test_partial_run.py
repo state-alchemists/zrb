@@ -7,7 +7,7 @@ from zrb.llm.engine.agent.run.partial_run import PartialRunAccumulator
 
 def test_empty_accumulator_produces_minimal_summary():
     acc = PartialRunAccumulator()
-    summary = acc.build_summary()
+    summary = acc.create_summary()
     assert "[SYSTEM: PREVIOUS ATTEMPT FAILED]" in summary
     assert "The previous attempt was interrupted" not in summary
     assert "tool calls" not in summary
@@ -16,7 +16,7 @@ def test_empty_accumulator_produces_minimal_summary():
 def test_interrupted_without_tool_calls():
     acc = PartialRunAccumulator()
     acc.is_interrupted = True
-    summary = acc.build_summary()
+    summary = acc.create_summary()
     assert "[SYSTEM: PREVIOUS ATTEMPT FAILED]" in summary
     assert "interrupted" in summary
     assert "tool calls" not in summary
@@ -25,7 +25,7 @@ def test_interrupted_without_tool_calls():
 def test_error_without_tool_calls():
     acc = PartialRunAccumulator()
     acc.error = "Connection reset by peer"
-    summary = acc.build_summary()
+    summary = acc.create_summary()
     assert "Connection reset by peer" in summary
     assert "tool calls" not in summary
 
@@ -59,7 +59,7 @@ def test_records_tool_call_and_result():
     assert name == "search_files"
     assert "main.py" in result
 
-    summary = acc.build_summary()
+    summary = acc.create_summary()
     assert "search_files" in summary
     assert "main.py" in summary
 
@@ -90,7 +90,7 @@ def test_unmatched_tool_result_is_orphaned():
     # The wrong tool name resets the pending state without recording
     assert len(acc.completed_tools) == 0
 
-    summary = acc.build_summary()
+    summary = acc.create_summary()
     assert "search_files" not in summary
     assert "read_file" not in summary
 
@@ -141,7 +141,7 @@ def test_partial_text_flag():
     acc.record_event(event)
     assert acc.has_partial_text
 
-    summary = acc.build_summary()
+    summary = acc.create_summary()
     assert "text response" in summary
     assert "cut off" in summary
 
@@ -158,7 +158,7 @@ def test_text_part_in_summary():
     )
     acc.record_event(event)
 
-    summary = acc.build_summary()
+    summary = acc.create_summary()
     assert "interrupted" in summary
     assert "text response" in summary
 
@@ -190,7 +190,7 @@ def test_multiple_tool_calls():
         )
 
     assert len(acc.completed_tools) == 2
-    summary = acc.build_summary()
+    summary = acc.create_summary()
     assert "search" in summary
     assert "read" in summary
     assert "Found foo.py" in summary
@@ -312,7 +312,7 @@ def test_tool_orphaned_by_cancellation():
     # the orphaned tool does not appear in the summary.
     assert len(acc.completed_tools) == 0
 
-    summary = acc.build_summary()
+    summary = acc.create_summary()
     assert "search_files" not in summary
 
 
@@ -340,7 +340,7 @@ def test_build_summary_after_tool_and_interruption():
         )
     )
 
-    summary = acc.build_summary()
+    summary = acc.create_summary()
     assert "[SYSTEM: PREVIOUS ATTEMPT FAILED]" in summary
     assert "interrupted" in summary
     assert "search" in summary

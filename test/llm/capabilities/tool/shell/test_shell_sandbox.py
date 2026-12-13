@@ -45,7 +45,7 @@ async def test_run_shell_command_foreground_sandbox_deny(monkeypatch):
     def _boom(*args, **kwargs):
         raise OSError("cannot remove")
 
-    monkeypatch.setattr("zrb.llm.capabilities.sandbox.build_sandboxed_argv", _deny)
+    monkeypatch.setattr("zrb.llm.capabilities.sandbox.create_sandboxed_argv", _deny)
     monkeypatch.setattr(process_mod.os, "remove", _boom)
     res = await run_shell_command("echo hi")
     assert "refused by sandbox policy" in res
@@ -59,7 +59,7 @@ async def test_foreground_refusal_is_the_shared_message_plus_the_file_tool_hint(
     def _deny(*args, **kwargs):
         raise SandboxUnavailableError("deny mode")
 
-    monkeypatch.setattr("zrb.llm.capabilities.sandbox.build_sandboxed_argv", _deny)
+    monkeypatch.setattr("zrb.llm.capabilities.sandbox.create_sandboxed_argv", _deny)
     res = await run_shell_command("echo hi")
     shared = format_sandbox_denied_message(SandboxUnavailableError("deny mode"))
     assert res == (

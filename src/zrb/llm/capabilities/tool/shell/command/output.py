@@ -45,7 +45,7 @@ def get_live_shell_ui(ui: object) -> "_LiveShellUI | None":
     return cast("_LiveShellUI", ui)
 
 
-def build_stream_captures(
+def create_stream_captures(
     max_chars: int, supports_live_collapse: bool
 ) -> tuple[StreamCapture, StreamCapture]:
     """A stdout/stderr capture pair; no console echo when the UI shows a live line.

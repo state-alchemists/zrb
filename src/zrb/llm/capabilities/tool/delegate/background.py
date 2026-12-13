@@ -243,11 +243,11 @@ def background_delegation_live_context(ctx: "AnyContext") -> str | None:
 
 def start_background_run(
     label: str,
-    build_coro: Callable[[BufferedUI], Awaitable[object]],
+    create_coro: Callable[[BufferedUI], Awaitable[object]],
 ) -> str:
     """Start a delegation in the background under a fresh handle and return it.
 
-    *build_coro* receives the run's buffered UI because the UI has to carry the
+    *create_coro* receives the run's buffered UI because the UI has to carry the
     handle in its prefix, and the handle does not exist until here. *label* names
     the run in that prefix, in the completion notice, and in the start message.
     """
@@ -260,7 +260,7 @@ def start_background_run(
 
     # The buffer's own session is the owner: teardown cancels only its own.
     _registry.start(
-        handle, label, build_coro(buffered_ui), buffered_ui, buffered_ui.session_id
+        handle, label, create_coro(buffered_ui), buffered_ui, buffered_ui.session_id
     )
     register_background_handle(handle)
     return (

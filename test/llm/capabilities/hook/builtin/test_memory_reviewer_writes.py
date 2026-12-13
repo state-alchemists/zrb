@@ -15,7 +15,7 @@ from pydantic_ai.models.function import FunctionModel
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.builtin.memory_reviewer import (
     _day_note,
-    build_memory_reviewer_hook_config,
+    create_memory_reviewer_hook_config,
 )
 from zrb.llm.capabilities.hook.contracts.interface import HookContext
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
@@ -78,7 +78,7 @@ def _agent(auto_approve: bool):
 
 @pytest.mark.asyncio
 async def test_the_reviewer_writes_because_it_auto_approves(store_dir):
-    config = build_memory_reviewer_hook_config()
+    config = create_memory_reviewer_hook_config()
     await _agent(config.config.auto_approve).run("record it")
     assert (store_dir / "facts" / "probe-claim.md").exists()
 
@@ -146,7 +146,7 @@ async def test_the_reviewer_compacts_a_full_day_and_the_evening_lands(store_dir)
     assert len(store.load_diary(day).body) > at  # past the point it is compacted
 
     note = _day_note(HookContext(event=HookEvent.STOP, event_data={}))
-    config = build_memory_reviewer_hook_config()
+    config = create_memory_reviewer_hook_config()
     agent = create_agent(
         model=_compacting_reviewer(_day_of(kept[:9] + [turn])),
         system_prompt=config.config.system_prompt,

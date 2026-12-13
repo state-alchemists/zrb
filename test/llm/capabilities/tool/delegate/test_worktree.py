@@ -115,7 +115,7 @@ async def test_a_relative_worktree_root_is_absolute_when_git_sees_it(
     ]
 
     with patch(
-        "zrb.llm.capabilities.tool.delegate.worktree.build_sandboxed_argv",
+        "zrb.llm.capabilities.tool.delegate.worktree.create_sandboxed_argv",
         side_effect=lambda argv, policy, skip=False: (argv, None),
     ) as mock_build:
         res = await enter_worktree(branch_name="test-branch", cwd=str(repo))

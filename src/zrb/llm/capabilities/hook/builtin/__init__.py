@@ -13,27 +13,27 @@ from zrb.llm.capabilities.hook.builtin.finish_nudge import (
     register_finish_nudge_hook,
 )
 from zrb.llm.capabilities.hook.builtin.memory_recall import (
-    build_recall_hook_config,
     create_recall_hook,
+    create_recall_hook_config,
     register_recall_hook,
 )
 from zrb.llm.capabilities.hook.builtin.memory_reviewer import (
-    build_memory_reviewer_hook_config,
+    create_memory_reviewer_hook_config,
     register_memory_reviewer_hook,
 )
 from zrb.llm.capabilities.hook.builtin.memory_week import (
-    build_week_note_hook_config,
     create_week_note_hook,
+    create_week_note_hook_config,
     register_week_note_hook,
 )
 
 __all__ = [
-    "build_memory_reviewer_hook_config",
+    "create_memory_reviewer_hook_config",
     "register_memory_reviewer_hook",
-    "build_recall_hook_config",
+    "create_recall_hook_config",
     "create_recall_hook",
     "register_recall_hook",
-    "build_week_note_hook_config",
+    "create_week_note_hook_config",
     "create_week_note_hook",
     "register_week_note_hook",
     "create_finish_nudge_hook",

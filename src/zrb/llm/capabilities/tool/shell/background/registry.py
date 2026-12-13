@@ -25,7 +25,7 @@ from zrb.cmd.command import (
 )
 from zrb.config.config import CFG
 from zrb.llm.capabilities.sandbox import (
-    build_sandboxed_argv,
+    create_sandboxed_argv,
     get_effective_sandbox_policy,
 )
 from zrb.llm.capabilities.tool.shell.background.formatting import (
@@ -167,7 +167,7 @@ class _ShellBackgroundRegistry:
         resolved_shell, shell_flag = resolve_shell(shell)
         effective_cwd = cwd or os.getcwd()
         # Raises SandboxUnavailableError in fallback="deny" mode.
-        argv, sandbox_note = build_sandboxed_argv(
+        argv, sandbox_note = create_sandboxed_argv(
             [resolved_shell, shell_flag, command],
             get_effective_sandbox_policy(),
             skip=dangerously_skip_sandbox,

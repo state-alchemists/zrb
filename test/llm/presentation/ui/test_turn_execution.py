@@ -18,7 +18,7 @@ from zrb.llm.capabilities.permission.state import (
     set_current_agent_mode,
 )
 from zrb.llm.presentation.ui.simple_ui_base import SimpleUI
-from zrb.llm.presentation.ui.turn_execution import build_turn_session, run_turn
+from zrb.llm.presentation.ui.turn_execution import create_turn_session, run_turn
 from zrb.session.session import Session
 
 
@@ -69,7 +69,7 @@ def test_build_turn_session_names_it_after_the_ui_it_runs_on():
         append_to_output=lambda *values, **kwargs: None,
     )
 
-    session = build_turn_session(ui, "hello", ["an-attachment"])
+    session = create_turn_session(ui, "hello", ["an-attachment"])
 
     assert isinstance(session, Session)
     assert session.shared_ctx.input == {
@@ -89,7 +89,7 @@ def test_build_turn_session_falls_back_to_default_when_the_ui_names_nothing():
         append_to_output=lambda *values, **kwargs: None,
     )
 
-    assert build_turn_session(ui, "hello", []).shared_ctx.input["session"] == "default"
+    assert create_turn_session(ui, "hello", []).shared_ctx.input["session"] == "default"
 
 
 @pytest.mark.asyncio

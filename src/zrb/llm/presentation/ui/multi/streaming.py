@@ -12,7 +12,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any, cast
 
 from zrb.llm.presentation.ui.multi.tools import MultiUIToolForwards
-from zrb.llm.presentation.ui.turn_execution import build_turn_session, run_turn
+from zrb.llm.presentation.ui.turn_execution import create_turn_session, run_turn
 
 if TYPE_CHECKING:
     from zrb.llm.presentation.ui.multi.multi_ui import MultiUI
@@ -44,7 +44,7 @@ class MultiUIStreaming(MultiUIToolForwards):
                 "MultiUI has no attached UI to take the session name, approval "
                 "mode and model from — construct it with at least one UI."
             )
-        return build_turn_session(_whole_ui(self), user_message, attachments)
+        return create_turn_session(_whole_ui(self), user_message, attachments)
 
     async def stream_ai_response(
         self,

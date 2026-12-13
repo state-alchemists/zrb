@@ -6,7 +6,7 @@ import pytest
 
 from zrb.llm.engine.agent.spill import (
     LocalFileStore,
-    build_spill_preview,
+    create_spill_preview,
     json_sketch,
     maybe_spill,
     read_tool_result,
@@ -88,12 +88,12 @@ def test_json_sketch():
 
 def test_build_spill_preview_text_and_binary():
     # preview_chars < len → head/tail with the middle elided.
-    preview = build_spill_preview("h1", "abcdef", preview_chars=4)
+    preview = create_spill_preview("h1", "abcdef", preview_chars=4)
     assert "h1" in preview
     assert "ab" in preview and "ef" in preview
     assert "cd" not in preview
     assert "ReadToolResult" in preview
-    binary = build_spill_preview("h2", b"\x00" * 100, preview_chars=10)
+    binary = create_spill_preview("h2", b"\x00" * 100, preview_chars=10)
     assert "binary" in binary
 
 

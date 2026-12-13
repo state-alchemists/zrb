@@ -75,7 +75,7 @@ flowchart TD
 | `active_profile` | `src/zrb/llm/capabilities/prompt/profile.py` | Turns `LLM_PROFILE` (and the model, for `auto`) into a profile name |
 | `system_context` | `src/zrb/llm/capabilities/prompt/system_context.py` | Session-stable facts: OS, working directory, tools, model notes, sandbox |
 | `create_project_context_prompt` | `src/zrb/llm/capabilities/prompt/claude.py` | Lists project docs and inlines `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` nearest first within `LLM_PROJECT_INSTRUCTIONS_MAX_BYTES` |
-| `build_skill_replacements` | `src/zrb/llm/capabilities/prompt/claude.py` | Fills the skill catalogue placeholders inside `workflow` |
+| `create_skill_replacements` | `src/zrb/llm/capabilities/prompt/claude.py` | Fills the skill catalogue placeholders inside `workflow` |
 | `PromptRegistry`, `prompt_registry` | `src/zrb/llm/capabilities/prompt/registry.py` | The shared default list of extra prompts, read from `CFG.LLM_PROMPT` lazily |
 | `render_live_context` | `src/zrb/llm/capabilities/prompt/live_context/context.py` | The per-turn lines (time, git, todos, mode) and the memory block |
 | `render_memory_block`, `render_memory_delta` | `src/zrb/llm/capabilities/prompt/memory_context.py` | The `<memory>` block and the per-turn `<memory-delta>` |
@@ -104,7 +104,7 @@ sequenceDiagram
 Inside `compose_prompt`, the manager:
 
 1. reads `active_sections`: the instance's `include_sections` if set, else `CFG.LLM_INCLUDE_SECTIONS`;
-2. builds the placeholder values: the assistant name, and the skill catalogue from `build_skill_replacements`;
+2. builds the placeholder values: the assistant name, and the skill catalogue from `create_skill_replacements`;
 3. turns each section into a middleware: a file loader for the five file sections, a renderer for `system_context` and `project_context`, and a warning for an unknown name;
 4. appends the extra prompts last, then runs the chain.
 

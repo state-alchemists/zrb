@@ -53,7 +53,7 @@ RECALL_HEADER = (
 )
 
 
-def build_recall_hook_config() -> HookConfig:
+def create_recall_hook_config() -> HookConfig:
     """The recall hook's `HookConfig`, on every user prompt.
 
     `AgentHookConfig` is the shape a built-in hook registers with; the callable
@@ -93,7 +93,7 @@ def register_recall_hook(manager: "HookManager") -> None:
     """
     if not CFG.LLM_MEMORY_ENABLED:
         return
-    config = build_recall_hook_config()
+    config = create_recall_hook_config()
     if config.name in manager.registry.get_configs():
         return
     registered = manager.register_hook_config(config, source="builtin")

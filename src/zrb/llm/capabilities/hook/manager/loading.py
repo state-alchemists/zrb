@@ -117,7 +117,7 @@ class HookManagerLoading:
 
     def parse_claude_format(self, data: dict, source: str) -> None:
         """Parse a Claude-nested hook block and register its hooks."""
-        for config in self.build_claude_format_configs(data, source):
+        for config in self.create_claude_format_configs(data, source):
             hook_callable = self._hydrate_hook(config)
             self.add_hook(hook_callable, config.events, config)
             logger.debug(f"Registered Claude hook '{config.name}' from {source}")
@@ -127,14 +127,14 @@ class HookManagerLoading:
         for config in self._build_flat_configs(data, source):
             self.register_hook_config(config, source=source)
 
-    def build_hook_configs(self, data: object, source: str) -> list[HookConfig]:
+    def create_hook_configs(self, data: object, source: str) -> list[HookConfig]:
         """Parse hook declarations into `HookConfig`s without registering them.
 
         Accepts a Claude-nested mapping, a flat list of entries, or one flat entry.
         """
         if isinstance(data, dict):
             if isinstance(data.get("hooks"), dict):
-                return self.build_claude_format_configs(data, source)
+                return self.create_claude_format_configs(data, source)
             if "events" in data and "type" in data:
                 return self._build_flat_configs(data, source)
             return []
@@ -142,7 +142,7 @@ class HookManagerLoading:
             return self._build_flat_configs(data, source)
         return []
 
-    def build_claude_format_configs(self, data: dict, source: str) -> list[HookConfig]:
+    def create_claude_format_configs(self, data: dict, source: str) -> list[HookConfig]:
         """The `HookConfig`s a Claude-nested hook block declares.
 
         Shape::

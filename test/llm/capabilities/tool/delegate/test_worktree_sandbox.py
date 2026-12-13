@@ -61,7 +61,7 @@ async def test_enter_worktree_routes_git_calls_through_sandbox(mock_subprocess):
             create_mock_process(returncode=0),
         ]
         with patch(
-            "zrb.llm.capabilities.tool.delegate.worktree.build_sandboxed_argv",
+            "zrb.llm.capabilities.tool.delegate.worktree.create_sandboxed_argv",
             side_effect=lambda argv, policy, skip=False: (argv, None),
         ) as mock_build:
             await enter_worktree(branch_name="test-branch", cwd=tmpdir)
@@ -172,7 +172,7 @@ async def test_exit_worktree_routes_git_calls_through_sandbox(mock_subprocess):
             create_mock_process(returncode=0),
         ]
         with patch(
-            "zrb.llm.capabilities.tool.delegate.worktree.build_sandboxed_argv",
+            "zrb.llm.capabilities.tool.delegate.worktree.create_sandboxed_argv",
             side_effect=lambda argv, policy, skip=False: (argv, None),
         ) as mock_build:
             await exit_worktree(tmpdir)
@@ -237,7 +237,7 @@ async def test_enter_worktree_refuses_a_branch_name_that_leaves_the_sandbox(
 async def test_list_worktrees_routes_git_calls_through_sandbox(mock_subprocess):
     mock_subprocess.return_value = create_mock_process(returncode=0, stdout=b"")
     with patch(
-        "zrb.llm.capabilities.tool.delegate.worktree.build_sandboxed_argv",
+        "zrb.llm.capabilities.tool.delegate.worktree.create_sandboxed_argv",
         side_effect=lambda argv, policy, skip=False: (argv, None),
     ) as mock_build:
         await list_worktrees()
@@ -251,7 +251,7 @@ async def test_enter_worktree_sandbox_unavailable_surfaces_as_error():
     relays it as a [SYSTEM SUGGESTION] string rather than raising.
     """
     with patch(
-        "zrb.llm.capabilities.tool.delegate.worktree.build_sandboxed_argv",
+        "zrb.llm.capabilities.tool.delegate.worktree.create_sandboxed_argv",
         side_effect=SandboxUnavailableError("deny mode"),
     ):
         res = await enter_worktree(branch_name="test-branch")
@@ -263,7 +263,7 @@ async def test_enter_worktree_sandbox_unavailable_surfaces_as_error():
 async def test_exit_worktree_sandbox_unavailable_surfaces_as_error():
     with tempfile.TemporaryDirectory() as tmpdir:
         with patch(
-            "zrb.llm.capabilities.tool.delegate.worktree.build_sandboxed_argv",
+            "zrb.llm.capabilities.tool.delegate.worktree.create_sandboxed_argv",
             side_effect=SandboxUnavailableError("deny mode"),
         ):
             res = await exit_worktree(tmpdir)
@@ -274,7 +274,7 @@ async def test_exit_worktree_sandbox_unavailable_surfaces_as_error():
 @pytest.mark.asyncio
 async def test_list_worktrees_sandbox_unavailable_surfaces_as_error():
     with patch(
-        "zrb.llm.capabilities.tool.delegate.worktree.build_sandboxed_argv",
+        "zrb.llm.capabilities.tool.delegate.worktree.create_sandboxed_argv",
         side_effect=SandboxUnavailableError("deny mode"),
     ):
         res = await list_worktrees()
@@ -291,7 +291,7 @@ async def test_list_worktrees_prepends_sandbox_fallback_note(mock_subprocess):
         returncode=0, stdout=b"/path/to/repo main"
     )
     with patch(
-        "zrb.llm.capabilities.tool.delegate.worktree.build_sandboxed_argv",
+        "zrb.llm.capabilities.tool.delegate.worktree.create_sandboxed_argv",
         side_effect=lambda argv, policy, skip=False: (
             argv,
             "[WARNING] sandbox unavailable (bwrap not installed)",
@@ -320,7 +320,7 @@ async def test_exit_worktree_keeps_success_when_branch_delete_sandbox_unavailabl
             return argv, None
 
         with patch(
-            "zrb.llm.capabilities.tool.delegate.worktree.build_sandboxed_argv",
+            "zrb.llm.capabilities.tool.delegate.worktree.create_sandboxed_argv",
             side_effect=fake_build,
         ):
             res = await exit_worktree(tmpdir)
@@ -352,7 +352,7 @@ async def test_enter_worktree_keeps_earlier_note_when_later_call_errors(
             return argv, note
 
         with patch(
-            "zrb.llm.capabilities.tool.delegate.worktree.build_sandboxed_argv",
+            "zrb.llm.capabilities.tool.delegate.worktree.create_sandboxed_argv",
             side_effect=fake_build,
         ):
             res = await enter_worktree(branch_name="test-branch", cwd=tmpdir)

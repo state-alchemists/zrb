@@ -6,7 +6,7 @@ capability tag lives on the registered callable
 `UNKNOWN` for every deferred call. A ruleset keyed on a capability therefore
 cannot match one; the cascade reads the name map built at run start instead.
 
-The answer exists at build time: `build_capability_map` turns the run's resolved
+The answer exists at build time: `create_capability_map` turns the run's resolved
 tools into LLM-visible name → capability — including the per-run ones a static
 registry cannot know (MCP servers, sub-agents, memory). This module owns both the
 map and the builder, so every task class and the sub-agent builder register it
@@ -37,7 +37,7 @@ _capabilities: ContextVar[dict[str, Capability]] = ContextVar(
 )
 
 
-def build_capability_map(
+def create_capability_map(
     tools: "list[Tool | ToolFuncEither]",
 ) -> dict[str, Capability]:
     """LLM-visible name → capability for *tools*, keyed by the name the model calls.

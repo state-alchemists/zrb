@@ -11,11 +11,11 @@ from zrb.llm.capabilities.hook.builtin.memory_reviewer import (
     _append_event_line,
     _first_sentence,
     _tags,
-    build_completed_log_hook_config,
-    build_interrupt_log_hook_config,
-    build_memory_reviewer_hook_config,
     create_completed_log_hook,
+    create_completed_log_hook_config,
     create_interrupt_log_hook,
+    create_interrupt_log_hook_config,
+    create_memory_reviewer_hook_config,
     register_memory_reviewer_hook,
 )
 from zrb.llm.capabilities.hook.contracts.interface import HookContext
@@ -37,7 +37,7 @@ def store_dir(tmp_path, monkeypatch):
 
 
 def test_the_reviewer_runs_on_a_completed_turn_with_its_four_tools():
-    config = build_memory_reviewer_hook_config()
+    config = create_memory_reviewer_hook_config()
     assert config.name == "memory-reviewer"
     assert config.events == [HookEvent.STOP]
     assert config.type == HookType.AGENT
@@ -57,7 +57,7 @@ def test_a_delegated_lane_does_not_wake_the_reviewer():
     The finish gate has skipped `nested_run` since it existed; the reviewer read
     the same event with no gate, so a lane was rendered and sent to the model.
     """
-    matchers = build_memory_reviewer_hook_config().matchers
+    matchers = create_memory_reviewer_hook_config().matchers
 
     def wake(**event_data):
         return evaluate_matchers(
@@ -73,7 +73,7 @@ def test_a_delegated_lane_does_not_wake_the_reviewer():
 
 def test_the_reviewer_approves_its_own_writes():
     """A hook has no approval channel: a write that asks is a write that never lands."""
-    config = build_memory_reviewer_hook_config()
+    config = create_memory_reviewer_hook_config()
     assert config.config.auto_approve is True
 
 
@@ -260,7 +260,7 @@ async def test_a_completed_turn_is_logged_by_a_hook_of_its_own(store_dir):
 
 
 def test_a_completed_turn_wakes_the_log_only_hook():
-    config = build_completed_log_hook_config()
+    config = create_completed_log_hook_config()
     assert config.name == "memory-event-log"
     assert config.events == [HookEvent.STOP]
     assert len(config.matchers) == 1
@@ -348,7 +348,7 @@ def test_the_log_hooks_are_added_with_their_own_callables(monkeypatch):
 
 def test_the_interrupt_log_does_not_stretch_the_exit_drain():
     """It calls no model, so it must not extend the quit's grace to a 90s timeout."""
-    assert build_interrupt_log_hook_config().timeout is None
+    assert create_interrupt_log_hook_config().timeout is None
 
 
 def test_the_reviewer_keeps_the_handover_current():
@@ -367,7 +367,7 @@ def test_the_reviewer_keeps_the_handover_current():
 
 
 def test_a_cancelled_turn_wakes_the_log_only_hook():
-    config = build_interrupt_log_hook_config()
+    config = create_interrupt_log_hook_config()
     assert config.name == "memory-interrupt-log"
     assert config.events == [HookEvent.STOP]
     assert len(config.matchers) == 1

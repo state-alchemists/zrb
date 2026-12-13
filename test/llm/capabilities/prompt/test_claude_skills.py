@@ -1,6 +1,6 @@
-"""Tests for `build_skill_replacements` — the skill-catalogue placeholders."""
+"""Tests for `create_skill_replacements` — the skill-catalogue placeholders."""
 
-from zrb.llm.capabilities.prompt.claude import build_skill_replacements
+from zrb.llm.capabilities.prompt.claude import create_skill_replacements
 from zrb.llm.capabilities.skill.manager import Skill, SkillManager
 
 
@@ -15,7 +15,7 @@ def test_build_skill_replacements_returns_all_placeholders(tmp_path):
     sm = SkillManager(root_dir=str(tmp_path))
     sm.scan(search_dirs=[])
 
-    r = build_skill_replacements(sm)
+    r = create_skill_replacements(sm)
 
     assert set(r) == {"CORE_SKILLS", "AVAILABLE_SKILLS", "PREACTIVATED_SKILLS"}
 
@@ -26,7 +26,7 @@ def test_build_skill_replacements_lists_available_skill(tmp_path):
         "---\nname: test-skill\ndescription: A test skill\n---\n# Content"
     )
 
-    r = build_skill_replacements(_scan(tmp_path))
+    r = create_skill_replacements(_scan(tmp_path))
 
     assert "test-skill" in r["AVAILABLE_SKILLS"]
     assert "A test skill" in r["AVAILABLE_SKILLS"]
@@ -44,7 +44,7 @@ def test_build_skill_replacements_separates_core_from_other(tmp_path):
         "---\nname: other\ndescription: Another skill\n---\n# Content"
     )
 
-    r = build_skill_replacements(_scan(tmp_path))
+    r = create_skill_replacements(_scan(tmp_path))
 
     assert "core-thing" in r["CORE_SKILLS"]
     assert "core-thing" not in r["AVAILABLE_SKILLS"]
@@ -56,7 +56,7 @@ def test_build_skill_replacements_available_is_empty_when_none_registered(tmp_pa
     sm = SkillManager(root_dir=str(tmp_path))
     sm.scan(search_dirs=[])
 
-    r = build_skill_replacements(sm)
+    r = create_skill_replacements(sm)
 
     assert r["AVAILABLE_SKILLS"] == ""
 
@@ -67,7 +67,7 @@ def test_build_skill_replacements_available_carries_its_own_heading(tmp_path):
         "---\nname: test-skill\ndescription: A test skill\n---\n# Content"
     )
 
-    r = build_skill_replacements(_scan(tmp_path))
+    r = create_skill_replacements(_scan(tmp_path))
 
     assert "### Available Skills" in r["AVAILABLE_SKILLS"]
     assert "test-skill" in r["AVAILABLE_SKILLS"]
@@ -79,7 +79,7 @@ def test_build_skill_replacements_active_skill_content_loaded(tmp_path):
         "---\nname: deep-skill\ndescription: Deep skill\n---\nDeep skill body text"
     )
 
-    r = build_skill_replacements(_scan(tmp_path), active_skills=["deep-skill"])
+    r = create_skill_replacements(_scan(tmp_path), active_skills=["deep-skill"])
 
     assert "Deep skill body text" in r["PREACTIVATED_SKILLS"]
     assert "Active Skills (Fully Loaded)" in r["PREACTIVATED_SKILLS"]
@@ -91,7 +91,7 @@ def test_build_skill_replacements_active_skill_excluded_from_lists(tmp_path):
         "---\nname: act\ndescription: Active one\n---\nbody"
     )
 
-    r = build_skill_replacements(_scan(tmp_path), active_skills=["act"])
+    r = create_skill_replacements(_scan(tmp_path), active_skills=["act"])
 
     assert "act" not in r["AVAILABLE_SKILLS"]
 
@@ -102,7 +102,7 @@ def test_build_skill_replacements_no_active_skills_empty(tmp_path):
         "---\nname: test-skill\ndescription: A test skill\n---\n# Content"
     )
 
-    r = build_skill_replacements(_scan(tmp_path))
+    r = create_skill_replacements(_scan(tmp_path))
 
     assert r["PREACTIVATED_SKILLS"] == ""
 
@@ -112,7 +112,7 @@ def test_build_skill_replacements_missing_active_skill_does_not_crash(tmp_path):
     sm = SkillManager(root_dir=str(tmp_path))
     sm.scan(search_dirs=[tmp_path])
 
-    r = build_skill_replacements(sm, active_skills=["nonexistent-skill"])
+    r = create_skill_replacements(sm, active_skills=["nonexistent-skill"])
 
     assert r["PREACTIVATED_SKILLS"] == ""
 
@@ -124,7 +124,7 @@ def test_build_skill_replacements_skips_non_invocable(tmp_path):
         "disable-model-invocation: true\n---\n# Content"
     )
 
-    r = build_skill_replacements(_scan(tmp_path))
+    r = create_skill_replacements(_scan(tmp_path))
 
     assert "hidden" not in r["AVAILABLE_SKILLS"]
 
@@ -149,7 +149,7 @@ def test_build_skill_replacements_truncates_available_skills(tmp_path, monkeypat
     to SearchSkill for the rest — the overflow stays reachable on demand."""
     monkeypatch.setenv("ZRB_LLM_MAX_SKILLS_IN_CATALOG", "10")
 
-    r = build_skill_replacements(_many_skill_manager(tmp_path, 15))
+    r = create_skill_replacements(_many_skill_manager(tmp_path, 15))
 
     assert "skill-09" in r["AVAILABLE_SKILLS"]
     assert "skill-10" not in r["AVAILABLE_SKILLS"]
@@ -161,7 +161,7 @@ def test_build_skill_replacements_does_not_truncate_under_cap(tmp_path, monkeypa
     """A small catalogue stays complete — no truncation note."""
     monkeypatch.setenv("ZRB_LLM_MAX_SKILLS_IN_CATALOG", "10")
 
-    r = build_skill_replacements(_many_skill_manager(tmp_path, 3))
+    r = create_skill_replacements(_many_skill_manager(tmp_path, 3))
 
     assert "skill-02" in r["AVAILABLE_SKILLS"]
     assert "more" not in r["AVAILABLE_SKILLS"]
@@ -171,7 +171,7 @@ def test_build_skill_replacements_cap_zero_is_unlimited(tmp_path, monkeypatch):
     "0 disables the cap: the whole catalogue is listed, no truncation note."
     monkeypatch.setenv("ZRB_LLM_MAX_SKILLS_IN_CATALOG", "0")
 
-    r = build_skill_replacements(_many_skill_manager(tmp_path, 15))
+    r = create_skill_replacements(_many_skill_manager(tmp_path, 15))
 
     assert "skill-14" in r["AVAILABLE_SKILLS"]
     assert "more" not in r["AVAILABLE_SKILLS"]
@@ -187,7 +187,7 @@ def test_build_skill_replacements_truncates_core_skills(tmp_path, monkeypatch):
             f"---\nname: core-{i}\ndescription: Core {i}\n---\n# body"
         )
 
-    r = build_skill_replacements(_scan(tmp_path))
+    r = create_skill_replacements(_scan(tmp_path))
 
     assert "core-0" in r["CORE_SKILLS"]
     assert "core-1" in r["CORE_SKILLS"]

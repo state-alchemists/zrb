@@ -59,9 +59,9 @@ flowchart TD
     Run[run_agent] -->|resolves once, passes as deps| Wrapper[SafeToolsetWrapper]
     Wrapper --> Gate[sandbox_gate]
     Gate --> FS[check_read / check_write]
-    Shell[run_shell_command] --> OS[build_sandboxed_argv]
-    OS --> Linux[build_bwrap_argv]
-    OS --> Mac[build_sbpl]
+    Shell[run_shell_command] --> OS[create_sandboxed_argv]
+    OS --> Linux[create_bwrap_argv]
+    OS --> Mac[create_sbpl]
 ```
 
 | Part | Where | What it is responsible for |
@@ -71,9 +71,9 @@ flowchart TD
 | `get_effective_sandbox_policy` | `src/zrb/llm/capabilities/sandbox/state.py` | The policy in force: the one bound for this run, else the session's own `/sandbox` switch, else built from `CFG.LLM_SANDBOX_*` |
 | `sandbox_gate` | `src/zrb/llm/engine/agent/gates.py` | The Python layer: picks the path arguments of a call and checks them |
 | `check_read`, `check_write`, `is_read_within`, `is_write_within` | `src/zrb/llm/capabilities/sandbox/fs_policy.py` | Comparing a real path against the roots: case-folded spellings, confirmed by device and inode, with the read and write directions erring in opposite ways |
-| `build_sandboxed_argv` | `src/zrb/llm/capabilities/sandbox/os_sandbox.py` | The OS layer: prefixes a subprocess argv with the platform wrapper, or applies the fallback |
-| `build_bwrap_argv` | `src/zrb/llm/capabilities/sandbox/bwrap.py` | Linux bubblewrap arguments |
-| `build_sbpl` | `src/zrb/llm/capabilities/sandbox/seatbelt.py` | The macOS Seatbelt profile |
+| `create_sandboxed_argv` | `src/zrb/llm/capabilities/sandbox/os_sandbox.py` | The OS layer: prefixes a subprocess argv with the platform wrapper, or applies the fallback |
+| `create_bwrap_argv` | `src/zrb/llm/capabilities/sandbox/bwrap.py` | Linux bubblewrap arguments |
+| `create_sbpl` | `src/zrb/llm/capabilities/sandbox/seatbelt.py` | The macOS Seatbelt profile |
 
 ### How it runs
 
@@ -100,13 +100,13 @@ sequenceDiagram
 
 A blocked call never runs. The model gets a result starting with "Blocked by sandbox policy" plus a `[SYSTEM SUGGESTION]` naming the settings a user could change.
 
-**Subprocesses.** `Shell` builds `[shell, flag, command]` and hands it to `build_sandboxed_argv`, which only ever adds a prefix in front:
+**Subprocesses.** `Shell` builds `[shell, flag, command]` and hands it to `create_sandboxed_argv`, which only ever adds a prefix in front:
 
 ```mermaid
 sequenceDiagram
     participant S as run_shell_command
-    participant O as build_sandboxed_argv
-    participant B as build_bwrap_argv
+    participant O as create_sandboxed_argv
+    participant B as create_bwrap_argv
     S->>O: argv, policy
     O->>B: Linux with bwrap
     B-->>O: bwrap prefix
@@ -119,10 +119,10 @@ macOS unshares neither the network nor the process IDs. Linux keeps the network 
 
 | Case | Where it is decided | What is different |
 | --- | --- | --- |
-| Linux with `bwrap` | `build_bwrap_argv` | Read-only root, then writable binds, then credential masks last so they win |
-| macOS | `build_sbpl` | `sandbox-exec` with a last-match-wins profile. Set-uid binaries such as `ps` and `sudo` cannot run inside it |
-| Windows, or Linux without `bwrap` | `build_sandboxed_argv` | The `fallback` setting: `warn` runs with a visible warning, `deny` refuses with `format_sandbox_denied_message` |
-| `dangerously_skip_sandbox` | `build_sandboxed_argv`, `sandbox_gate` | Shell tools only. Runs unwrapped with a note in the output. No tool policy auto-approves it, but yolo or an `allow` rule will |
+| Linux with `bwrap` | `create_bwrap_argv` | Read-only root, then writable binds, then credential masks last so they win |
+| macOS | `create_sbpl` | `sandbox-exec` with a last-match-wins profile. Set-uid binaries such as `ps` and `sudo` cannot run inside it |
+| Windows, or Linux without `bwrap` | `create_sandboxed_argv` | The `fallback` setting: `warn` runs with a visible warning, `deny` refuses with `format_sandbox_denied_message` |
+| `dangerously_skip_sandbox` | `create_sandboxed_argv`, `sandbox_gate` | Shell tools only. Runs unwrapped with a note in the output. No tool policy auto-approves it, but yolo or an `allow` rule will |
 | Worktree tools | `src/zrb/llm/capabilities/tool/delegate/worktree.py` | Pass their own `git` argv through the same wrapper, no shell string involved |
 | Background shell | `src/zrb/llm/capabilities/tool/shell/background/registry.py` | Same wrapper as `Shell`, applied when the process starts |
 | Sub-agent, or a live session resumed later | the run context; `AuthoritySnapshot` | A child inherits the parent's policy. A continuation that starts after the parent's run ended gets it passed explicitly ([ADR-0069](../../adr/adr-0069.md)) |
