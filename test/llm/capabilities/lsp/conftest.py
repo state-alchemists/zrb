@@ -46,7 +46,9 @@ def probe_counter(monkeypatch):
         calls["n"] += 1
         return real_listdir(path)
 
-    monkeypatch.setattr("zrb.llm.capabilities.lsp.configs.os.listdir", counting_listdir)
+    monkeypatch.setattr(
+        "zrb.llm.capabilities.lsp.path_probe.os.listdir", counting_listdir
+    )
     return lambda: calls["n"]
 
 
@@ -60,5 +62,7 @@ def which_counter(monkeypatch):
         calls["n"] += 1
         return real_which(cmd, *args, **kwargs)
 
-    monkeypatch.setattr("zrb.llm.capabilities.lsp.configs.shutil.which", counting_which)
+    monkeypatch.setattr(
+        "zrb.llm.capabilities.lsp.registry.shutil.which", counting_which
+    )
     return lambda: calls["n"]

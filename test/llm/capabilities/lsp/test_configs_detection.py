@@ -252,7 +252,7 @@ def test_a_directory_that_cannot_be_listed_is_not_a_negative(
     def refuse(path):
         raise refusal
 
-    monkeypatch.setattr("zrb.llm.capabilities.lsp.configs.os.listdir", refuse)
+    monkeypatch.setattr("zrb.llm.capabilities.lsp.path_probe.os.listdir", refuse)
     registry = LSPServerConfigRegistry()
     registry.register(
         "custom",
