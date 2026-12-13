@@ -1,3 +1,14 @@
+"""The sub-agent manager: what a caller holds, and what it forwards to.
+
+`SubAgentManager` is assembled from the parts beside it — `discovery` finds
+definitions and decides when to look again, `roster` holds what it found,
+`tools` keeps the tool surface a built agent gets. What stays here is
+construction, and the building surface: `create_agent`, `create_llm_chat_task`
+and `resolve_agent_build` forward to `SubAgentBuilding`, which owns the work.
+`sub_agent_manager` is the instance every caller shares, wired to the shared
+tool registry and the delegation seam at the bottom of this module.
+"""
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -6,12 +17,14 @@ from typing import TYPE_CHECKING, cast
 
 from zrb.context.any_context import AnyContext
 from zrb.llm.contracts.shared.delegation_api import register_subagent_manager
-from zrb.llm.contracts.shared.tool_resolver import resolved_tool_name
 from zrb.llm.orchestration.common_tools import apply_common_tools
 from zrb.llm.orchestration.subagent.building import SubAgentBuilding
 from zrb.llm.orchestration.subagent.definition import SubAgentDefinition
+from zrb.llm.orchestration.subagent.manager.discovery import SubAgentManagerDiscovery
 from zrb.llm.orchestration.subagent.manager.loading import SubAgentManagerLoading
+from zrb.llm.orchestration.subagent.manager.roster import SubAgentManagerRoster
 from zrb.llm.orchestration.subagent.manager.search import SubAgentManagerSearch
+from zrb.llm.orchestration.subagent.manager.tools import SubAgentManagerTools
 from zrb.llm.orchestration.subagent.registry import SubAgentRegistry, sub_agent_registry
 from zrb.util.asset_scanner import IGNORE_DIRS
 
@@ -26,7 +39,11 @@ if TYPE_CHECKING:
     from zrb.llm.orchestration.task.chat.task import LLMChatTask
 
 
-class SubAgentManager:
+class SubAgentManager(
+    SubAgentManagerDiscovery,
+    SubAgentManagerRoster,
+    SubAgentManagerTools,
+):
     def __init__(
         self,
         tool_registry: "dict[str, Callable | Tool] | None" = None,
@@ -70,147 +87,6 @@ class SubAgentManager:
         self._search = SubAgentManagerSearch()
         self._building = SubAgentBuilding(self)
 
-    @property
-    def registry(self) -> SubAgentRegistry:
-        """The canonical definition collection this manager reads and writes."""
-        return self._registry
-
-    @property
-    def scan_root(self) -> str:
-        """Directory the project-level search starts from, and the recursive
-        scan target — not to be confused with `search_dirs`."""
-        return self._scan_root
-
-    @scan_root.setter
-    def scan_root(self, value: str) -> None:
-        self._scan_root = value
-
-    def reload(self):
-        """Force re-scan agents. Use after CFG changes or agent file updates.
-
-        Manual registrations survive; only the discovered layer is refreshed.
-        """
-        self._loaded = False
-        self._registry.clear_discovered()
-        self._ensure_loaded()
-
-    @property
-    def search_dirs(self) -> list[str | Path]:
-        """Directories scanned for sub-agent definitions, in priority order.
-
-        The explicit override passed at construction (or set here), or the
-        computed defaults when none was given. See
-        `SubAgentManagerSearch.get_search_directories` for the full order.
-        """
-        if self._search_dirs is not None:
-            return list(self._search_dirs)
-        return self._search.get_search_directories(self._scan_root)
-
-    @search_dirs.setter
-    def search_dirs(self, value: list[str | Path] | None) -> None:
-        self._search_dirs = value
-        self._loaded = False
-
-    def append_tool(self, *tool: "Callable | Tool"):
-        """Append tools."""
-        for single_tool in tool:
-            tool_name = resolved_tool_name(single_tool) or str(single_tool)
-            self._tool_registry[tool_name] = single_tool
-
-    def append_tool_factory(
-        self,
-        *factory: (
-            "Callable[[AnyContext], Tool | ToolFuncEither | list[Tool | ToolFuncEither]]"
-        ),
-    ):
-        """Append tool factories."""
-        for single_factory in factory:
-            self._tool_factories.append(single_factory)
-
-    def append_toolset(self, *toolset: AbstractToolset[None]):
-        """Append toolsets."""
-        self._toolsets += list(toolset)
-
-    def append_toolset_factory(
-        self, *factory: Callable[[AnyContext], AbstractToolset[None]]
-    ):
-        """Append toolset factories."""
-        self._toolset_factories += list(factory)
-
-    def scan(
-        self, search_dirs: list[str | Path] | None = None
-    ) -> list[SubAgentDefinition]:
-        """Scan default and provided directories. Doesn't clear manual registrations.
-
-        Manually-registered definitions are kept; a manual registration wins a
-        name collision with a discovered one.
-        """
-        target_search_dirs = (
-            search_dirs if search_dirs is not None else self.search_dirs
-        )
-        self._scanned_agents.clear()
-        for search_dir in target_search_dirs:
-            self._loading.scan_dir(Path(search_dir), max_depth=self._max_depth)
-        self._registry.set_discovered(list(self._scanned_agents.values()))
-        self._loaded = True
-        return self.get_agents()
-
-    def add_agent(self, definition: SubAgentDefinition):
-        """Manually register a sub-agent definition. Survives a later scan."""
-        self._registry.add_agent(definition)
-
-    def remove_agent(self, name: str) -> None:
-        """Drop a sub-agent definition by name (manual and discovered)."""
-        self._ensure_loaded()
-        self._registry.remove_agent(name)
-
-    def set_agents(self, agents):
-        """Replace the whole definition collection with *agents*.
-
-        *agents* may be a list of `SubAgentDefinition` or a deferred callable
-        returning one. Like `add_agent`, this registration survives a later scan.
-        """
-        self._registry.set_agents(agents)
-
-    def get_agents(self) -> list[SubAgentDefinition]:
-        """Return all sub-agent definitions, loading lazily on first call."""
-        self._ensure_loaded()
-        return self._registry.get_agents()
-
-    def get_agent_definition(self, name: str) -> SubAgentDefinition | None:
-        """Look up a sub-agent definition, loading them first if needed.
-
-        Matches the registry key, then falls back to matching an agent's own
-        name or path. Returns None when nothing matches.
-        """
-        self._ensure_loaded()
-        return self._registry.get_agent_definition(name)
-
-    @property
-    def tool_registry_overrides(self) -> "dict[str, Callable | Tool]":
-        """Tools registered via `append_tool`, before merging with the shared
-        `tool_registry` — read by `SubAgentBuilding.get_tool_registry`."""
-        return self._tool_registry
-
-    @property
-    def tool_factory_overrides(
-        self,
-    ) -> "list[Callable[[AnyContext], Tool | ToolFuncEither | list[Tool | ToolFuncEither]]]":
-        """Tool factories registered via `append_tool_factory`."""
-        return self._tool_factories
-
-    @property
-    def toolset_overrides(self) -> "list[AbstractToolset[None]]":
-        """Toolsets registered via `append_toolset`."""
-        return self._toolsets
-
-    @property
-    def toolset_factory_overrides(
-        self,
-    ) -> "list[Callable[[AnyContext], AbstractToolset[None]]]":
-        """Toolset factories registered via `append_toolset_factory`."""
-        return self._toolset_factories
-
     def create_agent(
         self, name: str, ctx: AnyContext | None = None, yolo: bool | None = None
     ) -> "Agent[None, Any] | None":
@@ -242,19 +118,6 @@ class SubAgentManager:
         this module, to mutate a running task's persona in place.
         """
         return self._building.resolve_agent_build(definition, ctx, yolo)
-
-    def _ensure_loaded(self):
-        """Lazy load agents on first access. No-op if already loaded."""
-        if not self._loaded:
-            self._scan_and_load()
-            self._loaded = True
-
-    def _scan_and_load(self):
-        """Internal: scan filesystem and load agents without resetting existing ones."""
-        self._scanned_agents.clear()
-        for search_dir in self.search_dirs:
-            self._loading.scan_dir(Path(search_dir), max_depth=self._max_depth)
-        self._registry.set_discovered(list(self._scanned_agents.values()))
 
     def get_tool_registry(self) -> "dict[str, Callable | Tool]":
         """Static tools keyed by name, including the shared zrb tools.
