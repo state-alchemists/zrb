@@ -1,3 +1,10 @@
+"""The group tree every built-in task hangs from.
+
+Groups are created once here, so a task module imports the group it registers
+under rather than inventing one. `CFG.BUILTIN_TASKS_ENABLED` decides whether a
+top-level group is attached to the `zrb` command; a subgroup is attached to its
+parent either way."""
+
 from zrb.config.config import CFG
 from zrb.group.group import Group
 from zrb.runner.cli import cli

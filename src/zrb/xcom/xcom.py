@@ -1,3 +1,10 @@
+"""The queue one task publishes to and another reads from.
+
+It is a `deque` with hooks: every mutation fires the push or pop callbacks
+registered on it, which is what lets a trigger run its callbacks on a new event
+without polling. Registering those callbacks is the trigger's and the callback's
+business."""
+
 from collections import deque
 from collections.abc import Callable, Iterable
 from typing import Any, Self, SupportsIndex

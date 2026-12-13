@@ -1,3 +1,10 @@
+"""Cron patterns: parsing a field, matching a datetime, and refusing one nothing would match.
+
+Standard five-field patterns and the `@`-prefixed shortcuts are both read here.
+An unknown shortcut simply matches nothing, so `validate_cron_expression` is
+what rejects one wherever a pattern is accepted.
+"""
+
 import datetime
 from collections.abc import Callable
 

@@ -1,3 +1,11 @@
+"""The small helpers the config layer needs: env lookup, shell discovery, log level, token thresholds.
+
+A shell setting is resolved to one that exists on this machine — Git Bash on
+Windows, since zrb's own commands are POSIX — and compared by its bare name
+rather than by its path. The compaction-trigger ceiling is documented beside
+its constant.
+"""
+
 import logging
 import ntpath
 import os

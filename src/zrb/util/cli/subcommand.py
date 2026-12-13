@@ -1,3 +1,9 @@
+"""The group tree flattened into subcommands, one per group that offers something.
+
+Each entry pairs the path leading to a group with the task and subgroup names
+reachable directly from it; a group with neither is left out.
+"""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING

@@ -1,3 +1,9 @@
+"""Environment variables declared by pointing at a dotenv file.
+
+It is an `EnvMap` built from the file's contents, so `os_prefix` and `link_to_os`
+behave exactly as they do for a map. Quoting, comments and interpolation are
+`python-dotenv`'s rules, not ours."""
+
 from dotenv import dotenv_values
 
 from zrb.attr.type import StrAttr

@@ -1,3 +1,8 @@
+"""The `shell autocomplete subcmd` task: print a group's sub-commands.
+
+The completion scripts call it while the user is typing, so it reads the tree
+from `cli` at that moment rather than from a file generated earlier."""
+
 from zrb.builtin.group import shell_autocomplete_group
 from zrb.context.any_context import AnyContext
 from zrb.runner.cli import cli

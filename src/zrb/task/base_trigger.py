@@ -1,3 +1,10 @@
+"""A task that waits for events instead of running an action.
+
+It owns the queue the events arrive on — an `Xcom` named after the trigger — and
+the callbacks each published event fires. Subclasses decide when to publish;
+`scheduler` does it on a cron match. The retry, readiness and downstream
+machinery is `BaseTask`'s."""
+
 import asyncio
 import weakref
 from typing import Any, Unpack

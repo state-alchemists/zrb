@@ -1,3 +1,9 @@
+"""The home page at `/` and `/ui`: the root group's title and intro, and what the user may reach.
+
+The task and group lists are filtered by the user's access, so a restricted
+task never appears; building those lists is `web_util/html`'s.
+"""
+
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG

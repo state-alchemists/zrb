@@ -1,3 +1,11 @@
+"""Settings for `enable_speech`, one field per `CFG.LLM_SPEECH_<FIELD>`.
+
+A field left ``None`` is read from the setting when a session starts, and
+``missing_block_notice_enabled`` still resolves to *block_notice_enabled*. Every
+field is a keyword, so one may be added anywhere in the list. Cutting a reply
+into sentences and playing them are `chunker.py`'s and `player.py`'s.
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

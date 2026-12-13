@@ -1,3 +1,10 @@
+"""The generated names a session is given, and reading one back.
+
+A name is a prefix, a suffix and four digits; the conversation key is the
+generated part alone, so renaming a conversation leaves what hangs off it where
+it was. A filesystem-safe segment for a name is derived here too.
+"""
+
 import random
 import re
 import string

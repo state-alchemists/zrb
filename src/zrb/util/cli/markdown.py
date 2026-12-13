@@ -1,3 +1,11 @@
+"""Rendering markdown to a terminal string, with math, diagrams and ruled tables.
+
+Rich does the layout; this adds what it does not offer — converted math and
+diagrams when config enables them, and a rule between table rows by swapping
+the class rich's markdown renderer names. Shaping a markdown document is
+`zrb.util.markdown`'s.
+"""
+
 from __future__ import annotations
 
 import re

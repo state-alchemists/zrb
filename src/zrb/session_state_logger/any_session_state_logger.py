@@ -1,3 +1,9 @@
+"""The interface a session-state sink implements.
+
+A sink writes one snapshot, reads it back by session name, and lists past
+sessions filtered by task path and start time. Where the bytes go is the
+implementation's; the snapshot's shape is `SessionStateLog`'s."""
+
 import datetime
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING

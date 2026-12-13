@@ -1,3 +1,10 @@
+"""Tasks that add, pull and push git subtrees.
+
+The call into git and the record of which remote and branch a prefix came from
+are `zrb.git.subtree`'s. Each task takes the commit task as its upstream, so the
+work starts from a clean tree, and a sync tries every registered subtree before
+it raises the first failure."""
+
 from collections.abc import Callable
 from typing import Any
 

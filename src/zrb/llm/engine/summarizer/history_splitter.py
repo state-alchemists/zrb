@@ -1,3 +1,10 @@
+"""Where a compacted history is cut: what gets summarized, and what stays whole.
+
+`split_history` keeps the newest turns that fit a tail budget, preferring a turn
+boundary that does not cost too much of it, and hands back the two lists.
+Summarizing either half is `chunk_processor.py`'s.
+"""
+
 import math
 from typing import TYPE_CHECKING
 

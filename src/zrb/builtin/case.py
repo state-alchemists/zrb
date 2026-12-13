@@ -1,3 +1,9 @@
+"""String case conversion and slugification tasks.
+
+Splitting a name into its words is shared by both, so `convert_case` and
+`slugify` agree about where one word ends — across camel case, digits and
+non-ASCII letters alike."""
+
 import re
 import unicodedata
 

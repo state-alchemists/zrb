@@ -1,3 +1,8 @@
+"""The channel that approves every tool call and drops every notification.
+
+For non-interactive runs and YOLO mode, where nobody is present to answer.
+"""
+
 from __future__ import annotations
 
 from zrb.llm.capabilities.approval.any_approval_channel import (

@@ -1,3 +1,11 @@
+"""What a hook source declared, as plain objects.
+
+`HookConfig` names a hook, its events and its type; its `config` is one of the
+three kinds — a command, a prompt, or an agent with its own tools and render
+policy. `MatcherConfig` narrows which calls a hook applies to. Producing them from JSON,
+Python modules, or skill frontmatter belongs to `hook.manager` and `skill_frontmatter`.
+"""
+
 from typing import TYPE_CHECKING
 
 from zrb.llm.capabilities.hook.contracts.types import (

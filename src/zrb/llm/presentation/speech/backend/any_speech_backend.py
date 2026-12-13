@@ -1,3 +1,11 @@
+"""What a text-to-speech backend answers: an `Utterance` to play, or raw audio for
+zrb to play itself.
+
+`SpeechServiceStopped` and `SpeechMadeNoAudio` are the two failures a backend
+raises rather than swallows, because each asks for a fresh service instead of a
+retry. Sentence order, interruption and playback are `player.py`'s.
+"""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

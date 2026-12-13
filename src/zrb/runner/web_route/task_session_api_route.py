@@ -1,3 +1,10 @@
+"""`/api/v1/task-sessions/{path}`: start a run, read one run's log, or list the runs of a task.
+
+A started run is held in the app's coroutine list so shutdown can cancel it.
+A served log is trimmed to the inputs the task declares, and one recorded for
+another task is a 404.
+"""
+
 import asyncio
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING

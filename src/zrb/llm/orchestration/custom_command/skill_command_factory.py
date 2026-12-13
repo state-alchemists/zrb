@@ -1,3 +1,11 @@
+"""Turning each user-invocable skill into a slash command of its own.
+
+`get_skill_custom_command` answers a factory rather than a list, so the commands are
+built when a session asks and a skill added since is found; each prompt is the
+skill's body with its `preload:` dependencies ahead of it. Scanning and reading
+skills is the `skill` capability's.
+"""
+
 import re
 from collections.abc import Callable
 

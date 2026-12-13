@@ -1,3 +1,10 @@
+"""Minting, and re-minting from a refresh token, the access and refresh JWTs.
+
+A token carries its kind, so a refresh token is refused where an access token
+is expected. Cookies are `web_util/cookie`'s, and reading a token back out of
+a request is `web_util/user`'s.
+"""
+
 from datetime import datetime, timedelta, timezone
 
 import jwt

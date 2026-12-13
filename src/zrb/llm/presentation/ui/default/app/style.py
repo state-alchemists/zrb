@@ -1,3 +1,10 @@
+"""The prompt_toolkit style table, one entry per `CFG.LLM_UI_STYLE_*` setting.
+
+`create_style` reads the colours when a UI is built, and gives the choice widget,
+the sub-agent picker and the `/btw` panel one shared look so each reads as a
+single panel. Which style name a container asks for is `layout.py`'s.
+"""
+
 from prompt_toolkit.styles import Style
 
 from zrb.config.config import CFG

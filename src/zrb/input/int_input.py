@@ -1,3 +1,8 @@
+"""The integer input.
+
+The default is resolved as an integer attribute, so a template or a callable is
+as good as a literal. Fractions are `FloatInput`'s."""
+
 import html
 
 from zrb.attr.type import IntAttr

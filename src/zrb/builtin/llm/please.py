@@ -1,3 +1,9 @@
+"""The `zrb llm please` task: turn a request into a shell command.
+
+The model's answer is reduced to the command inside it — code fences stripped —
+and copied to the clipboard so it can be read before it is run. Nothing here runs
+it."""
+
 import os
 import platform
 import re

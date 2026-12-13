@@ -1,3 +1,8 @@
+"""What the asdf setup tasks share: prerequisites, the install command, rc blocks.
+
+A block is appended through `config_file_helper` and the packages themselves go
+through `common_input`, so this module only knows what asdf needs."""
+
 import os
 
 from zrb.builtin.setup.common_input import get_install_packages_cmd

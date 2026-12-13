@@ -1,3 +1,10 @@
+"""Writing the access and refresh tokens onto a response as cookies.
+
+Both are `HttpOnly` and `SameSite=Lax`, with `Secure` following config because
+forcing it would break a plain-HTTP deployment. Clearing them is the logout
+API's.
+"""
+
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 

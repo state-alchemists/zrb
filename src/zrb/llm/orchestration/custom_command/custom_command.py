@@ -1,3 +1,11 @@
+"""A slash command whose text becomes a prompt for the model.
+
+The declared arguments are substituted into the prompt — `${name:-default}`,
+`${name}` and `$name` — and a prompt that names none gets the arguments appended,
+since a skill may hold dollar signs that are not placeholders. A command that runs
+a function instead is `action_command.py`'s.
+"""
+
 import re
 
 from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand

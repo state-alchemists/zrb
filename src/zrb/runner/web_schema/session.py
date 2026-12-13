@@ -1,3 +1,5 @@
+"""The body a created task session is answered with."""
+
 from pydantic import BaseModel
 
 

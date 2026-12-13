@@ -1,3 +1,8 @@
+"""Tasks that update and upgrade Ubuntu, then install the toolchain zrb expects.
+
+The three form a chain, and each is interactive because apt asks questions. What
+the setup task installs is a fixed list, not something read from configuration."""
+
 from zrb.builtin.group import setup_group
 from zrb.task.cmd_task import CmdTask
 

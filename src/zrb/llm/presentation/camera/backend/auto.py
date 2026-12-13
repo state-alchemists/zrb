@@ -1,3 +1,10 @@
+"""This machine's camera, with a name it does not have looked for on the page.
+
+Termux:API is asked on Android when it is installed and ffmpeg otherwise, and a
+name this machine's settled list lacks goes to the page's cameras. How a photo is
+actually taken is `termux.py`, `ffmpeg.py` and `remote.py`, one backend each.
+"""
+
 from __future__ import annotations
 
 import asyncio

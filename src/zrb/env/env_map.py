@@ -1,3 +1,10 @@
+"""Several environment variables declared on a task at once.
+
+The mapping may be a literal, or a callable that builds it from the context, and
+each value is resolved as an attribute, so a template works as well as a string.
+`os_prefix` is prepended to each name for the OS read, and `link_to_os` decides
+whether that read happens before the declared value is used."""
+
 import os
 from collections.abc import Callable
 

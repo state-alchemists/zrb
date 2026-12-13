@@ -1,3 +1,10 @@
+"""The history invariants a provider will accept, and the repairs that restore them.
+
+Roles alternate, every tool call keeps a return and every return its call, and a part
+left empty or text-less carries a readable placeholder instead of nothing. What a turn is
+made of is the engine's concern; this module only keeps a history sendable.
+"""
+
 from collections.abc import Callable, Generator
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any

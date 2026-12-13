@@ -1,3 +1,11 @@
+"""Assembles the system prompt out of ordered sections and the middlewares around them.
+
+Sections follow `include_sections` — the five file-backed ones plus the Python-built
+`system_context` and `project_context` — then the appended prompts, each layer replayed
+over a freshly resolved base. Per-turn state is rendered apart, into a `<live-context>`
+block, so the cacheable prefix stays byte-stable. Prompt text itself lives elsewhere.
+"""
+
 import inspect
 from collections.abc import Callable
 from functools import partial

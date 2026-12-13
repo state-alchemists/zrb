@@ -1,3 +1,9 @@
+"""One environment variable, declared on a task.
+
+`os_name` names the OS variable read when it differs from the name on the
+context, and `link_to_os` decides whether the OS is consulted at all before the
+declared default applies. Several at once is `EnvMap`'s; a file is `EnvFile`'s."""
+
 import os
 
 from zrb.attr.type import StrAttr

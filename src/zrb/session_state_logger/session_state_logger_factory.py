@@ -1,3 +1,8 @@
+"""The one state sink the process shares.
+
+It is built at import from `CFG`, but every value it is given is a callable, so a
+configuration change is read when a session is written rather than at import."""
+
 from zrb.config.config import CFG
 from zrb.session_state_logger.file_session_state_logger import FileSessionStateLogger
 from zrb.util.todo.duration import parse_duration

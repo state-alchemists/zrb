@@ -1,3 +1,9 @@
+"""One task's status during a run: where it stands, and how it got there.
+
+The `mark_as_*` calls are the transitions, the `is_*` calls answer where it
+stands, and `allow_run_downstream` decides whether its successors may start. The
+session decides when each of them is called."""
+
 import datetime
 
 TASK_STARTED = "started"

@@ -1,3 +1,10 @@
+"""Shaping a markdown document: sections, header demotion, and the first heading.
+
+Fenced code is tracked across lines, so a `#` inside an example is never read
+as a heading — that is what makes demotion and the title search safe on
+generated documents.
+"""
+
 import re
 
 

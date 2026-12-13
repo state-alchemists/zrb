@@ -1,3 +1,9 @@
+"""The `/logout` page: a confirmation screen whose script calls the logout API.
+
+The page clears no cookie itself; the API it calls does, and the script then
+returns to the home page.
+"""
+
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG

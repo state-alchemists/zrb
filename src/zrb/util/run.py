@@ -1,3 +1,11 @@
+"""Gathering sibling coroutines under the two policies the task runner needs.
+
+`gather_isolated` lets every sibling settle before an error surfaces;
+`gather_fail_fast` cancels the rest and waits no longer than
+`CANCEL_SETTLE_TIMEOUT`, for siblings that may never return on their own. A
+cancelled sibling is a failure on both paths.
+"""
+
 import asyncio
 import inspect
 from typing import Any

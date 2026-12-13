@@ -1,3 +1,9 @@
+"""A dict whose keys can also be read and written as attributes.
+
+Nothing is validated on the way in: `ctx.input.name` works because the key is
+there, not because anything checked it. `copy` returns a `DotDict`, so a copy
+stays dotted."""
+
 from typing import Any
 
 

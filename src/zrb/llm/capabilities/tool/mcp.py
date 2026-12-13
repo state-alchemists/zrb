@@ -1,3 +1,11 @@
+"""The MCP toolsets a process may load, and the framing of what they return.
+
+`load_mcp_config` merges the config files between home and the cwd, honouring only
+bytes this process vouched for on its first load — a file that appears or changes
+afterwards is refused. Results are capped, framed as untrusted data, and their tool
+names cut to what providers accept.
+"""
+
 import hashlib
 import json
 import os

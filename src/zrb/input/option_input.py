@@ -1,3 +1,9 @@
+"""An input whose value must be one of a fixed list.
+
+A typed answer is matched against the options rather than accepted as it stands,
+and a value written from code is refused when it falls outside the list, so the
+two paths agree."""
+
 import html
 from typing import TYPE_CHECKING, Any
 

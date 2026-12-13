@@ -1,3 +1,8 @@
+"""The `/login` page: the form that posts to the login API.
+
+It reads nothing about the requester, so an authenticated session sees it too.
+"""
+
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG

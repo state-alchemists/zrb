@@ -1,3 +1,5 @@
+"""The approval contract and the live channel, re-exported for engine and UI code."""
+
 from __future__ import annotations
 
 from zrb.llm.capabilities.approval.any_approval_channel import (

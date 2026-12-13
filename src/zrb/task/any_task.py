@@ -1,3 +1,10 @@
+"""The contract every zrb task implements.
+
+It fixes the graph surface — inputs, envs, upstreams, readiness checks,
+fallbacks and successors — and the three ways to run a task: `run`,
+`exec_root_tasks` and `exec_chain`. `BaseTask` supplies the behaviour, and code
+that only reads or drives tasks types against this."""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

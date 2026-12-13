@@ -1,3 +1,9 @@
+"""A task page: its inputs, and the URLs its scripts post to for a run.
+
+Each input's value is put into the context before render, so the form shows
+what a run would use. Starting that run is the task-session API's.
+"""
+
 import json
 
 from zrb.config.config import CFG

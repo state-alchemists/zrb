@@ -1,3 +1,11 @@
+"""`ToolCallHandler`, and the two chain runners its policies and handlers go through.
+
+A policy decides the call before any prompt is shown; otherwise the prompt is built —
+purpose and judge note above the arguments, a formatter's diff in place of them when one
+applies — and the loop repeats until a reply settles it. What each middleware does
+belongs to `tool_policy` and `response_handler`.
+"""
+
 from __future__ import annotations
 
 import asyncio

@@ -1,3 +1,10 @@
+"""What a custom slash command declares: its name, its arguments, and what it does.
+
+`get_prompt` is the usual answer — text sent to the model on the command's behalf —
+and `handle` is the escape for a command that runs in-process and starts no turn.
+Matching a typed line to one is `resolver.py`'s.
+"""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

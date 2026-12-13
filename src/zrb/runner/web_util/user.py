@@ -1,3 +1,9 @@
+"""The user a request is served as: bearer token first, then the access cookie, then the guest default.
+
+Verifying a token is here, including refusing a refresh token, while minting
+one is `web_util/token`'s. With auth off every request is the default user.
+"""
+
 from typing import TYPE_CHECKING
 
 import jwt

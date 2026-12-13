@@ -1,3 +1,10 @@
+"""The Brave Search backend: one JSON request, and one retry when rate-limited.
+
+Takes its key, safe-search setting and language from `CFG` unless the call passes them,
+and refuses any page past the tenth. The shared HTTP error text and browser user agent
+live in `http_errors`.
+"""
+
 import time
 
 import requests

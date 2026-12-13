@@ -1,3 +1,6 @@
+"""The speech backends, `get_speech_backend` building the one a config names, and
+the `Utterance` a backend hands back to be played."""
+
 from zrb.llm.presentation.speech.backend.any_speech_backend import (
     AnySpeechBackend,
     SpeechServiceStopped,

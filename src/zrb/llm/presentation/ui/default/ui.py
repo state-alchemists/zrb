@@ -1,3 +1,11 @@
+"""The full-screen prompt_toolkit UI behind `zrb llm chat`.
+
+`UI` builds the application and the layout, then forwards each call to the part
+that does the work — lifecycle, output, confirmation, selection, message editing,
+agent picking, side question, key bindings, previous-message history. The chat
+loop and the slash commands are `BaseUI`'s.
+"""
+
 from __future__ import annotations
 
 import asyncio

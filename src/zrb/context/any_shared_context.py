@@ -1,3 +1,9 @@
+"""The session-wide context every task in a run reads.
+
+It holds the resolved inputs, envs, leftover arguments, xcom queues, the session
+log and the bound session, and it is where a template is rendered against those.
+State that belongs to one task is `AnyContext`'s."""
+
 from __future__ import annotations
 
 import sys

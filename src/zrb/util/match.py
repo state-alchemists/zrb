@@ -1,3 +1,10 @@
+"""Scoring a name against a typed pattern the way a fuzzy file finder does.
+
+Every whitespace- or path-separated token has to appear, in order; a token
+found as a subsequence still matches but scores worse, and one starting at a
+word boundary scores better. Ranking candidates by the score is the caller's.
+"""
+
 import os
 import re
 

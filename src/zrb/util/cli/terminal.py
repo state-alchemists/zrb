@@ -1,3 +1,10 @@
+"""The terminal's size, and whether a stream is really attached to one.
+
+`is_real_console` narrows Windows' `isatty`, which is true for any character
+device there; the size walks the standard streams, then the Windows console,
+before honouring `COLUMNS` and `LINES`.
+"""
+
 import os
 import shutil
 import sys

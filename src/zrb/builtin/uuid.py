@@ -1,3 +1,8 @@
+"""Tasks that generate and validate UUIDs, one version at a time.
+
+Generation uses the standard library's `uuid`. A version-specific validate task
+checks the shape and the version, and the generic one accepts any version."""
+
 import uuid
 
 from zrb.builtin.group import (

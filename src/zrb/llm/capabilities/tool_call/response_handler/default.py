@@ -1,3 +1,10 @@
+"""The reply to an approval prompt: yes, no, edit, or anything else.
+
+Anything unrecognised is a denial carrying what was typed, clamped to the handler's
+limit. Editing opens the argument editor, and a reply it cannot use asks again. Which
+handlers a tool gets, and in what order, is `ToolCallHandler`'s decision.
+"""
+
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable

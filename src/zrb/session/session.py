@@ -1,3 +1,9 @@
+"""One run of a task graph, and the state every task in it shares.
+
+It registers tasks and their contexts, keeps each task's status, decides which
+task may run next, and awaits the coroutines a run defers — readiness monitoring
+and actions alike. Persisting the run is `AnySessionStateLogger`'s."""
+
 from __future__ import annotations
 
 import asyncio

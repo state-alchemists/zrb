@@ -1,3 +1,9 @@
+"""Detecting the platforms that look like Linux but are not, where only the environment can tell.
+
+WSL and Termux answer `platform.system()` the same as any Linux; a caller
+choosing a clipboard or a shell asks these instead.
+"""
+
 import os
 
 

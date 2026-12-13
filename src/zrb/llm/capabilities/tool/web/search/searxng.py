@@ -1,3 +1,10 @@
+"""The SearXNG backend, and what to say when no server is running.
+
+Queries `CFG.SEARXNG_BASE_URL` and, on a refused or timed-out connection to the default
+localhost URL, names the command that starts one — mentioning Docker when it is
+missing. The shared error text and browser user agent live in `http_errors`.
+"""
+
 import subprocess
 
 import requests

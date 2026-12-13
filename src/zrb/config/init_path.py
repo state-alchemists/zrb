@@ -1,3 +1,9 @@
+"""Every init file from the filesystem root down to the working directory, outermost first.
+
+Loaded in this order, a nearer file is applied after a farther one and can
+override it.
+"""
+
 import os
 
 from zrb.config.config import CFG

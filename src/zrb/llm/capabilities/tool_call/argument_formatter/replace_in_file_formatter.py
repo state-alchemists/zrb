@@ -1,3 +1,9 @@
+"""An `Edit` call's arguments shown as a diff before it is approved.
+
+The diff is taken against the file as it is now, and `None` comes back whenever there is
+nothing to show, so the plain argument dump stands. Building the diff is `util`'s job.
+"""
+
 import asyncio
 import os
 from typing import TYPE_CHECKING

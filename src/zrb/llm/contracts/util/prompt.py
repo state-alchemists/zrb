@@ -1,3 +1,10 @@
+"""`@path` references: finding them, expanding them, and neutralizing them.
+
+`expand_prompt` turns each reference into its path plus an appendix carrying the content;
+`neutralize_references` keeps the path and drops the syntax, so text that is meant to be
+read cannot fetch a file when the prompt is composed.
+"""
+
 import os
 import re
 

@@ -1,3 +1,6 @@
+"""Speech-to-text backends, and `get_dictation_backend` building the one a config
+names."""
+
 from zrb.llm.presentation.dictation.backend.any_dictation_backend import (
     AnyDictationBackend,
 )

@@ -1,3 +1,10 @@
+"""The decorator that turns a function into a task.
+
+The decorated function becomes the action, so it takes the task context and
+returns whatever the task should produce, and the name it was defined under is
+rebound to the built task. Every parameter is passed through to `BaseTask`;
+building the task object yourself is `Task`'s form."""
+
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence

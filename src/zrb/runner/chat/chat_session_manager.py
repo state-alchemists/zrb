@@ -1,3 +1,11 @@
+"""The chat session registry: what one conversation holds, and the history listing behind the session list.
+
+`ChatSession` carries a session's queues, its task and its approval channel;
+the singleton manager creates, finds, removes and broadcasts to it. Running a
+message is `chat_session_runner`'s, and reading an approval answer is the
+channel's.
+"""
+
 from __future__ import annotations
 
 import asyncio

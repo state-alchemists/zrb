@@ -1,3 +1,11 @@
+"""The `zrb` entry point: configure logging, load every init source, then run the CLI.
+
+A source that fails is reported at the line in the user's code and the run goes
+on, unless `INIT_STRICT` is set. Warnings for a retired or mistyped setting and
+for a task the CLI will not offer are printed after the sources load, since a
+source may be what set or declared them.
+"""
+
 import logging
 import os
 import signal

@@ -1,3 +1,9 @@
+"""Git subtree add, pull and push, and the file that remembers each subtree.
+
+The record is a JSON file inside the repository, so a later pull knows which
+remote and branch a prefix came from without being told again. The git calls go
+through `zrb.git.commands`, and the models are `zrb.git.subtree_model`'s."""
+
 import json
 import os
 from collections.abc import Callable

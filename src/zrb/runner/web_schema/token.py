@@ -1,3 +1,5 @@
+"""The token pair handed out on login and refresh, and the body that asks for a refresh."""
+
 from pydantic import BaseModel
 
 

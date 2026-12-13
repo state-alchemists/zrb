@@ -1,3 +1,8 @@
+"""Tasks for the everyday git verbs: diff, commit, pull, push and branch pruning.
+
+Each collects its inputs, calls one function in `zrb.git.commands` and reports
+what changed. Subtrees are `git_subtree`'s and changelogs are `changelog`'s."""
+
 from zrb.builtin.group import git_branch_group, git_group
 from zrb.config.env_field import comma_list
 from zrb.context.any_context import AnyContext

@@ -1,3 +1,11 @@
+"""Wrapping a UI class as an entry in `llm_chat.ui_factories`.
+
+`create_ui_factory` builds the factory a task calls once per session: it merges
+the session's command lists and initial values into a fresh `UIConfig`, so a
+config shared between sessions is never written through. Choosing which UIs a
+session runs, and combining several, is `assembly.py`'s.
+"""
+
 from __future__ import annotations
 
 import dataclasses

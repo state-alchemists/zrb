@@ -1,3 +1,9 @@
+"""The serializable shape of one session's state.
+
+One model per level: a task's status, its history, the session itself, and a page
+of sessions. Building these from a live session is `Session.as_state_log`'s;
+writing and reading them is a state logger's."""
+
 from typing import Any
 
 from pydantic import BaseModel

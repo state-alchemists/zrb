@@ -1,3 +1,8 @@
+"""The directory checks and package command behind the zsh setup tasks.
+
+Both plugin managers are checked here, so a task can tell a machine without zsh
+from one without the framework it wants. Packages go through `common_input`."""
+
 import os
 
 from zrb.builtin.setup.common_input import get_install_packages_cmd

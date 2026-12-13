@@ -1,3 +1,9 @@
+"""Tasks for dice, a shuffle, and generated passwords, tokens and strings.
+
+Passwords and tokens come from `secrets`; the roll and the shuffle use `random`,
+because neither of them is a secret. Each task reads its length or count from an
+input and nothing is remembered between runs."""
+
 import random
 import secrets
 import string

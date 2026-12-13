@@ -1,3 +1,10 @@
+"""The approval contract: what a request carries, what an answer is, who answers.
+
+`ApprovalContext` holds what a channel needs to display, `ApprovalResult` converts
+to pydantic-ai's approved/denied types, and `AnyApprovalChannel` is the interface.
+Which backend answers — terminal, Telegram, web, a multiplex — is decided elsewhere.
+"""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

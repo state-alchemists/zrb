@@ -1,3 +1,10 @@
+"""`EnterWorktree`, `ExitWorktree` and `ListWorktrees`: a second checkout of a repo.
+
+A new worktree goes under `~/.zrb/wt/`, outside the checkout, so nothing inside the
+repository becomes a copy of the repo that every search then has to skip; resuming
+continues work in an existing linked one. Every git call runs under the sandbox policy.
+"""
+
 import hashlib
 import os
 from datetime import datetime

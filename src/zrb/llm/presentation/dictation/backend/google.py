@@ -1,3 +1,10 @@
+"""Dictation through Google Gemini, asked in words to transcribe.
+
+The PCM utterance is wrapped as WAV and sent with the instruction
+`LLM_DICTATION_TRANSCRIBE_PROMPT` holds by default. `google-genai` is imported on
+first use and a missing key is reported by name.
+"""
+
 from __future__ import annotations
 
 import asyncio

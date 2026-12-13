@@ -1,3 +1,10 @@
+"""Opening the user's editor on a value, and reading back what was written.
+
+The value goes to a temp file with the prompt above it, and the prompt line is
+cut from the result afterwards. The file is read as text, so an editor that
+wrote nothing usable raises instead of handing back an encoding of it.
+"""
+
 import os
 import subprocess
 import tempfile

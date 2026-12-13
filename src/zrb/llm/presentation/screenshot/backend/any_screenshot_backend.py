@@ -1,3 +1,11 @@
+"""The screenshot contract: one capture, the display names to offer, and the hint
+after a failure.
+
+`capture` answers an image or ``None`` and never raises, so a display that will not
+be grabbed fails the way an absent one does. Which program captures on which
+platform is `auto.py`'s.
+"""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

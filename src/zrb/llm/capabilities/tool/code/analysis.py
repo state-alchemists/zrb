@@ -1,3 +1,10 @@
+"""`AnalyzeCode`: answers a question about a directory of code with its own agent.
+
+Collects the files a pattern selects, takes LSP symbols and diagnostics first when it
+is asked to, fits each file's payload into a token budget, and runs the analysis agent
+over what is left, billed to this tool. One file's question is `AnalyzeFile`'s job.
+"""
+
 import asyncio
 import json
 import os

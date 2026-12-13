@@ -1,3 +1,11 @@
+"""Building the speech backend a config names.
+
+``auto`` picks the local engine this machine has; ``termux``, ``say``,
+``espeak-ng``, ``openai`` and ``gemini`` are built here from the resolved
+`SpeechConfig`, and any other name is looked for in `tts_registry` and run as a
+Pipecat service.
+"""
+
 from __future__ import annotations
 
 import shutil

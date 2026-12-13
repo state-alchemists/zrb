@@ -1,3 +1,11 @@
+"""The two skill tools: `ActivateSkill` and `SearchSkill`.
+
+Activation returns a skill body with its preloaded dependencies ahead of it, and says
+so when a preload does not resolve; the search filters the catalogue by name and
+description. Each is built per call, so a supplied `SkillManager` reaches the model.
+Finding skills on disk belongs to `skill.manager`.
+"""
+
 from typing import Annotated
 
 from pydantic import Field

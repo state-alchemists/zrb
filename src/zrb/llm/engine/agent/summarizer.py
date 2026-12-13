@@ -1,3 +1,10 @@
+"""Building the agents that summarize: one for a conversation, one for a message.
+
+Each is a plain `create_agent` on the configured small model with a prompt from
+`prompt_text`, and nothing more. Splitting a history into chunks and fitting the
+summary back into its cap are `engine/summarizer`'s.
+"""
+
 from typing import TYPE_CHECKING
 
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model

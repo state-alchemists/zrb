@@ -1,3 +1,6 @@
+"""`CustomCommand`, `ActionCommand`, and the resolver that dispatches a typed slash
+line to one."""
+
 from zrb.llm.orchestration.custom_command.action_command import ActionCommand
 from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand
 from zrb.llm.orchestration.custom_command.custom_command import CustomCommand

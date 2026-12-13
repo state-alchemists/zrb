@@ -1,3 +1,5 @@
+"""Turning a value-producing callable, synchronous or not, into an endless async stream."""
+
 import asyncio
 import inspect
 from collections.abc import AsyncIterable, Awaitable, Callable

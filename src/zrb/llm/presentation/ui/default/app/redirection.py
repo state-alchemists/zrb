@@ -1,3 +1,11 @@
+"""Redirecting the process's stdout and stderr into the chat's output pane.
+
+`GlobalStreamCapture` points FD 1 and 2 at a pipe for a session's length, so what
+a command prints lands in the transcript; `pause` hands them back to the terminal
+for a program that needs it. Reading the chat's own output, and drawing the pane,
+are `output.py`'s.
+"""
+
 import os
 import sys
 import threading

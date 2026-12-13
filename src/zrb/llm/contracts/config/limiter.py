@@ -1,3 +1,11 @@
+"""Context-window and rate limits for an LLM request, and the turn boundaries they cut on.
+
+`LLMLimiter` holds both; `get_run_llm_limiter` answers the run's own, or the process
+default. A binary attachment is counted as one fixed estimate so its bytes are not spent
+as text. `is_turn_start` and `remove_leading_output_returns` mark where a history may be
+sliced. Which model a call reaches belongs to `model_resolver`.
+"""
+
 import asyncio
 import time
 from collections import deque

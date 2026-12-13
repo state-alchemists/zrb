@@ -1,3 +1,10 @@
+"""Reading a task's input values out of typed arguments.
+
+An input takes its value from a `--flag`, then a positional, then a prompt,
+then its default; an unknown flag in CLI mode is refused here rather than
+reaching the task. Running the task belongs to `cli`.
+"""
+
 import os
 
 from zrb.context.shared_context import SharedContext

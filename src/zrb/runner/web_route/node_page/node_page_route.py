@@ -1,3 +1,9 @@
+"""`/ui/{path}`: the URL resolved to a task or group, access-checked, then rendered.
+
+A path that resolves to nothing is a 404 and a node the user may not see a
+403; the 404 says nothing about what the path nearly matched.
+"""
+
 import os
 from typing import TYPE_CHECKING
 

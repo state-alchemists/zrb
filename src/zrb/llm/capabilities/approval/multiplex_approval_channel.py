@@ -1,3 +1,10 @@
+"""Broadcasting one approval request to several channels and taking the first answer.
+
+A channel that raises cannot win the race: the watchdog denies only once every
+channel has finished without a result. `resolve_approval_channel` returns the lone
+channel, wraps two or more in the multiplex, and yields `None` when there are none.
+"""
+
 import asyncio
 import sys
 import traceback

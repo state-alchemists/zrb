@@ -1,3 +1,10 @@
+"""Speech from Gemini's text-to-speech, asked through `generateContent`.
+
+A sentence goes out with an instruction to read it, since a short line asked
+barely comes back answered instead of said, and the reply's base64 PCM is handed
+on as 24 kHz audio. A *wav_player* the user named plays every sentence instead.
+"""
+
 from __future__ import annotations
 
 import base64

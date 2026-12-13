@@ -1,3 +1,9 @@
+"""A trigger that publishes an event when the clock matches a cron expression.
+
+`schedule` is validated as a cron expression and matched against local time
+while the task waits. Publishing the event, the queue it lands in and the
+callbacks it fires are `BaseTrigger`'s."""
+
 import asyncio
 import datetime
 from typing import Unpack

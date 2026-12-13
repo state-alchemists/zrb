@@ -1,3 +1,11 @@
+"""Asking the summarizer model for a summary, with retries and chunking.
+
+`summarize_text_plain` sends text that fits the threshold in one call and splits
+the rest, folding the parts back together; each call's numbers are folded into
+the compaction's total and the request log. Building the agent is
+`engine/agent/summarizer.py`'s.
+"""
+
 import asyncio
 from typing import Any
 

@@ -1,3 +1,9 @@
+"""The inputs the setup tasks share: package manager, sudo, and target shells.
+
+Each default is worked out for the machine zrb is running on, so a prompt opens
+with the answer already filled in. Installing a package list is a command built
+here rather than a task, because every setup task needs one."""
+
 import sys
 
 from zrb.context.any_context import AnyContext

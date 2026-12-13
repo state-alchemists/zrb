@@ -1,3 +1,9 @@
+"""The three lists one diff yields: paths created, removed and updated.
+
+Plain data, filled by `get_diff` in `zrb.git.commands`, so a caller names a
+category instead of indexing a tuple."""
+
+
 class DiffResult:
     def __init__(
         self,

@@ -1,3 +1,10 @@
+"""The strings a finished command leaves behind.
+
+`output` is what the command wrote, `error` what it wrote to stderr, and `display`
+what was shown; they are kept apart so a caller reads the one it means instead of
+parsing a single blob."""
+
+
 class CmdResult:
     def __init__(self, output: str, error: str, display: str):
         """Hold the captured output of a finished command.

@@ -1,3 +1,10 @@
+"""The approval channel a web chat session drives: requests go out as broadcasts, answers arrive from a route.
+
+It owns the pending tool calls, the y/n/e answers, the edit mode an answer can
+put a call into, and which call an answer belongs to. Writing to the browser
+is `sse_stream`'s; the routes that take an answer are in `chat_api_route`.
+"""
+
 from __future__ import annotations
 
 import asyncio

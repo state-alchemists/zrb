@@ -1,3 +1,10 @@
+"""`GET /api/v1/task-inputs/{path}`: a task's inputs completed as a run would fill them.
+
+The `query` parameter carries the inputs already known, as JSON. An unknown
+path, a forbidden task and malformed JSON are each refused before a value is
+computed.
+"""
+
 import json
 from typing import TYPE_CHECKING
 

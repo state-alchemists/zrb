@@ -1,3 +1,5 @@
+"""The public surface of the remote inventory: hosts, targets, and both registries."""
+
 from zrb.remote.inventory import (
     Host,
     Inventory,

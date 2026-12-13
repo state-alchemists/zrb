@@ -1,3 +1,11 @@
+"""Reading, editing and dumping the YAML a task's inputs travel as.
+
+A dump renders multiline strings as blocks and drops a value YAML cannot carry
+losslessly; an edit addresses a dotted key path, or replaces the whole object
+when the path is empty. Parsing a value by YAML rules keeps a bare string a
+string.
+"""
+
 from functools import cache
 from typing import Any
 

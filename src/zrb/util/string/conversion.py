@@ -1,3 +1,10 @@
+"""Converting values and names into the shapes zrb's task names and settings take.
+
+The case conversions, the true/false vocabulary a setting accepts, a
+filename-safe form, stringification that keeps a dict or list readable, and the
+quoting a copied command needs on POSIX and on Windows.
+"""
+
 import json
 import os
 import re

@@ -1,3 +1,9 @@
+"""A callback that runs one task, fed from the event that fired it.
+
+The input and xcom mappings say which value comes from where, and a callback that
+fails is reported rather than allowed to fail the trigger. Firing the callbacks
+is `BaseTrigger`'s."""
+
 from __future__ import annotations
 
 import asyncio

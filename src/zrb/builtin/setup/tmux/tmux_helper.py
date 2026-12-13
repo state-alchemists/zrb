@@ -1,3 +1,8 @@
+"""The directory check and package command behind the tmux setup task.
+
+Packages are installed through `common_input`, so the same call works whichever
+package manager the user picked."""
+
 import os
 
 from zrb.builtin.setup.common_input import get_install_packages_cmd

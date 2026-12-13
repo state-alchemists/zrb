@@ -1,3 +1,11 @@
+"""The prompt_toolkit containers the default UI's screen is made of.
+
+`create_input_field`, `create_output_field` and `create_layout` build the input
+frame, the transcript and the HSplit around them; every panel but the completion
+menu docks into it rather than floating over the transcript. What the bars say is
+painted in `output_chrome.py`, from text the UI supplies.
+"""
+
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any, cast
 

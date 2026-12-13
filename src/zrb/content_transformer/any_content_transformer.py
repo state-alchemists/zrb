@@ -1,3 +1,9 @@
+"""A rewrite a scaffolder applies to the files it copies.
+
+Two methods: `match` says whether a file is this transformer's, and
+`transform_file` rewrites it in place when it is. The rules themselves are
+`ContentTransformer`'s."""
+
 from abc import ABC, abstractmethod
 
 from zrb.context.any_context import AnyContext

@@ -1,3 +1,9 @@
+"""`/api/v1/logout` on GET and POST: deletes both auth cookies and reports success.
+
+Nothing is revoked server-side, so a token copied elsewhere keeps verifying
+until it expires.
+"""
+
 from typing import TYPE_CHECKING
 
 from zrb.config.web_auth_config import WebAuthConfig

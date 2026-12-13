@@ -1,3 +1,10 @@
+"""Reading a hook's answer out of what the hook executor collected.
+
+Each `extract_*` takes the results of one event's hooks and answers the question
+that event asks — block or carry on, allow or deny, a rewritten tool input or
+output, context to add. Running the hooks is `capabilities/hook/execution`'s.
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

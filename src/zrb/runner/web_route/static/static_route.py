@@ -1,3 +1,10 @@
+"""The `/static` mount, and the refresh script rendered from a template.
+
+The script refreshes a third of the way into the access token lifetime; with
+auth off it is an inert comment, so a cached page still loads and asks for
+nothing.
+"""
+
 from pathlib import Path
 from typing import TYPE_CHECKING
 

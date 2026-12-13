@@ -1,3 +1,9 @@
+"""The error page, rendered at whatever status code it is given.
+
+The web routes fall back on it for a missing node, a forbidden one and an
+undefined path.
+"""
+
 from zrb.config.config import CFG
 from zrb.group.any_group import AnyGroup
 from zrb.runner.web_route.jinja_env import get_jinja_env

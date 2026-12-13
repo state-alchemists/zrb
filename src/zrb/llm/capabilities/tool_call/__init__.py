@@ -1,3 +1,9 @@
+"""The tool-call pipeline names re-exported, minus the one that would close a cycle.
+
+`replace_in_file_validation_policy` stays out: it reaches `zrb.llm.capabilities.tool`, whose
+init imports this package back. Import it from `tool_policy.replace_in_file_validation`.
+"""
+
 from zrb.llm.capabilities.tool_call.argument_formatter.replace_in_file_formatter import (
     replace_in_file_formatter,
 )

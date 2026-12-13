@@ -1,3 +1,11 @@
+"""The SerpApi backend: Google's results through one `serpapi.com` request.
+
+Takes its key, safe-search setting and language from `CFG` unless the call passes them.
+A failed request reports only the exception type and the host, because `requests`
+writes the prepared URL — the key on it — into its own message. Shared error text and
+the browser user agent live in `http_errors`.
+"""
+
 import requests
 
 from zrb.config.config import CFG

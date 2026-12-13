@@ -1,3 +1,10 @@
+"""A policy that approves only the shell commands it can name as read-only.
+
+A command holding a redirection, a pipe, a substitution or a second line goes on to the
+next policy. No git command is on the list, because the repository itself can configure
+programs that `git status` and `git diff` will run.
+"""
+
 import shlex
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any

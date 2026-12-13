@@ -1,3 +1,10 @@
+"""Building the screenshot backend a config names.
+
+``auto`` is the platform's chain, ``pillow`` its own grab, and any other name one
+capture program; all are built from the resolved `ScreenshotConfig`. A backend of
+your own is returned untouched.
+"""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING

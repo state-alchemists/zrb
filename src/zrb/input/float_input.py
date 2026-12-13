@@ -1,3 +1,8 @@
+"""The decimal-number input.
+
+The default is resolved as a float attribute, so a template or a callable is as
+good as a literal. Whole numbers are `IntInput`'s."""
+
 import html
 
 from zrb.attr.type import FloatAttr

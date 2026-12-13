@@ -1,3 +1,9 @@
+"""The Jinja environment the page templates render through, built on first use.
+
+Templates load from this directory and HTML output is autoescaped; one
+environment is shared by every route.
+"""
+
 from pathlib import Path
 
 import jinja2

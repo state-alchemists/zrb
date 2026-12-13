@@ -1,3 +1,10 @@
+"""`UIConfig`: a UI backend's own copy of its settings, read from `CFG` when built.
+
+Every command list defaults from its `CFG.LLM_UI_COMMAND_*` twin, and the helpers here
+map a setting name back to the field it feeds, so `/set` can reach a running session.
+Whether a UI honours a field is that UI's own business.
+"""
+
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields, replace
 

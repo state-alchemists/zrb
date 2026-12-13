@@ -1,3 +1,11 @@
+"""Three different questions about git, each answered by one bounded probe.
+
+`repository_root` names the repository, the same answer from any worktree of it, while
+`checkout_root` names the tree the caller stands in — what a path is relative to.
+`check_git_dir` and `is_inside_git_dir` answer only whether a work tree is there at all.
+Every probe times out at `CFG.LLM_GIT_CMD_TIMEOUT`.
+"""
+
 import os
 import subprocess
 from functools import lru_cache

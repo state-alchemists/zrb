@@ -1,3 +1,9 @@
+"""The app-wide 404 handler, which answers in the shape the caller asked for.
+
+A path under `/api` gets the framework's JSON error, and anything else the
+rendered error page, since a browser asked for HTML.
+"""
+
 from typing import TYPE_CHECKING
 
 from zrb.config.web_auth_config import WebAuthConfig

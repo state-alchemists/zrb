@@ -1,3 +1,11 @@
+"""The two prompt pieces that read files: the skill catalogue and the project's docs.
+
+`create_skill_replacements` fills the skill placeholders of the mandate. The
+project-context prompt finds the workspace's `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`
+and `README.md`, inlines the instruction files under a byte budget, and lists the
+rest. Which sections a prompt is built from, and in what order, belongs to `manager`.
+"""
+
 import os
 import re
 import stat

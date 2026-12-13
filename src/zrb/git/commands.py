@@ -1,3 +1,9 @@
+"""Thin wrappers over the `git` executable.
+
+Each function runs one command through `zrb.cmd.command.run_command`, reports
+through the print function it was given, and returns the answer it parsed —
+branch names, worktrees, changed paths. Subtree bookkeeping is `zrb.git.subtree`'s."""
+
 import os
 from collections.abc import Callable
 from typing import Any

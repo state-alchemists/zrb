@@ -1,3 +1,10 @@
+"""The `zrb llm chat` task: its declaration, and everything it carries.
+
+The inputs are declared here, and so are the tools, approval policies, response
+handlers, presentation features and custom commands the task is given before it
+is registered under `llm` and at the command root. The task class itself — turns,
+sessions, streaming — is `zrb.llm.orchestration.task.chat.task`'s."""
+
 import sys
 
 from zrb.attr.tpl import Tpl

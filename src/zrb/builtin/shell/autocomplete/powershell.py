@@ -1,3 +1,9 @@
+"""The `shell autocomplete powershell` task: print PowerShell's completion script.
+
+The script is built from the live CLI tree and the configured root command name
+is substituted into it. Nothing is written to disk, so the caller decides where
+it goes; the other shells are sibling modules, one each."""
+
 from zrb.builtin.group import shell_autocomplete_group
 from zrb.config.config import CFG
 from zrb.context.any_context import AnyContext
