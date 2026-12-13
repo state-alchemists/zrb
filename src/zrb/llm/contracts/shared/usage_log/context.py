@@ -31,6 +31,29 @@ def current_component() -> str:
     return _current_component.get()
 
 
+# Set while a run belongs to one member of its component rather than the
+# component as a whole: the hook that fired it, or the sub-agent that owns it.
+# The component says what kind of work a line accounts for; this says which one
+# of that kind, so a hook's tool rounds are filed under `memory-reviewer`
+# instead of under every hook at once.
+_current_caller: ContextVar[str] = ContextVar("usage_caller", default="")
+
+
+@contextmanager
+def usage_caller(caller: str) -> Iterator[None]:
+    """Name the caller every line written inside this block belongs to."""
+    token = _current_caller.set(caller)
+    try:
+        yield
+    finally:
+        _current_caller.reset(token)
+
+
+def current_caller() -> str:
+    """The caller a line written right now belongs to, or "" at the top."""
+    return _current_caller.get()
+
+
 def current_conversation_name() -> str:
     """The conversation a line written right now belongs to, or "".
 
