@@ -7,7 +7,8 @@ from zrb.config.web_auth_config import WebAuthConfig
 from zrb.context.shared_context import SharedContext
 from zrb.group.any_group import AnyGroup
 from zrb.runner.web_schema.session import NewSessionResponse
-from zrb.runner.web_util.task_lookup import create_error_response, find_task
+from zrb.runner.web_util.error_response import create_error_response
+from zrb.runner.web_util.task_lookup import find_task
 from zrb.runner.web_util.user import get_user_from_request
 from zrb.session.session import Session
 from zrb.session_state_log.session_state_log import SessionStateLog, SessionStateLogList
