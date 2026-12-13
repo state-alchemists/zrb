@@ -44,7 +44,7 @@ def demote_markdown_headers(md: str) -> str:
     return _adjust_markdown_headers(md, level_change=1)
 
 
-def make_markdown_section(header: str, content: str, as_code: bool = False) -> str:
+def create_markdown_section(header: str, content: str, as_code: bool = False) -> str:
     if content.strip() == "":
         return ""
     if as_code:

@@ -3,10 +3,10 @@ import os
 from zrb.attr.tpl import Tpl
 from zrb.builtin.group import setup_group
 from zrb.builtin.setup.asdf.asdf_helper import (
+    append_asdf_ps_config,
+    append_asdf_sh_config,
     check_inexist_asdf_dir,
     get_install_prerequisites_cmd,
-    setup_asdf_ps_config,
-    setup_asdf_sh_config,
 )
 from zrb.builtin.setup.common_input import (
     package_manager_input,
@@ -47,7 +47,7 @@ download_asdf = CmdTask(
 )
 def setup_asdf_on_bash(ctx: AnyContext) -> None:
     ctx.print("Configure asdf for bash")
-    setup_asdf_sh_config(os.path.expanduser(os.path.join("~", ".bashrc")))
+    append_asdf_sh_config(os.path.expanduser(os.path.join("~", ".bashrc")))
 
 
 @make_task(
@@ -58,7 +58,7 @@ def setup_asdf_on_bash(ctx: AnyContext) -> None:
 )
 def setup_asdf_on_zsh(ctx: AnyContext) -> None:
     ctx.print("Configure asdf for zsh")
-    setup_asdf_sh_config(os.path.expanduser(os.path.join("~", ".zshrc")))
+    append_asdf_sh_config(os.path.expanduser(os.path.join("~", ".zshrc")))
 
 
 @make_task(
@@ -69,7 +69,7 @@ def setup_asdf_on_zsh(ctx: AnyContext) -> None:
 )
 def setup_asdf_on_powershell(ctx: AnyContext) -> None:
     ctx.print("Configure asdf for powershell")
-    setup_asdf_ps_config(
+    append_asdf_ps_config(
         os.path.expanduser(os.path.join("~", ".config", "powershell", "profile.ps1"))
     )
 

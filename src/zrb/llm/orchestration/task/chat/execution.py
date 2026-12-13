@@ -335,7 +335,7 @@ class ChatExecution:
         # deferred, and a deferred part carries no capability tag of its own.
         register_tool_capabilities(cap_by_name)
 
-        _should_skip_approval = _make_should_skip_approval(
+        _should_skip_approval = _create_should_skip_approval(
             ctx, llm_chat_task, cap_by_name
         )
 
@@ -400,7 +400,7 @@ def _chat_tool_surface(
     return _surface
 
 
-def _make_should_skip_approval(ctx, llm_chat_task, cap_by_name):
+def _create_should_skip_approval(ctx, llm_chat_task, cap_by_name):
     """Build the predicate deciding whether a tool call skips approval.
 
     The skeleton is shared with a bare `LLMTask`; what differs is the last
@@ -417,7 +417,7 @@ def _yolo_skip_decision(ctx, llm_chat_task, tool_def, args=None) -> bool:
     """Whether YOLO covers this call; the xcom holds a bool or a frozenset of names.
 
     A hard ask never reaches here: the caller refuses to skip one before asking
-    this (see `_make_should_skip_approval`).
+    this (see `_create_should_skip_approval`).
     """
     yolo_xcom_key = llm_chat_task.ui_config.yolo_xcom_key
     if yolo_xcom_key not in ctx.xcom:

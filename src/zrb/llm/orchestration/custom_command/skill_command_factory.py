@@ -31,7 +31,7 @@ def _get_skill_custom_commands(skill_manager: SkillManager) -> list[AnyCustomCom
         description = skill.description
         if skill.argument_hint:
             description = f"{skill.description} {skill.argument_hint}"
-        prompt_with_companions = _build_prompt(skill_manager, skill, content)
+        prompt_with_companions = _create_prompt(skill_manager, skill, content)
         commands.append(
             CustomCommand(
                 command=f"/{skill.name}",
@@ -43,7 +43,7 @@ def _get_skill_custom_commands(skill_manager: SkillManager) -> list[AnyCustomCom
     return commands
 
 
-def _build_prompt(skill_manager: SkillManager, skill: Skill, content: str) -> str:
+def _create_prompt(skill_manager: SkillManager, skill: Skill, content: str) -> str:
     """The skill body with any `preload:` dependencies ahead of it."""
     preloaded, problems = resolve_preload(skill_manager, skill)
     blocks = [

@@ -3,7 +3,7 @@ import re
 
 from zrb.config.config import CFG
 from zrb.util.file import list_files, read_file
-from zrb.util.markdown import make_markdown_section
+from zrb.util.markdown import create_markdown_section
 
 
 def expand_prompt(prompt: str) -> str:
@@ -30,7 +30,7 @@ def expand_prompt(prompt: str) -> str:
             continue
         parts.append(f"`{path_ref}` (see Appendix)")
         appendix_entries.append(
-            make_markdown_section(
+            create_markdown_section(
                 header or "",
                 content=content or "",
                 as_code=True,
@@ -40,7 +40,7 @@ def expand_prompt(prompt: str) -> str:
     parts.append(prompt[last_idx:])
     new_prompt = "".join(parts)
     if appendix_entries:
-        new_prompt += make_markdown_section("Appendix", "\n\n".join(appendix_entries))
+        new_prompt += create_markdown_section("Appendix", "\n\n".join(appendix_entries))
     return new_prompt
 
 

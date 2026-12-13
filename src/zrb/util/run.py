@@ -13,6 +13,16 @@ async def run_async(value: Any) -> Any:
     return value
 
 
+def has_failed(task: "asyncio.Task[Any]") -> bool:
+    """Whether *task* ended by raising.
+
+    A cancellation is not a failure here: the waiter that cancelled it knows
+    why. A caller that must also stop on a cancellation asks for that
+    separately, because the answer depends on who cancelled and why.
+    """
+    return task.done() and not task.cancelled() and task.exception() is not None
+
+
 async def gather_isolated(*coros: Any) -> list[Any]:
     """Gather coros, letting every sibling settle before surfacing an error.
 

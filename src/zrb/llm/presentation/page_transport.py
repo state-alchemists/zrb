@@ -69,11 +69,11 @@ def get_page_transport() -> "AnyPageTransport | None":
         _built_in, _built_in_url = None, None
         return None
     if _built_in is None or _built_in_url != url:
-        _built_in, _built_in_url = _build_face_server_transport(url), url
+        _built_in, _built_in_url = _create_face_server_transport(url), url
     return _built_in
 
 
-def _build_face_server_transport(url: str) -> "AnyPageTransport":
+def _create_face_server_transport(url: str) -> "AnyPageTransport":
     """The built-in transport for *url*, imported where it is built.
 
     The module that builds the three stream classes imports the microphone, the

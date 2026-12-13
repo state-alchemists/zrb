@@ -49,7 +49,7 @@ def record_judge_note(
     _pending[tool_call_id] = (level, reason, facts)
 
 
-def discard_judge_note(tool_call_id: str | None) -> None:
+def remove_judge_note(tool_call_id: str | None) -> None:
     """Drop the record once the call has its verdict, or will never be asked."""
     if tool_call_id is None:
         return

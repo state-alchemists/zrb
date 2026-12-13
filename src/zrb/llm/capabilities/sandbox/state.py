@@ -11,6 +11,7 @@ from zrb.llm.capabilities.sandbox.policy import (
     SandboxPolicy,
     resolve_sandbox_policy_from_config,
 )
+from zrb.llm.capabilities.session_switch import get_session_switch
 from zrb.llm.contracts.shared.agent_state import get_current_ui
 from zrb.util.contextvar_scope import scoped
 
@@ -49,14 +50,8 @@ def get_effective_sandbox_policy() -> SandboxPolicy:
 
 
 def sandbox_override_of(ui: object) -> bool | None:
-    """A UI's `/sandbox` choice, or None when it never made one.
-
-    `getattr` plus the ``isinstance`` filter rather than a plain attribute
-    read: a headless UI need not carry the tools role, and a stand-in's
-    auto-created attribute is a mock, not a decision.
-    """
-    value = getattr(getattr(ui, "tools", None), "sandbox_override", None)
-    return value if isinstance(value, bool) else None
+    """A UI's `/sandbox` choice, or None when it never made one."""
+    return get_session_switch(ui, "sandbox_override")
 
 
 def sandbox_run_policy_of(ui: object) -> bool | None:

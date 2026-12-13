@@ -727,7 +727,7 @@ class Speaker:
         if is_restart_pending:
             self.restart_backends()
         if self._backends is None:
-            backends = self._build_backends()
+            backends = self._create_backends()
             with self._lock:
                 self._backends = backends
                 self._owned_backends = [
@@ -737,7 +737,7 @@ class Speaker:
                 ]
         return self._backends
 
-    def _build_backends(self) -> list[AnySpeechBackend]:
+    def _create_backends(self) -> list[AnySpeechBackend]:
         """The backends that speak a sentence, the configured one first."""
         config = self._config
         requested = get_speech_backend(config.backend or "auto", config)
