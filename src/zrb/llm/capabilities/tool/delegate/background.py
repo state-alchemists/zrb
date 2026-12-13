@@ -30,8 +30,9 @@ from zrb.llm.contracts.shared.ambient_state import (
     get_session_ownership_key,
 )
 from zrb.llm.contracts.shared.shell_cut import (
+    WaitEnding,
     interrupted_notice,
-    is_cut_while_waiting,
+    wait_for_ending,
     wait_notice,
 )
 from zrb.llm.presentation.ui.buffered.ui import BufferedUI
@@ -110,11 +111,17 @@ class _BackgroundRegistry:
         task = self._tasks.get(handle)
         if task is not None and not task.done() and wait > 0:
             capped = min(wait, CFG.LLM_BACKGROUND_WAIT_MAX)
-            was_cut = await is_cut_while_waiting({task}, capped)
-            # The sub-agent can settle as the cut lands, or while the cut's own
+            ui = get_current_ui()
+            queued = ui.input.wait_for_queued_message() if ui is not None else None
+            ending = await wait_for_ending({task}, capped, queued)
+            # The sub-agent can settle as the wait ends, or while the wait's own
             # tasks are reaped: `poll` below consumes a finished handle, so the
             # notice must not send the model back to this one.
-            if was_cut and not task.done():
+            if ending is WaitEnding.CEILING and not task.done():
+                # The poll alone leaves the model believing it waited the time
+                # it asked for; the notice says what the wait actually held.
+                return f"{self.poll(handle)}\n{wait_notice(wait, capped)}"
+            if ending is not WaitEnding.EXITED and not task.done():
                 return (
                     interrupted_notice(
                         f"GetDelegationResult(handle='{handle}', wait=N)"
@@ -122,10 +129,6 @@ class _BackgroundRegistry:
                     + "\n\n"
                     + self.poll(handle)
                 )
-            if not task.done():
-                # The poll alone leaves the model believing it waited the time
-                # it asked for; the notice says what the wait actually held.
-                return f"{self.poll(handle)}\n{wait_notice(wait, capped)}"
         return self.poll(handle)
 
     def _consume(self, handle: str) -> tuple[asyncio.Task | None, BufferedUI | None]:
@@ -178,6 +181,18 @@ class _BackgroundRegistry:
             status = "failed"
 
         return f"[{handle}] {status}:\n\n{prefix}{body}"
+
+    def has_live_handle(self, owner: str = "") -> bool:
+        """Whether a delegation *owner* started is still running.
+
+        A finished-but-uncollected task is not live: its result is waiting to be
+        read, which is a turn's next step rather than work still in flight.
+        """
+        return any(
+            not task.done()
+            for handle, task in self._tasks.items()
+            if not owner or self._owners.get(handle, "") == owner
+        )
 
     def cancel_all(self, owner: str = "") -> None:
         """Cancel outstanding background tasks: every one, or only *owner*'s.

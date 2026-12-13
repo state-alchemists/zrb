@@ -1022,6 +1022,14 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
         """The queue submissions land on: the `MultiUI` parent's, else own."""
         return self._base_messaging.effective_message_queue
 
+    async def wait_for_queued_message(self) -> None:
+        """Return when a message is queued; see `AnyUIInput`."""
+        await self.effective_message_queue.wait_for_an_item()
+
+    def has_queued_message(self) -> bool:
+        """Whether the user's words are waiting for a turn to read them."""
+        return bool(self.effective_message_queue.pending())
+
     @property
     def queued_message_count(self) -> int:
         """Messages waiting for the current turn to finish."""

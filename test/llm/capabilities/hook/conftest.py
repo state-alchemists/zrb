@@ -92,6 +92,7 @@ async def _stop(
     run_scope="run-1",
     nested_run=False,
     turn_id=None,
+    queued_message=False,
 ):
     return await manager.execute_hooks(
         HookEvent.STOP,
@@ -103,6 +104,7 @@ async def _stop(
             "run_scope": run_scope,
             "nested_run": nested_run,
             "turn_id": turn_id,
+            "queued_message": queued_message,
         },
         stop_hook_active=stop_hook_active,
     )

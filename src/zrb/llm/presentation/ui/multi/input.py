@@ -149,6 +149,14 @@ class MultiUIInput(MultiUIStreaming, MultiUITurnControl):
         for child in self._uis:
             child.display.remove_echo(entry)
 
+    async def wait_for_queued_message(self) -> None:
+        """Return when a child's message is queued; see `AnyUIInput`."""
+        await self._message_queue.wait_for_an_item()
+
+    def has_queued_message(self) -> bool:
+        """Whether the user's words are waiting for a turn to read them."""
+        return bool(self._message_queue.pending())
+
     def submit_message_now(
         self,
         user_message: str,

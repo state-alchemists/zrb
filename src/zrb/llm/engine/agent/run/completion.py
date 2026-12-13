@@ -14,6 +14,7 @@ from zrb.llm.contracts.shared.agent_state import (
     AnyToolConfirmation,
     current_answer_presenter,
     get_current_agent_run_scope,
+    get_current_ui,
 )
 from zrb.llm.contracts.shared.usage_log import (
     ContextComposition,
@@ -294,6 +295,19 @@ def _present_answer(
         presenter(answer)
 
 
+def _has_queued_message() -> bool:
+    """Whether a message is queued and no turn has read it yet.
+
+    A turn that ends with the user's words still queued is waiting, not
+    unfinished: the next turn reads them, so a judge asked to rule on this one
+    would rule on an answer already superseded. A run with no UI has no queue.
+    """
+    ui = get_current_ui()
+    if ui is None:
+        return False
+    return ui.input.has_queued_message()
+
+
 async def _finish_turn(
     cursor: TurnCursor,
     extension_state: ExtensionState,
@@ -338,6 +352,10 @@ async def _finish_turn(
             "turn_ended_at": datetime.now().astimezone().isoformat(),
             "nested_run": nested_run,
             "memory_due": is_memory_due_for_turn(),
+            # Read here, where the UI is still in context: the finish gate runs
+            # in a pool thread whose context carries no UI on purpose, so a gate
+            # that asked the UI itself would always answer "nothing queued".
+            "queued_message": _has_queued_message(),
         },
         stop_hook_active=extension_state.block_count > 0,
         last_assistant_message=(

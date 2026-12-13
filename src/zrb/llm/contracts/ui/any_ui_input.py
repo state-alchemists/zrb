@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any
 
@@ -52,6 +53,26 @@ class AnyUIInput(ABC):
         A message already read, or whose turn started, is beyond recall, and a UI
         that keeps no queue has nothing to take back: both leave it alone.
         """
+
+    async def wait_for_queued_message(self) -> None:
+        """Return when a message is waiting to be read; keep waiting otherwise.
+
+        A blocked `MonitorProcess(wait)` watches this, so the user's words end a
+        wait that would otherwise hold the turn until its ceiling. A UI that
+        keeps no queue has nothing to report: this never returns, and the wait
+        goes on to its own ending.
+        """
+        await asyncio.Event().wait()
+
+    def has_queued_message(self) -> bool:
+        """Whether a message is queued and no turn has read it yet.
+
+        A turn that ends with the user's words still queued is waiting, not
+        unfinished: the next turn reads them, so a judge asked to rule on this
+        one is ruling on an answer already superseded. A UI that keeps no queue
+        says no.
+        """
+        return False
 
     @abstractmethod
     def send_queued_messages_now(self) -> DeliveryReport:

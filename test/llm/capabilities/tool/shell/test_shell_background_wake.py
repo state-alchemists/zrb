@@ -34,6 +34,13 @@ class _RecordingUI:
     def withdraw_message(self, user_message, source):
         self.withdrawn.append((user_message, source))
 
+    async def wait_for_queued_message(self):
+        """Nobody types during these tests: only the process ending is news."""
+        await asyncio.Event().wait()
+
+    def has_queued_message(self):
+        return False
+
 
 @pytest.fixture
 def ui():
@@ -190,7 +197,9 @@ async def test_a_command_stopped_at_its_deadline_is_reported(ui, monkeypatch):
     await _until(lambda: ui.messages)
 
     ((message, _),) = ui.messages
-    assert f"Background process {handle} finished" in message
+    # A deadline stop is not a finish, and the wake-up says so. The code is not
+    # asserted: it is negative here and positive on Windows.
+    assert f"Background process {handle} was stopped (exit " in message
     await registry.cancel_all()
 
 

@@ -159,6 +159,17 @@ class MessageQueue(asyncio.Queue):
                 return self.get_nowait()
             await asyncio.sleep(delay)
 
+    async def wait_for_an_item(self) -> None:
+        """Return once at least one entry is queued; takes nothing off the queue.
+
+        The event is set on insert and cleared only when the queue empties, so a
+        queue that already holds something returns at once. A blocked
+        `MonitorProcess(wait)` watches this: the user's words are the reason to
+        stop waiting, and reading them stays the turn's business at its next
+        model request.
+        """
+        await self._has_items.wait()
+
     def _get_paste_settle_delay(self, entry: QueuedMessage) -> float:
         """Seconds left before *entry* is past the paste-merge window."""
         window_ms = CFG.LLM_UI_PASTE_MERGE_WINDOW

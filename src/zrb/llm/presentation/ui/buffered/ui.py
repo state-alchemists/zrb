@@ -106,6 +106,18 @@ class BufferedUI(UIStateDefaultsMixin, AnyUI, AnyUIDisplay):
         """The UI this buffer flushes to (the parent agent's UI)."""
         return self._wrapped
 
+    async def wait_for_queued_message(self) -> None:
+        """Return when the parent session has a message; see `AnyUIInput`.
+
+        A sub-agent runs inside the parent's turn, so the words that should end
+        a blocked wait are the parent session's, not the buffer's.
+        """
+        await self._wrapped.input.wait_for_queued_message()
+
+    def has_queued_message(self) -> bool:
+        """Whether the parent session's words are waiting to be read."""
+        return bool(self._wrapped.input.has_queued_message())
+
     @property
     def is_local(self) -> bool:
         """Whether the wrapped UI's user sits at this machine."""
