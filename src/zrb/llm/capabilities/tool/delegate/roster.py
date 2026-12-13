@@ -9,6 +9,7 @@ from pydantic import Field
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission import Capability, tag
+from zrb.llm.capabilities.tool.delegate.delegatable import get_delegatable_agents
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
 from zrb.llm.contracts.shared.delegation_api import default_sub_agent_manager
 from zrb.llm.contracts.util.roster import cap_items, search_roster
@@ -37,7 +38,7 @@ def create_search_agent_tool(
         ] = "",
         purpose: Purpose = "",
     ) -> str:
-        agents = _sort_agents(_get_delegatable_agents(sub_agent_manager))
+        agents = _sort_agents(get_delegatable_agents(sub_agent_manager))
         return search_roster(agents, query) or _format_no_agent_match_message(query)
 
     setattr(search_agent, "zrb_is_delegate_tool", True)
@@ -59,7 +60,7 @@ def agent_roster_doc(sub_agent_manager: SubAgentManagerAPI) -> str:
 
     Capped by ``LLM_MAX_AGENTS_IN_ROSTER``; the overflow points to ``SearchAgent``.
     """
-    agents = _get_delegatable_agents(sub_agent_manager)
+    agents = get_delegatable_agents(sub_agent_manager)
     if not agents:
         return "- No sub-agents found."
     agents = _sort_agents(agents)
@@ -74,7 +75,7 @@ def agent_not_found_message(
     agent_name: str, sub_agent_manager: SubAgentManagerAPI
 ) -> str:
     """Error text for an unknown `agent_name`, with the closest match and the valid names."""
-    names = [a.name for a in _sort_agents(_get_delegatable_agents(sub_agent_manager))]
+    names = [a.name for a in _sort_agents(get_delegatable_agents(sub_agent_manager))]
     if not names:
         return (
             f"Sub-agent '{agent_name}' not found: no sub-agents are registered. "
@@ -90,23 +91,6 @@ def agent_not_found_message(
         f"[SYSTEM SUGGESTION]: Available agents are: {', '.join(shown)}{more}. "
         "Call again with one of these exact names, or do the work yourself."
     )
-
-
-def _get_delegatable_agents(sub_agent_manager: SubAgentManagerAPI) -> list:
-    """Agents the current permission policy permits delegating to."""
-    # lazy: tests patch zrb.llm.capabilities.permission.get_effective_policy; hoisting bypasses the mock
-    from zrb.llm.capabilities.permission import DENY, get_effective_policy
-
-    agents = sub_agent_manager.scan()
-    policy = get_effective_policy()
-    if policy is None:
-        return agents
-    return [
-        a
-        for a in agents
-        if policy.decide("DelegateToAgent", Capability.DELEGATE, {"agent_name": a.name})
-        != DENY
-    ]
 
 
 def _sort_agents(agents: list) -> list:
