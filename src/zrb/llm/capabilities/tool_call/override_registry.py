@@ -25,7 +25,7 @@ def record_override(
     _pending[tool_call_id] = (original_args, override_args)
 
 
-def discard_override(tool_call_id: str) -> None:
+def remove_override(tool_call_id: str) -> None:
     """Drop a recorded override for a call that will never execute."""
     _pending.pop(tool_call_id, None)
 

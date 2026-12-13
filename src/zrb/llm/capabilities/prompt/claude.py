@@ -11,7 +11,7 @@ from zrb.llm.capabilities.skill.manager import Skill, SkillManager
 from zrb.llm.contracts.util.prompt import get_path_references, neutralize_references
 from zrb.llm.contracts.util.roster import cap_items
 from zrb.util.dir_search import split_config_dir_patterns
-from zrb.util.markdown import make_markdown_section
+from zrb.util.markdown import create_markdown_section
 
 
 def create_skill_replacements(
@@ -72,8 +72,8 @@ def _format_active_skills(
         if not (skill and skill.model_invocable):
             continue
         content = skill_manager.get_skill_content(name) or skill.description
-        parts.append(make_markdown_section(name, content))
-    return make_markdown_section("Active Skills (Fully Loaded)", "\n\n".join(parts))
+        parts.append(create_markdown_section(name, content))
+    return create_markdown_section("Active Skills (Fully Loaded)", "\n\n".join(parts))
 
 
 def create_project_context_prompt():  # noqa: C901 -- closure-inflated factory; radon score <= 4
@@ -157,7 +157,7 @@ def create_project_context_prompt():  # noqa: C901 -- closure-inflated factory; 
         context_message = "\n".join(parts)
         return next_handler(
             ctx,
-            f"{current_prompt}\n\n{make_markdown_section('Project Context', context_message)}",
+            f"{current_prompt}\n\n{create_markdown_section('Project Context', context_message)}",
         )
 
     return project_context

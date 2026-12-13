@@ -58,6 +58,23 @@ class UIMessageEditing:
         self._previous_recall_index: int | None = None
         self._previous_recall_draft: str = ""
 
+    async def edit_in_editor(self, event: "KeyPressEvent") -> None:
+        """Hand the draft to the user's editor and put it back in the prompt.
+
+        The draft is not sent: Enter still does that, so the editor is a place
+        to write, not a second way to submit. An unchanged file leaves the
+        prompt and its cursor exactly where they were.
+        """
+        # lazy: zrb internal (heavy via transitive) — edit_util reaches zrb.util.yaml
+        from zrb.llm.capabilities.tool_call.edit_util import edit_text_via_editor
+
+        buffer = event.current_buffer
+        edited = await edit_text_via_editor(self._ui, buffer.text)
+        if edited is None:
+            return
+        buffer.text = edited
+        buffer.cursor_position = len(edited)
+
     @property
     def queued_edit_entry(self) -> QueuedMessage | None:
         """The still-queued message currently recalled for editing, if any."""

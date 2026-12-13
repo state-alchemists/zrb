@@ -27,10 +27,8 @@ if TYPE_CHECKING:
 
 # Repaint cadences for the default UI's own loop. Fast while something is
 # happening on screen — the working dots, a confirmation waiting — and slow
-# when it is still, where the interval is `LLM_UI_REFRESH_INTERVAL`. That knob
-# used to be prompt-toolkit's own `refresh_interval`, which repainted the whole
-# screen twice a second whether or not anything had changed; it is this wait
-# now, so an install still seeing repaint artifacts can shorten it from the env.
+# when it is still, where the interval is `LLM_UI_REFRESH_INTERVAL`, floored at
+# the active cadence below so a mistyped zero cannot spin the loop.
 _ACTIVE_REPAINT_SECONDS = 0.25
 
 

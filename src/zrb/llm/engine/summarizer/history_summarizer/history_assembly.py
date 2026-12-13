@@ -18,7 +18,7 @@ from zrb.llm.engine.summarizer.verbatim_archive import (
     conversation_key,
 )
 from zrb.util.cli.style import stylize_warning
-from zrb.util.markdown import make_markdown_section
+from zrb.util.markdown import create_markdown_section
 
 if TYPE_CHECKING:
 
@@ -218,7 +218,7 @@ def _create_verbatim_tail_model_request(text: str) -> "ModelMessage":
 
     return ModelRequest(
         parts=[
-            UserPromptPart(content=make_markdown_section(_VERBATIM_TAIL_HEADER, text))
+            UserPromptPart(content=create_markdown_section(_VERBATIM_TAIL_HEADER, text))
         ]
     )
 

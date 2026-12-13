@@ -3,19 +3,13 @@
 from __future__ import annotations
 
 from zrb.config.config import CFG
+from zrb.llm.capabilities.session_switch import get_session_switch
 from zrb.llm.contracts.shared.agent_state import get_current_ui
 
 
 def judge_override_of(ui: object) -> bool | None:
-    """A UI's `/judge` choice, or None when it never made one.
-
-    `getattr` plus the ``isinstance`` filter rather than a plain attribute
-    read, for the reason the sandbox switch has: a headless UI need not carry
-    the tools role, and a stand-in's auto-created attribute is a mock, not a
-    decision.
-    """
-    value = getattr(getattr(ui, "tools", None), "judge_override", None)
-    return value if isinstance(value, bool) else None
+    """A UI's `/judge` choice, or None when it never made one."""
+    return get_session_switch(ui, "judge_override")
 
 
 def is_shell_judge_enabled_for(ui: object) -> bool:

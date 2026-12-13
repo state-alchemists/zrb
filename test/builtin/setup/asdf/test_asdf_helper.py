@@ -5,10 +5,10 @@ import tempfile
 from unittest.mock import MagicMock, patch
 
 from zrb.builtin.setup.asdf.asdf_helper import (
+    append_asdf_ps_config,
+    append_asdf_sh_config,
     check_inexist_asdf_dir,
     get_install_prerequisites_cmd,
-    setup_asdf_ps_config,
-    setup_asdf_sh_config,
 )
 
 
@@ -86,66 +86,66 @@ def test_check_inexist_asdf_dir_not_exists():
             assert result is True
 
 
-def test_setup_asdf_sh_config_creates_file():
+def test_append_asdf_sh_config_creates_file():
     """Create the shell config file when absent."""
     with tempfile.TemporaryDirectory() as tmpdir:
         file_path = os.path.join(tmpdir, ".bashrc")
-        setup_asdf_sh_config(file_path)
+        append_asdf_sh_config(file_path)
         assert os.path.isfile(file_path)
 
 
-def test_setup_asdf_sh_config_adds_config():
+def test_append_asdf_sh_config_adds_config():
     """Add the asdf shell config block."""
     with tempfile.TemporaryDirectory() as tmpdir:
         file_path = os.path.join(tmpdir, ".bashrc")
-        setup_asdf_sh_config(file_path)
+        append_asdf_sh_config(file_path)
         with open(file_path, "r") as f:
             content = f.read()
         assert '. "$HOME/.asdf/asdf.sh"' in content
 
 
-def test_setup_asdf_sh_config_does_not_duplicate():
-    """Test setup_asdf_sh_config does not add duplicate config."""
+def test_append_asdf_sh_config_does_not_duplicate():
+    """Test append_asdf_sh_config does not add duplicate config."""
     with tempfile.TemporaryDirectory() as tmpdir:
         file_path = os.path.join(tmpdir, ".bashrc")
-        setup_asdf_sh_config(file_path)
-        setup_asdf_sh_config(file_path)  # Call twice
+        append_asdf_sh_config(file_path)
+        append_asdf_sh_config(file_path)  # Call twice
         with open(file_path, "r") as f:
             content = f.read()
         # Should only appear once
         assert content.count('. "$HOME/.asdf/asdf.sh"') == 1
 
 
-def test_setup_asdf_sh_config_preserves_existing_content():
-    """Test setup_asdf_sh_config preserves existing file content."""
+def test_append_asdf_sh_config_preserves_existing_content():
+    """Test append_asdf_sh_config preserves existing file content."""
     with tempfile.TemporaryDirectory() as tmpdir:
         file_path = os.path.join(tmpdir, ".bashrc")
         # Create file with existing content
         with open(file_path, "w") as f:
             f.write("export PATH=$PATH:/usr/local/bin\n")
-        setup_asdf_sh_config(file_path)
+        append_asdf_sh_config(file_path)
         with open(file_path, "r") as f:
             content = f.read()
         assert "export PATH=$PATH:/usr/local/bin" in content
         assert '. "$HOME/.asdf/asdf.sh"' in content
 
 
-def test_setup_asdf_ps_config_adds_config():
-    """Test setup_asdf_ps_config adds PowerShell config to file."""
+def test_append_asdf_ps_config_adds_config():
+    """Test append_asdf_ps_config adds PowerShell config to file."""
     with tempfile.TemporaryDirectory() as tmpdir:
         file_path = os.path.join(tmpdir, "profile.ps1")
-        setup_asdf_ps_config(file_path)
+        append_asdf_ps_config(file_path)
         with open(file_path, "r") as f:
             content = f.read()
         assert '. "$HOME/.asdf/asdf.ps1"' in content
 
 
-def test_setup_asdf_ps_config_does_not_duplicate():
-    """Test setup_asdf_ps_config does not add duplicate config."""
+def test_append_asdf_ps_config_does_not_duplicate():
+    """Test append_asdf_ps_config does not add duplicate config."""
     with tempfile.TemporaryDirectory() as tmpdir:
         file_path = os.path.join(tmpdir, "profile.ps1")
-        setup_asdf_ps_config(file_path)
-        setup_asdf_ps_config(file_path)  # Call twice
+        append_asdf_ps_config(file_path)
+        append_asdf_ps_config(file_path)  # Call twice
         with open(file_path, "r") as f:
             content = f.read()
         # Should only appear once

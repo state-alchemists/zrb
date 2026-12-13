@@ -16,9 +16,9 @@ def check_inexist_asdf_dir(_: AnyContext):
     return not os.path.isdir(asdf_dir)
 
 
-def setup_asdf_sh_config(file_path: str):
+def append_asdf_sh_config(file_path: str):
     append_config_block_if_missing(file_path, '. "$HOME/.asdf/asdf.sh"')
 
 
-def setup_asdf_ps_config(file_path: str):
+def append_asdf_ps_config(file_path: str):
     append_config_block_if_missing(file_path, '. "$HOME/.asdf/asdf.ps1"')

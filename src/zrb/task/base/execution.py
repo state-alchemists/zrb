@@ -13,7 +13,7 @@ from zrb.context.any_context import AnyContext, current_ctx
 from zrb.session.any_session import AnySession
 from zrb.util.attr import get_bool_attr
 from zrb.util.exception import exception_summary
-from zrb.util.run import gather_fail_fast, gather_isolated, run_async
+from zrb.util.run import gather_fail_fast, gather_isolated, has_failed, run_async
 from zrb.xcom.xcom import Xcom
 
 if TYPE_CHECKING:
@@ -453,21 +453,17 @@ async def _has_action_failed_by_readiness(
     checks = asyncio.ensure_future(gather_fail_fast(*readiness_check_coros))
     try:
         await asyncio.wait([checks, action_coro], return_when=asyncio.FIRST_COMPLETED)
-        if _has_failed(action_coro):
+        if has_failed(action_coro):
             return True
         try:
             await checks
         except Exception:
-            if _has_failed(action_coro):
+            if has_failed(action_coro):
                 return True
             raise
-        return _has_failed(action_coro)
+        return has_failed(action_coro)
     finally:
         # Also consumes a failure the checks finished with, which the action's
         # failure took precedence over.
         checks.cancel()
         await asyncio.gather(checks, return_exceptions=True)
-
-
-def _has_failed(task: "asyncio.Task[object]") -> bool:
-    return task.done() and not task.cancelled() and task.exception() is not None

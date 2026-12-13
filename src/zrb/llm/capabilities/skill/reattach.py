@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from zrb.config.config import CFG
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.shared.message_text import message_content_text
-from zrb.util.markdown import make_markdown_section
+from zrb.util.markdown import create_markdown_section
 
 if TYPE_CHECKING:
     from zrb.llm.engine.agent.types import ModelMessage
@@ -215,7 +215,7 @@ def create_reattach_message(
     _log_decision(dropped, present, candidates, rendered, total, unknown)
     if not rendered:
         return None
-    content = make_markdown_section(
+    content = create_markdown_section(
         REATTACH_HEADER, "\n\n".join(text for _, text in rendered)
     )
     if not content.strip():

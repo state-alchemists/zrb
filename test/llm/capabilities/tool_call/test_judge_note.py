@@ -7,10 +7,10 @@ from zrb.llm.capabilities.tool_call.judge_note import (
     JUDGE_SAFE,
     JUDGE_UNKNOWN,
     MAX_JUDGE_REASON_CHARS,
-    discard_judge_note,
     format_judge_line,
     read_judge_note,
     record_judge_note,
+    remove_judge_note,
 )
 
 
@@ -105,14 +105,14 @@ def test_reading_does_not_consume_the_line():
 
 def test_discarding_drops_the_line():
     record_judge_note("gone", JUDGE_SAFE, "read-only")
-    discard_judge_note("gone")
+    remove_judge_note("gone")
     assert read_judge_note("gone") is None
     assert format_judge_line("gone") == ""
 
 
 def test_discarding_an_absent_call_is_not_an_error():
-    discard_judge_note("nothing-here")
-    discard_judge_note(None)
+    remove_judge_note("nothing-here")
+    remove_judge_note(None)
 
 
 def test_the_facts_it_judged_with_sit_between_the_level_and_the_reason():
