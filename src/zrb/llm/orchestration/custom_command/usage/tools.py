@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from zrb.llm.contracts.shared.tool_registry import tool_name, tool_registry
-from zrb.llm.contracts.shared.tool_resolver import canonical_tool_name
 from zrb.llm.contracts.shared.usage_log import UsageRecord
 
 _TOP_TOOLS = 8
@@ -24,14 +23,10 @@ def render_tools_section(
     records: list[UsageRecord], registered: list[str]
 ) -> list[str]:
     """The lines of the Tools section; empty when no run counted a tool."""
-    counted = _sum_counts(record.tool_counts for record in records)
-    if not counted:
+    calls = _sum_counts(record.tool_counts for record in records)
+    if not calls:
         return []
-    spelling = _spelling_map(
-        [counted, *(record.tool_errors for record in records)], registered
-    )
-    calls = _sum_counts((record.tool_counts for record in records), spelling)
-    errors = _sum_counts((record.tool_errors for record in records), spelling)
+    errors = _sum_counts(record.tool_errors for record in records)
     ranked = sorted(calls.items(), key=lambda item: (-item[1], item[0]))
     lines = ["  Tools"]
     for name, count in ranked[:_TOP_TOOLS]:
@@ -57,33 +52,9 @@ def _never_called(calls: dict[str, int], registered: list[str]) -> list[str]:
     ]
 
 
-def _spelling_map(
-    maps: Iterable[dict[str, int]], registered: list[str]
-) -> dict[str, str]:
-    """Every counted name mapped to the name it is counted under.
-
-    A name registered on this machine matches its own spelling whatever case it
-    was sent in, and a name the tool carried earlier maps onto it through
-    `canonical_tool_name`. Every other name — a lane's own tool, a malformed
-    call — keeps its row: dropping it would make the count wrong in the other
-    direction."""
-    by_lower = {name.lower(): name for name in registered}
-    spelling: dict[str, str] = {}
-    for counts in maps:
-        for name in counts:
-            if name in spelling:
-                continue
-            canonical = canonical_tool_name(name)
-            spelling[name] = by_lower.get(canonical.lower(), canonical)
-    return spelling
-
-
-def _sum_counts(
-    maps: Iterable[dict[str, int]], spelling: dict[str, str] | None = None
-) -> dict[str, int]:
+def _sum_counts(maps: Iterable[dict[str, int]]) -> dict[str, int]:
     total: dict[str, int] = {}
     for counts in maps:
         for name, count in counts.items():
-            key = spelling.get(name, name) if spelling else name
-            total[key] = total.get(key, 0) + count
+            total[name] = total.get(name, 0) + count
     return total

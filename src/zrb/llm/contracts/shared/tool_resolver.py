@@ -5,16 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-# The names a tool answers to besides its own. Claude spells zrb's ``Shell`` as
-# ``Bash``, and the PascalCase rename left each tool's older snake_case name
-# behind as its Python symbol, so `read_file` still means `Read` to anyone who
-# learned the tool by the name it had before.
-_TOOL_NAME_ALIASES = {"bash": "Shell", "read_file": "Read"}
+# Accept Claude's case-insensitive ``Bash`` alias for zrb's ``Shell``.
+_TOOL_NAME_ALIASES = {"bash": "Shell"}
 
 
 def canonical_tool_name(name: str) -> str:
-    """The zrb tool name that *name* refers to — a Claude-compatible alias, or a
-    name the tool carried before the PascalCase rename."""
+    """The zrb tool name that implements the Claude-compatible name *name*."""
     return _TOOL_NAME_ALIASES.get(name.lower(), name)
 
 
