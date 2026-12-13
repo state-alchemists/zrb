@@ -1,3 +1,11 @@
+"""`BaseTask`: the task record every task type extends — its name, dependency
+wiring, retries and readiness settings.
+
+Its parts are composed onto the instance and named in their own modules:
+`self._base_context`, `self._base_execution`, `self._base_lifecycle`,
+`self._base_monitoring` and `self._base_operators`.
+"""
+
 import asyncio
 import inspect
 from collections.abc import Callable, Sequence
