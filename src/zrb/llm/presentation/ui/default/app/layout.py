@@ -1,10 +1,10 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any, cast
 
 from prompt_toolkit.filters import Condition, Filter, has_completions, has_selection
 from prompt_toolkit.formatted_text import HTML, AnyFormattedText, to_formatted_text
 from prompt_toolkit.history import History
-from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent
 from prompt_toolkit.layout import HSplit, Layout, Window, WindowAlign
 from prompt_toolkit.layout.containers import (
     AnyContainer,
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from zrb.llm.presentation.ui.default.app.follow import OutputFollow
     from zrb.llm.presentation.ui.default.selection import UISelection
 
-INPUT_FRAME_TITLE = "Ctrl+J newline · Ctrl+V/Alt+V paste · ESC cancel"
+INPUT_FRAME_TITLE = "Ctrl+J newline · Ctrl+E edit · Ctrl+V/Alt+V paste · ESC cancel"
 
 
 def create_input_field(  # noqa: C901 -- closure-inflated factory; radon score <= 4
@@ -44,6 +44,7 @@ def create_input_field(  # noqa: C901 -- closure-inflated factory; radon score <
     down_arrow_handler: Callable[[Any], bool] | None = None,
     recall_active: Callable[[], bool] | None = None,
     choice: "UISelection | None" = None,
+    edit_in_editor: Callable[[KeyPressEvent], Awaitable[None]] | None = None,
 ) -> TextArea:
     @Condition
     def is_choice_active() -> bool:
@@ -136,6 +137,14 @@ def create_input_field(  # noqa: C901 -- closure-inflated factory; radon score <
         if down_arrow_handler is not None and down_arrow_handler(event):
             return
         event.current_buffer.history_forward()
+
+    # Ctrl+E hands the draft to the user's editor and puts it back here. Bound
+    # on the input's own keys, where it outranks prompt_toolkit's end-of-line,
+    # and left alone while a completion menu or a choice owns the keypress.
+    @kb.add("c-e", filter=~is_choice_active & ~has_completions)
+    async def _(event):
+        if edit_in_editor is not None:
+            await edit_in_editor(event)
 
     bind_choice_navigation(kb, choice, is_choice_active)
 
