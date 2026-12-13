@@ -154,6 +154,7 @@ class UI(BaseUI, AnyUIDisplay):
             down_arrow_handler=self._message_editing.handle_down_arrow,
             recall_active=self.recall_navigation_active,
             choice=self._selection,
+            edit_in_editor=self._message_editing.edit_in_editor,
         )
 
         # Whether the transcript keeps up with the newest line; see the

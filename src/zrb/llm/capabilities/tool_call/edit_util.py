@@ -64,3 +64,39 @@ async def edit_content_via_editor(
         return None
     except Exception:
         return None
+
+
+async def edit_text_via_editor(
+    ui: "AnyAgentOutput",
+    text: str,
+    text_editor: str | None = None,
+) -> str | None:
+    """Edit *text* in an editor; `None` when it came back unchanged.
+
+    `None` covers both "the user saved nothing new" and "the editor did not
+    run": either way the caller has nothing to put back, so it can leave the
+    draft and its cursor where they were.
+    """
+    editor = text_editor or CFG.EDITOR
+
+    with tempfile.NamedTemporaryFile(
+        suffix=".md", mode="w+", delete=False, encoding="utf-8"
+    ) as tf:
+        tf.write(text)
+        tf_path = tf.name
+
+    try:
+        await ui.input.run_interactive_command([editor, tf_path], shell=False)
+
+        with open(tf_path, "r", encoding="utf-8") as tf:
+            new_text = tf.read()
+    finally:
+        # A crashed/missing editor must not leak the temp file.
+        try:
+            os.remove(tf_path)
+        except OSError:
+            pass
+
+    if new_text == text:
+        return None
+    return new_text
