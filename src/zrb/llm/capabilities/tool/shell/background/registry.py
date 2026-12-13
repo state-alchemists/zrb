@@ -121,6 +121,10 @@ class _BackgroundProcess:
     # The wake-up this process queued, kept so that consuming the handle can
     # take it back before it starts a turn about something already read.
     wake_message: str = ""
+    # The deadline is this registry's own kill, and it is recorded rather than
+    # read off the exit code: a killed process reports a negative code on POSIX
+    # and a positive one on Windows, so the sign is not what says who stopped it.
+    deadline_stopped: bool = False
     # Whether the session has been told, so the two ways an ending is noticed
     # (the exit wait and the deadline stop) cannot both tell it.
     wake_sent: bool = False
@@ -301,6 +305,7 @@ class _ShellBackgroundRegistry:
         # `_stop_process` cancels the wait task, so the exit code it would have
         # recorded is set here; a poll after the kill must not read "running".
         bp.returncode = bp.process.returncode
+        bp.deadline_stopped = True
         # Nobody asked for this stop: it is the end of the time the process was
         # given, which the session should hear like any other ending.
         self._wake_session(handle, bp)
@@ -416,7 +421,7 @@ class _ShellBackgroundRegistry:
             else ""
         )
         message = (
-            f"[Background process {handle} {_ending_words(bp.returncode)}{named}. "
+            f"[Background process {handle} {_ending_words(bp)}{named}. "
             f"MonitorProcess(handle='{handle}') reads its output.]"
         )
         try:
@@ -721,16 +726,21 @@ def _release_process(bp: _BackgroundProcess) -> None:
     close_transport(bp.process)
 
 
-def _ending_words(returncode: int | None) -> str:
+def _ending_words(bp: "_BackgroundProcess") -> str:
     """How the process ended, in the one line the wake-up carries.
 
-    A negative code is a signal: the deadline killed it, or something else did.
+    A negative code is a signal, and a deadline stop is this registry's own
+    kill: either way something ended the process before it produced a result.
     Saying "finished" over that sends the reopened turn looking for a result
-    that was never produced.
+    that was never produced. The sign alone is not enough — Windows reports a
+    killed process with a positive code — so the deadline records its own stop.
     """
-    if returncode is not None and returncode >= 0:
-        return f"finished (exit {returncode})"
-    return f"was stopped (exit {returncode})"
+    ended_on_its_own = (
+        bp.returncode is not None and bp.returncode >= 0 and not bp.deadline_stopped
+    )
+    if ended_on_its_own:
+        return f"finished (exit {bp.returncode})"
+    return f"was stopped (exit {bp.returncode})"
 
 
 def _queued_message_wait(bp: "_BackgroundProcess"):

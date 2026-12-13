@@ -197,9 +197,9 @@ async def test_a_command_stopped_at_its_deadline_is_reported(ui, monkeypatch):
     await _until(lambda: ui.messages)
 
     ((message, _),) = ui.messages
-    # A deadline stop is not a finish, and the wake-up says so: the exit code is
-    # the signal, and the reason is in the output, which the wake-up never carries.
-    assert f"Background process {handle} was stopped (exit -" in message
+    # A deadline stop is not a finish, and the wake-up says so. The code is not
+    # asserted: it is negative here and positive on Windows.
+    assert f"Background process {handle} was stopped (exit " in message
     await registry.cancel_all()
 
 
