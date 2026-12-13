@@ -129,6 +129,13 @@ def create_finish_nudge_hook() -> HookCallable:
         payload = context.event_data if isinstance(context.event_data, dict) else {}
         if payload.get("nested_run"):
             return HookResult()
+        # Waiting is not unfinished: a shell, a delegated agent or a queued
+        # message still in flight opens the next turn by itself, so neither the
+        # goal nor the judge has anything to add — and a goal asked first would
+        # resume the turn against the very work it is waiting on, spending one
+        # of its rounds to say so.
+        if _is_work_in_flight(payload):
+            return HookResult()
         # The goal is asked before the turn is looked up in `nudged`, and its
         # answer is returned without being recorded there: its rounds are its
         # own budget, and the once-per-turn rule below is the judge's. Two rounds
@@ -137,10 +144,6 @@ def create_finish_nudge_hook() -> HookCallable:
         goal_block = _block_for_open_goal(payload)
         if goal_block is not None:
             return goal_block
-        if _is_work_in_flight(payload):
-            # Waiting is not unfinished: the event that ends the work opens the
-            # next turn by itself, so there is nothing here to nudge about.
-            return HookResult()
         turn = str(payload.get("turn_id") or payload.get("run_scope") or "")
         if turn and turn in nudged:
             return HookResult()
