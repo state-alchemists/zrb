@@ -21,7 +21,7 @@ def manager():
     mock_cfg.ROOT_GROUP_NAME = "zrb"
     mock_cfg.LLM_PLUGIN_DIRS = []
     mock_cfg.HOOKS_DIRS = []
-    with patch("zrb.llm.capabilities.hook.manager.manager.CFG", mock_cfg):
+    with patch("zrb.llm.capabilities.hook.manager.execution.CFG", mock_cfg):
         yield HookManager(search_dirs=[])
 
 

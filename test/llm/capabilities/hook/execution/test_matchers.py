@@ -20,7 +20,7 @@ def _create_mock_cfg():
 @pytest.fixture
 def hook_manager():
     mock_cfg = _create_mock_cfg()
-    with patch("zrb.llm.capabilities.hook.manager.manager.CFG", mock_cfg):
+    with patch("zrb.llm.capabilities.hook.manager.execution.CFG", mock_cfg):
         return HookManager(search_dirs=[])
 
 
@@ -47,7 +47,7 @@ async def check_match(tmp_path, matchers, context_data):
         json.dump(hook_content, f)
 
     mock_cfg = _create_mock_cfg()
-    with patch("zrb.llm.capabilities.hook.manager.manager.CFG", mock_cfg):
+    with patch("zrb.llm.capabilities.hook.manager.execution.CFG", mock_cfg):
         manager = HookManager(search_dirs=[])
         manager.scan(search_dirs=[str(hook_dir)])
 
