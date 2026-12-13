@@ -39,8 +39,9 @@ from zrb.llm.contracts.shared.agent_state import get_current_ui
 from zrb.llm.contracts.shared.ambient_state import get_current_chat_session_id
 from zrb.llm.contracts.shared.input_source import BACKGROUND_INPUT
 from zrb.llm.contracts.shared.shell_cut import (
+    WaitEnding,
     interrupted_notice,
-    is_cut_while_waiting,
+    wait_for_ending,
     wait_notice,
 )
 from zrb.util.string.name import get_random_name
@@ -415,7 +416,7 @@ class _ShellBackgroundRegistry:
             else ""
         )
         message = (
-            f"[Background process {handle} finished (exit {bp.returncode}){named}. "
+            f"[Background process {handle} {_ending_words(bp.returncode)}{named}. "
             f"MonitorProcess(handle='{handle}') reads its output.]"
         )
         try:
@@ -441,18 +442,22 @@ class _ShellBackgroundRegistry:
             capped = min(wait, CFG.LLM_BACKGROUND_WAIT_MAX)
             bp.waiters += 1
             try:
-                was_cut = await is_cut_while_waiting(set(bp.tasks), capped)
+                ending = await wait_for_ending(
+                    set(bp.tasks), capped, _queued_message_wait(bp)
+                )
             finally:
                 bp.waiters -= 1
-            # A process that exited as the cut landed is reported, not waited
-            # on: `poll` consumes the handle of a finished process.
-            if was_cut and bp.returncode is None:
-                return (
-                    interrupted_notice(f"MonitorProcess(handle='{handle}', wait=N)")
-                    + "\n\n"
-                    + self.poll(handle, full)
-                )
-            if bp.returncode is None:
+            # A process that exited as the cut or the message landed is
+            # reported, not waited on: `poll` consumes the handle of a finished
+            # process. Anything else is news the user brought, and the notice
+            # names the call that picks the wait up again.
+            if ending is not WaitEnding.EXITED and bp.returncode is None:
+                if ending is not WaitEnding.CEILING:
+                    return (
+                        interrupted_notice(f"MonitorProcess(handle='{handle}', wait=N)")
+                        + "\n\n"
+                        + self.poll(handle, full)
+                    )
                 # The poll alone leaves the model believing it waited the time it
                 # asked for; the notice says what the wait actually held.
                 return f"{self.poll(handle, full)}\n{wait_notice(wait, capped)}"
@@ -529,6 +534,20 @@ class _ShellBackgroundRegistry:
                 }
             )
         return rows
+
+    def has_live_process(self, session_id: str | None = None) -> bool:
+        """Whether a handle this session owns is still running.
+
+        `summary` answers with rows; this answers the one question a caller asks
+        before it decides anything: a command still running is a result nobody
+        has yet, not a turn that failed to produce one.
+        """
+        for bp in self._procs.values():
+            if session_id is not None and bp.owner_session_id != session_id:
+                continue
+            if _is_still_running(bp):
+                return True
+        return False
 
     def announce_finished(
         self, session_id: str | None = None
@@ -700,6 +719,31 @@ def _release_process(bp: _BackgroundProcess) -> None:
     bp.stdout_cap.close()
     bp.stderr_cap.close()
     close_transport(bp.process)
+
+
+def _ending_words(returncode: int | None) -> str:
+    """How the process ended, in the one line the wake-up carries.
+
+    A negative code is a signal: the deadline killed it, or something else did.
+    Saying "finished" over that sends the reopened turn looking for a result
+    that was never produced.
+    """
+    if returncode is not None and returncode >= 0:
+        return f"finished (exit {returncode})"
+    return f"was stopped (exit {returncode})"
+
+
+def _queued_message_wait(bp: "_BackgroundProcess"):
+    """The session's next typed message, as something the wait can watch.
+
+    A message reaches a running turn only at its next model request, and a
+    blocked wait is the one call that reaches none: without this trigger the
+    user's words sit in the queue until the wait's ceiling. A process started
+    with no UI has no session to hear from.
+    """
+    if bp.ui is None:
+        return None
+    return bp.ui.input.wait_for_queued_message()
 
 
 def _remove_pid_file(path: str) -> None:

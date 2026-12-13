@@ -41,7 +41,12 @@ class LLMLimitsMixin:
         self.DEFAULT_LLM_VOICE_MOVES_SHELL_ENABLED: str = "0"
         # A wait holds the turn, so the ceiling bounds how long one call can hide
         # the conversation; a wait the ceiling cut now says how long it held.
-        self.DEFAULT_LLM_BACKGROUND_WAIT_MAX: str = "60"
+        # A longer hold is not a longer silence: the wait ends on the process
+        # exiting, on the run's cut, or on the user typing anything, so this is
+        # the fallback for a wait where none of the three happens. 1800 is
+        # `LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS`: past it the handle is killed
+        # and there is nothing left to wait for.
+        self.DEFAULT_LLM_BACKGROUND_WAIT_MAX: str = "1800"
         # On: a command that ends while the session is idle is a result nobody
         # is waiting on, which is the case a wake-up exists for.
         self.DEFAULT_LLM_BACKGROUND_WAKE_ENABLED: str = "1"

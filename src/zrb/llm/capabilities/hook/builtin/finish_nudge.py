@@ -30,7 +30,11 @@ from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig, HookConf
 from zrb.llm.capabilities.hook.contracts.types import HookEvent, HookType
 from zrb.llm.capabilities.sandbox.policy import resolved_writable_roots
 from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
-from zrb.llm.contracts.shared.ambient_state import get_current_tool_session
+from zrb.llm.contracts.shared.ambient_state import (
+    get_current_chat_session_id,
+    get_current_tool_session,
+    get_session_ownership_key,
+)
 from zrb.llm.contracts.shared.goal_store import (
     GOAL_TOOL_NAMES,
     Goal,
@@ -133,6 +137,10 @@ def create_finish_nudge_hook() -> HookCallable:
         goal_block = _block_for_open_goal(payload)
         if goal_block is not None:
             return goal_block
+        if _is_work_in_flight(payload):
+            # Waiting is not unfinished: the event that ends the work opens the
+            # next turn by itself, so there is nothing here to nudge about.
+            return HookResult()
         turn = str(payload.get("turn_id") or payload.get("run_scope") or "")
         if turn and turn in nudged:
             return HookResult()
@@ -156,6 +164,37 @@ async def _nudge(context: HookContext, payload: dict[str, object]) -> HookResult
         # learn to ignore.
         return HookResult()
     return HookResult.block(f"{_BLOCK_PREFIX}\n\n{detail or report}")
+
+
+def _is_work_in_flight(payload: dict[str, object]) -> bool:
+    """True while what this turn started is still running or still unread.
+
+    A turn that ends with work in flight is *waiting*, not unfinished: a
+    background shell wakes the session when it exits, a delegated agent is
+    announced in the next turn's live context, and a queued message starts the
+    next turn by itself. Asking a judge about that spends a model call to learn
+    what the next turn already says, and the only honest answer it could give is
+    "wait" — so the gate says it for free.
+
+    The queue is read from the payload, not from the UI: this hook runs in a
+    pool thread whose context carries no UI on purpose
+    (`_copy_context_for_hook`), so a gate that asked the UI would always see
+    none.
+    """
+    if payload.get("queued_message"):
+        return True
+    # lazy: heavy — a Stop hook runs on every turn, and these two registries
+    # pull the background-tool stack with them; a turn with nothing in flight
+    # should not pay for the import.
+    from zrb.llm.capabilities.tool.delegate.background import get_background_registry
+    from zrb.llm.capabilities.tool.shell.background.registry import (
+        get_shell_background_registry,
+    )
+
+    if get_shell_background_registry().has_live_process(get_current_chat_session_id()):
+        return True
+    owner = get_session_ownership_key(get_current_tool_session())
+    return get_background_registry().has_live_handle(owner)
 
 
 def _block_for_open_goal(payload: dict[str, object]) -> HookResult | None:

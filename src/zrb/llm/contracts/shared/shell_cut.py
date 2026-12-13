@@ -18,7 +18,10 @@ other's command.
 from __future__ import annotations
 
 import asyncio
+import inspect
+from collections.abc import Awaitable
 from contextvars import ContextVar
+from enum import StrEnum
 
 
 class ShellCutSignal:
@@ -113,6 +116,80 @@ def wait_notice(asked: float, waited: float) -> str:
     return f"[waited {waited:g}s]"
 
 
+class WaitEnding(StrEnum):
+    """Why a blocked wait stopped.
+
+    The four are not the same news: an exit carries a result, a message and a
+    cut both mean "read what arrived, then wait again", and the ceiling means
+    nothing happened at all. A wait that does not say which one it was leaves
+    the model planning a turn around time that never passed.
+    """
+
+    EXITED = "exited"
+    CUT = "cut"
+    MESSAGE = "message"
+    CEILING = "ceiling"
+
+
+async def wait_for_ending(
+    waits: "set[asyncio.Task]",
+    seconds: float,
+    message_queued: "Awaitable[None] | None" = None,
+) -> WaitEnding:
+    """Wait for *waits* up to *seconds*; say what ended the wait.
+
+    Three of the four endings are events, not a clock: the watched tasks
+    finishing, the run's cut (Ctrl+G/send-now), and a message landing in the
+    user's queue. The ceiling is the fourth, and it is what a wait falls back on
+    when none of the three happens.
+
+    The cut is the run's own, read the same way `Shell` reads it, so one
+    session's keypress does not end another session's wait. *message_queued*
+    belongs to the session that started the work; a caller with no queue passes
+    ``None`` and the wait goes on without that trigger.
+
+    An exit that lands with a cut is reported as the exit: the caller's `poll`
+    consumes a finished handle, so "wait again" would point at one that is gone.
+    """
+    waiting = asyncio.ensure_future(
+        asyncio.wait(waits, timeout=seconds, return_when=asyncio.ALL_COMPLETED)
+    )
+    cut = get_run_shell_cut_signal()
+    racers: "set[asyncio.Future]" = {waiting}
+    cut_wait: "asyncio.Future[None] | None" = None
+    message_wait: "asyncio.Future[None] | None" = None
+    if cut is not None:
+        cut_wait = asyncio.ensure_future(cut.wait_for_cut(cut.generation))
+        racers.add(cut_wait)
+    # A UI that keeps no queue answers with something that is not awaitable —
+    # a stand-in for the input role, or a UI that never took the contract's
+    # default. There is nothing to watch then, and the other three endings
+    # remain, so the wait goes on rather than failing on the trigger.
+    if message_queued is not None and inspect.isawaitable(message_queued):
+        message_wait = asyncio.ensure_future(message_queued)
+        racers.add(message_wait)
+    try:
+        done, _pending = await asyncio.wait(racers, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        # Every task here is this call's own, so reap them before returning: a
+        # cancelled `asyncio.wait` left pending into the loop's next turn keeps
+        # the watched tasks' done-callbacks registered, and a loop that closes
+        # in between reports it as a task destroyed while still pending.
+        waiting.cancel()
+        if cut_wait is not None:
+            cut_wait.cancel()
+        if message_wait is not None:
+            message_wait.cancel()
+        await asyncio.gather(*racers, return_exceptions=True)
+    if all(task.done() for task in waits):
+        return WaitEnding.EXITED
+    if message_wait is not None and message_wait in done:
+        return WaitEnding.MESSAGE
+    if cut_wait is not None and cut_wait in done:
+        return WaitEnding.CUT
+    return WaitEnding.CEILING
+
+
 async def is_cut_while_waiting(waits: "set[asyncio.Task]", seconds: float) -> bool:
     """Wait for *waits* up to *seconds*; True when a cut ended the wait first.
 
@@ -120,27 +197,4 @@ async def is_cut_while_waiting(waits: "set[asyncio.Task]", seconds: float) -> bo
     reads it, so one session's keypress does not end another session's wait.
     Outside a run there is no signal and this is `asyncio.wait` and nothing else.
     """
-    cut = get_run_shell_cut_signal()
-    waiting = asyncio.ensure_future(
-        asyncio.wait(waits, timeout=seconds, return_when=asyncio.ALL_COMPLETED)
-    )
-    if cut is None:
-        await waiting
-        return False
-    cut_wait = asyncio.ensure_future(cut.wait_for_cut(cut.generation))
-    try:
-        done, _pending = await asyncio.wait(
-            {waiting, cut_wait}, return_when=asyncio.FIRST_COMPLETED
-        )
-        # A wait that settled with the cut is answered by its result: the cut
-        # did not end it first, and the caller's `poll` consumes a finished
-        # handle, so "wait again" would point at one that is gone.
-        return cut_wait in done and waiting not in done
-    finally:
-        # Both tasks are this call's own, so reap them before returning: a
-        # cancelled `asyncio.wait` left pending into the loop's next turn keeps
-        # the watched tasks' done-callbacks registered, and a loop that closes
-        # in between reports it as a task destroyed while still pending.
-        cut_wait.cancel()
-        waiting.cancel()
-        await asyncio.gather(cut_wait, waiting, return_exceptions=True)
+    return await wait_for_ending(waits, seconds) is WaitEnding.CUT

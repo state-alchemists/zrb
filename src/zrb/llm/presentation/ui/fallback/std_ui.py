@@ -98,6 +98,16 @@ class StdUI(UIStateDefaultsMixin, AnyUI, AnyUIDisplay):
         self._assistant_name = raw[0].upper() + raw[1:] if raw else raw
         self._picker = StdUIPicker()
 
+    # A headless terminal keeps no queue of its own: these are the input
+    # contract's own defaults, so a blocked wait goes on to its other endings.
+    async def wait_for_queued_message(self) -> None:
+        """Never returns: this UI has no queue a message could land in."""
+        await asyncio.Event().wait()
+
+    def has_queued_message(self) -> bool:
+        """Whether the user's words are waiting to be read: never, here."""
+        return False
+
     @property
     def picker(self) -> AnyUIPicker:
         """The arrow-key dialog this UI answers a choice with."""
