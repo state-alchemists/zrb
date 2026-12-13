@@ -1,3 +1,5 @@
+"""The plain task, under the name most callers use, with nothing added."""
+
 from zrb.task.base.base_task import BaseTask
 
 

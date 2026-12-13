@@ -1,3 +1,11 @@
+"""Cutting text down to a size limit, with the trade each cut makes named in the function.
+
+A hard cap that counts its own marker, a cut from one end that snaps to a line
+boundary, a display clip, or both ends kept with the gap counted. Which one
+fits depends on where the meaning of the text sits.
+"""
+
+
 def truncate_chars(text: str, max_chars: int) -> str:
     """Hard-cap a string at ``max_chars`` *total*, omission marker included."""
     if len(text) <= max_chars:

@@ -1,3 +1,11 @@
+"""The `/api/v1/chat` endpoints: session list, transcript, uploads, messages, approvals and the stream.
+
+Running a message is `chat_session_runner`'s, the event stream is
+`sse_stream`'s and what a session holds is `chat_session_manager`'s. An upload
+lands in a per-session directory under the temp root, and an attachment path
+outside that root is refused.
+"""
+
 import asyncio
 import json
 import os

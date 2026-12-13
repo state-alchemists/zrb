@@ -1,3 +1,10 @@
+"""Completing what is typed into the chat input line.
+
+Slash commands, their arguments, model names, and a path after ``@`` are matched
+here, fuzzily where the list is long. What each argument offers is `args.py`'s,
+and the history and file listings behind it are `caches.py`'s.
+"""
+
 import os
 import re
 from collections.abc import Callable, Iterable

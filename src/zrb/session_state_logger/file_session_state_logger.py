@@ -1,3 +1,9 @@
+"""A state sink that keeps each session as a JSON file in one directory.
+
+It owns the directory, the retention window, and the pruning that runs at most
+once per interval, and it writes through a temporary file so a reader never sees
+half a snapshot. Serializing is the model's job, not this one's."""
+
 import datetime
 import os
 import tempfile

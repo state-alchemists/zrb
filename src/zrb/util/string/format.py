@@ -1,3 +1,10 @@
+"""F-string-like templates whose expressions are evaluated against a supplied mapping.
+
+Only safe builtins are exposed and a dunder name is refused, but the template
+itself is executed: it has to be developer-authored, while the mapped values
+need not be trusted. A doubled brace is a literal one.
+"""
+
 import ast
 from collections.abc import Callable
 from typing import Any

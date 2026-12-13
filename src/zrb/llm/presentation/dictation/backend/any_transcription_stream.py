@@ -1,3 +1,10 @@
+"""One utterance transcribed while it is being spoken, as a backend streams it.
+
+Audio arrives a block at a time, `partial` says where the words are going, and
+`finish` closes a speech utterance; `close` abandons one that never was speech.
+Deciding when an utterance has ended is `listen.py`'s.
+"""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

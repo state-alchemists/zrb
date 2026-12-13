@@ -1,3 +1,8 @@
+"""Tasks that install asdf and hook it into bash, zsh or PowerShell.
+
+There is one task per shell, each a `CmdTask`; the rc-file block it appends and
+the prerequisite check it runs come from `asdf_helper`."""
+
 import os
 
 from zrb.attr.tpl import Tpl

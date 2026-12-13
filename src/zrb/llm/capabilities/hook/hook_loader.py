@@ -1,3 +1,12 @@
+"""Where hook declarations are looked for, in priority order.
+
+Plugin directories first, then the user's global config, then each project
+directory from root to cwd, then `CFG.HOOKS_DIRS`; duplicates are dropped and the
+first occurrence wins. `get_plugin_root_for_path` names the plugin a discovered
+file came from, exported to it as `CLAUDE_PLUGIN_ROOT`. Reading and parsing what
+these paths hold is `hook.manager`'s job.
+"""
+
 import logging
 from pathlib import Path
 

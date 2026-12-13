@@ -1,3 +1,8 @@
+"""A string input whose value is read without echoing it.
+
+It reports itself as a secret, so the value is masked wherever a value is shown,
+and the CLI reads it through `getpass` in place of a normal prompt."""
+
 import getpass
 import html
 

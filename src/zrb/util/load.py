@@ -1,3 +1,11 @@
+"""Executing a Python file or module as a loadable unit: an init source, a hook, a skill, an agent.
+
+A loaded file's declarations are given a private identity kept in
+`sys.modules`, so pickling and introspection still resolve them, while the
+file's bare stem never answers a later import. A caller-supplied unique name is
+kept instead. Which frame a user's mistake is reported at is chosen here too.
+"""
+
 import importlib
 import importlib.util
 import os

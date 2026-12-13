@@ -1,3 +1,11 @@
+"""One sentence ready to play: the command line that says it, and how to stop it.
+
+`Utterance` runs a player program and cannot pause; `StreamedUtterance` pipes a
+download into one so speech starts on the first bytes. Finding the player a
+machine has is here; taking the sentences in order, and pausing zrb's own PCM
+playback, are `player.py`'s.
+"""
+
 from __future__ import annotations
 
 import logging

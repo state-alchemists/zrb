@@ -1,3 +1,10 @@
+"""Tasks that encode, decode and validate a JWT.
+
+Decoding inspects the claims by default and verifies the signature only when
+asked to, which is how a token pasted from elsewhere gets read; epoch timestamps
+among the claims are shown as dates. The `jwt` library is imported when a task
+runs."""
+
 import datetime
 import json
 from typing import Any

@@ -1,3 +1,11 @@
+"""Finding the custom command a typed line names, and running it.
+
+`get_custom_command_match` splits the line with `shlex` and folds surplus words
+into the last declared argument, so an unquoted sentence still arrives whole;
+`run_custom_command` then answers the prompt it produces, or the reply `handle`
+gave. The built-in slash commands are `presentation/ui/base/commands.py`'s.
+"""
+
 from __future__ import annotations
 
 import shlex

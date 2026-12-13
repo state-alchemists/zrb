@@ -1,3 +1,9 @@
+"""The two calls a host makes on a run loop: build an agent, then run it.
+
+A protocol for the seam a test, or an engine of someone else's, stands in at;
+`runner.py` is the implementation zrb ships.
+"""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol

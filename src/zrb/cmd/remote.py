@@ -1,3 +1,10 @@
+"""Wrapping a local command so that another host runs it.
+
+The result is a shell fragment — `ssh` with the port, key, user and TTY options
+it needs, or `sshpass` when the host takes a password that way — with every field
+quoted so a supplied value cannot become a second command. Running the fragment
+is the caller's."""
+
 import shlex
 
 

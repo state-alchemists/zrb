@@ -1,3 +1,11 @@
+"""Cutting a history into chunks and summarizing them, then folding the parts.
+
+`chunk_and_summarize` sizes each chunk to the summarizer model's window, minus the
+instructions it appends, and runs the chunks in parallel; `consolidate_summaries`
+merges several snapshots into one. Where the split falls is `history_splitter.py`'s
+and when a compaction runs at all is `history_summarizer/summary_processor.py`'s.
+"""
+
 import asyncio
 from typing import Any
 

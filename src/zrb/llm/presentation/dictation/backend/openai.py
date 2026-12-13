@@ -1,3 +1,11 @@
+"""Dictation through OpenAI's transcription API.
+
+`whisper-1` and the `gpt-4o` transcription models are both asked here; a Whisper
+model is asked for segments as well, and the ones it marks as no speech or
+repetitive are dropped for hands-free. The `openai` package is imported on first
+use.
+"""
+
 from __future__ import annotations
 
 import io

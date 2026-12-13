@@ -1,3 +1,11 @@
+"""Reading files as text, writing text back, and walking a directory tree.
+
+A read either gives base64 for content that does not decode or raises, and the
+two readers are kept apart so writing back can skip a binary file rather than
+overwrite it. PDF extraction and the depth-limited, pattern-filtered walk are
+here as well.
+"""
+
 import base64
 import fnmatch
 import os

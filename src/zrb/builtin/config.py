@@ -1,3 +1,9 @@
+"""The config task: explain every configuration knob.
+
+Each `EnvField` on `CFG` is listed with its value, where that value came from,
+and its description, wrapped to the width of the terminal. Values are reported,
+never written: the configuration belongs to the environment and `zrb_init.py`."""
+
 import os
 import shutil
 import textwrap

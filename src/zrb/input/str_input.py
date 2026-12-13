@@ -1,3 +1,5 @@
+"""The plain single-line text input, which adds nothing to `BaseInput`."""
+
 from zrb.input.base_input import BaseInput
 
 

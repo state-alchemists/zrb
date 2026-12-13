@@ -1,3 +1,10 @@
+"""The default channel: asks the user through the terminal UI.
+
+One `ask_user` prompt answers for approve, deny, and edit. An edited call goes to
+the UI's response handlers first, and the raw-arguments editor is the fallback.
+`notify` is a status line appended to the output.
+"""
+
 from __future__ import annotations
 
 import json

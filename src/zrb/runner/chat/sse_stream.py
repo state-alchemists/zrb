@@ -1,3 +1,9 @@
+"""The server-sent-events response a session streams through, with a keepalive while it is idle.
+
+One event per item on the session's output queue, carrying the text and its
+kind. Putting an item there is `ChatSessionManager.broadcast`'s.
+"""
+
 from __future__ import annotations
 
 import asyncio

@@ -1,3 +1,11 @@
+"""ANSI styling for the CLI: the colour and attribute codes, and the named knobs built on them.
+
+A sequence is emitted only when colour is enabled, which `NO_COLOR`,
+`FORCE_COLOR` and a TTY check decide; `set_color_enabled` pins the terminal
+half for code that renders to a terminal through a pipe. The muted, warning and
+error shades take their colour and attribute from config.
+"""
+
 import os
 import re
 import sys

@@ -1,3 +1,9 @@
+"""Hex encode, decode, and a sixteen-bytes-per-line dump.
+
+`dump_hex` formats rather than encodes: it prints each chunk's offset with the
+characters beside it, so its output is for reading. `encode_hex` and `decode_hex`
+are the round trip."""
+
 from zrb.builtin.group import hex_group
 from zrb.config.config import CFG
 from zrb.context.any_context import AnyContext

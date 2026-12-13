@@ -1,3 +1,9 @@
+"""A group's page: its subgroups and tasks, each shown only if the user may access it.
+
+A blank title or tagline in config falls back to the root group's. A task page
+is `show_task_page`'s, and resolving the URL is `node_page_route`'s.
+"""
+
 from zrb.config.config import CFG
 from zrb.group.any_group import AnyGroup
 from zrb.runner.web_route.jinja_env import get_jinja_env

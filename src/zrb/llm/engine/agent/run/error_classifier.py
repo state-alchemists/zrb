@@ -1,3 +1,10 @@
+"""Reading a provider's failure: transient, permanent, or the conversation too long.
+
+pydantic-ai's typed errors are consulted first, because they are decided where the
+answer is received; status codes and keywords answer for the errors that arrive
+untyped. What is done about each answer is `retry_loop.py`'s.
+"""
+
 from __future__ import annotations
 
 import re

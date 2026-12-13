@@ -1,3 +1,8 @@
+"""The shapes a remote run's results take: a table, a CSV, or a rendered grid.
+
+Headers and rows arrive already built, so nothing here knows what was run.
+`render_table` is the one that writes to the terminal."""
+
 import csv
 import io
 import sys

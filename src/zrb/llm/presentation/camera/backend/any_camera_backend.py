@@ -1,3 +1,11 @@
+"""The camera contract: one capture, the names it can be asked for, and the hint
+after a failure.
+
+`capture` answers a JPEG or ``None`` and never raises, so a device that will not
+open fails the way a device that is absent does. Taking the photo, and knowing
+which names exist, belong to a backend that has them.
+"""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

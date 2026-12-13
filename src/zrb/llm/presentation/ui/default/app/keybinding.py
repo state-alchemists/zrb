@@ -1,3 +1,10 @@
+"""The key bindings the transcript pane carries.
+
+Paging walks the transcript whichever pane holds the focus, typing in it falls
+through to the input line, and Up/Down drive a choice that is up. The keys the
+application registers itself are `keybindings.py`'s.
+"""
+
 import string
 from typing import TYPE_CHECKING
 

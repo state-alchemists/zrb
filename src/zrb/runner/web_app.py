@@ -1,3 +1,11 @@
+"""Composing the FastAPI app: every route mounted here, and a shutdown that cancels what is still running.
+
+Each route's paths and handlers live in `web_route/`; this assembles them and
+gives the whole app one lifespan, which prints the banner and then cancels
+task runs and chat sessions within `WEB_SHUTDOWN_TIMEOUT`. Whether the host
+may be bound at all is `web_bind`'s, checked before this app is built.
+"""
+
 import asyncio
 import logging
 import sys

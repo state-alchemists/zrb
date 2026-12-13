@@ -1,3 +1,11 @@
+"""Settings for `enable_dictation`, one field per `CFG.LLM_DICTATION_<FIELD>`.
+
+A field left ``None`` is read from the setting when a session starts;
+``enable_echo_cancel``, ``detect_emotion`` and ``emotion_out_of_process`` are the
+names before the switch suffix and still resolve. Opening the microphone is
+`listen.py`'s.
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

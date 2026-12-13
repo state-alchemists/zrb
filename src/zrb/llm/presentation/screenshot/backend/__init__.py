@@ -1,3 +1,6 @@
+"""The screenshot backends, and `get_screenshot_backend` building the one a config
+names."""
+
 from zrb.llm.presentation.screenshot.backend.any_screenshot_backend import (
     AnyScreenshotBackend,
 )

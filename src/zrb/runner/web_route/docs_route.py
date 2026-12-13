@@ -1,3 +1,8 @@
+"""The Swagger UI page at `/docs`, titled from config and kept out of the OpenAPI schema.
+
+The schema it reads is served by FastAPI at `/openapi.json`.
+"""
+
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG

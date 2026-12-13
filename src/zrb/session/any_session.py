@@ -1,3 +1,10 @@
+"""The session interface: the state one run of a task graph shares.
+
+It fixes what a run exposes — the registered tasks and their contexts, each
+task's status, the upstream and downstream walk, and the coroutines a run defers
+— and how the run is snapshotted. `Session` implements it, and writing the
+snapshot out is the state logger's."""
+
 from __future__ import annotations
 
 import asyncio

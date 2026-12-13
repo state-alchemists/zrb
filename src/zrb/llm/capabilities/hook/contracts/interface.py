@@ -1,3 +1,11 @@
+"""What a hook is handed and what it answers with.
+
+`HookContext` carries the event, its payload, and the per-event fields Claude Code
+defines, so one shape serves every event. `HookResult` carries the verdict, with
+`to_claude_json` nesting a tool decision the way Claude Code expects it.
+Whether an event may block belongs to `types.BLOCKING_EVENTS`.
+"""
+
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import ClassVar

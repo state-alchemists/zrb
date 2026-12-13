@@ -1,3 +1,9 @@
+"""A multi-line input, edited in the user's editor.
+
+The banner the editor opens with is built from `comment_start` and `comment_end`,
+so each kind of file is marked up in its own comment syntax. Which editor opens
+is `editor_cmd`'s, falling back to `CFG.EDITOR`."""
+
 import html
 from collections.abc import Callable
 

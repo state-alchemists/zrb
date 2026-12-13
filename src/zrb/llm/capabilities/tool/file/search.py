@@ -1,3 +1,10 @@
+"""`Grep`: searches file contents for a regular expression, with context lines.
+
+ripgrep when it is present and a bounded directory walk when it is not; a timeout
+returns what was found so far. The sandbox gate and the default excludes are applied
+here. Finding files by name is `Glob`'s job, and reading a range of one is `Read`'s.
+"""
+
 import fnmatch
 import os
 import re

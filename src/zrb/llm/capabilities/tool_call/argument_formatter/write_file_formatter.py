@@ -1,3 +1,9 @@
+"""A `Write` call's arguments shown as a diff: new file, overwrite, or append.
+
+An append is diffed against the content already on disk, so the change is judged whole.
+The diff and its indented rendering come from `util`.
+"""
+
 import asyncio
 import os
 from typing import TYPE_CHECKING

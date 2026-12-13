@@ -1,3 +1,11 @@
+"""`Write`: creates, replaces, or appends UTF-8 text, then reports diagnostics.
+
+Overwriting waits for the run to have observed the file's current bytes, and a
+binary is refused in every mode. The observation check and the per-path lock come
+from `observation`, the LSP and static check that follows a write from
+`post_write_check`. Changing part of a file belongs to `Edit`.
+"""
+
 import os
 from typing import Annotated
 

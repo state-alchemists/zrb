@@ -1,3 +1,10 @@
+"""Settings for `enable_camera`, one field per `CFG.LLM_CAMERA_<FIELD>`.
+
+A field left ``None`` is read from the setting when a session starts, and
+``enable_tool`` still resolves to *tool_enabled*. What a backend makes of the
+values is the `backend` package's job.
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

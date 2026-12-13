@@ -1,3 +1,11 @@
+"""The web auth settings in one object, each falling back to its live `CFG` value.
+
+A constructor argument pins a value, which is how a caller or a test runs
+against its own auth; the rest read through, so a setting changed at run time
+is seen. The user list is assembled here from the super admin, the guest and
+the users added, and a lookup callback may answer before it.
+"""
+
 from __future__ import annotations
 
 from collections.abc import Callable

@@ -1,3 +1,6 @@
+"""The sub-agent roster — `SubAgentManager` and the instance every caller shares —
+and the `SubAgentRegistry` of definitions registered in code."""
+
 from zrb.llm.orchestration.subagent.manager import (
     SubAgentDefinition,
     SubAgentManager,

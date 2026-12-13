@@ -1,3 +1,9 @@
+"""The shared context a session hands to every task it runs.
+
+Inputs, envs, arguments and xcom queues are one dict each here, the session log
+is one list, and `render_template` resolves an f-string against all of them. The
+task-scoped view on top of it is `Context`."""
+
 from __future__ import annotations
 
 import datetime

@@ -1,3 +1,8 @@
+"""Tasks that percent-encode a URL, decode one, and split one into its parts.
+
+Parsing uses `urllib.parse`, so a query string comes back as its parts rather
+than as raw text. Nothing here fetches anything."""
+
 import json
 from urllib.parse import parse_qs, quote, unquote, urlparse
 

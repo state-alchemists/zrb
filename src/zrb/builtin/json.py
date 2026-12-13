@@ -1,3 +1,9 @@
+"""Tasks that format, minify, validate, query and convert JSON.
+
+Indentation and sorting are inputs rather than settings. YAML conversion is the
+only part that needs PyYAML, and it imports it inside the two tasks that use
+it."""
+
 import json
 import re
 

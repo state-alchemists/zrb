@@ -1,3 +1,9 @@
+"""Tasks that install tmux and its plugin manager.
+
+The install is a `CmdTask`, and the rc-file block and plugin-manager clone happen
+only when the directory is not already there. What the block says is
+`tmux_helper`'s."""
+
 import os
 
 from zrb.builtin.group import setup_group

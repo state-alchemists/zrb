@@ -1,3 +1,9 @@
+"""Append a block to a config file, unless the block is already in it.
+
+The file is created when absent and re-read before the write, so running a setup
+task twice leaves one block rather than two. Reading and writing go through
+`zrb.util.file`."""
+
 import os
 
 from zrb.util.file import read_file, write_file

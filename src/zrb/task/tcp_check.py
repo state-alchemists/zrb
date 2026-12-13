@@ -1,3 +1,8 @@
+"""A task that passes once a TCP port accepts a connection.
+
+It opens `host`:`port` and closes it again, polling every `interval` seconds
+until the listener answers. An endpoint that speaks HTTP is `HttpCheck`'s."""
+
 import asyncio
 from typing import Unpack
 

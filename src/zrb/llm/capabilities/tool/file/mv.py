@@ -1,3 +1,9 @@
+"""`Mv`: moves or renames a file or directory, creating the destination's parents.
+
+An existing destination is refused unless this run has already listed it —
+`observation` owns that check, and the words the refusal uses.
+"""
+
 import os
 import shutil
 from typing import Annotated

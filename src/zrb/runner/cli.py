@@ -1,3 +1,11 @@
+"""The `zrb` command group: argument parsing, task lookup, and the hint printed after a run.
+
+`Cli` is the root of the task tree and what `zrb` dispatches through, and it
+declares the built-in `version` and `server start` tasks. Turning arguments
+into input values is `common_util`'s; the app `server start` serves is built in
+`web_app`.
+"""
+
 import os
 import sys
 from typing import Any

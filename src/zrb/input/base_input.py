@@ -1,3 +1,10 @@
+"""The behaviour every concrete input shares.
+
+`BaseInput` owns the name, description, prompt and default, the field the web UI
+renders, and the CLI prompt that reads a value and stores it on the context. A
+value's type and the strings it accepts belong to the subclass, and the interface
+they all satisfy is `AnyInput`."""
+
 import html
 import sys
 from typing import Any

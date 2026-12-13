@@ -1,3 +1,9 @@
+"""A task that copies a template tree, rewriting files as it goes.
+
+The walk and the destination layout belong here; which files are rewritten, and
+what a rewrite writes, belongs to the `ContentTransformer` objects the task is
+given."""
+
 import os
 import shutil
 from collections.abc import Callable

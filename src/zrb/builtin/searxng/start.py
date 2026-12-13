@@ -1,3 +1,9 @@
+"""The `searxng start` task: run SearXNG in Docker and wait for it to answer.
+
+A missing settings file is created first, with a generated secret key, because the
+container mounts that directory. Readiness is an `HttpCheck` on the port the task
+maps."""
+
 import os
 import secrets
 import shutil

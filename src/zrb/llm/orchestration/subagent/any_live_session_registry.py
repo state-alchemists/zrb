@@ -1,3 +1,10 @@
+"""What a host may ask of the registry of live delegated sessions.
+
+A session is addressed by the pair the registry keys on — its parent's session and
+the agent's id — and each call either hands one back or says why it cannot be
+messaged. The registry that answers is `live_session.py`.
+"""
+
 from __future__ import annotations
 
 from typing import Protocol

@@ -1,3 +1,8 @@
+"""Tasks that report the current time and convert between epoch and ISO 8601.
+
+A timezone is accepted by name and resolved to a `tzinfo` here; the date
+arithmetic and the formatting are the standard library's."""
+
 import datetime
 
 from zrb.builtin.group import time_group

@@ -1,3 +1,8 @@
+"""Tasks that install zsh with either Oh My Zsh or zinit.
+
+Each plugin manager gets its own task, and a block is added to the rc file only
+when zsh does not already start with it. What the block says is `zsh_helper`'s."""
+
 import os
 
 from zrb.builtin.group import setup_group

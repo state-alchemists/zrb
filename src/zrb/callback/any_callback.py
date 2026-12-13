@@ -1,3 +1,9 @@
+"""A side effect that runs after a trigger's event, in a session of its own.
+
+`async_run` receives both the session that fired the event and the new one, so a
+callback can read a result back into the session that triggered it. What it runs
+is `Callback`'s."""
+
 from abc import ABC, abstractmethod
 from typing import Any
 

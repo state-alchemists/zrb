@@ -1,3 +1,11 @@
+"""Pruning one over-budget tool result, before a history is handed to a summarizer.
+
+Every tool return is measured, and one past the budget is replaced by its head,
+its tail and the path of the verbatim file holding the rest; no model is asked, so
+the text cannot drift into a paraphrase. Writing that file is
+`tool_result_pruner.py`'s.
+"""
+
 import json
 import os
 from dataclasses import replace

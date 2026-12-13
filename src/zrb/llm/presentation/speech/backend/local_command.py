@@ -1,3 +1,11 @@
+"""Speech through the local engine that speaks its argument: `say` or
+`espeak-ng`.
+
+A sentence is one argv, and those two can also render a WAV for zrb to play
+itself; any other binary only speaks. Finding the binary is checked here, and
+which engine a config asks for is `builtin.py`'s.
+"""
+
 from __future__ import annotations
 
 import io

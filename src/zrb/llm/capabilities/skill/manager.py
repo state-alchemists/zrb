@@ -1,3 +1,11 @@
+"""Finding the skills on disk and reading them into `Skill` objects.
+
+Scans the builtin `core_skills/`, the user's config directories, the project from root
+to cwd, plugin and extra directories, and reads `SKILL.md` frontmatter or a `SKILL.py`
+module into a `Skill`. Manual registrations survive a scan. The collection they land in
+is `skill.registry`; how a skill is rendered into a prompt is `prompt.claude`'s job.
+"""
+
 import os
 import uuid
 import weakref

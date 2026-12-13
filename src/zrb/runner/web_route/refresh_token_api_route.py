@@ -1,3 +1,9 @@
+"""`POST /api/v1/refresh-token`: a refresh token from the body or a cookie, exchanged for a new pair.
+
+The new pair is returned and set as cookies; a missing token is a 401, and an
+unusable one raises 401 while it is verified.
+"""
+
 from typing import TYPE_CHECKING
 
 from zrb.config.web_auth_config import WebAuthConfig

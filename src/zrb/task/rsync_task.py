@@ -1,3 +1,9 @@
+"""A task that copies files with `rsync`, locally or over SSH.
+
+The local and remote source and destination paths are its own, and so is the
+quoting a path needs to survive the remote shell. Being a `CmdTask`, it inherits
+process handling, streamed output and retries from there."""
+
 import shlex
 from typing import Unpack
 

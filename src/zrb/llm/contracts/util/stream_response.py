@@ -1,3 +1,11 @@
+"""Rendering an agent's stream of events into a transcript.
+
+`StreamEventHandler` follows a run — text, thinking, tool calls, usage, todos — and
+`StreamedBlock` is one stretch of it, which is what lets a block settle into a fold the
+same way it streamed. The indentation constants put a resumed session's replayed answers
+where a live turn had put them.
+"""
+
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple

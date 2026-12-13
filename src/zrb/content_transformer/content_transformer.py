@@ -1,3 +1,9 @@
+"""A content transformer described by patterns and replacements.
+
+Matching is by glob or by a callable on the context, and the transformation is
+either a mapping of templates to write or a callable that rewrites the file.
+Copying the tree and choosing which files to visit is `Scaffolder`'s."""
+
 import fnmatch
 import os
 import re

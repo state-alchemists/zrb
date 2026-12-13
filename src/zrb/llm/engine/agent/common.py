@@ -1,3 +1,10 @@
+"""Building the agent, and the wrapper every tool call passes through.
+
+`create_agent` resolves the model, wraps each tool and toolset, and applies the
+settings a request needs. `SafeToolsetWrapper.call_tool` is the one chokepoint
+where PreToolUse, the gates and PostToolUse fire; driving it is `run/runner.py`'s.
+"""
+
 from __future__ import annotations
 
 import asyncio

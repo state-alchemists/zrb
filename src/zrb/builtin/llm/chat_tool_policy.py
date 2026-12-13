@@ -1,3 +1,10 @@
+"""The path rules behind `zrb llm chat`'s quiet tool approvals.
+
+Each predicate reads a tool call's arguments and answers one question — is this
+path inside the working directory, the active worktree, the notes directory or a
+skill — and `auto_approve` turns a yes into a call that runs without asking. What
+a policy does with the answer is `zrb.llm.capabilities.tool_call`'s."""
+
 import os
 from typing import Any
 

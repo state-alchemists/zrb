@@ -1,3 +1,10 @@
+"""Editing an `Edit` call's replacement text through an external diff command.
+
+Writes `old_text` and `new_text` to temporary files, runs `CFG.DIFF_EDIT_COMMAND_TPL` over
+them, and approves with whatever `new_text` now holds; a command that changes nothing
+says so and returns no verdict. Every other tool, and every other reply, is passed on.
+"""
+
 import os
 import tempfile
 from collections.abc import Awaitable, Callable

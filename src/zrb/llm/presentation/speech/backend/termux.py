@@ -1,3 +1,11 @@
+"""Android's text-to-speech: one `termux-tts-speak` argument per setting.
+
+Each option maps to one of the program's flags, and the text follows ``--`` so a
+line beginning with a dash is read as words. That the program is installed is
+checked before the sentence is handed over; playing it is every backend's
+caller's job.
+"""
+
 from __future__ import annotations
 
 import shutil

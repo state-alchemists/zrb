@@ -1,3 +1,11 @@
+"""The UI level whose backend only knows how to print and read a line.
+
+A subclass implements `print` and `get_input`; the output surface, the queue and
+the slash commands all come from `BaseUI`. A backend that pushes messages instead
+is `EventDrivenUI`, and a caller that wants to write its own loop overrides
+`_run_loop`.
+"""
+
 from __future__ import annotations
 
 import asyncio

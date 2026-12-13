@@ -1,3 +1,11 @@
+"""Building the dictation backend a config names.
+
+``vosk``, ``openai``, ``google``, ``multimodal`` and ``sensevoice`` are built here
+from the resolved `DictationConfig`; any other name is looked for in
+`stt_registry` and run as a Pipecat service. A backend of your own is returned
+untouched.
+"""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING

@@ -1,3 +1,11 @@
+"""A slash command that runs a function instead of starting a model turn.
+
+`ActionCommand` hands the parsed arguments and the chat UI to the action and shows
+what it returns — in the transcript, or in a panel under `panel_title` — with an
+async action running as a background task of the UI. The prompt-driven command is
+`custom_command.py`'s.
+"""
+
 from __future__ import annotations
 
 import asyncio

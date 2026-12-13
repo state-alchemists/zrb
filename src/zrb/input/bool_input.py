@@ -1,3 +1,9 @@
+"""The true/false input.
+
+Its default is resolved as a boolean attribute, so a template or a callable works
+as well as a literal, and the strings it accepts are the shared conversion lists'
+rather than a list of its own."""
+
 import html
 
 from zrb.attr.type import BoolAttr

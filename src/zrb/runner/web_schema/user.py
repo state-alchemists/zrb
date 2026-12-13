@@ -1,3 +1,10 @@
+"""The user a request is served as, and the access questions the pages ask of it.
+
+A super admin may see everything; anyone else sees a task only when it is
+named in `accessible_tasks`, and a group only when some task inside it is
+visible. A password is compared in constant time.
+"""
+
 import secrets
 
 from pydantic import BaseModel, ConfigDict

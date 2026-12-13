@@ -1,3 +1,10 @@
+"""Rendering mermaid fences as Unicode diagram art that fits the console width.
+
+Termaid draws; this shrinks the gap, then the padding, until the widest line
+fits, because Rich would word-wrap the art and corrupt it. A fence that cannot
+be rendered is left as written.
+"""
+
 import re
 from functools import lru_cache
 

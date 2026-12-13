@@ -1,3 +1,10 @@
+"""A policy that approves one tool's calls when their arguments satisfy a rule.
+
+The rule is a regex per argument, or a predicate over the arguments. A call that would
+turn the sandbox off never matches: it falls through to the next policy, so a human
+still sees it.
+"""
+
 import re
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any

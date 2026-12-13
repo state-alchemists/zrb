@@ -1,3 +1,9 @@
+"""Running one script on many hosts, and reading a probe's output back.
+
+Hosts are reached through the same `ssh` wrapper a remote `CmdTask` uses, with a
+concurrency limit and a per-host timeout. The host list is `inventory`'s; the
+tables are `report`'s."""
+
 import asyncio
 import os
 import shlex

@@ -1,3 +1,10 @@
+"""`AnalyzeFile`: answers one question about one file with its own model call.
+
+Reads the file, clips it to the configured threshold, and runs a `file_extractor`
+agent over it, billed to this tool rather than to the turn. Images are refused.
+Reading a range you can name is `Read`'s job, and grepping for content is `Grep`'s.
+"""
+
 import os
 from typing import Annotated
 

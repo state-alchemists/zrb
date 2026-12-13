@@ -1,3 +1,9 @@
+"""The JSON models behind the git subtree record.
+
+`_JsonModel` gives both classes the same dumping, and `SubTreeConfig` keys one
+`SingleSubTreeConfig` per subtree name. Reading and writing the file is
+`zrb.git.subtree`'s."""
+
 import json
 
 

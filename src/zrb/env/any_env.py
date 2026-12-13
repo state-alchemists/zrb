@@ -1,3 +1,8 @@
+"""An environment declaration a task can write onto a context.
+
+One method: take the shared context and put this declaration's variables on its
+`env`. `Env` declares one, `EnvMap` several, and `EnvFile` a whole dotenv file."""
+
 from abc import ABC, abstractmethod
 
 from zrb.context.any_shared_context import AnySharedContext

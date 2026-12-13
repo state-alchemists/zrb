@@ -1,3 +1,9 @@
+"""Letting an arbitrary ABC sit in a pydantic-validated signature as an opaque value.
+
+The mixin answers pydantic with an instance check, which is what `pydantic_ai`
+needs to build a schema from a tool signature naming a zrb interface.
+"""
+
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:

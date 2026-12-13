@@ -1,3 +1,11 @@
+"""Listing the tasks this process registered, and running one by its path.
+
+The listing walks the root group down by alias; the runner quotes every part of the
+command it builds and hands it to `Shell`'s process helper. A process with no root
+group says so instead of retrying — the tree is whatever registered it, and the CLI
+is what does.
+"""
+
 import shlex
 from typing import Annotated
 

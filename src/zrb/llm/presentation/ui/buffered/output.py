@@ -1,3 +1,11 @@
+"""Batching a UI's output, so a rate-limited channel is not flooded.
+
+`BufferedOutputMixin` collects what a UI prints, drops spinner and
+tool-parameter noise, and hands the rest on whole to `send_buffered` on a timer
+and when the buffer fills. What the channel does with the text is the backend's;
+this only decides when it goes.
+"""
+
 import asyncio
 import re
 

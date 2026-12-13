@@ -1,3 +1,11 @@
+"""`Edit`: replaces text in a file that already exists, and checks the result.
+
+A match found only after whitespace is normalized says so, and a result that will
+not parse is refused before anything is written. The file keeps the line endings it
+already had. Rewriting a whole file belongs to `Write`; the per-path lock comes from
+`observation` and the diagnostics afterwards from `post_write_check`.
+"""
+
 import ast
 import os
 import re

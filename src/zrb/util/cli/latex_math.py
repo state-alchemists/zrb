@@ -1,3 +1,10 @@
+"""Turning `$...$` and `$$...$$` LaTeX spans into Unicode text for the terminal.
+
+Fenced blocks and inline code are masked first, so a `$` in a snippet is never
+read as math, and a span that cannot be parsed is left exactly as written. A
+fence marked `latex` or `tex` is treated as a math block rather than as code.
+"""
+
 import re
 from functools import lru_cache
 

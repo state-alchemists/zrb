@@ -1,3 +1,10 @@
+"""What a caller may ask of a sub-agent roster, whoever holds it.
+
+Scanning the entries, finding one by name, building an agent from one, and the
+tools a host registered on the manager itself — which delegation offers as much as
+the agents do. `SubAgentManager` is the roster zrb ships.
+"""
+
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence

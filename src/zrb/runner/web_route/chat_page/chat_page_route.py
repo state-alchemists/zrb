@@ -1,3 +1,8 @@
+"""The `/ui/chat` page, rendered for whoever the request authenticates as.
+
+Only the page shell is here: once it loads, the browser talks to the chat API.
+"""
+
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG

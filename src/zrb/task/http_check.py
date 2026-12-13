@@ -1,3 +1,9 @@
+"""A task that passes once an HTTP endpoint answers.
+
+It polls `url` every `interval` seconds until the endpoint responds. The ready,
+retry and monitoring semantics it runs inside are `BaseTask`'s; checking a port
+rather than a URL is `TcpCheck`'s."""
+
 import asyncio
 from typing import TYPE_CHECKING, Unpack
 

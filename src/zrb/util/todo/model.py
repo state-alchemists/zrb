@@ -1,3 +1,11 @@
+"""The todo.txt task record: its fields, and the validation they carry.
+
+A priority is one uppercase letter, and a completion date needs a creation
+date beside it. The extra length a task's project, context and key/value text
+adds is measured here so a rendered row can reserve room. Parsing the format is
+`todo/parser`'s.
+"""
+
 import datetime
 import re
 

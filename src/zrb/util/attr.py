@@ -1,3 +1,10 @@
+"""Resolving the typed `*Attr` values a task declares into plain Python values.
+
+Every getter takes the same two shapes — a literal, or a callable given the
+context, which is what a `Tpl` is — and falls back to its default, itself
+resolved the same way. A plain string stays a literal: rendering is opt-in.
+"""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any

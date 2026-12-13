@@ -1,3 +1,11 @@
+"""A task that runs a shell command, locally or over SSH.
+
+`CmdTask` owns where the command runs — the working directory, the shell and its
+flag, and the remote host reached over `ssh` — how its output reaches the
+console, and the `CmdTaskError` a non-zero return code raises. Resolving a
+command that is still a template is `Cmd`'s job in `zrb.cmd`; spawning belongs
+to `zrb.cmd.command`."""
+
 import os
 import re
 from functools import partial

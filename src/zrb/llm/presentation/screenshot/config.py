@@ -1,3 +1,10 @@
+"""Settings for `enable_screenshot`, one field per `CFG.LLM_SCREENSHOT_<FIELD>`.
+
+A field left ``None`` is read from the setting when a session starts, and
+``enable_tool`` still resolves to *tool_enabled*. Grabbing the screen is the
+`backend` package's job.
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

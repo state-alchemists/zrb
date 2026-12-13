@@ -1,3 +1,9 @@
+"""A policy that denies an `Edit` that cannot work: a no-op, a missing file, absent text.
+
+An `old_text` that matches only fuzzily is let through, because the tool accepts those.
+Applying the edit, and refusing a result that will not parse, belong to the `Edit` tool.
+"""
+
 import os
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any

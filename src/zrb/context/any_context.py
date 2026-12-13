@@ -1,3 +1,10 @@
+"""The context a task's action receives, and the current-context variable.
+
+On top of the session-wide context it adds what belongs to one run of one task:
+the attempt counter and its maximum, the task's own env overlay, and the print
+and log calls that prefix every line with the task's name. `zrb_print` is the
+same output for code that has no task to name."""
+
 import sys
 from abc import abstractmethod
 from contextvars import ContextVar

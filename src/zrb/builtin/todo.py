@@ -1,3 +1,9 @@
+"""The `todo` tasks, working on the plain-text list under `CFG.TODO_DIR`.
+
+Adding, listing, showing, completing, archiving, logging work and editing are one
+task each, over `todo.txt`, `archive.txt` and a per-task work log. Parsing,
+selecting, cascading and rendering are `zrb.util.todo`'s."""
+
 import datetime
 import json
 import os

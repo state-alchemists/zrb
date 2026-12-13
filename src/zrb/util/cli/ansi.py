@@ -1,3 +1,11 @@
+"""Stripping ANSI escapes from terminal output, whole or read in chunks.
+
+`strip_ansi` keeps only tabs and newlines, since a carriage return or a
+device-control string can move the cursor over what is already on screen;
+`IncrementalAnsiStripper` holds back a sequence a read boundary cut in half.
+Emitting styling at all is `style`'s.
+"""
+
 import re
 
 _TRAILING_BLANK = re.compile(r"((?:\s|\x1b\[[0-9;]*m)+)$")

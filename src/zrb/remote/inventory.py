@@ -1,3 +1,9 @@
+"""The hosts and targets a remote task can address, and the registry for each.
+
+A `Host` is an address with its connection options; a `Target` is something probed
+on a host; and `Inventory` holds either kind with the labels that `select`
+matches. Anything displayed has its userinfo removed first."""
+
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Generic, Literal, TypeVar

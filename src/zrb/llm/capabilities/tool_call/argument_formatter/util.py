@@ -1,3 +1,10 @@
+"""Diffs for a tool call's argument block, and their markdown rendering.
+
+Each line carries its number beside the marker, trailing spaces and tabs are marked so a
+whitespace-only change cannot read as no change, and long lines wrap to the terminal
+width. Which tool call gets a diff is the formatters' decision, not this module's.
+"""
+
 import difflib
 import re
 import textwrap

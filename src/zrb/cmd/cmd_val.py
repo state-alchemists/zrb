@@ -1,3 +1,9 @@
+"""Command values that resolve late: a literal command, or a file to read one from.
+
+`Cmd` renders its string against the context; `CmdPath` reads a file and renders
+its contents instead. Both let a `CmdTask` name a command before the inputs it
+depends on are known."""
+
 from collections.abc import Callable
 
 from zrb.attr.type import StrAttr

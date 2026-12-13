@@ -1,3 +1,9 @@
+"""The group interface: one word in a command line, and the nodes beneath it.
+
+It fixes registration under an alias, lookup by alias, the path down to a node,
+and the walk that turns typed words into a node or raises `NodeNotFoundError`.
+The implementation is `Group`, and rendering the command line is the runner's."""
+
 from abc import ABC, abstractmethod
 from typing import TypeVar
 

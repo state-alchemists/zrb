@@ -1,3 +1,9 @@
+"""Settings for `enable_emotion`, one field per `CFG.LLM_EMOTION_<FIELD>`.
+
+A field left ``None`` is read from the setting when a session starts. What the
+session does with them is `feature.py`'s.
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

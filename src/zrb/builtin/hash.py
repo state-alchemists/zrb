@@ -1,3 +1,9 @@
+"""Tasks for text, file and keyed (HMAC) digests.
+
+The algorithm is chosen from a fixed list of `hashlib` names. Comparing a digest
+against an expected value is the caller's here; `md5` does it for its own
+algorithm."""
+
 import hashlib
 import hmac
 

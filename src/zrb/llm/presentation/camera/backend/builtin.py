@@ -1,3 +1,11 @@
+"""Building the camera backend a config names: ``auto``, ``termux``, ``ffmpeg``
+or ``remote``.
+
+`get_camera_backend` reads the resolved `CameraConfig` and hands back a backend;
+one of your own is returned untouched. ``remote`` is refused when no face server
+is named, rather than quietly becoming a camera on this machine.
+"""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING

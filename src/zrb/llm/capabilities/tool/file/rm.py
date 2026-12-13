@@ -1,3 +1,9 @@
+"""`Rm`: removes a file, an empty directory, or a whole tree when `recursive`.
+
+Irreversible, with no trash. Refusing a path this run never listed is
+`observation`'s check; this module only asks it and reports the outcome.
+"""
+
 import errno
 import os
 import shutil

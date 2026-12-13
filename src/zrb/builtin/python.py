@@ -1,3 +1,9 @@
+"""The `python format` task: run `isort` then `black` over the current directory.
+
+Both tools are invoked through the running interpreter, so a `pipx` install works
+with no PATH entry, and a tool that is missing is reported with the command that
+installs it instead of failing mid-format."""
+
 import importlib.util
 import subprocess
 import sys

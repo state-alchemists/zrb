@@ -1,3 +1,8 @@
+"""Tasks that generate a ULID, or check that a string is one.
+
+Both are implemented here rather than through a dependency: the alphabet, the
+timestamp prefix and the fixed length are the whole format."""
+
 from zrb.builtin.group import ulid_group
 from zrb.context.any_context import AnyContext
 from zrb.input.str_input import StrInput

@@ -1,3 +1,9 @@
+"""A task that rewrites a number in another base.
+
+Both bases are chosen from the same four options — 2, 8, 10 and 16 — and the
+value is given without a prefix. Converting is `int` and `format`; a value that
+does not parse fails the task rather than being passed through."""
+
 from zrb.builtin.group import number_group
 from zrb.context.any_context import AnyContext
 from zrb.input.option_input import OptionInput

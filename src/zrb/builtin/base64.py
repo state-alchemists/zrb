@@ -1,3 +1,5 @@
+"""Base64 encode, decode and validate tasks."""
+
 import base64
 import binascii
 

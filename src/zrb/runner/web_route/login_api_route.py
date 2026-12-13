@@ -1,3 +1,9 @@
+"""`POST /api/v1/login`: credentials in, the token pair returned and set as cookies.
+
+A rejected login is answered 400 with a message that does not say which of the
+two was wrong. Minting the tokens is `web_util/token`'s.
+"""
+
 from typing import TYPE_CHECKING, Annotated
 
 from zrb.config.web_auth_config import WebAuthConfig

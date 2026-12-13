@@ -1,3 +1,11 @@
+"""Turning what a turn attached into content the model can be sent.
+
+A path becomes text for a PDF and bytes for anything else, scaled down when it is an
+image and refused when it is too large or its bytes contradict its media type. A paste
+naming nothing but files becomes those files. Which attachments a run is given is a
+matter for the UI and the runner.
+"""
+
 import os
 import shlex
 from collections.abc import Callable, Sequence

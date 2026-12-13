@@ -1,3 +1,10 @@
+"""Tasks that run a command, or a check, across many hosts at once.
+
+Host and target selection comes from `zrb.remote.inventory`, the SSH fan-out and
+probe parsing from `zrb.remote.execution`, and the table, CSV and clipboard
+shapes from `zrb.remote.report`. This module is the two tasks and the output
+format they share."""
+
 import json
 from collections.abc import Sequence
 

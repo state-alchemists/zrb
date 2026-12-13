@@ -1,3 +1,10 @@
+"""The changelog task: turn each release tag into a section of markdown.
+
+Tags are matched against a pattern and walked oldest to newest, each range
+summarized by an agent given exactly one git tool. The agent and the model stack
+are imported when the task runs, so registering the built-ins does not load
+them."""
+
 import os
 import re
 import time

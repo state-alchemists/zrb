@@ -1,3 +1,11 @@
+"""What a dictation backend answers: the words of one utterance, and what a stream
+adds while it is still being spoken.
+
+`prepare` is where a model downloads and `aclose`/`release` are how a pipeline is
+let go. Cutting the microphone stream into utterances, and deciding what a
+transcript means, are `listen.py`'s and `words.py`'s.
+"""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

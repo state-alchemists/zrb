@@ -1,3 +1,10 @@
+"""The transcript's lexer: ANSI escapes in a line turned into prompt_toolkit styles.
+
+One pass records the style state each line starts in, so a redraw tokenizes only
+the lines it must, and a code applied mid-line carries on into the next. Nothing
+here decides a line's text or the shape around it; the escapes are all it reads.
+"""
+
 import re
 
 from prompt_toolkit.formatted_text import StyleAndTextTuples

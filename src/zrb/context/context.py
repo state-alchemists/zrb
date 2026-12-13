@@ -1,3 +1,9 @@
+"""The concrete context a task's action is given.
+
+`Context` wraps its session's shared context and adds the task's name, colour and
+icon to each line it prints, its own env overlay, and the attempt counter. The
+stores it reads through, and the rendering, stay in the shared context."""
+
 from __future__ import annotations
 
 import datetime

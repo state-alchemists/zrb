@@ -1,3 +1,10 @@
+"""`Read`: one file's numbered lines, a PDF's extracted text, or an image.
+
+Text past `LLM_MAX_OUTPUT_CHARS` is truncated behind a marker, and the bytes read are
+recorded as observed so a later `Write` or `Edit` may touch the file. An image comes
+back as content to look at. Answering a question about a file is `AnalyzeFile`'s job.
+"""
+
 import asyncio
 import os
 from pathlib import Path

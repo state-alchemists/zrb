@@ -1,3 +1,10 @@
+"""The hook vocabulary: the events, the three hook kinds, and how a matcher compares.
+
+`BLOCKING_EVENTS` is the subset where an exit-2 answer halts the remaining hooks;
+elsewhere a block is ignored, as in Claude Code. What a hook is handed, and what
+it answers with, belongs to `interface`.
+"""
+
 from enum import Enum
 
 

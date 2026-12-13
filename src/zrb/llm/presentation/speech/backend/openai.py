@@ -1,3 +1,11 @@
+"""Speech through OpenAI's `/audio/speech`, or any API compatible with it.
+
+A sentence is posted once and the reply is read as a stream, so it starts playing
+before the download ends; a download that stops arriving is given up on rather
+than held open on a thread nothing can interrupt. A *wav_player* the user named
+plays every sentence instead.
+"""
+
 from __future__ import annotations
 
 from typing import BinaryIO

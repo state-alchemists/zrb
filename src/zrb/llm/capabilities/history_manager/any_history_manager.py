@@ -1,3 +1,10 @@
+"""The contract a conversation store implements: load, save, update, search.
+
+`storage_dir` is the one optional part — a store kept in a database or behind a
+service reports `None`, and callers that need a file beside the history fall back
+to the configured directory. How conversations are written is each store's own.
+"""
+
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 

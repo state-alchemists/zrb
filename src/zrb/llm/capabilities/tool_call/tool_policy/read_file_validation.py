@@ -1,3 +1,10 @@
+"""A policy that denies a `Read` whose path does not resolve to an existing file.
+
+The refusal names the absolute path it tried, so a relative path resolved against the
+wrong directory is visible in the answer. Whether the bytes can be read at all is the
+`Read` tool's own question.
+"""
+
 import os
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any

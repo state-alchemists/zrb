@@ -1,3 +1,9 @@
+"""The cron task: check that an expression parses and show what it matches.
+
+Parsing, validating and matching all live in `zrb.util.cron`; this module only
+turns the answer into a task's output, or into a failure when the expression
+does not parse."""
+
 import datetime
 
 from zrb.builtin.group import cron_group

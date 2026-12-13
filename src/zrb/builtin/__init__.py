@@ -1,3 +1,8 @@
+"""Every built-in task, imported so that importing `zrb.builtin` registers them.
+
+`llm_chat` is the exception: it arrives through `__getattr__`, because its module
+builds a pydantic-ai task no other command should pay for."""
+
 # This is the master registration list for `zrb <group> <task>` CLI discovery.
 # A new task module under `builtin/` must be imported here AND added to
 # `__all__` below, or it silently never appears in the CLI (no error).

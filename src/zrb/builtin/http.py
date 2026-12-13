@@ -1,3 +1,9 @@
+"""Tasks that send an HTTP request, or print the `curl` that would send it.
+
+`http_request` calls `requests` — imported when the task runs, so no other
+command pays for it — and keeps the body on stdout with its decorations on
+stderr. `generate_curl` builds the equivalent command and never sends it."""
+
 import json
 import shlex
 from typing import Any

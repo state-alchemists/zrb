@@ -1,3 +1,11 @@
+"""The UI level for a backend that pushes messages instead of reading a line.
+
+A subclass implements `print` and `start_event_loop` and calls
+`handle_incoming_message` when the user writes; a prompt then waits on a queue
+until one arrives. Holding that queue is `input.py`'s, and a plain
+request-response backend is `SimpleUI`'s.
+"""
+
 from __future__ import annotations
 
 import asyncio

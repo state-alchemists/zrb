@@ -1,3 +1,10 @@
+"""HTML fragments the list pages embed: task and group links, and the auth link.
+
+Every builder escapes what it interpolates, because a template inserts the
+result with `| safe` while names and descriptions come from user code. The
+page shells around them are in `web_route/`.
+"""
+
 from html import escape
 
 from zrb.group.any_group import AnyGroup

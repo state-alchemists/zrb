@@ -1,3 +1,10 @@
+"""`LS` and `Glob`: a directory tree's shape, and the paths matching a pattern.
+
+Both record what they showed, which is what lets a later `Rm` or `Mv` act on those
+paths. A pattern that would resolve outside the named directory is refused, because
+the sandbox gate judges only that directory. Searching inside files is `Grep`'s job.
+"""
+
 import glob
 import os
 from typing import Annotated
