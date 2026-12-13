@@ -37,29 +37,29 @@ async def test_isolate_worktree_cleanup_failure_reported_not_raised(
             "zrb.llm.contracts.shared.subagent_turn.run_agent", new_callable=AsyncMock
         ) as mock_run_agent,
         patch(
-            "zrb.llm.capabilities.tool.delegate.fan_out.enter_worktree",
+            "zrb.llm.capabilities.tool.delegate.fan_out_isolation.enter_worktree",
             new_callable=AsyncMock,
         ) as mock_enter,
         patch(
-            "zrb.llm.capabilities.tool.delegate.fan_out.get_active_worktree",
+            "zrb.llm.capabilities.tool.delegate.fan_out_isolation.get_active_worktree",
             return_value="/repo/.zrb/worktree/x",
         ),
         patch(
-            "zrb.llm.capabilities.tool.delegate.fan_out.exit_worktree",
+            "zrb.llm.capabilities.tool.delegate.fan_out_isolation.exit_worktree",
             new_callable=AsyncMock,
         ),
         patch(
-            "zrb.llm.capabilities.tool.delegate.fan_out.has_worktree_changes",
+            "zrb.llm.capabilities.tool.delegate.fan_out_isolation.has_worktree_changes",
             new_callable=AsyncMock,
             return_value=False,
         ),
         patch(
-            "zrb.llm.capabilities.tool.delegate.fan_out.get_current_head_sha",
+            "zrb.llm.capabilities.tool.delegate.fan_out_isolation.get_current_head_sha",
             new_callable=AsyncMock,
             return_value="base123",
         ),
         patch(
-            "zrb.llm.capabilities.tool.delegate.fan_out.has_worktree_new_commits",
+            "zrb.llm.capabilities.tool.delegate.fan_out_isolation.has_worktree_new_commits",
             new_callable=AsyncMock,
             side_effect=RuntimeError("git binary missing"),
         ),
@@ -106,29 +106,29 @@ async def test_isolate_worktree_cleans_up_even_when_subagent_errors(
             side_effect=RuntimeError("boom"),
         ),
         patch(
-            "zrb.llm.capabilities.tool.delegate.fan_out.enter_worktree",
+            "zrb.llm.capabilities.tool.delegate.fan_out_isolation.enter_worktree",
             new_callable=AsyncMock,
         ) as mock_enter,
         patch(
-            "zrb.llm.capabilities.tool.delegate.fan_out.get_active_worktree",
+            "zrb.llm.capabilities.tool.delegate.fan_out_isolation.get_active_worktree",
             return_value="/repo/.zrb/worktree/x",
         ),
         patch(
-            "zrb.llm.capabilities.tool.delegate.fan_out.exit_worktree",
+            "zrb.llm.capabilities.tool.delegate.fan_out_isolation.exit_worktree",
             new_callable=AsyncMock,
         ) as mock_exit,
         patch(
-            "zrb.llm.capabilities.tool.delegate.fan_out.has_worktree_changes",
+            "zrb.llm.capabilities.tool.delegate.fan_out_isolation.has_worktree_changes",
             new_callable=AsyncMock,
             return_value=False,
         ),
         patch(
-            "zrb.llm.capabilities.tool.delegate.fan_out.get_current_head_sha",
+            "zrb.llm.capabilities.tool.delegate.fan_out_isolation.get_current_head_sha",
             new_callable=AsyncMock,
             return_value="base123",
         ),
         patch(
-            "zrb.llm.capabilities.tool.delegate.fan_out.has_worktree_new_commits",
+            "zrb.llm.capabilities.tool.delegate.fan_out_isolation.has_worktree_new_commits",
             new_callable=AsyncMock,
             return_value=False,
         ),
@@ -163,11 +163,11 @@ async def test_fan_out_without_isolate_worktree_skips_worktree_calls(
             "zrb.llm.contracts.shared.subagent_turn.run_agent", new_callable=AsyncMock
         ) as mock_run_agent,
         patch(
-            "zrb.llm.capabilities.tool.delegate.fan_out.enter_worktree",
+            "zrb.llm.capabilities.tool.delegate.fan_out_isolation.enter_worktree",
             new_callable=AsyncMock,
         ) as mock_enter,
         patch(
-            "zrb.llm.capabilities.tool.delegate.fan_out.exit_worktree",
+            "zrb.llm.capabilities.tool.delegate.fan_out_isolation.exit_worktree",
             new_callable=AsyncMock,
         ) as mock_exit,
     ):
@@ -198,16 +198,16 @@ async def test_isolate_worktree_enter_failure_skips_subagent(mock_sub_agent_mana
             "zrb.llm.contracts.shared.subagent_turn.run_agent", new_callable=AsyncMock
         ) as mock_run_agent,
         patch(
-            "zrb.llm.capabilities.tool.delegate.fan_out.enter_worktree",
+            "zrb.llm.capabilities.tool.delegate.fan_out_isolation.enter_worktree",
             new_callable=AsyncMock,
             return_value="Error: Not inside a git repository.",
         ),
         patch(
-            "zrb.llm.capabilities.tool.delegate.fan_out.get_active_worktree",
+            "zrb.llm.capabilities.tool.delegate.fan_out_isolation.get_active_worktree",
             return_value="",
         ),
         patch(
-            "zrb.llm.capabilities.tool.delegate.fan_out.get_current_head_sha",
+            "zrb.llm.capabilities.tool.delegate.fan_out_isolation.get_current_head_sha",
             new_callable=AsyncMock,
             return_value="base123",
         ),
