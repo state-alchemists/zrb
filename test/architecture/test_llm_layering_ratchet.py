@@ -44,7 +44,13 @@ KNOWN_UPWARD_EDGES: set[str] = set()
 # `subagent <-> task` was the last one — the sub-agent manager builds the chat
 # task a resumed session runs as, and the chat task reaches the manager for its
 # roster, so each asked the other to build what it needed.
-KNOWN_SAME_LAYER_CYCLES: set[str] = set()
+#: The Stop gate has to ask the two background registries whether this session's
+#: work is still live, and both registries live in `capabilities/tool`. The edge
+#: is pinned rather than moved because the alternative — a contracts-layer
+#: register of "what is in flight", filled by the tool layer — is a design of its
+#: own (the fact is the tool's; the hook only asks), and the import is lazy, so a
+#: turn with nothing in flight never loads the background-tool stack.
+KNOWN_SAME_LAYER_CYCLES: set[str] = {"capabilities/hook <-> capabilities/tool"}
 
 
 def _resolve(module: str) -> str | None:
