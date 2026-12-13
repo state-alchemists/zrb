@@ -5,18 +5,11 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from zrb.llm.contracts.shared.tool_registry import tool_name, tool_registry
+from zrb.llm.contracts.shared.tool_resolver import canonical_tool_name
 from zrb.llm.contracts.shared.usage_log import UsageRecord
 
 _TOP_TOOLS = 8
 _NEVER_CALLED_SHOWN = 12
-
-# The names one tool has been counted under, where the name is not the tool's
-# own. A delegated lane spells a read `read_file`; the log keeps what the model
-# sent, and the count answers "which tools did the work", so the two spellings
-# are one row. Only a name that really is the same tool belongs here: `BoardRead`
-# was replaced by `BoardMap`, which is a second tool rather than an alias, and a
-# malformed call is not a tool at all.
-_FORMER_NAMES = {"read_file": "Read"}
 
 
 def get_registered_tool_names() -> list[str]:
@@ -70,16 +63,18 @@ def _spelling_map(
     """Every counted name mapped to the name it is counted under.
 
     A name registered on this machine matches its own spelling whatever case it
-    was sent in, and a former name maps to the tool that replaced it. Every
-    other name — a lane's own tool, a malformed call — keeps its row: dropping
-    it would make the count wrong in the other direction."""
+    was sent in, and a name the tool carried earlier maps onto it through
+    `canonical_tool_name`. Every other name — a lane's own tool, a malformed
+    call — keeps its row: dropping it would make the count wrong in the other
+    direction."""
     by_lower = {name.lower(): name for name in registered}
     spelling: dict[str, str] = {}
     for counts in maps:
         for name in counts:
             if name in spelling:
                 continue
-            spelling[name] = _FORMER_NAMES.get(name) or by_lower.get(name.lower(), name)
+            canonical = canonical_tool_name(name)
+            spelling[name] = by_lower.get(canonical.lower(), canonical)
     return spelling
 
 

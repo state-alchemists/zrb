@@ -25,6 +25,10 @@ class TestCanonicalToolName:
     def test_passthrough_for_unknown_name(self):
         assert canonical_tool_name("Read") == "Read"
 
+    def test_maps_the_name_a_read_carried_before_the_pascalcase_rename(self):
+        assert canonical_tool_name("read_file") == "Read"
+        assert canonical_tool_name("READ_FILE") == "Read"
+
 
 class TestResolvedToolName:
     def test_uses_tool_name_attr_when_present(self):
