@@ -13,9 +13,9 @@ from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.builtin import memory_week
 from zrb.llm.capabilities.hook.builtin.memory_week import (
     WEEK_NAME,
-    build_week_note_hook_config,
     claim_from,
     create_week_note_hook,
+    create_week_note_hook_config,
     register_week_note_hook,
     week_material,
     week_note_request,
@@ -289,7 +289,7 @@ def test_a_sentence_that_reads_as_an_instruction_is_refused():
 
 
 def test_the_hook_config_runs_on_a_completed_turn():
-    config = build_week_note_hook_config()
+    config = create_week_note_hook_config()
 
     assert config.name == WEEK_NAME
     # The reviewer's flag: a hook nobody gated would fire in every test that

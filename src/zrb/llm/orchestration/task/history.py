@@ -102,7 +102,7 @@ class LLMTaskHistory:
         error_msg = f"[SYSTEM] Error occurred: {str(error)}"
         new_history.append(ModelRequest(parts=[UserPromptPart(content=error_msg)]))
         if partial_run is not None and partial_run.completed_tools:
-            summary = partial_run.build_summary()
+            summary = partial_run.create_summary()
             new_history.append(ModelRequest(parts=[UserPromptPart(content=summary)]))
         history_manager.update(conversation_name, new_history)
         history_manager.save(conversation_name)
@@ -151,7 +151,7 @@ class LLMTaskHistory:
                 )
             )
             if partial_run is not None and partial_run.completed_tools:
-                summary = partial_run.build_summary()
+                summary = partial_run.create_summary()
                 partial_history.append(
                     ModelRequest(parts=[UserPromptPart(content=summary)])
                 )

@@ -24,12 +24,12 @@ from zrb.llm.contracts.shared.feature_config import STRUCTURED_REPLY_GETTER
 from zrb.llm.contracts.util.attachment import get_attachments
 from zrb.llm.engine.agent.run.skip_approval import create_skip_approval_decision
 from zrb.llm.engine.agent.run.tool_capabilities import (
-    build_capability_map,
+    create_capability_map,
     register_tool_capabilities,
 )
 from zrb.llm.engine.summarizer import create_summarizer_history_processor
 from zrb.llm.orchestration.task.chat.persistence import (
-    build_session_history_config,
+    create_session_history_config,
     resolve_history_manager,
 )
 from zrb.llm.orchestration.task.chat.teardown import (
@@ -330,7 +330,7 @@ class ChatExecution:
             ui = resolve_ui()
 
         # Keyed by the LLM-visible tool name; consulted only under a policy.
-        cap_by_name = build_capability_map(resolved_tools)
+        cap_by_name = create_capability_map(resolved_tools)
         # The approval cascade reads the same map by name: the part it sees is
         # deferred, and a deferred part carries no capability tag of its own.
         register_tool_capabilities(cap_by_name)
@@ -362,7 +362,7 @@ class ChatExecution:
         # "sandbox" input.
         resolved_sandbox = coerce_sandbox(ctx, llm_chat_task.sandbox)
 
-        resolved_history = build_session_history_config(llm_chat_task, history_manager)
+        resolved_history = create_session_history_config(llm_chat_task, history_manager)
 
         return _InnerTaskResolution(
             tool_confirmation=tool_confirmation,

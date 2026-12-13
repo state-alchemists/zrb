@@ -106,7 +106,7 @@ def _get_vouched_config_sources(
     trusted, so an ordinary setup keeps working. After that, a file this process
     never loaded is refused, and so is one whose content changed — `command` and
     `args` reach `StdioTransport`, which starts a host process outside
-    `build_sandboxed_argv`, the filesystem gate and every approval prompt, so the
+    `create_sandboxed_argv`, the filesystem gate and every approval prompt, so the
     file the agent can write must not be the file that decides what runs.
     """
     global _loaded_config_digests

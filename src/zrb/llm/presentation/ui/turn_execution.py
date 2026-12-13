@@ -116,7 +116,7 @@ async def run_turn(
             timestamp,
         )
         ui.append_to_output(f"\n🤖 {timestamp} >>\n")
-        session = build_turn_session(ui, user_message, attachments)
+        session = create_turn_session(ui, user_message, attachments)
         ui.append_to_output(stylize_muted("\n  🔢 Streaming response..."))
         # The agent inherits the mode `/plan` left on the UI. The turn-local
         # scope keeps this run's mode off the process-wide state, so two
@@ -173,7 +173,7 @@ async def run_turn(
         ui.display.invalidate_ui()
 
 
-def build_turn_session(
+def create_turn_session(
     ui: TurnHost,
     user_message: str,
     attachments: "list[UserContent]",

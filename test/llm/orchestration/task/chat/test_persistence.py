@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 from zrb.attr.tpl import Tpl
 from zrb.llm.capabilities.history_manager.file_history_manager import FileHistoryManager
 from zrb.llm.orchestration.task.chat.persistence import (
-    build_session_history_config,
+    create_session_history_config,
     replay_conversation,
     resolve_history_manager,
 )
@@ -111,7 +111,7 @@ def test_build_session_history_config_names_the_live_session():
     task = MagicMock()
     task.history_config = HistoryConfig()
 
-    config = build_session_history_config(task, manager)
+    config = create_session_history_config(task, manager)
 
     assert config.history_manager is manager
     assert isinstance(config.conversation_name, Tpl)

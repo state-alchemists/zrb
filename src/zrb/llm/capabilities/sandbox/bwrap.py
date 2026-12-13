@@ -27,7 +27,7 @@ from zrb.llm.capabilities.sandbox.policy import (
 )
 
 
-def build_bwrap_argv(bwrap_path: str, policy: SandboxPolicy) -> list[str]:
+def create_bwrap_argv(bwrap_path: str, policy: SandboxPolicy) -> list[str]:
     """Build the bwrap argv prefix (ends with ``--``; append the shell argv)."""
     argv = [
         bwrap_path,

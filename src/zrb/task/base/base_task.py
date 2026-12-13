@@ -378,7 +378,7 @@ class BaseTask(AnyTask):
 
     def get_ctx(self, session: AnySession) -> AnyContext:
         """Build the context this task's action receives within `session`."""
-        return self._base_context.build_context(session)
+        return self._base_context.create_context(session)
 
     def run(
         self,

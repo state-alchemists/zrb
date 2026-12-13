@@ -7,8 +7,8 @@ from zrb.attr.type import StrListAttr
 from zrb.config.config import CFG
 from zrb.context.any_context import AnyContext, zrb_print
 from zrb.llm.capabilities.prompt.claude import (
-    build_skill_replacements,
     create_project_context_prompt,
+    create_skill_replacements,
 )
 from zrb.llm.capabilities.prompt.live_context.context import (
     render_live_context,
@@ -300,7 +300,7 @@ class PromptManager:
         )
         if self._skill_manager:
             active_skills = get_str_list_attr(ctx, self._active_skills)
-            _extra.update(build_skill_replacements(self._skill_manager, active_skills))
+            _extra.update(create_skill_replacements(self._skill_manager, active_skills))
 
         middlewares: list[PromptMiddleware | str] = []
         for section in sections:

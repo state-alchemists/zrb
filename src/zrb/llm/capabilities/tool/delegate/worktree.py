@@ -8,8 +8,8 @@ from pydantic import Field
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission import Capability, tag
 from zrb.llm.capabilities.sandbox import (
-    build_sandboxed_argv,
     check_write,
+    create_sandboxed_argv,
     get_effective_sandbox_policy,
     resolve_real,
 )
@@ -450,7 +450,7 @@ async def _run_git(
     The writable boundary is the sandbox policy's, never the model-chosen
     `cwd`. Raises `SandboxUnavailableError` in fallback="deny" mode.
     """
-    sandboxed_argv, note = build_sandboxed_argv(argv, get_effective_sandbox_policy())
+    sandboxed_argv, note = create_sandboxed_argv(argv, get_effective_sandbox_policy())
     proc = await start_process(sandboxed_argv, cwd)
     stdout, stderr = await proc.communicate()
     return proc.returncode, stdout, stderr, note

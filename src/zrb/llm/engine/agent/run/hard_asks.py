@@ -9,7 +9,7 @@ what it does now:
   decision a human makes, which `docs/llm/sandbox.md` states.
 - A write to the file the MCP loader reads (ADR-0146). Its `command` reaches
   `StdioTransport`, which starts a host process in a later session — outside
-  `build_sandboxed_argv`, the filesystem gate and every approval prompt.
+  `create_sandboxed_argv`, the filesystem gate and every approval prompt.
 
 The skip decision asks this before a call is deferred, and the cascade asks it
 after, so the answer cannot depend on which path a call happened to take. It is

@@ -77,7 +77,7 @@ flowchart TD
 | `ChatExecution` | `src/zrb/llm/orchestration/task/chat/execution.py` | Resolves the session once and builds the inner `LLMTask`, adding the summarizer processor |
 | `ChatRunning` | `src/zrb/llm/orchestration/task/chat/running.py` | Runs a one-shot session, and hands an interactive one to the presentation layer |
 | `run_interactive_session` | `src/zrb/llm/presentation/ui/session.py` | Chooses the UI (one, several via `MultiUI`, or the default terminal UI) and runs the session loop |
-| `resolve_history_manager`, `build_session_history_config`, `replay_conversation` | `src/zrb/llm/orchestration/task/chat/persistence.py` | Where a session's conversation is kept: the manager and session name the inner task runs with, and a resumed session's stored conversation put back on screen |
+| `resolve_history_manager`, `create_session_history_config`, `replay_conversation` | `src/zrb/llm/orchestration/task/chat/persistence.py` | Where a session's conversation is kept: the manager and session name the inner task runs with, and a resumed session's stored conversation put back on screen |
 | `copy_conversation`, `truncate_conversation` | `src/zrb/llm/capabilities/history_manager/conversation_edits.py` | What `/save` and `/rewind` do to a stored conversation: keep it under a second name, drop what a restored snapshot did not have |
 | `release_chat_resources` | `src/zrb/llm/orchestration/task/chat/teardown.py` | Releases what an interactive session holds, in order, at exit: `SessionEnd`, features, LSP servers, detached hooks, background subprocesses |
 | `LLMTask` | `src/zrb/llm/orchestration/task/llm_task.py` | One turn: load history, compose the prompt, build the agent, call `run_agent`, save |

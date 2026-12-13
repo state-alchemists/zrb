@@ -56,7 +56,7 @@ def test_strip_code_fences_surrounding_backticks():
 
 
 def test_build_user_message_contains_intent_and_context():
-    message = please_module.build_user_message("list all files")
+    message = please_module.create_user_message("list all files")
     assert "Intent: list all files" in message
     assert f"- Working directory: {os.getcwd()}" in message
     assert "- Platform:" in message
@@ -85,7 +85,7 @@ def test_build_user_message_reports_existing_shell(monkeypatch):
     monkeypatch.setattr(
         please_module, "get_current_shell", lambda: "zsh", raising=False
     )
-    message = please_module.build_user_message("list all files")
+    message = please_module.create_user_message("list all files")
     assert "- Shell: zsh" in message
 
 

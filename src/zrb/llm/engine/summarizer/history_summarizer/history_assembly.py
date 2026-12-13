@@ -5,7 +5,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from zrb.context.any_context import zrb_print
-from zrb.llm.capabilities.skill.reattach import build_reattach_message
+from zrb.llm.capabilities.skill.reattach import create_reattach_message
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.shared.message import (
     ensure_alternating_roles,
@@ -196,7 +196,7 @@ def _assemble_summarized_history(
         result.append(first_user_message)
         kept.append(first_user_message)
     dropped = [m for m in messages if all(m is not surviving for surviving in kept)]
-    reattached = build_reattach_message(dropped, kept, limiter)
+    reattached = create_reattach_message(dropped, kept, limiter)
     if reattached is not None:
         result.append(reattached)
     if verbatim_tail_message is not None:

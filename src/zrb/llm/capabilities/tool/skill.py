@@ -4,7 +4,7 @@ from pydantic import Field
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission import Capability, tag
-from zrb.llm.capabilities.skill.activation import build_activation_block
+from zrb.llm.capabilities.skill.activation import create_activation_block
 from zrb.llm.capabilities.skill.manager import SkillManager
 from zrb.llm.capabilities.skill.manager import skill_manager as default_skill_manager
 from zrb.llm.capabilities.skill.preload import format_preload_problems, resolve_preload
@@ -48,7 +48,7 @@ def create_activate_skill_tool(skill_manager: SkillManager | None = None):
 
         preloaded, problems = resolve_preload(skill_manager, found)
         blocks = [
-            build_activation_block(
+            create_activation_block(
                 dependency,
                 skill_manager.get_skill_content(dependency.name)
                 or dependency.description,
@@ -56,7 +56,7 @@ def create_activate_skill_tool(skill_manager: SkillManager | None = None):
             )
             for dependency in preloaded
         ]
-        blocks.append(build_activation_block(found, content, announce=True))
+        blocks.append(create_activation_block(found, content, announce=True))
         if problems:
             blocks.append(format_preload_problems(problems))
         return "\n\n".join(blocks)

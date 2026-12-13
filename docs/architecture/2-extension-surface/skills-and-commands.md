@@ -57,7 +57,7 @@ A skill is a markdown (or Python) file of domain method the agent loads only whe
 flowchart TD
     Dirs[skill directories] -->|scan| Manager[SkillManager]
     Manager --> Registry[SkillRegistry]
-    Registry -->|catalogue| Prompt[build_skill_replacements]
+    Registry -->|catalogue| Prompt[create_skill_replacements]
     Registry -->|tools| Tools[ActivateSkill]
     Registry -->|commands| Cmd[get_skill_custom_command]
 ```
@@ -69,7 +69,7 @@ flowchart TD
 | `SkillRegistry` | `src/zrb/llm/capabilities/skill/registry.py` | The skill collection, with the `CFG.LLM_SKILLS` allowlist |
 | `LayeredRegistry` | `src/zrb/llm/contracts/util/layered_registry.py` | The two layers shared with sub-agents: manual (from code) over discovered (from disk) |
 | `create_activate_skill_tool`, `create_search_skill_tool` | `src/zrb/llm/capabilities/tool/skill.py` | `ActivateSkill` and `SearchSkill`, the model's way in |
-| `build_skill_replacements` | `src/zrb/llm/capabilities/prompt/claude.py` | The capped catalogue the prompt shows |
+| `create_skill_replacements` | `src/zrb/llm/capabilities/prompt/claude.py` | The capped catalogue the prompt shows |
 | `apply_skill_frontmatter_hooks` | `src/zrb/llm/capabilities/hook/skill_frontmatter.py` | Hooks declared in a skill's frontmatter — see [Hooks](hooks.md) |
 | `CustomCommand`, `ActionCommand` | `src/zrb/llm/orchestration/custom_command/` | A prompt-template command, and a command that runs a callable |
 | `get_skill_custom_command` | `src/zrb/llm/orchestration/custom_command/skill_command_factory.py` | Turning each user-invocable skill into a slash command |
@@ -80,7 +80,7 @@ flowchart TD
 
 **Discovery.** The first lookup scans. `SkillManager` builds its search directories — home and project config directories (`CFG.LLM_CONFIG_DIR_NAMES`), plugin directories, any extra skill directories, and the built-in `core_skills/` plus, when `CFG.LLM_BUILTIN_SKILLS_ENABLED` is on, `skills/` — and replaces the discovered layer with what it finds. A `SKILL.md` or `SKILL.py` in its own directory brings its companion files along.
 
-**The model's side.** `build_skill_replacements` fills the catalogue placeholder in the prompt with the model-invocable skills, capped by `CFG.LLM_MAX_SKILLS_IN_CATALOG`. When the model calls `ActivateSkill`, the tool returns the skill's body wrapped with its directory and companion files, so relative paths in the skill resolve.
+**The model's side.** `create_skill_replacements` fills the catalogue placeholder in the prompt with the model-invocable skills, capped by `CFG.LLM_MAX_SKILLS_IN_CATALOG`. When the model calls `ActivateSkill`, the tool returns the skill's body wrapped with its directory and companion files, so relative paths in the skill resolve.
 
 **The user's side.** The built-in `zrb llm chat` appends `get_skill_custom_command`, a factory that rescans and returns one command per user-invocable skill. `ChatRunning` resolves every command factory, and when the user types `/name args`, `get_custom_command_match` finds it and `run_custom_command` either renders its prompt as the next message or runs its action.
 

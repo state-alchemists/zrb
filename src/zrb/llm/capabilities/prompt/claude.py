@@ -14,7 +14,7 @@ from zrb.util.dir_search import split_config_dir_patterns
 from zrb.util.markdown import create_markdown_section
 
 
-def build_skill_replacements(
+def create_skill_replacements(
     skill_manager: SkillManager,
     active_skills: list[str] | None = None,
 ) -> dict[str, str]:

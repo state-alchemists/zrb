@@ -197,7 +197,7 @@ def _log_decision(
     )
 
 
-def build_reattach_message(
+def create_reattach_message(
     dropped: "Sequence[ModelMessage]",
     kept: "Sequence[ModelMessage]",
     limiter: LLMLimiter,

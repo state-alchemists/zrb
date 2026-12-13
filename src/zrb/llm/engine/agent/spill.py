@@ -166,7 +166,7 @@ def _head_tail_preview(text: str, preview_chars: int) -> str:
     return f"{text[:head]}\n...[{omitted:,} chars omitted]...\n{text[-tail:]}"
 
 
-def build_spill_preview(
+def create_spill_preview(
     handle: str, value: object, preview_chars: int = _PREVIEW_CHARS
 ) -> str:
     """Compose the model-visible stand-in: marker, shape sketch, head/tail preview."""
@@ -220,7 +220,7 @@ def maybe_spill(value: object, *, limit: int) -> tuple[object, dict[str, object]
         handle = default_spill_store.write(key, to_bytes(value))
     except Exception:  # a store failure must not abort the tool result
         return value, {}
-    return build_spill_preview(handle, value), {
+    return create_spill_preview(handle, value), {
         "overflow_handle": handle,
         "overflow_chars": size,
     }

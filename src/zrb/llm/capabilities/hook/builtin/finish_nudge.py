@@ -276,7 +276,7 @@ def _shaped_report(result: HookResult) -> str:
     return f"{verdict} — {detail_text}" if detail_text else verdict
 
 
-def build_finish_nudge_hook_config() -> AgentHookConfig:
+def create_finish_nudge_hook_config() -> AgentHookConfig:
     """The judge's config: read-only tools, an auto-approved run, a shaped word."""
     return AgentHookConfig(
         system_prompt=get_prompt("finish_nudge"),
@@ -307,7 +307,7 @@ async def _judge(context: HookContext, payload: dict[str, object]) -> str | None
     request = _create_request(payload)
     if not request:
         return None
-    judge = builder(build_finish_nudge_hook_config(), _NAME)
+    judge = builder(create_finish_nudge_hook_config(), _NAME)
     deadline = time.monotonic() + CFG.LLM_FINISH_NUDGE_TIMEOUT
     try:
         result = await asyncio.wait_for(

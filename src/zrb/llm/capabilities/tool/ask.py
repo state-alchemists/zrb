@@ -108,7 +108,7 @@ async def ask_user_question(
     total = len(questions)
     answers: list[str] = []
     for idx, q in enumerate(questions, start=1):
-        spec = build_choice_spec(idx, total, q)
+        spec = create_choice_spec(idx, total, q)
         try:
             raw = await ui.picker.ask_user_choice(spec)
         except (KeyboardInterrupt, EOFError):
@@ -145,7 +145,7 @@ def _question_header(q: dict[str, object]) -> str:
     return str(q.get("question") or "").strip().rstrip("?")[:40]
 
 
-def build_choice_spec(idx: int, total: int, q: dict[str, object]) -> "ChoiceSpec":
+def create_choice_spec(idx: int, total: int, q: dict[str, object]) -> "ChoiceSpec":
     """Build the widget spec for question *q*.
 
     `ask_user_question` has already checked both keys are present and that

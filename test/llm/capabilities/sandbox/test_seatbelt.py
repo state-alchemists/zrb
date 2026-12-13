@@ -7,7 +7,7 @@ import os
 import pytest
 
 from zrb.llm.capabilities.sandbox import SandboxPolicy
-from zrb.llm.capabilities.sandbox.seatbelt import build_sbpl, sbpl_quote
+from zrb.llm.capabilities.sandbox.seatbelt import create_sbpl, sbpl_quote
 
 
 def test_profile_structure(tmp_path):
@@ -20,7 +20,7 @@ def test_profile_structure(tmp_path):
         writable_paths=(str(proj),),
         deny_read_paths=(str(secrets),),
     )
-    profile = build_sbpl(policy)
+    profile = create_sbpl(policy)
     lines = profile.splitlines()
     assert lines[0] == "(version 1)"
     assert lines[1] == "(allow default)"
@@ -40,7 +40,7 @@ def test_profile_omits_deny_clause_when_no_roots_exist(tmp_path):
         writable_paths=(str(tmp_path),),
         deny_read_paths=(str(tmp_path / "ghost"),),
     )
-    profile = build_sbpl(policy)
+    profile = create_sbpl(policy)
     assert "file-read" not in profile
 
 
@@ -62,4 +62,4 @@ def test_writable_paths_with_newline_fall_back(tmp_path):
         deny_read_paths=(),
     )
     with pytest.raises(ValueError):
-        build_sbpl(policy)
+        create_sbpl(policy)

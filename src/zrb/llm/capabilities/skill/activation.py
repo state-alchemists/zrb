@@ -48,7 +48,7 @@ def skill_body(content: str) -> str:
     return content
 
 
-def build_activation_block(
+def create_activation_block(
     skill: Skill,
     content: str,
     *,

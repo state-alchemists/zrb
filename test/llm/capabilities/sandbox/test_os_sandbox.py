@@ -1,4 +1,4 @@
-"""Dispatch-matrix tests for build_sandboxed_argv."""
+"""Dispatch-matrix tests for create_sandboxed_argv."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from zrb.llm.capabilities.sandbox import (
     ESCAPE_NOTE,
     SandboxPolicy,
     SandboxUnavailableError,
-    build_sandboxed_argv,
+    create_sandboxed_argv,
     has_private_pid_namespace,
 )
 from zrb.llm.capabilities.sandbox import os_sandbox as os_sandbox_module
@@ -17,7 +17,7 @@ PLAIN = ["bash", "-c", "echo hi"]
 
 
 def _call(policy, skip=False):
-    return build_sandboxed_argv(PLAIN, policy, skip=skip)
+    return create_sandboxed_argv(PLAIN, policy, skip=skip)
 
 
 def _patch_platform(monkeypatch, system):

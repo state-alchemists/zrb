@@ -25,7 +25,7 @@ from zrb.llm.contracts.shared.tool_resolver import (
 )
 from zrb.llm.engine.agent.common import create_agent
 from zrb.llm.engine.agent.run.tool_capabilities import (
-    build_capability_map,
+    create_capability_map,
     register_tool_capabilities,
 )
 from zrb.llm.engine.summarizer import create_summarizer_history_processor
@@ -134,7 +134,7 @@ class SubAgentBuilding:
         # this registers nothing: a delegated `Edit` reads as UNKNOWN, an
         # `edit:ask` rule misses it, and a later `*:allow` answers.
         tools = [*resolved.tools, send_message_to_parent]
-        register_tool_capabilities(build_capability_map(tools))
+        register_tool_capabilities(create_capability_map(tools))
 
         # resolve_model=False: resolved.model was already resolved (so section
         # factories could use it). Re-resolving inside create_agent would

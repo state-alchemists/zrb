@@ -10,7 +10,7 @@ from zrb.llm.contracts.shared.factory_resolver import resolve_factory_items
 from zrb.llm.engine.agent.run.error_classifier import retry_unless_permanent
 from zrb.llm.engine.agent.run.skip_approval import create_skip_approval_decision
 from zrb.llm.engine.agent.run.tool_capabilities import (
-    build_capability_map,
+    create_capability_map,
     register_tool_capabilities,
 )
 from zrb.util.attr import get_attr, get_bool_attr
@@ -116,7 +116,7 @@ def resolve_skip_approval(
     fall through — and the override is wrapped, so a hard ask is still refused
     before it answers.
     """
-    cap_by_name = build_capability_map(tools)
+    cap_by_name = create_capability_map(tools)
     register_tool_capabilities(cap_by_name)
     if override is not None:
         return create_skip_approval_decision(cap_by_name, override)

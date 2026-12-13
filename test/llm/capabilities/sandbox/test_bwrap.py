@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 
 from zrb.llm.capabilities.sandbox import SandboxPolicy
-from zrb.llm.capabilities.sandbox.bwrap import build_bwrap_argv
+from zrb.llm.capabilities.sandbox.bwrap import create_bwrap_argv
 
 
 def test_argv_structure(tmp_path):
@@ -20,7 +20,7 @@ def test_argv_structure(tmp_path):
         writable_paths=(str(proj),),
         deny_read_paths=(str(secrets), str(secret_file)),
     )
-    argv = build_bwrap_argv("/usr/bin/bwrap", policy)
+    argv = create_bwrap_argv("/usr/bin/bwrap", policy)
 
     assert argv[0] == "/usr/bin/bwrap"
     assert "--die-with-parent" in argv
@@ -53,7 +53,7 @@ def test_a_writable_root_that_does_not_exist_is_not_bound(tmp_path):
     missing = tmp_path / "not-yet"
     policy = SandboxPolicy(enabled=True, writable_paths=(str(tmp_path), str(missing)))
 
-    argv = build_bwrap_argv("bwrap", policy)
+    argv = create_bwrap_argv("bwrap", policy)
 
     binds = [argv[index + 1] for index, arg in enumerate(argv) if arg == "--bind"]
     assert os.path.realpath(str(tmp_path)) in binds
@@ -68,7 +68,7 @@ def test_pid_namespace_is_unshared_and_network_stays_open(tmp_path):
     bypassing the read-only root and the deny-read masks.
     """
     policy = SandboxPolicy(enabled=True, writable_paths=(str(tmp_path),))
-    argv = build_bwrap_argv("bwrap", policy)
+    argv = create_bwrap_argv("bwrap", policy)
     assert "--unshare-pid" in argv
     # The namespace's procfs stays mounted, but it now shows only its own pids.
     assert argv[argv.index("--proc") + 1] == "/proc"
@@ -84,5 +84,5 @@ def test_masks_come_after_writable_binds(tmp_path):
         writable_paths=(str(tmp_path),),
         deny_read_paths=(str(secrets),),
     )
-    argv = build_bwrap_argv("bwrap", policy)
+    argv = create_bwrap_argv("bwrap", policy)
     assert argv.index("--tmpfs") > argv.index("--bind")

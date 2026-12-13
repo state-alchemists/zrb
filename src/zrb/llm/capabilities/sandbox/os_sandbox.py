@@ -13,9 +13,9 @@ import shutil
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission.observability import record_policy_decision
-from zrb.llm.capabilities.sandbox.bwrap import build_bwrap_argv
+from zrb.llm.capabilities.sandbox.bwrap import create_bwrap_argv
 from zrb.llm.capabilities.sandbox.policy import SandboxPolicy
-from zrb.llm.capabilities.sandbox.seatbelt import build_sbpl
+from zrb.llm.capabilities.sandbox.seatbelt import create_sbpl
 
 ESCAPE_NOTE = "[NOTE] executed outside the sandbox (dangerously_skip_sandbox=true)"
 
@@ -33,7 +33,7 @@ def format_sandbox_denied_message(e: SandboxUnavailableError) -> str:
     )
 
 
-def build_sandboxed_argv(
+def create_sandboxed_argv(
     argv: list[str],
     policy: SandboxPolicy,
     skip: bool = False,
@@ -70,7 +70,7 @@ def build_sandboxed_argv(
         if not sandbox_exec:
             return _fallback(plain, policy, "sandbox-exec not found")
         try:
-            profile = build_sbpl(policy)
+            profile = create_sbpl(policy)
         except ValueError as e:
             return _fallback(plain, policy, f"cannot generate sandbox profile: {e}")
         return [sandbox_exec, "-p", profile, *plain], None
@@ -78,14 +78,14 @@ def build_sandboxed_argv(
         bwrap = shutil.which("bwrap")
         if not bwrap:
             return _fallback(plain, policy, "bwrap (bubblewrap) is not installed")
-        return [*build_bwrap_argv(bwrap, policy), *plain], None
+        return [*create_bwrap_argv(bwrap, policy), *plain], None
     return _fallback(plain, policy, f"no OS sandbox mechanism exists on {system}")
 
 
 def has_private_pid_namespace(policy: SandboxPolicy, skip: bool = False) -> bool:
     """Whether the shell will run in bwrap's private PID namespace.
 
-    True exactly when :func:`build_sandboxed_argv` selects the Linux bwrap
+    True exactly when :func:`create_sandboxed_argv` selects the Linux bwrap
     wrapper: sandbox enabled, shell wrapping on, bwrap installed, and no
     requested escape. Background shells and timeout adoption assume host PIDs
     and a lifetime independent of the sandbox; neither holds inside the

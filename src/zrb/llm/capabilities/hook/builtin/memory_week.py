@@ -72,7 +72,7 @@ SOURCE = "week"
 _TIMEOUT_SECONDS = 60
 
 
-def build_week_note_hook_config() -> HookConfig:
+def create_week_note_hook_config() -> HookConfig:
     """The week note's `HookConfig`, on every completed turn.
 
     A completed turn rather than a session's first one, for two reasons. The
@@ -115,7 +115,7 @@ def register_week_note_hook(manager: "HookManager") -> None:
     """
     if not (CFG.LLM_MEMORY_ENABLED and CFG.LLM_MEMORY_REVIEWER_ENABLED):
         return
-    config = build_week_note_hook_config()
+    config = create_week_note_hook_config()
     if config.name in manager.registry.get_configs():
         return
     registered = manager.register_hook_config(config, source="builtin")

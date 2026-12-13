@@ -12,8 +12,8 @@ import pytest
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.builtin.memory_recall import (
     RECALL_LIMIT,
-    build_recall_hook_config,
     create_recall_hook,
+    create_recall_hook_config,
     recall_text,
     register_recall_hook,
 )
@@ -178,7 +178,7 @@ async def test_the_context_reaches_the_turn_through_the_manager(store_dir):
 
 
 def test_the_recall_hook_runs_on_the_user_prompt():
-    config = build_recall_hook_config()
+    config = create_recall_hook_config()
 
     assert config.name == "memory-recall"
     assert config.events == [HookEvent.USER_PROMPT_SUBMIT]
