@@ -60,8 +60,10 @@ def _ran_the_tests() -> list:
 
 def _closed_the_goal(status: str = "complete") -> list:
     """A turn's message pair for a call to `UpdateGoal` the store accepted."""
-    line = "Goal blocked: Fix the parser" if status == "blocked" else (
-        "Goal complete: Fix the parser"
+    line = (
+        "Goal blocked: Fix the parser"
+        if status == "blocked"
+        else ("Goal complete: Fix the parser")
     )
     return [
         ModelResponse(
