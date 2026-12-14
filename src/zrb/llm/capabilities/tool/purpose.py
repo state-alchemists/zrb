@@ -18,7 +18,8 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Annotated, Callable, TypeVar
+from functools import update_wrapper
+from typing import TYPE_CHECKING, Annotated, Callable, TypeVar, cast
 
 from pydantic import Field
 
@@ -86,6 +87,54 @@ def requires_purpose(fn: _Tool) -> _Tool:
     others = [p for p in signature.parameters.values() if p.name != "purpose"]
     setattr(fn, "__signature__", signature.replace(parameters=[required, *others]))
     return fn
+
+
+def optional_purpose(fn: _Tool) -> _Tool:
+    """A copy of *fn* whose ``purpose`` may be left out of a call.
+
+    For a caller with nobody at the desk: an agent hook narrates to no one, so a
+    call that omits the phrase is not worth failing for. The copy carries the
+    signature, the name and the attributes, so a capability tag still reads the
+    same; the original keeps its required argument, which is what every other
+    agent sees.
+    """
+    signature = inspect.signature(fn)
+    purpose = signature.parameters.get("purpose")
+    if purpose is None or purpose.default is not inspect.Parameter.empty:
+        return fn
+    others = [p for p in signature.parameters.values() if p.name != "purpose"]
+    at = len(others)
+    for index, parameter in enumerate(others):
+        # A parameter with a default may not precede one without it, and nothing
+        # may follow `**kwargs`. The phrase is narration, so where it sits in the
+        # call does not matter — only that a call may leave it out.
+        if parameter.kind is inspect.Parameter.VAR_KEYWORD:
+            at = index
+            break
+        if parameter.default is not inspect.Parameter.empty:
+            at = index
+            break
+    relaxed = purpose.replace(default="")
+    wrapped: Callable[..., object]
+    if inspect.iscoroutinefunction(fn):
+
+        async def async_call(*args: object, **kwargs: object) -> object:
+            return await fn(*args, **kwargs)
+
+        wrapped = async_call
+    else:
+
+        def sync_call(*args: object, **kwargs: object) -> object:
+            return fn(*args, **kwargs)
+
+        wrapped = sync_call
+    update_wrapper(wrapped, fn)
+    setattr(
+        wrapped,
+        "__signature__",
+        signature.replace(parameters=[*others[:at], relaxed, *others[at:]]),
+    )
+    return cast(_Tool, wrapped)
 
 
 def has_purpose(fn: Callable[..., object]) -> bool:
