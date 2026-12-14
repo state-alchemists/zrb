@@ -23,6 +23,7 @@ from zrb.llm.capabilities.sandbox import (
 )
 from zrb.llm.capabilities.tool.file.listing import DEFAULT_EXCLUDED_PATTERNS
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
+from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
 from zrb.util.file import matches_any_pattern
 from zrb.util.truncate import truncate_items, truncate_text
 
@@ -109,7 +110,7 @@ def search_files(
     except re.error as e:
         return {"error": f"Invalid regex pattern: {e}"}
 
-    abs_path = os.path.abspath(os.path.expanduser(path))
+    abs_path = resolve_worktree_path(path)
     if not os.path.exists(abs_path):
         return {
             "error": (

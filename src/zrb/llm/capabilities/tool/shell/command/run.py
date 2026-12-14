@@ -37,6 +37,22 @@ from zrb.llm.capabilities.tool.shell.command.process import (
     wait_for_exit_or_adopt,
 )
 from zrb.llm.contracts.shared.agent_state import get_current_ui
+from zrb.llm.contracts.shared.ambient_state import (
+    get_active_worktree,
+    resolve_worktree_path,
+)
+
+
+def _resolve_shell_cwd(cwd: str) -> str:
+    """The directory a command runs in: the active worktree when none is named.
+
+    A worktree entered with `EnterWorktree` is where the turn's work happens, so
+    a shell that started in the parent checkout would edit the files the
+    worktree was opened to leave alone.
+    """
+    if cwd:
+        return resolve_worktree_path(cwd)
+    return get_active_worktree() or os.getcwd()
 
 
 @requires_purpose
@@ -125,13 +141,13 @@ async def run_shell_command(
     timeout. Prefer one call to several, too: ``git fetch && git rebase
     origin/main`` costs one round where two calls cost two.
     """
+    cwd = _resolve_shell_cwd(cwd)
     if background:
         return await start_background_shell(
             command, cwd, description, shell, dangerously_skip_sandbox
         )
     if max_chars < 0:
         max_chars = CFG.LLM_MAX_OUTPUT_CHARS
-    cwd = cwd or os.getcwd()
     resolved_shell, shell_flag = resolve_shell(shell)
     private_pid_namespace = has_private_pid_namespace(
         get_effective_sandbox_policy(), skip=dangerously_skip_sandbox

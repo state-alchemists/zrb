@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from contextvars import ContextVar
 
 from zrb.llm.contracts.shared.input_source import InputProvenance
@@ -104,6 +105,22 @@ def get_active_worktree() -> str:
 def set_active_worktree(path: str) -> None:
     """Set or clear (pass "") the active worktree path."""
     active_worktree.set(path)
+
+
+def resolve_worktree_path(path: str) -> str:
+    """Make *path* absolute, against the active worktree when it is relative.
+
+    A worktree entered with `EnterWorktree` is where the turn's work happens, so
+    a relative path resolved against the process's own directory would write
+    into the checkout the worktree was opened to leave alone. An absolute path
+    is the caller's own and is left as given, so naming a file outside the
+    worktree still works.
+    """
+    expanded = os.path.expanduser(path)
+    worktree = get_active_worktree()
+    if worktree and not os.path.isabs(expanded):
+        expanded = os.path.join(worktree, expanded)
+    return os.path.abspath(expanded)
 
 
 def get_current_tool_session() -> str:

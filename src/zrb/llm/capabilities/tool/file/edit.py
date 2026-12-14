@@ -20,6 +20,7 @@ from zrb.llm.capabilities.tool.file.post_write_check import (
     format_post_write_diagnostics,
 )
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
+from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
 from zrb.util.string.fuzzy_match import find_fuzzy_match
 from zrb.util.truncate import truncate_display
 
@@ -81,7 +82,7 @@ async def replace_in_file(
             "verbatim from the file. To create or fully overwrite a file, use "
             "Write instead."
         )
-    abs_path = os.path.abspath(os.path.expanduser(path))
+    abs_path = resolve_worktree_path(path)
     async with path_write_lock(abs_path):
         return await _replace_in_file_locked(path, abs_path, old_text, new_text, count)
 

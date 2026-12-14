@@ -24,6 +24,7 @@ from zrb.llm.capabilities.tool.file.post_write_check import (
     format_post_write_diagnostics,
 )
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
+from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
 
 
 @requires_purpose
@@ -62,7 +63,7 @@ async def write_file(
             '[SYSTEM SUGGESTION]: Use "w" to create or replace a file and "a" '
             "to append to one."
         )
-    abs_path = os.path.abspath(os.path.expanduser(path))
+    abs_path = resolve_worktree_path(path)
     async with path_write_lock(abs_path):
         return await _write_file_locked(path, abs_path, content, mode)
 

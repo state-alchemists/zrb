@@ -20,6 +20,7 @@ from zrb.llm.capabilities.sandbox import (
 from zrb.llm.capabilities.tool.file.observation import record_listed
 from zrb.llm.capabilities.tool.git_visible import without_gitignored
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
+from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
 from zrb.util.file import matches_any_pattern, walk_files
 from zrb.util.truncate import truncate_items
 
@@ -133,7 +134,7 @@ def list_files(
     Listing several places? Put every call in one response, not one call per
     round — unless System Context says this model cannot batch.
     """
-    abs_path = os.path.abspath(os.path.expanduser(path))
+    abs_path = resolve_worktree_path(path)
     if not os.path.exists(abs_path):
         return {
             "error": (
@@ -198,7 +199,7 @@ def glob_files(
     per round — unless System Context says this model cannot batch.
     """
     found_files = []
-    abs_path = os.path.abspath(os.path.expanduser(path))
+    abs_path = resolve_worktree_path(path)
     if not os.path.exists(abs_path):
         return {
             "error": (

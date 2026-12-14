@@ -18,6 +18,7 @@ from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
 from zrb.llm.contracts.config.limiter import get_run_llm_limiter
 from zrb.llm.contracts.config.model_resolver import resolve_configured_model
 from zrb.llm.contracts.shared.agent_runner import create_agent, run_agent
+from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 from zrb.llm.contracts.shared.usage_log import COMPONENT_ANALYZE_FILE, usage_component
 from zrb.llm.contracts.util.attachment import get_media_type
@@ -38,7 +39,7 @@ async def analyze_file(
     ``path:start-end`` and quotes the lines, so open that range with Read before
     you rely on it. Images are refused; Read one instead.
     """
-    abs_path = os.path.abspath(os.path.expanduser(path))
+    abs_path = resolve_worktree_path(path)
     if not os.path.exists(abs_path):
         return (
             f"Error: File not found: {path}. "
