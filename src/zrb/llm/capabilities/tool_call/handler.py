@@ -19,6 +19,7 @@ from zrb.llm.capabilities.tool_call.middleware import (
     ResponseHandler,
     ToolPolicy,
 )
+from zrb.llm.capabilities.tool_call.worktree_args import with_worktree_paths
 from zrb.llm.contracts.util.tool_args import (
     parse_tool_args_value,
     read_purpose,
@@ -186,6 +187,7 @@ class ToolCallHandler:
         """
         args = parse_tool_args_value(call.args)
         display_args = without_purpose(args) if args is not None else call.args
+        display_args = with_worktree_paths(display_args)
         args_section = ""
         if f"{display_args}" != "{}":
             # Blocking CPU on a large Write; inline it freezes the TUI.
