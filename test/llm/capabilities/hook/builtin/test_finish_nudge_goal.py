@@ -58,8 +58,35 @@ def _ran_the_tests() -> list:
     ]
 
 
-def _closed_the_goal() -> list:
-    """A turn's message pair for a call to `UpdateGoal`."""
+def _closed_the_goal(status: str = "complete") -> list:
+    """A turn's message pair for a call to `UpdateGoal` the store accepted."""
+    line = "Goal blocked: Fix the parser" if status == "blocked" else (
+        "Goal complete: Fix the parser"
+    )
+    return [
+        ModelResponse(
+            parts=[
+                ToolCallPart(
+                    tool_name="UpdateGoal",
+                    args={"status": status},
+                    tool_call_id="g1",
+                )
+            ]
+        ),
+        ModelRequest(
+            parts=[
+                ToolReturnPart(
+                    tool_name="UpdateGoal",
+                    content=f"[goal-session] {line}",
+                    tool_call_id="g1",
+                )
+            ]
+        ),
+    ]
+
+
+def _was_refused_the_goal() -> list:
+    """The same call, answered by the store with the refusal it writes."""
     return [
         ModelResponse(
             parts=[
@@ -73,7 +100,12 @@ def _closed_the_goal() -> list:
         ModelRequest(
             parts=[
                 ToolReturnPart(
-                    tool_name="UpdateGoal", content="Goal complete", tool_call_id="g1"
+                    tool_name="UpdateGoal",
+                    content=(
+                        "The goal for session 'goal-session' is already complete. "
+                        "[SYSTEM SUGGESTION]: call CreateGoal to state a new one."
+                    ),
+                    tool_call_id="g1",
                 )
             ]
         ),
@@ -88,13 +120,52 @@ async def test_the_judge_reads_the_goal_the_turn_completed(
     with gate(report="done") as (seen, _):
         manager = HookManager(search_dirs=[])
         goal_store.create_goal("goal-session", "Ship the parser fix", "its tests pass")
+        closed_this_turn = _closed_the_goal()
         goal_store.update_goal("goal-session", "complete")
         await stop(
             manager,
-            turn=[_asked(), *_ran_the_tests(), *_closed_the_goal(), _said("Done.")],
+            turn=[_asked(), *_ran_the_tests(), *closed_this_turn, _said("Done.")],
             turn_id="t1",
         )
 
     request = seen[0].event_data
     assert "Ship the parser fix" in request
     assert "Done when: its tests pass" in request
+
+
+@pytest.mark.asyncio
+async def test_a_refused_update_does_not_lend_its_contract_to_the_judge(
+    gate, stop, blocked, goal_store
+):
+    """The goal was closed before this turn; the call found it closed.
+
+    The call is in the transcript, so a gate that trusts its presence would
+    judge this answer against someone else's contract.
+    """
+    with gate(report="done") as (seen, _):
+        manager = HookManager(search_dirs=[])
+        goal_store.create_goal("goal-session", "Someone else's contract", "elsewhere")
+        goal_store.update_goal("goal-session", "complete")
+        await stop(
+            manager,
+            turn=[_asked(), *_was_refused_the_goal(), _said("Done.")],
+            turn_id="t1",
+        )
+
+    assert "Someone else's contract" not in seen[0].event_data
+
+
+@pytest.mark.asyncio
+async def test_a_failed_update_does_not_lend_its_contract_to_the_judge(
+    gate, stop, blocked, goal_store
+):
+    """The store rejected the write, so nothing was closed by this turn."""
+    with gate(report="done") as (seen, _):
+        manager = HookManager(search_dirs=[])
+        goal_store.create_goal("goal-session", "Someone else's contract", "elsewhere")
+        closed = _closed_the_goal()
+        closed[1].parts[0].outcome = "failed"
+        goal_store.update_goal("goal-session", "complete")
+        await stop(manager, turn=[_asked(), *closed, _said("Done.")], turn_id="t1")
+
+    assert "Someone else's contract" not in seen[0].event_data

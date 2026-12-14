@@ -475,15 +475,89 @@ def _open_goal_for_judge(payload: dict[str, object]) -> str:
 def _goal_this_turn_closed(payload: dict[str, object]) -> Goal | None:
     """The session's goal when this turn was the one that moved it.
 
-    `UpdateGoal` is the only way a goal stops being open, so the call in the
-    turn is the proof that the contract belongs to the answer being judged — it
-    is read from the turn rather than from a timestamp the store does not keep.
-    A turn that never touched the goal gets nothing here, which is what keeps a
-    contract someone else finished from judging this answer.
+    `UpdateGoal` is the only way a goal stops being open, but the call alone is
+    not proof of it: a call is refused when the goal was already closed by
+    another turn, when the store cannot be written, or when `blocked` arrives
+    without a reason. The proof is the status the call asked for, a return that
+    is that status's success line rather than a refusal, and a store that now
+    holds it. A turn that never moved the goal gets nothing here, which is what
+    keeps a contract someone else finished from judging this answer.
     """
-    if "UpdateGoal" not in _turn_tool_names(payload.get("turn")):
+    closed = _goal_status_this_turn_closed(payload.get("turn"))
+    if closed is None:
         return None
-    return goal_manager.get_goal(get_current_tool_session())
+    goal = goal_manager.get_goal(get_current_tool_session())
+    if goal is None or goal.get("status") != closed:
+        return None
+    return goal
+
+
+# The two statuses that take a goal out of the hands of the round loop. `resume`
+# is deliberately absent: it reopens a contract rather than closing one.
+_CLOSING_STATUSES = ("complete", "blocked")
+
+
+def _goal_status_this_turn_closed(turn: object) -> str | None:
+    """The status a successful `UpdateGoal` call in this turn moved the goal to.
+
+    Read structurally: the call's `status` argument, paired with the
+    `ToolReturnPart` that answers it. A refused call answers with a sentence —
+    it already was complete, it could not be written — and that sentence is the
+    one thing separating "this turn closed the contract" from "this turn found
+    it closed".
+    """
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.engine.agent.types import (
+        ModelRequest,
+        ModelResponse,
+        ToolCallPart,
+        ToolReturnPart,
+    )
+
+    if not isinstance(turn, (list, tuple)):
+        return None
+    pending: dict[str, str] = {}
+    for message in turn:
+        if isinstance(message, ModelResponse):
+            for part in getattr(message, "parts", []):
+                if not isinstance(part, ToolCallPart):
+                    continue
+                if getattr(part, "tool_name", "") != "UpdateGoal":
+                    continue
+                status = _call_status(part)
+                if status in _CLOSING_STATUSES:
+                    pending[part.tool_call_id or ""] = status
+        elif isinstance(message, ModelRequest):
+            for part in getattr(message, "parts", []):
+                if not isinstance(part, ToolReturnPart):
+                    continue
+                status = pending.pop(part.tool_call_id or "", None)
+                if status is not None and _goal_close_succeeded(part, status):
+                    return status
+    return None
+
+
+def _call_status(part: "ToolCallPart") -> str:
+    """The `status` argument of an `UpdateGoal` call, or "" when unreadable."""
+    try:
+        args = part.args_as_dict()
+    except (ValueError, AttributeError):
+        return ""
+    status = args.get("status")
+    return status if isinstance(status, str) else ""
+
+
+def _goal_close_succeeded(part: object, status: str) -> bool:
+    """Whether an `UpdateGoal` return is the success line for ``status``.
+
+    `update_goal` writes `[<session>] Goal complete: …` and `Goal blocked: …` on
+    success, and a sentence on every refusal, so the line the store wrote is the
+    evidence that the store took the status — not the status the call asked for.
+    """
+    if str(getattr(part, "outcome", "")).lower() in ("failed", "failure"):
+        return False
+    expected = "Goal blocked: " if status == "blocked" else "Goal complete: "
+    return expected in str(getattr(part, "content", ""))
 
 
 def _changed_paths(paths: object) -> str:
