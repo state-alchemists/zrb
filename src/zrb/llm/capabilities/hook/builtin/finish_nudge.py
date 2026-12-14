@@ -506,34 +506,51 @@ def _goal_status_this_turn_closed(turn: object) -> str | None:
     one thing separating "this turn closed the contract" from "this turn found
     it closed".
     """
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import (
-        ModelRequest,
-        ModelResponse,
-        ToolCallPart,
-        ToolReturnPart,
-    )
-
     if not isinstance(turn, (list, tuple)):
         return None
-    pending: dict[str, str] = {}
+    for call_id, status in _update_goal_statuses(turn).items():
+        answer = _answer_to(turn, call_id)
+        if answer is not None and _is_goal_close_accepted(answer, status):
+            return status
+    return None
+
+
+def _update_goal_statuses(turn: list | tuple) -> dict[str, str]:
+    """Call id to the closing status an `UpdateGoal` call in the turn asked for.
+
+    `resume` is not collected: it reopens a contract rather than closing one.
+    """
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.engine.agent.types import ModelResponse, ToolCallPart
+
+    asked: dict[str, str] = {}
     for message in turn:
-        if isinstance(message, ModelResponse):
-            for part in getattr(message, "parts", []):
-                if not isinstance(part, ToolCallPart):
-                    continue
-                if getattr(part, "tool_name", "") != "UpdateGoal":
-                    continue
-                status = _call_status(part)
-                if status in _CLOSING_STATUSES:
-                    pending[part.tool_call_id or ""] = status
-        elif isinstance(message, ModelRequest):
-            for part in getattr(message, "parts", []):
-                if not isinstance(part, ToolReturnPart):
-                    continue
-                status = pending.pop(part.tool_call_id or "", None)
-                if status is not None and _goal_close_succeeded(part, status):
-                    return status
+        if not isinstance(message, ModelResponse):
+            continue
+        for part in getattr(message, "parts", []):
+            if not isinstance(part, ToolCallPart):
+                continue
+            if getattr(part, "tool_name", "") != "UpdateGoal":
+                continue
+            status = _call_status(part)
+            if status in _CLOSING_STATUSES:
+                asked[part.tool_call_id or ""] = status
+    return asked
+
+
+def _answer_to(turn: list | tuple, call_id: str) -> object | None:
+    """The `ToolReturnPart` answering ``call_id``, or ``None``."""
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.engine.agent.types import ModelRequest, ToolReturnPart
+
+    for message in turn:
+        if not isinstance(message, ModelRequest):
+            continue
+        for part in getattr(message, "parts", []):
+            if not isinstance(part, ToolReturnPart):
+                continue
+            if (part.tool_call_id or "") == call_id:
+                return part
     return None
 
 
@@ -547,7 +564,7 @@ def _call_status(part: "ToolCallPart") -> str:
     return status if isinstance(status, str) else ""
 
 
-def _goal_close_succeeded(part: object, status: str) -> bool:
+def _is_goal_close_accepted(part: object, status: str) -> bool:
     """Whether an `UpdateGoal` return is the success line for ``status``.
 
     `update_goal` writes `[<session>] Goal complete: …` and `Goal blocked: …` on
