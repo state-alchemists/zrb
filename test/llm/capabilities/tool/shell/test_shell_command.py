@@ -317,8 +317,10 @@ async def test_the_purpose_survives_the_background_path(monkeypatch):
 
     assert "Handle: abc123" in res
     # command, cwd, description, shell, dangerously_skip_sandbox — the purpose
-    # is narration, so it stays out of what the registry is told.
-    assert started == [(("sleep 1", "", "", "", False), {})]
+    # is narration, so it stays out of what the registry is told. The cwd is
+    # resolved before the background branch, so a background command starts in
+    # the worktree like a foreground one.
+    assert started == [(("sleep 1", os.getcwd(), "", "", False), {})]
 
 
 @pytest.mark.asyncio

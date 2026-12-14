@@ -13,6 +13,7 @@ from pydantic import Field
 from zrb.llm.capabilities.permission import Capability, tag
 from zrb.llm.capabilities.tool.file.observation import check_listed, record_seen
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
+from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
 
 
 @requires_purpose
@@ -27,8 +28,8 @@ def move_file(
     is refused unless this session has Read it, or List/Glob'd its parent
     directory, first.
     """
-    abs_src = os.path.abspath(os.path.expanduser(src))
-    abs_dst = os.path.abspath(os.path.expanduser(dst))
+    abs_src = resolve_worktree_path(src)
+    abs_dst = resolve_worktree_path(dst)
     if not os.path.exists(abs_src):
         return (
             f"Error: Source not found: {src}. "
