@@ -46,6 +46,7 @@ from zrb.llm.capabilities.sandbox import (
 from zrb.llm.capabilities.sandbox.policy import SandboxPolicy
 from zrb.llm.capabilities.tool_call.shell_call import is_sandbox_off
 from zrb.llm.contracts.shared.agent_tool_result import tool_return
+from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
 
 if TYPE_CHECKING:
     from pydantic_ai import RunContext, ToolReturn
@@ -153,7 +154,8 @@ def _read_argument_error(
     for key in PATH_ARG_KEYS:
         value = args.get(key)
         if isinstance(value, str):
-            error = check_read(value, policy)
+            target = resolve_worktree_path(value)
+            error = check_read(target, policy)
             if error is not None:
                 return error
     if tool_name in _GLOB_ARG_TOOLS:
@@ -163,10 +165,12 @@ def _read_argument_error(
     for key in PATH_ARG_KEYS:
         value = args.get(key)
         if isinstance(value, str):
-            contained_root = contains_denied_read_root(value, policy)
+            target = resolve_worktree_path(value)
+            contained_root = contains_denied_read_root(target, policy)
             if contained_root is not None:
+                note = "" if target == value else f" (resolved to '{target}')"
                 return (
-                    f"'{value}' contains the protected directory "
+                    f"'{value}'{note} contains the protected directory "
                     f"'{contained_root}', which a recursive read would open "
                     "before any per-file check; pass a narrower path"
                 )
@@ -189,7 +193,7 @@ def _glob_pattern_error(args: dict[str, object], policy: SandboxPolicy) -> str |
         if os.path.isabs(pattern)
         else os.path.join(base if isinstance(base, str) else ".", pattern)
     )
-    return check_read(target, policy)
+    return check_read(resolve_worktree_path(target), policy)
 
 
 def _write_argument_error(args: dict[str, object], policy: SandboxPolicy) -> str | None:
@@ -197,7 +201,7 @@ def _write_argument_error(args: dict[str, object], policy: SandboxPolicy) -> str
     for key in PATH_ARG_KEYS:
         value = args.get(key)
         if isinstance(value, str):
-            error = check_write(value, policy)
+            error = check_write(resolve_worktree_path(value), policy)
             if error is not None:
                 return error
     return None
