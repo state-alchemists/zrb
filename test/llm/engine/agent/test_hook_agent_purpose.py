@@ -8,6 +8,8 @@ nobody was going to hear. The main agent keeps the requirement.
 import inspect
 from typing import Any
 
+import pytest
+
 from zrb.llm.contracts.shared.tool_registry import tool_registry
 from zrb.llm.engine.agent.hook_agent import resolve_agent_hook_tools
 
@@ -45,3 +47,22 @@ def test_a_tool_that_already_offers_an_optional_purpose_is_left_alone():
     purpose = _purpose(tools[0])
     assert purpose is not None
     assert purpose.default is not inspect.Parameter.empty
+
+
+@pytest.mark.asyncio
+async def test_a_hook_tool_runs_with_the_purpose_left_out(tmp_path):
+    """The relaxation has to survive the call, not only the schema.
+
+    A signature a model reads as optional is not enough on its own: pydantic
+    validates against the signature, then the wrapper forwards the arguments to
+    the tool's own function. If that function demanded the phrase, the hook's
+    `Grep` would come back as an error result and the work would not run — the
+    schema would be a promise the call does not keep.
+    """
+    (tmp_path / "notes.md").write_text("a needle in a haystack\n")
+    tools = resolve_agent_hook_tools(["Grep"])
+    assert tools, "Grep should resolve for a hook"
+    result = await _function(tools[0])(pattern="needle", path=str(tmp_path))
+    shown = str(getattr(result, "return_value", result))
+    assert "Error executing tool" not in shown
+    assert "notes.md" in shown
