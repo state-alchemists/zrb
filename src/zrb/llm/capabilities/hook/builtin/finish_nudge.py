@@ -446,13 +446,19 @@ def _create_request(payload: dict[str, object]) -> str:
 
 
 def _open_goal_for_judge(payload: dict[str, object]) -> str:
-    """The open goal the verdict compares against, or "" when it is not this turn's.
+    """The goal the verdict compares against, or "" when it is not this turn's.
 
     A goal from another turn is a contract the user has moved past, and showing
     it here is how a stale objective turns an unrelated answer into "unfinished".
     The same rule as the gate above, for the same reason.
+
+    The turn that closes its goal is judged too, against the contract it closed:
+    once the goal is complete the store no longer calls it open, and a verdict
+    asked without it can only take the answer's word for what was promised.
     """
     goal = goal_manager.get_open_goal(get_current_tool_session())
+    if goal is None:
+        goal = _goal_this_turn_closed(payload)
     if goal is None:
         return ""
     turn_id = _turn_id(payload)
@@ -464,6 +470,20 @@ def _open_goal_for_judge(payload: dict[str, object]) -> str:
         f"- Objective: {goal_text_line(goal['objective'])}\n"
         f"- Done when: {goal_text_line(goal['done_when'])}"
     )
+
+
+def _goal_this_turn_closed(payload: dict[str, object]) -> Goal | None:
+    """The session's goal when this turn was the one that moved it.
+
+    `UpdateGoal` is the only way a goal stops being open, so the call in the
+    turn is the proof that the contract belongs to the answer being judged — it
+    is read from the turn rather than from a timestamp the store does not keep.
+    A turn that never touched the goal gets nothing here, which is what keeps a
+    contract someone else finished from judging this answer.
+    """
+    if "UpdateGoal" not in _turn_tool_names(payload.get("turn")):
+        return None
+    return goal_manager.get_goal(get_current_tool_session())
 
 
 def _changed_paths(paths: object) -> str:
