@@ -112,6 +112,16 @@ Inside `compose_prompt`, the manager:
 
 Separately, before each turn `LLMTask` asks the manager for the live-context block, and `run_agent` passes it to `append_live_context`, which adds it after the user's text.
 
+### Inspect it
+
+`zrb llm system-prompt` runs the composition above and writes the result to stdout — the whole assembled prompt, after every override, registry prompt and middleware, for the configured model (or the one named with `--model`). It writes nothing else, so it is meant to be redirected:
+
+```bash
+zrb llm system-prompt > /tmp/prompt.md
+```
+
+That is the file a model which takes a system prompt *by path* should be handed — see [Claude Compatibility](../../llm/claude-compatibility.md) for what a CLI driver does with it. The per-turn `<live-context>` block is not in it: that is state, rendered into the latest user message, not instructions.
+
 ### Variations
 
 | Case | Where it is decided | What is different |

@@ -1,0 +1,53 @@
+"""The `zrb llm system-prompt` task: print the prompt a chat turn would send.
+
+The composed prompt is what zrb hands a model as its instructions — the sections
+`LLM_INCLUDE_SECTIONS` names, in order, with every override, registry prompt and
+middleware replayed over them. This command runs that same composition and
+writes the result out, so a model that takes a system-prompt *file* can be given
+the whole agent rather than a hand-written fragment of it.
+
+Nothing here re-implements the composition. The manager is built the way
+`builtin/llm/chat.py` builds the chat task's, and `resolve_system_prompt` is the
+function every run goes through, so what is printed is what a turn would send.
+
+Written straight to stdout, with no task prefix and no colour: the point of the
+command is a file something else reads (`> prompt.md`).
+"""
+
+import sys
+
+from zrb.builtin.group import llm_group
+from zrb.config.config import CFG
+from zrb.context.any_context import AnyContext
+from zrb.input.str_input import StrInput
+from zrb.task.make_task import make_task
+
+
+@make_task(
+    name="system-prompt",
+    input=[
+        StrInput(
+            name="model",
+            description="Model the prompt is composed for (default: the configured one)",
+            allow_empty=True,
+            always_prompt=False,
+        ),
+    ],
+    description="📜 Print the system prompt the assistant would be given",
+    group=llm_group,
+)
+def system_prompt(ctx: AnyContext) -> str:
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.capabilities.prompt.manager import PromptManager
+    from zrb.llm.orchestration.task.shared_getters import resolve_system_prompt
+
+    manager = PromptManager(
+        assistant_name=lambda ctx: CFG.LLM_ASSISTANT_NAME,
+    )
+    # The id, not a built `Model`: the profile section is chosen by the name, and
+    # building one would resolve credentials for a model this command never runs.
+    manager.model = ctx.input.model or CFG.LLM_MODEL
+    prompt = resolve_system_prompt(ctx, manager)
+    sys.stdout.write(prompt if prompt.endswith("\n") else f"{prompt}\n")
+    sys.stdout.flush()
+    return prompt

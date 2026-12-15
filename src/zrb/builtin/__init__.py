@@ -45,6 +45,7 @@ from zrb.builtin.json import (
 )
 from zrb.builtin.jwt import decode_jwt, encode_jwt, validate_jwt
 from zrb.builtin.llm.please import please
+from zrb.builtin.llm.system_prompt import system_prompt
 from zrb.builtin.md5 import hash_md5, sum_md5, validate_md5
 from zrb.builtin.memory import migrate_notes
 from zrb.builtin.number import convert_base
@@ -97,6 +98,7 @@ if typing.TYPE_CHECKING:
 
 __all__ = [
     "explain_config",
+    "system_prompt",
     "generate_changelog",
     "decode_base64",
     "encode_base64",
