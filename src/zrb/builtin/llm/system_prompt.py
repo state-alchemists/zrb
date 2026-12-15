@@ -104,7 +104,10 @@ def system_prompt(ctx: AnyContext) -> None:
     # on the command line. It is the chat task's manager, so the model goes back
     # afterwards: a chat in the same process must not inherit this inspection's.
     previous_model = manager.model
-    manager.model = resolve_model(ctx, ctx.input.model or None)
+    # `--model` if given, else the chat task's own model attribute — the field a
+    # chat run resolves, which a deployment may have pinned. Only when that is
+    # empty too does the configured default answer.
+    manager.model = resolve_model(ctx, ctx.input.model or llm_chat.model)
     try:
         prompt = resolve_system_prompt(_inspection_context(ctx), manager)
     finally:
