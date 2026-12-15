@@ -19,7 +19,6 @@ then hold the prompt twice.
 import sys
 
 from zrb.builtin.group import llm_group
-from zrb.config.config import CFG
 from zrb.context.any_context import AnyContext
 from zrb.input.str_input import StrInput
 from zrb.task.make_task import make_task
@@ -41,18 +40,22 @@ from zrb.task.make_task import make_task
 def system_prompt(ctx: AnyContext) -> None:
     # lazy: zrb internal (heavy via transitive)
     from zrb.builtin.llm.chat import llm_chat
-    from zrb.llm.orchestration.task.shared_getters import resolve_system_prompt
+    from zrb.llm.orchestration.task.shared_getters import (
+        resolve_model,
+        resolve_system_prompt,
+    )
 
     # The chat task's own manager, not a fresh one: an init script that appends a
     # prompt to it (`llm_chat.prompt_manager.append_prompt(...)`) is part of what
     # a turn sends, and a manager built here would miss it.
     manager = llm_chat.prompt_manager
-    # The id, not a built `Model`: the profile section is chosen by the name, and
-    # building one would resolve credentials for a model this command never runs.
-    # It is the chat task's manager, so the model goes back afterwards: a chat in
-    # the same process must not inherit the model this inspection named.
+    # Resolved the way a chat resolves it — `resolve_model` runs the configured
+    # renderer and getter hooks — because the profile section and the
+    # model-specific system context follow the resolved model, not the name typed
+    # on the command line. It is the chat task's manager, so the model goes back
+    # afterwards: a chat in the same process must not inherit this inspection's.
     previous_model = manager.model
-    manager.model = ctx.input.model or CFG.LLM_MODEL
+    manager.model = resolve_model(ctx, ctx.input.model or None)
     try:
         prompt = resolve_system_prompt(ctx, manager)
     finally:
