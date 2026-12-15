@@ -4,6 +4,7 @@ import asyncio
 import codecs
 import os
 import platform
+import shlex
 import tempfile
 from collections.abc import Callable
 from typing import TypeVar
@@ -238,6 +239,8 @@ def prepare_command(
 
     fd, temp_file = tempfile.mkstemp(prefix="zrb_pids_")
     os.close(fd)
+    # A TMPDIR with a space (or a quote) is a normal user environment.
+    quoted_file = shlex.quote(temp_file)
 
     if status_array is None:
         in_group = ""
@@ -249,16 +252,18 @@ def prepare_command(
         in_group = f'__code=$? __stages="${{{status_array}[*]}}"\n'
         # A sandbox may not let the shell write here; the stages are then lost,
         # not reported as an error.
-        report = f'echo "{_PIPE_STAGES_PREFIX} $__stages" >> {temp_file} 2>/dev/null\n'
+        report = (
+            f'echo "{_PIPE_STAGES_PREFIX} $__stages" >> {quoted_file} 2>/dev/null\n'
+        )
         after_group = ""
     # `|| echo $$`: under macOS Seatbelt a sandboxed shell cannot exec the
     # setuid /bin/ps, but the shell is the group leader there, so $$ is the
     # PGID. $$ is written first so it can be excluded even when a wrapper
     # makes process.pid != $$.
-    pid_start = f"echo $$ > {temp_file}\n" if use_pid_tracking else ""
+    pid_start = f"echo $$ > {quoted_file}\n" if use_pid_tracking else ""
     pid_report = (
         f"pgrep -g $(ps -o pgid= -p $$ 2>/dev/null || echo $$) "
-        f">> {temp_file} 2>/dev/null || :\n"
+        f">> {quoted_file} 2>/dev/null || :\n"
         if use_pid_tracking
         else ""
     )

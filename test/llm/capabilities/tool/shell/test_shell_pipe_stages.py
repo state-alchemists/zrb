@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import tempfile
 
 import pytest
 
@@ -129,3 +130,26 @@ def test_prepare_command_without_pid_tracking_wraps_only_for_stages():
         process_mod.cleanup_temp_file(stage_file)
     # A shell that keeps no stage array has nothing to wrap for.
     assert process_mod.prepare_command("a | b", False, "sh", True) == ("a | b", None)
+
+
+@pytest.fixture
+def temp_dir_with_a_space(tmp_path, monkeypatch):
+    """A TMPDIR such as `/tmp/zrb work`: the wrapper's file lives under it."""
+    spaced = tmp_path / "zrb work's dir"
+    spaced.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(spaced))
+    return spaced
+
+
+@pytest.mark.skipif(os.name != "posix", reason="PID tracking is POSIX-only")
+@pytest.mark.parametrize("shell", ["bash", "zsh"])
+@pytest.mark.asyncio
+async def test_a_temp_dir_with_a_space_does_not_lose_the_stages(
+    temp_dir_with_a_space, shell
+):
+    if shutil.which(shell) is None:
+        pytest.skip(f"needs {shell}")
+    res = await run_shell_command("false | tail -1", shell=shell)
+    assert "Exit Code: 0 (but a pipe stage failed: stage statuses 1 0" in res
+    status = await _background_status("false | tail -1", shell)
+    assert "but a pipe stage failed: stage statuses 1 0" in status
