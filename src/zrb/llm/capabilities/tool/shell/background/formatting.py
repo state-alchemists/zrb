@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING
 
 from zrb.llm.capabilities.tool.shell.capture import StreamCapture
 from zrb.llm.capabilities.tool.shell.command.process import failed_pipe_stage_note
+from zrb.util.todo.duration import format_duration
 
 if TYPE_CHECKING:
     from zrb.llm.capabilities.tool.shell.background.registry import _BackgroundProcess
@@ -18,9 +20,16 @@ _ANNOUNCE_TAIL_CHARS = 400
 
 
 def _status_line(bp: "_BackgroundProcess") -> str:
-    """The one word a status row carries: running, or the code it ended with."""
+    """What the status row carries: how long it has been running, or its exit code.
+
+    A running process says how long it has run, because the next `wait` has to
+    cover what is left. Without it, a job polled at sixty seconds for ten minutes
+    looks the same on every poll, and each poll is a request that re-sends the
+    whole conversation.
+    """
     if bp.returncode is None:
-        return "running"
+        elapsed = int(max(0.0, time.monotonic() - bp.started_at))
+        return f"running ({format_duration(elapsed)})"
     note = failed_pipe_stage_note(bp.returncode, bp.pipe_stages)
     return (
         f"exited (code {bp.returncode}; {note})"

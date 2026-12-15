@@ -39,6 +39,12 @@ class LLMLimitsMixin:
         # Off: a spoken message waits for a running command rather than moving
         # it, because a misheard word must not disturb a build.
         self.DEFAULT_LLM_VOICE_MOVES_SHELL_ENABLED: str = "0"
+        # A call that says nothing about how long to wait used to return at once,
+        # which spent a whole request to learn that the process was still running:
+        # over one week, half the polls that came back running were asked again on
+        # the same handle. Two minutes is long enough for most background work and
+        # short enough that a turn does not sit on a job that will not finish.
+        self.DEFAULT_LLM_BACKGROUND_WAIT_DEFAULT: str = "120"
         # A wait holds the turn, so the ceiling bounds how long one call can hide
         # the conversation; a wait the ceiling cut now says how long it held.
         # A longer hold is not a longer silence: the wait ends on the process
@@ -210,6 +216,18 @@ class LLMLimitsMixin:
             "waiting for the command: a misheard word must not take a build out "
             "of the foreground. Speech never interrupts the turn either way — "
             "this only decides whether a command steps aside."
+        ),
+    )
+
+    LLM_BACKGROUND_WAIT_DEFAULT = EnvField(
+        int,
+        doc=(
+            "Seconds a MonitorProcess call waits for the process to exit when the "
+            "model passes no `wait` (SECONDS, LLM-facing). `wait=0` looks at the "
+            "status and returns at once, and any wait is capped by "
+            "LLM_BACKGROUND_WAIT_MAX. GetDelegationResult is not covered: a "
+            "delegation nobody has finished is a result to come back to, not a "
+            "turn to hold."
         ),
     )
 
