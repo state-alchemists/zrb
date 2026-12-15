@@ -121,3 +121,39 @@ def test_a_path_through_a_temp_symlink_to_elsewhere_is_not_recorded(scratch_path
 def test_the_temp_dir_itself_is_not_recorded():
     record_named_temp_paths(f"ls {tempfile.gettempdir()}/")
     assert not is_named_temp_path(tempfile.gettempdir())
+
+
+@pytest.mark.parametrize("quote", ["'", '"'])
+def test_a_quoted_path_with_a_space_is_recorded_whole(quote):
+    spaced = os.path.join(tempfile.gettempdir(), "zrb rm scratch with space.txt")
+    open(spaced, "w").close()
+    try:
+        record_named_temp_paths(f"echo data > {quote}{spaced}{quote}")
+        assert "Removed" in remove_file(spaced)
+    finally:
+        if os.path.exists(spaced):
+            os.remove(spaced)
+
+
+@pytest.mark.skipif(
+    os.name != "posix", reason="backslash escapes a space in POSIX only"
+)
+def test_a_backslash_escaped_space_is_recorded_whole():
+    spaced = os.path.join(tempfile.gettempdir(), "zrb rm escaped space.txt")
+    open(spaced, "w").close()
+    try:
+        record_named_temp_paths("echo data > " + spaced.replace(" ", "\\ "))
+        assert "Removed" in remove_file(spaced)
+    finally:
+        if os.path.exists(spaced):
+            os.remove(spaced)
+
+
+def test_a_space_does_not_widen_a_bare_path_to_its_neighbour(scratch_path):
+    other = os.path.join(tempfile.gettempdir(), "zrb-rm-unnamed-neighbour")
+    open(other, "w").close()
+    try:
+        record_named_temp_paths(f"cp {scratch_path} {other}x")
+        assert "has not been read or listed" in remove_file(other)
+    finally:
+        os.remove(other)

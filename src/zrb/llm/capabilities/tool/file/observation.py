@@ -207,13 +207,34 @@ def _temp_path_key(path: str) -> str:
 
 
 def _temp_path_pattern() -> "re.Pattern[str]":
-    """Matches a path under a temp root, written with either separator."""
+    """Matches a path under a temp root, written with either separator.
+
+    A path may be single- or double-quoted, which is how a name with a space is
+    written; a bare one ends at whitespace or a shell operator, and on POSIX may
+    carry a backslash-escaped space.
+    """
     roots = []
     for root in sorted(_temp_roots(), key=len, reverse=True):
         parts = [re.escape(part) for part in re.split(r"[\\/]", root)]
         roots.append(r"[\\/]".join(parts))
+    under = rf"(?:{'|'.join(roots)})[\\/]"
+    bare_char = r"[^\s'\"`<>|;&()]" if os.name == "nt" else r"(?:\\ |[^\s'\"`<>|;&()])"
     flags = re.IGNORECASE if os.name == "nt" else 0
-    return re.compile(rf"(?:{'|'.join(roots)})[\\/][^\s'\"`<>|;&()]+", flags)
+    return re.compile(
+        rf"'(?P<single>{under}[^'\n]+)'"
+        rf'|"(?P<double>{under}[^"\n]+)"'
+        rf"|(?P<bare>{under}{bare_char}+)",
+        flags,
+    )
+
+
+def _named_paths(command: str) -> list[str]:
+    """The temp-directory paths *command* names, quoting undone."""
+    found = []
+    for match in _temp_path_pattern().finditer(command):
+        path = match.group("single") or match.group("double")
+        found.append(path or match.group("bare").replace("\\ ", " "))
+    return found
 
 
 def record_named_temp_paths(command: str) -> None:
@@ -226,7 +247,7 @@ def record_named_temp_paths(command: str) -> None:
     stays guarded. Only the command counts, never what it printed: output can
     carry text the agent did not choose, and naming a path is the agent's act.
     """
-    found = _temp_path_pattern().findall(command)
+    found = _named_paths(command)
     if not found:
         return
     keys = {_temp_path_key(os.path.normpath(path)) for path in found}
