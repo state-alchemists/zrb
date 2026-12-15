@@ -36,12 +36,39 @@ To surface friction automated metrics miss, ask the model itself to rate the sys
 zrb chat "What is your honest analysis about your current system prompt/instruction. How helpful/effective/efficient is it? How easy/difficult is it for you to follow the instruction. Is that ergonomics? Give scores (1-10) for each aspect"
 ```
 
+## Replaying the Memory Reviewer
+
+The [memory reviewer](../technical-specs/llm-memory.md) is a Stop hook that re-reads every finished turn with a small model, so its cost scales with how much you talk. Making it cheaper (fewer rounds, shorter output, no thinking, a cheaper model) is only a win if what it writes to memory stays as good. `scripts/memory_reviewer_replay.py` measures both on the same real turns.
+
+```bash
+export PYTHONPATH=src   # measure this checkout's reviewer, not an installed one
+python scripts/memory_reviewer_replay.py sample --n 50 --seed 0 --out m.json
+python scripts/memory_reviewer_replay.py run --manifest m.json --out runs/base
+python scripts/memory_reviewer_replay.py run --manifest m.json --out runs/lean \
+    --model <model> --prompt lean_reviewer.md --env KEY=VAL
+python scripts/memory_reviewer_replay.py compare runs/base runs/lean
+```
+
+- `sample` picks completed turns from `~/.zrb/llm-history` (read-only), stratified into chat, light and tool-heavy turns, skipping slash commands and injected prompts. The manifest freezes each turn next to it, with a hash, so every replay runs the same turn.
+- `run` replays each turn through the real reviewer hook against a throwaway copy of the memory store and records, per turn, every model request's tokens, the cost, the tool calls and tool errors by name (read from the same `usage-*.jsonl` line production writes), the reviewer's final text, and the memory effect as a diff of the store: facts added, changed and forgotten with their claims, and diary text appended or rewritten.
+- `compare` prints the summary deltas, a per-tool table, and each turn's effects side by side, flagging turns where the written facts differ.
+
+**Isolation.** Every turn runs in its own subprocess with `ZRB_LLM_MEMORY_DIR`, `ZRB_LLM_NOTES_DIR` and `ZRB_LLM_USAGE_DIR` pointing into a temporary directory that holds a copy of the store, and memory git is off. The worker refuses to start unless it sees all three resolved there, so a replay cannot write to your real `~/.zrb/llm-notes` or `~/.zrb/llm-usage`; the run's `summary.json` also records whether those paths changed during the run.
+
+**Replays are real model calls and cost money.** Pass `--model` (and the provider's environment) as your live session has it: with nothing set, the reviewer falls back to the default model. A model missing from the script's price table needs `--price MODEL=IN,CACHED,OUT` (USD per 1M tokens), or cost is withheld.
+
+**Reading the numbers.**
+
+- `cost` is what the provider billed, and it reflects cache warmth: a turn replayed an hour after another run finds its transcript still cached, so whichever run goes second looks cheaper. `cold_cost` prices the same requests with cache reads capped at what the review could have cached itself (the static system prompt and tool definitions on the first request, the review's own previous request after that). Compare `cold_cost`, not `cost`.
+- Run-to-run noise is large. Two identical baselines wrote different sets of facts on about half of 50 turns, so the `FACTS DIFFER` flag is not a quality signal by itself. Run the baseline twice and judge a variant against the base-versus-base differences, not against zero.
+
 ## Quick Reference
 
 | Task | Command |
 |------|---------|
 | Clone + run LLM challenges | `git clone https://github.com/state-alchemists/llm-challenges && cd llm-challenges && zrb-llm-evaluator run --models <list> --test-cases <dirs> --output-dir ./experiment` |
 | Run one-on-one LLM session | `zrb chat "What is your honest analysis about your current system prompt..."` |
+| Compare a memory-reviewer change on real turns | `python scripts/memory_reviewer_replay.py compare <run_a> <run_b>` (see [Replaying the Memory Reviewer](#replaying-the-memory-reviewer)) |
 
 ---
 
