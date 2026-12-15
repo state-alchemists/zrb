@@ -94,3 +94,23 @@ def test_a_path_outside_the_temp_dir_is_never_recorded():
     record_named_temp_paths("cat /etc/hosts && ls /usr/bin")
     assert not is_named_temp_path("/etc/hosts")
     assert not is_named_temp_path("/usr/bin")
+
+
+def test_a_dotdot_path_that_leaves_the_temp_dir_is_not_recorded():
+    root = tempfile.gettempdir()
+    record_named_temp_paths(f"cat {root}/../etc/hosts; rm {root}/../../etc/hosts")
+    assert not is_named_temp_path("/etc/hosts")
+    assert not is_named_temp_path(os.path.normpath(f"{root}/../etc/hosts"))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs POSIX symlinks")
+def test_a_path_through_a_temp_symlink_to_elsewhere_is_not_recorded(scratch_path):
+    os.symlink("/", scratch_path)
+    record_named_temp_paths(f"cat {scratch_path}/etc/hosts")
+    assert not is_named_temp_path("/etc/hosts")
+    assert not is_named_temp_path(f"{scratch_path}/etc/hosts")
+
+
+def test_the_temp_dir_itself_is_not_recorded():
+    record_named_temp_paths(f"ls {tempfile.gettempdir()}/")
+    assert not is_named_temp_path(tempfile.gettempdir())

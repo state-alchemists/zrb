@@ -187,6 +187,14 @@ def _temp_roots() -> set[str]:
     }
 
 
+def _is_under_temp_root(key: str) -> bool:
+    return any(
+        os.path.commonpath([key, os.path.realpath(root)]) == os.path.realpath(root)
+        and key != os.path.realpath(root)
+        for root in _temp_roots()
+    )
+
+
 def _temp_path_key(path: str) -> str:
     """`path` with its directory resolved and its own name kept, so `/tmp/x`
     and `/private/tmp/x` match while a symlink is judged as the link."""
@@ -206,14 +214,20 @@ def record_named_temp_paths(text: str) -> None:
     found = re.findall(rf"(?:{roots})/[^\s'\"`<>|;&()]+", text)
     if not found:
         return
-    bucket = _bucket(_named_temp_paths, get_current_agent_run_scope(), set)
-    bucket.update(_temp_path_key(path) for path in found)
+    keys = {_temp_path_key(os.path.normpath(path)) for path in found}
+    # The name is not the place: `/tmp/../etc/hosts` and a `/tmp/link/hosts`
+    # through a link to `/etc` both begin with the temp directory and end
+    # outside it. Only a path whose resolved home is under a temp root counts.
+    inside = {key for key in keys if _is_under_temp_root(key)}
+    if not inside:
+        return
+    _bucket(_named_temp_paths, get_current_agent_run_scope(), set).update(inside)
 
 
 def is_named_temp_path(abs_path: str) -> bool:
     """Whether a Shell command or its output in this run named `abs_path`."""
     named = _peek(_named_temp_paths, get_current_agent_run_scope())
-    return named is not None and _temp_path_key(abs_path) in named
+    return named is not None and _temp_path_key(os.path.normpath(abs_path)) in named
 
 
 def _is_real_directory(abs_path: str) -> bool:
