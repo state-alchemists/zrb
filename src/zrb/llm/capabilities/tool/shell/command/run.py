@@ -15,6 +15,7 @@ from zrb.llm.capabilities.sandbox.os_sandbox import (
     format_sandbox_denied_message,
     has_private_pid_namespace,
 )
+from zrb.llm.capabilities.tool.file.observation import record_named_temp_paths
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
 from zrb.llm.capabilities.tool.shell.command.output import (
     create_live_shell_output_pusher,
@@ -148,6 +149,7 @@ async def run_shell_command(
     origin/main`` costs one round where two calls cost two.
     """
     cwd = _resolve_shell_cwd(cwd)
+    record_named_temp_paths(command)
     if background:
         return await start_background_shell(
             command, cwd, description, shell, dangerously_skip_sandbox

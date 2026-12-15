@@ -29,13 +29,15 @@ def remove_file(
     Removes a file or directory. Use it instead of Shell `rm`. Irreversible —
     there is no trash; the bytes are gone.
 
-    Refused unless this session has Read the file, or List/Glob'd its parent
-    directory (or, for `recursive=True`, List/Glob'd the directory itself) —
+    Refused unless this session has Read the file, or LS/Glob'd its parent
+    directory (or, for `recursive=True`, LS/Glob'd the directory itself) —
     see the `[SYSTEM SUGGESTION]` on refusal for the exact fix. That check only
     confirms the path was *named* somewhere this session, not that it is the
     *right* one among similarly-named candidates (e.g. a listing showing both
     `config.json` and `config.old.json`) — verify it is the one you mean
     before removing.
+    A temp-directory path that a Shell command of yours named (a redirect
+    target, a download, a saved output) counts as seen too.
     """
     abs_path = resolve_worktree_path(path)
     if not os.path.exists(abs_path):
@@ -47,7 +49,7 @@ def remove_file(
     blocked = check_listed(abs_path, recursive=recursive)
     if blocked is not None:
         return blocked
-    if os.path.isdir(abs_path):
+    if os.path.isdir(abs_path) and not os.path.islink(abs_path):
         if recursive:
             try:
                 shutil.rmtree(abs_path)
@@ -74,7 +76,7 @@ def remove_file(
                 "contents (irreversible)."
             )
     try:
-        os.remove(abs_path)
+        _unlink(abs_path)
         return f"Removed: {path}"
     except Exception as e:
         return (
@@ -82,6 +84,28 @@ def remove_file(
             "[SYSTEM SUGGESTION]: Verify your permissions and that the file is not "
             "in use, then retry."
         )
+
+
+def _unlink(abs_path: str) -> None:
+    """Remove the file *abs_path* names, through its resolved parent directory.
+
+    The guard judged where the path's parent led a moment ago. Unlinking by the
+    name again would follow that parent a second time, and a link swapped in
+    between would send the removal somewhere the guard never looked. Opening
+    the resolved parent and unlinking inside it fixes the directory the way the
+    guard saw it. Where the platform cannot unlink relative to a directory
+    (Windows), the resolved path is used instead.
+    """
+    parent = os.path.realpath(os.path.dirname(abs_path))
+    name = os.path.basename(abs_path)
+    if os.remove not in os.supports_dir_fd:
+        os.remove(os.path.join(parent, name))
+        return
+    fd = os.open(parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.remove(name, dir_fd=fd)
+    finally:
+        os.close(fd)
 
 
 tag(remove_file, Capability.EDIT)

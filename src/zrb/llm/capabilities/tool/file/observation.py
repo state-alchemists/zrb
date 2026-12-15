@@ -12,6 +12,8 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+import re
+import tempfile
 from collections import OrderedDict, defaultdict
 from collections.abc import Callable
 from typing import TypeVar
@@ -30,6 +32,10 @@ _listed_paths: OrderedDict[str, set[str]] = OrderedDict()
 
 # run_scope -> {dir abs path: hash of a shallow os.listdir}, for RM(recursive=True).
 _listed_dirs: OrderedDict[str, dict[str, str]] = OrderedDict()
+
+# run_scope -> {temp-directory paths a Shell command or its output named}, for
+# `check_listed`; see `record_named_temp_paths`.
+_named_temp_paths: OrderedDict[str, set[str]] = OrderedDict()
 
 # Held for a whole Write/Edit call to close the check-then-write race. Never
 # evicted: that would void the exclusion.
@@ -173,14 +179,108 @@ def check_observed(abs_path: str) -> str | None:
     return None
 
 
+def _temp_roots() -> set[str]:
+    return {
+        root
+        for d in (tempfile.gettempdir(), "/tmp")
+        for root in (d.rstrip("/"), os.path.realpath(d))
+    }
+
+
+def _is_under_temp_root(key: str) -> bool:
+    for root in _temp_roots():
+        real = os.path.normcase(os.path.realpath(root))
+        try:
+            if os.path.commonpath([key, real]) == real and key != real:
+                return True
+        except ValueError:  # different drives, or one path relative
+            continue
+    return False
+
+
+def _temp_path_key(path: str) -> str:
+    """`path` with its directory resolved and its own name kept, so `/tmp/x`
+    and `/private/tmp/x` match while a symlink is judged as the link."""
+    return os.path.normcase(
+        os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+    )
+
+
+def _temp_path_pattern() -> "re.Pattern[str]":
+    """Matches a path under a temp root, written with either separator.
+
+    A path may be single- or double-quoted, which is how a name with a space is
+    written; a bare one ends at whitespace or a shell operator, and on POSIX may
+    carry a backslash-escaped space.
+    """
+    roots = []
+    for root in sorted(_temp_roots(), key=len, reverse=True):
+        parts = [re.escape(part) for part in re.split(r"[\\/]", root)]
+        roots.append(r"[\\/]".join(parts))
+    under = rf"(?:{'|'.join(roots)})[\\/]"
+    bare_char = r"[^\s'\"`<>|;&()]" if os.name == "nt" else r"(?:\\ |[^\s'\"`<>|;&()])"
+    flags = re.IGNORECASE if os.name == "nt" else 0
+    return re.compile(
+        rf"'(?P<single>{under}[^'\n]+)'"
+        rf'|"(?P<double>{under}[^"\n]+)"'
+        rf"|(?P<bare>{under}{bare_char}+)",
+        flags,
+    )
+
+
+def _named_paths(command: str) -> list[str]:
+    """The temp-directory paths *command* names, quoting undone."""
+    found = []
+    for match in _temp_path_pattern().finditer(command):
+        path = match.group("single") or match.group("double")
+        found.append(path or match.group("bare").replace("\\ ", " "))
+    return found
+
+
+def record_named_temp_paths(command: str) -> None:
+    """Record each temp-directory path the agent's `command` names.
+
+    A file a command wrote into the temp directory (a redirect, a download, a
+    saved output) is one no file tool recorded, yet the agent named it, which is
+    all the guard asks of a path: that the agent knows it is the one meant. A
+    file some other process left there is named by nothing in this run, so it
+    stays guarded. Only the command counts, never what it printed: output can
+    carry text the agent did not choose, and naming a path is the agent's act.
+    """
+    found = _named_paths(command)
+    if not found:
+        return
+    keys = {_temp_path_key(os.path.normpath(path)) for path in found}
+    # The name is not the place: `/tmp/../etc/hosts` and a `/tmp/link/hosts`
+    # through a link to `/etc` both begin with the temp directory and end
+    # outside it. Only a path whose resolved home is under a temp root counts.
+    inside = {key for key in keys if _is_under_temp_root(key)}
+    if not inside:
+        return
+    _bucket(_named_temp_paths, get_current_agent_run_scope(), set).update(inside)
+
+
+def is_named_temp_path(abs_path: str) -> bool:
+    """Whether a Shell command or its output in this run named `abs_path`."""
+    named = _peek(_named_temp_paths, get_current_agent_run_scope())
+    return named is not None and _temp_path_key(os.path.normpath(abs_path)) in named
+
+
+def _is_real_directory(abs_path: str) -> bool:
+    return os.path.isdir(abs_path) and not os.path.islink(abs_path)
+
+
 def check_listed(abs_path: str, *, recursive: bool) -> str | None:
     """A blocking error unless `abs_path` is confirmed for RM, else `None`.
 
-    Non-recursive: a prior Read or LS/Glob appearance suffices. Recursive:
+    Non-recursive: a prior Read or LS/Glob appearance suffices, and so does a
+    temp-directory path a Shell command named. Recursive:
     the directory itself must have been listed, and unchanged since.
     """
     scope = get_current_agent_run_scope()
     if not recursive:
+        if is_named_temp_path(abs_path) and not _is_real_directory(abs_path):
+            return None
         observed = _peek(_observed, scope)
         if observed is not None and abs_path in observed:
             return None
@@ -228,3 +328,4 @@ def clear_observed() -> None:
     _observed.clear()
     _listed_paths.clear()
     _listed_dirs.clear()
+    _named_temp_paths.clear()
