@@ -17,7 +17,7 @@ then hold the prompt twice.
 """
 
 import sys
-from typing import Any, cast
+from typing import cast
 
 from zrb.builtin.group import llm_group
 from zrb.context.any_context import AnyContext
@@ -35,13 +35,13 @@ def _inspection_context(ctx: AnyContext) -> AnyContext:
     """
 
     class InspectionInput:
-        def __getattr__(self, name: str) -> Any:
+        def __getattr__(self, name: str) -> object:
             return getattr(ctx.input, name, "")
 
     class InspectionContext:
         input = InspectionInput()
 
-        def __getattr__(self, name: str) -> Any:
+        def __getattr__(self, name: str) -> object:
             return getattr(ctx, name)
 
     return cast(AnyContext, InspectionContext())
