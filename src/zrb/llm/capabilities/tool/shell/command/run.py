@@ -26,6 +26,7 @@ from zrb.llm.capabilities.tool.shell.command.output import (
 )
 from zrb.llm.capabilities.tool.shell.command.process import (
     can_track_pids,
+    can_track_stages,
     cleanup_temp_file,
     close_transport_if_started,
     collect_background_pids,
@@ -160,7 +161,7 @@ async def run_shell_command(
     use_pid_tracking = can_track_pids(shell_flag, private_pid_namespace)
 
     wrapper_command, temp_pid_file = prepare_command(
-        command, use_pid_tracking, resolved_shell
+        command, use_pid_tracking, resolved_shell, can_track_stages(shell_flag)
     )
     wrapper_command = with_shell_prelude(resolved_shell, wrapper_command)
 

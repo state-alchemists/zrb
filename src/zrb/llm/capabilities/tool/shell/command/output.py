@@ -11,6 +11,7 @@ from zrb.llm.capabilities.tool.shell.capture import StreamCapture
 from zrb.llm.capabilities.tool.shell.command.process import (
     MOVE_CUT,
     MOVE_TIMEOUT,
+    failed_pipe_stage_note,
     mark_report_read,
 )
 
@@ -226,25 +227,12 @@ def format_output(
     )
 
 
-# A stage killed by SIGPIPE: `git log | head -5` ends that way on purpose.
-_SIGPIPE_STATUS = 141
-
-
 def _exit_code_text(returncode: int | None, pipe_stages: "list[int] | None") -> str:
-    """The exit code, with the stage statuses beside a 0 that hides a failure.
-
-    A pipeline exits with its last stage's status, so an earlier stage's
-    failure is invisible in the code itself.
-    """
+    """The exit code, with the stage statuses beside a 0 that hides a failure."""
     if returncode is None:
         return "(none)"
-    stages = pipe_stages or []
-    if returncode == 0 and any(s not in (0, _SIGPIPE_STATUS) for s in stages[:-1]):
-        return (
-            f"0 (but a pipe stage failed: stage statuses {' '.join(map(str, stages))}; "
-            "a pipeline exits with its last stage's status)"
-        )
-    return str(returncode)
+    note = failed_pipe_stage_note(returncode, pipe_stages)
+    return f"{returncode} ({note})" if note else str(returncode)
 
 
 def _combine_echo(stdout_cap: StreamCapture, stderr_cap: StreamCapture) -> str:

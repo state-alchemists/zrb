@@ -38,6 +38,8 @@ _PIPE_STATUS_ARRAYS = {"bash": "PIPESTATUS", "zsh": "pipestatus"}
 # Starts the line of the PID file that carries them; the PID reader skips any
 # line that is not a bare number, so the two share the file.
 _PIPE_STAGES_PREFIX = "pipe-stages:"
+# A stage killed by SIGPIPE.
+_SIGPIPE_STATUS = 141
 
 #: Bytes read per `read()` once a line has overrun `_PIPE_LIMIT`.
 _DRAIN_CHUNK_SIZE = 64 * 1024
@@ -200,48 +202,92 @@ def can_track_pids(shell_flag: str, private_pid_namespace: bool) -> bool:
     )
 
 
+def can_track_stages(shell_flag: str) -> bool:
+    """Whether the wrapper may record the stages of the command's last pipeline.
+
+    Unlike PID discovery this needs no process groups and reports no PID, so a
+    private PID namespace does not rule it out; it needs only a POSIX shell run
+    with `-c` and a file the wrapper can append to.
+    """
+    return platform.system() != "Windows" and shell_flag == "-c"
+
+
 def prepare_command(
-    command: str, use_pid_tracking: bool, shell: str = ""
+    command: str,
+    use_pid_tracking: bool,
+    shell: str = "",
+    track_stages: bool = False,
 ) -> tuple[str, str | None]:
-    """Wrap the command to capture background PIDs when on a POSIX shell.
+    """Wrap the command to capture background PIDs and pipe stages, as asked.
 
     Every wrapper token gets its own line: a `;`-spliced wrapper breaks a
     command ending in a heredoc, a comment, a `;` or a newline.
 
-    With a *shell* that keeps a per-stage status array (bash, zsh), the wrapper
-    also records the stages of the command's last pipeline in the same file, on
-    a line `collect_pipe_statuses` reads: a pipeline exits with its last
-    stage's status, so `pytest | tail` reports 0 whatever pytest did.
+    With *track_stages* and a *shell* that keeps a per-stage status array (bash,
+    zsh), the wrapper also records the stages of the command's last pipeline in
+    the same file, on a line `collect_pipe_statuses` reads: a pipeline exits
+    with its last stage's status, so `pytest | tail` reports 0 whatever pytest
+    did. Only the last pipeline is recorded: a later command replaces the array.
     """
+    status_array = _PIPE_STATUS_ARRAYS.get(get_shell_name(shell))
+    if not track_stages:
+        status_array = None
     # `{ }` is a syntax error, so an empty command is not wrapped.
-    if not use_pid_tracking or not command.strip():
+    if (not use_pid_tracking and status_array is None) or not command.strip():
         return command, None
 
-    fd, temp_pid_file = tempfile.mkstemp(prefix="zrb_pids_")
+    fd, temp_file = tempfile.mkstemp(prefix="zrb_pids_")
     os.close(fd)
 
-    # `|| echo $$`: under macOS Seatbelt a sandboxed shell cannot exec the
-    # setuid /bin/ps, but the shell is the group leader there, so $$ is the
-    # PGID. $$ is written first so it can be excluded even when a wrapper
-    # makes process.pid != $$.
-    status_array = _PIPE_STATUS_ARRAYS.get(get_shell_name(shell))
     if status_array is None:
         in_group = ""
+        report = ""
         after_group = "__code=$?\n"
     else:
         # Read inside the group: zsh resets its array when the group ends, and
         # one simple command reads `$?` and the array before either changes.
         in_group = f'__code=$? __stages="${{{status_array}[*]}}"\n'
-        after_group = f'echo "{_PIPE_STAGES_PREFIX} $__stages" >> {temp_pid_file}\n'
+        # A sandbox may not let the shell write here; the stages are then lost,
+        # not reported as an error.
+        report = f'echo "{_PIPE_STAGES_PREFIX} $__stages" >> {temp_file} 2>/dev/null\n'
+        after_group = ""
+    # `|| echo $$`: under macOS Seatbelt a sandboxed shell cannot exec the
+    # setuid /bin/ps, but the shell is the group leader there, so $$ is the
+    # PGID. $$ is written first so it can be excluded even when a wrapper
+    # makes process.pid != $$.
+    pid_start = f"echo $$ > {temp_file}\n" if use_pid_tracking else ""
+    pid_report = (
+        f"pgrep -g $(ps -o pgid= -p $$ 2>/dev/null || echo $$) "
+        f">> {temp_file} 2>/dev/null || :\n"
+        if use_pid_tracking
+        else ""
+    )
     wrapper_command = (
-        f"echo $$ > {temp_pid_file}\n"
+        f"{pid_start}"
         f"{{\n{command}\n{in_group}}}\n"
         f"{after_group}"
-        f"pgrep -g $(ps -o pgid= -p $$ 2>/dev/null || echo $$) "
-        f">> {temp_pid_file} 2>/dev/null || :\n"
+        f"{report}"
+        f"{pid_report}"
         f"exit $__code"
     )
-    return wrapper_command, temp_pid_file
+    return wrapper_command, temp_file
+
+
+def failed_pipe_stage_note(returncode: int | None, stages: "list[int] | None") -> str:
+    """Words for an exit code of 0 that hides a failed pipe stage, else ``""``.
+
+    A pipeline exits with its last stage's status, so an earlier stage's
+    failure is invisible in the code itself. A stage killed by SIGPIPE is not
+    one: `git log | head -5` ends that way on purpose.
+    """
+    if returncode != 0 or not stages:
+        return ""
+    if all(status in (0, _SIGPIPE_STATUS) for status in stages[:-1]):
+        return ""
+    return (
+        f"but a pipe stage failed: stage statuses {' '.join(map(str, stages))}; "
+        "a pipeline exits with its last stage's status"
+    )
 
 
 def collect_pipe_statuses(temp_pid_file: str | None) -> list[int]:
