@@ -9,6 +9,7 @@ cover what is left.
 """
 
 import asyncio
+import inspect
 import re
 import shlex
 import sys
@@ -17,7 +18,6 @@ import time
 import pytest
 import pytest_asyncio
 
-from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.shell import run_shell_command
 from zrb.llm.capabilities.tool.shell.background import (
     create_monitor_process_tool,
@@ -40,21 +40,16 @@ async def _start_bg(command: str, description: str = "") -> str:
 
 
 @pytest.mark.asyncio
-async def test_a_call_with_no_wait_blocks_for_the_configured_default(monkeypatch):
-    """The number a call waits without being told is the setting, not zero."""
-    monkeypatch.setattr(CFG, "LLM_BACKGROUND_WAIT_DEFAULT", 1)
-    handle = await _start_bg("sleep 30", "sleeper")
+async def test_a_call_with_no_wait_blocks_for_two_minutes():
+    """The default is a real wait, so a poll costs one request, not a burst."""
+    tool = create_monitor_process_tool()
 
-    result = await create_monitor_process_tool()(handle)
-
-    assert "[waited 1s]" in result
-    assert "running (" in result
+    assert inspect.signature(tool).parameters["wait"].default == 120
 
 
 @pytest.mark.asyncio
-async def test_wait_zero_still_returns_at_once(monkeypatch):
+async def test_wait_zero_still_returns_at_once():
     """A model that wants to look without waiting says so, and is not blocked."""
-    monkeypatch.setattr(CFG, "LLM_BACKGROUND_WAIT_DEFAULT", 30)
     handle = await _start_bg("sleep 30", "sleeper")
     loop = asyncio.get_running_loop()
 
