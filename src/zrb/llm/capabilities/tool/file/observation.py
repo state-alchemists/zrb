@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+import tempfile
 from collections import OrderedDict, defaultdict
 from collections.abc import Callable
 from typing import TypeVar
@@ -173,14 +174,32 @@ def check_observed(abs_path: str) -> str | None:
     return None
 
 
+def is_scratch_file(abs_path: str) -> bool:
+    """Whether `abs_path` is a plain file in the system temp directory.
+
+    A scratch file is nearly always one this session made through Shell (a
+    redirect, a downloaded archive, a saved output), which no tool recorded, so
+    the guard would refuse the removal of what the agent itself just created.
+    The file is judged by where its *name* lives, not where a symlink points:
+    removing a link removes only the link.
+    """
+    if os.path.isdir(abs_path) and not os.path.islink(abs_path):
+        return False
+    parent = os.path.realpath(os.path.dirname(abs_path))
+    return parent in {os.path.realpath(d) for d in (tempfile.gettempdir(), "/tmp")}
+
+
 def check_listed(abs_path: str, *, recursive: bool) -> str | None:
     """A blocking error unless `abs_path` is confirmed for RM, else `None`.
 
-    Non-recursive: a prior Read or LS/Glob appearance suffices. Recursive:
+    Non-recursive: a prior Read or LS/Glob appearance suffices, and a scratch
+    file in the temp directory needs neither. Recursive:
     the directory itself must have been listed, and unchanged since.
     """
     scope = get_current_agent_run_scope()
     if not recursive:
+        if is_scratch_file(abs_path):
+            return None
         observed = _peek(_observed, scope)
         if observed is not None and abs_path in observed:
             return None

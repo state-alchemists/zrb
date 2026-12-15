@@ -29,13 +29,15 @@ def remove_file(
     Removes a file or directory. Use it instead of Shell `rm`. Irreversible —
     there is no trash; the bytes are gone.
 
-    Refused unless this session has Read the file, or List/Glob'd its parent
-    directory (or, for `recursive=True`, List/Glob'd the directory itself) —
+    Refused unless this session has Read the file, or LS/Glob'd its parent
+    directory (or, for `recursive=True`, LS/Glob'd the directory itself) —
     see the `[SYSTEM SUGGESTION]` on refusal for the exact fix. That check only
     confirms the path was *named* somewhere this session, not that it is the
     *right* one among similarly-named candidates (e.g. a listing showing both
     `config.json` and `config.old.json`) — verify it is the one you mean
     before removing.
+    A plain file directly in the temp directory (`/tmp`) is removed without
+    that step: it is almost always scratch you made.
     """
     abs_path = resolve_worktree_path(path)
     if not os.path.exists(abs_path):
