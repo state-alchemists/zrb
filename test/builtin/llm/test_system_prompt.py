@@ -16,7 +16,10 @@ def _session() -> Session:
 
 def test_registered_under_the_llm_group():
     """The command is reachable as `zrb llm system-prompt`."""
-    assert builtin_group.llm_group.get_task_by_alias("system-prompt") is module.system_prompt
+    assert (
+        builtin_group.llm_group.get_task_by_alias("system-prompt")
+        is module.system_prompt
+    )
 
 
 @pytest.mark.asyncio
