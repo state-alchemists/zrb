@@ -6,12 +6,14 @@ middleware replayed over them. This command runs that same composition and
 writes the result out, so a model that takes a system-prompt *file* can be given
 the whole agent rather than a hand-written fragment of it.
 
-Nothing here re-implements the composition. The manager is built the way
-`builtin/llm/chat.py` builds the chat task's, and `resolve_system_prompt` is the
-function every run goes through, so what is printed is what a turn would send.
+Nothing here re-implements the composition: it composes the chat task's own
+prompt manager, and `resolve_system_prompt` is the function every run goes
+through, so what is printed is what a turn would send.
 
 Written straight to stdout, with no task prefix and no colour: the point of the
-command is a file something else reads (`> prompt.md`).
+command is a file something else reads (`> prompt.md`). The action returns
+nothing, because the runner prints a task's return value too and the file would
+then hold the prompt twice.
 """
 
 import sys
@@ -36,7 +38,7 @@ from zrb.task.make_task import make_task
     description="📜 Print the system prompt the assistant would be given",
     group=llm_group,
 )
-def system_prompt(ctx: AnyContext) -> str:
+def system_prompt(ctx: AnyContext) -> None:
     # lazy: zrb internal (heavy via transitive)
     from zrb.builtin.llm.chat import llm_chat
     from zrb.llm.orchestration.task.shared_getters import resolve_system_prompt
@@ -47,8 +49,13 @@ def system_prompt(ctx: AnyContext) -> str:
     manager = llm_chat.prompt_manager
     # The id, not a built `Model`: the profile section is chosen by the name, and
     # building one would resolve credentials for a model this command never runs.
+    # It is the chat task's manager, so the model goes back afterwards: a chat in
+    # the same process must not inherit the model this inspection named.
+    previous_model = manager.model
     manager.model = ctx.input.model or CFG.LLM_MODEL
-    prompt = resolve_system_prompt(ctx, manager)
+    try:
+        prompt = resolve_system_prompt(ctx, manager)
+    finally:
+        manager.model = previous_model
     sys.stdout.write(prompt if prompt.endswith("\n") else f"{prompt}\n")
     sys.stdout.flush()
-    return prompt
