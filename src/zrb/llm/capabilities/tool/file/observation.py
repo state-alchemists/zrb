@@ -189,7 +189,7 @@ def check_listed(abs_path: str, *, recursive: bool) -> str | None:
             return None
         return (
             f"Error: {abs_path} has not been read or listed in this session.\n"
-            "[SYSTEM SUGGESTION]: Read it, or List/Glob its parent directory, "
+            "[SYSTEM SUGGESTION]: Read it, or LS/Glob its parent directory, "
             "to confirm this is the path you mean, then retry."
         )
     dirs = _peek(_listed_dirs, scope)
@@ -197,7 +197,7 @@ def check_listed(abs_path: str, *, recursive: bool) -> str | None:
     if recorded is None:
         return (
             f"Error: {abs_path} has not been listed in this session.\n"
-            "[SYSTEM SUGGESTION]: List or Glob this directory first to "
+            "[SYSTEM SUGGESTION]: LS or Glob this directory first to "
             "confirm what it contains, then retry the recursive removal."
         )
     try:
@@ -211,7 +211,7 @@ def check_listed(abs_path: str, *, recursive: bool) -> str | None:
         return (
             f"Error: {abs_path}'s contents have changed since it was listed "
             "in this session.\n"
-            "[SYSTEM SUGGESTION]: List it again to see what it now contains, "
+            "[SYSTEM SUGGESTION]: Run LS on it again to see what it now contains, "
             "then retry the removal if you still want to proceed."
         )
     return None

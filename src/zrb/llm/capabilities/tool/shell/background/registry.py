@@ -22,6 +22,7 @@ from zrb.cmd.command import (
     resolve_shell,
     terminate_process,
     wait_for_exit,
+    with_shell_prelude,
 )
 from zrb.config.config import CFG
 from zrb.llm.capabilities.sandbox import (
@@ -35,6 +36,13 @@ from zrb.llm.capabilities.tool.shell.background.formatting import (
     _truncation_note,
 )
 from zrb.llm.capabilities.tool.shell.capture import StreamCapture
+from zrb.llm.capabilities.tool.shell.command.process import (
+    can_track_stages,
+    cleanup_temp_file,
+    collect_pipe_statuses,
+    failed_pipe_stage_note,
+    prepare_command,
+)
 from zrb.llm.contracts.shared.agent_state import get_current_ui
 from zrb.llm.contracts.shared.ambient_state import get_current_chat_session_id
 from zrb.llm.contracts.shared.input_source import BACKGROUND_INPUT
@@ -128,9 +136,13 @@ class _BackgroundProcess:
     # Whether the session has been told, so the two ways an ending is noticed
     # (the exit wait and the deadline stop) cannot both tell it.
     wake_sent: bool = False
-    # The wrapper's PID file, when this process was adopted at a timeout. The
-    # wrapper appends its background PIDs when it exits, so the caller must not
-    # delete the file before then; this entry removes it once the write is done.
+    # The status of each stage of the command's last pipeline, read from the
+    # wrapper's file when the process exits; empty when it recorded none.
+    pipe_stages: list[int] = field(default_factory=list)
+    # The wrapper's file: set for a process started here, and for one adopted at
+    # a timeout. The wrapper appends its pipe stages (and, for an adopted one,
+    # its background PIDs) when it exits, so the caller must not delete the file
+    # before then; this entry removes it once the write is done.
     pid_file: str = ""
     # How many characters of each stream the model has been shown. A read
     # returns only what lies past this position, so polling a process does not
@@ -171,24 +183,39 @@ class _ShellBackgroundRegistry:
     ) -> str:
         resolved_shell, shell_flag = resolve_shell(shell)
         effective_cwd = cwd or os.getcwd()
-        # Raises SandboxUnavailableError in fallback="deny" mode.
-        argv, sandbox_note = create_sandboxed_argv(
-            [resolved_shell, shell_flag, command],
-            get_effective_sandbox_policy(),
-            skip=dangerously_skip_sandbox,
+        # No PID discovery here: the process is a handle, not a command whose
+        # children are being reported. The wrapper only records the stages of
+        # the last pipeline, so an exit code of 0 does not hide a failed stage.
+        wrapped, stage_file = prepare_command(
+            command, False, resolved_shell, can_track_stages(shell_flag)
         )
-        # Own process group; DEVNULL stdin prevents hangs on stdin reads.
-        proc = await asyncio.create_subprocess_exec(
-            *create_yielding_argv(argv),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            stdin=asyncio.subprocess.DEVNULL,
-            cwd=effective_cwd,
-            start_new_session=True,
-            limit=_PIPE_LIMIT,
-        )
+        try:
+            # Raises SandboxUnavailableError in fallback="deny" mode.
+            argv, sandbox_note = create_sandboxed_argv(
+                [
+                    resolved_shell,
+                    shell_flag,
+                    with_shell_prelude(resolved_shell, wrapped),
+                ],
+                get_effective_sandbox_policy(),
+                skip=dangerously_skip_sandbox,
+            )
+            # Own process group; DEVNULL stdin prevents hangs on stdin reads.
+            proc = await asyncio.create_subprocess_exec(
+                *create_yielding_argv(argv),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                stdin=asyncio.subprocess.DEVNULL,
+                cwd=effective_cwd,
+                start_new_session=True,
+                limit=_PIPE_LIMIT,
+            )
+        except BaseException:
+            cleanup_temp_file(stage_file)
+            raise
         bp = _BackgroundProcess(
             process=proc,
+            pid_file=stage_file or "",
             description=description or command,
             owner_session_id=get_current_chat_session_id(),
             ui=get_current_ui(),
@@ -392,6 +419,9 @@ class _ShellBackgroundRegistry:
             readers = [t for t in bp.tasks if t is not asyncio.current_task()]
             if readers:
                 await asyncio.wait(readers)
+            # The wrapper wrote the stages before it exited, and the file goes
+            # next: this is the only moment both are true.
+            bp.pipe_stages = collect_pipe_statuses(bp.pid_file)
             self._wake_session(handle, bp)
             _remove_pid_file(bp.pid_file)
 
@@ -743,8 +773,14 @@ def _ending_words(bp: "_BackgroundProcess") -> str:
         bp.returncode is not None and bp.returncode >= 0 and not bp.deadline_stopped
     )
     if ended_on_its_own:
-        return f"finished (exit {bp.returncode})"
+        return f"finished (exit {_exit_with_note(bp)})"
     return f"was stopped (exit {bp.returncode})"
+
+
+def _exit_with_note(bp: "_BackgroundProcess") -> str:
+    """The exit code, with the words for a failed pipe stage a 0 would hide."""
+    note = failed_pipe_stage_note(bp.returncode, bp.pipe_stages)
+    return f"{bp.returncode}; {note}" if note else f"{bp.returncode}"
 
 
 def _queued_message_wait(bp: "_BackgroundProcess"):

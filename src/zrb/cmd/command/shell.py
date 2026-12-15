@@ -29,6 +29,20 @@ def get_shell_flag(shell: str) -> str:
     return _SHELL_FLAGS.get(get_shell_name(shell), "-c")
 
 
+def with_shell_prelude(shell: str, command: str) -> str:
+    """Put *command* behind the options that make *shell* run it as written.
+
+    zsh reads an unquoted `=` word as a command lookup (`echo ===` fails with
+    "=== not found") and aborts a command whose glob matches nothing ("no
+    matches found"). A command written for bash meets both, and neither is the
+    failure it was after, so zsh gets the bash behaviour for these two. Any
+    other shell, and an empty command, is returned unchanged.
+    """
+    if get_shell_name(shell) != "zsh" or not command.strip():
+        return command
+    return f"{_ZSH_PRELUDE}\n{command}"
+
+
 def create_yielding_argv(argv: list[str]) -> list[str]:
     """Wrap *argv* so it yields to zrb: the OOM killer takes it (and what it
     spawns) before zrb, and the scheduler runs zrb's TUI and speech first.
@@ -42,6 +56,8 @@ def create_yielding_argv(argv: list[str]) -> list[str]:
         return argv
     return ["sh", "-c", _YIELD_TO_PARENT, "sh", *argv]
 
+
+_ZSH_PRELUDE = "setopt NO_NOMATCH NO_EQUALS"
 
 _SHELL_FLAGS = {
     "node": "-e",
