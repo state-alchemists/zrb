@@ -83,7 +83,7 @@ async def test_a_cut_moves_the_running_command_to_the_background(tmp_path):
     handle = _handle(result)
     try:
         assert "NOT killed" in result
-        assert f"MonitorProcess(handle='{handle}')" in result
+        assert f"MonitorProcess(handle='{handle}', wait=0)" in result
         before = await _highest_tick_soon(handle)
         await asyncio.sleep(0.5)
         status = await get_shell_background_registry().collect(handle)

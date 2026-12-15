@@ -125,7 +125,7 @@ async def test_a_timed_out_command_keeps_running_under_a_handle(tmp_path):
     try:
         assert f"(moved to background after {window}s)" in result
         assert "NOT killed" in result
-        assert f"MonitorProcess(handle='{handle}')" in result
+        assert f"MonitorProcess(handle='{handle}', wait=0)" in result
 
         # The report may hold no output at all: a machine slow enough to boot
         # the interpreter after the window is adopted before its first line,

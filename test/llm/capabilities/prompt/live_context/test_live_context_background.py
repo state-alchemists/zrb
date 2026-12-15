@@ -82,7 +82,7 @@ async def test_the_line_says_where_to_act_on_it():
         finally:
             await get_shell_background_registry().kill(handle)
 
-    assert "MonitorProcess(handle)" in text
+    assert "MonitorProcess(handle, wait=0)" in text
     assert "kill=True" in text
 
 

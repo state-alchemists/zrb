@@ -10,6 +10,9 @@ cover what is left.
 
 import asyncio
 import re
+import shlex
+import sys
+import time
 
 import pytest
 import pytest_asyncio
@@ -20,6 +23,7 @@ from zrb.llm.capabilities.tool.shell.background import (
     create_monitor_process_tool,
     get_shell_background_registry,
 )
+from zrb.llm.capabilities.tool.shell.capture import StreamCapture
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -71,3 +75,52 @@ async def test_a_running_status_says_how_long_it_has_run():
     result = await create_monitor_process_tool()(handle, wait=0)
 
     assert re.search(r"Status: running \(\d+s\)", result), result
+
+
+@pytest.mark.asyncio
+async def test_an_adopted_process_keeps_the_time_it_really_started():
+    """A process moved here after its timeout started before the move did."""
+    registry = get_shell_background_registry()
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        "import time; time.sleep(30)",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+    )
+
+    handle = await registry.adopt(
+        process,
+        "sleeper",
+        StreamCapture(1000, 0),
+        StreamCapture(1000, 0),
+        started_at=time.monotonic() - 125,
+    )
+
+    result = await registry.collect(handle, 0)
+
+    assert "Status: running (2m5s)" in result, result
+
+
+@pytest.mark.asyncio
+async def test_a_command_moved_out_after_its_timeout_counts_that_time(tmp_path):
+    """The handle a timeout hands back has already been running for the timeout."""
+    script = tmp_path / "ticker.py"
+    script.write_text(
+        "import time\n"
+        "deadline = time.monotonic() + 30\n"
+        "while time.monotonic() < deadline:\n"
+        "    print('TICK', flush=True)\n"
+        "    time.sleep(0.1)\n",
+        encoding="utf-8",
+    )
+    command = f"{shlex.quote(sys.executable)} {shlex.quote(script.as_posix())}"
+
+    result = await run_shell_command(command, timeout=1)
+    handle = re.search(r"Handle: (\S+)", result).group(1)
+
+    status = await create_monitor_process_tool()(handle, wait=0)
+
+    assert "Status: running (0s)" not in status, status
+    assert re.search(r"Status: running \(\d+s\)", status), status
