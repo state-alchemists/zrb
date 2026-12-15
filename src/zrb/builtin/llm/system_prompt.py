@@ -17,11 +17,34 @@ then hold the prompt twice.
 """
 
 import sys
+from typing import Any, cast
 
 from zrb.builtin.group import llm_group
 from zrb.context.any_context import AnyContext
 from zrb.input.str_input import StrInput
 from zrb.task.make_task import make_task
+
+
+def _inspection_context(ctx: AnyContext) -> AnyContext:
+    """The live context with an `input` that answers any name with an empty string.
+
+    A middleware appended to the chat manager may read the turn's inputs
+    (`ctx.input.message`). There is no turn here, so such a read answers empty
+    instead of raising `AttributeError` and taking the command down. Everything
+    else — `log`, `print`, `env` — is the task's own context, unchanged.
+    """
+
+    class InspectionInput:
+        def __getattr__(self, name: str) -> Any:
+            return getattr(ctx.input, name, "")
+
+    class InspectionContext:
+        input = InspectionInput()
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(ctx, name)
+
+    return cast(AnyContext, InspectionContext())
 
 
 @make_task(
@@ -57,7 +80,7 @@ def system_prompt(ctx: AnyContext) -> None:
     previous_model = manager.model
     manager.model = resolve_model(ctx, ctx.input.model or None)
     try:
-        prompt = resolve_system_prompt(ctx, manager)
+        prompt = resolve_system_prompt(_inspection_context(ctx), manager)
     finally:
         manager.model = previous_model
     sys.stdout.write(prompt if prompt.endswith("\n") else f"{prompt}\n")
