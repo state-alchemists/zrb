@@ -402,26 +402,52 @@ def _final_text(turn: object) -> str:
     return ""
 
 
-def _last_user_text(turn: object) -> str:
-    """The last thing the user said in this turn, or ""."""
+# A user-prompt part the system wrote: zrb's own `[SYSTEM ...]` markers, and the
+# sensing plugins' `[nudge 12:00, not typed by the user]`.
+_SYSTEM_NOTE_RE = re.compile(
+    r"\s*(?:\[SYSTEM[\] ]|\[[^\]\n]*not typed by the user[^\]\n]*\])"
+)
+
+
+def _last_request_texts(turn: object) -> tuple[list[str], list[str]]:
+    """The last request's text parts as ``(typed, system_notes)``.
+
+    A nudge can arrive in the same request as what the user typed. Joined, the
+    two read as one ask, and the judge held the answer to the nudge's errand
+    when the user had said something else.
+    """
     from zrb.llm.engine.agent.types import (  # lazy: zrb internal (heavy via transitive)
         ModelRequest,
         UserPromptPart,
     )
 
     if not isinstance(turn, (list, tuple)):
-        return ""
+        return [], []
     for message in reversed(turn):
         if not isinstance(message, ModelRequest):
             continue
         texts = [
-            part.content
+            part.content.strip()
             for part in getattr(message, "parts", [])
             if isinstance(part, UserPromptPart) and isinstance(part.content, str)
         ]
         if texts:
-            return "\n".join(texts).strip()
-    return ""
+            notes = [t for t in texts if _SYSTEM_NOTE_RE.match(t)]
+            return [t for t in texts if t not in notes], notes
+    return [], []
+
+
+def _last_user_text(turn: object) -> str:
+    """What the user asked in this turn, or ""; a turn with only system notes
+    takes them as the ask, since the system's errand is then the whole job."""
+    typed, notes = _last_request_texts(turn)
+    return "\n".join(typed or notes).strip()
+
+
+def _system_notes_beside_user_text(turn: object) -> str:
+    """The system notes that arrived with words the user typed, else ""."""
+    typed, notes = _last_request_texts(turn)
+    return "\n".join(notes).strip() if typed else ""
 
 
 def _create_request(payload: dict[str, object]) -> str:
@@ -436,8 +462,17 @@ def _create_request(payload: dict[str, object]) -> str:
     changed = _changed_paths(payload.get("changed_paths"))
     goal = _open_goal_for_judge(payload)
     goal_section = f"The goal this turn is held to:\n\n{goal}\n\n" if goal else ""
+    notes = _system_notes_beside_user_text(turn)
+    notes_section = (
+        "A system note arrived in the same message. The user did not write it, "
+        "and the job is what the user asked, not the note's errand:\n\n"
+        f"{notes}\n\n"
+        if notes
+        else ""
+    )
     return (
         f"The user asked:\n\n{asked}\n\n"
+        f"{notes_section}"
         f"{goal_section}"
         f"The assistant's final answer:\n\n{answer}\n\n"
         f"What the turn did ({len(calls)} tool calls):\n\n{digest}\n\n"
