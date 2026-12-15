@@ -6,7 +6,7 @@ from typing import Annotated
 
 from pydantic import Field
 
-from zrb.cmd.command import resolve_shell
+from zrb.cmd.command import resolve_shell, with_shell_prelude
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission import Capability, tag
 from zrb.llm.capabilities.sandbox import get_effective_sandbox_policy
@@ -26,9 +26,11 @@ from zrb.llm.capabilities.tool.shell.command.output import (
 )
 from zrb.llm.capabilities.tool.shell.command.process import (
     can_track_pids,
+    can_track_stages,
     cleanup_temp_file,
     close_transport_if_started,
     collect_background_pids,
+    collect_pipe_statuses,
     create_sandboxed_shell_argv,
     kill_if_still_running,
     prepare_command,
@@ -122,6 +124,10 @@ async def run_shell_command(
     Output is truncated: a successful command keeps its tail, a failed one
     keeps its beginning and its end. Full output is saved to a temp file whose
     path is reported — Grep/Read it.
+    A pipeline exits with its last stage's status, so ``pytest | tail`` reports 0
+    even when pytest failed; the result then lists that pipeline's stage
+    statuses. Only the command's last pipeline is checked: in ``pytest | tail;
+    echo done`` the failure is not reported, so end with the pipeline.
 
     A command that outruns its ``timeout`` is not killed: it moves to the
     background and the result carries a handle, so the work it already did is
@@ -154,7 +160,10 @@ async def run_shell_command(
     )
     use_pid_tracking = can_track_pids(shell_flag, private_pid_namespace)
 
-    wrapper_command, temp_pid_file = prepare_command(command, use_pid_tracking)
+    wrapper_command, temp_pid_file = prepare_command(
+        command, use_pid_tracking, resolved_shell, can_track_stages(shell_flag)
+    )
+    wrapper_command = with_shell_prelude(resolved_shell, wrapper_command)
 
     try:
         argv, sandbox_note = create_sandboxed_shell_argv(
@@ -213,6 +222,7 @@ async def run_shell_command(
             if live_ui is not None:
                 finish_shell_output(live_ui, output_key, stdout_cap, stderr_cap)
 
+        pipe_stages = collect_pipe_statuses(temp_pid_file)
         bg_pids = collect_background_pids(
             temp_pid_file, process.pid, delete=handle is None
         )
@@ -229,6 +239,7 @@ async def run_shell_command(
             drain_notices[0] if drain_notices else None,
             handle,
             background_available=allow_adopt,
+            pipe_stages=pipe_stages,
         )
         return present_result(result, sandbox_note, handle, timeout, moved)
     except asyncio.CancelledError:

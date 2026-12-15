@@ -11,6 +11,7 @@ from zrb.llm.capabilities.tool.shell.capture import StreamCapture
 from zrb.llm.capabilities.tool.shell.command.process import (
     MOVE_CUT,
     MOVE_TIMEOUT,
+    failed_pipe_stage_note,
     mark_report_read,
 )
 
@@ -156,6 +157,7 @@ def format_output(
     drain_notice: str | None = None,
     handle: "str | None" = None,
     background_available: bool = True,
+    pipe_stages: "list[int] | None" = None,
 ) -> str:
     """Formats the command execution result into a readable string.
 
@@ -164,10 +166,11 @@ def format_output(
     instead of being killed. Its captures outlive this call and the entry in
     the registry keeps feeding them. *background_available* false tells the
     timeout advice not to recommend a background run the sandbox will refuse.
+    *pipe_stages* is the status of each stage of the command's last pipeline.
     """
     timed_out = reason == MOVE_TIMEOUT
     still_running = handle is not None
-    exit_code_str = str(returncode) if returncode is not None else "(none)"
+    exit_code_str = _exit_code_text(returncode, pipe_stages)
     failed = timed_out or (returncode is not None and returncode != 0)
     stdout_str = _display_text(stdout_cap, failed)
     stderr_str = _display_text(stderr_cap, failed)
@@ -222,6 +225,14 @@ def format_output(
         note,
         suggestion,
     )
+
+
+def _exit_code_text(returncode: int | None, pipe_stages: "list[int] | None") -> str:
+    """The exit code, with the stage statuses beside a 0 that hides a failure."""
+    if returncode is None:
+        return "(none)"
+    note = failed_pipe_stage_note(returncode, pipe_stages)
+    return f"{returncode} ({note})" if note else str(returncode)
 
 
 def _combine_echo(stdout_cap: StreamCapture, stderr_cap: StreamCapture) -> str:

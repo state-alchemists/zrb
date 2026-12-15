@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from zrb.llm.capabilities.tool.shell.capture import StreamCapture
+from zrb.llm.capabilities.tool.shell.command.process import failed_pipe_stage_note
 
 if TYPE_CHECKING:
     from zrb.llm.capabilities.tool.shell.background.registry import _BackgroundProcess
@@ -20,7 +21,12 @@ def _status_line(bp: "_BackgroundProcess") -> str:
     """The one word a status row carries: running, or the code it ended with."""
     if bp.returncode is None:
         return "running"
-    return f"exited (code {bp.returncode})"
+    note = failed_pipe_stage_note(bp.returncode, bp.pipe_stages)
+    return (
+        f"exited (code {bp.returncode}; {note})"
+        if note
+        else (f"exited (code {bp.returncode})")
+    )
 
 
 def _output_lines(bp: "_BackgroundProcess", full: bool) -> list[str]:

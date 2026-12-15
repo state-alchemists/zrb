@@ -300,3 +300,25 @@ def test_resolve_shell_reads_the_flag_from_an_absolute_path(shell, expected_flag
 
     assert resolved == shell
     assert flag == expected_flag
+
+
+def test_with_shell_prelude_makes_zsh_run_a_command_as_bash_would():
+    from zrb.cmd.command import with_shell_prelude
+
+    assert with_shell_prelude("zsh", "echo hi") == (
+        "setopt NO_NOMATCH NO_EQUALS\necho hi"
+    )
+    assert with_shell_prelude("/opt/homebrew/bin/zsh", "echo hi").endswith("\necho hi")
+
+
+@pytest.mark.parametrize("shell", ["bash", "sh", "pwsh", "cmd", "fish"])
+def test_with_shell_prelude_leaves_other_shells_alone(shell):
+    from zrb.cmd.command import with_shell_prelude
+
+    assert with_shell_prelude(shell, "echo hi") == "echo hi"
+
+
+def test_with_shell_prelude_leaves_an_empty_command_alone():
+    from zrb.cmd.command import with_shell_prelude
+
+    assert with_shell_prelude("zsh", "  \n") == "  \n"
