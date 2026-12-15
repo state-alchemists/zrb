@@ -38,12 +38,13 @@ from zrb.task.make_task import make_task
 )
 def system_prompt(ctx: AnyContext) -> str:
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.capabilities.prompt.manager import PromptManager
+    from zrb.builtin.llm.chat import llm_chat
     from zrb.llm.orchestration.task.shared_getters import resolve_system_prompt
 
-    manager = PromptManager(
-        assistant_name=lambda ctx: CFG.LLM_ASSISTANT_NAME,
-    )
+    # The chat task's own manager, not a fresh one: an init script that appends a
+    # prompt to it (`llm_chat.prompt_manager.append_prompt(...)`) is part of what
+    # a turn sends, and a manager built here would miss it.
+    manager = llm_chat.prompt_manager
     # The id, not a built `Model`: the profile section is chosen by the name, and
     # building one would resolve credentials for a model this command never runs.
     manager.model = ctx.input.model or CFG.LLM_MODEL

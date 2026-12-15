@@ -32,9 +32,18 @@ async def test_it_returns_the_composed_prompt():
 
 
 @pytest.mark.asyncio
-async def test_a_named_model_chooses_the_profile():
-    """`--model` reaches `active_profile`, which is what picks the profile section."""
-    result = await module.system_prompt.async_run(
-        session=_session(), kwargs={"model": "deepseek-r1:1.5b"}
-    )
-    assert result.strip()
+async def test_a_prompt_appended_to_the_chat_manager_is_in_the_dump():
+    """An init script's `append_prompt` on the chat manager reaches the output.
+
+    A manager built fresh here would have missed it while `zrb llm chat` still
+    sent it on every turn — the two must agree.
+    """
+    from zrb.builtin.llm.chat import llm_chat
+
+    sentinel = "SENTINEL-FROM-AN-INIT-SCRIPT"
+    llm_chat.prompt_manager.append_prompt(sentinel)
+    try:
+        result = await module.system_prompt.async_run(session=_session(), kwargs={})
+    finally:
+        llm_chat.prompt_manager.remove_prompt(sentinel)
+    assert sentinel in result
