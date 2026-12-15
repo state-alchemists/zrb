@@ -36,8 +36,8 @@ def remove_file(
     *right* one among similarly-named candidates (e.g. a listing showing both
     `config.json` and `config.old.json`) — verify it is the one you mean
     before removing.
-    A plain file directly in the temp directory (`/tmp`) is removed without
-    that step: it is almost always scratch you made.
+    A temp-directory path that a Shell command of yours named (a redirect, a
+    download, a saved output) counts as seen too.
     """
     abs_path = resolve_worktree_path(path)
     if not os.path.exists(abs_path):
@@ -49,7 +49,7 @@ def remove_file(
     blocked = check_listed(abs_path, recursive=recursive)
     if blocked is not None:
         return blocked
-    if os.path.isdir(abs_path):
+    if os.path.isdir(abs_path) and not os.path.islink(abs_path):
         if recursive:
             try:
                 shutil.rmtree(abs_path)

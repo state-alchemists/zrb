@@ -1,4 +1,4 @@
-"""RM does not ask for a listing before it removes a scratch file in the temp dir."""
+"""RM accepts a temp-directory path a Shell command of this run named."""
 
 import os
 import shutil
@@ -6,8 +6,13 @@ import tempfile
 
 import pytest
 
-from zrb.llm.capabilities.tool.file.observation import clear_observed
+from zrb.llm.capabilities.tool.file.observation import (
+    clear_observed,
+    is_named_temp_path,
+    record_named_temp_paths,
+)
 from zrb.llm.capabilities.tool.file.rm import remove_file
+from zrb.llm.capabilities.tool.shell import run_shell_command
 
 
 @pytest.fixture(autouse=True)
@@ -17,59 +22,75 @@ def _reset_observed_state():
     clear_observed()
 
 
-def test_a_scratch_file_in_the_temp_dir_is_removed_unlisted():
+@pytest.fixture
+def scratch_path():
+    """A path in the temp directory that nothing has created yet."""
     fd, path = tempfile.mkstemp(prefix="zrb-rm-scratch-")
     os.close(fd)
-    try:
-        assert "Removed" in remove_file(path)
-        assert not os.path.exists(path)
-    finally:
-        if os.path.exists(path):
+    os.remove(path)
+    yield path
+    if os.path.lexists(path):
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path, ignore_errors=True)
+        else:
             os.remove(path)
 
 
-def test_a_directory_in_the_temp_dir_still_needs_a_listing():
-    path = tempfile.mkdtemp(prefix="zrb-rm-scratch-")
+@pytest.mark.skipif(os.name != "posix", reason="writes through a POSIX shell")
+@pytest.mark.asyncio
+async def test_a_file_a_shell_command_wrote_is_removed_unlisted(scratch_path):
+    await run_shell_command(f"echo data > {scratch_path}")
+    assert os.path.exists(scratch_path)
+    assert "Removed" in remove_file(scratch_path)
+    assert not os.path.exists(scratch_path)
+
+
+def test_a_file_in_the_temp_dir_that_nothing_named_is_still_guarded(scratch_path):
+    """Another process's file in the shared temp dir is not this run's scratch."""
+    open(scratch_path, "w").close()
+    assert "has not been read or listed" in remove_file(scratch_path)
+    assert os.path.exists(scratch_path)
+
+
+def test_naming_one_path_does_not_unlock_its_neighbours(scratch_path):
+    other = scratch_path + ".other"
+    open(scratch_path, "w").close()
+    open(other, "w").close()
     try:
-        assert "has not been read or listed" in remove_file(path)
-        assert "has not been listed" in remove_file(path, recursive=True)
-        assert os.path.isdir(path)
+        record_named_temp_paths(f"cp x {scratch_path}")
+        assert "Removed" in remove_file(scratch_path)
+        assert "has not been read or listed" in remove_file(other)
     finally:
-        shutil.rmtree(path, ignore_errors=True)
+        if os.path.exists(other):
+            os.remove(other)
 
 
-def test_a_file_below_the_temp_dir_still_needs_a_listing(tmp_path):
-    target = tmp_path / "nested.txt"
-    target.write_text("keep")
-    assert "has not been read or listed" in remove_file(str(target))
-    assert target.exists()
+def test_a_path_in_command_output_counts_as_named(scratch_path):
+    open(scratch_path, "w").close()
+    record_named_temp_paths(f"Full output saved to {scratch_path}\n")
+    assert "Removed" in remove_file(scratch_path)
 
 
-def test_a_scratch_symlink_removes_only_the_link(tmp_path):
-    target = tmp_path / "precious.txt"
-    target.write_text("keep")
-    fd, link = tempfile.mkstemp(prefix="zrb-rm-scratch-")
-    os.close(fd)
-    os.remove(link)
-    os.symlink(target, link)
-    try:
-        assert "Removed" in remove_file(link)
-        assert not os.path.lexists(link)
-        assert target.read_text() == "keep"
-    finally:
-        if os.path.lexists(link):
-            os.remove(link)
+def test_a_named_directory_still_needs_a_listing(scratch_path):
+    os.mkdir(scratch_path)
+    record_named_temp_paths(f"mkdir {scratch_path}")
+    assert "has not been read or listed" in remove_file(scratch_path)
+    assert "has not been listed" in remove_file(scratch_path, recursive=True)
+    assert os.path.isdir(scratch_path)
 
 
-def test_a_symlink_elsewhere_pointing_into_the_temp_dir_still_needs_a_listing(
-    tmp_path,
-):
-    fd, scratch = tempfile.mkstemp(prefix="zrb-rm-scratch-")
-    os.close(fd)
-    link = tmp_path / "link.txt"
-    os.symlink(scratch, link)
-    try:
-        assert "has not been read or listed" in remove_file(str(link))
-        assert os.path.lexists(link)
-    finally:
-        os.remove(scratch)
+def test_a_named_symlink_removes_only_the_link(scratch_path, tmp_path):
+    target = tmp_path / "keep"
+    target.mkdir()
+    (target / "inside.txt").write_text("keep")
+    os.symlink(target, scratch_path)
+    record_named_temp_paths(f"ln -s {target} {scratch_path}")
+    assert "Removed" in remove_file(scratch_path)
+    assert not os.path.lexists(scratch_path)
+    assert (target / "inside.txt").read_text() == "keep"
+
+
+def test_a_path_outside_the_temp_dir_is_never_recorded():
+    record_named_temp_paths("cat /etc/hosts && ls /usr/bin")
+    assert not is_named_temp_path("/etc/hosts")
+    assert not is_named_temp_path("/usr/bin")

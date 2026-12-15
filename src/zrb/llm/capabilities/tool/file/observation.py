@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+import re
 import tempfile
 from collections import OrderedDict, defaultdict
 from collections.abc import Callable
@@ -31,6 +32,10 @@ _listed_paths: OrderedDict[str, set[str]] = OrderedDict()
 
 # run_scope -> {dir abs path: hash of a shallow os.listdir}, for RM(recursive=True).
 _listed_dirs: OrderedDict[str, dict[str, str]] = OrderedDict()
+
+# run_scope -> {temp-directory paths a Shell command or its output named}, for
+# `check_listed`; see `record_named_temp_paths`.
+_named_temp_paths: OrderedDict[str, set[str]] = OrderedDict()
 
 # Held for a whole Write/Edit call to close the check-then-write race. Never
 # evicted: that would void the exclusion.
@@ -174,31 +179,57 @@ def check_observed(abs_path: str) -> str | None:
     return None
 
 
-def is_scratch_file(abs_path: str) -> bool:
-    """Whether `abs_path` is a plain file in the system temp directory.
+def _temp_roots() -> set[str]:
+    return {
+        root
+        for d in (tempfile.gettempdir(), "/tmp")
+        for root in (d.rstrip("/"), os.path.realpath(d))
+    }
 
-    A scratch file is nearly always one this session made through Shell (a
-    redirect, a downloaded archive, a saved output), which no tool recorded, so
-    the guard would refuse the removal of what the agent itself just created.
-    The file is judged by where its *name* lives, not where a symlink points:
-    removing a link removes only the link.
+
+def _temp_path_key(path: str) -> str:
+    """`path` with its directory resolved and its own name kept, so `/tmp/x`
+    and `/private/tmp/x` match while a symlink is judged as the link."""
+    return os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+
+
+def record_named_temp_paths(text: str) -> None:
+    """Record each temp-directory path `text` names as one this run knows of.
+
+    Fed with what Shell ran and what it printed. A file a command wrote into
+    the temp directory (a redirect, a download, a saved output) is one no file
+    tool recorded, yet the command named it, which is all the guard asks of a
+    path: that the agent knows it is the one meant. A file some other process
+    left there is named by nothing in this run, so it stays guarded.
     """
-    if os.path.isdir(abs_path) and not os.path.islink(abs_path):
-        return False
-    parent = os.path.realpath(os.path.dirname(abs_path))
-    return parent in {os.path.realpath(d) for d in (tempfile.gettempdir(), "/tmp")}
+    roots = "|".join(re.escape(r) for r in sorted(_temp_roots(), key=len, reverse=True))
+    found = re.findall(rf"(?:{roots})/[^\s'\"`<>|;&()]+", text)
+    if not found:
+        return
+    bucket = _bucket(_named_temp_paths, get_current_agent_run_scope(), set)
+    bucket.update(_temp_path_key(path) for path in found)
+
+
+def is_named_temp_path(abs_path: str) -> bool:
+    """Whether a Shell command or its output in this run named `abs_path`."""
+    named = _peek(_named_temp_paths, get_current_agent_run_scope())
+    return named is not None and _temp_path_key(abs_path) in named
+
+
+def _is_real_directory(abs_path: str) -> bool:
+    return os.path.isdir(abs_path) and not os.path.islink(abs_path)
 
 
 def check_listed(abs_path: str, *, recursive: bool) -> str | None:
     """A blocking error unless `abs_path` is confirmed for RM, else `None`.
 
-    Non-recursive: a prior Read or LS/Glob appearance suffices, and a scratch
-    file in the temp directory needs neither. Recursive:
+    Non-recursive: a prior Read or LS/Glob appearance suffices, and so does a
+    temp-directory path a Shell command named. Recursive:
     the directory itself must have been listed, and unchanged since.
     """
     scope = get_current_agent_run_scope()
     if not recursive:
-        if is_scratch_file(abs_path):
+        if is_named_temp_path(abs_path) and not _is_real_directory(abs_path):
             return None
         observed = _peek(_observed, scope)
         if observed is not None and abs_path in observed:
@@ -247,3 +278,4 @@ def clear_observed() -> None:
     _observed.clear()
     _listed_paths.clear()
     _listed_dirs.clear()
+    _named_temp_paths.clear()
