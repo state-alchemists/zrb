@@ -232,6 +232,7 @@ class _ShellBackgroundRegistry:
         stdout_cap: StreamCapture,
         stderr_cap: StreamCapture,
         pid_file: str | None = None,
+        started_at: float | None = None,
     ) -> str:
         """Take over a process its caller stopped waiting on, under a new handle.
 
@@ -259,6 +260,7 @@ class _ShellBackgroundRegistry:
             stdout_read_chars=stdout_cap.total_chars,
             stderr_read_chars=stderr_cap.total_chars,
             read_seen=True,
+            started_at=time.monotonic() if started_at is None else started_at,
         )
         handle = self._register(bp)
         self._arm_deadline(handle, bp)

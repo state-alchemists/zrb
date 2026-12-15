@@ -136,7 +136,8 @@ async def wait_for_exit_or_adopt(
         if cut is not None
         else None
     )
-    deadline = asyncio.get_running_loop().time() + timeout
+    started = asyncio.get_running_loop().time()
+    deadline = started + timeout
     try:
         while True:
             remaining = deadline - asyncio.get_running_loop().time()
@@ -156,6 +157,7 @@ async def wait_for_exit_or_adopt(
                     stderr_cap,
                     allow_adopt=allow_adopt,
                     temp_pid_file=temp_pid_file,
+                    started_at=started,
                 )
                 if handle is None:
                     await terminate_process(
@@ -182,6 +184,7 @@ async def wait_for_exit_or_adopt(
                 stdout_cap,
                 stderr_cap,
                 temp_pid_file=temp_pid_file,
+                started_at=started,
             )
             return MOVE_CUT, handle
     finally:
@@ -508,12 +511,18 @@ async def _adopt_or_none(
     stderr_cap: StreamCapture,
     allow_adopt: bool = True,
     temp_pid_file: str | None = None,
+    started_at: float | None = None,
 ) -> "str | None":
     """Move the process to the background, unless `_can_adopt` says no."""
     if not _can_adopt(allow_adopt=allow_adopt):
         return None
     return await _adopt_process(
-        process, command, stdout_cap, stderr_cap, temp_pid_file=temp_pid_file
+        process,
+        command,
+        stdout_cap,
+        stderr_cap,
+        temp_pid_file=temp_pid_file,
+        started_at=started_at,
     )
 
 
@@ -523,6 +532,7 @@ async def _adopt_process(
     stdout_cap: StreamCapture,
     stderr_cap: StreamCapture,
     temp_pid_file: str | None = None,
+    started_at: float | None = None,
 ) -> str:
     """Keep a process the caller stopped waiting for, under a background handle.
 
@@ -539,6 +549,7 @@ async def _adopt_process(
         stdout_cap,
         stderr_cap,
         pid_file=temp_pid_file,
+        started_at=started_at,
     )
 
 

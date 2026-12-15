@@ -10,6 +10,10 @@ from zrb.llm.capabilities.tool.shell.background.registry import (
     get_shell_background_registry,
 )
 
+#: How long a call with no `wait` blocks for the process to exit, in seconds. A
+#: model that only wants to look at the status passes `wait=0`.
+_DEFAULT_WAIT_SECONDS = 120
+
 
 def create_monitor_process_tool():
     @requires_purpose
@@ -29,11 +33,12 @@ def create_monitor_process_tool():
             Field(
                 description=(
                     "Seconds to block for the process to exit before returning "
-                    "(capped by LLM_BACKGROUND_WAIT_MAX); 0 (default) returns "
-                    "immediately with the current status."
+                    "(capped by LLM_BACKGROUND_WAIT_MAX). Omitted blocks for "
+                    f"{_DEFAULT_WAIT_SECONDS}s; `0` looks at the status and "
+                    "returns at once."
                 )
             ),
-        ] = 0,
+        ] = _DEFAULT_WAIT_SECONDS,
         full: Annotated[
             bool,
             Field(
@@ -54,10 +59,12 @@ def create_monitor_process_tool():
         into the transcript again, and a read with nothing new says so and names
         how much is still retained. Pass `full=True` to read everything the
         handle retains — the way back to an earlier read that is no longer in
-        front of you. Pass `wait=N` to block up to N seconds (capped by
-        LLM_BACKGROUND_WAIT_MAX), returning the instant the process exits; on
-        timeout it returns the running status so you can call again with another
-        `wait`, or `kill=True` to terminate.
+        front of you. With no `wait`, the call blocks up to two minutes for the
+        process to exit; `wait=N` blocks up to N (capped by
+        LLM_BACKGROUND_WAIT_MAX), and `wait=0` returns at once. A wait returns
+        the instant the process exits; on timeout it returns the running status
+        with how long the process has been going, so the next `wait` can cover
+        what is left — or `kill=True` to terminate.
         """
         registry = get_shell_background_registry()
         if kill:

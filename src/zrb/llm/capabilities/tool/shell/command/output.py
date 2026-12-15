@@ -255,8 +255,8 @@ def _moved_to_background_note(handle: str, timeout: int, reason: str) -> str:
     """Report a command that is still alive, and how to reach it."""
     call = f"MonitorProcess(handle='{handle}'"
     tail = (
-        f"Call {call}) to read the output it has produced since, "
-        f"{call}, wait=30) to block for it, or {call}, kill=True) to stop it. "
+        f"Call {call}, wait=0) to read the output it has produced since, "
+        f"{call}, wait=120) to block for it, or {call}, kill=True) to stop it. "
         "Do not run the command again: that starts a second copy. zrb kills it "
         f"after {CFG.LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS}s in the background."
     )
