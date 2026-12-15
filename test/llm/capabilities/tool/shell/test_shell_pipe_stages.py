@@ -54,3 +54,24 @@ def test_prepare_command_records_stages_only_for_a_shell_that_keeps_them():
     assert "${pipestatus[*]}" in zsh
     assert "STATUS" not in sh.upper().replace("PIPE-STAGES", "")
     assert "pipe-stages:" not in sh
+
+
+@pytest.mark.skipif(os.name != "posix", reason="PID tracking is POSIX-only")
+@pytest.mark.parametrize("shell", ["bash", "zsh"])
+@pytest.mark.parametrize(
+    "command, flagged",
+    [
+        # The last pipeline is the one checked, whatever precedes it in a chain.
+        ("cd . && false | tail -1", True),
+        ("true; false | tail -1", True),
+        # A later command replaces the shell's status array: the limit is
+        # stated in the tool's docstring, and this keeps it from drifting.
+        ("false | tail -1; echo done", False),
+    ],
+)
+@pytest.mark.asyncio
+async def test_only_the_last_pipeline_of_a_command_is_checked(shell, command, flagged):
+    if shutil.which(shell) is None:
+        pytest.skip(f"needs {shell}")
+    res = await run_shell_command(command, shell=shell)
+    assert ("but a pipe stage failed" in res) is flagged

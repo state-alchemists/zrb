@@ -124,7 +124,9 @@ async def run_shell_command(
     keeps its beginning and its end. Full output is saved to a temp file whose
     path is reported — Grep/Read it.
     A pipeline exits with its last stage's status, so ``pytest | tail`` reports 0
-    even when pytest failed; the result then lists every stage's status.
+    even when pytest failed; the result then lists that pipeline's stage
+    statuses. Only the command's last pipeline is checked: in ``pytest | tail;
+    echo done`` the failure is not reported, so end with the pipeline.
 
     A command that outruns its ``timeout`` is not killed: it moves to the
     background and the result carries a handle, so the work it already did is
