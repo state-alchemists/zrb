@@ -157,3 +157,35 @@ def test_a_space_does_not_widen_a_bare_path_to_its_neighbour(scratch_path):
         assert "has not been read or listed" in remove_file(other)
     finally:
         os.remove(other)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs POSIX symlinks")
+def test_a_parent_link_swapped_after_naming_does_not_redirect_the_removal(
+    tmp_path,
+):
+    """The recorded key is the file's resolved home; a new home is a new file."""
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    (first / "victim").write_text("named")
+    (second / "victim").write_text("never named")
+    link = tmp_path / "link"
+    os.symlink(first, link)
+    record_named_temp_paths(f"cat {link}/victim")
+    os.remove(link)
+    os.symlink(second, link)
+    assert "has not been read or listed" in remove_file(f"{link}/victim")
+    assert (second / "victim").read_text() == "never named"
+    assert (first / "victim").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs POSIX symlinks")
+def test_a_file_behind_a_symlinked_parent_is_removed_in_the_real_directory(tmp_path):
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "victim").write_text("named")
+    link = tmp_path / "link"
+    os.symlink(real, link)
+    record_named_temp_paths(f"cat {link}/victim")
+    assert "Removed" in remove_file(f"{link}/victim")
+    assert not (real / "victim").exists()

@@ -76,7 +76,7 @@ def remove_file(
                 "contents (irreversible)."
             )
     try:
-        os.remove(abs_path)
+        _unlink(abs_path)
         return f"Removed: {path}"
     except Exception as e:
         return (
@@ -84,6 +84,28 @@ def remove_file(
             "[SYSTEM SUGGESTION]: Verify your permissions and that the file is not "
             "in use, then retry."
         )
+
+
+def _unlink(abs_path: str) -> None:
+    """Remove the file *abs_path* names, through its resolved parent directory.
+
+    The guard judged where the path's parent led a moment ago. Unlinking by the
+    name again would follow that parent a second time, and a link swapped in
+    between would send the removal somewhere the guard never looked. Opening
+    the resolved parent and unlinking inside it fixes the directory the way the
+    guard saw it. Where the platform cannot unlink relative to a directory
+    (Windows), the resolved path is used instead.
+    """
+    parent = os.path.realpath(os.path.dirname(abs_path))
+    name = os.path.basename(abs_path)
+    if os.remove not in os.supports_dir_fd:
+        os.remove(os.path.join(parent, name))
+        return
+    fd = os.open(parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.remove(name, dir_fd=fd)
+    finally:
+        os.close(fd)
 
 
 tag(remove_file, Capability.EDIT)
