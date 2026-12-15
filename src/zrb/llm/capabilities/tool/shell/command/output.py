@@ -156,6 +156,7 @@ def format_output(
     drain_notice: str | None = None,
     handle: "str | None" = None,
     background_available: bool = True,
+    pipe_stages: "list[int] | None" = None,
 ) -> str:
     """Formats the command execution result into a readable string.
 
@@ -164,10 +165,11 @@ def format_output(
     instead of being killed. Its captures outlive this call and the entry in
     the registry keeps feeding them. *background_available* false tells the
     timeout advice not to recommend a background run the sandbox will refuse.
+    *pipe_stages* is the status of each stage of the command's last pipeline.
     """
     timed_out = reason == MOVE_TIMEOUT
     still_running = handle is not None
-    exit_code_str = str(returncode) if returncode is not None else "(none)"
+    exit_code_str = _exit_code_text(returncode, pipe_stages)
     failed = timed_out or (returncode is not None and returncode != 0)
     stdout_str = _display_text(stdout_cap, failed)
     stderr_str = _display_text(stderr_cap, failed)
@@ -222,6 +224,27 @@ def format_output(
         note,
         suggestion,
     )
+
+
+# A stage killed by SIGPIPE: `git log | head -5` ends that way on purpose.
+_SIGPIPE_STATUS = 141
+
+
+def _exit_code_text(returncode: int | None, pipe_stages: "list[int] | None") -> str:
+    """The exit code, with the stage statuses beside a 0 that hides a failure.
+
+    A pipeline exits with its last stage's status, so an earlier stage's
+    failure is invisible in the code itself.
+    """
+    if returncode is None:
+        return "(none)"
+    stages = pipe_stages or []
+    if returncode == 0 and any(s not in (0, _SIGPIPE_STATUS) for s in stages[:-1]):
+        return (
+            f"0 (but a pipe stage failed: stage statuses {' '.join(map(str, stages))}; "
+            "a pipeline exits with its last stage's status)"
+        )
+    return str(returncode)
 
 
 def _combine_echo(stdout_cap: StreamCapture, stderr_cap: StreamCapture) -> str:

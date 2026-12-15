@@ -15,6 +15,7 @@ from zrb.cmd.command import (
     wait_for_exit_and_drain,
 )
 from zrb.config.config import CFG
+from zrb.config.helper import get_shell_name
 from zrb.llm.capabilities.sandbox import get_effective_sandbox_policy
 from zrb.llm.capabilities.sandbox.os_sandbox import (
     SandboxUnavailableError,
@@ -31,6 +32,12 @@ T = TypeVar("T")
 #: single long line (minified JS, one-line JSON logs). 8MB line ceiling; a line
 #: past it is reported as truncated and the stream is drained on.
 _PIPE_LIMIT = 8 * 1024 * 1024
+
+# The array each shell keeps the last pipeline's per-stage statuses in.
+_PIPE_STATUS_ARRAYS = {"bash": "PIPESTATUS", "zsh": "pipestatus"}
+# Starts the line of the PID file that carries them; the PID reader skips any
+# line that is not a bare number, so the two share the file.
+_PIPE_STAGES_PREFIX = "pipe-stages:"
 
 #: Bytes read per `read()` once a line has overrun `_PIPE_LIMIT`.
 _DRAIN_CHUNK_SIZE = 64 * 1024
@@ -193,11 +200,18 @@ def can_track_pids(shell_flag: str, private_pid_namespace: bool) -> bool:
     )
 
 
-def prepare_command(command: str, use_pid_tracking: bool) -> tuple[str, str | None]:
+def prepare_command(
+    command: str, use_pid_tracking: bool, shell: str = ""
+) -> tuple[str, str | None]:
     """Wrap the command to capture background PIDs when on a POSIX shell.
 
     Every wrapper token gets its own line: a `;`-spliced wrapper breaks a
     command ending in a heredoc, a comment, a `;` or a newline.
+
+    With a *shell* that keeps a per-stage status array (bash, zsh), the wrapper
+    also records the stages of the command's last pipeline in the same file, on
+    a line `collect_pipe_statuses` reads: a pipeline exits with its last
+    stage's status, so `pytest | tail` reports 0 whatever pytest did.
     """
     # `{ }` is a syntax error, so an empty command is not wrapped.
     if not use_pid_tracking or not command.strip():
@@ -210,15 +224,42 @@ def prepare_command(command: str, use_pid_tracking: bool) -> tuple[str, str | No
     # setuid /bin/ps, but the shell is the group leader there, so $$ is the
     # PGID. $$ is written first so it can be excluded even when a wrapper
     # makes process.pid != $$.
+    status_array = _PIPE_STATUS_ARRAYS.get(get_shell_name(shell))
+    if status_array is None:
+        in_group = ""
+        after_group = "__code=$?\n"
+    else:
+        # Read inside the group: zsh resets its array when the group ends, and
+        # one simple command reads `$?` and the array before either changes.
+        in_group = f'__code=$? __stages="${{{status_array}[*]}}"\n'
+        after_group = f'echo "{_PIPE_STAGES_PREFIX} $__stages" >> {temp_pid_file}\n'
     wrapper_command = (
         f"echo $$ > {temp_pid_file}\n"
-        f"{{\n{command}\n}}\n"
-        f"__code=$?\n"
+        f"{{\n{command}\n{in_group}}}\n"
+        f"{after_group}"
         f"pgrep -g $(ps -o pgid= -p $$ 2>/dev/null || echo $$) "
         f">> {temp_pid_file} 2>/dev/null || :\n"
         f"exit $__code"
     )
     return wrapper_command, temp_pid_file
+
+
+def collect_pipe_statuses(temp_pid_file: str | None) -> list[int]:
+    """The per-stage statuses `prepare_command` recorded, or ``[]``.
+
+    Read it before `collect_background_pids` removes the file.
+    """
+    if not temp_pid_file or not os.path.exists(temp_pid_file):
+        return []
+    try:
+        with open(temp_pid_file, "r", encoding="utf-8") as f:
+            for line in f:
+                if line.startswith(_PIPE_STAGES_PREFIX):
+                    stages = line[len(_PIPE_STAGES_PREFIX) :].split()
+                    return [int(s) for s in stages if s.isdigit()]
+    except (OSError, ValueError) as e:
+        CFG.LOGGER.debug(f"Failed to read pipe statuses: {e}")
+    return []
 
 
 def create_sandboxed_shell_argv(
