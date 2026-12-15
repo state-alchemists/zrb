@@ -34,10 +34,11 @@ def test_each_level_leads_with_its_own_circle():
     """The circle is for the glance; the level word beside it is for the reader
     who is deciding, and is still the thing the decision is made on."""
     record_judge_note("safe", JUDGE_SAFE, "read-only listing")
+    record_judge_note("caution", JUDGE_CAUTION, "discards uncommitted work")
     record_judge_note("dangerous", JUDGE_DANGEROUS, "runs a remote script")
     record_judge_note("unknown", JUDGE_UNKNOWN, "the judge did not finish")
     assert format_judge_line("safe") == "       🟢 judged safe: read-only listing\n"
-    assert "🟡 judged caution: " in format_judge_line("call-1")
+    assert "🟡 judged caution: " in format_judge_line("caution")
     assert "🔴 judged dangerous: " in format_judge_line("dangerous")
     assert "⚪ judged unknown: " in format_judge_line("unknown")
 
