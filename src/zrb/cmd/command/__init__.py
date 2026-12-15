@@ -19,7 +19,12 @@ from zrb.cmd.command.process import (
     wait_for_exit_and_drain,
 )
 from zrb.cmd.command.run import run_command
-from zrb.cmd.command.shell import create_yielding_argv, get_shell_flag, resolve_shell
+from zrb.cmd.command.shell import (
+    create_yielding_argv,
+    get_shell_flag,
+    resolve_shell,
+    with_shell_prelude,
+)
 
 __all__ = [
     "CmdResult",
@@ -35,4 +40,5 @@ __all__ = [
     "terminate_process",
     "wait_for_exit",
     "wait_for_exit_and_drain",
+    "with_shell_prelude",
 ]

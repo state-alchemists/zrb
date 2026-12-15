@@ -22,6 +22,7 @@ from zrb.cmd.command import (
     resolve_shell,
     terminate_process,
     wait_for_exit,
+    with_shell_prelude,
 )
 from zrb.config.config import CFG
 from zrb.llm.capabilities.sandbox import (
@@ -173,7 +174,7 @@ class _ShellBackgroundRegistry:
         effective_cwd = cwd or os.getcwd()
         # Raises SandboxUnavailableError in fallback="deny" mode.
         argv, sandbox_note = create_sandboxed_argv(
-            [resolved_shell, shell_flag, command],
+            [resolved_shell, shell_flag, with_shell_prelude(resolved_shell, command)],
             get_effective_sandbox_policy(),
             skip=dangerously_skip_sandbox,
         )

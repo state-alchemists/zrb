@@ -1,6 +1,7 @@
 import os
 import re
 import shlex
+import shutil
 import signal
 import sys
 import time
@@ -450,3 +451,30 @@ async def test_shell_output_collapse_is_a_noop_without_the_hooks(monkeypatch):
     res = await run_shell_command("emit", shell="node")
 
     assert "hello" in res
+
+
+@pytest.mark.skipif(shutil.which("zsh") is None, reason="needs zsh")
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        # zsh reads a leading `=` word as `=cmd` lookup: "=== not found".
+        ("echo === banner ===", "=== banner ==="),
+        # An unmatched glob aborted the command: "no matches found".
+        ("echo /nonexistent-zrb-dir/*.nothing", "/nonexistent-zrb-dir/*.nothing"),
+    ],
+)
+@pytest.mark.parametrize("foreground", [True, False])
+@pytest.mark.asyncio
+async def test_zsh_runs_a_command_the_way_bash_reads_it(command, expected, foreground):
+    if foreground:
+        res = await run_shell_command(command, shell="zsh")
+        assert expected in res
+        assert "Exit Code: 0" in res
+        return
+    started = await run_shell_command(command, shell="zsh", background=True)
+    handle = started.split("Handle:")[1].split(".")[0].strip()
+    out = await get_shell_background_registry().collect(handle, wait=10)
+    # The report repeats the command, so `expected` alone proves nothing: look
+    # for the zsh error the command used to end in.
+    assert "not found" not in out
+    assert "no matches found" not in out

@@ -6,7 +6,7 @@ from typing import Annotated
 
 from pydantic import Field
 
-from zrb.cmd.command import resolve_shell
+from zrb.cmd.command import resolve_shell, with_shell_prelude
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission import Capability, tag
 from zrb.llm.capabilities.sandbox import get_effective_sandbox_policy
@@ -155,6 +155,7 @@ async def run_shell_command(
     use_pid_tracking = can_track_pids(shell_flag, private_pid_namespace)
 
     wrapper_command, temp_pid_file = prepare_command(command, use_pid_tracking)
+    wrapper_command = with_shell_prelude(resolved_shell, wrapper_command)
 
     try:
         argv, sandbox_note = create_sandboxed_shell_argv(
