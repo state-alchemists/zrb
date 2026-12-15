@@ -30,7 +30,7 @@ This file is the entry point, not the manual. It lists what every change must sa
 7. **Work in parallel with worktrees and branches.** One logical change per branch and worktree, based on `origin/main`, outside the checkout under `~/.zrb/wt/` (`ZRB_LLM_WORKTREE_DIR`). → [Branches and worktrees](docs/contributing/agent-workflow.md#branches-and-worktrees)
 8. **Keep the graph acyclic and the layout boring.** Lower layers never import higher ones; a new `# lazy: circular` means a misplaced module, not a comment. No path stutter; the test tree mirrors `src/`. → [Layout and dependencies](docs/contributing/coding-conventions.md#layout-and-dependencies)
 9. **Ship the docs with the code.** Update the page, example, changelog entry or ADR the change invalidates in the same PR. A doc that names a moved file fails the suite. → [Documentation does not lag](docs/contributing/coding-conventions.md#documentation-does-not-lag)
-10. **Follow the PR protocol.** Open a PR from the template, wait for the review, fix or answer every finding, then wait for every check green before calling the work done. A change to prose only does not re-run what already passed. → [Review, then green](docs/contributing/agent-workflow.md#review-then-green)
+10. **Follow the PR protocol.** Open a PR from the template, wait for the review, fix or answer every finding, then wait for every check green before calling the work done. A change to prose only needs no full local suite; CI and review are unchanged. → [Review, then green](docs/contributing/agent-workflow.md#review-then-green)
 
 ## Commands
 

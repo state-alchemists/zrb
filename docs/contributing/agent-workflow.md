@@ -73,9 +73,9 @@ gh pr checks <number> --watch
 
 5. Report the outcome: the pull request URL, what changed, the evidence (test result), the review verdict and the final check status.
 
-### Scale the check to what changed
+### Scale the local check to what changed
 
-Code gets a focused test, lint or type check, and the full gate before the first push. A change to docs, an ADR or other prose gets the guards that read it (`./zrb-test.sh ratchet`) and nothing more: no full-suite rerun. The same holds for a rebase or merge whose only conflict was in such a file: the code did not change, so the checks that already passed on it are not re-run, and the push does not need a second wait for a CI run that tests the same code. Say in the report what you skipped and why. None of this touches the review: every push gets its review read and every finding answered, whatever the diff.
+Code gets a focused test, lint or type check, and the full gate before the first push. A change to docs, an ADR or other prose gets the guards that read it (`./zrb-test.sh ratchet`) and no full-suite run. That is the whole of the saving: it is about what you run locally. The review is read on every push, every finding is answered, and every CI check must be green before the work is done, whatever the diff — a rebase can bring in code your change never touched, so the checks on the combined tree are the ones that count. Say in the report what you skipped locally and why.
 
 A pull request with a red check or an unanswered finding is not done, even when the code is correct. Merge only when the request asked for a merge; otherwise hand the green pull request back with the report.
 
