@@ -92,8 +92,8 @@ def test_the_cli_lists_the_chat_task():
         "'root': [alias for alias in ('chat', 'please') "
         "if cli.get_task_by_alias(alias) is not None]}))"
     )
-    assert set(listing["llm"]) == {"chat", "please"}, (
-        "The `llm` group no longer lists both of its tasks: "
+    assert set(listing["llm"]) == {"chat", "please", "system-prompt"}, (
+        "The `llm` group no longer lists every one of its tasks: "
         f"{sorted(listing['llm'])}. A lazily registered task that is not "
         "registered on the group disappears from `--help` with exit code 0."
     )
