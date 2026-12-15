@@ -421,9 +421,7 @@ def _background_process_lines() -> list[str]:
                 f"  - {row['handle']} ({status}, {_format_elapsed(row['seconds'])}): "
                 f"{description}"
             )
-        lines.append(
-            "  MonitorProcess(handle, wait=0) reads one; kill=True stops it."
-        )
+        lines.append("  MonitorProcess(handle, wait=0) reads one; kill=True stops it.")
     if finished:
         lines.append("- Finished background processes (their output is unread):")
         for row in finished:
