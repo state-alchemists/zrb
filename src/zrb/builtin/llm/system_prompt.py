@@ -35,8 +35,34 @@ def _inspection_context(ctx: AnyContext) -> AnyContext:
     """
 
     class InspectionInput:
+        """Reads and attribute lookups behave like the real input; unknowns read empty."""
+
         def __getattr__(self, name: str) -> object:
             return getattr(ctx.input, name, "")
+
+        def __getitem__(self, key: str) -> object:
+            try:
+                return ctx.input[key]
+            except (KeyError, IndexError, TypeError):
+                return ""
+
+        def get(self, key: str, default: object = "") -> object:
+            try:
+                return self[key]
+            except (KeyError, IndexError, TypeError):
+                return default
+
+        def __iter__(self):
+            return iter(self._keys())
+
+        def __contains__(self, key: object) -> bool:
+            return key in self._keys()
+
+        def __len__(self) -> int:
+            return len(self._keys())
+
+        def _keys(self) -> list[object]:
+            return list(getattr(ctx.input, "keys", list)())
 
     class InspectionContext:
         input = InspectionInput()
