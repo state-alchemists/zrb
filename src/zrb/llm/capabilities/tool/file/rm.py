@@ -36,8 +36,8 @@ def remove_file(
     *right* one among similarly-named candidates (e.g. a listing showing both
     `config.json` and `config.old.json`) — verify it is the one you mean
     before removing.
-    A temp-directory path that a Shell command of yours named (a redirect, a
-    download, a saved output) counts as seen too.
+    A temp-directory path that a Shell command of yours named (a redirect
+    target, a download, a saved output) counts as seen too.
     """
     abs_path = resolve_worktree_path(path)
     if not os.path.exists(abs_path):

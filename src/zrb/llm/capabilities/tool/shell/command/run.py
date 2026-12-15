@@ -232,7 +232,6 @@ async def run_shell_command(
             handle,
             background_available=allow_adopt,
         )
-        record_named_temp_paths(result)
         return present_result(result, sandbox_note, handle, timeout, moved)
     except asyncio.CancelledError:
         # Kill + reap while the loop is alive, else the orphan logs "Loop ...

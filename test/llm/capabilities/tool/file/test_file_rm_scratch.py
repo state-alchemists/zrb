@@ -65,10 +65,17 @@ def test_naming_one_path_does_not_unlock_its_neighbours(scratch_path):
             os.remove(other)
 
 
-def test_a_path_in_command_output_counts_as_named(scratch_path):
+@pytest.mark.skipif(os.name != "posix", reason="writes through a POSIX shell")
+@pytest.mark.asyncio
+async def test_a_path_a_command_only_prints_is_not_named(scratch_path):
+    """Output can carry text the agent did not choose, so it proves nothing."""
     open(scratch_path, "w").close()
-    record_named_temp_paths(f"Full output saved to {scratch_path}\n")
-    assert "Removed" in remove_file(scratch_path)
+    head, tail = scratch_path[:8], scratch_path[8:]
+    # The path is never spelled out in the command, only assembled and printed.
+    result = await run_shell_command(f'a={head}; b={tail}; echo "$a$b"')
+    assert scratch_path in result
+    assert "has not been read or listed" in remove_file(scratch_path)
+    assert os.path.exists(scratch_path)
 
 
 def test_a_named_directory_still_needs_a_listing(scratch_path):

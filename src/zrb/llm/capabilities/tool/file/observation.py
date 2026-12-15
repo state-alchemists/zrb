@@ -188,11 +188,14 @@ def _temp_roots() -> set[str]:
 
 
 def _is_under_temp_root(key: str) -> bool:
-    return any(
-        os.path.commonpath([key, os.path.realpath(root)]) == os.path.realpath(root)
-        and key != os.path.realpath(root)
-        for root in _temp_roots()
-    )
+    for root in _temp_roots():
+        real = os.path.normcase(os.path.realpath(root))
+        try:
+            if os.path.commonpath([key, real]) == real and key != real:
+                return True
+        except ValueError:  # different drives, or one path relative
+            continue
+    return False
 
 
 def _temp_path_key(path: str) -> str:
@@ -201,17 +204,27 @@ def _temp_path_key(path: str) -> str:
     return os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
 
 
-def record_named_temp_paths(text: str) -> None:
-    """Record each temp-directory path `text` names as one this run knows of.
+def _temp_path_pattern() -> "re.Pattern[str]":
+    """Matches a path under a temp root, written with either separator."""
+    roots = []
+    for root in sorted(_temp_roots(), key=len, reverse=True):
+        parts = [re.escape(part) for part in re.split(r"[\\/]", root)]
+        roots.append(r"[\\/]".join(parts))
+    flags = re.IGNORECASE if os.name == "nt" else 0
+    return re.compile(rf"(?:{'|'.join(roots)})[\\/][^\s'\"`<>|;&()]+", flags)
 
-    Fed with what Shell ran and what it printed. A file a command wrote into
-    the temp directory (a redirect, a download, a saved output) is one no file
-    tool recorded, yet the command named it, which is all the guard asks of a
-    path: that the agent knows it is the one meant. A file some other process
-    left there is named by nothing in this run, so it stays guarded.
+
+def record_named_temp_paths(command: str) -> None:
+    """Record each temp-directory path the agent's `command` names.
+
+    A file a command wrote into the temp directory (a redirect, a download, a
+    saved output) is one no file tool recorded, yet the agent named it, which is
+    all the guard asks of a path: that the agent knows it is the one meant. A
+    file some other process left there is named by nothing in this run, so it
+    stays guarded. Only the command counts, never what it printed: output can
+    carry text the agent did not choose, and naming a path is the agent's act.
     """
-    roots = "|".join(re.escape(r) for r in sorted(_temp_roots(), key=len, reverse=True))
-    found = re.findall(rf"(?:{roots})/[^\s'\"`<>|;&()]+", text)
+    found = _temp_path_pattern().findall(command)
     if not found:
         return
     keys = {_temp_path_key(os.path.normpath(path)) for path in found}
