@@ -112,14 +112,7 @@ def search_files(
 
     abs_path = resolve_worktree_path(path)
     if not os.path.exists(abs_path):
-        return {
-            "error": (
-                f"Path not found: {path} (resolved to {abs_path}). "
-                "[SYSTEM SUGGESTION]: a relative path resolves against the "
-                "current directory, not the project root. Use LS to see "
-                "what is there, then search under a path that exists."
-            )
-        }
+        return {"error": _path_not_found_message(path, abs_path)}
 
     patterns_to_exclude = (
         exclude_patterns if exclude_patterns is not None else DEFAULT_EXCLUDED_PATTERNS
@@ -190,6 +183,34 @@ class _SearchTally:
             if self._files_only
             else {"file": rel_file_path, "matches": matches}
         )
+
+
+def _path_not_found_message(path: str, abs_path: str) -> str:
+    """Why *path* was not found, with the hint that fits how it was written.
+
+    A relative path may be missing because it resolved against the wrong
+    directory; an absolute one cannot be, so it is told where the path stops
+    existing instead.
+    """
+    message = f"Path not found: {path} (resolved to {abs_path}). "
+    if os.path.isabs(path):
+        return (
+            f"{message}[SYSTEM SUGGESTION]: the nearest directory that exists "
+            f"is {_nearest_existing_parent(abs_path)}. Use LS on it to see "
+            "what is there, then search under a path that exists."
+        )
+    return (
+        f"{message}[SYSTEM SUGGESTION]: a relative path resolves against the "
+        "current directory, not the project root. Use LS to see "
+        "what is there, then search under a path that exists."
+    )
+
+
+def _nearest_existing_parent(abs_path: str) -> str:
+    parent = os.path.dirname(abs_path)
+    while parent and not os.path.isdir(parent) and parent != os.path.dirname(parent):
+        parent = os.path.dirname(parent)
+    return parent or os.sep
 
 
 def _truncate_file_results(

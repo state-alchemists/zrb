@@ -70,9 +70,7 @@ async def open_web_page(
         return {
             "error": (
                 f"Failed to fetch content from {url}: {str(e)}. "
-                "[SYSTEM SUGGESTION]: The page may be temporarily unreachable, "
-                "blocked, or slow — retry once, try a different URL, or use "
-                "WebSearch instead."
+                f"[SYSTEM SUGGESTION]: {_fetch_failure_hint(e)}"
             ),
             "url": url,
         }
@@ -128,6 +126,32 @@ def convert_html_to_markdown(html_text: str) -> str:
     ):
         element.decompose()
     return md(str(soup))
+
+
+# 408 and 429 ask the client to come back later; every other 4xx is a verdict.
+_RETRYABLE_CLIENT_ERRORS = (408, 429)
+
+
+def _fetch_failure_hint(error: Exception) -> str:
+    """What to do about a failed fetch, by what the server said.
+
+    A 4xx answer (404, 410, 403...) means the URL is wrong or the page is
+    closed to us, so retrying it repeats the answer. Anything else — a timeout,
+    a 5xx, a dropped connection — may pass.
+    """
+    response = getattr(error, "response", None)
+    status = getattr(response, "status_code", None)
+    if isinstance(status, int) and 400 <= status < 500:
+        if status not in _RETRYABLE_CLIENT_ERRORS:
+            return (
+                f"The server answered {status}: this URL is wrong or closed "
+                "to us, and retrying it will not change that. Find the "
+                "right URL with WebSearch, or try a different source."
+            )
+    return (
+        "The page may be temporarily unreachable, blocked, or slow — retry "
+        "once, try a different URL, or use WebSearch instead."
+    )
 
 
 async def _get_page_content(url: str) -> tuple:
