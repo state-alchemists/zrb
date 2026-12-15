@@ -106,10 +106,13 @@ async def run_shell_command(
     zrb hears that instead of "Running a command.".
 
     Use this to RUN things — builds, tests, linters, git, package managers,
-    scripts. Not to touch files: Read/Write/Edit for contents, Grep/Glob/LS to
-    search and list, RM/MV to remove and move. ``cat``, ``find``, ``sed -i`` and
-    shell redirects are the wrong tool — the file tools carry diagnostics
-    and path validation a shell command bypasses.
+    scripts. Not to touch files: Read/Write/Edit for contents (Read takes
+    ``start_line``/``end_line``, so no ``sed -n``), Grep/Glob/LS to search and
+    list, RM/MV to remove and move. ``cat``, ``find``, ``sed -i`` and shell
+    redirects on files are the wrong tool: the file tools carry diagnostics and
+    path validation a shell command bypasses, and Edit, Write and RM accept only
+    a file that Read or LS has shown. Filtering a command's own output is fine
+    (``git log | grep fix``, ``rg`` over a build log).
 
     Call Shell, not Bash; pass ``shell="bash"`` for bash.
 
