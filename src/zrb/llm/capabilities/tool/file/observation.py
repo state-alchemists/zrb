@@ -201,7 +201,9 @@ def _is_under_temp_root(key: str) -> bool:
 def _temp_path_key(path: str) -> str:
     """`path` with its directory resolved and its own name kept, so `/tmp/x`
     and `/private/tmp/x` match while a symlink is judged as the link."""
-    return os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+    return os.path.normcase(
+        os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+    )
 
 
 def _temp_path_pattern() -> "re.Pattern[str]":
