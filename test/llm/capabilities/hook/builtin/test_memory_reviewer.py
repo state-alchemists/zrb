@@ -51,6 +51,17 @@ def test_the_reviewer_runs_on_a_completed_turn_with_its_four_tools():
     assert config.matchers[1].value is False
 
 
+def test_the_reviewer_times_out_at_90_seconds_unless_the_setting_says_otherwise(
+    monkeypatch,
+):
+    prefix = CFG.ENV_PREFIX
+    monkeypatch.delenv(f"{prefix}_LLM_HOOK_MEMORY_REVIEWER_TIMEOUT", raising=False)
+    assert create_memory_reviewer_hook_config().timeout == 90
+
+    monkeypatch.setenv(f"{prefix}_LLM_HOOK_MEMORY_REVIEWER_TIMEOUT", "150")
+    assert create_memory_reviewer_hook_config().timeout == 150
+
+
 def test_a_delegated_lane_does_not_wake_the_reviewer():
     """A sub-agent's run ends with its own Stop, and it is not a turn to review.
 

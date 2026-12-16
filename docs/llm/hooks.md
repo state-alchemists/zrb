@@ -334,6 +334,8 @@ Every built-in hook that builds an agent runs on a model chosen for the whole de
 | `ZRB_LLM_HOOK_FINISH_NUDGE_THINKING` | The finish judge's thinking, alone |
 | `ZRB_LLM_HOOK_MEMORY_WEEK_MODEL` | The week note's model, alone |
 | `ZRB_LLM_HOOK_MEMORY_WEEK_THINKING` | The week note's thinking, alone |
+| `ZRB_LLM_HOOK_MEMORY_REVIEWER_TIMEOUT` | Seconds the reviewer may run, default `90` |
+| `ZRB_LLM_HOOK_MEMORY_WEEK_TIMEOUT` | Seconds the week note may run, default `60` |
 
 A model key is a model string such as `ollama:mimo-v2.6-flash`; a thinking key is spelled like `ZRB_LLM_THINKING`. An empty or unset key means unset, and the hook falls back. The order, for each setting:
 
@@ -342,6 +344,10 @@ A model key is a model string such as `ollama:mimo-v2.6-flash`; a thinking key i
 3. Nothing: the model is the current run's, else `ZRB_LLM_MODEL`, and thinking is whatever `ZRB_LLM_THINKING` says.
 
 The deployment's key beats the value the hook ships with, because a built-in's model is computed from other settings rather than chosen. The memory-event-log and memory-interrupt-log hooks call no model and have no keys, and neither does memory-recall. A hook file's own hook has no declared key either: it sets `model` and `thinking` in its file.
+
+A timeout key is a positive whole number of seconds; zero, a negative or a non-number is reported under the key that carried it, like any other integer setting. Unset, each hook keeps the timeout it shipped with, so nothing changes until you set one. The judge has no key here: it already has `ZRB_LLM_FINISH_NUDGE_TIMEOUT` below.
+
+Raise the reviewer's timeout when you move it to a slower model. In a replay, the cheaper `mimo-v2.6-flash` took about 100 s on long turns, against the default 90 s, and timed out on 2 of 50 of them; a review that times out records nothing. The cost of a longer timeout is on quitting: shutdown waits for a pending agent hook up to that hook's own timeout before cancelling it, so a larger value makes quitting `zrb llm chat` wait longer while a review is still in flight.
 
 The request log (`request-*.jsonl`) names the model that answered, so a hook's row carries its own model and a cost report stays right.
 
@@ -366,7 +372,7 @@ After every completed turn, a small sub-agent reads that turn and writes what is
 - **On** while memory is on (`ZRB_LLM_MEMORY_ENABLED`, default on) and the reviewer is (`ZRB_LLM_MEMORY_REVIEWER_ENABLED`, default on); its hook name is `memory-reviewer`.
 - **Never a lane's Stop.** A delegated sub-agent's run ends with its own `Stop`, and the reviewer fires on `Stop` — so it is gated on `event_data.nested_run` being false, the flag the finish gate also reads. Without that gate a lane's ending would be read as if it were a turn: a transcript nobody asked it to read, a small-model call, and possibly a claim out of a sub-agent's report.
 - **Model:** the small model (`ZRB_LLM_SMALL_MODEL`, or a `/model small …` override), unless `ZRB_LLM_HOOK_MEMORY_REVIEWER_MODEL` names another, which gives the reviewer a model and `ZRB_LLM_HOOK_MEMORY_REVIEWER_THINKING` a thinking level of its own. Set one — an unset small model falls back to your main model, which defeats the point of a cheap reviewer.
-- **Tools:** `SearchMemory`, `Remember`, `Forget` (it searches before adding, so it revises a subject rather than inventing a second one), and `Read`, because the transcript's returns are cut at both ends and the file itself is the evidence; timeout 90 seconds.
+- **Tools:** `SearchMemory`, `Remember`, `Forget` (it searches before adding, so it revises a subject rather than inventing a second one), and `Read`, because the transcript's returns are cut at both ends and the file itself is the evidence; timeout 90 seconds, or `ZRB_LLM_HOOK_MEMORY_REVIEWER_TIMEOUT`.
 - **Claim shape:** one sentence, at most 160 characters, carrying what is true or what was decided, and the reason the turn gave. The pronoun follows the subject: `I keep the log hook outside the reviewer — a switch that stops the reviewer must not stop the record.` for a decision of the assistant's, and `The event log runs outside the reviewer, so stopping the reviewer does not stop the record.` for a fact. A fact narrated as `I` is a lie in the assistant's voice, so the pronoun bends and the reason does not. The block has no room for evidence, so the sentence carries the reason; the quote or the command's output goes in `body`, which is never injected.
 - **One pen.** A turn that called `Remember` or `Forget` leaves that call in the transcript, and the reviewer treats it as the priority item rather than a second claim to file beside it: it searches the subject and revises **that id**. Filing beside it is how one subject came to hold two files, which a later search cannot repair. The flagged turn may still show nothing durable — the reviewer answers `skip`, and that is the outside check the flag cannot buy.
 - **The log line is not the reviewer's.** It is written by `memory-event-log`, a separate hook with no model behind it — see below. The diary stays the reviewer's to author.
@@ -401,7 +407,7 @@ A day has a claim and a handover, and a month of days cannot fit in `## Recent` 
 - Today (2026-11-10): Wrote the last-day line and deleted a dead renderer. [diary/2026-11-10.md, body 1210 chars]
 ```
 
-- **On** while memory is on and the reviewer is (`ZRB_LLM_MEMORY_ENABLED`, `ZRB_LLM_MEMORY_REVIEWER_ENABLED`); its hook name is `memory-week`; `ZRB_LLM_HOOK_MEMORY_WEEK_MODEL` and `ZRB_LLM_HOOK_MEMORY_WEEK_THINKING` move its model and thinking alone. Both spend a model call on memory's behalf, and one switch stops both.
+- **On** while memory is on and the reviewer is (`ZRB_LLM_MEMORY_ENABLED`, `ZRB_LLM_MEMORY_REVIEWER_ENABLED`); its hook name is `memory-week`; `ZRB_LLM_HOOK_MEMORY_WEEK_MODEL` and `ZRB_LLM_HOOK_MEMORY_WEEK_THINKING` move its model and thinking alone, and `ZRB_LLM_HOOK_MEMORY_WEEK_TIMEOUT` its timeout (60 seconds). Both spend a model call on memory's behalf, and one switch stops both.
 - **Once per week, never on a schedule.** On a completed turn it asks whether the week that just ended has written days and no note. If it does, one small-model call compresses them; until then it asks and stops.
 - **Only the week that just ended.** An older gap is left alone: the block shows one note, and a call spent on a week nobody will read is how a background job becomes a bill.
 - **The material is the day claims**, with the gap counted — `3 of 7 days written`. A note that lists the days is the days again.

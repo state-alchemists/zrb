@@ -298,7 +298,13 @@ def test_the_hook_config_runs_on_a_completed_turn():
     # Fire-and-forget: nothing downstream needs the note in this turn, and a
     # first turn must not wait on a model call to close last week.
     assert config.is_async is True
-    assert config.timeout is not None
+    assert config.timeout == 60
+
+
+def test_the_hook_config_takes_its_timeout_from_the_setting(monkeypatch):
+    monkeypatch.setenv(f"{CFG.ENV_PREFIX}_LLM_HOOK_MEMORY_WEEK_TIMEOUT", "120")
+
+    assert create_week_note_hook_config().timeout == 120
 
 
 @pytest.mark.asyncio

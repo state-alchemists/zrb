@@ -73,10 +73,6 @@ _INTERRUPT_NAME = "memory-interrupt-log"
 # before a reply" would be false in the second.
 INTERRUPTED_LOG_TEXT = "the turn was cancelled"
 
-# Shutdown waits this long before cancelling, so a one-shot `zrb llm chat` does
-# not kill the reviewer mid-round.
-_TIMEOUT_SECONDS = 90
-
 # The log line's text, taken from the reply's first sentence. Long enough to
 # recognise the turn, short enough that twenty of them fit one day file.
 _LOG_LINE_MAX_CHARS = 140
@@ -148,7 +144,10 @@ def create_memory_reviewer_hook_config() -> HookConfig:
             ),
         ],
         is_async=True,
-        timeout=_TIMEOUT_SECONDS,
+        # Shutdown waits this long before cancelling, so a one-shot `zrb llm
+        # chat` does not kill the reviewer mid-round. A deployment's slower
+        # model raises it, and quitting waits that much longer.
+        timeout=CFG.LLM_HOOK_MEMORY_REVIEWER_TIMEOUT,
     )
 
 

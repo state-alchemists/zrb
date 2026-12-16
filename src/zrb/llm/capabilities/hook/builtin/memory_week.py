@@ -70,11 +70,6 @@ WEEK_NAME = "memory-week"
 # the reader.
 SOURCE = "week"
 
-# A single completion, on a sentence the model has been handed the material for.
-# Long enough for a slow provider, short enough that a first turn does not hang
-# on one that is not answering — and it only runs when a week is actually owed.
-_TIMEOUT_SECONDS = 60
-
 
 def create_week_note_hook_config() -> HookConfig:
     """The week note's `HookConfig`, on every completed turn.
@@ -106,7 +101,11 @@ def create_week_note_hook_config() -> HookConfig:
             )
         ],
         is_async=True,
-        timeout=_TIMEOUT_SECONDS,
+        # A single completion, on a sentence the model has been handed the
+        # material for. Long enough for a slow provider, short enough that a
+        # first turn does not hang on one that is not answering — and it only
+        # runs when a week is actually owed.
+        timeout=CFG.LLM_HOOK_MEMORY_WEEK_TIMEOUT,
     )
 
 
