@@ -468,6 +468,7 @@ def test_replay_turn_reports_a_worker_timeout_as_timed_out(tmp_path, monkeypatch
         "prompt": "",
         "timeout": 1,
         "keep_stores": False,
+        "cwd": None,
     }
     result = replay.replay_turn(
         entry, tmp_path / "m.json", tmp_path / "run", snapshot, options
@@ -599,6 +600,7 @@ def test_replay_turn_replaces_a_store_an_earlier_run_kept(tmp_path, monkeypatch)
         "prompt": "",
         "timeout": 1,
         "keep_stores": True,
+        "cwd": None,
     }
     result = replay.replay_turn(entry, tmp_path / "m.json", run_dir, snapshot, options)
     assert result["ok"] is True, result.get("error")
@@ -609,3 +611,13 @@ def test_replay_turn_replaces_a_store_an_earlier_run_kept(tmp_path, monkeypatch)
 def test_price_for_uses_a_custom_price_given_for_the_qualified_name(monkeypatch):
     monkeypatch.setitem(replay.PRICES, "openai:gpt-4o", (1.0, 0.5, 2.0))
     assert replay.price_for("openai:gpt-4o") == (1.0, 0.5, 2.0)
+
+
+def test_absolute_pythonpath_resolves_each_entry(tmp_path, monkeypatch):
+    import os
+
+    monkeypatch.chdir(tmp_path)
+    joined = os.pathsep.join(["src", "/abs/lib"])
+    expected = os.pathsep.join([str(tmp_path / "src"), "/abs/lib"])
+    assert replay.absolute_pythonpath(joined) == expected
+    assert replay.absolute_pythonpath("") == ""

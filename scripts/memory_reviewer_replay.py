@@ -637,6 +637,12 @@ def real_usage_dir() -> Path:
     return Path(os.path.abspath(os.path.expanduser(CFG.LLM_USAGE_DIR)))
 
 
+def absolute_pythonpath(value: str) -> str:
+    """*value* with each entry made absolute against the current directory."""
+    entries = [entry for entry in value.split(os.pathsep) if entry]
+    return os.pathsep.join(os.path.abspath(entry) for entry in entries)
+
+
 def real_notes_dir() -> Path:
     # lazy: heavy third-party (CFG resolves the user's configured notes path)
     from zrb.config.config import CFG
@@ -806,6 +812,9 @@ def replay_turn(
             # The store copy sits in the run directory, which may be inside some
             # other repository: a commit there would be a write outside the copy.
             "ZRB_LLM_MEMORY_GIT_ENABLED": "off",
+            # The worker starts in --cwd, so a relative `PYTHONPATH=src` must
+            # still name the checkout it was typed in.
+            "PYTHONPATH": absolute_pythonpath(os.environ.get("PYTHONPATH", "")),
         }
         command = [
             sys.executable,
@@ -833,6 +842,7 @@ def replay_turn(
                 capture_output=True,
                 text=True,
                 timeout=options["timeout"],
+                cwd=options["cwd"],
             )
         except subprocess.TimeoutExpired:
             # `run` has already killed and reaped the worker.
@@ -958,6 +968,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         "anchor": datetime.now().astimezone(),
         "timeout": args.timeout,
         "keep_stores": args.keep_stores,
+        "cwd": str(Path(args.cwd).expanduser().resolve()),
     }
     config = {
         "manifest": str(manifest_path.resolve()),
@@ -968,6 +979,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         "anchor": options["anchor"].isoformat(),
         "prices": PRICES,
         "source_store": str(source),
+        "cwd": options["cwd"],
         "turns": len(entries),
     }
     (run_dir / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
@@ -1346,6 +1358,15 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--clock", choices=("now", "turn"), default="now")
     run.add_argument("--timeout", type=int, default=300, help="per-turn seconds")
     run.add_argument("--keep-stores", action="store_true", help="keep each store copy")
+    run.add_argument(
+        "--cwd",
+        default=".",
+        help=(
+            "the directory the reviewer runs in: its context's cwd and its read "
+            "roots. The history does not record where a turn ran, so replay "
+            "one project's turns with that project's checkout"
+        ),
+    )
     run.set_defaults(func=cmd_run)
 
     compare = sub.add_parser("compare", help="compare two run directories")

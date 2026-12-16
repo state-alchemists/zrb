@@ -55,6 +55,8 @@ python scripts/memory_reviewer_replay.py compare ~/memrev/base ~/memrev/lean
 
 **Isolation.** Every turn runs in its own subprocess with `ZRB_LLM_MEMORY_DIR`, `ZRB_LLM_NOTES_DIR` and `ZRB_LLM_USAGE_DIR` pointing into a temporary directory that holds a copy of the store, and memory git is off. The worker refuses to start unless it sees all three resolved there, so a replay cannot write to your real `~/.zrb/llm-notes` or `~/.zrb/llm-usage`; the run's `summary.json` also records whether those paths changed during the run.
 
+**Where the reviewer runs.** The history does not record the directory a turn ran in, so the reviewer runs in `--cwd` (default: where you started the script). It is the reviewer's context directory and the root of what its `Read` may open, so replay one project's turns with `--cwd` set to that project's checkout. A relative `PYTHONPATH` is made absolute first, so `PYTHONPATH=src` still names the checkout you typed it in.
+
 **Replays are real model calls and cost money.** Pass `--model` (and the provider's environment) as your live session has it: with nothing set, the reviewer falls back to the default model. A model missing from the script's price table needs `--price MODEL=IN,CACHED,OUT` (USD per 1M tokens), or cost is withheld.
 
 **Reading the numbers.**
