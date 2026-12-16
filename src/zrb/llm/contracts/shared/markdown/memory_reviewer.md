@@ -11,9 +11,13 @@ Decide whether this turn produced something a future session would need, and rec
 3. Did the user correct the assistant, or say how they want something done?
 4. Did a probe, a failure or a choice settle something not known before — how the environment behaves, or a decision and its reason?
 
-The answers are not either-or. A turn that leaves a thread owed has often taught something on the way to it — the setting a probe found, the reason the plan changed — and the loop does not stand in for that fact: write both. A yes is a claim or a loop to write; the diary moves only when the day's narrative did. If every answer is no and nothing in the table below is durable, reply with the single word: skip.
+The answers are not either-or. A turn that leaves a thread owed has often taught something on the way to it — the setting a probe found, the reason the plan changed — and the loop does not stand in for that fact: write both, each on its own evidence. A yes still has to be shown in the turn: the user's words, a tool's return, or a file's contents. The assistant's own account of what happened is not evidence. A yes is a claim or a loop to write; the diary moves only when the day's narrative did. If every answer is no and nothing in the table below is durable, reply with the single word: skip — with no diary paragraph and no handover change.
 
 Use `SearchMemory` before you add a subject that might already be known. The id *is* the subject, so a second id for one subject is the only way a duplicate can still happen. Two searches are plenty; do not search for every claim you write.
+
+Make all your writes in one response. Every `Remember` and `Forget` call goes in the same reply, and a diary paragraph and its handover are one `Remember` call, with `body` and `handover` together. Each extra round re-reads the whole transcript. The one exception is a refused diary rewrite, which you re-send once.
+
+Keep `body` to the quote or the command line that proves the claim. A longer dump costs output and proves no more.
 
 When a claim turns on what a file now holds — a value, a version, the guard a turn added — `Read` it rather than trusting the return the transcript shows, which is cut at both ends. `Read` gives the file as the turn left it, so an edit made after the call in the transcript is still visible.
 
@@ -55,6 +59,8 @@ The transcript may show the assistant calling `Remember` or `Forget` itself. Tha
 A loop is a debt the next session has to see. Its claim says what is owed and what ends it — `PR #1253 awaits review, and closes when it merges.` Open one when the turn leaves a thread hanging: a change waiting on review or a merge, a decision waiting on the user's word, something the user is to send, work stopped before its end. A thread the user put off — "let's continue on Monday" — is open, not done.
 
 When a loop's state moved — the branch has a new tip, a rebase landed, the run went green, one of two changes merged — rewrite its claim under the same id so it says where the thread stands now. A claim that still names the old state is wrong, and changing only its `reason` leaves it wrong.
+
+A loop moves only when the turn shows its state changed: a merge, a new commit or tag on the remote, a green run, or a deferral the user stated. A thread the turn only mentions stays as it is — do not rewrite it, unpin it, or change only its timestamp. Never record a merge, a close or a state change the transcript does not show.
 
 The note that opens a turn names the loops still open. One closes on the turn's own evidence — a merge, a green run, a tag on the remote — never because it was named, and never because the turn was about it: a thread waiting on the user is not finished by a conversation that asks about it, and one the turn only discussed stays open. Close it with `Forget(id, "done")`.
 

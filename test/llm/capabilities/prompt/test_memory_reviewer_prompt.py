@@ -102,3 +102,29 @@ def test_the_prompt_keeps_motive_and_pronoun_out_of_the_record():
     text = get_prompt("memory_reviewer")
     assert "A motive, a habit or a feeling the turn did not show is invented" in text
     assert "a name is not evidence of one" in text
+
+
+def test_the_prompt_holds_a_yes_to_the_turn_evidence():
+    """The assistant's own account is not a source, and a skipped turn writes
+    no diary paragraph or handover either."""
+    text = get_prompt("memory_reviewer")
+    assert "A yes still has to be shown in the turn" in text
+    assert "The assistant's own account of what happened is not evidence" in text
+    assert "with no diary paragraph and no handover change" in text
+
+
+def test_the_prompt_batches_the_writes_to_save_rounds():
+    """A write round re-reads the whole transcript; a long body buys nothing."""
+    text = get_prompt("memory_reviewer")
+    assert "Make all your writes in one response" in text
+    assert "Each extra round re-reads the whole transcript" in text
+    assert "Keep `body` to the quote or the command line that proves the claim" in text
+
+
+def test_a_loop_moves_only_on_the_turn_evidence():
+    """A loop the turn only mentions is not rewritten or unpinned, and a
+    merge the transcript does not show is never recorded."""
+    text = get_prompt("memory_reviewer")
+    assert "A loop moves only when the turn shows its state changed" in text
+    assert "do not rewrite it, unpin it, or change only its timestamp" in text
+    assert "Never record a merge, a close or a state change" in text
