@@ -24,6 +24,11 @@ from zrb.llm.capabilities.hook.contracts.interface import (
     HookResult,
 )
 from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig
+from zrb.llm.capabilities.hook.hook_setting import (
+    read_hook_setting,
+    resolve_hook_model,
+    resolve_hook_thinking,
+)
 from zrb.llm.contracts.shared.delegation_api import registered_sub_agent_manager
 from zrb.llm.contracts.shared.tool_registry import tool_registry
 from zrb.llm.contracts.shared.tool_resolver import (
@@ -61,7 +66,11 @@ def create_agent_hook(config: AgentHookConfig, name: str = "") -> HookCallable:
             )
         return await run_llm_hook(
             kind="agent",
-            model=config.model,
+            # A deployment's key for this hook beats what the hook ships with,
+            # because a built-in's own model is computed, not chosen. Unset
+            # falls through to `run_llm_hook`'s own fallback, the current run's.
+            model=resolve_hook_model(config.name, config.model),
+            thinking=resolve_hook_thinking(config.name, config.thinking),
             system_prompt=config.system_prompt,
             user_prompt=_agent_hook_input(context, config),
             tools=resolved_tools,
@@ -258,12 +267,9 @@ def _hook_env_cut(name: str | None) -> dict[str, int]:
     when one is documented nowhere. A hook file's own hook has no declared key:
     it says its cut in the `render_policy` it already had to write.
     """
-    if not name:
-        return {}
-    suffix = name.upper().replace("-", "_")
     cuts: dict[str, int] = {}
     for env_part, field_name in _PER_HOOK_CUTS:
-        value = getattr(CFG, f"LLM_HOOK_{suffix}_{env_part}", None)
+        value = read_hook_setting(name, env_part)
         if isinstance(value, int):
             cuts[field_name] = value
     return cuts

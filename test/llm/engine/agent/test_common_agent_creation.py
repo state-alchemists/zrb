@@ -231,6 +231,29 @@ def test_create_agent_lets_the_caller_own_thinking_for_gemini(monkeypatch):
     assert _settings_of(mock_agent_class)["thinking"] is False
 
 
+def test_create_agent_lets_a_hooks_thinking_override_the_global_level(monkeypatch):
+    """A per-hook `thinking` beats `LLM_THINKING`; one left out keeps the global.
+
+    This is the merge the per-hook thinking keys rely on: a hook that names no
+    thinking passes no `model_settings`, and `False` (thinking off) is a value.
+    """
+    monkeypatch.setenv(f"{CFG.ENV_PREFIX}_LLM_THINKING", "high")
+    mock_agent_class = MagicMock()
+    with patch("pydantic_ai.Agent", mock_agent_class):
+        create_agent(
+            model="openai:gpt-4o",
+            system_prompt="test",
+            model_settings={"thinking": False},
+            yolo=True,
+        )
+    assert _settings_of(mock_agent_class)["thinking"] is False
+
+    mock_agent_class = MagicMock()
+    with patch("pydantic_ai.Agent", mock_agent_class):
+        create_agent(model="openai:gpt-4o", system_prompt="test", yolo=True)
+    assert _settings_of(mock_agent_class)["thinking"] == "high"
+
+
 def test_create_agent_omits_the_timeout_when_disabled(monkeypatch):
     """A non-positive timeout means "no deadline", not "expire immediately"."""
     monkeypatch.setattr(CFG, "DEFAULT_LLM_REQUEST_TIMEOUT", "0")

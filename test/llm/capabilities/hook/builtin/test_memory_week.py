@@ -5,7 +5,7 @@ tests pin the trigger (a finished week with days and no note), the material the
 model is handed, and that the note reaches the block a session opens with.
 """
 
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -369,3 +369,56 @@ def test_the_hook_does_not_register_while_the_reviewer_is_off(store_dir, monkeyp
     register_week_note_hook(manager)
 
     manager.register_hook_config.assert_not_called()
+
+
+async def _what_the_week_builds(store_dir, monkeypatch) -> dict:
+    """Run the hook against a stub `create_agent`; return what it was built with.
+
+    `memory-week` builds its own agent rather than going through
+    `run_llm_hook`, so it reads its own model and thinking keys.
+    """
+    built: dict = {}
+
+    def fake_create_agent(**kwargs):
+        built.update(kwargs)
+        agent = MagicMock()
+        agent.run = AsyncMock(return_value=MagicMock(output="A week."))
+        return agent
+
+    monkeypatch.setattr(memory_week, "create_agent", fake_create_agent)
+    monkeypatch.setattr(memory_week, "record_agent_usage", MagicMock())
+    monkeypatch.setattr(memory_week, "record_standalone_requests", MagicMock())
+    monkeypatch.setattr(
+        memory_week,
+        "resolve_configured_small_model",
+        lambda model=None: model or "small-model",
+    )
+    _day("2026-11-02", "Built the recall hook.")
+    await create_week_note_hook()(None)  # type: ignore[arg-type]
+    return built
+
+
+@pytest.mark.asyncio
+async def test_the_week_runs_on_the_small_model_and_global_thinking_by_default(
+    store_dir, monkeypatch
+):
+    prefix = CFG.ENV_PREFIX
+    monkeypatch.delenv(f"{prefix}_LLM_HOOK_MEMORY_WEEK_MODEL", raising=False)
+    monkeypatch.delenv(f"{prefix}_LLM_HOOK_MEMORY_WEEK_THINKING", raising=False)
+
+    built = await _what_the_week_builds(store_dir, monkeypatch)
+
+    assert built["model"] == "small-model"
+    assert "model_settings" not in built
+
+
+@pytest.mark.asyncio
+async def test_the_week_reads_its_own_model_and_thinking_keys(store_dir, monkeypatch):
+    prefix = CFG.ENV_PREFIX
+    monkeypatch.setenv(f"{prefix}_LLM_HOOK_MEMORY_WEEK_MODEL", "cheap-model")
+    monkeypatch.setenv(f"{prefix}_LLM_HOOK_MEMORY_WEEK_THINKING", "off")
+
+    built = await _what_the_week_builds(store_dir, monkeypatch)
+
+    assert built["model"] == "cheap-model"
+    assert built["model_settings"] == {"thinking": False}

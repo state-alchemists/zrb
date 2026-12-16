@@ -298,6 +298,7 @@ Run a tool-using agent for complex analysis.
 | `model` | string | Model to use (e.g., `openai:gpt-4o`); omit to use the current run's model, else `ZRB_LLM_MODEL` |
 | `auto_approve` | boolean | Run the agent with YOLO, so its tool calls execute instead of waiting for an approval. A hook has no approval channel: without this, a tool call comes back as a deferred request and never runs. Only safe because `tools` above is the whole surface it can reach (default: `false`) |
 | `render_policy` | object | How this hook's transcript is cut, field by field: `tool_return_head_chars`, `tool_return_tail_chars`, `tool_return_keep` (tool names whose returns stay whole), `include_thinking`, `tool_call_args_chars`, `tool_call_args_keep` (tool names whose arguments stay whole). Omitted, the defaults below apply — and a policy that names one field keeps them for every field it leaves out, so it moves one cut rather than replacing the policy. An unknown field is refused rather than ignored |
+| `thinking` | boolean or string | This hook's own thinking, in the words of `ZRB_LLM_THINKING`: `true` or `false`, or an effort (`minimal`, `low`, `medium`, `high`, `xhigh`). Omit it to use `ZRB_LLM_THINKING`. `false` is a value, not an omission: it turns thinking off for this hook alone. See [the model and thinking a hook runs with](#the-model-and-thinking-a-hook-runs-with) for the caveat on effort levels |
 | `read_paths` | array | The paths this hook's tools may read; empty leaves the policy in force alone. Set in code rather than in a hook file: `auto_approve` above means nothing asks a user about the files the hook opens, and this is the boundary it is given instead. Naming a list switches the sandbox on for that hook's run alone, even where the deployment runs its chats uncontained — a boundary a config can silently undo is not a boundary. The deployment's deny-read list stays the floor under it |
 
 The hooks that read declare their reach. The memory reviewer and the finish gate name the roots their turn could write — the project, the worktree dir and the temp dir — so a `Read` that checks a claim against the code the turn touched lands, and a read of the rest of the machine is refused with those roots named. A deny-read root still refuses first: a key kept inside the project is out of reach either way.
@@ -321,6 +322,33 @@ The 600-character tail is not settable: both ends of a return are kept because a
 
 A hook file can still name its own cut, and it is the only way to reach a hook zrb does not ship: `"render_policy": {"tool_call_args_chars": 0}` keeps a `Write`'s content whole, and `{"tool_return_head_chars": null}` keeps returns untouched. A hook's own key wins over its own `render_policy`, and both win over the shared default. Among the built-in hooks only the memory reviewer renders a transcript at all — the recall and week-note hooks and the finish gate register their own callables and read the event themselves — so only it has a key of its own.
 
+### The model and thinking a hook runs with
+
+Every built-in hook that builds an agent runs on a model chosen for the whole deployment — the small model, or for the finish judge `ZRB_LLM_FINISH_NUDGE_MODEL`, else the run's own — with the global `ZRB_LLM_THINKING`. A deployment can give one of them a model or a thinking level of its own, because the hooks differ in what they cost and in how they behave: the memory reviewer is a large share of a deployment's spend, and a cheaper model for it alone should not move every other small-model caller.
+
+| Setting | What it moves |
+| --- | --- |
+| `ZRB_LLM_HOOK_MEMORY_REVIEWER_MODEL` | The reviewer's model, alone |
+| `ZRB_LLM_HOOK_MEMORY_REVIEWER_THINKING` | The reviewer's thinking, alone |
+| `ZRB_LLM_HOOK_FINISH_NUDGE_MODEL` | The finish judge's model, alone |
+| `ZRB_LLM_HOOK_FINISH_NUDGE_THINKING` | The finish judge's thinking, alone |
+| `ZRB_LLM_HOOK_MEMORY_WEEK_MODEL` | The week note's model, alone |
+| `ZRB_LLM_HOOK_MEMORY_WEEK_THINKING` | The week note's thinking, alone |
+
+A model key is a model string such as `ollama:mimo-v2.6-flash`; a thinking key is spelled like `ZRB_LLM_THINKING`. An empty or unset key means unset, and the hook falls back. The order, for each setting:
+
+1. The hook's own key.
+2. The value the hook's config carries: for a built-in's model that is the small model (or `ZRB_LLM_FINISH_NUDGE_MODEL` for the judge); for a hook file, the `model` and `thinking` fields above.
+3. Nothing: the model is the current run's, else `ZRB_LLM_MODEL`, and thinking is whatever `ZRB_LLM_THINKING` says.
+
+The deployment's key beats the value the hook ships with, because a built-in's model is computed from other settings rather than chosen. The memory-event-log and memory-interrupt-log hooks call no model and have no keys, and neither does memory-recall. A hook file's own hook has no declared key either: it sets `model` and `thinking` in its file.
+
+The request log (`request-*.jsonl`) names the model that answered, so a hook's row carries its own model and a cost report stays right.
+
+Thinking on or off changes a hook's behaviour a good deal: in one replay, turning thinking off made the reviewer write about 65% more often. Treat the switch as a setting to measure, not a free saving.
+
+On DeepSeek through Ollama, only off versus on changes anything. `low` and `high` produced the same thinking as the default in direct probes. Effort levels matter only for models whose API honours them, such as gpt-oss, OpenAI and Anthropic.
+
 If every name in `tools` fails to resolve — usually because their feature is off (e.g. the memory tools while `LLM_MEMORY_ENABLED` is `false`) — the hook skips its LLM call. A hook that wants no tools leaves `tools` empty and is unaffected.
 
 A runnable version of this snippet is `security-review-agent-example` in `examples/llm-hooks/.zrb/hooks.json`, shipped `enabled: false` because an agent hook on `PreToolUse` adds a model round-trip to every matching tool call.
@@ -337,7 +365,7 @@ After every completed turn, a small sub-agent reads that turn and writes what is
 
 - **On** while memory is on (`ZRB_LLM_MEMORY_ENABLED`, default on) and the reviewer is (`ZRB_LLM_MEMORY_REVIEWER_ENABLED`, default on); its hook name is `memory-reviewer`.
 - **Never a lane's Stop.** A delegated sub-agent's run ends with its own `Stop`, and the reviewer fires on `Stop` — so it is gated on `event_data.nested_run` being false, the flag the finish gate also reads. Without that gate a lane's ending would be read as if it were a turn: a transcript nobody asked it to read, a small-model call, and possibly a claim out of a sub-agent's report.
-- **Model:** the small model (`ZRB_LLM_SMALL_MODEL`, or a `/model small …` override). Set one — an unset small model falls back to your main model, which defeats the point of a cheap reviewer.
+- **Model:** the small model (`ZRB_LLM_SMALL_MODEL`, or a `/model small …` override), unless `ZRB_LLM_HOOK_MEMORY_REVIEWER_MODEL` names another, which gives the reviewer a model and `ZRB_LLM_HOOK_MEMORY_REVIEWER_THINKING` a thinking level of its own. Set one — an unset small model falls back to your main model, which defeats the point of a cheap reviewer.
 - **Tools:** `SearchMemory`, `Remember`, `Forget` (it searches before adding, so it revises a subject rather than inventing a second one), and `Read`, because the transcript's returns are cut at both ends and the file itself is the evidence; timeout 90 seconds.
 - **Claim shape:** one sentence, at most 160 characters, carrying what is true or what was decided, and the reason the turn gave. The pronoun follows the subject: `I keep the log hook outside the reviewer — a switch that stops the reviewer must not stop the record.` for a decision of the assistant's, and `The event log runs outside the reviewer, so stopping the reviewer does not stop the record.` for a fact. A fact narrated as `I` is a lie in the assistant's voice, so the pronoun bends and the reason does not. The block has no room for evidence, so the sentence carries the reason; the quote or the command's output goes in `body`, which is never injected.
 - **One pen.** A turn that called `Remember` or `Forget` leaves that call in the transcript, and the reviewer treats it as the priority item rather than a second claim to file beside it: it searches the subject and revises **that id**. Filing beside it is how one subject came to hold two files, which a later search cannot repair. The flagged turn may still show nothing durable — the reviewer answers `skip`, and that is the outside check the flag cannot buy.
@@ -373,7 +401,7 @@ A day has a claim and a handover, and a month of days cannot fit in `## Recent` 
 - Today (2026-11-10): Wrote the last-day line and deleted a dead renderer. [diary/2026-11-10.md, body 1210 chars]
 ```
 
-- **On** while memory is on and the reviewer is (`ZRB_LLM_MEMORY_ENABLED`, `ZRB_LLM_MEMORY_REVIEWER_ENABLED`); its hook name is `memory-week`. Both spend a model call on memory's behalf, and one switch stops both.
+- **On** while memory is on and the reviewer is (`ZRB_LLM_MEMORY_ENABLED`, `ZRB_LLM_MEMORY_REVIEWER_ENABLED`); its hook name is `memory-week`; `ZRB_LLM_HOOK_MEMORY_WEEK_MODEL` and `ZRB_LLM_HOOK_MEMORY_WEEK_THINKING` move its model and thinking alone. Both spend a model call on memory's behalf, and one switch stops both.
 - **Once per week, never on a schedule.** On a completed turn it asks whether the week that just ended has written days and no note. If it does, one small-model call compresses them; until then it asks and stops.
 - **Only the week that just ended.** An older gap is left alone: the block shows one note, and a call spent on a week nobody will read is how a background job becomes a bill.
 - **The material is the day claims**, with the gap counted — `3 of 7 days written`. A note that lists the days is the days again.
@@ -418,6 +446,8 @@ On by default; `ZRB_LLM_FINISH_NUDGE_ENABLED=off` turns it off. It asks the ques
 | `ZRB_LLM_FINISH_NUDGE_TIMEOUT` | `45` (seconds) | Bounds one judge run; on expiry the judge is cancelled, model request included, and the turn ends unjudged |
 | `ZRB_LLM_FINISH_NUDGE_MAX_TRACKED_TURNS` | `64` | Turns whose nudge is remembered at once; the oldest past it are dropped |
 | `ZRB_LLM_FINISH_NUDGE_MODEL` | empty | The judge's model (empty uses the run's own). A different model shares fewer of the author's blind spots |
+| `ZRB_LLM_HOOK_FINISH_NUDGE_MODEL` | empty | The judge's model, and it wins over `ZRB_LLM_FINISH_NUDGE_MODEL`; see [the model and thinking a hook runs with](#the-model-and-thinking-a-hook-runs-with) |
+| `ZRB_LLM_HOOK_FINISH_NUDGE_THINKING` | empty | The judge's thinking (empty uses `ZRB_LLM_THINKING`) |
 
 ---
 

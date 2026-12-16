@@ -390,6 +390,7 @@ async def run_llm_hook(
     output_type: type | None = None,
     read_paths: tuple[str, ...] = (),
     hook_name: str = "",
+    thinking: bool | str | None = None,
 ) -> HookResult:
     """Shared body of the prompt and agent hooks.
 
@@ -412,6 +413,10 @@ async def run_llm_hook(
     summed line and the request rows alike so `/usage` can say which hook spent
     the tokens instead of pooling every hook under one `hook_agent` row. Empty
     leaves both unnamed, which is what the line said before the field existed.
+
+    *thinking* is this hook's own thinking level, as `LLM_THINKING` spells it.
+    `None` sends no setting, so the global default `create_agent` applies stays
+    in force; any value, `False` included, overrides it for this run alone.
     """
     try:
         # lazy: heavy third-party — pydantic_ai's message types.
@@ -443,6 +448,11 @@ async def run_llm_hook(
             resolve_model=False,  # already resolved above
             yolo=auto_approve,
             **({"output_type": output_type} if output_type else {}),
+            **(
+                {"model_settings": {"thinking": thinking}}
+                if thinking is not None
+                else {}
+            ),
         )
         # A hook's agent is a nested run by definition: no user is waiting on it, and
         # the events it fires — its own prompt, its tool calls — are not the turn's.

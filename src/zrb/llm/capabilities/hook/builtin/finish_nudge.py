@@ -323,6 +323,10 @@ def create_finish_nudge_hook_config() -> AgentHookConfig:
     return AgentHookConfig(
         system_prompt=get_prompt("finish_nudge"),
         tools=_JUDGE_TOOLS,
+        # The name is how a deployment reaches this judge's own model and
+        # thinking keys (`LLM_HOOK_FINISH_NUDGE_MODEL`, `..._THINKING`); the
+        # model below is what they fall back to.
+        name=_NAME,
         model=CFG.LLM_FINISH_NUDGE_MODEL or None,
         # A hook has no approval channel: a deferred `Read` would judge
         # nothing. Its tool list is fixed to three read-only tools above.

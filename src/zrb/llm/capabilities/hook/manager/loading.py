@@ -239,6 +239,8 @@ class HookManagerLoading:
                 # reason, so the policy belongs to the hook rather than to one
                 # number every hook shares.
                 render_policy=raw_config.get("render_policy"),
+                # The hook's own thinking: a bool, or an effort such as "low".
+                thinking=raw_config.get("thinking"),
             )
             default_timeout = 60
         else:

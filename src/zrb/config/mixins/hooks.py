@@ -11,6 +11,7 @@ from zrb.config.env_field import (
     path_list,
     path_list_join,
 )
+from zrb.config.mixins.llm_core import parse_thinking_level
 from zrb.util.string.conversion import to_boolean
 
 # The per-hook cuts repeat one sentence each. Written once, so six keys cannot
@@ -26,6 +27,21 @@ _PER_HOOK_ARGS_DOC = (
     "Characters one tool call's arguments are cut to in this hook's transcript, "
     "for this hook alone, overriding {ENV_PREFIX}_LLM_HOOK_TOOL_CALL_ARGS_CHARS. "
     "Unset inherits that. Zero keeps every argument whole."
+)
+
+# The per-hook model and thinking keys, one pair per built-in hook that builds an
+# agent, repeat their sentence the same way. `zrb config explain` fills the
+# prefix in for whichever key was asked about.
+_PER_HOOK_MODEL_DOC = (
+    "Model this hook runs on, for this hook alone. Unset keeps the model the "
+    "hook ships with (usually {ENV_PREFIX}_LLM_SMALL_MODEL, else the run's "
+    "own). A deployment's setting wins over the hook's built-in choice."
+)
+_PER_HOOK_THINKING_DOC = (
+    "Thinking level this hook runs with, for this hook alone, parsed like "
+    "{ENV_PREFIX}_LLM_THINKING: 'minimal'/'low'/'medium'/'high'/'xhigh' or "
+    "'true'/'false'. Unset inherits {ENV_PREFIX}_LLM_THINKING. Only on/off is "
+    "honoured by every model; effort levels need one whose API reads them."
 )
 
 
@@ -113,4 +129,24 @@ class HooksMixin:
 
     LLM_HOOK_MEMORY_REVIEWER_TOOL_CALL_ARGS_CHARS = EnvField(
         int, nullable=True, doc=_PER_HOOK_ARGS_DOC
+    )
+
+    LLM_HOOK_MEMORY_REVIEWER_MODEL = EnvField(
+        str, nullable=True, doc=_PER_HOOK_MODEL_DOC
+    )
+
+    LLM_HOOK_MEMORY_REVIEWER_THINKING = EnvField(
+        parse_thinking_level, nullable=True, doc=_PER_HOOK_THINKING_DOC
+    )
+
+    LLM_HOOK_FINISH_NUDGE_MODEL = EnvField(str, nullable=True, doc=_PER_HOOK_MODEL_DOC)
+
+    LLM_HOOK_FINISH_NUDGE_THINKING = EnvField(
+        parse_thinking_level, nullable=True, doc=_PER_HOOK_THINKING_DOC
+    )
+
+    LLM_HOOK_MEMORY_WEEK_MODEL = EnvField(str, nullable=True, doc=_PER_HOOK_MODEL_DOC)
+
+    LLM_HOOK_MEMORY_WEEK_THINKING = EnvField(
+        parse_thinking_level, nullable=True, doc=_PER_HOOK_THINKING_DOC
     )

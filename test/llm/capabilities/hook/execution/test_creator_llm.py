@@ -7,7 +7,10 @@ import pytest
 from zrb.llm.capabilities.hook.contracts.interface import HookContext, HookResult
 from zrb.llm.capabilities.hook.contracts.schema import PromptHookConfig
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
-from zrb.llm.capabilities.hook.execution.creator import create_prompt_hook
+from zrb.llm.capabilities.hook.execution.creator import (
+    create_prompt_hook,
+    run_llm_hook,
+)
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.contracts.shared.agent_state import is_current_run_nested
 
@@ -226,3 +229,37 @@ async def test_a_failed_hook_run_does_not_leave_the_mark_behind():
 
     assert result.success is False
     assert is_current_run_nested() is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("thinking", [True, False, "low"])
+async def test_run_llm_hook_passes_thinking_to_create_agent(thinking):
+    "A hook's own thinking reaches `create_agent` as a model setting, `False` too."
+    agent_cls = _agent_returning("ok")
+    mock_config, mock_module = _patched_agent(agent_cls)
+    with mock_config as mock_resolve_model, mock_module:
+        mock_resolve_model.return_value = "resolved"
+        result = await run_llm_hook(
+            kind="agent",
+            model="fake-model",
+            system_prompt="sp",
+            user_prompt="up",
+            thinking=thinking,
+        )
+
+    assert result.success is True
+    assert agent_cls.call_args.kwargs["model_settings"] == {"thinking": thinking}
+
+
+@pytest.mark.asyncio
+async def test_run_llm_hook_leaves_thinking_absent_when_unset():
+    "Unset sends no setting, so the global `LLM_THINKING` default stays in force."
+    agent_cls = _agent_returning("ok")
+    mock_config, mock_module = _patched_agent(agent_cls)
+    with mock_config as mock_resolve_model, mock_module:
+        mock_resolve_model.return_value = "resolved"
+        await run_llm_hook(
+            kind="agent", model="fake-model", system_prompt="sp", user_prompt="up"
+        )
+
+    assert "model_settings" not in agent_cls.call_args.kwargs

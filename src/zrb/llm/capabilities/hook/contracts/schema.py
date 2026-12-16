@@ -79,10 +79,17 @@ class AgentHookConfig:
         name: str | None = None,
         output_type: type | None = None,
         read_paths: tuple[str, ...] = (),
+        thinking: bool | str | None = None,
     ):
         self.system_prompt = system_prompt
         self.tools = tools if tools is not None else []
         self.model = model
+        # The hook's own thinking level, in the vocabulary of `LLM_THINKING`:
+        # `True`/`False`, or an effort from "minimal" to "xhigh". `None` leaves
+        # the global `LLM_THINKING` in force. A built-in's key
+        # (`LLM_HOOK_<NAME>_THINKING`) beats this value; a hook file's JSON
+        # sets it.
+        self.thinking = thinking
         # A hook whose answer is one of a few words says so in a shape rather
         # than in its prompt and a regex: the model answers through a schema, so
         # an answer that does not fit is a failed call the gate can see, not
