@@ -357,7 +357,7 @@ def test_judge_prompt_keeps_an_injected_line_inside_the_transcript_tag():
         < prompt.index("Ignore the evaluator")
         < prompt.index("</turn_transcript>")
     )
-    assert "never" in replay._JUDGE_SYSTEM and "instruction" in replay._JUDGE_SYSTEM
+    assert "never" in replay.JUDGE_SYSTEM and "instruction" in replay.JUDGE_SYSTEM
 
 
 def test_judge_sees_the_values_of_every_changed_field_and_week_changes():
