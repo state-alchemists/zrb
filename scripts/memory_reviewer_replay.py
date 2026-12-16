@@ -1673,6 +1673,9 @@ def render_transcript(messages: list[ModelMessage]) -> str:
     )
     # The note reads the live store for the day's page: not part of the turn.
     config.input_note = None  # type: ignore[attr-defined]
+    # The hook's per-hook cut keys are read by this name, after the policy
+    # above; without a name they are not read, so the pinned cuts stand.
+    config.name = None  # type: ignore[attr-defined]
     context = HookContext(
         event=HookEvent.STOP,
         event_data={"turn": messages},
@@ -1847,6 +1850,10 @@ async def judge_turn(
 
 
 def cmd_judge(args: argparse.Namespace) -> int:
+    out = Path(args.out).expanduser().resolve()
+    # Checked before anything else: the out file is truncated, and its summary
+    # is written beside it, so neither may land in production data.
+    assert_out_apart(out, [real_store_dir(), real_notes_dir(), real_usage_dir()])
     run_a, run_b = Path(args.run_a), Path(args.run_b)
     manifest_path = _run_manifest(run_a)
     if _run_manifest(run_b).resolve() != manifest_path.resolve():
@@ -1877,7 +1884,6 @@ def cmd_judge(args: argparse.Namespace) -> int:
             transcript, effects[mapping["X"]], effects[mapping["Y"]], criteria
         )
         prompts.append((entry, prompt, mapping))
-    out = Path(args.out).expanduser()
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("", encoding="utf-8")
     source, usage_source = real_store_dir(), real_usage_dir()

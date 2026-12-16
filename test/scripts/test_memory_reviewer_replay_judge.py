@@ -378,3 +378,32 @@ def test_judge_sees_the_values_of_every_changed_field_and_week_changes():
     assert "tags before: ['old']" in text and "tags after:  ['new']" in text
     assert "pin before: False" in text and "pin after:  True" in text
     assert "2026-W51" in text
+
+
+def test_render_transcript_bypasses_the_reviewers_per_hook_cut_keys(monkeypatch):
+    from zrb.llm.engine.agent import hook_agent
+
+    def cut_by_name(name):
+        return {"tool_call_args_chars": 50} if name else {}
+
+    monkeypatch.setattr(hook_agent, "_hook_env_cut", cut_by_name)
+    content = "x" * 1500 + "TAILMARK"
+    write = ModelResponse(
+        parts=[ToolCallPart("Write", {"path": "a.md", "content": content}, "w1")]
+    )
+    done = ModelRequest(parts=[ToolReturnPart("Write", "ok", "w1")])
+    text = replay.render_transcript([_user("save it"), write, done, _answer()])
+    assert "TAILMARK" in text
+
+
+def test_cmd_judge_refuses_an_out_inside_the_live_store(tmp_path, monkeypatch):
+    store = tmp_path / "notes" / "memory-v1"
+    (store / "facts").mkdir(parents=True)
+    victim = store / "facts" / "user-preference.md"
+    victim.write_text("keep me", encoding="utf-8")
+    monkeypatch.setattr(replay, "real_store_dir", lambda: store)
+    monkeypatch.setattr(replay, "real_notes_dir", lambda: tmp_path / "notes")
+    monkeypatch.setattr(replay, "real_usage_dir", lambda: tmp_path / "usage")
+    with pytest.raises(SystemExit, match="refusing --out"):
+        replay.main(["judge", "a", "b", "--model", "m", "--out", str(victim)])
+    assert victim.read_text(encoding="utf-8") == "keep me"
