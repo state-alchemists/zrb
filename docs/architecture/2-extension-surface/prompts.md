@@ -53,6 +53,7 @@ The prompt is read by the model on every request, so small mistakes here cost on
 | An unknown section name is skipped, not fatal | A config typo crashes every run | `test/llm/capabilities/prompt/test_manager.py::test_unknown_section_names_are_ignored` |
 | Extra prompts given as a callable are resolved on every compose | Values captured at build time go stale | `test/llm/capabilities/prompt/test_registry.py::test_manager_resolves_callable_each_compose` |
 | A sub-agent inherits no main-agent sections unless it asks | Every sub-agent silently takes on the main persona | `test/llm/orchestration/subagent/manager/test_manager_building.py::test_sub_agent_manager_without_inherit_sections_skips_inheritance` |
+| A bundled agent inherits only the sections that fit its role: none takes `persona` or `example`, and the read-only ones take `principle` alone | A reviewer told it is the main assistant, to make the change, and to ask the user it cannot reach | `test/llm/orchestration/subagent/manager/test_manager_loading.py::test_a_bundled_agent_inherits_only_what_fits_its_role` |
 
 ## Realization
 

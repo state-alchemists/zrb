@@ -392,3 +392,30 @@ def test_loader_plain_md_only_inside_agents_dir(manager, tmp_path):
 def test_loader_scan_of_missing_directory_does_not_raise(manager):
     """Scanning a non-existent directory logs and moves on."""
     manager.scan(["/non/existent/agent/dir"])
+
+
+@pytest.mark.parametrize(
+    "folder, name, expected",
+    [
+        ("agents", "code-reviewer", ["principle"]),
+        ("agents", "researcher", ["principle"]),
+        ("core_agents", "generalist", ["principle", "workflow", "profile"]),
+    ],
+)
+def test_a_bundled_agent_inherits_only_what_fits_its_role(
+    manager, folder, name, expected
+):
+    """A bundled agent's body names its own role and reports to the parent.
+
+    `persona` would give it a second "You are" and `example` shows a user being
+    asked and files being edited, so none inherits either; a read-only agent
+    takes no `workflow` or `profile` either, which tell it to make the change
+    and delegate. The generalist writes, so it keeps those two.
+    """
+    import zrb.llm_plugin
+
+    root = zrb.llm_plugin.__path__[0]
+    manager.scan([f"{root}/{folder}"])
+    agent = manager.get_agent_definition(name)
+    assert agent is not None
+    assert agent.inherit_sections == expected
