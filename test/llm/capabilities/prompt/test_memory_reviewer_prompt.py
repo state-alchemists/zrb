@@ -85,6 +85,7 @@ def test_the_prompt_asks_the_turn_before_it_skips():
     assert "Did a loop your note names close, move, or get put off?" in text
     assert "Did the turn leave something owed" in text
     assert "Did the user correct the assistant" in text
+    assert "the loop does not stand in for that fact: write both" in text
 
 
 def test_the_prompt_opens_and_moves_a_loop():

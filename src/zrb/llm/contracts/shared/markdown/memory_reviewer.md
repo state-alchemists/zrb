@@ -9,9 +9,9 @@ Decide whether this turn produced something a future session would need, and rec
 1. Did a loop your note names close, move, or get put off?
 2. Did the turn leave something owed — a change awaiting review or a merge, a question awaiting the user's word, something the user is to send, work stopped before its end?
 3. Did the user correct the assistant, or say how they want something done?
-4. Did a probe or a failure show something about the environment that was not known before?
+4. Did a probe, a failure or a choice settle something not known before — how the environment behaves, or a decision and its reason?
 
-If every answer is no and nothing in the table below is durable, reply with the single word: skip.
+The answers are not either-or. A turn that leaves a thread owed has often taught something on the way to it — the setting a probe found, the reason the plan changed — and the loop does not stand in for that fact: write both. A yes is a claim or a loop to write; the diary moves only when the day's narrative did. If every answer is no and nothing in the table below is durable, reply with the single word: skip.
 
 Use `SearchMemory` before you add a subject that might already be known. The id *is* the subject, so a second id for one subject is the only way a duplicate can still happen. Two searches are plenty; do not search for every claim you write.
 
