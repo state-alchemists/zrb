@@ -75,3 +75,56 @@ def test_the_prompt_says_a_full_day_is_written_back():
     assert 'body_mode="w"' in text
     assert "drop the weakest paragraph" in text
     assert "under that point, not merely under the page's cap" in text
+
+
+def test_the_prompt_asks_the_turn_before_it_skips():
+    """Skipping was the reviewer's starting point, and the judge found loops and
+    corrections missed on almost half the turns. The check names each of them."""
+    text = get_prompt("memory_reviewer")
+    assert "an answer you reach, not one you start from" in text
+    assert "Did a loop your note names close, move, or get put off?" in text
+    assert "Did the turn leave something owed" in text
+    assert "Did the user correct the assistant" in text
+    assert "the loop does not stand in for that fact: write both" in text
+
+
+def test_the_prompt_opens_and_moves_a_loop():
+    """A loop's claim that still names the old state reads as true. Editing only
+    the reason leaves it so, and a thread the user put off is not done."""
+    text = get_prompt("memory_reviewer")
+    assert "Open one when the turn leaves a thread hanging" in text
+    assert "is open, not done" in text
+    assert "rewrite its claim under the same id" in text
+    assert "changing only its `reason` leaves it wrong" in text
+
+
+def test_the_prompt_keeps_motive_and_pronoun_out_of_the_record():
+    text = get_prompt("memory_reviewer")
+    assert "A motive, a habit or a feeling the turn did not show is invented" in text
+    assert "a name is not evidence of one" in text
+
+
+def test_the_prompt_holds_a_yes_to_the_turn_evidence():
+    """The assistant's own account is not a source, and a skipped turn writes
+    no diary paragraph or handover either."""
+    text = get_prompt("memory_reviewer")
+    assert "A yes still has to be shown in the turn" in text
+    assert "The assistant's own account of what happened is not evidence" in text
+    assert "with no diary paragraph and no handover change" in text
+
+
+def test_the_prompt_batches_the_writes_to_save_rounds():
+    """A write round re-reads the whole transcript; a long body buys nothing."""
+    text = get_prompt("memory_reviewer")
+    assert "Make all your writes in one response" in text
+    assert "Each extra round re-reads the whole transcript" in text
+    assert "Keep `body` to the quote or the command line that proves the claim" in text
+
+
+def test_a_loop_moves_only_on_the_turn_evidence():
+    """A loop the turn only mentions is not rewritten or unpinned, and a
+    merge the transcript does not show is never recorded."""
+    text = get_prompt("memory_reviewer")
+    assert "A loop moves only when the turn shows its state changed" in text
+    assert "do not rewrite it, unpin it, or change only its timestamp" in text
+    assert "Never record a merge, a close or a state change" in text
