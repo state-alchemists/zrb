@@ -9,11 +9,11 @@ same turns, so a baseline run and a variant run can be compared turn by turn.
 Usage::
 
     python scripts/memory_reviewer_replay.py sample --n 50 --seed 0 --out m.json
-    python scripts/memory_reviewer_replay.py run --manifest m.json --out runs/base
-    python scripts/memory_reviewer_replay.py run --manifest m.json --out runs/lean \\
+    python scripts/memory_reviewer_replay.py run --manifest m.json --out ~/memrev/base
+    python scripts/memory_reviewer_replay.py run --manifest m.json --out ~/memrev/lean \\
         --model mimo-v2.6-flash --prompt /tmp/lean_reviewer.md \\
         --env ZRB_LLM_HOOK_MEMORY_REVIEWER_TOOL_CALL_ARGS_CHARS=500
-    python scripts/memory_reviewer_replay.py compare runs/base runs/lean
+    python scripts/memory_reviewer_replay.py compare ~/memrev/base ~/memrev/lean
 
 Run it from a checkout with ``PYTHONPATH=src`` so the checkout's reviewer is the
 one measured, not an installed copy.
@@ -798,9 +798,23 @@ def replay_turn(
             command += ["--model", options["model"]]
         if options["prompt"]:
             command += ["--prompt", options["prompt"]]
-        proc = subprocess.run(
-            command, env=env, capture_output=True, text=True, timeout=options["timeout"]
-        )
+        try:
+            proc = subprocess.run(
+                command,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=options["timeout"],
+            )
+        except subprocess.TimeoutExpired:
+            # `run` has already killed and reaped the worker.
+            result.update(
+                ok=False,
+                timed_out=True,
+                error=f"worker timed out after {options['timeout']} s",
+                wall_s=round(time.monotonic() - began, 1),
+            )
+            return result
         outcome_path = work / "outcome.json"
         if proc.returncode != 0 or not outcome_path.exists():
             raise RuntimeError(
@@ -1003,6 +1017,24 @@ def assert_isolated(work: Path) -> None:
         raise SystemExit("isolation failure: memory git is enabled")
 
 
+def assert_unreadable(work: Path, read_paths: "list[str] | tuple[str, ...]") -> None:
+    """Refuse to run if the reviewer's `Read` could open the copied store.
+
+    Production's reviewer cannot `Read` its store, which sits outside every
+    writable root. A run directory under the checkout or the temp directory
+    would put the copy inside one, so the run stops instead of replaying a
+    reviewer with access the live one does not have.
+    """
+    work_root = os.path.realpath(work)
+    for path in read_paths or ():
+        root = os.path.realpath(os.path.expanduser(path))
+        if os.path.commonpath([work_root, root]) == root:
+            raise SystemExit(
+                f"isolation failure: the reviewer can Read {work_root} through "
+                f"{root}; pass an --out outside the checkout and the temp directory"
+            )
+
+
 def cmd_worker(args: argparse.Namespace) -> int:
     work = Path(args.work)
     assert_isolated(work)
@@ -1024,6 +1056,7 @@ def cmd_worker(args: argparse.Namespace) -> int:
     # the copied store would replay a reviewer that does not exist.
     hook = create_memory_reviewer_hook_config()
     agent_config = hook.config
+    assert_unreadable(work, agent_config.read_paths)  # type: ignore[attr-defined]
     if args.model:
         agent_config.model = args.model  # type: ignore[attr-defined]
     if args.prompt:

@@ -412,3 +412,66 @@ def test_summarize_reports_cold_cost_and_withholds_it_when_missing():
     assert summary["cost_per_review"] == pytest.approx(0.01)
     missing = replay.summarize([_result("a", cold_cost=None)])
     assert missing["cold_cost_per_review"] is None
+
+
+# --- isolation of the reviewer's reads -----------------------------------------
+
+
+def test_assert_unreadable_refuses_a_work_dir_inside_a_read_root(tmp_path):
+    work = tmp_path / "run" / "work" / "replay-x"
+    work.mkdir(parents=True)
+    with pytest.raises(SystemExit, match="can Read"):
+        replay.assert_unreadable(work, [str(tmp_path)])
+
+
+def test_assert_unreadable_allows_a_work_dir_outside_every_read_root(tmp_path):
+    work = tmp_path / "run" / "work"
+    work.mkdir(parents=True)
+    elsewhere = tmp_path / "checkout"
+    elsewhere.mkdir()
+    replay.assert_unreadable(work, [str(elsewhere)])
+    replay.assert_unreadable(work, ())
+
+
+# --- timeouts --------------------------------------------------------------------
+
+
+def test_replay_turn_reports_a_worker_timeout_as_timed_out(tmp_path, monkeypatch):
+    import subprocess
+
+    def expire(command, **kwargs):
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr(replay, "load_turn_messages", lambda path, entry: [])
+    monkeypatch.setattr(
+        replay,
+        "turn_clock",
+        lambda messages, clock, anchor: {"turn_started_at": "", "turn_ended_at": ""},
+    )
+    monkeypatch.setattr(replay.subprocess, "run", expire)
+    snapshot = tmp_path / "snapshot"
+    snapshot.mkdir()
+    (tmp_path / "run" / "work").mkdir(parents=True)
+    entry = {
+        "id": "turn-1",
+        "session": "s",
+        "category": "chat",
+        "tool_calls": 0,
+        "prompt_preview": "",
+    }
+    options = {
+        "env": {},
+        "clock": "now",
+        "anchor": None,
+        "model": "",
+        "prompt": "",
+        "timeout": 1,
+        "keep_stores": False,
+    }
+    result = replay.replay_turn(
+        entry, tmp_path / "m.json", tmp_path / "run", snapshot, options
+    )
+    assert result["timed_out"] is True
+    assert result["ok"] is False
+    assert "timed out" in result["error"]
+    assert replay.summarize([result])["timed_out"] == 1

@@ -43,10 +43,10 @@ The [memory reviewer](../technical-specs/llm-memory.md) is a Stop hook that re-r
 ```bash
 export PYTHONPATH=src   # measure this checkout's reviewer, not an installed one
 python scripts/memory_reviewer_replay.py sample --n 50 --seed 0 --out m.json
-python scripts/memory_reviewer_replay.py run --manifest m.json --out runs/base
-python scripts/memory_reviewer_replay.py run --manifest m.json --out runs/lean \
+python scripts/memory_reviewer_replay.py run --manifest m.json --out ~/memrev/base
+python scripts/memory_reviewer_replay.py run --manifest m.json --out ~/memrev/lean \
     --model <model> --prompt lean_reviewer.md --env KEY=VAL
-python scripts/memory_reviewer_replay.py compare runs/base runs/lean
+python scripts/memory_reviewer_replay.py compare ~/memrev/base ~/memrev/lean
 ```
 
 - `sample` picks completed turns from `~/.zrb/llm-history` (read-only), stratified into chat, light and tool-heavy turns, skipping slash commands and injected prompts. The manifest freezes each turn next to it, with a hash, so every replay runs the same turn.
