@@ -14,6 +14,8 @@ Usage::
         --model mimo-v2.6-flash --prompt /tmp/lean_reviewer.md \\
         --env ZRB_LLM_HOOK_MEMORY_REVIEWER_TOOL_CALL_ARGS_CHARS=500
     python scripts/memory_reviewer_replay.py compare ~/memrev/base ~/memrev/lean
+    python scripts/memory_reviewer_replay.py judge ~/memrev/base ~/memrev/lean \
+        --model ollama:deepseek-v4-pro:cloud --out ~/memrev/judge.jsonl
 
 Run it from a checkout with ``PYTHONPATH=src`` so the checkout's reviewer is the
 one measured, not an installed copy.
@@ -46,6 +48,11 @@ the way a review would warm it, and is the comparable number. And two identical
 runs already differ in what they write, so judge a variant against a
 base-versus-base noise floor, not against zero.
 
+``judge`` asks an LLM to read each turn's transcript and the two runs' memory
+effects, with the sides shuffled per turn, and say which run recorded the more
+useful memory. The fact-level ``compare`` is too noisy for that: two identical
+runs disagree on written facts on about half the turns.
+
 The clock the reviewer is told (``--clock now``, the default) is the present, so
 the day's diary in the snapshot is the page the reviewer would meet in
 production; ``--clock turn`` replays the turn's own timestamps instead.
@@ -71,7 +78,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Literal
 
+from pydantic import BaseModel
 from pydantic_ai.messages import (
     ModelMessage,
     ModelMessagesTypeAdapter,
@@ -1416,6 +1425,430 @@ def cmd_compare(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- judge -------------------------------------------------------------------
+
+# The sections of the reviewer's own prompt the judge is held to: what is worth
+# recording, and what is never allowed. Read from the shipped prompt, so the
+# judge's criteria follow the reviewer's.
+_CRITERIA_SECTIONS = ("What to record", "Never")
+
+_JUDGE_SYSTEM = "You are a careful, impartial evaluator of a memory reviewer's work."
+
+_JUDGE_INSTRUCTIONS = """\
+# Task
+
+A memory reviewer re-reads one finished conversation turn and decides what to \
+write into the assistant's long-term memory. Two reviewers (X and Y) read the \
+same turn. Below are the turn's transcript and what each did to memory. Judge \
+each against the transcript, then say which did better.
+
+The reviewer's job is to record only durable things a future session needs: a \
+preference, correction or convention the user stated; an environment fact that \
+cost effort to discover; a decision and its reason; a thread left open. \
+Recording nothing is often the right answer. Writing less is not a virtue by \
+itself, and neither is writing more: judge each write against the transcript.
+
+These are the criteria the reviewer was given:
+
+{criteria}
+
+# Report, for each side
+
+- `missed`: durable things in the transcript that this side failed to record. \
+One short item each. Do not list a thing the criteria say to skip.
+- `wrong`: claims not supported by the transcript, or misattributed (for \
+example text the system wrote, filed as the user's words). One short item each.
+- `needless`: writes with no durable value, or rewrites that did not improve an \
+existing claim. One short item each.
+- `diary_ok`: true if the diary or handover edit, when there is one, is accurate \
+and not log-like (a sentence that could be a log line is not a diary line). \
+True when the side made no diary edit.
+
+Then give `better`: "X", "Y" or "tie", and `reason` in one sentence. If both \
+recorded the same thing in different words, or both recorded nothing durable, \
+that is a tie. A side that wrote nothing is better than one that wrote a wrong \
+or needless claim, and worse than one that recorded something durable the other \
+missed. Do not prefer a side for its position or its length.
+"""
+
+
+class SideReview(BaseModel):
+    """The judge's findings about one side's memory effects."""
+
+    missed: list[str]
+    wrong: list[str]
+    needless: list[str]
+    diary_ok: bool
+
+
+class JudgeVerdict(BaseModel):
+    """What the judge returns for one turn; X and Y are the shuffled sides."""
+
+    x: SideReview
+    y: SideReview
+    better: Literal["X", "Y", "tie"]
+    reason: str
+
+
+def extract_sections(markdown: str, titles: "tuple[str, ...]") -> str:
+    """The `## <title>` sections of *markdown* named in *titles*, verbatim."""
+    parts: list[str] = []
+    keep = False
+    for line in markdown.splitlines():
+        if line.startswith("## "):
+            keep = line[3:].strip() in titles
+        if keep:
+            parts.append(line)
+    return "\n".join(parts).strip()
+
+
+def reviewer_criteria() -> str:
+    """The reviewer's own "What to record" table and "Never" list."""
+    # lazy: heavy third-party (reads CFG to fill the prompt's placeholders)
+    from zrb.llm.contracts.shared.prompt_text import get_prompt
+
+    criteria = extract_sections(get_prompt("memory_reviewer"), _CRITERIA_SECTIONS)
+    if not criteria:
+        raise SystemExit("the reviewer prompt has no 'What to record' section")
+    return criteria
+
+
+def side_mapping(turn_id: str, seed: int) -> dict[str, str]:
+    """Which run is X for this turn: a seeded coin per turn, so it is stable.
+
+    Seeded on the turn too, so a `--limit` or a different set of turns does not
+    move the sides of the turns that remain.
+    """
+    x_is_a = random.Random(f"{seed}:{turn_id}").random() < 0.5
+    return {"X": "A", "Y": "B"} if x_is_a else {"X": "B", "Y": "A"}
+
+
+def format_effects_for_judge(effects: dict | None) -> str:
+    """A side's memory effects, with what a judge needs to weigh a rewrite."""
+    if effects is None:
+        return "(no result)"
+    lines: list[str] = []
+    for fact in effects["facts_added"]:
+        lines.append(f"+ added [{fact['kind']}] {fact['id']}: {fact['claim']}")
+    for fact in effects["facts_changed"]:
+        lines.append(
+            f"~ changed [{fact['kind']}] {fact['id']} ({', '.join(fact['fields'])})\n"
+            f"    before: {fact['claim_before']}\n    after:  {fact['claim']}"
+        )
+    for fact in effects["facts_forgotten"]:
+        lines.append(
+            f"- forgot [{fact['kind']}] {fact['id']}, reason "
+            f"{fact['reason']!r}: {fact['claim']}"
+        )
+    for fact_id in effects.get("facts_touched", ()):
+        lines.append(f"= rewrote {fact_id} with nothing changed but the time")
+    for day in effects["diary"]:
+        lines.append(f"# diary {day['day']} ({day['action']})")
+        body = day.get("body")
+        if isinstance(body, dict):
+            lines.append(f"    body {body['mode']}: {body['text']}")
+        elif body:
+            lines.append(f"    body: {body}")
+        if day.get("claim_before") is not None:
+            lines.append(f"    claim before: {day['claim_before']}")
+        if day.get("claim"):
+            lines.append(f"    claim: {day['claim']}")
+        if day.get("handover_before"):
+            lines.append(f"    handover before: {day['handover_before']}")
+        if day.get("handover"):
+            lines.append(f"    handover: {day['handover']}")
+        if day.get("retired"):
+            lines.append("    (retired)")
+    return "\n".join(lines) or "(nothing written)"
+
+
+def build_judge_prompt(
+    transcript: str, effects_x: dict | None, effects_y: dict | None, criteria: str
+) -> str:
+    """The one prompt a turn is judged from: instructions, transcript, two sides."""
+    return "\n\n".join(
+        [
+            _JUDGE_INSTRUCTIONS.format(criteria=criteria),
+            "# The turn transcript, as the reviewer saw it\n\n" + transcript,
+            "# What X did to memory\n\n" + format_effects_for_judge(effects_x),
+            "# What Y did to memory\n\n" + format_effects_for_judge(effects_y),
+        ]
+    )
+
+
+def render_transcript(messages: list[ModelMessage]) -> str:
+    """The turn as the reviewer's hook renders it for the reviewer."""
+    # lazy: heavy third-party (the hook's own renderer, so the judge reads what
+    # the reviewer read)
+    from zrb.llm.capabilities.hook.builtin.memory_reviewer import (
+        create_memory_reviewer_hook_config,
+    )
+    from zrb.llm.capabilities.hook.contracts.interface import HookContext
+    from zrb.llm.capabilities.hook.contracts.types import HookEvent
+    from zrb.llm.engine.agent.hook_agent import _agent_hook_input
+
+    config = create_memory_reviewer_hook_config().config
+    # The note reads the live store for the day's page: not part of the turn.
+    config.input_note = None  # type: ignore[attr-defined]
+    context = HookContext(
+        event=HookEvent.STOP,
+        event_data={"turn": messages},
+        cwd=os.getcwd(),
+        hook_event_name=HookEvent.STOP.value,
+    )
+    return _agent_hook_input(context, config)  # type: ignore[arg-type]
+
+
+def map_verdict(verdict: dict, mapping: dict[str, str]) -> dict:
+    """The verdict with X and Y turned back into the runs they were: A and B."""
+    sides = {mapping["X"]: verdict["x"], mapping["Y"]: verdict["y"]}
+    better = verdict["better"]
+    return {
+        "A": sides["A"],
+        "B": sides["B"],
+        "better": better if better == "tie" else mapping[better],
+        "reason": verdict["reason"],
+    }
+
+
+def judge_cost(usage: dict, model: str) -> float | None:
+    """The bill for a judge call, priced the way a review's requests are."""
+    return request_cost({**usage, "model": model})
+
+
+def _tally(rows: list[dict]) -> dict:
+    count = len(rows)
+
+    def mean(side: str, key: str) -> float | None:
+        if not count:
+            return None
+        return round(sum(len(r["mapped"][side][key]) for r in rows) / count, 3)
+
+    def rate(side: str) -> float | None:
+        if not count:
+            return None
+        return round(sum(1 for r in rows if r["mapped"][side]["diary_ok"]) / count, 3)
+
+    def wins(label: str) -> int:
+        return sum(1 for r in rows if r["mapped"]["better"] == label)
+
+    return {
+        "turns": count,
+        "A": {
+            "missed": mean("A", "missed"),
+            "wrong": mean("A", "wrong"),
+            "needless": mean("A", "needless"),
+            "diary_ok_rate": rate("A"),
+        },
+        "B": {
+            "missed": mean("B", "missed"),
+            "wrong": mean("B", "wrong"),
+            "needless": mean("B", "needless"),
+            "diary_ok_rate": rate("B"),
+        },
+        "a_wins": wins("A"),
+        "b_wins": wins("B"),
+        "ties": wins("tie"),
+    }
+
+
+def summarize_judgements(rows: list[dict]) -> dict:
+    """Per-run means, wins, and the judge's cost, overall and by category."""
+    judged = [r for r in rows if r.get("mapped")]
+    # A failed call has no usage to price, so it adds nothing.
+    costs = [r["judge"].get("cost") for r in rows if "judge" in r]
+    categories = sorted({r["category"] for r in judged})
+    return {
+        **_tally(judged),
+        "by_category": {
+            name: _tally([r for r in judged if r["category"] == name])
+            for name in categories
+        },
+        "failed": [
+            {"id": r["id"], "error": r.get("error")} for r in rows if r.get("error")
+        ],
+        "judge_input_tokens": sum(
+            r.get("judge", {}).get("input_tokens", 0) for r in rows
+        ),
+        "judge_output_tokens": sum(
+            r.get("judge", {}).get("output_tokens", 0) for r in rows
+        ),
+        # One unpriced call withholds the total, as it does for a review's cost.
+        "judge_cost": (
+            None if any(c is None for c in costs) else round(sum(costs), 6)  # type: ignore
+        ),
+    }
+
+
+def format_judge_summary(summary: dict, run_a: str, run_b: str) -> str:
+    def line(label: str, tally: dict) -> list[str]:
+        a, b = tally["A"], tally["B"]
+        return [
+            f"{label}: {tally['turns']} turns; A wins {tally['a_wins']}, "
+            f"B wins {tally['b_wins']}, ties {tally['ties']}",
+            f"    A missed {a['missed']} wrong {a['wrong']} needless {a['needless']} "
+            f"diary_ok {a['diary_ok_rate']}",
+            f"    B missed {b['missed']} wrong {b['wrong']} needless {b['needless']} "
+            f"diary_ok {b['diary_ok_rate']}",
+        ]
+
+    out = [f"# Judge: A={run_a}  B={run_b}", ""]
+    out += line("all", summary)
+    for name, tally in summary["by_category"].items():
+        out += line(name, tally)
+    if summary["failed"]:
+        out.append(f"{len(summary['failed'])} turn(s) failed: {summary['failed']}")
+    cost = summary["judge_cost"]
+    out.append(
+        f"judge cost: {'?' if cost is None else f'${cost:.5f}'} "
+        f"({summary['judge_input_tokens']} in, {summary['judge_output_tokens']} out)"
+    )
+    return "\n".join(out)
+
+
+def _run_manifest(run_dir: Path) -> Path:
+    config = json.loads((run_dir / "config.json").read_text(encoding="utf-8"))
+    return Path(config["manifest"])
+
+
+async def judge_prompt(prompt: str, model: str, timeout: int) -> tuple[dict, dict]:
+    """One judge call, in this process: (verdict as a dict, usage as a dict).
+
+    The model is resolved and the agent built the way a hook's is
+    (`run_llm_hook`), so any name the reviewer's `--model` takes works here too.
+    No tools, no memory store.
+    """
+    # lazy: heavy third-party (the model resolver and the agent factory)
+    from zrb.llm.contracts.config.model_resolver import resolve_configured_model
+    from zrb.llm.engine.agent.common import create_agent
+
+    agent = create_agent(
+        model=resolve_configured_model(model),
+        system_prompt=_JUDGE_SYSTEM,
+        tools=[],
+        output_type=JudgeVerdict,
+        resolve_model=False,
+        yolo=True,
+    )
+    result = await asyncio.wait_for(agent.run(prompt), timeout=timeout)
+    # A property in current pydantic-ai, a method in older releases.
+    usage = result.usage if not callable(result.usage) else result.usage()
+    return result.output.model_dump(), {
+        "input_tokens": usage.input_tokens,
+        "cache_read_tokens": usage.cache_read_tokens,
+        "output_tokens": usage.output_tokens,
+        "requests": usage.requests,
+    }
+
+
+async def judge_turn(
+    entry: dict,
+    prompt: str,
+    mapping: dict[str, str],
+    model: str,
+    timeout: int,
+    semaphore: asyncio.Semaphore,
+) -> dict:
+    """Judge one turn and return its JSONL row; a failure is a row, not a raise."""
+    row: dict = {"id": entry["id"], "category": entry["category"], "mapping": mapping}
+    async with semaphore:
+        try:
+            verdict, usage = await judge_prompt(prompt, model, timeout)
+        except Exception as exc:  # noqa: BLE001 -- one bad turn must not stop the run
+            row["error"] = f"{type(exc).__name__}: {exc}"
+            return row
+    row["verdict"] = verdict
+    row["mapped"] = map_verdict(verdict, mapping)
+    row["judge"] = {**usage, "cost": judge_cost(usage, model)}
+    return row
+
+
+def cmd_judge(args: argparse.Namespace) -> int:
+    run_a, run_b = Path(args.run_a), Path(args.run_b)
+    manifest_path = _run_manifest(run_a)
+    if _run_manifest(run_b).resolve() != manifest_path.resolve():
+        raise SystemExit("the two runs replayed different manifests")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    by_id = {entry["id"]: entry for entry in manifest["turns"]}
+    _, results_a = load_run(run_a)
+    _, results_b = load_run(run_b)
+    shared = [
+        turn_id
+        for turn_id in sorted(set(results_a) & set(results_b))
+        if results_a[turn_id].get("ok") and results_b[turn_id].get("ok")
+    ]
+    if args.limit:
+        shared = shared[: args.limit]
+    PRICES.update(parse_prices(args.price))
+    criteria = reviewer_criteria()
+    prompts: list[tuple[dict, str, dict[str, str]]] = []
+    for turn_id in shared:
+        entry = by_id[turn_id]
+        mapping = side_mapping(turn_id, args.seed)
+        effects = {
+            "A": results_a[turn_id]["effects"],
+            "B": results_b[turn_id]["effects"],
+        }
+        transcript = render_transcript(load_turn_messages(manifest_path, entry))
+        prompt = build_judge_prompt(
+            transcript, effects[mapping["X"]], effects[mapping["Y"]], criteria
+        )
+        prompts.append((entry, prompt, mapping))
+    out = Path(args.out).expanduser()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("", encoding="utf-8")
+    source, usage_source = real_store_dir(), real_usage_dir()
+    before = fingerprint(source, usage_source)
+    rows: list[dict] = []
+
+    async def run_all() -> None:
+        semaphore = asyncio.Semaphore(max(1, args.concurrency))
+
+        async def one(entry: dict, prompt: str, mapping: dict[str, str]) -> None:
+            row = await judge_turn(
+                entry, prompt, mapping, args.model, args.timeout, semaphore
+            )
+            rows.append(row)
+            with out.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+            cost = row.get("judge", {}).get("cost")
+            print(
+                f"[{len(rows)}/{len(prompts)}] {row['id']}: "
+                + (
+                    f"better={row['mapped']['better']} "
+                    f"cost={'?' if cost is None else f'${cost:.5f}'}"
+                    if "mapped" in row
+                    else f"ERROR {row['error'][:100]}"
+                ),
+                flush=True,
+            )
+
+        await asyncio.gather(*(one(*item) for item in prompts))
+
+    asyncio.run(run_all())
+    rows.sort(key=lambda r: r["id"])
+    out.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
+        encoding="utf-8",
+    )
+    after = fingerprint(source, usage_source)
+    summary = summarize_judgements(rows)
+    summary["real_store_changed"] = _store_moved(before, after)
+    summary["real_usage_changed"] = before["usage"] != after["usage"]
+    summary_path = out.with_name(out.stem + ".summary.json")
+    summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(format_judge_summary(summary, args.run_a, args.run_b))
+    print(f"summary -> {summary_path}")
+    if summary["real_store_changed"]:
+        print(
+            "ERROR: the real memory store changed during the judge run; the judge "
+            "writes nothing, so something else did",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
 # --- entry point -------------------------------------------------------------
 
 
@@ -1469,6 +1902,24 @@ def build_parser() -> argparse.ArgumentParser:
     compare.add_argument("run_b")
     compare.add_argument("--all", action="store_true", help="list turns that match too")
     compare.set_defaults(func=cmd_compare)
+
+    judge = sub.add_parser("judge", help="have an LLM compare two runs turn by turn")
+    judge.add_argument("run_a")
+    judge.add_argument("run_b")
+    judge.add_argument("--model", required=True)
+    judge.add_argument("--out", required=True, help="JSONL, one line per turn")
+    judge.add_argument("--limit", type=int, default=0)
+    judge.add_argument("--seed", type=int, default=0, help="seeds which run is X")
+    judge.add_argument("--concurrency", type=int, default=4)
+    judge.add_argument("--timeout", type=int, default=300, help="per-turn seconds")
+    judge.add_argument(
+        "--price",
+        action="append",
+        default=[],
+        metavar="MODEL=IN,CACHED,OUT",
+        help="USD per 1M tokens for a model the built-in table lacks",
+    )
+    judge.set_defaults(func=cmd_judge)
 
     worker = sub.add_parser("_worker", help=argparse.SUPPRESS)
     worker.add_argument("--work", required=True)
