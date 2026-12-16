@@ -44,6 +44,22 @@ _PER_HOOK_THINKING_DOC = (
     "honoured by every model; effort levels need one whose API reads them."
 )
 
+# The timeout keys share one consequence, so the sentence is written once.
+_PER_HOOK_TIMEOUT_DOC = (
+    "Seconds this hook may run before it is cancelled, for this hook alone. "
+    "Raise it when moving the hook to a slower model: a run that times out "
+    "records nothing. A larger value also makes quitting `zrb llm chat` wait "
+    "longer while the hook is still running, because shutdown waits an agent "
+    "hook's own timeout before cancelling it. A positive whole number. "
+)
+
+
+def parse_positive_int(raw: str) -> int:
+    value = int(raw)
+    if value <= 0:
+        raise ValueError(f"expected a positive whole number, got {value}")
+    return value
+
 
 class HooksMixin:
     ENV_PREFIX: str
@@ -56,6 +72,8 @@ class HooksMixin:
         self.DEFAULT_LLM_HOOKS: str = ""
         self.DEFAULT_LLM_HOOK_TOOL_RETURN_HEAD_CHARS: str = "600"
         self.DEFAULT_LLM_HOOK_TOOL_CALL_ARGS_CHARS: str = "2000"
+        self.DEFAULT_LLM_HOOK_MEMORY_REVIEWER_TIMEOUT: str = "90"
+        self.DEFAULT_LLM_HOOK_MEMORY_WEEK_TIMEOUT: str = "60"
         super().__init__()
 
     HOOKS_ENABLED = EnvField(
@@ -139,6 +157,10 @@ class HooksMixin:
         parse_thinking_level, nullable=True, doc=_PER_HOOK_THINKING_DOC
     )
 
+    LLM_HOOK_MEMORY_REVIEWER_TIMEOUT = EnvField(
+        parse_positive_int, doc=_PER_HOOK_TIMEOUT_DOC + "Default: 90."
+    )
+
     LLM_HOOK_FINISH_NUDGE_MODEL = EnvField(str, nullable=True, doc=_PER_HOOK_MODEL_DOC)
 
     LLM_HOOK_FINISH_NUDGE_THINKING = EnvField(
@@ -149,4 +171,8 @@ class HooksMixin:
 
     LLM_HOOK_MEMORY_WEEK_THINKING = EnvField(
         parse_thinking_level, nullable=True, doc=_PER_HOOK_THINKING_DOC
+    )
+
+    LLM_HOOK_MEMORY_WEEK_TIMEOUT = EnvField(
+        parse_positive_int, doc=_PER_HOOK_TIMEOUT_DOC + "Default: 60."
     )
