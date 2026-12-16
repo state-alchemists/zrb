@@ -75,3 +75,29 @@ def test_the_prompt_says_a_full_day_is_written_back():
     assert 'body_mode="w"' in text
     assert "drop the weakest paragraph" in text
     assert "under that point, not merely under the page's cap" in text
+
+
+def test_the_prompt_asks_the_turn_before_it_skips():
+    """Skipping was the reviewer's starting point, and the judge found loops and
+    corrections missed on almost half the turns. The check names each of them."""
+    text = get_prompt("memory_reviewer")
+    assert "an answer you reach, not one you start from" in text
+    assert "Did a loop your note names close, move, or get put off?" in text
+    assert "Did the turn leave something owed" in text
+    assert "Did the user correct the assistant" in text
+
+
+def test_the_prompt_opens_and_moves_a_loop():
+    """A loop's claim that still names the old state reads as true. Editing only
+    the reason leaves it so, and a thread the user put off is not done."""
+    text = get_prompt("memory_reviewer")
+    assert "Open one when the turn leaves a thread hanging" in text
+    assert "is open, not done" in text
+    assert "rewrite its claim under the same id" in text
+    assert "changing only its `reason` leaves it wrong" in text
+
+
+def test_the_prompt_keeps_motive_and_pronoun_out_of_the_record():
+    text = get_prompt("memory_reviewer")
+    assert "A motive, a habit or a feeling the turn did not show is invented" in text
+    assert "a name is not evidence of one" in text
