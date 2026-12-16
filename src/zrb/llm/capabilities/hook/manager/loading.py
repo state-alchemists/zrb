@@ -8,6 +8,7 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from zrb.config.mixins.llm_core import parse_thinking_level
 from zrb.llm.capabilities.hook.contracts.schema import (
     AgentHookConfig,
     CommandHookConfig,
@@ -239,6 +240,10 @@ class HookManagerLoading:
                 # reason, so the policy belongs to the hook rather than to one
                 # number every hook shares.
                 render_policy=raw_config.get("render_policy"),
+                # The hook's own thinking: a bool, or an effort such as "low",
+                # spelled as `ZRB_LLM_THINKING` is, so "false" means off. A
+                # value that is neither fails the load here, not every run.
+                thinking=_hook_thinking(raw_config.get("thinking")),
             )
             default_timeout = 60
         else:
@@ -317,3 +322,12 @@ def _build_claude_hook_config(
         timeout=hook_def.get("timeout"),
         priority=0,
     )
+
+
+def _hook_thinking(raw: object) -> "bool | str | None":
+    """A hook file's `thinking`, parsed the way `ZRB_LLM_THINKING` is."""
+    if raw is None or isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        return parse_thinking_level(raw)
+    raise ValueError(f"thinking must be a bool or a string, not {raw!r}")

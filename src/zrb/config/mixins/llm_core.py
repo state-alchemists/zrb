@@ -10,7 +10,7 @@ from zrb.util.string.conversion import to_boolean
 _THINKING_EFFORTS = frozenset({"minimal", "low", "medium", "high", "xhigh"})
 
 
-def _parse_thinking_level(raw: str) -> "bool | str":
+def parse_thinking_level(raw: str) -> "bool | str":
     lowered = raw.strip().lower()
     if lowered in _THINKING_EFFORTS:
         return lowered
@@ -90,7 +90,7 @@ class LLMCoreMixin:
     )
 
     LLM_THINKING = EnvField(
-        _parse_thinking_level,
+        parse_thinking_level,
         nullable=True,
         doc=(
             "Cross-provider reasoning/thinking level, applied as pydantic-ai's "

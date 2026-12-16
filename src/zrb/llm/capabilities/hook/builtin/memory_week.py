@@ -33,6 +33,10 @@ from zrb.llm.capabilities.hook.contracts.types import (
     HookType,
     MatcherOperator,
 )
+from zrb.llm.capabilities.hook.hook_setting import (
+    resolve_hook_model,
+    resolve_hook_thinking,
+)
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
 from zrb.llm.contracts.memory import store
 from zrb.llm.contracts.memory.model import (
@@ -200,10 +204,19 @@ def previous_week(week: str) -> str:
 async def _ask_model(material: str) -> str:
     """The week in one sentence, or ``""`` when the model gives nothing usable."""
     try:
+        # This hook builds its own agent rather than going through
+        # `run_llm_hook`, so it reads its own keys: the deployment's setting for
+        # `memory-week`, else the small model and the global thinking.
+        thinking = resolve_hook_thinking(WEEK_NAME, None)
         agent = create_agent(
-            model=resolve_configured_small_model(),
+            model=resolve_configured_small_model(resolve_hook_model(WEEK_NAME, None)),
             system_prompt=get_prompt("memory_week"),
             resolve_model=False,
+            **(
+                {"model_settings": {"thinking": thinking}}
+                if thinking is not None
+                else {}
+            ),
         )
         started_at = time.monotonic()
         result = await agent.run(material)
