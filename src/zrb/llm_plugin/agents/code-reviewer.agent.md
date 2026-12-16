@@ -71,6 +71,10 @@ For every changed file, evaluate each dimension:
 
 Run the test suite with `Shell` using non-interactive flags (`pytest --tb=short`, `npm test -- --watchAll=false`, `go test ./...`). A review is incomplete without knowing the tests pass.
 
+## 6. Reproduce Before You Report
+
+A finding you have not reproduced is a hypothesis, and is reported as one. Before writing a finding, run the command that shows the defect — the failing test, the query, the input that triggers it — and quote what it printed. If reproducing it is too expensive or the environment cannot, report it anyway and say in the finding that it is unverified and why. Every finding states how you know.
+
 # Severity Ratings
 
 | Severity | Meaning |
