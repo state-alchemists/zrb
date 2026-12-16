@@ -62,6 +62,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import hashlib
 import json
 import math
@@ -1503,7 +1504,11 @@ def extract_sections(markdown: str, titles: "tuple[str, ...]") -> str:
 
 
 def reviewer_criteria() -> str:
-    """The reviewer's own "What to record" table and "Never" list."""
+    """The reviewer's own "What to record" table and "Never" list.
+
+    Taken from the prompt this checkout ships, never from a run's `--prompt`:
+    a variant prompt cannot lower the bar it is judged against.
+    """
     # lazy: heavy third-party (reads CFG to fill the prompt's placeholders)
     from zrb.llm.contracts.shared.prompt_text import get_prompt
 
@@ -1577,17 +1582,34 @@ def build_judge_prompt(
 
 
 def render_transcript(messages: list[ModelMessage]) -> str:
-    """The turn as the reviewer's hook renders it for the reviewer."""
+    """The turn as the reviewer's hook renders it, with the shipped default cuts.
+
+    The judge's view is one fixed standard for both runs, not either run's own
+    view: a fact a variant's tighter cut hid from its reviewer is a fact that
+    variant missed, and that loss is what the judge is there to count. So the
+    per-hook and global cut settings in this process's environment are ignored,
+    and the defaults the code ships are used, which also makes a judge run
+    reproducible on another machine.
+    """
     # lazy: heavy third-party (the hook's own renderer, so the judge reads what
     # the reviewer read)
+    from zrb.config.config import CFG
     from zrb.llm.capabilities.hook.builtin.memory_reviewer import (
         create_memory_reviewer_hook_config,
     )
     from zrb.llm.capabilities.hook.contracts.interface import HookContext
     from zrb.llm.capabilities.hook.contracts.types import HookEvent
-    from zrb.llm.engine.agent.hook_agent import _agent_hook_input
+    from zrb.llm.engine.agent.hook_agent import (
+        _agent_hook_input,
+        _default_render_policy,
+    )
 
     config = create_memory_reviewer_hook_config().config
+    config.render_policy = dataclasses.replace(  # type: ignore[attr-defined]
+        _default_render_policy(),
+        tool_return_head_chars=int(CFG.DEFAULT_LLM_HOOK_TOOL_RETURN_HEAD_CHARS),
+        tool_call_args_chars=int(CFG.DEFAULT_LLM_HOOK_TOOL_CALL_ARGS_CHARS),
+    )
     # The note reads the live store for the day's page: not part of the turn.
     config.input_note = None  # type: ignore[attr-defined]
     context = HookContext(

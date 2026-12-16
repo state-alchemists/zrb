@@ -155,6 +155,18 @@ def test_render_transcript_uses_the_reviewers_own_renderer():
     assert "remember I use tabs" in text and "noted" in text
 
 
+def test_render_transcript_ignores_cut_settings_in_the_environment(monkeypatch):
+    monkeypatch.setenv("ZRB_LLM_HOOK_TOOL_CALL_ARGS_CHARS", "50")
+    monkeypatch.setenv("ZRB_LLM_HOOK_MEMORY_REVIEWER_TOOL_CALL_ARGS_CHARS", "50")
+    content = "x" * 1500 + "TAILMARK"
+    write = ModelResponse(
+        parts=[ToolCallPart("Write", {"path": "a.md", "content": content}, "w1")]
+    )
+    done = ModelRequest(parts=[ToolReturnPart("Write", "ok", "w1")])
+    text = replay.render_transcript([_user("save it"), write, done, _answer()])
+    assert "TAILMARK" in text
+
+
 def test_map_verdict_turns_x_and_y_back_into_a_and_b():
     swapped = {"X": "B", "Y": "A"}
     mapped = replay.map_verdict(_verdict("X", x_missed=["m"], y_wrong=["w"]), swapped)

@@ -59,6 +59,8 @@ python scripts/memory_reviewer_replay.py judge ~/memrev/base ~/memrev/lean \
 
 The unchanged-store check compares fingerprints taken before and after the run, so it also reports a change when a live zrb session writes to your memory or usage log while the judge runs. A judge run makes no memory write of its own: on a "changed" report, check whether the new commits in the store came from a live session.
 
+**The judge holds both runs to one standard.** It renders the turn with the transcript cuts the code ships, ignoring any cut setting in its own environment, and takes its criteria from the reviewer prompt this checkout ships, never from a run's `--prompt`. A fact a variant's tighter cut hid from its reviewer is a fact that variant missed, and a variant prompt cannot lower the bar it is judged against.
+
 **Calibrate the judge before you trust it.** Judge two identical baseline runs against each other: the wins should be roughly balanced and mostly ties. A judge that finds a winner between identical runs, or that favours X or A, measures its own noise or position bias, and a variant's verdict is only meaningful beyond that.
 
 **Isolation.** Every turn runs in its own subprocess with `ZRB_LLM_MEMORY_DIR`, `ZRB_LLM_NOTES_DIR` and `ZRB_LLM_USAGE_DIR` pointing into a temporary directory that holds a copy of the store, and memory git is off. The worker refuses to start unless it sees all three resolved there, so a replay cannot write to your real `~/.zrb/llm-notes` or `~/.zrb/llm-usage`; the run's `summary.json` also records whether those paths changed during the run.
