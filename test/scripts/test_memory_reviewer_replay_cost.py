@@ -236,3 +236,80 @@ def test_summarize_reports_cold_cost_and_withholds_it_when_missing():
     assert summary["cost_per_review"] == pytest.approx(0.01)
     missing = replay.summarize([_result("a", cold_cost=None)])
     assert missing["cold_cost_per_review"] is None
+
+
+# --- modelled cost ------------------------------------------------------------
+
+
+def test_modelled_cost_depends_on_token_counts_and_not_on_the_cache_read():
+    cold = [_row(0, 10_000, 0, 100), _row(1, 10_500, 0, 50)]
+    warm = [_row(0, 10_000, 10_000, 100), _row(1, 10_500, 10_500, 50)]
+    assert replay.modelled_cost(cold) == pytest.approx(replay.modelled_cost(warm))
+    price = replay.PRICES["deepseek-v4.1-flash"]
+    cap = replay.STATIC_PREFIX_TOKENS
+    first = (cap * price[1] + (10_000 - cap) * price[0] + 100 * price[2]) / 1e6
+    # The second request may have cached the first's input and output.
+    second = (10_100 * price[1] + 400 * price[0] + 50 * price[2]) / 1e6
+    assert replay.modelled_cost(cold) == pytest.approx(first + second)
+
+
+def test_modelled_cost_caps_the_cache_at_the_input_of_a_short_request():
+    rows = [_row(0, 1_000, 0, 10), _row(1, 50, 0, 5)]
+    price = replay.PRICES["deepseek-v4.1-flash"]
+    expected = (1_000 * price[1] + 10 * price[2]) / 1e6 + (
+        50 * price[1] + 5 * price[2]
+    ) / 1e6
+    assert replay.modelled_cost(rows) == pytest.approx(expected)
+
+
+def test_modelled_cost_orders_by_index_and_prices_each_rows_own_model():
+    mixed = [
+        {**_row(1, 6_000, 0, 20), "model": "mimo-v2.6-flash"},
+        _row(0, 5_000, 0, 10),
+    ]
+    flash, mimo = replay.PRICES["deepseek-v4.1-flash"], replay.PRICES["mimo-v2.6-flash"]
+    first = (4_224 * flash[1] + 776 * flash[0] + 10 * flash[2]) / 1e6
+    second = (5_010 * mimo[1] + 990 * mimo[0] + 20 * mimo[2]) / 1e6
+    assert replay.modelled_cost(mixed) == pytest.approx(first + second)
+
+
+def test_modelled_cost_withholds_a_review_with_an_unpriced_row():
+    rows = [_row(0, 100, 0, 1), {**_row(1, 100, 0, 1), "model": "mystery"}]
+    assert replay.modelled_cost(rows) is None
+
+
+def test_deepseek_v4_pro_is_priced():
+    assert replay.price_for("ollama:deepseek-v4-pro:cloud") == (1.32, 0.044, 3.96)
+
+
+def test_standard_error_is_the_sample_deviation_over_root_n():
+    assert replay.standard_error([1.0]) is None
+    assert replay.standard_error([1.0, 3.0]) == pytest.approx(1.0)
+
+
+def test_summarize_reports_modelled_cost_with_its_standard_error():
+    summary = replay.summarize(
+        [_result("a", modelled_cost=0.02), _result("b", modelled_cost=0.04)]
+    )
+    assert summary["modelled_cost_per_review"] == pytest.approx(0.03)
+    assert summary["modelled_cost_se"] == pytest.approx(0.01)
+    assert summary["total_modelled_cost"] == pytest.approx(0.06)
+    missing = replay.summarize([_result("a", modelled_cost=None)])
+    assert missing["modelled_cost_per_review"] is None
+    assert missing["modelled_cost_se"] is None
+
+
+def test_load_run_computes_modelled_cost_for_a_run_made_before_it_existed(tmp_path):
+    run = tmp_path / "old"
+    run.mkdir()
+    (run / "summary.json").write_text(
+        json.dumps({"cold_cost_per_review": 0.1}), encoding="utf-8"
+    )
+    rows = [_row(0, 5_000, 0, 10), _row(1, 5_100, 0, 10)]
+    row = _result("a", rows=rows, cold_cost=0.1)
+    (run / "results.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+    summary, results = replay.load_run(run)
+    assert results["a"]["modelled_cost"] == pytest.approx(replay.modelled_cost(rows))
+    assert summary["modelled_cost_per_review"] == pytest.approx(
+        replay.modelled_cost(rows), abs=1e-6
+    )

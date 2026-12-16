@@ -39,11 +39,12 @@ memory effects and tool counts, flagging turns where the sets of written
 facts differ.
 
 Two cautions when reading a comparison. ``cost`` is what the provider billed and
-depends on cache warmth (a turn replayed soon after another run finds its
-transcript cached); ``cold_cost`` caps cache reads at what a review could have
-cached itself and is the comparable number. And two identical runs already
-differ in what they write, so judge a variant against a base-versus-base noise
-floor, not against zero.
+``cold_cost`` caps its cache reads, so both depend on how the provider's cache
+behaved (the hit rate has swung between 57% and 94% on the same prompts);
+``modelled_cost`` prices the token counts alone, with the cache assumed to work
+the way a review would warm it, and is the comparable number. And two identical
+runs already differ in what they write, so judge a variant against a
+base-versus-base noise floor, not against zero.
 
 The clock the reviewer is told (``--clock now``, the default) is the present, so
 the day's diary in the snapshot is the page the reviewer would meet in
@@ -56,6 +57,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import math
 import os
 import random
 import re
@@ -88,6 +90,7 @@ HOOK_NAME = "memory-reviewer"
 PRICES: dict[str, tuple[float, float, float]] = {
     "deepseek-v4.1-flash": (0.30, 0.006, 1.20),
     "mimo-v2.6-flash": (0.14, 0.0028, 0.28),
+    "deepseek-v4-pro": (1.32, 0.044, 3.96),
 }
 
 # Env vars the harness owns. A user `--env` may not move them: they are the
@@ -421,6 +424,34 @@ def cold_cost(rows: list[dict]) -> float | None:
             return None
         total += cost
         cap = int(row.get("input_tokens") or 0) + int(row.get("output_tokens") or 0)
+    return total
+
+
+def modelled_cost(rows: list[dict]) -> float | None:
+    """What a review costs if the provider's cache did exactly what a review earns.
+
+    The provider's cache is unreliable, so `cost` and `cold_cost` both carry its
+    behaviour, not the reviewer's. This one depends on token counts only: the
+    first request caches `min(input, STATIC_PREFIX_TOKENS)`, every later one
+    caches `min(input, previous input + previous output)`, and the rest of the
+    input is uncached. Each row is priced by its own model; one unpriced row
+    withholds the number.
+    """
+    total = 0.0
+    cap = STATIC_PREFIX_TOKENS
+    for row in sorted(rows, key=lambda r: r.get("index", 0)):
+        price = price_for(str(row.get("model") or ""))
+        if price is None:
+            return None
+        input_tokens = int(row.get("input_tokens") or 0)
+        output_tokens = int(row.get("output_tokens") or 0)
+        cached = min(input_tokens, cap)
+        total += (
+            (input_tokens - cached) * price[0]
+            + cached * price[1]
+            + output_tokens * price[2]
+        ) / 1_000_000
+        cap = input_tokens + output_tokens
     return total
 
 
@@ -781,6 +812,7 @@ def usage_totals(rows: list[dict]) -> dict:
         "models": sorted({str(r.get("model")) for r in rows}),
         "cost": None if any(c is None for c in costs) else sum(costs),  # type: ignore
         "cold_cost": cold_cost(rows),
+        "modelled_cost": modelled_cost(rows),
     }
 
 
@@ -926,6 +958,15 @@ def replay_turn(
     return result
 
 
+def standard_error(values: list[float]) -> float | None:
+    """The standard error of the mean of *values*; None below two of them."""
+    if len(values) < 2:
+        return None
+    mean = sum(values) / len(values)
+    variance = sum((v - mean) ** 2 for v in values) / (len(values) - 1)
+    return round(math.sqrt(variance / len(values)), 6)
+
+
 def summarize(results: list[dict]) -> dict:
     """Totals and per-review means over the reviews that ran."""
     ran = [r for r in results if r.get("ok")]
@@ -946,6 +987,11 @@ def summarize(results: list[dict]) -> dict:
         if unpriced or any(r.get("cold_cost") is None for r in ran)
         else sum(r["cold_cost"] for r in ran)
     )
+    modelled = (
+        None
+        if any(r.get("modelled_cost") is None for r in ran)
+        else [r["modelled_cost"] for r in ran]
+    )
     return {
         "turns": len(results),
         "reviews_ok": count,
@@ -961,6 +1007,9 @@ def summarize(results: list[dict]) -> dict:
         "cost_per_review": None if cost is None else mean(cost),
         "total_cold_cost": None if cold is None else round(cold, 6),
         "cold_cost_per_review": None if cold is None else mean(cold),
+        "total_modelled_cost": (None if modelled is None else round(sum(modelled), 6)),
+        "modelled_cost_per_review": (None if modelled is None else mean(sum(modelled))),
+        "modelled_cost_se": None if modelled is None else standard_error(modelled),
         "requests_per_review": mean(total("requests")),
         "output_tokens_per_review": mean(total("output_tokens")),
         "reasoning_tokens_per_review": mean(total("reasoning_tokens")),
@@ -1196,18 +1245,25 @@ def load_run(run_dir: Path) -> tuple[dict, dict[str, dict]]:
         if line.strip():
             row = json.loads(line)
             results[row["id"]] = row
-    # Runs made before `cold_cost` existed hold the rows it is computed from.
+    # Runs made before `cold_cost` or `modelled_cost` existed hold the rows they
+    # are computed from.
     for row in results.values():
-        if row.get("ok") and "cold_cost" not in row and row.get("rows") is not None:
+        if not row.get("ok") or row.get("rows") is None:
+            continue
+        if "cold_cost" not in row:
             row["cold_cost"] = cold_cost(row["rows"])
-    if "cold_cost_per_review" not in summary:
+        if "modelled_cost" not in row:
+            row["modelled_cost"] = modelled_cost(row["rows"])
+    if "cold_cost_per_review" not in summary or "modelled_cost_se" not in summary:
         summary.update(summarize(list(results.values())))
     return summary, results
 
 
 _COMPARED = (
-    ("cold_cost_per_review", "cold cost / review ($, comparable)"),
-    ("cost_per_review", "cost / review ($, as billed: depends on cache warmth)"),
+    ("modelled_cost_per_review", "modelled cost / review ($, comparable)"),
+    ("modelled_cost_se", "modelled cost, standard error of the mean ($)"),
+    ("cold_cost_per_review", "cold cost / review ($, depends on the cache)"),
+    ("cost_per_review", "cost / review ($, as billed: depends on the cache)"),
     ("requests_per_review", "requests / review"),
     ("output_tokens_per_review", "output tokens / review"),
     ("reasoning_tokens_per_review", "reasoning tokens / review"),
@@ -1290,7 +1346,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
     out += ["| metric | A | B | delta | % |", "| --- | --- | --- | --- | --- |"]
     for key, label in _COMPARED:
         va, vb = summary_a.get(key), summary_b.get(key)
-        if va is None or vb is None:
+        if va is None or vb is None or key == "modelled_cost_se":
             out.append(f"| {label} | {va} | {vb} | | |")
             continue
         delta = vb - va

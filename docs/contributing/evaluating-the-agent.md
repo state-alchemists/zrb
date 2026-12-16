@@ -61,7 +61,9 @@ python scripts/memory_reviewer_replay.py compare ~/memrev/base ~/memrev/lean
 
 **Reading the numbers.**
 
-- `cost` is what the provider billed, and it reflects cache warmth: a turn replayed an hour after another run finds its transcript still cached, so whichever run goes second looks cheaper. `cold_cost` prices the same requests with cache reads capped at what the review could have cached itself (the static system prompt and tool definitions on the first request, the review's own previous request after that). Compare `cold_cost`, not `cost`.
+- Compare `modelled_cost`. It prices each review from its token counts alone: the first request caches the static prefix (`min(input, 4,224)` tokens), every later request caches `min(input, previous input + previous output)`, the rest of the input is uncached, and output is priced as output. Nothing in it depends on the provider's cache, so it moves only when the reviewer does. The summary and `compare` give it per review, with its standard error: a difference smaller than the two standard errors together is not a difference.
+- `cost` and `cold_cost` are not comparable. `cost` is what the provider billed, and the provider's prompt cache is unreliable: across runs the hit rate swung between 57% and 94% on the same prompts, and a turn replayed soon after another run finds its transcript cached, so whichever run goes second looks cheaper. `cold_cost` caps the cache reads at what a review could have cached itself, but it still starts from the reads the provider actually gave, so it inherits the same swing. Read them as a sanity check on `modelled_cost`, never as the comparison.
+- A review that times out is excluded from every mean, so a variant with timeouts looks cheaper than it is. Check `timed_out` in the summary, and rerun the timed-out turns at a lower `--concurrency` before comparing.
 - Run-to-run noise is large. Two identical baselines wrote different sets of facts on about half of 50 turns, so the `FACTS DIFFER` flag is not a quality signal by itself. Run the baseline twice and judge a variant against the base-versus-base differences, not against zero.
 
 ## Quick Reference
