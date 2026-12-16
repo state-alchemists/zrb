@@ -365,6 +365,9 @@ def price_for(model: str) -> tuple[float, float, float] | None:
     model, and pricing it as the base would report a cost the table cannot vouch
     for, so it stays unpriced until `--price` names it.
     """
+    # The name as given comes first: a `--price` key is stored exactly as typed.
+    if model in PRICES:
+        return PRICES[model]
     segments = model.rsplit("/", 1)[-1].split(":")
     return next((PRICES[part] for part in segments if part in PRICES), None)
 

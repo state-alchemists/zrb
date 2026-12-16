@@ -604,3 +604,8 @@ def test_replay_turn_replaces_a_store_an_earlier_run_kept(tmp_path, monkeypatch)
     assert result["ok"] is True, result.get("error")
     assert (stale / "fresh.md").exists()
     assert not (stale / "stale.md").exists()
+
+
+def test_price_for_uses_a_custom_price_given_for_the_qualified_name(monkeypatch):
+    monkeypatch.setitem(replay.PRICES, "openai:gpt-4o", (1.0, 0.5, 2.0))
+    assert replay.price_for("openai:gpt-4o") == (1.0, 0.5, 2.0)
