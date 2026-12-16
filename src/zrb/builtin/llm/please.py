@@ -22,9 +22,10 @@ from zrb.util.platform import is_wsl
 SYSTEM_PROMPT = """
 You translate a user's intent into a single shell command.
 Respond with the command ONLY. No explanation, no markdown, no code fences.
-Prefer built-in commands available on the user's platform and shell.
-If the intent cannot be expressed as a single command, respond with the
-closest single command that accomplishes the most essential part.
+Prefer built-in commands available on the platform and shell the message names.
+If no single command carries out the whole intent, or the intent is unclear,
+respond with nothing: the command goes to the clipboard to be run as the whole
+answer, so a partial one is worse than none.
 """.strip()
 
 
@@ -77,7 +78,7 @@ async def please(ctx: AnyContext) -> str:
     record_standalone_requests(result, REASON_PLEASE, component=COMPONENT_OTHER)
     command = strip_code_fences(str(result.output))
     if command == "":
-        ctx.print(stylize_red("❌ Could not generate a command"))
+        ctx.print(stylize_red("❌ No single command does that; try a narrower request"))
         return ""
     ctx.print(stylize_yellow(command))
     if copy_text(command):
