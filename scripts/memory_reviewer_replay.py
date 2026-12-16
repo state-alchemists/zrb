@@ -1018,6 +1018,10 @@ def cmd_worker(args: argparse.Namespace) -> int:
     messages = ModelMessagesTypeAdapter.validate_python(
         json.loads(Path(args.turn).read_text(encoding="utf-8"))
     )
+    # The read roots are left as production builds them: the writable roots, which
+    # never hold the memory store. The live reviewer reaches memory only through
+    # its memory tools, and `Read` is for files the turn touched, so granting it
+    # the copied store would replay a reviewer that does not exist.
     hook = create_memory_reviewer_hook_config()
     agent_config = hook.config
     if args.model:
