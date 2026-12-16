@@ -229,8 +229,11 @@ def test_absolute_pythonpath_resolves_each_entry(tmp_path, monkeypatch):
     import os
 
     monkeypatch.chdir(tmp_path)
-    joined = os.pathsep.join(["src", "/abs/lib"])
-    expected = os.pathsep.join([str(tmp_path / "src"), "/abs/lib"])
+    # An entry that is already absolute on this platform: "/abs/lib" is not on
+    # Windows, where it gains a drive letter.
+    already = str(tmp_path.parent / "lib")
+    joined = os.pathsep.join(["src", already])
+    expected = os.pathsep.join([str(tmp_path / "src"), already])
     assert replay.absolute_pythonpath(joined) == expected
     assert replay.absolute_pythonpath("") == ""
 
