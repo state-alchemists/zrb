@@ -114,6 +114,13 @@ def test_the_prompt_holds_a_yes_to_the_turn_evidence():
     assert "with no diary paragraph and no handover change" in text
 
 
+def test_a_durable_fact_outside_the_four_questions_is_not_skipped():
+    """The four questions catch loops and corrections; a fact the user stated
+    about themselves answers none of them and is still in the table."""
+    text = get_prompt("memory_reviewer")
+    assert "If every answer is no and nothing in the table below is durable" in text
+
+
 def test_the_prompt_batches_the_writes_to_save_rounds():
     """A write round re-reads the whole transcript; a long body buys nothing."""
     text = get_prompt("memory_reviewer")

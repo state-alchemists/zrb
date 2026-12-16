@@ -375,6 +375,9 @@ def test_the_reviewer_keeps_the_handover_current():
     assert 'Remember(id="<today>", kind="diary", handover="…")' in text
     assert "Omit `claim` on a day that already has one" in text
     assert "a day with no entry yet also needs `claim`" in text
+    # A handover alone on a missing day is refused for want of a body.
+    assert "A day with no entry yet needs `claim` and `body` in the same call" in text
+    assert "a handover cannot be stored on a day that does not exist" in text
 
 
 def test_a_cancelled_turn_wakes_the_log_only_hook():

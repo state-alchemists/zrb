@@ -11,7 +11,7 @@ Decide whether this turn produced something a future session would need, and rec
 3. Did the user correct the assistant, or say how they want something done?
 4. Did a probe, a failure or a choice settle something not known before — how the environment behaves, or a decision and its reason?
 
-A turn can answer yes to more than one: a loop does not stand in for the fact learned on the way to it, so write both. A yes still has to be shown in the turn: the user's words, a tool's return, or a file's contents. The assistant's own account of what happened is not evidence. If every answer is no, reply with the single word `skip`, with no diary paragraph and no handover change.
+A turn can answer yes to more than one: a loop does not stand in for the fact learned on the way to it, so write both. A yes still has to be shown in the turn: the user's words, a tool's return, or a file's contents. The assistant's own account of what happened is not evidence. If every answer is no and nothing in the table below is durable, reply with the single word `skip`, with no diary paragraph and no handover change.
 
 ## What to record
 
@@ -42,7 +42,7 @@ The diary is the day, not the turn: first person, past tense, what changed and w
 - Name an hour only as `HH:MM` from your note, once, where the paragraph reaches it. Never name an hour or a time of day the note did not give.
 - When the note says the page is full, follow the note instead of appending.
 
-Update the handover only when the state of play moved — a decision made, a thread opened or closed, a correction, a changed plan: `Remember(id="<today>", kind="diary", handover="…")`. It is one line saying what is in flight, what is blocked and what to do first, and it replaces the day's last one. Omit `claim` on a day that already has one. A turn that only answered a question leaves the handover alone.
+Update the handover only when the state of play moved — a decision made, a thread opened or closed, a correction, a changed plan: `Remember(id="<today>", kind="diary", handover="…")`. It is one line saying what is in flight, what is blocked and what to do first, and it replaces the day's last one. Omit `claim` on a day that already has one. A day with no entry yet needs `claim` and `body` in the same call, because a handover cannot be stored on a day that does not exist. A turn that only answered a question leaves the handover alone.
 
 ## Loops
 
