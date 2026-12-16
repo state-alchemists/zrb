@@ -99,3 +99,30 @@ def test_agent_hook_file_with_unreadable_thinking_is_not_loaded(manager, tmp_pat
     manager.scan(search_dirs=[str(tmp_path)])
 
     assert "h" not in manager.registry.get_configs()
+
+
+def test_hook_file_named_like_a_built_in_does_not_take_its_settings(
+    manager, tmp_path, monkeypatch
+):
+    """Per-hook keys follow the config's own name, which only a built-in sets."""
+    from zrb.llm.capabilities.hook.hook_setting import resolve_hook_model
+
+    monkeypatch.setenv("ZRB_LLM_HOOK_MEMORY_REVIEWER_MODEL", "cheap-model")
+    (tmp_path / "h.json").write_text(
+        json.dumps(
+            [
+                {
+                    "name": "memory-reviewer",
+                    "events": ["SessionStart"],
+                    "type": "agent",
+                    "config": {"system_prompt": "s", "model": "own-model"},
+                }
+            ]
+        )
+    )
+
+    manager.scan(search_dirs=[str(tmp_path)])
+
+    config = manager.registry.get_configs()["memory-reviewer"].config
+    assert config.name is None
+    assert resolve_hook_model(config.name, config.model) == "own-model"
