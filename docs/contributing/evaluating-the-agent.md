@@ -47,11 +47,21 @@ python scripts/memory_reviewer_replay.py run --manifest m.json --out ~/memrev/ba
 python scripts/memory_reviewer_replay.py run --manifest m.json --out ~/memrev/lean \
     --model <model> --prompt lean_reviewer.md --env KEY=VAL
 python scripts/memory_reviewer_replay.py compare ~/memrev/base ~/memrev/lean
+python scripts/memory_reviewer_replay.py judge ~/memrev/base ~/memrev/lean \
+    --model ollama:deepseek-v4-pro:cloud --out ~/memrev/judge.jsonl
 ```
 
 - `sample` picks completed turns from `~/.zrb/llm-history` (read-only), stratified into chat, light and tool-heavy turns, skipping slash commands and injected prompts. The manifest freezes each turn next to it, with a hash, so every replay runs the same turn.
 - `run` replays each turn through the real reviewer hook against a throwaway copy of the memory store and records, per turn, every model request's tokens, the cost, the tool calls and tool errors by name (read from the same `usage-*.jsonl` line production writes), the reviewer's final text, and the memory effect as a diff of the store: facts added, changed and forgotten with their claims, and diary text appended or rewritten.
 - `compare` prints the summary deltas, a per-tool table, and each turn's effects side by side, flagging turns where the written facts differ.
+
+- `judge` has an LLM compare the two runs turn by turn, because the fact-level `compare` is too noisy to say which wrote the better memory (two identical baselines disagreed on written facts in about half of 50 turns). For each turn both runs completed, it builds one prompt holding the transcript as the reviewer saw it (rendered by the hook's own renderer), what each side did to memory (claims added, changed with their earlier wording, forgotten with the reason, diary text, handover), and the reviewer's own "What to record" table and "Never" list as the criteria. The two runs are labelled X and Y, shuffled per turn from `--seed`, and the mapping is recorded. For each side the judge reports `missed`, `wrong` and `needless` items and `diary_ok`, then `better` (X, Y or tie) with a one-sentence reason; the same thing recorded in different words is a tie. `--model` is resolved exactly as the reviewer's is, so `ollama:deepseek-v4-pro:cloud` works. `--limit N` judges the first N turns, `--concurrency` bounds the parallel calls. Each call runs in this process and touches no memory store, and the harness checks that the real store is unchanged afterwards. The output is one JSONL line per turn (turn id, category, mapping, the raw verdict, the verdict mapped back to A and B, and the call's tokens and cost) and a `<out>.summary.json` beside it with the mean `missed`, `wrong` and `needless` per run, the `diary_ok` rate, A wins, B wins and ties overall and by turn category, and the judge's total cost.
+
+The unchanged-store check compares fingerprints taken before and after the run, so it also reports a change when a live zrb session writes to your memory or usage log while the judge runs. A judge run makes no memory write of its own: on a "changed" report, check whether the new commits in the store came from a live session.
+
+**The judge holds both runs to one standard.** It renders the turn with the transcript cuts the code ships, ignoring any cut setting in its own environment, and takes its criteria from the reviewer prompt this checkout ships, never from a run's `--prompt`. A fact a variant's tighter cut hid from its reviewer is a fact that variant missed, and a variant prompt cannot lower the bar it is judged against.
+
+**Calibrate the judge before you trust it.** Judge two identical baseline runs against each other: the wins should be roughly balanced and mostly ties. A judge that finds a winner between identical runs, or that favours X or A, measures its own noise or position bias, and a variant's verdict is only meaningful beyond that.
 
 **Isolation.** Every turn runs in its own subprocess with `ZRB_LLM_MEMORY_DIR`, `ZRB_LLM_NOTES_DIR` and `ZRB_LLM_USAGE_DIR` pointing into a temporary directory that holds a copy of the store, and memory git is off. The worker refuses to start unless it sees all three resolved there, so a replay cannot write to your real `~/.zrb/llm-notes` or `~/.zrb/llm-usage`; the run's `summary.json` also records whether those paths changed during the run.
 
@@ -61,7 +71,9 @@ python scripts/memory_reviewer_replay.py compare ~/memrev/base ~/memrev/lean
 
 **Reading the numbers.**
 
-- `cost` is what the provider billed, and it reflects cache warmth: a turn replayed an hour after another run finds its transcript still cached, so whichever run goes second looks cheaper. `cold_cost` prices the same requests with cache reads capped at what the review could have cached itself (the static system prompt and tool definitions on the first request, the review's own previous request after that). Compare `cold_cost`, not `cost`.
+- Compare `modelled_cost`. It prices each review from its token counts alone: the first request caches the static prefix (`min(input, 4,224)` tokens), every later request caches `min(input, previous input + previous output)`, the rest of the input is uncached, and output is priced as output. Nothing in it depends on the provider's cache, so it moves only when the reviewer does. The summary and `compare` give it per review, with its standard error: a difference smaller than the two standard errors together is not a difference.
+- `cost` and `cold_cost` are not comparable. `cost` is what the provider billed, and the provider's prompt cache is unreliable: across runs the hit rate swung between 57% and 94% on the same prompts, and a turn replayed soon after another run finds its transcript cached, so whichever run goes second looks cheaper. `cold_cost` caps the cache reads at what a review could have cached itself, but it still starts from the reads the provider actually gave, so it inherits the same swing. Read them as a sanity check on `modelled_cost`, never as the comparison.
+- A review that times out is excluded from every mean, so a variant with timeouts looks cheaper than it is. Check `timed_out` in the summary, and rerun the timed-out turns at a lower `--concurrency` before comparing.
 - Run-to-run noise is large. Two identical baselines wrote different sets of facts on about half of 50 turns, so the `FACTS DIFFER` flag is not a quality signal by itself. Run the baseline twice and judge a variant against the base-versus-base differences, not against zero.
 
 ## Quick Reference

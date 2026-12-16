@@ -270,3 +270,27 @@ def test_diff_reports_a_source_change_as_a_changed_field():
     effects = replay.diff_store_states(_fact_state(), after)
     assert effects["facts_changed"][0]["fields"] == ["source"]
     assert effects["facts_touched"] == []
+
+
+def test_diff_keeps_before_and_after_values_of_changed_fields():
+    def state(**fact):
+        base = {
+            "claim": "c",
+            "kind": "fact",
+            "status": "active",
+            "pin": False,
+            "tags": [],
+            "applies_when": "",
+            "reason": "",
+            "handover": "",
+            "source": "",
+            "updated": "t1",
+            "retired_on": "",
+            "retired_by": "",
+            "body": "",
+        }
+        return {"facts": {"f": {**base, **fact}}, "diary": {}, "week": {}}
+
+    effects = replay.diff_store_states(state(), state(tags=["x"], updated="t2"))
+    change = effects["facts_changed"][0]
+    assert change["before"] == {"tags": []} and change["after"] == {"tags": ["x"]}

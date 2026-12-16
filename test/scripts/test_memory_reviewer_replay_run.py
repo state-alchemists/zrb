@@ -233,3 +233,14 @@ def test_absolute_pythonpath_resolves_each_entry(tmp_path, monkeypatch):
     expected = os.pathsep.join([str(tmp_path / "src"), "/abs/lib"])
     assert replay.absolute_pythonpath(joined) == expected
     assert replay.absolute_pythonpath("") == ""
+
+
+def test_compare_lists_modelled_cost_first_as_the_comparable_row(tmp_path, capsys):
+    _write_run(tmp_path / "a", _effects())
+    _write_run(tmp_path / "b", _effects())
+    args = argparse.Namespace(
+        run_a=str(tmp_path / "a"), run_b=str(tmp_path / "b"), all=False
+    )
+    replay.cmd_compare(args)
+    rows = [x for x in capsys.readouterr().out.splitlines() if x.startswith("| ")]
+    assert rows[2].startswith("| modelled cost / review ($, comparable)")
