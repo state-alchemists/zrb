@@ -373,7 +373,10 @@ def test_the_reviewer_keeps_the_handover_current():
     # The call shape the prompt shows has to be one the tool accepts: `claim` may
     # be omitted on a day that already has one, and a day with no entry needs it.
     assert 'Remember(id="<today>", kind="diary", handover="…")' in text
-    assert "Omit `claim`" in text
+    assert "Omit `claim` on a day that already has one" in text
+    assert "a day with no entry yet also needs `claim`" in text
+    # A handover alone on a missing day is refused for want of a body.
+    assert "A day with no entry yet needs `claim` and `body` in the same call" in text
     assert "a handover cannot be stored on a day that does not exist" in text
 
 
