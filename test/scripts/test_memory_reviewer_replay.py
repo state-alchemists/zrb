@@ -162,6 +162,25 @@ def test_request_cost_matches_a_prefixed_model_and_withholds_an_unknown_one():
     assert replay.request_cost({"model": "mystery", "input_tokens": 1}) is None
 
 
+@pytest.mark.parametrize(
+    "model",
+    [
+        "ollama:deepseek-v4.1-flash:cloud",
+        "deepseek-v4.1-flash:latest",
+        "x/deepseek-v4.1-flash",
+    ],
+)
+def test_price_for_sees_through_a_provider_prefix_and_an_ollama_tag(model):
+    assert replay.price_for(model) == replay.PRICES["deepseek-v4.1-flash"]
+
+
+@pytest.mark.parametrize(
+    "model", ["deepseek-v4.1-flash-reasoning", "ollama:mimo-v2.6-flash-thinking:cloud"]
+)
+def test_price_for_withholds_a_variant_that_only_contains_a_known_name(model):
+    assert replay.price_for(model) is None
+
+
 def test_parse_prices_and_env_refuse_bad_input():
     assert replay.parse_prices(["m=1,2,3"]) == {"m": (1.0, 2.0, 3.0)}
     with pytest.raises(SystemExit):

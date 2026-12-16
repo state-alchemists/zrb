@@ -358,11 +358,15 @@ def load_turn_messages(manifest_path: Path, entry: dict) -> list[ModelMessage]:
 
 
 def price_for(model: str) -> tuple[float, float, float] | None:
-    """The price row for *model*: an exact name, else the longest name inside it."""
-    if model in PRICES:
-        return PRICES[model]
-    matches = [name for name in PRICES if name in model]
-    return PRICES[max(matches, key=len)] if matches else None
+    """The price row for *model*, by its exact name once wrapping is removed.
+
+    The wrapping is a provider prefix (`ollama:`, `openrouter/`) and an Ollama
+    tag (`:cloud`). Nothing looser: `deepseek-v4.1-flash-reasoning` is another
+    model, and pricing it as the base would report a cost the table cannot vouch
+    for, so it stays unpriced until `--price` names it.
+    """
+    segments = model.rsplit("/", 1)[-1].split(":")
+    return next((PRICES[part] for part in segments if part in PRICES), None)
 
 
 # What a review's first request finds cached without any help from an earlier run:
