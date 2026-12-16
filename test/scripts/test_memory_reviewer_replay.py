@@ -4,6 +4,7 @@ The script is loaded by path because ``scripts/`` is outside the project
 Python path; registration in ``sys.modules`` is required by its dataclasses.
 """
 
+import argparse
 import importlib.util
 import json
 import sys
@@ -494,3 +495,63 @@ def test_assert_out_apart_allows_a_separate_run_dir(tmp_path):
     store = tmp_path / "notes" / "memory-v1"
     store.mkdir(parents=True)
     replay.assert_out_apart(tmp_path / "runs" / "base", [store, tmp_path / "usage"])
+
+
+# --- compare flags every memory effect ------------------------------------------
+
+
+def _effects(diary_text: str = "", tags: tuple = ()) -> dict:
+    return {
+        "facts_added": [{"id": "f", "kind": "fact", "claim": "c", "tags": list(tags)}],
+        "facts_changed": [],
+        "facts_forgotten": [],
+        "diary": (
+            [{"day": "2026-12-16", "action": "changed", "body": diary_text}]
+            if diary_text
+            else []
+        ),
+        "weeks_changed": [],
+    }
+
+
+def _write_run(run_dir: Path, effects: dict) -> None:
+    run_dir.mkdir()
+    (run_dir / "summary.json").write_text("{}", encoding="utf-8")
+    row = {
+        "id": "t",
+        "category": "chat",
+        "prompt_preview": "",
+        "ok": True,
+        "timed_out": False,
+        "requests": 1,
+        "input_tokens": 0,
+        "cache_read_tokens": 0,
+        "uncached_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_tokens": 0,
+        "cost": 0.0,
+        "rows": [],
+        "effects": effects,
+        "writes": 1,
+        "diary_touched": bool(effects["diary"]),
+        "skipped": False,
+        "wall_s": 0.0,
+    }
+    (run_dir / "results.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "b", [_effects(diary_text="a paragraph"), _effects(tags=("new",))]
+)
+def test_compare_flags_a_turn_whose_diary_or_fact_fields_differ(tmp_path, capsys, b):
+    _write_run(tmp_path / "a", _effects())
+    _write_run(tmp_path / "b", b)
+    args = argparse.Namespace(
+        run_a=str(tmp_path / "a"), run_b=str(tmp_path / "b"), all=False
+    )
+    replay.cmd_compare(args)
+    assert "other effects differ" in capsys.readouterr().out
+
+
+def test_effects_differ_is_false_for_equal_effects():
+    assert not replay.effects_differ(_effects(), _effects())

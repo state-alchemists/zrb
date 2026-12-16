@@ -1216,6 +1216,16 @@ def fact_signatures(effects: dict | None) -> dict[str, str]:
     return signatures
 
 
+def effects_differ(a: dict | None, b: dict | None) -> bool:
+    """Whether two memory effects differ anywhere, not only in fact ids and claims.
+
+    Diary edits, a fact's other fields and its status are effects too. They are
+    labelled apart from the fact verdicts in `compare` because the diary differs
+    between identical runs far more often than facts do.
+    """
+    return json.dumps(a, sort_keys=True) != json.dumps(b, sort_keys=True)
+
+
 def cmd_compare(args: argparse.Namespace) -> int:
     summary_a, a = load_run(Path(args.run_a))
     summary_b, b = load_run(Path(args.run_b))
@@ -1254,14 +1264,18 @@ def cmd_compare(args: argparse.Namespace) -> int:
         )
         ids_differ = set(sig_a) != set(sig_b)
         text_differs = not ids_differ and sig_a != sig_b
-        if not (ids_differ or text_differs or args.all):
+        rest_differs = effects_differ(row_a.get("effects"), row_b.get("effects"))
+        if not (ids_differ or text_differs or rest_differs or args.all):
             continue
         flagged += 1
-        verdict = (
-            "FACTS DIFFER"
-            if ids_differ
-            else "claim text differs" if text_differs else "same"
-        )
+        if ids_differ:
+            verdict = "FACTS DIFFER"
+        elif text_differs:
+            verdict = "claim text differs"
+        elif rest_differs:
+            verdict = "other effects differ (diary, fact fields or status)"
+        else:
+            verdict = "same"
         out.append(f"## {turn_id}  [{row_a['category']}]  {verdict}")
         out.append(f"prompt: {row_a['prompt_preview']}")
         for label, row in (("A", row_a), ("B", row_b)):
