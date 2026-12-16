@@ -634,6 +634,31 @@ def real_usage_dir() -> Path:
     return Path(os.path.abspath(os.path.expanduser(CFG.LLM_USAGE_DIR)))
 
 
+def real_notes_dir() -> Path:
+    # lazy: heavy third-party (CFG resolves the user's configured notes path)
+    from zrb.config.config import CFG
+
+    return Path(os.path.abspath(os.path.expanduser(CFG.LLM_NOTES_DIR)))
+
+
+def assert_out_apart(run_dir: Path, protected: "list[Path]") -> None:
+    """Refuse an *run_dir* that shares a tree with a production directory.
+
+    The run creates and removes `store_snapshot` and `work` under *run_dir*, so
+    a run directory inside the live store, notes or usage log could delete or
+    corrupt them, and one that holds them could do the same through its own
+    subdirectories. Checked before anything is created.
+    """
+    out = os.path.realpath(run_dir)
+    for path in protected:
+        real = os.path.realpath(path)
+        if os.path.commonpath([out, real]) in (out, real):
+            raise SystemExit(
+                f"refusing --out {out}: it shares a tree with {real}, which a run "
+                "must never write to"
+            )
+
+
 def fingerprint(store: Path, usage: Path) -> dict:
     """A cheap identity of the real store and usage log, to see if they moved.
 
@@ -909,6 +934,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     entries = manifest["turns"][: args.limit] if args.limit else manifest["turns"]
     run_dir = Path(args.out).resolve()
+    assert_out_apart(run_dir, [real_store_dir(), real_notes_dir(), real_usage_dir()])
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "work").mkdir(exist_ok=True)
     env = parse_env(args.env)

@@ -475,3 +475,22 @@ def test_replay_turn_reports_a_worker_timeout_as_timed_out(tmp_path, monkeypatch
     assert result["ok"] is False
     assert "timed out" in result["error"]
     assert replay.summarize([result])["timed_out"] == 1
+
+
+# --- the run directory stays apart from production ------------------------------
+
+
+@pytest.mark.parametrize("out", ["notes/memory-v1/replay", "notes", "."])
+def test_assert_out_apart_refuses_a_run_dir_sharing_a_tree_with_the_store(
+    tmp_path, out
+):
+    store = tmp_path / "notes" / "memory-v1"
+    store.mkdir(parents=True)
+    with pytest.raises(SystemExit, match="refusing --out"):
+        replay.assert_out_apart(tmp_path / out, [store])
+
+
+def test_assert_out_apart_allows_a_separate_run_dir(tmp_path):
+    store = tmp_path / "notes" / "memory-v1"
+    store.mkdir(parents=True)
+    replay.assert_out_apart(tmp_path / "runs" / "base", [store, tmp_path / "usage"])
