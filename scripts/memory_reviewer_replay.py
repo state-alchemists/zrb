@@ -867,6 +867,9 @@ def replay_turn(
         if options["keep_stores"]:
             kept = run_dir / "stores" / entry["id"]
             kept.parent.mkdir(exist_ok=True)
+            # A rerun into the same --out replaces the store an earlier run kept,
+            # the way it replaces that run's results.
+            shutil.rmtree(kept, ignore_errors=True)
             shutil.copytree(store, kept)
     except Exception as exc:  # noqa: BLE001 -- one bad turn must not stop the run
         result.update(ok=False, error=f"{type(exc).__name__}: {exc}")

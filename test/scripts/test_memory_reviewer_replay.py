@@ -555,3 +555,52 @@ def test_compare_flags_a_turn_whose_diary_or_fact_fields_differ(tmp_path, capsys
 
 def test_effects_differ_is_false_for_equal_effects():
     assert not replay.effects_differ(_effects(), _effects())
+
+
+def test_replay_turn_replaces_a_store_an_earlier_run_kept(tmp_path, monkeypatch):
+    run_dir = tmp_path / "run"
+    (run_dir / "work").mkdir(parents=True)
+    stale = run_dir / "stores" / "turn-1"
+    stale.mkdir(parents=True)
+    (stale / "stale.md").write_text("old", encoding="utf-8")
+    snapshot = tmp_path / "snapshot"
+    snapshot.mkdir()
+    (snapshot / "fresh.md").write_text("new", encoding="utf-8")
+
+    def finish(command, **kwargs):
+        work = Path(command[command.index("--work") + 1])
+        (work / "outcome.json").write_text(
+            json.dumps(
+                {"success": True, "output": "skip", "timed_out": False, "tool_calls": 0}
+            ),
+            encoding="utf-8",
+        )
+        return replay.subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(replay, "load_turn_messages", lambda path, entry: [])
+    monkeypatch.setattr(
+        replay,
+        "turn_clock",
+        lambda messages, clock, anchor: {"turn_started_at": "", "turn_ended_at": ""},
+    )
+    monkeypatch.setattr(replay.subprocess, "run", finish)
+    entry = {
+        "id": "turn-1",
+        "session": "s",
+        "category": "chat",
+        "tool_calls": 0,
+        "prompt_preview": "",
+    }
+    options = {
+        "env": {},
+        "clock": "now",
+        "anchor": None,
+        "model": "",
+        "prompt": "",
+        "timeout": 1,
+        "keep_stores": True,
+    }
+    result = replay.replay_turn(entry, tmp_path / "m.json", run_dir, snapshot, options)
+    assert result["ok"] is True, result.get("error")
+    assert (stale / "fresh.md").exists()
+    assert not (stale / "stale.md").exists()
