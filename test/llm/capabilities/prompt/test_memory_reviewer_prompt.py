@@ -39,9 +39,9 @@ def test_the_prompt_bends_the_pronoun_and_keeps_the_reason():
     """A decision is the assistant's and reads as "I"; a project fact narrated the
     same way is a lie in its voice. The reason stays either way."""
     text = get_prompt("memory_reviewer")
-    assert "when the decision is the assistant's" in text
+    assert "Write `I` only when the decision is the assistant's" in text
     assert "the reason the turn gave for it" in text
-    assert "A fact narrated as `I` is a lie" in text
+    assert "never as `I`" in text
 
 
 def test_the_prompt_tells_the_reviewer_to_read_the_file():
@@ -49,8 +49,8 @@ def test_the_prompt_tells_the_reviewer_to_read_the_file():
     to be checked against the file. The reviewer carries `Read` for that, and a
     tool nobody is told to use is a tool paid for in every prompt and never run."""
     text = get_prompt("memory_reviewer")
-    assert "`Read` it rather than trusting the return" in text
-    assert "an edit made after the call in the transcript is still visible" in text
+    assert "`Read` the file" in text
+    assert "cuts each return at both ends" in text
 
 
 def test_the_prompt_revises_the_write_the_turn_already_made():
@@ -61,20 +61,13 @@ def test_the_prompt_revises_the_write_the_turn_already_made():
     assert "reply `skip`" in text
 
 
-def test_the_prompt_says_a_full_day_is_written_back():
-    """A day that fills its page is still written back.
-
-    The reviewer appends without ever seeing the day, so the page being full is a
-    refusal it cannot read; the hook hands the body over and the prompt has to say
-    what to do with it. The rewrite lands under the point where the day is
-    compacted, not merely under the cap: fitting just under the cap frees nothing,
-    and the next append is refused against the same wall.
-    """
+def test_the_prompt_defers_a_full_day_to_the_note():
+    """The rewrite of a full day is spelled out by the note, with the digest and
+    the threshold it needs, on the turn it is due; the prompt only points there,
+    so the procedure is read when it applies and not on every turn."""
     text = get_prompt("memory_reviewer")
-    assert "A day is compacted before it is full" in text
-    assert 'body_mode="w"' in text
-    assert "drop the weakest paragraph" in text
-    assert "under that point, not merely under the page's cap" in text
+    assert "When the note says the page is full, follow the note" in text
+    assert 'body_mode="w"' not in text
 
 
 def test_the_prompt_asks_the_turn_before_it_skips():
@@ -85,7 +78,7 @@ def test_the_prompt_asks_the_turn_before_it_skips():
     assert "Did a loop your note names close, move, or get put off?" in text
     assert "Did the turn leave something owed" in text
     assert "Did the user correct the assistant" in text
-    assert "the loop does not stand in for that fact: write both" in text
+    assert "a loop does not stand in for the fact learned on the way to it" in text
 
 
 def test_the_prompt_opens_and_moves_a_loop():
@@ -95,13 +88,21 @@ def test_the_prompt_opens_and_moves_a_loop():
     assert "Open one when the turn leaves a thread hanging" in text
     assert "is open, not done" in text
     assert "rewrite its claim under the same id" in text
-    assert "changing only its `reason` leaves it wrong" in text
+    assert "Changing only its `reason` leaves it wrong" in text
 
 
 def test_the_prompt_keeps_motive_and_pronoun_out_of_the_record():
     text = get_prompt("memory_reviewer")
     assert "A motive, a habit or a feeling the turn did not show is invented" in text
     assert "a name is not evidence of one" in text
+
+
+def test_the_prompt_names_only_context_the_reviewer_is_given():
+    """The reviewer sees the transcript, the note and the store. A rule that
+    defers to a persona or `AGENTS.md` it never receives is one it cannot apply."""
+    text = get_prompt("memory_reviewer")
+    assert "persona" not in text
+    assert "AGENTS.md" not in text
 
 
 def test_the_prompt_holds_a_yes_to_the_turn_evidence():
@@ -116,15 +117,14 @@ def test_the_prompt_holds_a_yes_to_the_turn_evidence():
 def test_the_prompt_batches_the_writes_to_save_rounds():
     """A write round re-reads the whole transcript; a long body buys nothing."""
     text = get_prompt("memory_reviewer")
-    assert "Make all your writes in one response" in text
-    assert "Each extra round re-reads the whole transcript" in text
-    assert "Keep `body` to the quote or the command line that proves the claim" in text
+    assert "Make every `Remember` and `Forget` call in one response" in text
+    assert "goes in `body`, and nothing more" in text
 
 
 def test_a_loop_moves_only_on_the_turn_evidence():
-    """A loop the turn only mentions is not rewritten or unpinned, and a
-    merge the transcript does not show is never recorded."""
+    """A loop the turn only mentions is not rewritten, and a merge the
+    transcript does not show is never recorded."""
     text = get_prompt("memory_reviewer")
     assert "A loop moves only when the turn shows its state changed" in text
-    assert "do not rewrite it, unpin it, or change only its timestamp" in text
+    assert "A thread the turn only mentions stays as it is" in text
     assert "Never record a merge, a close or a state change" in text
