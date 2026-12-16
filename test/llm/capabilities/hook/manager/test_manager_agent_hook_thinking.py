@@ -60,3 +60,42 @@ def test_agent_hook_file_without_thinking_leaves_it_unset(manager, tmp_path):
     manager.scan(search_dirs=[str(tmp_path)])
 
     assert manager.registry.get_configs()["h"].config.thinking is None
+
+
+def _write_hook(tmp_path, thinking) -> None:
+    (tmp_path / "h.json").write_text(
+        json.dumps(
+            [
+                {
+                    "name": "h",
+                    "events": ["SessionStart"],
+                    "type": "agent",
+                    "config": {"system_prompt": "s", "thinking": thinking},
+                }
+            ]
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "spelled, parsed", [("false", False), ("Off", False), ("on", True), ("LOW", "low")]
+)
+def test_agent_hook_file_thinking_string_reads_like_the_setting(
+    manager, tmp_path, spelled, parsed
+):
+    """A string is parsed as `ZRB_LLM_THINKING` is, so "false" means off."""
+    _write_hook(tmp_path, spelled)
+
+    manager.scan(search_dirs=[str(tmp_path)])
+
+    assert manager.registry.get_configs()["h"].config.thinking == parsed
+
+
+@pytest.mark.parametrize("bad", ["banana", 3])
+def test_agent_hook_file_with_unreadable_thinking_is_not_loaded(manager, tmp_path, bad):
+    """A value that is neither a bool nor a level fails the load, not every run."""
+    _write_hook(tmp_path, bad)
+
+    manager.scan(search_dirs=[str(tmp_path)])
+
+    assert "h" not in manager.registry.get_configs()
