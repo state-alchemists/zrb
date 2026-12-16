@@ -109,7 +109,18 @@ _SNAPSHOT_SUFFIX = re.compile(r"-\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d$")
 # (name, share of the sample, min tool calls, max tool calls)
 _STRATA = (("chat", 0.3, 0, 0), ("light", 0.3, 1, 5), ("heavy", 0.4, 6, 10**6))
 
-_FACT_FIELDS = ("claim", "kind", "pin", "tags", "applies_when", "body")
+_FACT_FIELDS = (
+    "claim",
+    "kind",
+    "pin",
+    "tags",
+    "applies_when",
+    "source",
+    "reason",
+    "retired_on",
+    "retired_by",
+    "body",
+)
 
 
 # --- turn splitting ----------------------------------------------------------
@@ -447,6 +458,10 @@ def load_store_state(root: Path) -> dict[str, dict[str, dict]]:
                 "applies_when": getattr(entry, "applies_when", ""),
                 "reason": entry.reason,
                 "handover": getattr(entry, "handover", ""),
+                "source": entry.source,
+                "updated": entry.updated,
+                "retired_on": entry.retired_on,
+                "retired_by": getattr(entry, "retired_by", ""),
                 "body": entry.body,
             }
     return state
@@ -471,6 +486,9 @@ def diff_store_states(before: dict, after: dict) -> dict:
         "facts_changed": [],
         "facts_forgotten": [],
         "diary": [],
+        # Rewritten with nothing but the timestamp moved: a write call that
+        # changed no content. Kept out of `count_writes`, and counted apart.
+        "facts_touched": [],
         "weeks_changed": sorted(
             week
             for week in after["week"]
@@ -501,6 +519,8 @@ def diff_store_states(before: dict, after: dict) -> dict:
             fields = [f for f in _FACT_FIELDS if old[f] != fact[f]]
             if old["status"] != fact["status"]:
                 fields.append("status")
+            if not fields and old["updated"] != fact["updated"]:
+                effects["facts_touched"].append(fact_id)
             if fields:
                 effects["facts_changed"].append(
                     {
@@ -537,15 +557,28 @@ def _diary_effect(day: str, old: dict | None, entry: dict) -> dict | None:
         item["claim_before"], item["claim"] = old["claim"], entry["claim"]
     if old["handover"] != entry["handover"]:
         item["handover_before"], item["handover"] = old["handover"], entry["handover"]
+    if old["source"] != entry["source"]:
+        item["source"] = entry["source"]
+    if len(item) == 2 and old["updated"] != entry["updated"]:
+        item["action"] = "touched"
+        return item
     return item if len(item) > 2 else None
 
 
 def count_writes(effects: dict) -> int:
+    """Writes that changed content; a timestamp-only rewrite is `count_touched`."""
     return (
         len(effects["facts_added"])
         + len(effects["facts_changed"])
         + len(effects["facts_forgotten"])
-        + len(effects["diary"])
+        + sum(1 for day in effects["diary"] if day["action"] != "touched")
+    )
+
+
+def count_touched(effects: dict) -> int:
+    """Rewrites that moved only the timestamp: write calls that changed nothing."""
+    return len(effects.get("facts_touched", ())) + sum(
+        1 for day in effects["diary"] if day["action"] == "touched"
     )
 
 
@@ -874,7 +907,8 @@ def replay_turn(
             rows=rows,
             effects=effects,
             writes=count_writes(effects),
-            diary_touched=bool(effects["diary"]),
+            touched_only=count_touched(effects),
+            diary_touched=any(day["action"] != "touched" for day in effects["diary"]),
         )
         result["skipped"] = result["writes"] == 0
         if options["keep_stores"]:
@@ -939,6 +973,8 @@ def summarize(results: list[dict]) -> dict:
             else None
         ),
         "writes_per_review": mean(total("writes")),
+        # Runs made before this field existed count as zero touched rewrites.
+        "touched_only_per_review": mean(sum(r.get("touched_only", 0) for r in ran)),
         "diary_touch_rate": mean(sum(1 for r in ran if r["diary_touched"])),
         "wall_s_per_review": mean(total("wall_s")),
         **tool_stats(results),
@@ -1179,6 +1215,7 @@ _COMPARED = (
     ("cache_read_tokens_per_review", "cached input / review"),
     ("pct_skip", "% skip (no write)"),
     ("writes_per_review", "writes / review"),
+    ("touched_only_per_review", "rewrites that changed nothing / review"),
     ("diary_touch_rate", "diary-touch rate"),
     ("wall_s_per_review", "wall seconds / review"),
     ("reviews_ok", "reviews ok"),
@@ -1201,6 +1238,8 @@ def format_effects(effects: dict | None, indent: str = "    ") -> list[str]:
             f"{indent}- {fact['id']} [{fact['kind']}] forgot ({fact['reason']}) "
             f"{fact['claim']}"
         )
+    for fact_id in effects.get("facts_touched", ()):
+        lines.append(f"{indent}= {fact_id} rewritten, nothing changed but the time")
     for day in effects["diary"]:
         lines.append(f"{indent}# diary {day['day']}: {_diary_line(day)}")
     return lines or [f"{indent}(nothing written)"]

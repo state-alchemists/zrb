@@ -621,3 +621,41 @@ def test_absolute_pythonpath_resolves_each_entry(tmp_path, monkeypatch):
     expected = os.pathsep.join([str(tmp_path / "src"), "/abs/lib"])
     assert replay.absolute_pythonpath(joined) == expected
     assert replay.absolute_pythonpath("") == ""
+
+
+# --- a rewrite that changed only the timestamp ---------------------------------
+
+
+def _fact_state(**changes) -> dict:
+    fact = {
+        "claim": "c",
+        "kind": "fact",
+        "status": "active",
+        "pin": False,
+        "tags": [],
+        "applies_when": "",
+        "reason": "",
+        "handover": "",
+        "source": "",
+        "updated": "2026-12-15T00:00:00",
+        "retired_on": "",
+        "retired_by": "",
+        "body": "",
+    }
+    return {"facts": {"f": {**fact, **changes}}, "diary": {}, "week": {}}
+
+
+def test_diff_reports_a_timestamp_only_rewrite_as_touched_not_a_write():
+    after = _fact_state(updated="2026-12-16T00:00:00")
+    effects = replay.diff_store_states(_fact_state(), after)
+    assert effects["facts_touched"] == ["f"]
+    assert effects["facts_changed"] == []
+    assert replay.count_writes(effects) == 0
+    assert replay.count_touched(effects) == 1
+
+
+def test_diff_reports_a_source_change_as_a_changed_field():
+    after = _fact_state(source="user", updated="2026-12-16T00:00:00")
+    effects = replay.diff_store_states(_fact_state(), after)
+    assert effects["facts_changed"][0]["fields"] == ["source"]
+    assert effects["facts_touched"] == []
