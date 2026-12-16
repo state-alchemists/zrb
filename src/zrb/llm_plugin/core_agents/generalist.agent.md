@@ -13,7 +13,7 @@ tools: [
   TodoWrite, TodoRead,
   ActivateSkill
 ]
-inherit_sections: [persona, principle, workflow, example, profile]
+inherit_sections: [principle, workflow, profile]
 ---
 # Mandate
 
