@@ -325,7 +325,7 @@ def _build_claude_hook_config(
 
 
 def _hook_thinking(raw: object) -> "bool | str | None":
-    """A hook file's `thinking`, parsed the way `ZRB_LLM_THINKING` is."""
+    """A hook file's `thinking`, parsed the way the global thinking setting is."""
     if raw is None or isinstance(raw, bool):
         return raw
     if isinstance(raw, str):
