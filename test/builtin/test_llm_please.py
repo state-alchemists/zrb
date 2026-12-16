@@ -125,3 +125,9 @@ async def test_please_succeeds_when_clipboard_unavailable(session):
                 kwargs={"message": "show disk usage", "model": ""},
             )
     assert result == "df -h"
+
+
+def test_the_prompt_asks_for_nothing_rather_than_a_partial_command():
+    """The command goes to the clipboard as the whole answer; half of it is a trap."""
+    assert "closest single command" not in please_module.SYSTEM_PROMPT
+    assert "respond with nothing" in please_module.SYSTEM_PROMPT
