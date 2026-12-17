@@ -34,7 +34,7 @@ git worktree add ~/.zrb/wt/<repo>-<digest>/<branch> -b <branch> origin/main
 - Read the owner first: the module, its test, the architecture page and the ADR. The change should look like the code already there.
 - Keep the diff scoped. An unrelated cleanup is a separate branch, not a stowaway commit.
 - Do not bump `pyproject.toml`'s version; that is a maintainer-only commit tied to publishing.
-- Update the docs, examples and changelog-or-ADR the change invalidates in the same diff. A doc that names a moved file fails the suite.
+- Update the docs, examples and ADR the change invalidates in the same diff. The changelog entry and the version number are not yours: the release commit writes them from the merged pull requests. A doc that names a moved file fails the suite.
 
 ## Commit and push
 
@@ -54,7 +54,7 @@ flake8 src/zrb --select=F clean, pyright src/zrb 0 errors.
 Open the pull request against `main` and follow [`.github/pull_request_template.md`](../../.github/pull_request_template.md):
 
 - **Summary** — what changed and why, for a reviewer who has not read the diff. Add an **Evidence** block with the commands run and their result.
-- **Checklist** — license, ready for review, changelog entry (or N/A with a reason), ADR (or N/A with a reason).
+- **Checklist** — license, ready for review, docs (or N/A with a reason), ADR (or N/A with a reason). The changelog entry is not a pull-request checkbox, because it is written at release.
 - **Ticket or Issue** — the issue number when there is one.
 - **How to Test** — the exact commands, or the scenario a person can follow.
 

@@ -85,7 +85,7 @@ The architecture tests are ordinary pytest files; each one's docstring states th
 
 - **Branches:** `feat/<short-name>` for features, `fix/<short-name>` for bug fixes, and `docs/`, `refactor/`, `chore/` when those say it better. Work in a branch and, when work runs in parallel, a worktree — see [Agent Workflow](agent-workflow.md).
 - **Commits:** imperative subject (`Add X`, `Fix Y`), one logical change per commit. Don't bump `pyproject.toml`'s version — that's a maintainer-only commit tied to [publishing](releasing.md#publishing-zrb).
-- **Changelog:** most changes need an entry — see [Changelog](releasing.md#changelog).
+- **Changelog:** the entry is not written in the pull request; it is cut at release from the merged pull requests, together with the version — see [Changelog](releasing.md#changelog).
 - **ADRs:** a non-trivial, consequential, and persistent design decision needs an Architecture Decision Record — see [`docs/adr/README.md`](../adr/README.md).
 - **Code conventions** (naming, testing, imports, error handling) are in [Coding Conventions](coding-conventions.md); the test-enforced rules are [Framework Conventions (R1–R13)](framework-conventions.md).
 

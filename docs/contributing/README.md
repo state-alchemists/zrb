@@ -21,7 +21,7 @@ Where to look, in the order you will need it. This page is the task index: start
 | Find out why something was decided, or record a new decision | [Architecture Decision Records](../adr/README.md) |
 | Go deep on context propagation, memory or history sanitization | [Context Propagation](../technical-specs/context-propagation.md), [LLM Memory](../technical-specs/llm-memory.md), [LLM History Sanitization](../technical-specs/llm-history-sanitization.md) |
 
-Before you open a PR: activate `.venv`, run `./zrb-test.sh`, update the docs and examples the change affects, add a changelog entry, and write or rewrite an ADR if you made a design decision. See [Maintainer Guide → Submitting a Change](maintainer-guide.md#submitting-a-change) and [Agent Workflow](agent-workflow.md).
+Before you open a PR: activate `.venv`, run `./zrb-test.sh`, update the docs and examples the change affects, and write or rewrite an ADR if you made a design decision. The changelog entry and the version number are cut at release, from the merged pull requests. See [Maintainer Guide → Submitting a Change](maintainer-guide.md#submitting-a-change) and [Agent Workflow](agent-workflow.md).
 
 ---
 
