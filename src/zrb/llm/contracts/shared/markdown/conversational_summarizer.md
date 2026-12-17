@@ -32,6 +32,8 @@ Every claim that something is current, waiting, in progress or blocked carries t
 
 The newest messages are also attached after your snapshot exactly as they were written, and the next agent reads them. They are the end of the conversation, so `<where_we_are>`, `<now>` and `<next>` describe the state at *that* end — never an earlier moment — while `<done>` does not restate what the reader will see verbatim. Do not transcribe those messages: your snapshot is the part they cannot tell.
 
+**Write all ten sections every time.** A section with nothing to say is written empty, in the long form — `<active_skills></active_skills>`, never omitted and never self-closed — because a missing section cannot be told from a lost one.
+
 ## Output Schema
 
 ```xml

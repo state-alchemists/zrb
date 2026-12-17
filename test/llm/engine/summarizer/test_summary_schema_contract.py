@@ -76,3 +76,25 @@ def test_the_prompt_says_an_earlier_snapshot_is_merged_not_rewritten():
     assert "merge source" in text
     assert "exactly one copy of each section" in text
     assert "newer" in text or "newest" in text
+
+
+def test_the_prompt_says_a_section_with_nothing_to_say_is_written_empty():
+    """The validator needs every section tag present, and a model omits an empty
+    one — most often `<active_skills>` — unless told not to. The prompt shows the
+    long form because the self-closed tag carries neither tag the check looks for."""
+    text = PROMPT.read_text(encoding="utf-8")
+
+    assert "written empty" in text
+    assert "<active_skills></active_skills>" in text
+    empty_long = (
+        "<state_snapshot>"
+        + "".join(f"<{section}></{section}>" for section in _SUMMARY_SECTIONS)
+        + "</state_snapshot>"
+    )
+    empty_self_closed = (
+        "<state_snapshot>"
+        + "".join(f"<{section}/>" for section in _SUMMARY_SECTIONS)
+        + "</state_snapshot>"
+    )
+    assert _is_state_snapshot_well_formed(empty_long) is True
+    assert _is_state_snapshot_well_formed(empty_self_closed) is False
