@@ -639,10 +639,11 @@ class LLMTask(BaseTask):
         user_message = cast(str, get_attr(ctx, self._message, ""))
         user_attachments = get_attachments(ctx, self._attachment)
 
-        if await self._handle_summarization(
+        summary_reply = await self._handle_summarization(
             ctx, history_manager, conversation_name, user_message, message_history
-        ):
-            return "Conversation history compressed."
+        )
+        if summary_reply is not None:
+            return summary_reply
 
         # Composed once and shared by _create_agent and run_agent.
         system_prompt = self.get_system_prompt(ctx)
@@ -739,12 +740,21 @@ class LLMTask(BaseTask):
         conversation_name: str,
         user_message: str,
         message_history: "list[ModelMessage]",
-    ) -> bool:
+    ) -> str | None:
+        """The reply a summarize command gets, or None for an ordinary turn.
+
+        The reply is the command's outcome, not an acknowledgement of it. A
+        compaction that replaced nothing — every chunk failed, or the history
+        held nothing to replace — leaves the conversation exactly as it was, and
+        the user cannot see that unaided: the transcript in front of them is the
+        same size either way, and "compressed" is the one thing that would make
+        a failed compaction look like a finished one.
+        """
         if (
             not isinstance(user_message, str)
             or user_message.strip() not in self._summarize_commands
         ):
-            return False
+            return None
         ctx.print("Compressing conversation history...", plain=True)
         # A forced compaction answers no limit, so the trigger's fire line never
         # sees it; the summarizer says the reason for this one.
@@ -768,7 +778,12 @@ class LLMTask(BaseTask):
         # the next run reports the compacted window.
         for ui in self._uis:
             ui.session.reset_context_usage()
-        return True
+        if new_history == message_history:
+            return (
+                "Conversation history not compressed: the summarizer returned it "
+                "unchanged, so this conversation is as long as it was."
+            )
+        return "Conversation history compressed."
 
     def _create_agent(
         self,

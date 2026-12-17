@@ -48,7 +48,7 @@ Update the handover only when the state of play moved — a decision made, a thr
 
 A loop's claim says what is owed and what ends it: `PR #1253 awaits review, and closes when it merges.` Open one when the turn leaves a thread hanging. A thread the user put off — "let's continue on Monday" — is open, not done.
 
-A loop moves only when the turn shows its state changed: a merge, a new commit or tag on the remote, a green run, or a deferral the user stated. Then rewrite its claim under the same id so it says where the thread stands now. Changing only its `reason` leaves it wrong. A thread the turn only mentions stays as it is. Close a finished loop with `Forget(id, "done")`, and retire a disproved claim with `wrong` or `stale` rather than writing a second answer under a new id.
+A loop moves only when the turn shows its state changed: a merge, a new commit or tag on the remote, a green run, a decision the user stated that answers what the loop was waiting on, or a deferral the user stated. A decision to change nothing counts: `let's stay with current settings` ends the question as firmly as `do it` does, and closes every loop that was waiting on that answer. Then rewrite its claim under the same id so it says where the thread stands now. Changing only its `reason` leaves it wrong. A thread the turn only mentions, or one it only asks about, stays as it is. Close a finished loop with `Forget(id, "done")`, and retire a disproved claim with `wrong` or `stale` rather than writing a second answer under a new id.
 
 ## Never
 

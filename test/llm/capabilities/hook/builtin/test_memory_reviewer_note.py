@@ -257,8 +257,13 @@ def test_the_note_names_the_loops_that_are_still_open(store_dir):
     assert "this turn's own evidence" in note
 
 
-def test_only_the_newest_loops_are_named_and_the_rest_are_counted(store_dir):
-    """Six lines a turn, and a number so a loop left out is not a loop forgotten."""
+def test_the_named_loops_are_both_ends_and_the_rest_are_counted(store_dir):
+    """Six lines a turn, both ends of the list, and a number for what is left out.
+
+    Cutting the six from the newest end alone starves everything older: with
+    more than six open, a loop opened a week ago was never named again, and the
+    reviewer only closes a loop it is shown.
+    """
     for index in range(8):
         store.save_fact(
             Fact(
@@ -274,6 +279,8 @@ def test_only_the_newest_loops_are_named_and_the_rest_are_counted(store_dir):
     assert "8 loops are open" in note
     assert "2 more are open" in note
     assert note.count("[owed-") == 6
+    assert "[owed-7]" in note and "[owed-0]" in note
+    assert "[owed-3]" not in note and "[owed-2]" not in note
 
 
 def test_a_retired_loop_is_not_handed_over(store_dir):
