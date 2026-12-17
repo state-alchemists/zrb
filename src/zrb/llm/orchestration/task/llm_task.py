@@ -639,10 +639,9 @@ class LLMTask(BaseTask):
         user_message = cast(str, get_attr(ctx, self._message, ""))
         user_attachments = get_attachments(ctx, self._attachment)
 
-        summary_reply = await self._handle_summarization(
+        if summary_reply := await self._handle_summarization(
             ctx, history_manager, conversation_name, user_message, message_history
-        )
-        if summary_reply is not None:
+        ):
             return summary_reply
 
         # Composed once and shared by _create_agent and run_agent.
@@ -740,24 +739,14 @@ class LLMTask(BaseTask):
         conversation_name: str,
         user_message: str,
         message_history: "list[ModelMessage]",
-    ) -> str | None:
-        """The reply a summarize command gets, or None for an ordinary turn.
-
-        The reply is the command's outcome, not an acknowledgement of it. A
-        compaction that replaced nothing — every chunk failed, or the history
-        held nothing to replace — leaves the conversation exactly as it was, and
-        the user cannot see that unaided: the transcript in front of them is the
-        same size either way, and "compressed" is the one thing that would make
-        a failed compaction look like a finished one.
-        """
+    ) -> str:
         if (
             not isinstance(user_message, str)
             or user_message.strip() not in self._summarize_commands
         ):
-            return None
+            return ""
         ctx.print("Compressing conversation history...", plain=True)
-        # A forced compaction answers no limit, so the trigger's fire line never
-        # sees it; the summarizer says the reason for this one.
+        # A forced compaction answers no limit; the summarizer says why it ran.
         warn_forced_compaction(user_message.strip(), len(message_history))
         # lazy: heavy third-party (via zrb.llm.presentation.ui)
         from zrb.llm.engine.agent.run.setup import session_model_scope
@@ -774,15 +763,10 @@ class LLMTask(BaseTask):
             )
         history_manager.update(conversation_name, new_history)
         await asyncio.to_thread(history_manager.save, conversation_name)
-        # The status bar's context size predates the compaction; hide it until
-        # the next run reports the compacted window.
         for ui in self._uis:
-            ui.session.reset_context_usage()
+            ui.session.reset_context_usage()  # its size predates this compaction
         if new_history == message_history:
-            return (
-                "Conversation history not compressed: the summarizer returned it "
-                "unchanged, so this conversation is as long as it was."
-            )
+            return "Not compressed: the summarizer returned the history unchanged."
         return "Conversation history compressed."
 
     def _create_agent(

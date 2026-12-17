@@ -413,9 +413,9 @@ def _open_loops_note() -> str:
         else ""
     )
     return (
-        f"{len(loops)} loops are open, newest first. Close one when this turn's "
-        "own evidence proves it finished: a merge, a green run, a tag on the "
-        "remote, or the user's word answering what the loop was waiting on. A "
+        f"{len(loops)} loops are open. Close one when this turn's own evidence "
+        "proves it finished: a merge, a new commit or a tag on the remote, a "
+        "green run, or the user's word answering what the loop was waiting on. A "
         "decision the user states in the turn — including one to change nothing, "
         "which ends the question as firmly as a change does — is that evidence; "
         "a turn that only asks about a thread, or only discusses one, leaves it "

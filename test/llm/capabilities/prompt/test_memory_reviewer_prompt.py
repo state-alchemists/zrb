@@ -133,5 +133,6 @@ def test_a_loop_moves_only_on_the_turn_evidence():
     transcript does not show is never recorded."""
     text = get_prompt("memory_reviewer")
     assert "A loop moves only when the turn shows its state changed" in text
-    assert "A thread the turn only mentions stays as it is" in text
+    assert "a new commit or tag on the remote" in text
+    assert "A thread the turn only mentions, or one it only asks about" in text
     assert "Never record a merge, a close or a state change" in text
