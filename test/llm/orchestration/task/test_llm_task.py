@@ -354,11 +354,33 @@ class TestLLMTaskExecution:
             "zrb.llm.orchestration.task.llm_task.summarize_history",
             new_callable=AsyncMock,
         ) as mock_summarize:
-            mock_summarize.return_value = []
+            mock_summarize.return_value = [MagicMock()]
             result = await task.async_run(session)
 
-            assert "compressed" in result.lower()
+            assert result == "Conversation history compressed."
             mock_summarize.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_llm_task_reports_a_compaction_that_changed_nothing(self, session):
+        """A summarize command that got the history back unchanged says so.
+
+        The failure this catches: every chunk's call failed, the summarizer
+        handed the history back untouched, and the turn answered "compressed".
+        The transcript is the same size either way, so that line was the only
+        evidence the user had, and it was false.
+        """
+        task = LLMTask(
+            name="test-task", message="summarize", summarize_commands=["summarize"]
+        )
+
+        with patch(
+            "zrb.llm.orchestration.task.llm_task.summarize_history",
+            new_callable=AsyncMock,
+        ) as mock_summarize:
+            mock_summarize.side_effect = lambda history, **_: history
+            result = await task.async_run(session)
+
+            assert "not compressed" in result.lower()
 
     @pytest.mark.asyncio
     async def test_llm_task_adds_tool_factory_behavior(self, session):

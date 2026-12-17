@@ -40,6 +40,7 @@ from zrb.llm.contracts.memory import render, store
 from zrb.llm.contracts.memory.model import (
     KIND_DIARY,
     KIND_LOOP,
+    Fact,
     body_limit,
     compact_at,
     digest_body,
@@ -366,6 +367,15 @@ def _first_sentence(message: str) -> str:
 # is paid for on every turn.
 _LOOPS_HANDED_OVER = 6
 
+# Of those six, how many are the newest. The two ends of the list are asked
+# different questions: a decision that closes a thread lands in the turn that
+# just happened, and the loop it closes is usually the newest one; a loop nobody
+# has mentioned for a week closes only if something puts it in front of the
+# reviewer, and it is the one no turn will ever hand over by itself. A list cut
+# from the newest end alone starves the other: with more than six open, every
+# loop older than the sixth was never named again.
+_LOOPS_NAMED_FROM_THE_NEWEST = 4
+
 
 def _reviewer_note(context: "HookContext") -> str:
     """What the reviewer is told beyond the transcript: the day, then the loops.
@@ -390,7 +400,7 @@ def _open_loops_note() -> str:
         key=lambda fact: (fact.updated, fact.id),
         reverse=True,
     )
-    named = loops[:_LOOPS_HANDED_OVER]
+    named = _loops_to_name(loops)
     today = store.today()
     lines = [line for line in (render.core_line(fact, today) for fact in named) if line]
     if not lines:
@@ -403,13 +413,31 @@ def _open_loops_note() -> str:
         else ""
     )
     return (
-        f"{len(loops)} loops are open, newest first. Close one only when this "
-        "turn's own evidence proves it finished — a merge, a green run, a tag on "
-        "the remote. A thread waiting on the user is not finished by a turn that "
-        "asks about it, and one this turn only discussed stays open.\n"
-        + "\n".join(lines)
-        + tail
+        f"{len(loops)} loops are open. Close one when this turn's own evidence "
+        "proves it finished: a merge, a new commit or a tag on the remote, a "
+        "green run, or the user's word answering what the loop was waiting on. A "
+        "decision the user states in the turn — including one to change nothing, "
+        "which ends the question as firmly as a change does — is that evidence; "
+        "a turn that only asks about a thread, or only discusses one, leaves it "
+        "open.\n" + "\n".join(lines) + tail
     )
+
+
+def _loops_to_name(loops: "list[Fact]") -> "list[Fact]":
+    """The loops the note carries: the newest first, then the longest untended.
+
+    Under the budget this is the whole list in its own order. Over it, the four
+    newest answer a decision that just landed and the remaining two answer the
+    loop nobody has mentioned since, which no turn hands over by itself. The
+    lists cannot overlap while the cap is smaller than the budget, and the id
+    check is what keeps that true if either number is tuned.
+    """
+    if len(loops) <= _LOOPS_HANDED_OVER:
+        return loops
+    newest = loops[:_LOOPS_NAMED_FROM_THE_NEWEST]
+    taken = {fact.id for fact in newest}
+    oldest = loops[len(loops) - (_LOOPS_HANDED_OVER - len(newest)) :]
+    return newest + [fact for fact in oldest if fact.id not in taken]
 
 
 def _day_note(context: "HookContext") -> str:
