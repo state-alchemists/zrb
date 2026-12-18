@@ -348,4 +348,4 @@ def test_config_mixins_share_one_naming_convention():
         for node in tree.body:
             if isinstance(node, ast.ClassDef) and not node.name.endswith("Mixin"):
                 offenders.append(f"{path.relative_to(SRC)}:{node.lineno} {node.name}")
-    assert not offenders, f"{offenders} should end in 'Mixin' (R11, ADR-0035)."
+    assert not offenders, f"{offenders} should end in 'Mixin' (R11, ADR-0032)."

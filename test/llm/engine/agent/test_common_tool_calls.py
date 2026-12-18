@@ -306,7 +306,7 @@ async def test_call_tool_appends_override_note_when_args_were_edited():
     """A tool call whose arguments the user edited during approval gets a
     `[SYSTEM NOTE]` appended to its result, so the model learns what actually
     ran instead of silently reading a mismatched result (override_registry,
-    see docs/adr/adr-0085.md)."""
+    see docs/adr/adr-0078.md)."""
     from pydantic_ai import ToolReturn
     from pydantic_ai.toolsets import FunctionToolset
 

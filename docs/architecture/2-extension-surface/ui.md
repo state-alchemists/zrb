@@ -30,15 +30,15 @@ The UI is whatever shows the agent's output and brings back the user's answers: 
 
 ### Principles
 
-1. **The run talks to one contract, never to a screen.** The agent loop, tools and approval channel only call the abstract UI methods: append output, ask the user, run a command. Terminal, web and bot are interchangeable implementations, so a task runs the same everywhere. → [ADR-0002](../../adr/adr-0002.md), [ADR-0028](../../adr/adr-0028.md)
+1. **The run talks to one contract, never to a screen.** The agent loop, tools and approval channel only call the abstract UI methods: append output, ask the user, run a command. Terminal, web and bot are interchangeable implementations, so a task runs the same everywhere. → [ADR-0002](../../adr/adr-0002.md), [ADR-0025](../../adr/adr-0025.md)
 
 2. **The UI is ambient for the length of a run.** The active UI is bound in a context variable when a run starts and reset when it ends. A nested run, such as a tool or a sub-agent, inherits it without every signature passing it along, unless the caller hands it a different one. → [ADR-0004](../../adr/adr-0004.md)
 
-3. **A question returns a string, and richer input is optional.** Asking the user always resolves to text. Arrow-key choice is an extra method with a text fallback built into the shared base, so a backend that only knows text still answers every question and approval. → [ADR-0074](../../adr/adr-0074.md)
+3. **A question returns a string, and richer input is optional.** Asking the user always resolves to text. Arrow-key choice is an extra method with a text fallback built into the shared base, so a backend that only knows text still answers every question and approval. → [ADR-0067](../../adr/adr-0067.md)
 
-4. **Sub-agents buffer their output; only the parent talks to the human.** Each child writes into its own buffer and forwards its questions to the parent UI. The screen stays readable, and parallel children queue their approvals instead of fighting over the input line. → [ADR-0070](../../adr/adr-0070.md)
+4. **Sub-agents buffer their output; only the parent talks to the human.** Each child writes into its own buffer and forwards its questions to the parent UI. The screen stays readable, and parallel children queue their approvals instead of fighting over the input line. → [ADR-0063](../../adr/adr-0063.md)
 
-5. **Each surface renders in its own way, and the UI knows no features.** The web receives raw markdown and renders it in the browser; the terminal renders it itself. Optional features such as dictation and speech reach the UI only through generic hooks (status badges, triggers, turn cancellation), so no UI class imports them. → [ADR-0081](../../adr/adr-0081.md), [ADR-0102](../../adr/adr-0102.md)
+5. **Each surface renders in its own way, and the UI knows no features.** The web receives raw markdown and renders it in the browser; the terminal renders it itself. Optional features such as dictation and speech reach the UI only through generic hooks (status badges, triggers, turn cancellation), so no UI class imports them. → [ADR-0074](../../adr/adr-0074.md), [ADR-0090](../../adr/adr-0090.md)
 
 ### Invariants
 
@@ -95,7 +95,7 @@ flowchart TD
 
 A non-interactive run (the web chat posts each message this way) attaches factory UIs to the task instead, and the run falls back to `StdUI` when there is none.
 
-**Running a turn.** The user's message goes through the UI's queue, so turns run one at a time. Every submission joins that queue and stays there while it is still editable — the terminal lists what is waiting above the input, where `↑` recalls it for editing and `Ctrl+X` drops it ([ADR-0077](../../adr/adr-0077.md)). The running turn then hands itself the ready entries at its next checkpoint, leaving behind the one being edited and any younger than its grace; `Ctrl+G` sends everything now, into the live run or by interrupting the turn that has none ([ADR-0078](../../adr/adr-0078.md), [ADR-0116](../../adr/adr-0116.md)).
+**Running a turn.** The user's message goes through the UI's queue, so turns run one at a time. Every submission joins that queue and stays there while it is still editable — the terminal lists what is waiting above the input, where `↑` recalls it for editing and `Ctrl+X` drops it ([ADR-0070](../../adr/adr-0070.md)). The running turn then hands itself the ready entries at its next checkpoint, leaving behind the one being edited and any younger than its grace; `Ctrl+G` sends everything now, into the live run or by interrupting the turn that has none ([ADR-0071](../../adr/adr-0071.md), [ADR-0071](../../adr/adr-0071.md)).
 
 ```mermaid
 sequenceDiagram
@@ -126,7 +126,7 @@ sequenceDiagram
 | The web chat | `create_http_ui_factory` | Output becomes server-sent events; the final answer is sent as raw markdown for the browser to render |
 | A sub-agent | `BufferedUI`, created in `src/zrb/llm/capabilities/tool/delegate/tool.py` and `src/zrb/llm/capabilities/tool/delegate/fan_out.py` | Output stays in the child's buffer until flushed; the lock covers only the write to the parent, not the wait for the answer |
 | A choice question | `ask_user_choice` | The terminals show an arrow-key picker; every other UI gets numbered text from `BaseUI` |
-| A `/btw` side question | `BaseUI` side-question methods, overridden by the terminal | The terminal shows the question and its answer in a panel above the input, holding the focus so `↑`/`↓` scroll the answer, and `Enter` or `Esc` closes it; every other UI renders both into the transcript ([ADR-0117](../../adr/adr-0117.md)) |
+| A `/btw` side question | `BaseUI` side-question methods, overridden by the terminal | The terminal shows the question and its answer in a panel above the input, holding the focus so `↑`/`↓` scroll the answer, and `Enter` or `Esc` closes it; every other UI renders both into the transcript ([ADR-0103](../../adr/adr-0103.md)) |
 | A shell command from the UI | `UI.run_interactive_command` | Hands the real terminal to the subprocess, then takes the screen back |
 | A custom backend | `create_ui_factory` | Pick a level (`SimpleUI`, `EventDrivenUI` or `BaseUI`) and write only that level's methods — see [Custom UI](../../llm/llm-custom-ui.md) |
 

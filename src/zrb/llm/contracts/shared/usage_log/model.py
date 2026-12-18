@@ -89,7 +89,7 @@ class ContextComposition:
     composition copied onto them would describe a history that no longer exists.
 
     Tool definitions are not counted here. They are constant per configuration
-    and priced separately (ADR-0058), and folding them into a per-turn estimate
+    and priced separately (ADR-0052), and folding them into a per-turn estimate
     would make a fixed cost look like a moving one.
     """
 
@@ -206,7 +206,7 @@ class UsageRecord:
         """The conversation this run belongs to, stable across a rename.
 
         A conversation is renamed after its first message
-        (`bold-arch-1234` -> `bold-arch-1234-greetings`, ADR-0109), so the
+        (`bold-arch-1234` -> `bold-arch-1234-greetings`, ADR-0097), so the
         display name in `session` cannot identify it: the first turn's row
         would be filed under a name the session no longer answers to.
         `get_conversation_key` strips the topic slug a rename appends, which

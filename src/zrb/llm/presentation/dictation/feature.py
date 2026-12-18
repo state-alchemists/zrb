@@ -369,7 +369,7 @@ class DictationSession:
             self._show(None, ui)
         if not text:
             return "🎤 Heard nothing."
-        # Push-to-talk is another way of typing (ADR-0076): the words go
+        # Push-to-talk is another way of typing (ADR-0069): the words go
         # through the submission the keyboard uses, so they queue exactly as
         # typed ones do — no separate delivery policy for having been spoken.
         if ui.input.is_waiting_for_answer and _is_pending_since(ui.input, started_at):
@@ -398,7 +398,7 @@ class DictationSession:
         The microphone waits for the transcriber alone: it loads in about two
         seconds, while emotion2vec+ takes eight to twenty and hears nothing the
         transcriber needs. A tone that arrives a couple of utterances late is
-        worth more than a microphone that opens late (ADR-0115)."""
+        worth more than a microphone that opens late (ADR-0102)."""
         await prepare_reported(backend.name, backend.prepare, self._get_output_ui)
         self._start_emotion_load()
 
@@ -409,7 +409,7 @@ class DictationSession:
             return
         # Marked before the task is scheduled: the microphone opens before that
         # task runs, so the first utterance could otherwise become the thread
-        # that loads the model and wait out the whole load (ADR-0115).
+        # that loads the model and wait out the whole load (ADR-0102).
         emotion.begin_loading()
         load = asyncio.ensure_future(self._prepare_emotion())
         load.add_done_callback(_say_emotion_load_failure)
@@ -907,7 +907,7 @@ def _is_pending_since(input_role: "AnyUIInput", started_at: float) -> bool:
 
     A prompt that appeared while the words were being recorded and transcribed
     gets no answer from them: a "yes" said to nothing must not approve a tool
-    call that showed up meanwhile (ADR-0076). A UI that cannot date its prompt
+    call that showed up meanwhile (ADR-0069). A UI that cannot date its prompt
     gets no timed answers either.
     """
     since = input_role.pending_answer_since

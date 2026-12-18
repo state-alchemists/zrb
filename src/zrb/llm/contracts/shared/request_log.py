@@ -20,7 +20,7 @@ covers the messages' parts and the request's instructions, and strips the
 bookkeeping the provider does not receive (part and message timestamps,
 metadata, response ids, cost), because a retry rebuilds those. Tool definitions
 are left out: they are not part of the message list and are priced separately
-(ADR-0058).
+(ADR-0052).
 """
 
 from __future__ import annotations

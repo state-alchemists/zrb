@@ -55,7 +55,7 @@ def _send(
 def test_a_checkpoint_takes_what_is_ready_and_leaves_the_rest():
     """The checkpoint's own call: the entry being edited and one inside its
     grace stay queued, and the one behind them still goes — an edit in progress
-    must not hold the queue (ADR-0078, revised)."""
+    must not hold the queue (ADR-0071, revised)."""
     queue = MessageQueue()
     old = _entry("old")
     old.queued_at = 0.0

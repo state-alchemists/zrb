@@ -85,7 +85,7 @@ if [ "$#" -eq 0 ]; then
     pyright src/zrb
 fi
 
-# The >=95% coverage bar (ADR-0034) applies to full runs only; a scoped run
+# The >=95% coverage bar (ADR-0031) applies to full runs only; a scoped run
 # covers part of the tree and would fail spuriously.
 cov_fail_under=""
 if [ "$#" -eq 0 ]; then

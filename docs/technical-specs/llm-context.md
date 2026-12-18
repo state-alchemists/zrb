@@ -2,7 +2,7 @@
 
 # LLM Notes Directory (Historical)
 
-> **The journal and its code were removed in 3.33.0.** The memory store replaced it ([LLM Memory](./llm-memory.md), [ADR-0138](../adr/adr-0138.md)), and every module, tool, setting and hook this page used to document is gone — there is nothing here you can switch on. What survives is one description: the layout of an `~/.zrb/llm-notes` directory an older zrb wrote. That layout is still read, once, into the store, so the format has to stay written down after the system that wrote it stopped existing.
+> **The journal and its code were removed in 3.33.0.** The memory store replaced it ([LLM Memory](./llm-memory.md), [ADR-0109](../adr/adr-0109.md)), and every module, tool, setting and hook this page used to document is gone — there is nothing here you can switch on. What survives is one description: the layout of an `~/.zrb/llm-notes` directory an older zrb wrote. That layout is still read, once, into the store, so the format has to stay written down after the system that wrote it stopped existing.
 
 The notes directory is `ZRB_LLM_NOTES_DIR` — `~/.zrb/llm-notes/` by default, and `~/.<ROOT_GROUP_NAME>/llm-notes/` in a white-labeled build. It holds notes, an activity log, and the indexes an older build rendered from them. The memory store lives inside it as `memory-v1`, and the notes an existing directory already contains are read into that store on first use, or explicitly with `zrb memory migrate` (§4).
 

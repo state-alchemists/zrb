@@ -32,15 +32,15 @@ The prompt is read by the model on every request, so small mistakes here cost on
 
 ### Principles
 
-1. **Seven fixed sections: rules in files, facts in code.** `persona`, `principle`, `workflow`, `example` and `profile` are markdown files. `system_context` and `project_context` are built in Python from the real environment. There is no registry of arbitrary sections, so the whole prompt can be read from five files and two functions. → [ADR-0044](../../adr/adr-0044.md)
+1. **Seven fixed sections: rules in files, facts in code.** `persona`, `principle`, `workflow`, `example` and `profile` are markdown files. `system_context` and `project_context` are built in Python from the real environment. There is no registry of arbitrary sections, so the whole prompt can be read from five files and two functions. → [ADR-0041](../../adr/adr-0041.md)
 
-2. **The cached prefix stays byte-stable.** The system prompt carries only facts that hold for the whole session. Time, git state, todos, mode and the memory block go into a `<live-context>` block appended to the user's turn, so the system prompt and all earlier turns stay cacheable. → [ADR-0042](../../adr/adr-0042.md)
+2. **The cached prefix stays byte-stable.** The system prompt carries only facts that hold for the whole session. Time, git state, todos, mode and the memory block go into a `<live-context>` block appended to the user's turn, so the system prompt and all earlier turns stay cacheable. → [ADR-0039](../../adr/adr-0039.md)
 
-3. **Only the profile section varies by model.** `LLM_PROFILE` picks one of three files, `profile.minimal.md`, `profile.standard.md` or `profile.capable.md`. The other sections are shared plain markdown with no conditional markers, so every model gets the same safety baseline. → [ADR-0049](../../adr/adr-0049.md), [ADR-0046](../../adr/adr-0046.md)
+3. **Only the profile section varies by model.** `LLM_PROFILE` picks one of three files, `profile.minimal.md`, `profile.standard.md` or `profile.capable.md`. The other sections are shared plain markdown with no conditional markers, so every model gets the same safety baseline. → [ADR-0046](../../adr/adr-0046.md), [ADR-0043](../../adr/adr-0043.md)
 
-4. **A rule lives where it can be enforced.** Permissions and tools enforce actions; a tool's docstring explains that tool; skills carry domain method. The prompt keeps only general judgment. A new prompt rule must say why it cannot live lower down. → [ADR-0045](../../adr/adr-0045.md)
+4. **A rule lives where it can be enforced.** Permissions and tools enforce actions; a tool's docstring explains that tool; skills carry domain method. The prompt keeps only general judgment. A new prompt rule must say why it cannot live lower down. → [ADR-0042](../../adr/adr-0042.md)
 
-5. **Resolve at compose time, and layer additions.** Section list, file overrides and extra prompts are read each time the prompt is composed, not when the manager is built. Extra prompts are deltas over a shared registry, so a later change to config or the registry still shows up. → [ADR-0090](../../adr/adr-0090.md)
+5. **Resolve at compose time, and layer additions.** Section list, file overrides and extra prompts are read each time the prompt is composed, not when the manager is built. Extra prompts are deltas over a shared registry, so a later change to config or the registry still shows up. → [ADR-0082](../../adr/adr-0082.md)
 
 ### Invariants
 
@@ -83,7 +83,7 @@ flowchart TD
 | `resolve_system_prompt` | `src/zrb/llm/orchestration/task/shared_getters.py` | Composes the prompt for one run |
 | `create_agent` | `src/zrb/llm/engine/agent/common.py` | Passes the finished string to `pydantic_ai.Agent` as `instructions` |
 
-`get_prompt` and the section files sit at L0, under `shared/`, while the composition stays at L1. Reading a section and filling its placeholders is pure lookup: it needs `CFG` and the filesystem, and knows nothing about how sections are ordered. A tool that builds its own small agent — a summarizer, an extractor — needs a system prompt, and `tool/` may not import `prompt/`; putting the lookup between them is what keeps the two packages from importing each other (ADR-0049).
+`get_prompt` and the section files sit at L0, under `shared/`, while the composition stays at L1. Reading a section and filling its placeholders is pure lookup: it needs `CFG` and the filesystem, and knows nothing about how sections are ordered. A tool that builds its own small agent — a summarizer, an extractor — needs a system prompt, and `tool/` may not import `prompt/`; putting the lookup between them is what keeps the two packages from importing each other (ADR-0046).
 
 ### How it runs
 

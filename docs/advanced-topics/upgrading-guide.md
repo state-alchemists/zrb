@@ -102,7 +102,7 @@ def cancel_current_turn(self, reason: str, flush: bool = True) -> None:
 
 ## Upgrading to 3.37.0
 
-A UI's contract is now five roles ([ADR-0140](../adr/adr-0140.md)), and every one of them is reached through an accessor rather than inherited. `AnyUI` declares `display`, `input`, `picker`, `session` and `tools` instead of the fifty members those five roles hold.
+A UI's contract is now five roles ([ADR-0110](../adr/adr-0110.md)), and every one of them is reached through an accessor rather than inherited. `AnyUI` declares `display`, `input`, `picker`, `session` and `tools` instead of the fifty members those five roles hold.
 
 | Before | After |
 |---|---|

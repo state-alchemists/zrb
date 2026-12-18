@@ -80,7 +80,7 @@ target_inventory.add(
 | `➖ n/a` | The host has no `bash`/`nc` (TCP) or `curl` (HTTP); no Python is needed |
 | `❌ error` | The host never reported: SSH failed, the host timed out, or the command failed |
 
-One SSH session per host probes every selected target. See [ADR-0110](../adr/adr-0110.md).
+One SSH session per host probes every selected target. See [ADR-0098](../adr/adr-0098.md).
 
 ### ⚙️ Config (`config`)
 

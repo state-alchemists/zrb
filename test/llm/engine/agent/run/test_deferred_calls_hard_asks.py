@@ -1,7 +1,7 @@
 """Three calls the cascade must never answer by itself.
 
-A capability-keyed `ask` is a hard ask (ADR-0062), the sandbox escape hatch is
-never auto-approved (ADR-0065, `docs/llm/sandbox.md`), and the MCP loader starts
+A capability-keyed `ask` is a hard ask (ADR-0055), the sandbox escape hatch is
+never auto-approved (ADR-0058, `docs/llm/sandbox.md`), and the MCP loader starts
 every server its config names — so a write to that config is a human's call.
 Each must reach a human rather than an approval.
 """
@@ -90,7 +90,7 @@ async def test_a_tool_policy_cannot_approve_a_write_to_the_mcp_config(
     """`auto_approve("Write")` speaks for ordinary writes, not for this one.
 
     The policy answered `ToolApproved` above the hard ask, so the one write the
-    loader starts every server from went through with nobody asked (ADR-0146).
+    loader starts every server from went through with nobody asked (ADR-0113).
     """
     monkeypatch.chdir(tmp_path)
     register_tool_capabilities({"Write": Capability.EDIT})
@@ -129,7 +129,7 @@ async def test_a_tool_policy_cannot_approve_a_write_to_the_mcp_config(
 @pytest.mark.asyncio
 async def test_a_write_to_the_mcp_config_asks_even_under_yolo(tmp_path, monkeypatch):
     """The loader starts every server the file names, so editing it is a human's
-    decision — the one ASK that outranks YOLO (ADR-0062)."""
+    decision — the one ASK that outranks YOLO (ADR-0055)."""
     monkeypatch.chdir(tmp_path)
     register_tool_capabilities({"Write": Capability.EDIT})
     call = ToolCallPart(

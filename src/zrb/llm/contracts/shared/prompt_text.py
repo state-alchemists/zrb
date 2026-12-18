@@ -4,7 +4,7 @@ This is the half of prompting that is pure lookup — it reads a section and
 fills its placeholders, and knows nothing about how sections are composed. It
 lives at L0 because a tool that builds its own small agent needs a system
 prompt, and `tool/` may not import `prompt/`: the two would then import each
-other (ADR-0049). The bundled section files are beside it, in `markdown/`.
+other (ADR-0046). The bundled section files are beside it, in `markdown/`.
 """
 
 import os

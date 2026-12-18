@@ -1,6 +1,6 @@
 """The kept tail is rendered to plain text, except a trailing deferred call.
 
-Per ADR-0041 (revised): `split_history` may break a tool call/return pair,
+Per ADR-0038 (revised): `split_history` may break a tool call/return pair,
 because the kept tail is folded into the summary turn as readable text instead
 of being resent as separate structured messages. The one exception is a
 still-unresolved (deferred) tool call, which must stay in native message form

@@ -152,7 +152,7 @@ async def test_send_message_injects_live_when_turn_is_in_flight(
     registry, buffered_ui, sub_agent_manager
 ):
     """The sub-agent's turn is still running: the message must be injected
-    via steer_into_live_run (ADR-0078's mid-turn mechanism), not queued."""
+    via steer_into_live_run (ADR-0071's mid-turn mechanism), not queued."""
     entry = registry.add_session(
         "sess1", "a", "researcher", sub_agent_manager, buffered_ui
     )

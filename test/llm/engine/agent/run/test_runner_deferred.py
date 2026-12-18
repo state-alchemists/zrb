@@ -267,7 +267,7 @@ async def test_stop_event_wrote_files_true_after_deferred_tool_approval():
     ],
 )
 async def test_run_agent_deferred_never_reapplies_processors(calls, approvals):
-    """History processors run only for the initial history preparation (ADR-0040)."""
+    """History processors run only for the initial history preparation (ADR-0037)."""
     from pydantic_ai import DeferredToolRequests, DeferredToolResults
 
     processor_calls = []

@@ -21,8 +21,7 @@ def test_timeout_docstring_states_seconds_not_milliseconds():
 
     Checked against the `timeout` parameter's own schema description (not the
     tool-level docstring) — that is the text pydantic-ai actually surfaces
-    next to the field the model is filling in; see ADR-0055's amendment on
-    per-parameter schema binding.
+    next to the field the model is filling in via `Annotated[..., Field(...)]`.
     """
     from pydantic_ai import Tool
 

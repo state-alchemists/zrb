@@ -31,15 +31,15 @@ A hook is a small program the user plugs into the agent's lifecycle: run a linte
 
 ### Principles
 
-1. **Claude-compatible, control included.** zrb fires Claude's events, reads hooks from Claude's files, sends the event as JSON on stdin, and honours Claude's verdict fields: `permissionDecision`, `updatedInput`, `decision: "block"`, `continue: false`. Hook types are a shell `command`, a one-shot LLM `prompt`, and a multi-step `agent`. → [ADR-0071](../../adr/adr-0071.md)
+1. **Claude-compatible, control included.** zrb fires Claude's events, reads hooks from Claude's files, sends the event as JSON on stdin, and honours Claude's verdict fields: `permissionDecision`, `updatedInput`, `decision: "block"`, `continue: false`. Hook types are a shell `command`, a one-shot LLM `prompt`, and a multi-step `agent`. → [ADR-0064](../../adr/adr-0064.md)
 
-2. **Every tool call passes one checkpoint.** `PreToolUse`, `PostToolUse` and `PostToolUseFailure` fire from the one wrapper every tool call goes through, so no route to a tool skips them. A call that needs approval fires `PreToolUse` before the user is asked, so a hook can deny it first. → [ADR-0071](../../adr/adr-0071.md)
+2. **Every tool call passes one checkpoint.** `PreToolUse`, `PostToolUse` and `PostToolUseFailure` fire from the one wrapper every tool call goes through, so no route to a tool skips them. A call that needs approval fires `PreToolUse` before the user is asked, so a hook can deny it first. → [ADR-0064](../../adr/adr-0064.md)
 
-3. **Run in order; a block stops only what can be stopped; a failure is a result.** Hooks run one at a time, highest priority first. A block ends the chain only on events where stopping makes sense; `continue: false` ends it everywhere. A hook that crashes or times out becomes a failed result, never an exception in the turn. `async` hooks run in the background, capped, and cannot block. → [ADR-0071](../../adr/adr-0071.md)
+3. **Run in order; a block stops only what can be stopped; a failure is a result.** Hooks run one at a time, highest priority first. A block ends the chain only on events where stopping makes sense; `continue: false` ends it everywhere. A hook that crashes or times out becomes a failed result, never an exception in the turn. `async` hooks run in the background, capped, and cannot block. → [ADR-0064](../../adr/adr-0064.md)
 
-4. **One canonical registry; each run binds the manager it uses.** A registry holds the hooks. A run binds its task's manager (by default a fresh one per execution for the chat task, a persistent one for a plain LLM task), and every event inside that run goes to it. A task's own hooks, including its denials, therefore reach every tool call and sub-agent in the run. → [ADR-0090](../../adr/adr-0090.md), [ADR-0072](../../adr/adr-0072.md)
+4. **One canonical registry; each run binds the manager it uses.** A registry holds the hooks. A run binds its task's manager (by default a fresh one per execution for the chat task, a persistent one for a plain LLM task), and every event inside that run goes to it. A task's own hooks, including its denials, therefore reach every tool call and sub-agent in the run. → [ADR-0082](../../adr/adr-0082.md), [ADR-0065](../../adr/adr-0065.md)
 
-5. **The hook package never imports the agent package.** The agent package installs the agent-type hook builder into a small registry, and the hook manager reads it from there. The loop between the two packages stays visible in the import graph. → [ADR-0086](../../adr/adr-0086.md), [ADR-0096](../../adr/adr-0096.md)
+5. **The hook package never imports the agent package.** The agent package installs the agent-type hook builder into a small registry, and the hook manager reads it from there. The loop between the two packages stays visible in the import graph. → [ADR-0079](../../adr/adr-0079.md), [ADR-0079](../../adr/adr-0079.md)
 
 ### Invariants
 

@@ -31,7 +31,7 @@ Zrb runs tasks you write in Python, from a terminal or from a browser, and one o
 
 ### Principles
 
-1. **One task definition, several runners.** A task does not know who started it. The CLI and the web server both resolve a path in the same group tree and call the same run method, so they share one engine and one set of state objects. → [ADR-0028](../../adr/adr-0028.md)
+1. **One task definition, several runners.** A task does not know who started it. The CLI and the web server both resolve a path in the same group tree and call the same run method, so they share one engine and one set of state objects. → [ADR-0025](../../adr/adr-0025.md)
 
 2. **Async all the way down.** The engine is built on `asyncio`, so independent tasks, streams and tool calls run concurrently and Ctrl+C unwinds through cancellation. → [ADR-0003](../../adr/adr-0003.md)
 
@@ -39,7 +39,7 @@ Zrb runs tasks you write in Python, from a terminal or from a browser, and one o
 
 4. **Ambient state travels in context variables.** The current task context, UI, permission policy and the like are set once and read where needed, instead of being threaded through every signature. A sub-agent inherits them for free. → [ADR-0004](../../adr/adr-0004.md)
 
-5. **Heavy dependencies load only when used.** The agent framework, the web framework and other extras are imported lazily, and every deferred import states why. → [ADR-0033](../../adr/adr-0033.md)
+5. **Heavy dependencies load only when used.** The agent framework, the web framework and other extras are imported lazily, and every deferred import states why. → [ADR-0030](../../adr/adr-0030.md)
 
 ### Invariants
 

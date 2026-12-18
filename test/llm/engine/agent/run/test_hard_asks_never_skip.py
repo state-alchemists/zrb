@@ -3,7 +3,7 @@
 The cascade refuses to approve a sandbox escape or an MCP config write by itself,
 but a call approved *before* it is deferred never reaches the cascade. The skip
 decision has to refuse the same two calls, and refuse them above the policy: a
-policy `allow` is an opinion about ordinary calls (ADR-0065, ADR-0146).
+policy `allow` is an opinion about ordinary calls (ADR-0058, ADR-0113).
 """
 
 from unittest.mock import MagicMock, patch

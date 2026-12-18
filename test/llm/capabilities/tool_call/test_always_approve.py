@@ -1,4 +1,4 @@
-"""Tests for the two approval registries: intrinsic and default (ADR-0062, 0139)."""
+"""Tests for the two approval registries: intrinsic and default (ADR-0055, 0139)."""
 
 from __future__ import annotations
 

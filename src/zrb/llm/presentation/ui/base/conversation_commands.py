@@ -111,7 +111,7 @@ class BaseUIConversationCommands:
                 return True
         return False
 
-    # auto-naming (ADR-0109)
+    # auto-naming (ADR-0097)
 
     def schedule_auto_name(self, user_message: str) -> None:
         """After a turn, rename a conversation that still has its generated
@@ -133,7 +133,7 @@ class BaseUIConversationCommands:
 
     def restore_subagent_sessions(self, name: str) -> int:
         """Re-register the sub-agent transcripts saved under conversation *name*
-        as idle live sessions (ADR-0109); returns how many were added."""
+        as idle live sessions (ADR-0097); returns how many were added."""
         if parse_delegated_session(name) is not None:
             return 0
         # lazy: heavy transitive (pydantic_ai) via SubAgentManager.

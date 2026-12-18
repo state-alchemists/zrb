@@ -2,9 +2,9 @@
 
 macOS cancels echo only for an app that asks: `AVAudioEngine`'s input node
 in voice-processing mode. It cancels whatever the output device plays, so
-zrb's voice keeps playing through its own sounddevice stream (ADR-0103) and
+zrb's voice keeps playing through its own sounddevice stream (ADR-0091) and
 only capture moves here. zrb's own words come back not at all, while a user
-speaking over them stays transcribed (ADR-0111).
+speaking over them stays transcribed (ADR-0093).
 
 `EchoCancelledMicrophone` stands in for the sounddevice input stream `listen`
 otherwise opens: the same callback, the same blocks (mono float32 at the

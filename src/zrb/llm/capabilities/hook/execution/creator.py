@@ -228,7 +228,7 @@ async def run_llm_hook(
     `None` sends no setting, so the global default `create_agent` applies stays
     in force; any value, `False` included, overrides it for this run alone.
 
-    *fork* is the turn's last request, continued instead of quoted (ADR-0155).
+    *fork* is the turn's last request, continued instead of quoted (ADR-0116).
     The run then sends the turn's system prompt, tools and settings, so
     *thinking* is the turn's; *system_prompt* is the task and follows
     *user_prompt* as the last user message. A model that is not the one the

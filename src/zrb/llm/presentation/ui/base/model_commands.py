@@ -81,7 +81,7 @@ class BaseUIModelCommands:
         self._apply_sandbox_state(not is_sandbox_enabled_for(self._base_ui))
 
     # Dispatchers answer "consumed or not" and are named `handle_*` by the
-    # table's contract, so they carry no `-> bool` annotation — ADR-0098 counts
+    # table's contract, so they carry no `-> bool` annotation — ADR-0087 counts
     # that annotation, and a handler is not the check its name would describe.
     def handle_toggle_sandbox(self, text: str):
         request = self._sandbox_request(text)

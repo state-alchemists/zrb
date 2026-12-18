@@ -417,7 +417,7 @@ async def test_list_worktrees_failure(mock_subprocess):
 @pytest.mark.asyncio
 async def test_enter_worktree_unexpected_exception_propagates(mock_subprocess):
     """Unexpected exceptions propagate; the tool wrapper or delegate.py's
-    gather handles them (ADR-0057)."""
+    gather handles them (ADR-0051)."""
     mock_subprocess.side_effect = OSError("no such file or directory")
 
     with pytest.raises(OSError):

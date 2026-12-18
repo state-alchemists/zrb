@@ -1,5 +1,5 @@
 """A tone child that dies while it loads its model: a death, counted against
-`MAX_DEATHS`, unlike a model the child reports it cannot load (ADR-0115)."""
+`MAX_DEATHS`, unlike a model the child reports it cannot load (ADR-0102)."""
 
 import threading
 

@@ -32,7 +32,7 @@ def test_tool_name_matches_llm_visible_name():
 
 
 def test_ask_user_question_registers_itself_as_always_auto_approve():
-    """Importing the tool self-registers it as intrinsically auto-approved (ADR-0062)."""
+    """Importing the tool self-registers it as intrinsically auto-approved (ADR-0055)."""
     from zrb.llm.capabilities.tool_call.always_approve import is_always_auto_approve
 
     assert is_always_auto_approve("AskUserQuestion") is True

@@ -1,4 +1,4 @@
-"Tests for the `SkillRegistry` split-out (ADR-0090)."
+"Tests for the `SkillRegistry` split-out (ADR-0082)."
 
 import pytest
 

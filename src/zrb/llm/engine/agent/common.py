@@ -225,7 +225,7 @@ def create_safe_wrapper(
     # rather than where the tool is written: the description reaches the model as
     # this wrapper's docstring, so a description that states a setting's value
     # cannot be a constant without freezing a number that `zrb_init.py` may
-    # change (R3, ADR-0090). A tool is built per agent, after that file has run.
+    # change (R3, ADR-0082). A tool is built per agent, after that file has run.
     # `wraps` copied the static docstring above; this replaces it only when the
     # tool asked for a live one.
     describe = getattr(func, "__description__", None)

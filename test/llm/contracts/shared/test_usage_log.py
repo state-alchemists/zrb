@@ -198,7 +198,7 @@ def test_reading_can_restrict_itself_to_one_session(usage_dir):
 
 def test_a_run_belongs_to_its_conversation_across_the_rename(usage_dir):
     """Auto-naming renames the conversation after its first turn, so the row
-    written under the generated name must still answer for it (ADR-0109)."""
+    written under the generated name must still answer for it (ADR-0097)."""
     name = get_random_name()
     record_usage(RunUsage(input_tokens=1), model="early", session=name, when=JANUARY)
 

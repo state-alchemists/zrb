@@ -31,15 +31,15 @@
 
 ### Principles
 
-1. **The web is another caller, not another engine.** A route resolves a URL to a task in the same group tree the CLI uses and calls the task's own `async_run`. The task, its session and its XCom are identical whichever runner started it. → [ADR-0028](../../adr/adr-0028.md)
+1. **The web is another caller, not another engine.** A route resolves a URL to a task in the same group tree the CLI uses and calls the task's own `async_run`. The task, its session and its XCom are identical whichever runner started it. → [ADR-0025](../../adr/adr-0025.md)
 
-2. **Loopback by default; exposed means secured.** The server binds to `127.0.0.1` unless told otherwise. Any other bind refuses to start without authentication and real credentials, and there is no override flag. → [ADR-0087](../../adr/adr-0087.md)
+2. **Loopback by default; exposed means secured.** The server binds to `127.0.0.1` unless told otherwise. Any other bind refuses to start without authentication and real credentials, and there is no override flag. → [ADR-0080](../../adr/adr-0080.md)
 
-3. **The web stack loads only when the server starts.** FastAPI, Uvicorn and the route tree are imported inside the `start-server` task, so `zrb <anything else>` never pays for them. → [ADR-0029](../../adr/adr-0029.md)
+3. **The web stack loads only when the server starts.** FastAPI, Uvicorn and the route tree are imported inside the `start-server` task, so `zrb <anything else>` never pays for them. → [ADR-0026](../../adr/adr-0026.md)
 
-4. **One shared chat task, rewired per message.** A chat session does not get its own agent. For each message the runner takes a global lock, points the shared task at that session's UI, approval channel and history, runs, and restores the previous wiring. → [ADR-0083](../../adr/adr-0083.md)
+4. **One shared chat task, rewired per message.** A chat session does not get its own agent. For each message the runner takes a global lock, points the shared task at that session's UI, approval channel and history, runs, and restores the previous wiring. → [ADR-0076](../../adr/adr-0076.md)
 
-5. **Web chat runs non-interactively and renders in the browser.** Each message is one non-interactive turn; the raw markdown is streamed and the browser renders it, instead of the terminal's Unicode pipeline. → [ADR-0081](../../adr/adr-0081.md)
+5. **Web chat runs non-interactively and renders in the browser.** Each message is one non-interactive turn; the raw markdown is streamed and the browser renders it, instead of the terminal's Unicode pipeline. → [ADR-0074](../../adr/adr-0074.md)
 
 ### Invariants
 

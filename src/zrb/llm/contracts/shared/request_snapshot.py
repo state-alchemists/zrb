@@ -1,7 +1,7 @@
 """Record a turn's last model request, so a side agent reads it from the provider's cache.
 
 A provider caches the leading bytes of a request: system prompt, then tool
-definitions, then messages (ADR-0042). A hook or the summarizer that rebuilds the
+definitions, then messages (ADR-0039). A hook or the summarizer that rebuilds the
 conversation as new text — its own system prompt, its own tools, the transcript
 quoted — shares none of those bytes with the request the turn just sent, so it
 pays full price for a conversation the provider already holds. Measured on

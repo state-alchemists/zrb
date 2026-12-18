@@ -163,7 +163,7 @@ def test_get_log_level():
 
 def test_enable_builtin_tasks_old_env_name_is_inert(monkeypatch):
     # The verb-first key is the only supported env name; the old one is inert
-    # (ADR-0026).
+    # (ADR-0023).
     monkeypatch.setenv("ZRB_LOAD_BUILTIN", "0")
     monkeypatch.delenv("ZRB_BUILTIN_TASKS_ENABLED", raising=False)
     config = Config()
@@ -172,7 +172,7 @@ def test_enable_builtin_tasks_old_env_name_is_inert(monkeypatch):
 
 def test_show_unrecommended_command_warning_old_env_name_is_inert(monkeypatch):
     # The verb-first key is the only supported env name; the old one is inert
-    # (ADR-0026).
+    # (ADR-0023).
     monkeypatch.setenv("ZRB_WARN_UNRECOMMENDED_COMMAND", "0")
     monkeypatch.delenv("ZRB_SHOW_UNRECOMMENDED_COMMAND_WARNING_ENABLED", raising=False)
     config = Config()

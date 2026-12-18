@@ -46,7 +46,7 @@ async def test_handle_rewind_command_restore(ui):
 
 
 def test_rewind_without_snapshots_warns_instead_of_reaching_the_model(ui, monkeypatch):
-    """An unavailable command consumes its own input and says why (ADR-0093).
+    """An unavailable command consumes its own input and says why (ADR-0083).
 
     `dispatch_command` forwards anything no handler claimed, so returning
     False here would send the literal text "/rewind" to the model.
@@ -84,7 +84,7 @@ def test_rewind_names_the_session_requirement_when_the_knob_is_already_on(
 
 
 def test_rewind_is_listed_in_help_even_without_snapshots(ui):
-    """Help lists every command with a resolved alias (ADR-0093), so rewind
+    """Help lists every command with a resolved alias (ADR-0083), so rewind
     is discoverable even where `LLM_REWIND_ENABLED` is off."""
     ui.snapshot_manager = None
     assert any("/rewind" in row for row in ui.get_help_text(80).splitlines())

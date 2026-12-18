@@ -1,4 +1,4 @@
-"""Tests for the lossless tool-result spill store (ADR-0089)."""
+"""Tests for the lossless tool-result spill store (ADR-0053)."""
 
 from unittest.mock import AsyncMock, patch
 

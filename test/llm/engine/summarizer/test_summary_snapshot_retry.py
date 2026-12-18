@@ -59,7 +59,7 @@ def _snapshot(tag: str = "") -> str:
         "<next>1. [READY] run the split tests</next>\n"
         "<open_questions>(none)</open_questions>\n"
         f"<done>PR #{tag} merged</done>\n"
-        "<decisions>the split is token-first, ADR-0041</decisions>\n"
+        "<decisions>the split is token-first, ADR-0038</decisions>\n"
         "<landmines>the changelog has two footers</landmines>\n"
         "<constraints>never merge without a word</constraints>\n"
         "<files>history_splitter.py: the split</files>\n"

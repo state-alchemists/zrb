@@ -10,7 +10,7 @@ Binding to the part that implements the command — for example
 subclass is not in the lookup chain of. The override is skipped, with no
 error and no output: the built-in runs instead.
 
-Enforces ADR-0035's guarantee that an override of any owner method is honored
+Enforces ADR-0032's guarantee that an override of any owner method is honored
 regardless of which part implements it.
 """
 

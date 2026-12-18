@@ -1,4 +1,4 @@
-"""The judge call itself: what it reads, and what it does when it fails (ADR-0141)."""
+"""The judge call itself: what it reads, and what it does when it fails (ADR-0111)."""
 
 import os
 import subprocess

@@ -2,7 +2,7 @@
 
 Targets are realpath'd (catching symlink escapes). The check/``open()`` TOCTOU
 race is a cost of this layer, recorded with the rest of the sandbox trade-offs
-in ADR-0065.
+in ADR-0058.
 
 Containment is decided by the disk, not the spelling. A pair is compared
 case-folded first, and a fold that reaches the root is confirmed by inode —

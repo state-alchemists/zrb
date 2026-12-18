@@ -33,13 +33,13 @@ Config is every setting zrb reads that is not part of a task: the model, the web
 
 1. **One singleton, read flat.** Settings are grouped into small domain mixins, but every caller writes `CFG.NAME` without knowing which mixin owns it. A setting can move between mixins without touching a single caller. → [ADR-0021](../../adr/adr-0021.md)
 
-2. **One descriptor per setting, and the environment is the only store.** Each setting is a single `EnvField` line that knows how to read, cast and write it. Writing a value sets the environment variable, so no second copy can disagree with another reader. Nothing else is read either: no config file and no `.env`, which is a task's job, so global config never depends on the working directory. → [ADR-0022](../../adr/adr-0022.md), [ADR-0024](../../adr/adr-0024.md)
+2. **One descriptor per setting, and the environment is the only store.** Each setting is a single `EnvField` line that knows how to read, cast and write it. Writing a value sets the environment variable, so no second copy can disagree with another reader. Nothing else is read either: no config file and no `.env`, which is a task's job, so global config never depends on the working directory. → [ADR-0021](../../adr/adr-0021.md), [ADR-0021](../../adr/adr-0021.md)
 
-3. **Resolve on every read, in one fixed order.** The environment variable or an alias wins; then a computed default; then the mixin's static `DEFAULT_<NAME>`. Nothing is cached, so a later assignment or theme switch is visible to the next reader. → [ADR-0023](../../adr/adr-0023.md)
+3. **Resolve on every read, in one fixed order.** The environment variable or an alias wins; then a computed default; then the mixin's static `DEFAULT_<NAME>`. Nothing is cached, so a later assignment or theme switch is visible to the next reader. → [ADR-0021](../../adr/adr-0021.md)
 
-4. **Read where the value is used, never at import.** `zrb_init.py` runs after zrb's modules are imported, so a value captured at import time ignores the user's assignment. Code reads `CFG` inside the function that needs it, and optional chat features take their config when a session starts. → [ADR-0090](../../adr/adr-0090.md), [ADR-0102](../../adr/adr-0102.md)
+4. **Read where the value is used, never at import.** `zrb_init.py` runs after zrb's modules are imported, so a value captured at import time ignores the user's assignment. Code reads `CFG` inside the function that needs it, and optional chat features take their config when a session starts. → [ADR-0082](../../adr/adr-0082.md), [ADR-0090](../../adr/adr-0090.md)
 
-5. **A released name never breaks silently.** A renamed setting keeps reading its old key while writing only the new one. A removed setting is listed as retired, and zrb names it at startup along with any near-miss typo of a real setting. → [ADR-0026](../../adr/adr-0026.md)
+5. **A released name never breaks silently.** A renamed setting keeps reading its old key while writing only the new one. A removed setting is listed as retired, and zrb names it at startup along with any near-miss typo of a real setting. → [ADR-0023](../../adr/adr-0023.md)
 
 ### Invariants
 
@@ -104,7 +104,7 @@ Callers read `CFG` where the value is used, not at import. The tool-result cap i
 
 **Writing a value.** `CFG.NAME = value` serializes the value, casts it back to check it round-trips, and runs the field's `transform` to reject a value every later read would reject. A transform that normalizes or clamps is not a rejection: the stored value is allowed to read back different (`LLM_FILE_ANALYSIS_TOKEN_THRESHOLD = 100_000` under a 50,000 cap reads back as 50,000). It writes `os.environ` under the field's write key. `None` deletes the variable for a nullable field and is rejected otherwise. `Config.__setattr__` runs first and refuses an uppercase name no setting defines.
 
-**Adding a setting.** In the owning mixin, set `self.DEFAULT_<NAME>` in `__init__` and declare `<NAME> = EnvField(cast, doc=...)` next to its siblings. With no `aliases` and no `no_prefix`, the environment key is the prefix plus the name — for this example, ZRB_LLM_MAX_TOOL_RESULT_CHARS. Then read `CFG.<NAME>` in the code that owns the behaviour, and document it in `docs/configuration/`. A boolean follows the naming rule in [ADR-0026](../../adr/adr-0026.md).
+**Adding a setting.** In the owning mixin, set `self.DEFAULT_<NAME>` in `__init__` and declare `<NAME> = EnvField(cast, doc=...)` next to its siblings. With no `aliases` and no `no_prefix`, the environment key is the prefix plus the name — for this example, ZRB_LLM_MAX_TOOL_RESULT_CHARS. Then read `CFG.<NAME>` in the code that owns the behaviour, and document it in `docs/configuration/`. A boolean follows the naming rule in [ADR-0023](../../adr/adr-0023.md).
 
 ### Variations
 
