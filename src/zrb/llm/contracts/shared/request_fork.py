@@ -23,6 +23,9 @@ Imported only where a request is recorded or forked: it loads pydantic-ai.
 
 from __future__ import annotations
 
+import threading
+from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from pydantic_ai import RunContext
@@ -231,6 +234,55 @@ def _served_name(model: str | Model | None) -> str:
     if isinstance(model, str):
         return model.partition(":")[2] or model
     return _unwrapped(model).model_name
+
+
+# Enough for the conversations one process holds at once — a chat, its
+# sub-agents, a hook's own run — and small enough that what it keeps alive is a
+# handful of requests.
+_REMEMBERED_REQUESTS = 8
+_remembered: deque[RequestSnapshot] = deque(maxlen=_REMEMBERED_REQUESTS)
+_remembered_lock = threading.Lock()
+
+
+def remember_request(snapshot: RequestSnapshot) -> None:
+    """Keep *snapshot* for a side agent that runs after its turn has ended.
+
+    The summarizer compacts at the start of the next turn, when the turn that
+    sent the request is gone; it finds the request again by the history it
+    continues (`find_request_for`).
+    """
+    with _remembered_lock:
+        _remembered.append(snapshot)
+
+
+def find_request_for(messages: Sequence[ModelMessage]) -> RequestSnapshot | None:
+    """The remembered request whose conversation *messages* continue, or None.
+
+    Matched by value, not by session: a history whose leading messages equal a
+    request's messages and its response is that conversation, whoever holds it.
+    What may follow is only the answer to a call the response left open, which
+    the fork answers itself; a history with anything else after it has moved on,
+    and the newest such snapshot does not describe it.
+    """
+    with _remembered_lock:
+        candidates = list(reversed(_remembered))
+    for snapshot in candidates:
+        conversation = snapshot.conversation
+        if len(messages) < len(conversation):
+            continue
+        rest = messages[len(conversation) :]
+        if all(_is_only_answers(message) for message in rest) and list(
+            messages[: len(conversation)]
+        ) == list(conversation):
+            return snapshot
+    return None
+
+
+def _is_only_answers(message: ModelMessage) -> bool:
+    """Whether *message* only answers tool calls."""
+    return isinstance(message, ModelRequest) and all(
+        isinstance(part, ToolReturnPart) for part in message.parts
+    )
 
 
 def _unwrapped(model: Model) -> Model:

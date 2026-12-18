@@ -15,6 +15,8 @@ if TYPE_CHECKING:
     from pydantic_ai import Agent
     from pydantic_ai.models import Model
 
+    from zrb.llm.contracts.shared.request_fork import RequestSnapshot
+
 
 def create_summarizer_agent(
     model: "str | None | Model" = None,
@@ -50,4 +52,35 @@ def create_message_summarizer_agent(
     return create_summarizer_agent(
         model=model,
         system_prompt=effective_system_prompt,
+    )
+
+
+def create_forked_summarizer_agent(
+    snapshot: "RequestSnapshot", model: "str | Model"
+) -> "Agent[None, str]":
+    """A summarizer that continues *snapshot* instead of reading a quoted history.
+
+    It sends the conversation's own system prompt, tools and messages, so the
+    provider reads them from its cache (ADR-0155), and it has no system prompt
+    of its own: its task is the user message `forked_summary_task` writes. It
+    holds no tools, so a call to one of the conversation's is refused.
+    """
+    # lazy: heavy third-party — the fork is a pydantic-ai capability.
+    from zrb.llm.contracts.shared.request_fork import ForkRequest
+
+    return create_agent(
+        model=model,
+        system_prompt="",
+        capabilities=[ForkRequest(snapshot)],
+        resolve_model=False,
+    )
+
+
+def forked_summary_task() -> str:
+    """What a forked summarizer is asked: the compaction preface, then the
+    summarizer's own instructions, which it would otherwise hold as its system
+    prompt."""
+    return (
+        f"{get_prompt('conversational_summarizer_fork')}\n\n"
+        f"{get_prompt('conversational_summarizer')}"
     )

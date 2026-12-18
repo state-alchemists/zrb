@@ -7,16 +7,29 @@ fork's against the turn's.
 
 from __future__ import annotations
 
+import copy
 import json
 
 import pytest
 from pydantic import BaseModel
 from pydantic_ai import Agent
+from pydantic_ai.messages import (
+    ModelRequest,
+    ModelResponse,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
+from pydantic_ai.models import ModelRequestParameters
+from pydantic_ai.models.test import TestModel
 
 from zrb.llm.contracts.shared.request_fork import (
     ForkRequest,
     RecordRequest,
+    RequestSnapshot,
     describe_fork_mismatch,
+    find_request_for,
+    remember_request,
 )
 
 SYSTEM = "You are the turn's agent. " * 40
@@ -202,3 +215,41 @@ async def test_a_fork_answers_a_call_the_failed_turn_left_open(
     assert answer["role"] == "tool"
     assert answer["tool_call_id"] == "call_read_file"
     assert answer["content"].startswith("Not run")
+
+
+def _remembered_snapshot(text: str) -> RequestSnapshot:
+    snapshot = RequestSnapshot(
+        model=TestModel(),
+        messages=(ModelRequest(parts=[UserPromptPart(content=text)]),),
+        response=ModelResponse(
+            parts=[ToolCallPart(tool_name="final_result", tool_call_id="c1")]
+        ),
+        model_settings=None,
+        parameters=ModelRequestParameters(),
+    )
+    remember_request(snapshot)
+    return snapshot
+
+
+def test_a_history_is_matched_to_the_request_that_sent_it():
+    snapshot = _remembered_snapshot("registry ask one")
+    answered = ModelRequest(
+        parts=[
+            ToolReturnPart(tool_name="final_result", content="ok", tool_call_id="c1")
+        ]
+    )
+
+    assert find_request_for(snapshot.conversation) is snapshot
+    # Copies match too: a stored history is not the run's own objects.
+    assert find_request_for(copy.deepcopy([*snapshot.conversation, answered])) is (
+        snapshot
+    )
+
+
+def test_a_history_that_moved_on_matches_no_request():
+    snapshot = _remembered_snapshot("registry ask two")
+    asked_again = ModelRequest(parts=[UserPromptPart(content="and another thing")])
+
+    assert find_request_for([*snapshot.conversation, asked_again]) is None
+    assert find_request_for(snapshot.conversation[:1]) is None
+    assert find_request_for([]) is None

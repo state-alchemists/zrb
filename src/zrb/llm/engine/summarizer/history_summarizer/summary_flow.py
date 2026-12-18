@@ -39,6 +39,9 @@ from zrb.util.cli.style import stylize_error, stylize_warning
 
 if TYPE_CHECKING:
 
+    from pydantic_ai.models import Model
+
+    from zrb.llm.contracts.shared.request_fork import RequestSnapshot
     from zrb.llm.engine.agent.types import ModelMessage
 else:
     ModelMessage = Any
@@ -184,14 +187,18 @@ async def summarize_history(
         archive_path = verbatim_archive_path(
             _resolve_session_name(session_name, messages), history_dir
         )
+        summarizer_agent = agent or create_conversational_summarizer_agent()
         fitted = await _build_summary_parts(
             to_summarize,
             to_keep,
-            agent or create_conversational_summarizer_agent(),
+            summarizer_agent,
             llm_limiter,
             conversational_token_threshold,
             archive_path=archive_path,
             spent=spent,
+            fork=_fork_for_compaction(
+                messages, verbatim_source, getattr(summarizer_agent, "model", None)
+            ),
         )
         if fitted is None:
             # Nothing fits the cap; _build_summary_parts said so.
@@ -281,6 +288,38 @@ async def summarize_history(
         # Whatever the outcome, the calls were paid for: the summarizer reads the
         # whole conversation before the cap can reject the result.
         _record_compaction(spent, session_name, messages, started_at, compaction)
+
+
+def _fork_for_compaction(
+    messages: "list[ModelMessage]",
+    verbatim_source: "list[ModelMessage] | None",
+    model: "str | Model | None",
+) -> "RequestSnapshot | None":
+    """The conversation's last request when the summary may continue it, else None.
+
+    It may when the setting is on, the request sent exactly this history, and the
+    summarizer runs on *model*, the one it was sent to: a cache belongs to one
+    model. The history is *verbatim_source* when there is one, the history
+    before its fat results were pruned, because that is what the request sent.
+    """
+    if not CFG.LLM_CONVERSATIONAL_SUMMARIZATION_FORK:
+        return None
+    # lazy: heavy third-party — the snapshot registry loads pydantic-ai, and a
+    # compaction with the fork off should not pay for it.
+    from zrb.llm.contracts.shared.request_fork import (
+        describe_fork_mismatch,
+        find_request_for,
+    )
+
+    snapshot = find_request_for(verbatim_source or messages)
+    if snapshot is None:
+        CFG.LOGGER.debug("Summary in chunks: no request sent this history.")
+        return None
+    mismatch = describe_fork_mismatch(snapshot, model)
+    if mismatch is not None:
+        CFG.LOGGER.debug(f"Summary in chunks: {mismatch}.")
+        return None
+    return snapshot
 
 
 def _record_compaction(

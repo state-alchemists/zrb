@@ -81,6 +81,7 @@ class LLMContentMixin:
         self.DEFAULT_LLM_HISTORY_TAIL_MAX_TOKENS: str = "12000"
         self.DEFAULT_LLM_SUMMARY_MAX_TOKEN_RATIO: str = "0.05"
         self.DEFAULT_LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD: str = ""
+        self.DEFAULT_LLM_CONVERSATIONAL_SUMMARIZATION_FORK: str = "off"
         self.DEFAULT_LLM_MESSAGE_SUMMARIZATION_TOKEN_THRESHOLD: str = ""
         self.DEFAULT_LLM_REPO_ANALYSIS_EXTRACTION_TOKEN_THRESHOLD: str = ""
         self.DEFAULT_LLM_REPO_ANALYSIS_SUMMARIZATION_TOKEN_THRESHOLD: str = ""
@@ -625,6 +626,20 @@ class LLMContentMixin:
             "of the model's prompt budget, capped at "
             f"{CONVERSATIONAL_TRIGGER_DEFAULT_CEILING} tokens. Set explicitly, it "
             "is a fixed value instead, clamped only to that 75% budget."
+        ),
+    )
+
+    LLM_CONVERSATIONAL_SUMMARIZATION_FORK = EnvField(
+        to_boolean,
+        serialize=on_off,
+        doc=(
+            "Write a compaction's summary by continuing the conversation's last "
+            "request instead of quoting the history in chunks: the provider reads "
+            "the conversation from its cache, and the summarizer sees every tool "
+            "result whole. Applies only when the summarizer runs on the "
+            "conversation's own model and the history is the one that request "
+            "sent. Off by default until its summaries are measured against the "
+            "chunked ones."
         ),
     )
 
