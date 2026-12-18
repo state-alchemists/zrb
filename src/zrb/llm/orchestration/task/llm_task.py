@@ -2,56 +2,46 @@
 
 Parts:
 
-  building.py - post-construction config API and agent/prompt assembly
-  history.py  - conversation/history resolution, error & cancellation recovery
+  building.py      - post-construction config API and agent/prompt assembly
+  history.py       - conversation/history resolution, error & cancellation recovery
+  llm_execution.py - single-turn summarization, agent assembly, and execution
 
-The execution core stays here because tests patch `run_agent`, `create_agent`
-and `summarize_history` at this module path.
+`run_agent`, `create_agent`, and `summarize_history` remain bound here as the
+test-patch seam passed into `llm_execution.py`.
 """
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable
 from contextlib import AsyncExitStack
-from typing import TYPE_CHECKING, Any, Unpack, cast
+from typing import TYPE_CHECKING, Unpack
 
 from zrb.attr.type import BoolAttr, StrAttr, StrListAttr
-from zrb.config.config import CFG
 from zrb.context.any_context import AnyContext
 from zrb.llm.capabilities.history_manager.any_history_manager import AnyHistoryManager
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.capabilities.hook.manager import hook_manager as default_hook_manager
-from zrb.llm.capabilities.permission import PermissionPolicyInput, resolve_policy
-from zrb.llm.capabilities.prompt.live_context.context import previous_git_baseline
+from zrb.llm.capabilities.permission import PermissionPolicyInput
 from zrb.llm.capabilities.prompt.manager import PromptManager
-from zrb.llm.capabilities.sandbox import SandboxInput, coerce_sandbox
+from zrb.llm.capabilities.sandbox import SandboxInput
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.config.limiter import llm_limiter as default_llm_limiter
-from zrb.llm.contracts.config.model_resolver import (
-    apply_model_hooks,
-    require_model_hook,
-)
+from zrb.llm.contracts.config.model_resolver import require_model_hook
 from zrb.llm.contracts.shared.stream_observer import StreamObserver
-from zrb.llm.contracts.shared.usage_log import CompactionDetail
-from zrb.llm.contracts.util.attachment import get_attachments
-from zrb.llm.contracts.util.spoken_reply import voice_output_type
 from zrb.llm.engine.agent import AnyToolConfirmation, create_agent, run_agent
-from zrb.llm.engine.summarizer import summarize_history, warn_forced_compaction
+from zrb.llm.engine.summarizer import summarize_history
 from zrb.llm.orchestration.task.building import LLMTaskBuilding
 from zrb.llm.orchestration.task.history import LLMTaskHistory
 from zrb.llm.orchestration.task.history_config import HistoryConfig
-from zrb.llm.orchestration.task.shared_getters import (
-    resolve_skip_approval,
-    set_default_retry_if,
+from zrb.llm.orchestration.task.llm_execution import (
+    LLMExecutionConfig,
+    execute_llm_task_turn,
 )
+from zrb.llm.orchestration.task.shared_getters import set_default_retry_if
 from zrb.task.base.base_task import BaseTask
 from zrb.task.base.params import BaseTaskParams
-from zrb.util.attr import get_attr, get_bool_attr
 
 if TYPE_CHECKING:
-    from pydantic_ai import Agent
-
     from zrb.llm.capabilities.approval.any_approval_channel import AnyApprovalChannel
     from zrb.llm.engine.agent.common import HistoryProcessor
     from zrb.llm.engine.agent.run.partial_run import PartialRunAccumulator
@@ -616,208 +606,40 @@ class LLMTask(BaseTask):
         return self._llm_limiter
 
     async def _exec_action(self, ctx: AnyContext) -> object:
-        # Resolve toolset factories exactly once: re-resolving in _create_agent
-        # would hand the agent different, never-entered instances and run
-        # factory side effects (e.g. MCP server spawn) twice per turn.
+        # Resolve toolset factories once so entered instances match the agent.
         toolsets = self.get_all_toolsets(ctx)
         async with AsyncExitStack() as stack:
             for toolset in toolsets:
                 if hasattr(toolset, "__aenter__"):
                     await stack.enter_async_context(toolset)
 
-            return await self._exec_action_inner(ctx, toolsets=toolsets)
-
-    async def _exec_action_inner(
-        self, ctx: AnyContext, toolsets: "list[AbstractToolset[None]] | None" = None
-    ) -> object:
-        conversation_name = self.get_conversation_name(ctx)
-        history_manager = self.get_history_manager(ctx)
-        # Offloaded: loading is O(history) blocking work.
-        message_history = await asyncio.to_thread(
-            history_manager.load, conversation_name
-        )
-        user_message = cast(str, get_attr(ctx, self._message, ""))
-        user_attachments = get_attachments(ctx, self._attachment)
-
-        if summary_reply := await self._handle_summarization(
-            ctx, history_manager, conversation_name, user_message, message_history
-        ):
-            return summary_reply
-
-        # Composed once and shared by _create_agent and run_agent.
-        system_prompt = self.get_system_prompt(ctx)
-        # Volatile per-turn state goes into the user turn so the cacheable
-        # system prefix stays byte-stable. Must run every turn: it also wires
-        # per-turn ambient state. summarize_history re-seeds the memory block
-        # after compaction.
-        live_context = await self.get_live_context_async(
-            ctx,
-            inject_memory=not message_history,
-            previous_live_context=previous_git_baseline(message_history),
-        )
-        agent = self._create_agent(ctx, system_prompt=system_prompt, toolsets=toolsets)
-        effective_message, effective_attachments = self.get_effective_prompt(
-            ctx, user_message, user_attachments, message_history
-        )
-
-        async def _checkpoint(snapshot: "list[ModelMessage]") -> None:
-            """Persist mid-turn progress at each tool round-trip, without a backup."""
-            history_manager.update(conversation_name, snapshot)
-            await asyncio.to_thread(
-                history_manager.save, conversation_name, write_backup=False
+            return await execute_llm_task_turn(
+                self,
+                ctx,
+                self._create_execution_config(),
+                toolsets=toolsets,
+                create_agent_fn=create_agent,
+                run_agent_fn=run_agent,
+                summarize_history_fn=summarize_history,
             )
 
-        try:
-            yolo_value = (
-                self._dynamic_yolo()
-                if callable(self._dynamic_yolo)
-                else get_bool_attr(ctx, self._yolo, False)
-            )
-            # None → run_agent keeps the inherited policy.
-            permission_policy = resolve_policy(
-                self._permissions
-                if self._permissions is not None
-                else CFG.LLM_PERMISSIONS
-            )
-            # None → run_agent keeps the inherited/ambient sandbox behavior.
-            sandbox_policy = coerce_sandbox(ctx, self._sandbox)
-            CFG.LOGGER.debug("llm_task Calling run_agent with:")
-            CFG.LOGGER.debug(f"  tool_confirmation: {self._tool_confirmation}")
-            CFG.LOGGER.debug(f"  approval_channel: {self._approval_channel}")
-            output, new_history = await run_agent(
-                agent=agent,
-                message=effective_message,
-                message_history=message_history,
-                limiter=self._llm_limiter,
-                attachments=effective_attachments,
-                print_fn=lambda *args, **kwargs: ctx.print(*args, **kwargs, plain=True),
-                event_handler=None,
-                tool_confirmation=self._tool_confirmation,
-                hook_manager=self._hook_manager,
-                ui=self._uis,
-                # A falsy task-level yolo inherits the ambient one (None).
-                yolo=yolo_value or None,
-                approval_channel=self._approval_channel,
-                system_prompt=system_prompt,
-                live_context=live_context,
-                permission_policy=permission_policy,
-                sandbox_policy=sandbox_policy,
-                checkpoint_fn=_checkpoint,
-                # Stable across turns, so read-before-overwrite tracking
-                # (file_observation.py) survives between messages.
-                run_scope=conversation_name,
-                stream_observers=self._stream_observers,
-            )
-        except asyncio.CancelledError as ce:
-            partial_run = getattr(ce, "zrb_partial_run", None)
-            self.save_cancelled_history(
-                history_manager,
-                conversation_name,
-                message_history,
-                user_message,
-                partial_run=partial_run,
-            )
-            raise
-        except Exception as e:
-            partial_run = getattr(e, "zrb_partial_run", None)
-            self.handle_run_error(
-                ctx, history_manager, conversation_name, e, partial_run=partial_run
-            )
-            raise e
-
-        history_manager.update(conversation_name, new_history)
-        # Offloaded: saving serializes and writes the whole conversation twice.
-        await asyncio.to_thread(history_manager.save, conversation_name)
-        ctx.log_debug(f"All messages: {new_history}")
-
-        return self.post_process_output(output)
-
-    async def _handle_summarization(
-        self,
-        ctx: AnyContext,
-        history_manager: AnyHistoryManager,
-        conversation_name: str,
-        user_message: str,
-        message_history: "list[ModelMessage]",
-    ) -> str:
-        if (
-            not isinstance(user_message, str)
-            or user_message.strip() not in self._summarize_commands
-        ):
-            return ""
-        ctx.print("Compressing conversation history...", plain=True)
-        # A forced compaction answers no limit; the summarizer says why it ran.
-        warn_forced_compaction(user_message.strip(), len(message_history))
-        # lazy: heavy third-party (via zrb.llm.presentation.ui)
-        from zrb.llm.engine.agent.run.setup import session_model_scope
-
-        # `/compress` runs before any agent publishes model bindings; without
-        # this scope the summarizer resolves against `CFG` and ignores `/model`.
-        with session_model_scope(self._uis):
-            new_history = await summarize_history(
-                message_history,
-                force=True,
-                session_name=conversation_name,
-                history_dir=history_manager.storage_dir,
-                compaction=CompactionDetail.forced(len(message_history)),
-            )
-        history_manager.update(conversation_name, new_history)
-        await asyncio.to_thread(history_manager.save, conversation_name)
-        for ui in self._uis:
-            ui.session.reset_context_usage()  # its size predates this compaction
-        if new_history == message_history:
-            return "Not compressed: the summarizer returned the history unchanged."
-        return "Conversation history compressed."
-
-    def _create_agent(
-        self,
-        ctx: AnyContext,
-        system_prompt: str | None = None,
-        toolsets: "list[AbstractToolset[None]] | None" = None,
-    ) -> "Agent[None, Any]":
-        if system_prompt is None:
-            system_prompt = self.get_system_prompt(ctx)
-        ctx.log_debug(f"SYSTEM PROMPT: {system_prompt}")
-        # Toolsets may be pre-resolved (and entered) by _exec_action.
-        resolved_tools = self.get_all_tools(ctx)
-        # The capability map is registered whichever decision answers: the
-        # deferred cascade looks a tool up by name, and a task that skips this
-        # has every capability-keyed rule fall through to a later `*:allow`.
-        should_skip_approval = resolve_skip_approval(
-            ctx, self._yolo, resolved_tools, self._dynamic_yolo
-        )
-        resolved_toolsets = (
-            toolsets if toolsets is not None else self.get_all_toolsets(ctx)
-        )
-
-        base_model = self.get_model(ctx)
-        final_model = apply_model_hooks(
-            base_model, self._model_getter, self._model_renderer
-        )
-
-        for ui in self._uis:
-            ui.session.model = final_model
-
-        # Read here, at the agent, not when speech was enabled: the built-in
-        # chat registers speech during import, and `zrb_init.py` may still
-        # change the setting before the first turn.
-        speech_reply_getter = self.structured_speech_reply_getter
-        has_structured_speech_reply = (
-            speech_reply_getter()
-            if speech_reply_getter is not None
-            else self.has_structured_speech_reply
-        )
-
-        # resolve_model=False: the model hooks already ran above.
-        return create_agent(
-            model=final_model,
-            system_prompt=system_prompt,
-            tools=resolved_tools,
-            toolsets=resolved_toolsets,
-            model_settings=self.get_model_settings(ctx),
+    def _create_execution_config(self) -> LLMExecutionConfig:
+        return LLMExecutionConfig(
+            message=self._message,
+            attachment=self._attachment,
+            summarize_commands=self._summarize_commands,
+            uis=self._uis,
+            yolo=self._yolo,
+            dynamic_yolo=self._dynamic_yolo,
+            permissions=self._permissions,
+            sandbox=self._sandbox,
+            llm_limiter=self._llm_limiter,
+            tool_confirmation=self._tool_confirmation,
+            hook_manager=self._hook_manager,
+            approval_channel=self._approval_channel,
+            stream_observers=self._stream_observers,
             history_processors=self._history_processors,
             capabilities=self._capabilities,
-            output_type=voice_output_type(has_structured_speech_reply, final_model),
-            yolo=should_skip_approval,
-            resolve_model=False,
+            model_getter=self._model_getter,
+            model_renderer=self._model_renderer,
         )

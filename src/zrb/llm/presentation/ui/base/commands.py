@@ -169,7 +169,7 @@ class BaseUICommands:
         if not stripped:
             return "message"
         for route in self.command_table():
-            if not _matches(stripped, route.tokens, route.prefix):
+            if not _is_command_match(stripped, route.tokens, route.prefix):
                 continue
             if route.accepts is not None and not route.accepts(stripped):
                 continue
@@ -200,17 +200,7 @@ class BaseUICommands:
         # Via `base_ui` so a patched `ui.dispatch_command` is honored.
         task = asyncio.create_task(base_ui.dispatch_command(text, guarded=guarded))
         base_ui.background_tasks.add(task)
-        task.add_done_callback(self._on_command_done)
-
-    def _on_command_done(self, task: "asyncio.Task") -> None:
-        """Drop the task reference and surface any swallowed exception."""
-        self._base_ui.background_tasks.discard(task)
-        try:
-            exc = task.exception()
-        except asyncio.CancelledError:
-            return
-        if exc is not None:
-            logger.error("Command dispatch failed: %s", exc, exc_info=exc)
+        task.add_done_callback(self._handle_command_done)
 
     async def dispatch_command(self, text: str, *, guarded: bool = True) -> None:
         """Fire PreCommand → run handlers → fire PostCommand.
@@ -232,7 +222,7 @@ class BaseUICommands:
                 command_name=name,
                 command_args=args,
             )
-            if _command_blocked(pre_results):
+            if _is_command_blocked(pre_results):
                 reason = _command_block_reason(pre_results) or "blocked by hook"
                 base_ui.append_to_output(
                     stylize_muted(f"\n  ⛔ {name} blocked: {reason}\n")
@@ -269,19 +259,6 @@ class BaseUICommands:
             if guarded:
                 self._command_in_flight = False
 
-    def _run_command_chain(self, text: str) -> bool:
-        """Run the command handlers in :meth:`command_table` order.
-
-        Returns ``True`` if a handler consumed the input. While thinking, only
-        run-while-thinking commands run; custom commands are tried last.
-        """
-        for route in self.command_table():
-            if not route.run_while_thinking and self._base_ui.is_thinking:
-                break
-            if route.handler(text):
-                return True
-        return self._base_ui.handle_custom_command(text)
-
     # delegators to the handler parts
 
     async def run_shell_command(self, cmd: str) -> None:
@@ -314,6 +291,29 @@ class BaseUICommands:
         if width is None:
             width = _get_default_help_width()
         return render_help_panel(self.get_help_panel(), width)
+
+    def _handle_command_done(self, task: "asyncio.Task") -> None:
+        """Drop the task reference and surface any swallowed exception."""
+        self._base_ui.background_tasks.discard(task)
+        try:
+            exc = task.exception()
+        except asyncio.CancelledError:
+            return
+        if exc is not None:
+            logger.error("Command dispatch failed: %s", exc, exc_info=exc)
+
+    def _run_command_chain(self, text: str) -> bool:
+        """Run the command handlers in :meth:`command_table` order.
+
+        Returns ``True`` if a handler consumed the input. While thinking, only
+        run-while-thinking commands run; custom commands are tried last.
+        """
+        for route in self.command_table():
+            if not route.run_while_thinking and self._base_ui.is_thinking:
+                break
+            if route.handler(text):
+                return True
+        return self._base_ui.handle_custom_command(text)
 
     def _get_command_help_entries(self) -> list[tuple[str, str]]:
         base_ui = self._base_ui
@@ -404,7 +404,7 @@ def _get_default_help_width() -> int | None:
         return None
 
 
-def _matches(text: str, tokens: list[str], prefix: bool) -> bool:
+def _is_command_match(text: str, tokens: list[str], prefix: bool) -> bool:
     """Case-insensitive exact token match, or ``"<token> <args>"`` when `prefix`."""
     t = text.strip().lower()
     for token in tokens:
@@ -425,7 +425,7 @@ def _split_command(text: str) -> tuple[str, str]:
     return name, args
 
 
-def _command_blocked(results: "list[HookExecutionResult]") -> bool:
+def _is_command_blocked(results: "list[HookExecutionResult]") -> bool:
     """True if any PreCommand hook result asked to block the command."""
     for r in results:
         if r.blocked or r.exit_code == 2:

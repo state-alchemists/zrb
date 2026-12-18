@@ -174,32 +174,6 @@ def register_memory_reviewer_hook(manager: "HookManager") -> None:
         )
 
 
-def _register_log_hook(
-    manager: "HookManager",
-    config: HookConfig,
-    factory: "Callable[[], HookCallable]",
-) -> None:
-    """Register *config* with the callable *factory* builds, once per manager.
-
-    The name check is what makes "once" true: `register_hook_config` does not
-    refuse a duplicate — it returns `None` only for a disabled config — so a
-    second scan would append a second copy and write every line twice. A fresh
-    manager never repeats the factory, but `search_dirs` can be reassigned on a
-    live one (its docstring invites exactly that), which clears `_loaded` and
-    re-scans without clearing the registry.
-
-    The callable is swapped in afterwards because a log hook names an
-    `AgentHookConfig` for the manager's sake and must never build an agent.
-    """
-    if config.name in manager.registry.get_configs():
-        return
-    registered = manager.register_hook_config(config, source="builtin")
-    if registered is None:
-        return
-    manager.remove_hook(registered)
-    manager.add_hook(factory(), config.events, config)
-
-
 def create_interrupt_log_hook_config() -> HookConfig:
     """The hook a cancelled turn runs: one event line, no model call.
 
@@ -256,16 +230,6 @@ def create_completed_log_hook_config() -> HookConfig:
     )
 
 
-def _no_model_agent_config() -> AgentHookConfig:
-    """The shape an agent hook needs to register, for a hook that builds no agent."""
-    return AgentHookConfig(
-        system_prompt=get_prompt("memory_reviewer"),
-        tools=["SearchMemory", "Remember", "Forget"],
-        model=resolve_configured_small_model(),
-        auto_approve=True,
-    )
-
-
 def create_completed_log_hook() -> "HookCallable":
     """Write the completed turn's event line and nothing else."""
 
@@ -288,6 +252,42 @@ def create_interrupt_log_hook() -> "HookCallable":
         return HookResult()
 
     return interrupt_log
+
+
+def _register_log_hook(
+    manager: "HookManager",
+    config: HookConfig,
+    factory: "Callable[[], HookCallable]",
+) -> None:
+    """Register *config* with the callable *factory* builds, once per manager.
+
+    The name check is what makes "once" true: `register_hook_config` does not
+    refuse a duplicate — it returns `None` only for a disabled config — so a
+    second scan would append a second copy and write every line twice. A fresh
+    manager never repeats the factory, but `search_dirs` can be reassigned on a
+    live one (its docstring invites exactly that), which clears `_loaded` and
+    re-scans without clearing the registry.
+
+    The callable is swapped in afterwards because a log hook names an
+    `AgentHookConfig` for the manager's sake and must never build an agent.
+    """
+    if config.name in manager.registry.get_configs():
+        return
+    registered = manager.register_hook_config(config, source="builtin")
+    if registered is None:
+        return
+    manager.remove_hook(registered)
+    manager.add_hook(factory(), config.events, config)
+
+
+def _no_model_agent_config() -> AgentHookConfig:
+    """The shape an agent hook needs to register, for a hook that builds no agent."""
+    return AgentHookConfig(
+        system_prompt=get_prompt("memory_reviewer"),
+        tools=["SearchMemory", "Remember", "Forget"],
+        model=resolve_configured_small_model(),
+        auto_approve=True,
+    )
 
 
 def _append_event_line(context: "HookContext") -> None:

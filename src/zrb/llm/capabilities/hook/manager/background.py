@@ -36,6 +36,45 @@ class HookManagerBackground:
         _background_task_hook: dict[asyncio.Task, HookCallable]
         _bg_semaphore: asyncio.Semaphore | None
 
+    @property
+    def has_pending_background_hooks(self) -> bool:
+        """True while any fire-and-forget hook task is still running."""
+        return any(not task.done() for task in self._background_tasks)
+
+    @property
+    def background_tasks(self) -> "set[asyncio.Task]":
+        """Fire-and-forget hook tasks currently in flight."""
+        return self._background_tasks
+
+    async def shutdown(
+        self,
+        grace_seconds: float = 2.0,
+        *,
+        drain: bool = False,
+        drain_seconds: float | None = None,
+    ) -> None:
+        """Drain or cancel pending background hooks.
+
+        With *drain*, pending hooks get *drain_seconds* (default
+        *grace_seconds*) to finish, extended to a pending agent hook's own
+        timeout. Stragglers are then cancelled and get *grace_seconds* to
+        kill their processes, however little drain time was left.
+        """
+        if drain:
+            drain_for = grace_seconds if drain_seconds is None else drain_seconds
+            await self._settle_background_hooks(
+                self._effective_grace_seconds(drain_for)
+            )
+        tasks = [task for task in self._background_tasks if not task.done()]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await self._settle_background_hooks(grace_seconds)
+        # No clear(): the done-callback discards finished tasks, so anything
+        # left never settled and has_pending_background_hooks must report it.
+        # The semaphore is bound to its loop; a later session builds its own.
+        self._bg_semaphore = None
+
     def _spawn_background_hook(self, hook: HookCallable, context: HookContext) -> bool:
         """Spawn an async command hook; return False without a running loop."""
         try:
@@ -83,45 +122,6 @@ class HookManagerBackground:
             and cfg.timeout is not None
         ]
         return max([fallback, *configured]) if configured else fallback
-
-    @property
-    def has_pending_background_hooks(self) -> bool:
-        """True while any fire-and-forget hook task is still running."""
-        return any(not task.done() for task in self._background_tasks)
-
-    @property
-    def background_tasks(self) -> "set[asyncio.Task]":
-        """Fire-and-forget hook tasks currently in flight."""
-        return self._background_tasks
-
-    async def shutdown(
-        self,
-        grace_seconds: float = 2.0,
-        *,
-        drain: bool = False,
-        drain_seconds: float | None = None,
-    ) -> None:
-        """Drain or cancel pending background hooks.
-
-        With *drain*, pending hooks get *drain_seconds* (default
-        *grace_seconds*) to finish, extended to a pending agent hook's own
-        timeout. Stragglers are then cancelled and get *grace_seconds* to
-        kill their processes, however little drain time was left.
-        """
-        if drain:
-            drain_for = grace_seconds if drain_seconds is None else drain_seconds
-            await self._settle_background_hooks(
-                self._effective_grace_seconds(drain_for)
-            )
-        tasks = [task for task in self._background_tasks if not task.done()]
-        for task in tasks:
-            task.cancel()
-        if tasks:
-            await self._settle_background_hooks(grace_seconds)
-        # No clear(): the done-callback discards finished tasks, so anything
-        # left never settled and has_pending_background_hooks must report it.
-        # The semaphore is bound to its loop; a later session builds its own.
-        self._bg_semaphore = None
 
     async def _settle_background_hooks(self, timeout: float) -> None:
         """Wait up to *timeout* for the pending background hooks to finish."""

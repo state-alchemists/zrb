@@ -6,7 +6,7 @@ running turn as soon as that turn reaches a safe checkpoint (the start of its
 next model request), so an instruction given mid-turn is read without waiting
 for the turn to end; an entry the user is editing, and one younger than
 `EARLY_DELIVERY_GRACE_SECONDS`, is left until the next checkpoint so Up Arrow
-can still catch it (ADR-0078). `Ctrl+G` (`send_queued_messages_now`)
+can still catch it (ADR-0071). `Ctrl+G` (`send_queued_messages_now`)
 skips both waits, for a user who wants the words in now.
 
 Entries are mutable and `run` reads `entry.text` at execution time, so
@@ -131,16 +131,6 @@ class MessageQueue(asyncio.Queue):
         # Signals `get_ready` when an entry arrives without popping it early.
         self._has_items = asyncio.Event()
 
-    def _put(self, item: QueuedMessage) -> None:
-        super()._put(item)
-        self._has_items.set()
-
-    def _get(self) -> QueuedMessage:
-        item = super()._get()
-        if not self._queue:
-            self._has_items.clear()
-        return item
-
     async def get_ready(self) -> QueuedMessage:
         """Pop the oldest entry once any active paste-merge window settles.
 
@@ -169,19 +159,6 @@ class MessageQueue(asyncio.Queue):
         model request.
         """
         await self._has_items.wait()
-
-    def _get_paste_settle_delay(self, entry: QueuedMessage) -> float:
-        """Seconds left before *entry* is past the paste-merge window."""
-        window_ms = CFG.LLM_UI_PASTE_MERGE_WINDOW
-        if window_ms <= 0 or not entry.is_editable or entry.submitted_at is None:
-            return 0.0
-        if entry.source is None or entry.source.channel != KEYBOARD_INPUT.channel:
-            return 0.0
-        # Only the newest entry can absorb a paste burst (`_merge_candidate`).
-        if self._queue[-1] is not entry:
-            return 0.0
-        elapsed_ms = (datetime.now() - entry.submitted_at).total_seconds() * 1000
-        return max(0.0, (window_ms - elapsed_ms) / 1000)
 
     def peek_latest(self) -> "QueuedMessage | None":
         """The newest not-yet-started entry, or None."""
@@ -284,44 +261,28 @@ class MessageQueue(asyncio.Queue):
             self._finished.set()
         self._wakeup_next(self._putters)
 
+    def _put(self, item: QueuedMessage) -> None:
+        super()._put(item)
+        self._has_items.set()
 
-async def _run_queued_message(
-    stream_ai_response: Callable[[object, str, list], Awaitable[None]],
-    llm_task: object,
-    entry: QueuedMessage,
-    queue: "MessageQueue",
-) -> None:
-    token = input_provenance.set(entry.source)
-    queue.turn_started_at = time.monotonic()
-    try:
-        await stream_ai_response(llm_task, entry.text, entry.attachments)
-    finally:
-        input_provenance.reset(token)
-        queue.turn_started_at = None
-        # The queue, not the module, holds this: two chat sessions in one
-        # process must not read each other's silences.
-        queue.last_turn_finished_at = time.monotonic()
+    def _get(self) -> QueuedMessage:
+        item = super()._get()
+        if not self._queue:
+            self._has_items.clear()
+        return item
 
-
-def _source_with_idle(
-    source: InputProvenance | None, queue: "MessageQueue"
-) -> InputProvenance | None:
-    """*source* plus how long the chat was quiet before this submission.
-
-    A turn's own words carry no time: without this a model reads a reply to a
-    sentence it has just seen and a reply to one written an hour ago as the
-    same act. The gap is only meaningful when nothing is running — a message
-    sent during a turn measures from the *end of the turn before it*, which can
-    be hours ago while the model has been working for seconds. Nothing is
-    measured before the first turn of a session, and the source is left
-    untouched then, so an untouched default still compares equal to
-    `KEYBOARD_INPUT`.
-    """
-    if source is None or queue.turn_started_at is not None:
-        return source
-    if queue.last_turn_finished_at is None:
-        return source
-    return replace(source, idle_seconds=time.monotonic() - queue.last_turn_finished_at)
+    def _get_paste_settle_delay(self, entry: QueuedMessage) -> float:
+        """Seconds left before *entry* is past the paste-merge window."""
+        window_ms = CFG.LLM_UI_PASTE_MERGE_WINDOW
+        if window_ms <= 0 or not entry.is_editable or entry.submitted_at is None:
+            return 0.0
+        if entry.source is None or entry.source.channel != KEYBOARD_INPUT.channel:
+            return 0.0
+        # Only the newest entry can absorb a paste burst (`_merge_candidate`).
+        if self._queue[-1] is not entry:
+            return 0.0
+        elapsed_ms = (datetime.now() - entry.submitted_at).total_seconds() * 1000
+        return max(0.0, (window_ms - elapsed_ms) / 1000)
 
 
 def submit_user_message_via_queue(
@@ -437,6 +398,72 @@ def submit_user_message_via_queue(
     )
 
 
+def raise_if_cancelling() -> None:
+    """Raise `CancelledError` when the running task has a cancel pending.
+
+    A task cancelled while it awaits another passes the cancel on and sees no
+    exception if that one absorbs it and returns, so a loop checks this after
+    each job instead of taking the next one."""
+    current = asyncio.current_task()
+    if current is not None and current.cancelling() > 0:
+        raise asyncio.CancelledError()
+
+
+async def settle_previous_job(job: "asyncio.Task[object] | None") -> None:
+    """Await a still-running previous job, swallowing its outcome."""
+    if job is None or job.done():
+        return
+    try:
+        await job
+    except (KeyboardInterrupt, SystemExit):
+        # Process-level interrupts are not a job outcome.
+        raise
+    except BaseException:
+        # A cancel aimed at the awaiting loop must still propagate.
+        current = asyncio.current_task()
+        if current is not None and current.cancelling() > 0:
+            raise
+
+
+async def _run_queued_message(
+    stream_ai_response: Callable[[object, str, list], Awaitable[None]],
+    llm_task: object,
+    entry: QueuedMessage,
+    queue: "MessageQueue",
+) -> None:
+    token = input_provenance.set(entry.source)
+    queue.turn_started_at = time.monotonic()
+    try:
+        await stream_ai_response(llm_task, entry.text, entry.attachments)
+    finally:
+        input_provenance.reset(token)
+        queue.turn_started_at = None
+        # The queue, not the module, holds this: two chat sessions in one
+        # process must not read each other's silences.
+        queue.last_turn_finished_at = time.monotonic()
+
+
+def _source_with_idle(
+    source: InputProvenance | None, queue: "MessageQueue"
+) -> InputProvenance | None:
+    """*source* plus how long the chat was quiet before this submission.
+
+    A turn's own words carry no time: without this a model reads a reply to a
+    sentence it has just seen and a reply to one written an hour ago as the
+    same act. The gap is only meaningful when nothing is running — a message
+    sent during a turn measures from the *end of the turn before it*, which can
+    be hours ago while the model has been working for seconds. Nothing is
+    measured before the first turn of a session, and the source is left
+    untouched then, so an untouched default still compares equal to
+    `KEYBOARD_INPUT`.
+    """
+    if source is None or queue.turn_started_at is not None:
+        return source
+    if queue.last_turn_finished_at is None:
+        return source
+    return replace(source, idle_seconds=time.monotonic() - queue.last_turn_finished_at)
+
+
 def _hush_speech() -> None:
     """Quiet what this session is saying, if anything, and drop what it queued.
 
@@ -542,30 +569,3 @@ def _is_paste_burst(
     if window_ms <= 0:
         return False
     return (now - previous.submitted_at).total_seconds() * 1000 <= window_ms
-
-
-def raise_if_cancelling() -> None:
-    """Raise `CancelledError` when the running task has a cancel pending.
-
-    A task cancelled while it awaits another passes the cancel on and sees no
-    exception if that one absorbs it and returns, so a loop checks this after
-    each job instead of taking the next one."""
-    current = asyncio.current_task()
-    if current is not None and current.cancelling() > 0:
-        raise asyncio.CancelledError()
-
-
-async def settle_previous_job(job: "asyncio.Task[object] | None") -> None:
-    """Await a still-running previous job, swallowing its outcome."""
-    if job is None or job.done():
-        return
-    try:
-        await job
-    except (KeyboardInterrupt, SystemExit):
-        # Process-level interrupts are not a job outcome.
-        raise
-    except BaseException:
-        # A cancel aimed at the awaiting loop must still propagate.
-        current = asyncio.current_task()
-        if current is not None and current.cancelling() > 0:
-            raise

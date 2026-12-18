@@ -126,17 +126,6 @@ def checkout_root(cwd: str) -> str:
     return os.path.realpath(root) if root else ""
 
 
-def _absolute(path: str, cwd: str) -> str:
-    """*path* as git printed it, resolved against the directory git ran in.
-
-    `rev-parse --git-common-dir` answers `.git` at a repository's top,
-    `../../.git` from a subdirectory, and an absolute path for a linked
-    worktree; `os.path.join` keeps an absolute path as it is."""
-    if not path:
-        return ""
-    return os.path.abspath(os.path.join(cwd, path))
-
-
 def repository_root_from_common_dir(common_dir: str) -> str:
     """The repository's top-level for one `--git-common-dir` answer.
 
@@ -154,3 +143,14 @@ def repository_name(cwd: str) -> str:
     """The repository's directory name at *cwd*, or ``""`` outside one."""
     root = repository_root(cwd)
     return os.path.basename(root) if root else ""
+
+
+def _absolute(path: str, cwd: str) -> str:
+    """*path* as git printed it, resolved against the directory git ran in.
+
+    `rev-parse --git-common-dir` answers `.git` at a repository's top,
+    `../../.git` from a subdirectory, and an absolute path for a linked
+    worktree; `os.path.join` keeps an absolute path as it is."""
+    if not path:
+        return ""
+    return os.path.abspath(os.path.join(cwd, path))

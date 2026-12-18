@@ -15,8 +15,8 @@ from zrb.context.shared_context import SharedContext
 from zrb.llm.contracts.shared.feature_config import bound_session_ui
 from zrb.llm.contracts.shared.session_presentation import get_interactive_runner
 from zrb.llm.contracts.util.spoken import shown_text
+from zrb.llm.orchestration.custom_command.message_expansion import expand_message
 from zrb.llm.orchestration.custom_command.resolver import resolve_custom_commands
-from zrb.llm.orchestration.task.chat.message_expansion import expand_message
 from zrb.session.session import Session
 
 if TYPE_CHECKING:
@@ -153,36 +153,6 @@ class ChatRunning:
         ctx.xcom["__conversation_name__"] = initial_conversation_name
         return result
 
-    def _attach_ui_factories(
-        self,
-        ctx: "AnyContext",
-        llm_task_core: "LLMTask",
-        history_manager: "AnyHistoryManager",
-        ui_commands: dict[str, list[str]],
-        initial_message: str | None,
-        initial_conversation_name: str,
-        initial_yolo: "bool | frozenset[str]",
-        initial_attachments: "list[UserContent]",
-    ) -> None:
-        """Resolve the UI factories and attach the results to the core task."""
-        for factory in self._llm_chat_task.ui_factories:
-            factory_ui = factory(
-                ctx=ctx,
-                llm_task=llm_task_core,
-                history_manager=history_manager,
-                ui_commands=ui_commands,
-                initial_message=initial_message,
-                initial_conversation_name=initial_conversation_name,
-                initial_yolo=initial_yolo,
-                initial_attachments=initial_attachments,
-            )
-            for ui in factory_ui if isinstance(factory_ui, list) else [factory_ui]:
-                llm_task_core.append_ui(ui)
-
-    def _resolve_custom_commands(self) -> list["AnyCustomCommand"]:
-        """Resolve the custom commands, calling any callable factories."""
-        return resolve_custom_commands(self._llm_chat_task.custom_commands)
-
     async def run_interactive_session(
         self,
         ctx: "AnyContext",
@@ -225,6 +195,36 @@ class ChatRunning:
             enable_rewind=enable_rewind,
             snapshot_dir=snapshot_dir,
         )
+
+    def _attach_ui_factories(
+        self,
+        ctx: "AnyContext",
+        llm_task_core: "LLMTask",
+        history_manager: "AnyHistoryManager",
+        ui_commands: dict[str, list[str]],
+        initial_message: str | None,
+        initial_conversation_name: str,
+        initial_yolo: "bool | frozenset[str]",
+        initial_attachments: "list[UserContent]",
+    ) -> None:
+        """Resolve the UI factories and attach the results to the core task."""
+        for factory in self._llm_chat_task.ui_factories:
+            factory_ui = factory(
+                ctx=ctx,
+                llm_task=llm_task_core,
+                history_manager=history_manager,
+                ui_commands=ui_commands,
+                initial_message=initial_message,
+                initial_conversation_name=initial_conversation_name,
+                initial_yolo=initial_yolo,
+                initial_attachments=initial_attachments,
+            )
+            for ui in factory_ui if isinstance(factory_ui, list) else [factory_ui]:
+                llm_task_core.append_ui(ui)
+
+    def _resolve_custom_commands(self) -> list["AnyCustomCommand"]:
+        """Resolve the custom commands, calling any callable factories."""
+        return resolve_custom_commands(self._llm_chat_task.custom_commands)
 
 
 def _append_shown_answer(ui: "AnyUI", shown: str) -> None:

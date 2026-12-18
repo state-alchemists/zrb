@@ -12,12 +12,12 @@ from zrb.llm.presentation.speech.backend.any_speech_backend import (
     SpeechMadeNoAudio,
     SpeechServiceStopped,
 )
+from zrb.llm.presentation.speech.backend.pipecat.tts import TTSPipeline
 from zrb.llm.presentation.voice.manager import tts_manager
 from zrb.llm.presentation.voice.registry import tts_registry
 
 if TYPE_CHECKING:
     from zrb.llm.presentation.speech.backend.audio import SpeechAudio
-    from zrb.llm.presentation.speech.backend.pipecat.tts import TTSPipeline
     from zrb.llm.presentation.speech.backend.utterance import Utterance
     from zrb.llm.presentation.speech.config import SpeechConfig
 
@@ -80,15 +80,24 @@ class PipecatSpeechBackend(AnySpeechBackend):
         except SpeechServiceStopped:
             # A service that stopped refuses every sentence, so this pipeline
             # is not worth keeping: the next sentence builds a new one.
-            self._discard_pipeline(pipeline, "stopped making audio")
+            self._close_pipeline(pipeline, "stopped making audio")
             raise
         except SpeechMadeNoAudio:
             # It made nothing of this sentence; a pipeline that has done so once
             # is not one to ask again for the same words.
-            self._discard_pipeline(pipeline, "made no audio for a sentence")
+            self._close_pipeline(pipeline, "made no audio for a sentence")
             raise
 
-    def _discard_pipeline(self, pipeline: "TTSPipeline", reason: str) -> None:
+    def close(self) -> None:
+        """Stop and discard the pipeline. A pipeline still starting is not
+        waited for: it closes itself once it has started."""
+        with self._state:
+            self._is_closed = True
+            pipeline, self._pipeline = self._pipeline, None
+        if pipeline is not None:
+            pipeline.close()
+
+    def _close_pipeline(self, pipeline: "TTSPipeline", reason: str) -> None:
         """Let *pipeline* go, so the next sentence starts a fresh service.
 
         Rebuilding reloads the model, which is the price of a voice at all: a
@@ -102,15 +111,6 @@ class PipecatSpeechBackend(AnySpeechBackend):
             "the next sentence starts a fresh one"
         )
         pipeline.close()
-
-    def close(self) -> None:
-        """Stop and discard the pipeline. A pipeline still starting is not
-        waited for: it closes itself once it has started."""
-        with self._state:
-            self._is_closed = True
-            pipeline, self._pipeline = self._pipeline, None
-        if pipeline is not None:
-            pipeline.close()
 
     def _get_pipeline(self) -> "TTSPipeline":
         """Return the cached pipeline, starting it on first use.
@@ -137,9 +137,6 @@ class PipecatSpeechBackend(AnySpeechBackend):
             self._starting.release()
 
     def _start_pipeline(self) -> "TTSPipeline":
-        # lazy: circular — defer the pipeline import until first use.
-        from zrb.llm.presentation.speech.backend.pipecat.tts import TTSPipeline
-
         service = tts_manager.create_service(self._service_name, self._config)
         pipeline = TTSPipeline.start(service)
         with self._state:

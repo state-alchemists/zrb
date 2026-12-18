@@ -194,23 +194,7 @@ async def _execution_loop(
                     allow_orphaned_tool_calls=(cursor.results is not None),
                 )
             )
-            cursor.budget = measure_round_budget(
-                cursor.history,
-                get_run_llm_limiter(),
-                requests_before=cursor.requests,
-                trigger_tokens=CFG.LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD,
-                system_tokens=system_tokens,
-                message_window=CFG.LLM_HISTORY_SUMMARIZATION_WINDOW,
-                # The history processors ran before this turn's first round and
-                # will not run again inside it, so a round that resumes approved
-                # calls is the one boundary where a rewrite would be wrong.
-                is_result_pending=cursor.results is not None,
-                gap_seconds=(
-                    None
-                    if cursor.last_round_at is None
-                    else time.monotonic() - cursor.last_round_at
-                ),
-            )
+            cursor.budget = _measure_turn_round_budget(cursor, system_tokens)
             stream_error = await _stream_one_round(
                 agent,
                 cursor,
@@ -269,18 +253,7 @@ async def _execution_loop(
         setattr(ce, "zrb_partial_run", partial_run)
         raise
     except Exception as raised:
-        e = add_credential_hint(raised)
-        if e is not raised and hasattr(raised, "zrb_history"):
-            setattr(e, "zrb_history", getattr(raised, "zrb_history"))
-        partial_run.error = str(e)
-        setattr(e, "zrb_partial_run", partial_run)
-        if not hasattr(e, "zrb_history"):
-            setattr(
-                e,
-                "zrb_history",
-                _resolve_crash_history(partial_run, cursor.run_history),
-            )
-        raise e
+        raise _attach_crash_metadata(raised, partial_run, cursor)
     finally:
         # Drained here so a lagging write cannot land after the caller's
         # end-of-turn save.
@@ -312,7 +285,7 @@ async def _stream_one_round(
     from pydantic_ai import AgentRunResultEvent, DeferredToolRequests
 
     send_history, unflatten_prefix = _prepare_send_history(agent, cursor.history)
-    handler = _build_event_stream_handler(
+    handler = _create_event_stream_handler(
         effective_ui,
         effective_event_handler,
         partial_run,
@@ -333,55 +306,7 @@ async def _stream_one_round(
         )
         cursor.output = result.output
         history = _restore_unflattened_history(result.all_messages(), unflatten_prefix)
-        # A structured voice reply arrives as the output tool's call and its
-        # return. The record keeps that exchange as the model produced it — the
-        # call is the reply — while the turn renders it for the screen and
-        # carries the call itself for everything that is not the screen.
-        if isinstance(cursor.output, SpokenReply):
-            reply = cursor.output
-            cursor.output = render_spoken_reply(reply)
-            cursor.answer = describe_output_call(reply.model_dump())
-            cursor.spoken = reply.spoken.strip()
-            cursor.emotion = reply.emotion
-            current_reply_emotion.set(reply.emotion)
-        elif (
-            isinstance(cursor.output, str)
-            and cursor.output.strip()
-            and _has_spoken_reply_output(agent)
-        ):
-            # A voice turn that answered in prose. Text is a legal output beside
-            # the shape, so this is the reply, not a draft the run rejected. It
-            # names no line for the ear, so the ear gets its opening — the
-            # fallback a reply without a block has always had — rather than the
-            # silence an empty `spoken` would be, and the warning below is how
-            # the miss stays visible instead of passing as a deliberate silence.
-            #
-            # A blank text is not a reply and is not handled here: left alone it
-            # reaches the loop's empty-completion retry below, which regenerates
-            # it a bounded number of times and then fails the turn naming the
-            # provider. Raising inside the round would leave as a stream error
-            # instead, past that recovery.
-            reply = reply_from_body(cursor.output)
-            cursor.output = render_spoken_reply(reply)
-            # The line is spoken and not recorded: written on the record, the
-            # renderer would quote it above the body it was cut from.
-            spoken_line = spoken_line_from_body(reply.body)
-            # No paragraph of it is prose — a reply that is all table or code.
-            # `None` is "no voice fields", which sends the hook down the path
-            # every reply without a line has taken: read, or repaired into one.
-            cursor.spoken = spoken_line or None
-            cursor.emotion = ""
-            cursor.spoken_from_body = True
-            current_reply_emotion.set("")
-            read = (
-                f"its opening ({len(spoken_line)} characters) is read in place "
-                "of a spoken line"
-                if spoken_line
-                else "no paragraph of it is prose, so the reply is read whole"
-            )
-            CFG.LOGGER.warning(
-                f"A voice turn answered in prose; the reply is shown and {read}."
-            )
+        _apply_spoken_reply_output(cursor, agent)
         CFG.LOGGER.debug(f"Got result, result_output type: {type(cursor.output)}")
         cursor.run_history = sanitize_history(
             drop_rejected_output_calls(history),
@@ -407,26 +332,105 @@ async def _stream_one_round(
             await effective_event_handler(AgentRunResultEvent(result=result))
         return None
     except Exception as stream_exc:
-        kept = reply_to_keep(stream_exc, partial_run.latest_history)
-        if kept:
-            # The model never took the shape the turn asked for. Keep what it
-            # wrote, and leave the voice empty: planning written while failing
-            # to answer is not what the listener asked to hear.
-            CFG.LOGGER.warning(
-                "The model never answered in the expected shape; keeping the "
-                f"{len(kept)} characters it wrote instead of failing the turn."
-            )
-            cursor.output = kept
-            cursor.spoken = ""
-            cursor.emotion = ""
-            cursor.run_history = sanitize_history(partial_run.latest_history or [])
+        if _has_salvaged_stream_reply(stream_exc, cursor, partial_run):
             return None
         return _explain_usage_limit(stream_exc)
     finally:
         _set_active_run_context(effective_ui, None)
 
 
-def _build_event_stream_handler(
+def _measure_turn_round_budget(cursor: TurnCursor, system_tokens: int):
+    """Measure the compaction boundary budget ahead of one agent round."""
+    return measure_round_budget(
+        cursor.history,
+        get_run_llm_limiter(),
+        requests_before=cursor.requests,
+        trigger_tokens=CFG.LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD,
+        system_tokens=system_tokens,
+        message_window=CFG.LLM_HISTORY_SUMMARIZATION_WINDOW,
+        is_result_pending=cursor.results is not None,
+        gap_seconds=(
+            None
+            if cursor.last_round_at is None
+            else time.monotonic() - cursor.last_round_at
+        ),
+    )
+
+
+def _attach_crash_metadata(
+    raised: Exception, partial_run: PartialRunAccumulator, cursor: TurnCursor
+) -> Exception:
+    """Annotate an unhandled run exception with credential hints and crash history."""
+    error = add_credential_hint(raised)
+    if error is not raised and hasattr(raised, "zrb_history"):
+        setattr(error, "zrb_history", getattr(raised, "zrb_history"))
+    partial_run.error = str(error)
+    setattr(error, "zrb_partial_run", partial_run)
+    if not hasattr(error, "zrb_history"):
+        setattr(
+            error,
+            "zrb_history",
+            _resolve_crash_history(partial_run, cursor.run_history),
+        )
+    return error
+
+
+def _apply_spoken_reply_output(cursor: TurnCursor, agent: "Agent[None, Any]") -> None:
+    """Normalize structured or prose voice replies onto *cursor* and ambient emotion.
+
+    Blank prose is left untouched so the outer loop's empty-completion retry handles it.
+    """
+    if isinstance(cursor.output, SpokenReply):
+        reply = cursor.output
+        cursor.output = render_spoken_reply(reply)
+        cursor.answer = describe_output_call(reply.model_dump())
+        cursor.spoken = reply.spoken.strip()
+        cursor.emotion = reply.emotion
+        current_reply_emotion.set(reply.emotion)
+        return
+    if not (
+        isinstance(cursor.output, str)
+        and cursor.output.strip()
+        and _has_spoken_reply_output(agent)
+    ):
+        return
+    reply = reply_from_body(cursor.output)
+    cursor.output = render_spoken_reply(reply)
+    spoken_line = spoken_line_from_body(reply.body)
+    cursor.spoken = spoken_line or None
+    cursor.emotion = ""
+    cursor.spoken_from_body = True
+    current_reply_emotion.set("")
+    read = (
+        f"its opening ({len(spoken_line)} characters) is read in place "
+        "of a spoken line"
+        if spoken_line
+        else "no paragraph of it is prose, so the reply is read whole"
+    )
+    CFG.LOGGER.warning(
+        f"A voice turn answered in prose; the reply is shown and {read}."
+    )
+
+
+def _has_salvaged_stream_reply(
+    stream_exc: Exception, cursor: TurnCursor, partial_run: PartialRunAccumulator
+) -> bool:
+    """Salvage already-written prose when the model failed to match the output shape."""
+    kept = reply_to_keep(stream_exc, partial_run.latest_history)
+    if not kept:
+        return False
+    CFG.LOGGER.warning(
+        "The model never answered in the expected shape; keeping the "
+        f"{len(kept)} characters it wrote instead of failing the turn."
+    )
+    cursor.output = kept
+    cursor.spoken = ""
+    cursor.emotion = ""
+    cursor.run_history = sanitize_history(partial_run.latest_history or [])
+    return True
+
+
+def _create_event_stream_handler(
     effective_ui: AnyUI | None,
     effective_event_handler: StreamEventHandler | None,
     partial_run: PartialRunAccumulator,
@@ -460,7 +464,7 @@ def _build_event_stream_handler(
                 last_checkpoint_len = len(ctx.messages)
                 # A structurally complete history: the moment a message held in
                 # the queue can join this turn and be read by its next request
-                # (ADR-0078).
+                # (ADR-0071).
                 _deliver_queued_messages(effective_ui)
                 if checkpoint_writer is not None:
                     # Copy now: the source list keeps growing.

@@ -49,20 +49,6 @@ def goal_line(session: str = "") -> str:
     )
 
 
-def _unwritable(error: OSError) -> str:
-    """The store could not be written: say so, and carry on without a goal.
-
-    A tool that raises takes the turn with it, and a goal that could not be
-    persisted is not a reason to lose an answer that was already composed. The
-    model must not believe the contract is in force when it is not.
-    """
-    return (
-        f"[SYSTEM SUGGESTION]: the goal store could not be written ({error}). "
-        "Nothing was written. Do not retry: report it to the user and carry on "
-        "without a goal."
-    )
-
-
 def create_create_goal_tool(goal_manager: GoalManager | None = None):
     """Build `CreateGoal`: write the completion contract down once."""
     manager = goal_manager if goal_manager is not None else default_goal_manager
@@ -301,3 +287,17 @@ def create_goal_tools(goal_manager: GoalManager | None = None) -> list:
         create_update_goal_tool(goal_manager),
         create_read_goal_tool(goal_manager),
     ]
+
+
+def _unwritable(error: OSError) -> str:
+    """The store could not be written: say so, and carry on without a goal.
+
+    A tool that raises takes the turn with it, and a goal that could not be
+    persisted is not a reason to lose an answer that was already composed. The
+    model must not believe the contract is in force when it is not.
+    """
+    return (
+        f"[SYSTEM SUGGESTION]: the goal store could not be written ({error}). "
+        "Nothing was written. Do not retry: report it to the user and carry on "
+        "without a goal."
+    )

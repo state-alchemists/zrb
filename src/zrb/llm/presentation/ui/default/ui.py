@@ -9,7 +9,6 @@ loop and the slash commands are `BaseUI`'s.
 from __future__ import annotations
 
 import asyncio
-import logging
 import subprocess
 from collections.abc import AsyncIterable, Callable
 from typing import TYPE_CHECKING, Any
@@ -30,6 +29,13 @@ from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCom
 from zrb.llm.presentation.ui.any_ui.display import AnyUIDisplay
 from zrb.llm.presentation.ui.base.ui import BaseUI
 from zrb.llm.presentation.ui.default.agent_picker import UIAgentPicker
+from zrb.llm.presentation.ui.default.app.application import (
+    create_dock_panels,
+    create_input_panel,
+    create_input_panel_active_filter,
+    create_prompt_application,
+    create_render_handler,
+)
 from zrb.llm.presentation.ui.default.app.follow import OutputFollow
 from zrb.llm.presentation.ui.default.app.layout import (
     create_input_field,
@@ -51,16 +57,11 @@ from zrb.llm.presentation.ui.default.previous_message_history import (
 from zrb.llm.presentation.ui.default.selection import UISelection
 from zrb.llm.presentation.ui.default.side_question import UISideQuestion
 from zrb.util.cli.help_panel import render_help_panel
-from zrb.util.cli.terminal import get_terminal_size
 
 if TYPE_CHECKING:
     from prompt_toolkit import Application
-    from prompt_toolkit.filters import Filter
-    from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent
-    from prompt_toolkit.layout import Layout
-    from prompt_toolkit.layout.containers import AnyContainer
+    from prompt_toolkit.key_binding import KeyPressEvent
     from prompt_toolkit.lexers import Lexer
-    from prompt_toolkit.styles import Style
     from prompt_toolkit.widgets import TextArea
     from rich.theme import Theme
 
@@ -68,8 +69,6 @@ if TYPE_CHECKING:
     from zrb.llm.orchestration.task.llm_task import LLMTask
     from zrb.llm.presentation.ui.base.message_queue import QueuedMessage
     from zrb.task.any_task import AnyTask
-
-logger = logging.getLogger(__name__)
 
 # The greeting shares the screen with the conversation, so it lists at most
 # this many commands and points at `/help` for the rest.
@@ -107,7 +106,6 @@ class UI(BaseUI, AnyUIDisplay):
     ):
         self._pending_invalidate = False
         self._invalidate_task: asyncio.Task | None = None
-        self._last_render_error: str | None = None
         self._rendered_blocks: list[list] = []
         self._rendered_width: int | None = None
         super().__init__(
@@ -196,9 +194,11 @@ class UI(BaseUI, AnyUIDisplay):
             info_bar_text=self._output.get_info_bar_text,
             status_bar_text=self._output.get_status_bar_text,
             badge_bar_text=self._output.get_badge_bar_text,
-            dock_panels=self._create_dock_panels(),
-            input_panel=self._create_input_panel(),
-            input_panel_active=self._input_panel_active(),
+            dock_panels=create_dock_panels(self._side_question),
+            input_panel=create_input_panel(self._selection, self._agent_picker),
+            input_panel_active=create_input_panel_active_filter(
+                self, self._selection, self._agent_picker
+            ),
             agent_activity_text=self._output.get_agent_activity_text,
             queued_messages_text=self._output.get_queued_messages_text,
         )
@@ -210,29 +210,6 @@ class UI(BaseUI, AnyUIDisplay):
         self._keybindings.setup_app_keybindings(
             app_keybindings=self._app_kb, llm_task=self.llm_task
         )
-
-    def _on_render(self, app: "Application") -> None:
-        try:
-            # A panel the terminal shrank out from under still owns the keys:
-            # closing it here is what keeps a hidden choice from being answered.
-            for panel in (self._selection, self._agent_picker, self._side_question):
-                panel.fall_back_when_unpaintable()
-            if self.viewing_agent_id is not None:
-                # The pane shows the sub-agent's buffer; the main transcript
-                # re-wraps once the view is left.
-                self._agent_picker.sync_output_to_viewed_agent()
-            else:
-                self.rewrap_output()
-            # The `/btw` panel has its own buffer, independent of the main
-            # transcript, so it needs its own resize-time re-render.
-            self._side_question.rewrap()
-        except Exception as e:
-            # Runs every frame: never kill the paint, and log each distinct
-            # failure once instead of once per redraw.
-            message = f"Output re-wrap skipped: {e}"
-            if message != self._last_render_error:
-                self._last_render_error = message
-                logger.warning(message)
 
     async def run_interactive_command(
         self, cmd: str | list[str], shell: bool = False
@@ -274,12 +251,20 @@ class UI(BaseUI, AnyUIDisplay):
         first read only when the UI is about to take over the terminal.
         """
         if self._application is None:
-            self._application = self._create_application(
-                layout=self._layout, keybindings=self._app_kb, style=self._style
+            self._application = create_prompt_application(
+                layout=self._layout,
+                keybindings=self._app_kb,
+                style=self._style,
+                capture=self._capture,
             )
-            # prompt_toolkit redraws on SIGWINCH, so a render is the cheapest
-            # place to notice a new width and re-wrap the markdown on screen.
-            self._application.after_render.add_handler(self._on_render)
+            self._application.after_render.add_handler(
+                create_render_handler(
+                    ui=self,
+                    selection=self._selection,
+                    agent_picker=self._agent_picker,
+                    side_question=self._side_question,
+                )
+            )
             if self._initial_message:
                 self._application.after_render.add_handler(self.on_first_render)
         return self._application
@@ -334,121 +319,6 @@ class UI(BaseUI, AnyUIDisplay):
     @invalidate_task.setter
     def invalidate_task(self, value: "asyncio.Task | None") -> None:
         self._invalidate_task = value
-
-    def _create_dock_panels(self) -> list:
-        """The panels that dock above the input while they are up.
-
-        `/btw` forwards what is typed to the input (a character starts a
-        message), so it keeps the input alive and docks above it rather than
-        taking its place — see `create_layout` for the rule.
-        """
-        # lazy: heavy third-party
-        from prompt_toolkit.filters import Condition
-        from prompt_toolkit.layout.containers import ConditionalContainer
-
-        return [
-            ConditionalContainer(
-                self._side_question.side_question_panel(),
-                filter=Condition(self._side_question.has_rows),
-            )
-        ]
-
-    def _create_input_panel(self) -> "AnyContainer":
-        """The panels that stand in the input frame's place while they are up.
-
-        The choice and the picker both hold the focus without forwarding a
-        keypress to the input, so both replace the frame; `/btw` forwards what
-        is typed to the input, so it docks instead (`create_layout`).
-        """
-        # lazy: heavy third-party
-        from prompt_toolkit.filters import Condition
-        from prompt_toolkit.layout import HSplit
-        from prompt_toolkit.layout.containers import ConditionalContainer
-
-        return HSplit(
-            [
-                ConditionalContainer(
-                    self._selection.choice_panel(),
-                    filter=Condition(self._selection.has_active_choice),
-                ),
-                ConditionalContainer(
-                    self._agent_picker.agent_picker_panel(),
-                    filter=Condition(self._agent_picker.has_active_agent_picker),
-                ),
-            ]
-        )
-
-    def _input_panel_active(self) -> "Filter":
-        """Shown exactly while one of the input-slot panels is, and has rows.
-
-        A terminal too short to give the panel one content row keeps the input
-        frame instead: a bare frame with no options under it cannot be answered,
-        while the input still can — the choice echoes its question and options
-        into the transcript for exactly that case.
-        """
-        # lazy: heavy third-party
-        from prompt_toolkit.filters import Condition
-
-        from zrb.llm.presentation.ui.default.app.docking import panel_row_cap
-
-        def is_active() -> bool:
-            if not (
-                self._selection.has_active_choice()
-                or self._agent_picker.has_active_agent_picker()
-            ):
-                return False
-            return panel_row_cap(self) > 0
-
-        return Condition(is_active)
-
-    def _create_application(
-        self,
-        layout: "Layout",
-        keybindings: "KeyBindings",
-        style: "Style",
-    ) -> "Application":
-        # lazy: heavy third-party
-        from prompt_toolkit import Application
-        from prompt_toolkit.output import create_output
-
-        try:
-            # lazy: heavy third-party
-            from prompt_toolkit.clipboard.pyperclip import PyperclipClipboard
-
-            clipboard = PyperclipClipboard()
-        except Exception:
-            # lazy: heavy third-party
-            from prompt_toolkit.clipboard import InMemoryClipboard
-
-            clipboard = InMemoryClipboard()
-
-        output = create_output(stdout=self._capture.get_original_stdout())
-
-        # Survive a console-not-detected error on Windows.
-        original_get_size = output.get_size
-
-        def robust_get_size():
-            try:
-                return original_get_size()
-            except Exception:
-                # lazy: heavy third-party
-                from prompt_toolkit.data_structures import Size
-
-                size = get_terminal_size()
-                return Size(rows=size.lines, columns=size.columns)
-
-        output.get_size = robust_get_size
-
-        return Application(
-            layout=layout,
-            key_bindings=keybindings,
-            style=style,
-            full_screen=True,
-            mouse_support=True,
-            # No refresh_interval: the refresh loop invalidates. See lifecycle.py.
-            output=output,
-            clipboard=clipboard,
-        )
 
     # UILifecycle delegators
 

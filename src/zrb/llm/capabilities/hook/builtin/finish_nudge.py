@@ -29,17 +29,14 @@ from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig, HookConf
 from zrb.llm.capabilities.hook.contracts.types import HookEvent, HookType
 from zrb.llm.capabilities.sandbox.policy import resolved_writable_roots
 from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
-from zrb.llm.contracts.shared.ambient_state import (
-    get_current_chat_session_id,
-    get_current_tool_session,
-    get_session_ownership_key,
-)
+from zrb.llm.contracts.shared.ambient_state import get_current_tool_session
 from zrb.llm.contracts.shared.goal_store import (
     GOAL_TOOL_NAMES,
     Goal,
     goal_manager,
     goal_text_line,
 )
+from zrb.llm.contracts.shared.in_flight_work import has_in_flight_work
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 
 if TYPE_CHECKING:
@@ -123,6 +120,28 @@ def create_finish_nudge_hook() -> HookCallable:
     return finish_nudge
 
 
+def create_finish_nudge_hook_config(fork: "RequestSnapshot") -> AgentHookConfig:
+    """The judge's config: read-only tools, an auto-approved run, the turn forked.
+
+    The judge continues the turn's last request: it reads the conversation from
+    the provider's cache, under the turn's own tool list and model, and answers
+    its word in text, because an output tool would change that list.
+    """
+    return AgentHookConfig(
+        system_prompt=get_prompt("finish_nudge"),
+        tools=_JUDGE_TOOLS,
+        name=_NAME,
+        # A hook has no approval channel: a deferred `Read` would judge
+        # nothing. Its tool list is fixed to three read-only tools above.
+        auto_approve=True,
+        # The code an answer makes a claim about, and nothing else: the roots
+        # its turn could write, so a `Read` that checks the claim lands and a
+        # read of the machine behind it does not.
+        read_paths=resolved_writable_roots(get_effective_sandbox_policy()),
+        fork=fork,
+    )
+
+
 async def _nudge(context: HookContext, payload: dict[str, object]) -> HookResult:
     """Nudge the turn in *payload* for the judge's verdict, else pass."""
     report = await _judge(context, payload)
@@ -152,18 +171,7 @@ def _is_work_in_flight(payload: dict[str, object]) -> bool:
     """
     if payload.get("queued_message"):
         return True
-    # lazy: heavy — a Stop hook runs on every turn, and these two registries
-    # pull the background-tool stack with them; a turn with nothing in flight
-    # should not pay for the import.
-    from zrb.llm.capabilities.tool.delegate.background import get_background_registry
-    from zrb.llm.capabilities.tool.shell.background.registry import (
-        get_shell_background_registry,
-    )
-
-    if get_shell_background_registry().has_live_process(get_current_chat_session_id()):
-        return True
-    owner = get_session_ownership_key(get_current_tool_session())
-    return get_background_registry().has_live_handle(owner)
+    return has_in_flight_work()
 
 
 def _block_for_open_goal(payload: dict[str, object]) -> HookResult | None:
@@ -265,28 +273,6 @@ def _goal_block_reason(goal: Goal) -> str:
         "Call UpdateGoal with status `complete` when done_when is met, or "
         "`blocked` with the reason it cannot be — do not answer as if the goal "
         "were finished while it is open."
-    )
-
-
-def create_finish_nudge_hook_config(fork: "RequestSnapshot") -> AgentHookConfig:
-    """The judge's config: read-only tools, an auto-approved run, the turn forked.
-
-    The judge continues the turn's last request: it reads the conversation from
-    the provider's cache, under the turn's own tool list and model, and answers
-    its word in text, because an output tool would change that list.
-    """
-    return AgentHookConfig(
-        system_prompt=get_prompt("finish_nudge"),
-        tools=_JUDGE_TOOLS,
-        name=_NAME,
-        # A hook has no approval channel: a deferred `Read` would judge
-        # nothing. Its tool list is fixed to three read-only tools above.
-        auto_approve=True,
-        # The code an answer makes a claim about, and nothing else: the roots
-        # its turn could write, so a `Read` that checks the claim lands and a
-        # read of the machine behind it does not.
-        read_paths=resolved_writable_roots(get_effective_sandbox_policy()),
-        fork=fork,
     )
 
 

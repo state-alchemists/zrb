@@ -33,28 +33,6 @@ from zrb.util.string.conversion import to_snake_case
 _MAKE_TASK_MODULE = "zrb.task.make_task"
 
 
-def _declaration_site(task: "BaseTask") -> tuple[str, int]:
-    """The file and line of the code that declared *task*.
-
-    Skips the task's own `__init__` chain and `make_task`, so a failure names
-    the user's `CmdTask(...)` or `@make_task` line and not a line inside zrb.
-    """
-    frame = inspect.currentframe()
-    while frame is not None:
-        is_own_init = (
-            frame.f_code.co_name == "__init__" and frame.f_locals.get("self") is task
-        )
-        is_this_helper = frame.f_code is _declaration_site.__code__
-        if not (
-            is_this_helper
-            or is_own_init
-            or frame.f_globals.get("__name__") == _MAKE_TASK_MODULE
-        ):
-            return frame.f_code.co_filename, frame.f_lineno
-        frame = frame.f_back
-    return "unknown", 0
-
-
 class BaseTask(AnyTask):
     """The concrete `AnyTask`: an action plus dependency wiring, retries and
     an optional readiness check. `CmdTask` and `LLMTask` override the action.
@@ -175,33 +153,6 @@ class BaseTask(AnyTask):
         self._base_monitoring = BaseTaskMonitoring(self, self._base_execution)
         self._base_execution.set_monitoring(self._base_monitoring)
         self._base_operators = BaseTaskOperators(self)
-
-    def _ensure_task_list(
-        self, tasks: AnyTask | Sequence[AnyTask] | None
-    ) -> list[AnyTask]:
-        """Normalize a task or a sequence of tasks into a list.
-
-        Checks `Sequence` rather than `AnyTask` so duck-typed tasks count as one
-        task; `str`/`bytes` are rejected since they are sequences too.
-        """
-        if tasks is None:
-            return []
-        if isinstance(tasks, (str, bytes)):
-            raise TypeError(f"Expected a task or a sequence of tasks, got {tasks!r}")
-        if isinstance(tasks, Sequence):
-            self._reject_task_names(tasks)
-            return list(tasks)
-        return [tasks]
-
-    def _reject_task_names(self, tasks: Sequence[AnyTask]) -> None:
-        """Fail fast on `upstream=["build"]` instead of deep in the dependency walk."""
-        for task in tasks:
-            if isinstance(task, (str, bytes)):
-                raise TypeError(
-                    f"{self._name}: expected a task object, got the name {task!r}. "
-                    "A task is referenced by object, not by name: write [build], "
-                    "not ['build']."
-                )
 
     def __repr__(self):
         return f"<{self.__class__.__name__} name={self.name}>"
@@ -339,15 +290,6 @@ class BaseTask(AnyTask):
         """This task's inputs, merged with those of its upstreams."""
         return self._base_context.get_combined_inputs(task_inputs=self._inputs)
 
-    def _append_unique_tasks(
-        self, items: "AnyTask | Sequence[AnyTask]", target: "list[AnyTask]"
-    ) -> None:
-        """Appends tasks to target list, skipping duplicates."""
-        to_add = self._ensure_task_list(items)
-        for item in to_add:
-            if item not in target:
-                target.append(item)
-
     @property
     def fallbacks(self) -> list[AnyTask]:
         """Tasks to run if this task ultimately fails."""
@@ -480,10 +422,6 @@ class BaseTask(AnyTask):
             e.add_note(f"Task: {self.name} ({self.__decl_file}:{self.__decl_line})")
             raise e
 
-    async def _exec_action(self, ctx: AnyContext) -> Any:
-        """Run the task's action; subclasses override this."""
-        return await self._base_execution.run_default_action(ctx)
-
     def to_function(self) -> Callable[..., Any]:
         """Wrap this task as a plain Python function.
 
@@ -505,6 +443,46 @@ class BaseTask(AnyTask):
         setattr(task_runner_fn, "__signature__", self._create_fn_signature())
         task_runner_fn.__name__ = self.name
         return task_runner_fn
+
+    def _ensure_task_list(
+        self, tasks: AnyTask | Sequence[AnyTask] | None
+    ) -> list[AnyTask]:
+        """Normalize a task or a sequence of tasks into a list.
+
+        Checks `Sequence` rather than `AnyTask` so duck-typed tasks count as one
+        task; `str`/`bytes` are rejected since they are sequences too.
+        """
+        if tasks is None:
+            return []
+        if isinstance(tasks, (str, bytes)):
+            raise TypeError(f"Expected a task or a sequence of tasks, got {tasks!r}")
+        if isinstance(tasks, Sequence):
+            self._reject_task_names(tasks)
+            return list(tasks)
+        return [tasks]
+
+    def _reject_task_names(self, tasks: Sequence[AnyTask]) -> None:
+        """Fail fast on `upstream=["build"]` instead of deep in the dependency walk."""
+        for task in tasks:
+            if isinstance(task, (str, bytes)):
+                raise TypeError(
+                    f"{self._name}: expected a task object, got the name {task!r}. "
+                    "A task is referenced by object, not by name: write [build], "
+                    "not ['build']."
+                )
+
+    def _append_unique_tasks(
+        self, items: "AnyTask | Sequence[AnyTask]", target: "list[AnyTask]"
+    ) -> None:
+        """Appends tasks to target list, skipping duplicates."""
+        to_add = self._ensure_task_list(items)
+        for item in to_add:
+            if item not in target:
+                target.append(item)
+
+    async def _exec_action(self, ctx: AnyContext) -> Any:
+        """Run the task's action; subclasses override this."""
+        return await self._base_execution.run_default_action(ctx)
 
     def _get_func_kwargs(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         fn_kwargs = {}
@@ -535,3 +513,25 @@ class BaseTask(AnyTask):
                 for inp in self.inputs
             ]
         )
+
+
+def _declaration_site(task: "BaseTask") -> tuple[str, int]:
+    """The file and line of the code that declared *task*.
+
+    Skips the task's own `__init__` chain and `make_task`, so a failure names
+    the user's `CmdTask(...)` or `@make_task` line and not a line inside zrb.
+    """
+    frame = inspect.currentframe()
+    while frame is not None:
+        is_own_init = (
+            frame.f_code.co_name == "__init__" and frame.f_locals.get("self") is task
+        )
+        is_this_helper = frame.f_code is _declaration_site.__code__
+        if not (
+            is_this_helper
+            or is_own_init
+            or frame.f_globals.get("__name__") == _MAKE_TASK_MODULE
+        ):
+            return frame.f_code.co_filename, frame.f_lineno
+        frame = frame.f_back
+    return "unknown", 0

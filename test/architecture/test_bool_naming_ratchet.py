@@ -1,4 +1,4 @@
-"""ADR-0098's `-> bool` half, as a number that only goes down.
+"""ADR-0087's `-> bool` half, as a number that only goes down.
 
 The ADR says a function annotated `-> bool` is named as a question -- `is_`,
 `has_`, `should_`, `can_`, `needs_`, or an `_enabled`/`_active` suffix -- so
@@ -22,11 +22,11 @@ import re
 REPO_ROOT = pathlib.Path(__file__).parents[2]
 SRC = REPO_ROOT / "src" / "zrb"
 
-# ADR-0098's vocabulary exactly, plus a leading underscore so a private helper
+# ADR-0087's vocabulary exactly, plus a leading underscore so a private helper
 # (`_is_in_windows_dir`) counts as phrased correctly.
 _QUESTION = re.compile(r"^_?(is|has|should|can|needs)_|(_enabled|_active)$")
 
-BOOL_NAMES_NOT_PHRASED_AS_A_QUESTION = 179
+BOOL_NAMES_NOT_PHRASED_AS_A_QUESTION = 158
 
 
 def _offenders() -> list[str]:
@@ -55,7 +55,7 @@ def test_bool_naming_debt_does_not_grow():
     offenders = _offenders()
     assert len(offenders) <= BOOL_NAMES_NOT_PHRASED_AS_A_QUESTION, (
         f"{len(offenders)} `-> bool` functions are not named as a question, up "
-        f"from {BOOL_NAMES_NOT_PHRASED_AS_A_QUESTION}. ADR-0098: name it "
+        f"from {BOOL_NAMES_NOT_PHRASED_AS_A_QUESTION}. ADR-0087: name it "
         "`is_`/`has_`/`should_`/`can_`/`needs_`, or suffix a property "
         f"`_enabled`/`_active`. New: {sorted(offenders)[:10]}"
     )

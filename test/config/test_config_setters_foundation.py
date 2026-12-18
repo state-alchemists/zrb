@@ -80,7 +80,7 @@ class TestConfigSetters:
         assert os.environ["ZRB_LOGGING_LEVEL"] == "INFO"
 
     def test_enable_builtin_tasks_setter_true(self, monkeypatch):
-        # Only the verb-first env key is supported (ADR-0026).
+        # Only the verb-first env key is supported (ADR-0023).
         config = Config()
         config.BUILTIN_TASKS_ENABLED = True
         assert os.environ["ZRB_BUILTIN_TASKS_ENABLED"] == "on"

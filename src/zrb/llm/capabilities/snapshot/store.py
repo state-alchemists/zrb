@@ -176,10 +176,6 @@ class SnapshotStore:
         """The snapshotted directory; snapshot paths are relative to it."""
         return self._workdir
 
-    def _absolute(self, rel: str) -> str:
-        """*rel*, a `/`-separated snapshot path, as a path on this filesystem."""
-        return os.path.join(self._workdir, *rel.split("/"))
-
     def delete(self) -> None:
         """Remove the store and every object its snapshots wrote.
 
@@ -222,24 +218,6 @@ class SnapshotStore:
         # empty mid-rewrite would let the project's filters (git-lfs) in.
         _write_if_changed(os.path.join(info, "attributes"), _BYTE_EXACT_ATTRIBUTES)
         self._initialized = True
-
-    def _prepare_git_dir(self, deadline: float | None) -> None:
-        """Make *git_dir* a repository git accepts, creating it or repairing it.
-
-        Whether it is one is decided by git's own pieces, never by its
-        `objects` directory alone: `git init` makes the directories first and
-        writes `HEAD` after them, so a process killed in between leaves a
-        store that looks set up and is not one."""
-        os.makedirs(self._git_dir, mode=0o700, exist_ok=True)
-        if is_repository(self._git_dir):
-            return
-        if not _has_head(self._git_dir):
-            # `git init` leaves a HEAD it finds in place, so a half-written one
-            # has to go before git can write a whole one.
-            _remove_if_present(os.path.join(self._git_dir, "HEAD"))
-        get_git_output(["init", "-q", "--bare", self._git_dir], None, deadline)
-        if not is_repository(self._git_dir):
-            raise SnapshotError(f"git init left {self._git_dir} unusable")
 
     def snapshot(self, deadline: float | None = None) -> Snapshot:
         """Snapshot the directory and write its tree. Raises
@@ -322,39 +300,6 @@ class SnapshotStore:
                 left_behind = meant
             return sorted(set(left_behind) | in_the_way)
 
-    def _list_tree(self, treeish: str, deadline: float | None) -> list[str]:
-        return _tree_paths(
-            self.git(["ls-tree", "-r", "-z", "--name-only", treeish], deadline=deadline)
-        )
-
-    def _find_left_behind(
-        self, meant: Iterable[str], final: str, index: str, deadline: float | None
-    ) -> list[str]:
-        """The paths of *meant*, the ones a restore meant to change, that the
-        directory does not hold as *final* has them."""
-        meant = set(meant)
-        self._index_directory(index, deadline)
-        actual = self.git(["write-tree"], index=index, deadline=deadline).strip()
-        return [
-            path
-            for path in self._changed_paths(final, actual, deadline)
-            if path in meant
-        ]
-
-    def _write_tree_to_disk(
-        self, tree: str, index: str, deadline: float | None
-    ) -> None:
-        """`read-tree -u --reset` *tree* into the directory. A write it cannot
-        make is not raised: git makes every other one, and the caller finds
-        what is left behind by comparing the directory with *tree*."""
-        result = self.run_git(
-            ["read-tree", "-u", "--reset", tree], index=index, deadline=deadline
-        )
-        if result.returncode != 0:
-            logger.warning(
-                f"Restore could not write every file: {result.stderr.strip()}"
-            )
-
     def diff(
         self, before: str, after: str, deadline: float | None = None
     ) -> tuple[list[str], str]:
@@ -372,15 +317,6 @@ class SnapshotStore:
             errors="replace",
         )
         return self._changed_paths(before, after, deadline), diff.strip()
-
-    def _changed_paths(
-        self, before: str, after: str, deadline: float | None
-    ) -> list[str]:
-        names = self.git(
-            ["diff", "--name-only", "-z", "--no-renames", before, after],
-            deadline=deadline,
-        )
-        return [name for name in names.split("\0") if name]
 
     def create_tree_without(
         self, treeish: str, paths: Iterable[str], deadline: float | None = None
@@ -482,6 +418,70 @@ class SnapshotStore:
         return run_git_command(
             argv, self._workdir, deadline, env, stdin, errors, f"git {args[0]}"
         )
+
+    def _absolute(self, rel: str) -> str:
+        """*rel*, a `/`-separated snapshot path, as a path on this filesystem."""
+        return os.path.join(self._workdir, *rel.split("/"))
+
+    def _prepare_git_dir(self, deadline: float | None) -> None:
+        """Make *git_dir* a repository git accepts, creating it or repairing it.
+
+        Whether it is one is decided by git's own pieces, never by its
+        `objects` directory alone: `git init` makes the directories first and
+        writes `HEAD` after them, so a process killed in between leaves a
+        store that looks set up and is not one."""
+        os.makedirs(self._git_dir, mode=0o700, exist_ok=True)
+        if is_repository(self._git_dir):
+            return
+        if not _has_head(self._git_dir):
+            # `git init` leaves a HEAD it finds in place, so a half-written one
+            # has to go before git can write a whole one.
+            _remove_if_present(os.path.join(self._git_dir, "HEAD"))
+        get_git_output(["init", "-q", "--bare", self._git_dir], None, deadline)
+        if not is_repository(self._git_dir):
+            raise SnapshotError(f"git init left {self._git_dir} unusable")
+
+    def _list_tree(self, treeish: str, deadline: float | None) -> list[str]:
+        return _tree_paths(
+            self.git(["ls-tree", "-r", "-z", "--name-only", treeish], deadline=deadline)
+        )
+
+    def _find_left_behind(
+        self, meant: Iterable[str], final: str, index: str, deadline: float | None
+    ) -> list[str]:
+        """The paths of *meant*, the ones a restore meant to change, that the
+        directory does not hold as *final* has them."""
+        meant = set(meant)
+        self._index_directory(index, deadline)
+        actual = self.git(["write-tree"], index=index, deadline=deadline).strip()
+        return [
+            path
+            for path in self._changed_paths(final, actual, deadline)
+            if path in meant
+        ]
+
+    def _write_tree_to_disk(
+        self, tree: str, index: str, deadline: float | None
+    ) -> None:
+        """`read-tree -u --reset` *tree* into the directory. A write it cannot
+        make is not raised: git makes every other one, and the caller finds
+        what is left behind by comparing the directory with *tree*."""
+        result = self.run_git(
+            ["read-tree", "-u", "--reset", tree], index=index, deadline=deadline
+        )
+        if result.returncode != 0:
+            logger.warning(
+                f"Restore could not write every file: {result.stderr.strip()}"
+            )
+
+    def _changed_paths(
+        self, before: str, after: str, deadline: float | None
+    ) -> list[str]:
+        names = self.git(
+            ["diff", "--name-only", "-z", "--no-renames", before, after],
+            deadline=deadline,
+        )
+        return [name for name in names.split("\0") if name]
 
     def _command(
         self, args: list[str], index: str | None, deadline: float | None
@@ -711,6 +711,35 @@ class SnapshotStore:
             return self.git(["write-tree"], index=index, deadline=deadline).strip()
 
 
+def is_repository(git_dir: str) -> bool:
+    """Whether git would accept *git_dir* as a repository: the pieces its own
+    `is_git_directory()` insists on — a HEAD that names a branch or an object,
+    and the `objects` and `refs` directories. A directory holding only some of
+    them is one a killed setup left behind."""
+    return (
+        _has_head(git_dir)
+        and os.path.isdir(os.path.join(git_dir, "objects"))
+        and os.path.isdir(os.path.join(git_dir, "refs"))
+    )
+
+
+def plain_path(path: str) -> str:
+    """*path* without the Windows verbatim prefix, which names the same file as
+    the plain path but is a different string.
+
+    `realpath` returns the prefixed form for a directory that does not exist
+    yet, in one branch of its own — when the path appears between two of its
+    calls, which is what processes racing to create one store do. Two
+    spellings of one store are two lock files, two `--git-dir`s, and a process
+    that names the store differently from the rest. Git takes either form;
+    sharing a lock and a name needs one."""
+    if path.startswith(_VERBATIM_UNC_PREFIX):
+        return "\\\\" + path[len(_VERBATIM_UNC_PREFIX) :]
+    if path.startswith(_VERBATIM_PREFIX):
+        return path[len(_VERBATIM_PREFIX) :]
+    return path
+
+
 def _tree_entries(listing: str) -> dict[str, tuple[str, str]]:
     """`ls-tree -r -z` output as `{path: (mode, sha)}`."""
     entries: dict[str, tuple[str, str]] = {}
@@ -770,35 +799,6 @@ def _has_head(git_dir: str) -> bool:
     if head.startswith(_HEAD_PREFIX):
         return head[len(_HEAD_PREFIX) :].strip().startswith("refs/")
     return len(head) in _OBJECT_ID_LENGTHS and all(c in _HEX for c in head)
-
-
-def is_repository(git_dir: str) -> bool:
-    """Whether git would accept *git_dir* as a repository: the pieces its own
-    `is_git_directory()` insists on — a HEAD that names a branch or an object,
-    and the `objects` and `refs` directories. A directory holding only some of
-    them is one a killed setup left behind."""
-    return (
-        _has_head(git_dir)
-        and os.path.isdir(os.path.join(git_dir, "objects"))
-        and os.path.isdir(os.path.join(git_dir, "refs"))
-    )
-
-
-def plain_path(path: str) -> str:
-    """*path* without the Windows verbatim prefix, which names the same file as
-    the plain path but is a different string.
-
-    `realpath` returns the prefixed form for a directory that does not exist
-    yet, in one branch of its own — when the path appears between two of its
-    calls, which is what processes racing to create one store do. Two
-    spellings of one store are two lock files, two `--git-dir`s, and a process
-    that names the store differently from the rest. Git takes either form;
-    sharing a lock and a name needs one."""
-    if path.startswith(_VERBATIM_UNC_PREFIX):
-        return "\\\\" + path[len(_VERBATIM_UNC_PREFIX) :]
-    if path.startswith(_VERBATIM_PREFIX):
-        return path[len(_VERBATIM_PREFIX) :]
-    return path
 
 
 def _write(path: str, content: str) -> None:

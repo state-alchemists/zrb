@@ -25,6 +25,49 @@ from zrb.input.str_input import StrInput
 from zrb.task.make_task import make_task
 
 
+@make_task(
+    name="system-prompt",
+    input=[
+        StrInput(
+            name="model",
+            description="Model the prompt is composed for (default: the configured one)",
+            allow_empty=True,
+            always_prompt=False,
+        ),
+    ],
+    description="📜 Print the system prompt the assistant would be given",
+    group=llm_group,
+)
+def system_prompt(ctx: AnyContext) -> None:
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.builtin.llm.chat import llm_chat
+    from zrb.llm.orchestration.task.shared_getters import (
+        resolve_model,
+        resolve_system_prompt,
+    )
+
+    # The chat task's own manager, not a fresh one: an init script that appends a
+    # prompt to it (`llm_chat.prompt_manager.append_prompt(...)`) is part of what
+    # a turn sends, and a manager built here would miss it.
+    manager = llm_chat.prompt_manager
+    # Resolved the way a chat resolves it — `resolve_model` runs the configured
+    # renderer and getter hooks — because the profile section and the
+    # model-specific system context follow the resolved model, not the name typed
+    # on the command line. It is the chat task's manager, so the model goes back
+    # afterwards: a chat in the same process must not inherit this inspection's.
+    previous_model = manager.model
+    # `--model` if given, else the chat task's own model attribute — the field a
+    # chat run resolves, which a deployment may have pinned. Only when that is
+    # empty too does the configured default answer.
+    manager.model = resolve_model(ctx, ctx.input.model or llm_chat.model)
+    try:
+        prompt = resolve_system_prompt(_inspection_context(ctx), manager)
+    finally:
+        manager.model = previous_model
+    sys.stdout.write(prompt if prompt.endswith("\n") else f"{prompt}\n")
+    sys.stdout.flush()
+
+
 def _inspection_context(ctx: AnyContext) -> AnyContext:
     """The live context with an `input` that answers any name with an empty string.
 
@@ -71,46 +114,3 @@ def _inspection_context(ctx: AnyContext) -> AnyContext:
             return getattr(ctx, name)
 
     return cast(AnyContext, InspectionContext())
-
-
-@make_task(
-    name="system-prompt",
-    input=[
-        StrInput(
-            name="model",
-            description="Model the prompt is composed for (default: the configured one)",
-            allow_empty=True,
-            always_prompt=False,
-        ),
-    ],
-    description="📜 Print the system prompt the assistant would be given",
-    group=llm_group,
-)
-def system_prompt(ctx: AnyContext) -> None:
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.builtin.llm.chat import llm_chat
-    from zrb.llm.orchestration.task.shared_getters import (
-        resolve_model,
-        resolve_system_prompt,
-    )
-
-    # The chat task's own manager, not a fresh one: an init script that appends a
-    # prompt to it (`llm_chat.prompt_manager.append_prompt(...)`) is part of what
-    # a turn sends, and a manager built here would miss it.
-    manager = llm_chat.prompt_manager
-    # Resolved the way a chat resolves it — `resolve_model` runs the configured
-    # renderer and getter hooks — because the profile section and the
-    # model-specific system context follow the resolved model, not the name typed
-    # on the command line. It is the chat task's manager, so the model goes back
-    # afterwards: a chat in the same process must not inherit this inspection's.
-    previous_model = manager.model
-    # `--model` if given, else the chat task's own model attribute — the field a
-    # chat run resolves, which a deployment may have pinned. Only when that is
-    # empty too does the configured default answer.
-    manager.model = resolve_model(ctx, ctx.input.model or llm_chat.model)
-    try:
-        prompt = resolve_system_prompt(_inspection_context(ctx), manager)
-    finally:
-        manager.model = previous_model
-    sys.stdout.write(prompt if prompt.endswith("\n") else f"{prompt}\n")
-    sys.stdout.flush()

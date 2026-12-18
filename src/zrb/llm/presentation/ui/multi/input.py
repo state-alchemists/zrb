@@ -190,20 +190,6 @@ class MultiUIInput(MultiUIStreaming, MultiUITurnControl):
                 logger.error(f"Error in message queue: {e}")
                 await asyncio.sleep(CFG.LLM_UI_STATUS_INTERVAL / 1000)
 
-    async def _run_job(self, entry: "QueuedMessage") -> None:
-        """Run one queued job, and raise `CancelledError` when the loop was
-        cancelled meanwhile (quitting), even if the job absorbed the cancel."""
-        task = asyncio.create_task(entry.run())
-        self._running_llm_task = task
-        try:
-            await task
-        except asyncio.CancelledError:
-            # A cancel aimed at the job alone keeps the loop going.
-            pass
-        finally:
-            self._running_llm_task = None
-        raise_if_cancelling()
-
     async def ask_user(
         self,
         prompt: str,
@@ -276,3 +262,17 @@ class MultiUIInput(MultiUIStreaming, MultiUITurnControl):
             for task in pending_tasks:
                 if task in self._pending_input_tasks:
                     self._pending_input_tasks.remove(task)
+
+    async def _run_job(self, entry: "QueuedMessage") -> None:
+        """Run one queued job, and raise `CancelledError` when the loop was
+        cancelled meanwhile (quitting), even if the job absorbed the cancel."""
+        task = asyncio.create_task(entry.run())
+        self._running_llm_task = task
+        try:
+            await task
+        except asyncio.CancelledError:
+            # A cancel aimed at the job alone keeps the loop going.
+            pass
+        finally:
+            self._running_llm_task = None
+        raise_if_cancelling()

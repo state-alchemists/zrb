@@ -122,6 +122,95 @@ async def enter_worktree(
     return _prepend_notes(notes, result)
 
 
+@requires_purpose
+async def exit_worktree(
+    worktree_path: Annotated[str, Field(description="Path from EnterWorktree.")],
+    keep_branch: Annotated[
+        bool,
+        Field(
+            description=(
+                "False also runs `git branch -D` — the branch and its commits "
+                "are gone, irreversibly."
+            )
+        ),
+    ] = False,
+    purpose: Purpose = "",
+) -> str:
+    """
+    Removes a worktree created with EnterWorktree.
+
+    Confirm with the user before discarding a branch that holds commits, and pass
+    keep_branch=True when unsure. Removing a worktree you created and left empty
+    needs no confirmation.
+    """
+    cwd = os.getcwd()
+    notes: list[str | None] = []
+
+    if not os.path.isdir(worktree_path):
+        return (
+            f"Error: Worktree path does not exist: {worktree_path}\n"
+            "[SYSTEM SUGGESTION]: Use ListWorktrees to see active worktrees and "
+            "their exact paths."
+        )
+
+    try:
+        branch_rc, branch_out, _, note = await _run_git(
+            ["git", "-C", worktree_path, "rev-parse", "--abbrev-ref", "HEAD"], cwd
+        )
+    except SandboxUnavailableError as e:
+        return format_sandbox_denied_message(e)
+    notes.append(note)
+    branch_name = branch_out.decode().strip() if branch_rc == 0 else None
+
+    try:
+        rm_rc, _, rm_err, note = await _run_git(
+            ["git", "worktree", "remove", "--force", worktree_path], cwd
+        )
+    except SandboxUnavailableError as e:
+        return _prepend_notes(notes, format_sandbox_denied_message(e))
+    notes.append(note)
+    if rm_rc != 0:
+        return _prepend_notes(
+            notes,
+            f"Error: Failed to remove worktree: {rm_err.decode().strip()}\n"
+            f"[SYSTEM SUGGESTION]: Ensure no uncommitted changes are in the worktree, "
+            f"then retry. Use ListWorktrees to check status.",
+        )
+
+    active_worktree.set("")
+    lines = [f"Worktree removed: {worktree_path}"]
+
+    if branch_name:
+        lines.append(await _delete_branch_line(branch_name, keep_branch, cwd, notes))
+    return _prepend_notes(notes, "\n".join(lines))
+
+
+@requires_purpose
+async def list_worktrees(purpose: Purpose = "") -> str:
+    """
+    Lists all active git worktrees for the current repository (path, branch, commit).
+
+    Call it before EnterWorktree to avoid a duplicate, and before ExitWorktree
+    to get a path exactly as this tool reports it.
+    """
+    cwd = os.getcwd()
+
+    try:
+        returncode, stdout, _, note = await _run_git(["git", "worktree", "list"], cwd)
+    except SandboxUnavailableError as e:
+        return format_sandbox_denied_message(e)
+    if returncode != 0:
+        return _prepend_notes(
+            [note],
+            "Error: Not inside a git repository.\n"
+            "[SYSTEM SUGGESTION]: Navigate to a git repository root.",
+        )
+
+    output = stdout.decode().strip()
+    result = output if output else "No worktrees found (only the main working tree)."
+    return _prepend_notes([note], result)
+
+
 def _create_failed_message(err_msg: str, git_root: str) -> str:
     """Explain a failed `git worktree add`, including the sandbox's second write.
 
@@ -332,69 +421,6 @@ def _find_worktree_branch(worktree_list: str, requested_path: str) -> str | None
     return None
 
 
-@requires_purpose
-async def exit_worktree(
-    worktree_path: Annotated[str, Field(description="Path from EnterWorktree.")],
-    keep_branch: Annotated[
-        bool,
-        Field(
-            description=(
-                "False also runs `git branch -D` — the branch and its commits "
-                "are gone, irreversibly."
-            )
-        ),
-    ] = False,
-    purpose: Purpose = "",
-) -> str:
-    """
-    Removes a worktree created with EnterWorktree.
-
-    Confirm with the user before discarding a branch that holds commits, and pass
-    keep_branch=True when unsure. Removing a worktree you created and left empty
-    needs no confirmation.
-    """
-    cwd = os.getcwd()
-    notes: list[str | None] = []
-
-    if not os.path.isdir(worktree_path):
-        return (
-            f"Error: Worktree path does not exist: {worktree_path}\n"
-            "[SYSTEM SUGGESTION]: Use ListWorktrees to see active worktrees and "
-            "their exact paths."
-        )
-
-    try:
-        branch_rc, branch_out, _, note = await _run_git(
-            ["git", "-C", worktree_path, "rev-parse", "--abbrev-ref", "HEAD"], cwd
-        )
-    except SandboxUnavailableError as e:
-        return format_sandbox_denied_message(e)
-    notes.append(note)
-    branch_name = branch_out.decode().strip() if branch_rc == 0 else None
-
-    try:
-        rm_rc, _, rm_err, note = await _run_git(
-            ["git", "worktree", "remove", "--force", worktree_path], cwd
-        )
-    except SandboxUnavailableError as e:
-        return _prepend_notes(notes, format_sandbox_denied_message(e))
-    notes.append(note)
-    if rm_rc != 0:
-        return _prepend_notes(
-            notes,
-            f"Error: Failed to remove worktree: {rm_err.decode().strip()}\n"
-            f"[SYSTEM SUGGESTION]: Ensure no uncommitted changes are in the worktree, "
-            f"then retry. Use ListWorktrees to check status.",
-        )
-
-    active_worktree.set("")
-    lines = [f"Worktree removed: {worktree_path}"]
-
-    if branch_name:
-        lines.append(await _delete_branch_line(branch_name, keep_branch, cwd, notes))
-    return _prepend_notes(notes, "\n".join(lines))
-
-
 async def _delete_branch_line(
     branch_name: str,
     keep_branch: bool,
@@ -421,32 +447,6 @@ async def _delete_branch_line(
         f"Branch kept: {branch_name} "
         f"(could not delete — {del_err.decode().strip()})"
     )
-
-
-@requires_purpose
-async def list_worktrees(purpose: Purpose = "") -> str:
-    """
-    Lists all active git worktrees for the current repository (path, branch, commit).
-
-    Call it before EnterWorktree to avoid a duplicate, and before ExitWorktree
-    to get a path exactly as this tool reports it.
-    """
-    cwd = os.getcwd()
-
-    try:
-        returncode, stdout, _, note = await _run_git(["git", "worktree", "list"], cwd)
-    except SandboxUnavailableError as e:
-        return format_sandbox_denied_message(e)
-    if returncode != 0:
-        return _prepend_notes(
-            [note],
-            "Error: Not inside a git repository.\n"
-            "[SYSTEM SUGGESTION]: Navigate to a git repository root.",
-        )
-
-    output = stdout.decode().strip()
-    result = output if output else "No worktrees found (only the main working tree)."
-    return _prepend_notes([note], result)
 
 
 async def _run_git(

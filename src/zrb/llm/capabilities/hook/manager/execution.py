@@ -54,10 +54,6 @@ _DEFAULT_HOOK_CONFIG = HookConfig(
 )
 
 
-def _ignore_hook_state(name: str, running: bool) -> None:
-    """The reporter a nested chain uses: it does not touch the status line."""
-
-
 class HookManagerExecution:
     """Runs the hooks an event applies to and applies the stop rules.
 
@@ -153,6 +149,34 @@ class HookManagerExecution:
                     return results
         finally:
             _active_hook_scopes.reset(token)
+
+        return results
+
+    async def execute_hooks_simple(
+        self,
+        event: HookEvent,
+        event_data: object,
+        session_id: str | None = None,
+        metadata: dict[str, object] | None = None,
+    ) -> list[HookResult]:
+        """Run hooks and flatten their typed results into `HookResult` objects."""
+        exec_results = await self.execute_hooks(
+            event=event,
+            event_data=event_data,
+            session_id=session_id,
+            metadata=metadata,
+        )
+
+        results: list[HookResult] = []
+        for exec_result in exec_results:
+            result = HookResult(
+                success=exec_result.success,
+                output=exec_result.message or exec_result.error,
+                data=exec_result.data,
+                modifications=_hook_modifications(exec_result),
+                should_stop=exec_result.blocked or not exec_result.continue_execution,
+            )
+            results.append(result)
 
         return results
 
@@ -263,33 +287,9 @@ class HookManagerExecution:
             return await self._executor.run_inline(hook, context, timeout=timeout)
         return await self._executor.execute_hook(hook, context, timeout=timeout)
 
-    async def execute_hooks_simple(
-        self,
-        event: HookEvent,
-        event_data: object,
-        session_id: str | None = None,
-        metadata: dict[str, object] | None = None,
-    ) -> list[HookResult]:
-        """Run hooks and flatten their typed results into `HookResult` objects."""
-        exec_results = await self.execute_hooks(
-            event=event,
-            event_data=event_data,
-            session_id=session_id,
-            metadata=metadata,
-        )
 
-        results: list[HookResult] = []
-        for exec_result in exec_results:
-            result = HookResult(
-                success=exec_result.success,
-                output=exec_result.message or exec_result.error,
-                data=exec_result.data,
-                modifications=_hook_modifications(exec_result),
-                should_stop=exec_result.blocked or not exec_result.continue_execution,
-            )
-            results.append(result)
-
-        return results
+def _ignore_hook_state(name: str, running: bool) -> None:
+    """The reporter a nested chain uses: it does not touch the status line."""
 
 
 def _hook_modifications(exec_result: HookExecutionResult) -> dict[str, object]:

@@ -166,10 +166,6 @@ def render_core_note(budget: CoreBudget) -> str:
     )
 
 
-def _plural(count: int, noun: str) -> str:
-    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
-
-
 def render_core(facts: Sequence[Fact], today: str = "") -> str:
     """`core.md`: pinned facts under `## Always`, open loops under `## Open loops`.
 
@@ -282,80 +278,6 @@ def week_note_line(note: WeekNote | None) -> str:
     return f"- Week ({note.id}): {_one_line(note.claim)} [week/{note.id}.md]"
 
 
-def _handover_line(handover: Diary | None, today_entry: Diary | None) -> str:
-    """The newest state of play, dated unless it is the same day as `Today`."""
-    if (
-        handover is None
-        or not handover.is_active
-        or not handover.handover.strip()
-        or not _is_injectable(handover.handover)
-    ):
-        return ""
-    # The same day is named once: when the handover is today's, the `Today` line
-    # already carries the date, and it names the day's file too.
-    same_day = today_entry is not None and handover.id == today_entry.id
-    label = "- Handover:" if same_day else f"- Handover ({handover.id}):"
-    reference = "" if same_day else _diary_reference(handover)
-    return f"{label} {_one_line(handover.handover)}{reference}"
-
-
-def _today_line(today_entry: Diary | None) -> str:
-    """The day as it stands, unless the store has retired it.
-
-    A retired day stays on disk with its claim untouched, so the injection check
-    alone cannot keep it out of the block a moment after `forget` takes it out:
-    the tools say the day was forgotten and the next prompt would say it again.
-    """
-    if (
-        today_entry is None
-        or not today_entry.is_active
-        or not _is_injectable(today_entry.claim)
-    ):
-        return ""
-    return (
-        f"- Today ({today_entry.id}): {_one_line(today_entry.claim)}"
-        f"{_diary_reference(today_entry)}"
-    )
-
-
-def _previous_line(
-    previous_entry: Diary | None, today_id: str, handover_id: str
-) -> str:
-    """The last day written, dated. A day is never its own previous day.
-
-    One day can be both the newest state of play and the last day written, and
-    its file is named once: a second reference to the same file says nothing the
-    first did not. A retired day is not the last day written — it is a page the
-    user took back, and naming it here would put it in front of a model that has
-    no reason to trust it.
-    """
-    if (
-        previous_entry is None
-        or previous_entry.id == today_id
-        or not previous_entry.is_active
-        or not _is_injectable(previous_entry.claim)
-    ):
-        return ""
-    reference = (
-        "" if previous_entry.id == handover_id else _diary_reference(previous_entry)
-    )
-    return f"- {previous_entry.id}: {_one_line(previous_entry.claim)}{reference}"
-
-
-def _diary_reference(entry: Diary) -> str:
-    """The file that holds the day, and how large a body it holds.
-
-    Neither a body nor the whole of a day is injected — the block is capped and
-    a day is a page — so the path is what lets a later session read the day
-    rather than the claim. Its size is what says whether reading it is worth the
-    tokens, and a day written without a body names the file alone.
-    """
-    size = len(entry.body.strip())
-    if size == 0:
-        return f" [diary/{entry.id}.md]"
-    return f" [diary/{entry.id}.md, body {size} chars]"
-
-
 def compose_memory(
     core: str,
     recent: str,
@@ -463,6 +385,137 @@ def plan_delta(
     return DeltaPlan(plan.text, plan.emitted, plan.forgotten, next_diary_key)
 
 
+def compose_delta(facts: Sequence[Fact], known: Sequence[str] | None) -> str:
+    """What the injected block has not said yet — changes *and* removals.
+
+    The block goes in once, so a fact learned at turn four is invisible at turn
+    five; that is the change half. The removal half matters just as much: a claim
+    the model was shown on the first turn stays in its context after `Forget`
+    retires it, so a delta that only lists additions leaves it relying on a
+    belief it just dropped. A baseline id with no active fact becomes a
+    tombstone. Empty when *known* is unknown: without a first turn there is no
+    diff, and showing everything would make the first turn pay twice.
+    """
+    return plan_delta(facts, known).text
+
+
+def id_of(key: str) -> str:
+    """The id inside a `claim_key`. A kebab id never holds `@`, so the last one
+    is the separator."""
+    return key.rsplit("@", 1)[0]
+
+
+def core_line(fact: Fact, today: str = "") -> str | None:
+    """The line *fact* contributes to the core, or ``None`` when it contributes none.
+
+    The caller uses this to tell "shown" from "rendered but cut": a pinned fact
+    the cap dropped has not reached the model, so it must not be recorded as
+    seen. *today* must be the day the block was rendered with, or a loop's dated
+    line no longer matches the block's and every loop reads as unseen.
+    """
+    if _is_pinned_fact(fact) or _is_open_loop(fact):
+        return _entry(fact, today)
+    return None
+
+
+def cut_lines(text: str, budget: int) -> str:
+    """*text* cut to whole lines that fit *budget*.
+
+    Half a claim is worse than none: a truncated sentence still reads like a
+    sentence, and the model would answer from it. A budget smaller than the first
+    line returns empty rather than a fragment.
+    """
+    if budget <= 0:
+        return ""
+    if len(text) <= budget:
+        return text
+    kept: list[str] = []
+    for line in text.splitlines():
+        candidate = "\n".join([*kept, line])
+        if len(candidate) > budget:
+            break
+        kept.append(line)
+    return "\n".join(kept)
+
+
+def _plural(count: int, noun: str) -> str:
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
+def _handover_line(handover: Diary | None, today_entry: Diary | None) -> str:
+    """The newest state of play, dated unless it is the same day as `Today`."""
+    if (
+        handover is None
+        or not handover.is_active
+        or not handover.handover.strip()
+        or not _is_injectable(handover.handover)
+    ):
+        return ""
+    # The same day is named once: when the handover is today's, the `Today` line
+    # already carries the date, and it names the day's file too.
+    same_day = today_entry is not None and handover.id == today_entry.id
+    label = "- Handover:" if same_day else f"- Handover ({handover.id}):"
+    reference = "" if same_day else _diary_reference(handover)
+    return f"{label} {_one_line(handover.handover)}{reference}"
+
+
+def _today_line(today_entry: Diary | None) -> str:
+    """The day as it stands, unless the store has retired it.
+
+    A retired day stays on disk with its claim untouched, so the injection check
+    alone cannot keep it out of the block a moment after `forget` takes it out:
+    the tools say the day was forgotten and the next prompt would say it again.
+    """
+    if (
+        today_entry is None
+        or not today_entry.is_active
+        or not _is_injectable(today_entry.claim)
+    ):
+        return ""
+    return (
+        f"- Today ({today_entry.id}): {_one_line(today_entry.claim)}"
+        f"{_diary_reference(today_entry)}"
+    )
+
+
+def _previous_line(
+    previous_entry: Diary | None, today_id: str, handover_id: str
+) -> str:
+    """The last day written, dated. A day is never its own previous day.
+
+    One day can be both the newest state of play and the last day written, and
+    its file is named once: a second reference to the same file says nothing the
+    first did not. A retired day is not the last day written — it is a page the
+    user took back, and naming it here would put it in front of a model that has
+    no reason to trust it.
+    """
+    if (
+        previous_entry is None
+        or previous_entry.id == today_id
+        or not previous_entry.is_active
+        or not _is_injectable(previous_entry.claim)
+    ):
+        return ""
+    reference = (
+        "" if previous_entry.id == handover_id else _diary_reference(previous_entry)
+    )
+    return f"- {previous_entry.id}: {_one_line(previous_entry.claim)}{reference}"
+
+
+def _diary_reference(entry: Diary) -> str:
+    """The file that holds the day, and how large a body it holds.
+
+    Neither a body nor the whole of a day is injected — the block is capped and
+    a day is a page — so the path is what lets a later session read the day
+    rather than the claim. Its size is what says whether reading it is worth the
+    tokens, and a day written without a body names the file alone.
+    """
+    size = len(entry.body.strip())
+    if size == 0:
+        return f" [diary/{entry.id}.md]"
+    return f" [diary/{entry.id}.md, body {size} chars]"
+
+
 def _diary_delta(today_entry: Diary | None, known_diary: str | None) -> tuple[str, str]:
     """The day's line for this delta, and the version to record afterwards.
 
@@ -546,20 +599,6 @@ def _fit_delta(
     return DeltaPlan(f"{DELTA_OPEN}\n{body}\n{DELTA_CLOSE}", emitted, forgotten)
 
 
-def compose_delta(facts: Sequence[Fact], known: Sequence[str] | None) -> str:
-    """What the injected block has not said yet — changes *and* removals.
-
-    The block goes in once, so a fact learned at turn four is invisible at turn
-    five; that is the change half. The removal half matters just as much: a claim
-    the model was shown on the first turn stays in its context after `Forget`
-    retires it, so a delta that only lists additions leaves it relying on a
-    belief it just dropped. A baseline id with no active fact becomes a
-    tombstone. Empty when *known* is unknown: without a first turn there is no
-    diff, and showing everything would make the first turn pay twice.
-    """
-    return plan_delta(facts, known).text
-
-
 def _tombstone(fact_id: str, facts: Sequence[Fact]) -> str:
     """One line saying a claim the block showed must no longer be used.
 
@@ -578,12 +617,6 @@ def _tombstone(fact_id: str, facts: Sequence[Fact]) -> str:
     return f"- Forget {fact_id}: it is no longer remembered."
 
 
-def id_of(key: str) -> str:
-    """The id inside a `claim_key`. A kebab id never holds `@`, so the last one
-    is the separator."""
-    return key.rsplit("@", 1)[0]
-
-
 def _is_injectable(text: str) -> bool:
     """Whether *text* may be emitted into an injected block.
 
@@ -598,39 +631,6 @@ def _is_injectable(text: str) -> bool:
     write side refuses with its one-line rule.
     """
     return injection_reason(_one_line(text)) is None
-
-
-def core_line(fact: Fact, today: str = "") -> str | None:
-    """The line *fact* contributes to the core, or ``None`` when it contributes none.
-
-    The caller uses this to tell "shown" from "rendered but cut": a pinned fact
-    the cap dropped has not reached the model, so it must not be recorded as
-    seen. *today* must be the day the block was rendered with, or a loop's dated
-    line no longer matches the block's and every loop reads as unseen.
-    """
-    if _is_pinned_fact(fact) or _is_open_loop(fact):
-        return _entry(fact, today)
-    return None
-
-
-def cut_lines(text: str, budget: int) -> str:
-    """*text* cut to whole lines that fit *budget*.
-
-    Half a claim is worse than none: a truncated sentence still reads like a
-    sentence, and the model would answer from it. A budget smaller than the first
-    line returns empty rather than a fragment.
-    """
-    if budget <= 0:
-        return ""
-    if len(text) <= budget:
-        return text
-    kept: list[str] = []
-    for line in text.splitlines():
-        candidate = "\n".join([*kept, line])
-        if len(candidate) > budget:
-            break
-        kept.append(line)
-    return "\n".join(kept)
 
 
 def _is_pinned_fact(fact: Fact) -> bool:

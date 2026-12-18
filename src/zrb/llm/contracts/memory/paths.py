@@ -110,14 +110,6 @@ def mark_converted() -> None:
         pass
 
 
-def _is_within(path: str, parent: str) -> bool:
-    """Whether *path* is *parent* or sits below it. Different drives are not."""
-    try:
-        return os.path.commonpath([path, parent]) == parent
-    except ValueError:
-        return False
-
-
 def core_path() -> str:
     return os.path.join(memory_dir(), CORE_FILE)
 
@@ -166,18 +158,6 @@ def log_path(day: str) -> str:
     return os.path.join(log_dir(), f"{_checked_name(day)}.md")
 
 
-def _checked_name(name: str) -> str:
-    """*name* if the store can hold it, else `ValueError`.
-
-    A name is one path component: no separator of either platform's flavour, no
-    `.`/`..`, no NUL. Checking both separators on every platform is deliberate —
-    a store written on Windows and read on Linux must refuse the same names.
-    """
-    if not name or name in (".", "..") or "\x00" in name or "/" in name or "\\" in name:
-        raise ValueError(f"{name!r} is not a name the memory store can hold")
-    return name
-
-
 def relative(path: str) -> str:
     """*path* as a search result names it: relative to the store, forward slashes."""
     return os.path.relpath(path, memory_dir()).replace(os.sep, "/")
@@ -218,6 +198,26 @@ def prepare() -> str:
     root = ensure_store()
     _convert_once()
     return root
+
+
+def _is_within(path: str, parent: str) -> bool:
+    """Whether *path* is *parent* or sits below it. Different drives are not."""
+    try:
+        return os.path.commonpath([path, parent]) == parent
+    except ValueError:
+        return False
+
+
+def _checked_name(name: str) -> str:
+    """*name* if the store can hold it, else `ValueError`.
+
+    A name is one path component: no separator of either platform's flavour, no
+    `.`/`..`, no NUL. Checking both separators on every platform is deliberate —
+    a store written on Windows and read on Linux must refuse the same names.
+    """
+    if not name or name in (".", "..") or "\x00" in name or "/" in name or "\\" in name:
+        raise ValueError(f"{name!r} is not a name the memory store can hold")
+    return name
 
 
 def _convert_once() -> None:

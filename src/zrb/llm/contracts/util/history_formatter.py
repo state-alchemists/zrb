@@ -82,27 +82,6 @@ def extract_user_message_texts(messages: "Sequence[ModelMessage]") -> list[str]:
     return texts
 
 
-def _strip_live_context(content):
-    """Strip a trailing ``<live-context>`` block off a user-prompt content value.
-
-    History persists the block inline (a string suffix, or a trailing string
-    item of a multimodal prompt); recall must not show it as typed text.
-    """
-    if isinstance(content, str):
-        return split_live_context(content)[0]
-    if isinstance(content, Sequence):
-        items = list(content)
-        if items and isinstance(items[-1], str):
-            message, live_context = split_live_context(items[-1])
-            if live_context is not None:
-                if message.strip():
-                    items[-1] = message
-                else:
-                    items.pop()
-        return items
-    return content
-
-
 @dataclass(frozen=True)
 class TranscriptPolicy:
     """How each part of a transcript is cut, for a reader that will act on it.
@@ -215,6 +194,141 @@ def format_history_as_text(
     return result
 
 
+def render_user_prompt_content(content) -> str:
+    """A user prompt's ``content`` as the one text a transcript shows.
+
+    A multimodal prompt is a sequence of text items interleaved with image,
+    audio, video and document attachments. The text is kept as it was typed, and
+    each attachment becomes a placeholder naming its media type: a reader needs
+    to know an image was attached, never what its bytes are. ``str()`` on the
+    sequence would write the attachment's bytes into the transcript.
+    """
+    if isinstance(content, str):
+        return content
+    if content is None:
+        return ""
+    if isinstance(content, (bytes, bytearray)):
+        return "[Binary Content]"
+    if isinstance(content, Sequence):
+        return "\n\n".join(format_multimodal_item(item) for item in content)
+    return str(content)
+
+
+def format_multimodal_item(item) -> str:
+    """Render one item of a multimodal ``UserPromptPart.content`` sequence.
+
+    Shared with ``llm/engine/summarizer/message_converter.py``.
+    """
+    if isinstance(item, str):
+        return item
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.engine.agent.types import (
+        AudioUrl,
+        BinaryContent,
+        DocumentUrl,
+        ImageUrl,
+        VideoUrl,
+    )
+
+    if isinstance(item, ImageUrl):
+        return f"[Image URL: {item.url}]"
+    if isinstance(item, AudioUrl):
+        return f"[Audio URL: {item.url}]"
+    if isinstance(item, VideoUrl):
+        return f"[Video URL: {item.url}]"
+    if isinstance(item, DocumentUrl):
+        return f"[Document URL: {item.url}]"
+    if isinstance(item, BinaryContent):
+        media_type = getattr(item, "media_type", "unknown")
+        return f"[Binary Content: {media_type}]"
+    return f"[Unknown User Content: {type(item).__name__}]"
+
+
+def indent_lines(text: str, indent: int = 2, max_lines: int | None = 50) -> list[str]:
+    """Indent each line of *text*, keeping at most *max_lines* (None: all)."""
+    indent_str = " " * indent
+    lines = []
+    text_lines = text.split("\n")
+
+    limit = len(text_lines) if max_lines is None else max_lines
+    for line in text_lines[:limit]:
+        lines.append(f"{indent_str}{line}")
+
+    if max_lines is not None and len(text_lines) > max_lines:
+        remaining = len(text_lines) - max_lines
+        lines.append(f"{indent_str}... ({remaining} more lines)")
+
+    return lines
+
+
+def truncate(text: str, max_length: int | None = None) -> str:
+    """Truncate text to max_length with ellipsis."""
+    if max_length is None:
+        max_length = CFG.LLM_HISTORY_TRUNCATE_LENGTH
+    return truncate_display(text, max_length)
+
+
+def format_args(
+    args,
+    full: bool = False,
+    policy: TranscriptPolicy | None = None,
+    tool_name: str | None = None,
+) -> str:
+    """Format tool call arguments for display; ``full`` skips truncation.
+
+    A policy adds one cap on the rendered text, and only to a ``full`` render: a
+    preview cut to 50 characters was never the cost this is for. *tool_name* is
+    what the policy reads to tell a call whose arguments are a message from one
+    whose arguments are an instruction.
+    """
+    text = _format_args_whole(args, full)
+    cap = policy.tool_call_args_cap(tool_name) if policy is not None and full else None
+    if cap is None:
+        return text
+    return truncate_head_tail(text, *cap)
+
+
+def format_timestamp(timestamp) -> str:
+    """Format a datetime or ISO string as ``HH:MM``, or ``""``."""
+    if timestamp is None:
+        return ""
+
+    try:
+        if isinstance(timestamp, str):
+            if timestamp.endswith("Z"):
+                timestamp = timestamp[:-1] + "+00:00"
+            dt = datetime.fromisoformat(timestamp)
+        elif isinstance(timestamp, datetime):
+            dt = timestamp
+        else:
+            return ""
+
+        return dt.strftime("%H:%M")
+    except (ValueError, TypeError):
+        return ""
+
+
+def _strip_live_context(content):
+    """Strip a trailing ``<live-context>`` block off a user-prompt content value.
+
+    History persists the block inline (a string suffix, or a trailing string
+    item of a multimodal prompt); recall must not show it as typed text.
+    """
+    if isinstance(content, str):
+        return split_live_context(content)[0]
+    if isinstance(content, Sequence):
+        items = list(content)
+        if items and isinstance(items[-1], str):
+            message, live_context = split_live_context(items[-1])
+            if live_context is not None:
+                if message.strip():
+                    items[-1] = message
+                else:
+                    items.pop()
+        return items
+    return content
+
+
 def _format_request(
     msg,
     pending_tool_calls: dict[str, str],
@@ -275,26 +389,6 @@ def _format_request(
     return lines
 
 
-def render_user_prompt_content(content) -> str:
-    """A user prompt's ``content`` as the one text a transcript shows.
-
-    A multimodal prompt is a sequence of text items interleaved with image,
-    audio, video and document attachments. The text is kept as it was typed, and
-    each attachment becomes a placeholder naming its media type: a reader needs
-    to know an image was attached, never what its bytes are. ``str()`` on the
-    sequence would write the attachment's bytes into the transcript.
-    """
-    if isinstance(content, str):
-        return content
-    if content is None:
-        return ""
-    if isinstance(content, (bytes, bytearray)):
-        return "[Binary Content]"
-    if isinstance(content, Sequence):
-        return "\n\n".join(format_multimodal_item(item) for item in content)
-    return str(content)
-
-
 def _render_user_content(content, full: bool = False) -> str:
     """Render a UserPromptPart's content, which may be plain text or a
     multimodal sequence (text interleaved with image/audio/video/document
@@ -305,36 +399,6 @@ def _render_user_content(content, full: bool = False) -> str:
         rendered = " ".join(format_multimodal_item(item) for item in content)
         return rendered if full else truncate(rendered, 500)
     return str(content) if full else truncate(str(content), 500)
-
-
-def format_multimodal_item(item) -> str:
-    """Render one item of a multimodal ``UserPromptPart.content`` sequence.
-
-    Shared with ``llm/engine/summarizer/message_converter.py``.
-    """
-    if isinstance(item, str):
-        return item
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import (
-        AudioUrl,
-        BinaryContent,
-        DocumentUrl,
-        ImageUrl,
-        VideoUrl,
-    )
-
-    if isinstance(item, ImageUrl):
-        return f"[Image URL: {item.url}]"
-    if isinstance(item, AudioUrl):
-        return f"[Audio URL: {item.url}]"
-    if isinstance(item, VideoUrl):
-        return f"[Video URL: {item.url}]"
-    if isinstance(item, DocumentUrl):
-        return f"[Document URL: {item.url}]"
-    if isinstance(item, BinaryContent):
-        media_type = getattr(item, "media_type", "unknown")
-        return f"[Binary Content: {media_type}]"
-    return f"[Unknown User Content: {type(item).__name__}]"
 
 
 def _format_response(
@@ -477,50 +541,6 @@ def _cap_tool_return(
     return truncate_head_tail(content, *cap)
 
 
-def indent_lines(text: str, indent: int = 2, max_lines: int | None = 50) -> list[str]:
-    """Indent each line of *text*, keeping at most *max_lines* (None: all)."""
-    indent_str = " " * indent
-    lines = []
-    text_lines = text.split("\n")
-
-    limit = len(text_lines) if max_lines is None else max_lines
-    for line in text_lines[:limit]:
-        lines.append(f"{indent_str}{line}")
-
-    if max_lines is not None and len(text_lines) > max_lines:
-        remaining = len(text_lines) - max_lines
-        lines.append(f"{indent_str}... ({remaining} more lines)")
-
-    return lines
-
-
-def truncate(text: str, max_length: int | None = None) -> str:
-    """Truncate text to max_length with ellipsis."""
-    if max_length is None:
-        max_length = CFG.LLM_HISTORY_TRUNCATE_LENGTH
-    return truncate_display(text, max_length)
-
-
-def format_args(
-    args,
-    full: bool = False,
-    policy: TranscriptPolicy | None = None,
-    tool_name: str | None = None,
-) -> str:
-    """Format tool call arguments for display; ``full`` skips truncation.
-
-    A policy adds one cap on the rendered text, and only to a ``full`` render: a
-    preview cut to 50 characters was never the cost this is for. *tool_name* is
-    what the policy reads to tell a call whose arguments are a message from one
-    whose arguments are an instruction.
-    """
-    text = _format_args_whole(args, full)
-    cap = policy.tool_call_args_cap(tool_name) if policy is not None and full else None
-    if cap is None:
-        return text
-    return truncate_head_tail(text, *cap)
-
-
 def _format_args_whole(args, full: bool) -> str:
     """The arguments as one string, cut only by the width of a preview."""
     if is_empty_tool_args(args):
@@ -543,23 +563,3 @@ def _dump_truncated(kwargs: dict, full: bool = False) -> str:
         return json.dumps(truncated, ensure_ascii=False)
     except (TypeError, ValueError):
         return str(truncated)
-
-
-def format_timestamp(timestamp) -> str:
-    """Format a datetime or ISO string as ``HH:MM``, or ``""``."""
-    if timestamp is None:
-        return ""
-
-    try:
-        if isinstance(timestamp, str):
-            if timestamp.endswith("Z"):
-                timestamp = timestamp[:-1] + "+00:00"
-            dt = datetime.fromisoformat(timestamp)
-        elif isinstance(timestamp, datetime):
-            dt = timestamp
-        else:
-            return ""
-
-        return dt.strftime("%H:%M")
-    except (ValueError, TypeError):
-        return ""

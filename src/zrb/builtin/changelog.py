@@ -155,7 +155,9 @@ async def _summarize(ctx, repo_dir, template, tag, previous, model):
         f"{skeleton}\n\n"
         "Output only the resulting changelog markdown, nothing else."
     )
-    agent = create_agent(model=model, tools=[_make_git_tool(ctx, repo_dir)], yolo=True)
+    agent = create_agent(
+        model=model, tools=[_create_git_tool(ctx, repo_dir)], yolo=True
+    )
     started_at = time.monotonic()
     result = await agent.run(instruction)
     record_agent_usage(
@@ -189,7 +191,7 @@ async def _collect_log(ctx, repo_dir, tag, previous):
     return log, stat, date
 
 
-def _make_git_tool(ctx, repo_dir):
+def _create_git_tool(ctx, repo_dir):
     async def git(args: list[str]) -> str:
         """Run a read-only git command to inspect changes in this repo.
 

@@ -134,39 +134,6 @@ def safe_copy_result(result: object) -> object:
         return result
 
 
-def _apply_tool_result_limit(tool_name: str, result: "ToolReturn") -> "ToolReturn":
-    """Spill an oversized ``ToolReturn`` unless it is the read-back tool itself."""
-    if tool_name == "ReadToolResult":
-        return result
-    value, spill_metadata = maybe_spill(
-        result.return_value, limit=CFG.LLM_MAX_TOOL_RESULT_CHARS
-    )
-    metadata = spill_metadata or _oversize_metadata(value)
-    if not metadata:
-        return result
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import ToolReturn
-
-    return ToolReturn(
-        return_value=value,
-        content=result.content,
-        metadata={**(result.metadata or {}), **metadata},
-    )
-
-
-def _oversize_metadata(value: object) -> dict[str, object]:
-    """Record oversized textual results without changing their content."""
-    if has_multimodal(value):
-        return {}
-    rendered = value if isinstance(value, str) else to_string(value)
-    _, is_oversized = truncate_tool_content(
-        rendered, limit=CFG.LLM_MAX_TOOL_RESULT_CHARS
-    )
-    if not is_oversized:
-        return {}
-    return {"oversized": True, "original_chars": len(rendered)}
-
-
 def create_safe_wrapper(
     func: Callable, name: str | None = None, takes_context: bool = False
 ) -> Callable:
@@ -258,7 +225,7 @@ def create_safe_wrapper(
     # rather than where the tool is written: the description reaches the model as
     # this wrapper's docstring, so a description that states a setting's value
     # cannot be a constant without freezing a number that `zrb_init.py` may
-    # change (R3, ADR-0090). A tool is built per agent, after that file has run.
+    # change (R3, ADR-0082). A tool is built per agent, after that file has run.
     # `wraps` copied the static docstring above; this replaces it only when the
     # tool asked for a live one.
     describe = getattr(func, "__description__", None)
@@ -340,6 +307,111 @@ def wrap_toolset(
                 return _with_override_note(tool_return(error_msg, error=True))
 
     return SafeToolsetWrapper(toolset)
+
+
+def create_agent(
+    model: "Model | str | None" = None,
+    system_prompt: str = "",
+    tools: list["Tool | ToolFuncEither"] | None = None,
+    toolsets: list["AbstractToolset[None]"] | None = None,
+    model_settings: "ModelSettings | None" = None,
+    history_processors: list["HistoryProcessor"] | None = None,
+    capabilities: "list[AbstractCapability[Any]] | None" = None,
+    output_type: "OutputSpec[OutputDataT]" = str,
+    retries: int | None = None,
+    yolo: bool | Callable[..., bool] = False,
+    resolve_model: bool = True,
+) -> "Agent[None, Any]":
+    # lazy: heavy third-party
+    from pydantic_ai import Agent, DeferredToolRequests
+
+    # lazy: heavy third-party — the capability is a pydantic-ai class.
+    from zrb.llm.capabilities.tool.search_tool import SearchToolDeclaration
+
+    _own_the_output()
+
+    effective_system_prompt = expand_prompt(system_prompt)
+    effective_toolsets = _assemble_toolsets(tools, toolsets, yolo)
+    # Anything short of blanket yolo can defer a call for approval, which the
+    # agent reports by returning DeferredToolRequests instead of the output.
+    final_output_type = (
+        output_type if yolo is True else output_type | DeferredToolRequests
+    )
+
+    if model is None:
+        model = CFG.LLM_MODEL
+
+    # resolve_model=False: the caller (e.g. LLMTask) already resolved it.
+    final_model = resolve_configured_model(model) if resolve_model else model
+    effective_retries = retries if retries is not None else CFG.LLM_TOOL_MAX_RETRIES
+    effective_model_settings = _apply_request_timeout(
+        _apply_reasoning_defaults(
+            _apply_capability_constraints(model, final_model, model_settings),
+            model if isinstance(model, str) else final_model,
+        )
+    )
+
+    try:
+        agent: "Agent[None, Any]" = Agent(
+            model=final_model,
+            # Pins AgentDepsT=None so the contravariant `toolsets`/`model_settings`
+            # params below (all typed AbstractToolset[None]/etc.) resolve against
+            # the right overload instead of the deps_type=object default.
+            deps_type=type(None),
+            # final_output_type may be `output_type | DeferredToolRequests`, a union
+            # pydantic-ai accepts at runtime but its OutputSpec param type doesn't model.
+            output_type=cast("OutputSpec[Any]", final_output_type),
+            instructions=effective_system_prompt,
+            toolsets=effective_toolsets,
+            model_settings=effective_model_settings,
+            # history_processors omitted (deprecated in pydantic-ai for
+            # `ProcessHistory`): runner.py applies zrb's processors itself, where
+            # it owns and persists the history.
+            capabilities=[*(capabilities or []), SearchToolDeclaration()],
+            # `output` too: pydantic-ai defaults that budget to one, so a model
+            # that answered in the wrong shape twice used it up and the whole
+            # turn failed — see `output_salvage`.
+            retries={"tools": effective_retries, "output": effective_retries},
+        )
+    except Exception as e:
+        # pydantic-ai builds the provider here, so a missing key surfaces now.
+        raise add_credential_hint(e)
+    # zrb-owned attribute, read back by `runner._prepare_history`.
+    setattr(agent, "zrb_history_processors", history_processors or [])
+    return agent
+
+
+def _apply_tool_result_limit(tool_name: str, result: "ToolReturn") -> "ToolReturn":
+    """Spill an oversized ``ToolReturn`` unless it is the read-back tool itself."""
+    if tool_name == "ReadToolResult":
+        return result
+    value, spill_metadata = maybe_spill(
+        result.return_value, limit=CFG.LLM_MAX_TOOL_RESULT_CHARS
+    )
+    metadata = spill_metadata or _oversize_metadata(value)
+    if not metadata:
+        return result
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.engine.agent.types import ToolReturn
+
+    return ToolReturn(
+        return_value=value,
+        content=result.content,
+        metadata={**(result.metadata or {}), **metadata},
+    )
+
+
+def _oversize_metadata(value: object) -> dict[str, object]:
+    """Record oversized textual results without changing their content."""
+    if has_multimodal(value):
+        return {}
+    rendered = value if isinstance(value, str) else to_string(value)
+    _, is_oversized = truncate_tool_content(
+        rendered, limit=CFG.LLM_MAX_TOOL_RESULT_CHARS
+    )
+    if not is_oversized:
+        return {}
+    return {"oversized": True, "original_chars": len(rendered)}
 
 
 async def _fire_pre_tool_use(
@@ -573,78 +645,6 @@ def _own_the_output() -> None:
     import pydantic_ai
 
     pydantic_ai.BANNER_ENABLED = False
-
-
-def create_agent(
-    model: "Model | str | None" = None,
-    system_prompt: str = "",
-    tools: list["Tool | ToolFuncEither"] | None = None,
-    toolsets: list["AbstractToolset[None]"] | None = None,
-    model_settings: "ModelSettings | None" = None,
-    history_processors: list["HistoryProcessor"] | None = None,
-    capabilities: "list[AbstractCapability[Any]] | None" = None,
-    output_type: "OutputSpec[OutputDataT]" = str,
-    retries: int | None = None,
-    yolo: bool | Callable[..., bool] = False,
-    resolve_model: bool = True,
-) -> "Agent[None, Any]":
-    # lazy: heavy third-party
-    from pydantic_ai import Agent, DeferredToolRequests
-
-    # lazy: heavy third-party — the capability is a pydantic-ai class.
-    from zrb.llm.capabilities.tool.search_tool import SearchToolDeclaration
-
-    _own_the_output()
-
-    effective_system_prompt = expand_prompt(system_prompt)
-    effective_toolsets = _assemble_toolsets(tools, toolsets, yolo)
-    # Anything short of blanket yolo can defer a call for approval, which the
-    # agent reports by returning DeferredToolRequests instead of the output.
-    final_output_type = (
-        output_type if yolo is True else output_type | DeferredToolRequests
-    )
-
-    if model is None:
-        model = CFG.LLM_MODEL
-
-    # resolve_model=False: the caller (e.g. LLMTask) already resolved it.
-    final_model = resolve_configured_model(model) if resolve_model else model
-    effective_retries = retries if retries is not None else CFG.LLM_TOOL_MAX_RETRIES
-    effective_model_settings = _apply_request_timeout(
-        _apply_reasoning_defaults(
-            _apply_capability_constraints(model, final_model, model_settings),
-            model if isinstance(model, str) else final_model,
-        )
-    )
-
-    try:
-        agent: "Agent[None, Any]" = Agent(
-            model=final_model,
-            # Pins AgentDepsT=None so the contravariant `toolsets`/`model_settings`
-            # params below (all typed AbstractToolset[None]/etc.) resolve against
-            # the right overload instead of the deps_type=object default.
-            deps_type=type(None),
-            # final_output_type may be `output_type | DeferredToolRequests`, a union
-            # pydantic-ai accepts at runtime but its OutputSpec param type doesn't model.
-            output_type=cast("OutputSpec[Any]", final_output_type),
-            instructions=effective_system_prompt,
-            toolsets=effective_toolsets,
-            model_settings=effective_model_settings,
-            # history_processors omitted (deprecated in pydantic-ai for
-            # `ProcessHistory`): runner.py applies zrb's processors itself, where
-            # it owns and persists the history.
-            capabilities=[*(capabilities or []), SearchToolDeclaration()],
-            # `output` too: pydantic-ai defaults that budget to one, so a model
-            # that answered in the wrong shape twice used it up and the whole
-            # turn failed — see `output_salvage`.
-            retries={"tools": effective_retries, "output": effective_retries},
-        )
-    except Exception as e:
-        # pydantic-ai builds the provider here, so a missing key surfaces now.
-        raise add_credential_hint(e)
-    # zrb-owned attribute, read back by `runner._prepare_history`.
-    setattr(agent, "zrb_history_processors", history_processors or [])
-    return agent
 
 
 def _apply_request_timeout(

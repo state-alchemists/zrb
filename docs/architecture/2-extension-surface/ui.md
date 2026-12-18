@@ -30,15 +30,15 @@ The UI is whatever shows the agent's output and brings back the user's answers: 
 
 ### Principles
 
-1. **The run talks to one contract, never to a screen.** The agent loop, tools and approval channel only call the abstract UI methods: append output, ask the user, run a command. Terminal, web and bot are interchangeable implementations, so a task runs the same everywhere. → [ADR-0002](../../adr/adr-0002.md), [ADR-0028](../../adr/adr-0028.md)
+1. **The run talks to one contract, never to a screen.** The agent loop, tools and approval channel only call the abstract UI methods: append output, ask the user, run a command. Terminal, web and bot are interchangeable implementations, so a task runs the same everywhere. → [ADR-0002](../../adr/adr-0002.md), [ADR-0025](../../adr/adr-0025.md)
 
 2. **The UI is ambient for the length of a run.** The active UI is bound in a context variable when a run starts and reset when it ends. A nested run, such as a tool or a sub-agent, inherits it without every signature passing it along, unless the caller hands it a different one. → [ADR-0004](../../adr/adr-0004.md)
 
-3. **A question returns a string, and richer input is optional.** Asking the user always resolves to text. Arrow-key choice is an extra method with a text fallback built into the shared base, so a backend that only knows text still answers every question and approval. → [ADR-0074](../../adr/adr-0074.md)
+3. **A question returns a string, and richer input is optional.** Asking the user always resolves to text. Arrow-key choice is an extra method with a text fallback built into the shared base, so a backend that only knows text still answers every question and approval. → [ADR-0067](../../adr/adr-0067.md)
 
-4. **Sub-agents buffer their output; only the parent talks to the human.** Each child writes into its own buffer and forwards its questions to the parent UI. The screen stays readable, and parallel children queue their approvals instead of fighting over the input line. → [ADR-0070](../../adr/adr-0070.md)
+4. **Sub-agents buffer their output; only the parent talks to the human.** Each child writes into its own buffer and forwards its questions to the parent UI. The screen stays readable, and parallel children queue their approvals instead of fighting over the input line. → [ADR-0063](../../adr/adr-0063.md)
 
-5. **Each surface renders in its own way, and the UI knows no features.** The web receives raw markdown and renders it in the browser; the terminal renders it itself. Optional features such as dictation and speech reach the UI only through generic hooks (status badges, triggers, turn cancellation), so no UI class imports them. → [ADR-0081](../../adr/adr-0081.md), [ADR-0102](../../adr/adr-0102.md)
+5. **Each surface renders in its own way, and the UI knows no features.** The web receives raw markdown and renders it in the browser; the terminal renders it itself. Optional features such as dictation and speech reach the UI only through generic hooks (status badges, triggers, turn cancellation), so no UI class imports them. → [ADR-0074](../../adr/adr-0074.md), [ADR-0090](../../adr/adr-0090.md)
 
 ### Invariants
 
@@ -72,7 +72,7 @@ flowchart TD
 
 | Part | Where | What it is responsible for |
 | --- | --- | --- |
-| `AnyUI` | `src/zrb/llm/presentation/ui/any_ui/__init__.py` | The contract: `ask_user`, `ask_user_choice`, `append_to_output`, `stream_to_parent`, `run_interactive_command`, `run_async`, plus the run-state properties (`is_thinking`, `yolo`, `model`, ...) and cancellation. It sits beside the implementations, and `ui/__init__.py` imports nothing eagerly, so naming the contract does not load the terminal client |
+| `AnyUI` | `src/zrb/llm/presentation/ui/any_ui/__init__.py` | The contract's nine members: `append_to_output`, `run_async`, `is_local`, `multi_ui_parent`, and five role accessors — `display` (`AnyUIDisplay`), `input` (`AnyUIInput`), `picker` (`AnyUIPicker`), `session` (`AnyUISession`), and `tools` (`AnyUITools`). It sits beside the implementations, and `ui/__init__.py` imports nothing eagerly, so naming the contract does not load the terminal client |
 | `BaseUI` | `src/zrb/llm/presentation/ui/base/ui.py`, `src/zrb/llm/presentation/ui/base/messaging.py` | Shared chat logic: slash commands, history replay, snapshots, the side-question destination (`begin_side_question` and the three methods that end it), and the text fallback for `ask_user_choice`; the message queue, its loop and its submissions live in `messaging.py`. A turn is `stream_ai_response`, which is one call into `run_turn` |
 | `run_turn` | `src/zrb/llm/presentation/ui/turn_execution.py` | The one chat turn: the pre-turn snapshot, the header, the session it runs in (`create_turn_session`), the mode, the run, the answer handed to the display role, and both failure paths. It resets `last_result_data` before the run, so a failed turn cannot leave the previous reply as `last_output`. Beside it: `turn_snapshot.py` (the snapshot before a turn) and `turn_hooks.py` (the hooks around it) |
 | `UI` | `src/zrb/llm/presentation/ui/default/ui.py` | The full-screen prompt_toolkit terminal, built from parts: `UIOutput` (rendering), `UIConfirmation` (the approval queue), selection and keybindings |
@@ -95,7 +95,7 @@ flowchart TD
 
 A non-interactive run (the web chat posts each message this way) attaches factory UIs to the task instead, and the run falls back to `StdUI` when there is none.
 
-**Running a turn.** The user's message goes through the UI's queue, so turns run one at a time. Every submission joins that queue and stays there while it is still editable — the terminal lists what is waiting above the input, where `↑` recalls it for editing and `Ctrl+X` drops it ([ADR-0077](../../adr/adr-0077.md)). The running turn then hands itself the ready entries at its next checkpoint, leaving behind the one being edited and any younger than its grace; `Ctrl+G` sends everything now, into the live run or by interrupting the turn that has none ([ADR-0078](../../adr/adr-0078.md), [ADR-0116](../../adr/adr-0116.md)).
+**Running a turn.** The user's message goes through the UI's queue, so turns run one at a time. Every submission joins that queue and stays there while it is still editable — the terminal lists what is waiting above the input, where `↑` recalls it for editing and `Ctrl+X` drops it ([ADR-0070](../../adr/adr-0070.md)). The running turn then hands itself the ready entries at its next checkpoint, leaving behind the one being edited and any younger than its grace; `Ctrl+G` sends everything now, into the live run or by interrupting the turn that has none ([ADR-0071](../../adr/adr-0071.md), [ADR-0071](../../adr/adr-0071.md)).
 
 ```mermaid
 sequenceDiagram
@@ -116,7 +116,7 @@ sequenceDiagram
 
 `run_agent` resolves the UI in `resolve_context_dependencies` (`src/zrb/llm/engine/agent/run/setup.py`): the explicit argument, else the ambient `current_ui`, else a new `StdUI`, normalized by `create_combined_ui` (`src/zrb/llm/presentation/ui/fallback/resolution.py`). Two or more UIs become the `MultiUI` that `ui/multi/` registers when the presentation package loads. The result is bound to `current_ui` on an `ExitStack` and reset when the run ends.
 
-**Asking the user.** An approval goes through `TerminalApprovalChannel`, which writes the prompt with `append_to_output` and waits on `ask_user`. In a `MultiUI` it asks the primary child. The turn is suspended at that `await`; the UI's own event loop keeps running and delivers the answer. In the terminal, `UIConfirmation` queues concurrent prompts and shows one at a time. See [Tool Call & Approval](../3-peripheral-flow/tool-call-approval.md) for what happens to the answer.
+**Asking the user.** An approval goes through `TerminalApprovalChannel`, which writes the prompt with `append_to_output` and waits on `ask_user`. In a `MultiUI`, it races all children at once and the first real answer wins, cancelling the rest. The turn is suspended at that `await`; the UI's own event loop keeps running and delivers the answer. In the terminal, `UIConfirmation` queues concurrent prompts and shows one at a time. See [Tool Call & Approval](../3-peripheral-flow/tool-call-approval.md) for what happens to the answer.
 
 ### Variations
 
@@ -126,7 +126,7 @@ sequenceDiagram
 | The web chat | `create_http_ui_factory` | Output becomes server-sent events; the final answer is sent as raw markdown for the browser to render |
 | A sub-agent | `BufferedUI`, created in `src/zrb/llm/capabilities/tool/delegate/tool.py` and `src/zrb/llm/capabilities/tool/delegate/fan_out.py` | Output stays in the child's buffer until flushed; the lock covers only the write to the parent, not the wait for the answer |
 | A choice question | `ask_user_choice` | The terminals show an arrow-key picker; every other UI gets numbered text from `BaseUI` |
-| A `/btw` side question | `BaseUI` side-question methods, overridden by the terminal | The terminal shows the question and its answer in a panel above the input, holding the focus so `↑`/`↓` scroll the answer, and `Enter` or `Esc` closes it; every other UI renders both into the transcript ([ADR-0117](../../adr/adr-0117.md)) |
+| A `/btw` side question | `BaseUI` side-question methods, overridden by the terminal | The terminal shows the question and its answer in a panel above the input, holding the focus so `↑`/`↓` scroll the answer, and `Enter` or `Esc` closes it; every other UI renders both into the transcript ([ADR-0103](../../adr/adr-0103.md)) |
 | A shell command from the UI | `UI.run_interactive_command` | Hands the real terminal to the subprocess, then takes the screen back |
 | A custom backend | `create_ui_factory` | Pick a level (`SimpleUI`, `EventDrivenUI` or `BaseUI`) and write only that level's methods — see [Custom UI](../../llm/llm-custom-ui.md) |
 

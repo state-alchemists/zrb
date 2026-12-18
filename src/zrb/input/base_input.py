@@ -122,14 +122,6 @@ class BaseInput(AnyInput):
             raise ValueError(f"Input already defined in the context: {snake_key}")
         shared_ctx.input[snake_key] = value
 
-    def _parse_str_value(self, str_value: str) -> Any:
-        """Override to transform the raw string value."""
-        return str_value
-
-    def _expected_value_description(self) -> str:
-        """What `_parse_str_value` accepts, for the parse-error message."""
-        return "a string"
-
     def prompt_cli_str(self, shared_ctx: AnySharedContext) -> str:
         """Prompt the user for this input's value.
 
@@ -152,6 +144,20 @@ class BaseInput(AnyInput):
                 ) from None
         return value
 
+    def get_default_str(self, shared_ctx: AnySharedContext) -> str:
+        default_value = get_attr(shared_ctx, self._default_value, default="")
+        if not isinstance(default_value, str):
+            return str(default_value)
+        return default_value
+
+    def _parse_str_value(self, str_value: str) -> Any:
+        """Override to transform the raw string value."""
+        return str_value
+
+    def _expected_value_description(self) -> str:
+        """What `_parse_str_value` accepts, for the parse-error message."""
+        return "a string"
+
     def _prompt_cli_str(self, shared_ctx: AnySharedContext) -> str:
         prompt_message = self.prompt_message
         default_str = self.get_default_str(shared_ctx)
@@ -172,9 +178,3 @@ class BaseInput(AnyInput):
 
         reader: "PromptSession[str]" = PromptSession()
         return reader.prompt(f"{prompt_message}: ")
-
-    def get_default_str(self, shared_ctx: AnySharedContext) -> str:
-        default_value = get_attr(shared_ctx, self._default_value, default="")
-        if not isinstance(default_value, str):
-            return str(default_value)
-        return default_value

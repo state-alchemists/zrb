@@ -157,14 +157,6 @@ def voice_output_type(
     return SpokenReply
 
 
-def _is_text_answer_possible(model: "str | Model | None") -> bool:
-    """Whether *model* may answer a shaped turn in prose, however it is asked."""
-    profile = getattr(model, "profile", None)
-    if profile is not None and not profile.get("supports_forced_tool_choice", True):
-        return True
-    return model_capabilities.get(model).supports_forced_tool_choice is False
-
-
 def reply_from_body(body: str) -> SpokenReply:
     """A reply that came back as text, in the shape the rest of the turn reads.
 
@@ -203,33 +195,6 @@ def spoken_line_from_body(body: str) -> str:
         if line:
             return line
     return ""
-
-
-def _is_speakable(text: str) -> bool:
-    """Whether *text* still holds a word once the voice takes its markup away."""
-    return bool(_WORD_RE.search(_URL_ONLY_RE.sub(" ", text)))
-
-
-def _cut_at_sentence(text: str, limit: int) -> str:
-    """*text*, shortened for the ear at a boundary a listener can follow.
-
-    At the last sentence end that fits inside *limit*; failing that, at the last
-    word that fits, because a voice cut mid-word says a syllable that is not a
-    word. A run with neither — no stop and no space — is cut at the limit. The
-    word cut can strip to nothing when everything before its last space is
-    punctuation, and then this answers `""`: there is no line here, which is not
-    the same as a line of spaces.
-    """
-    if len(text) <= limit:
-        return text
-    head = text[:limit]
-    last_end = max(head.rfind(". "), head.rfind("? "), head.rfind("! "))
-    if last_end > 0:
-        return head[: last_end + 1]
-    last_space = head.rfind(" ")
-    if last_space > 0:
-        return head[:last_space].rstrip(" ,;:")
-    return head
 
 
 def render_spoken_reply(reply: SpokenReply) -> str:
@@ -278,6 +243,41 @@ def describe_output_call(args: object, tool_name: str = OUTPUT_TOOL_NAME) -> str
     payload = mapping if mapping is not None else args
     written = json.dumps(payload, ensure_ascii=False, default=str)
     return f"{tool_name}({written})"
+
+
+def _is_text_answer_possible(model: "str | Model | None") -> bool:
+    """Whether *model* may answer a shaped turn in prose, however it is asked."""
+    profile = getattr(model, "profile", None)
+    if profile is not None and not profile.get("supports_forced_tool_choice", True):
+        return True
+    return model_capabilities.get(model).supports_forced_tool_choice is False
+
+
+def _is_speakable(text: str) -> bool:
+    """Whether *text* still holds a word once the voice takes its markup away."""
+    return bool(_WORD_RE.search(_URL_ONLY_RE.sub(" ", text)))
+
+
+def _cut_at_sentence(text: str, limit: int) -> str:
+    """*text*, shortened for the ear at a boundary a listener can follow.
+
+    At the last sentence end that fits inside *limit*; failing that, at the last
+    word that fits, because a voice cut mid-word says a syllable that is not a
+    word. A run with neither — no stop and no space — is cut at the limit. The
+    word cut can strip to nothing when everything before its last space is
+    punctuation, and then this answers `""`: there is no line here, which is not
+    the same as a line of spaces.
+    """
+    if len(text) <= limit:
+        return text
+    head = text[:limit]
+    last_end = max(head.rfind(". "), head.rfind("? "), head.rfind("! "))
+    if last_end > 0:
+        return head[: last_end + 1]
+    last_space = head.rfind(" ")
+    if last_space > 0:
+        return head[:last_space].rstrip(" ,;:")
+    return head
 
 
 def _render_spoken_parts(spoken: str, body: str) -> str:

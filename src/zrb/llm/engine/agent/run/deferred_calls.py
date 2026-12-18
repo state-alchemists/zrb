@@ -62,35 +62,6 @@ if TYPE_CHECKING:
     from zrb.llm.presentation.ui.any_ui import AnyUI
 
 
-def _as_tool_input(args: object) -> object:
-    """Parse JSON-string args into a dict for a hook's ``tool_input``, if possible."""
-    if isinstance(args, str):
-        try:
-            return json.loads(args)
-        except json.JSONDecodeError:
-            return args
-    return args
-
-
-def _record_override_if_edited(call: "ToolCallPart", result: object) -> None:
-    """Record an edited `ToolApproved` so the tool result tells the model its args changed.
-
-    `getattr` because some approval paths return a duck-typed stand-in
-    without `override_args`.
-    """
-    # lazy: heavy third-party
-    from pydantic_ai import ToolApproved
-
-    if not isinstance(result, ToolApproved):
-        return
-    override_args = getattr(result, "override_args", None)
-    if override_args is None:
-        return
-    # Unparseable args: an empty baseline still reports every edited key.
-    original_args = parse_tool_args(call) or {}
-    record_override(call.tool_call_id, original_args, override_args)
-
-
 async def process_deferred_requests(
     result_output: "DeferredToolRequests",
     effective_tool_confirmation: AnyToolConfirmation,
@@ -120,7 +91,7 @@ async def process_deferred_requests(
                 current_results.approvals[call.tool_call_id] = ToolDenied(
                     pre.reason or "Tool execution blocked by PreToolUse hook"
                 )
-                _discard_denied_call(current_results, call.tool_call_id)
+                _remove_denied_call(current_results, call.tool_call_id)
                 continue
 
             result: "ToolApproved | ToolDenied" = (
@@ -139,7 +110,7 @@ async def process_deferred_requests(
             _record_override_if_edited(call, result)
 
             if isinstance(result, ToolDenied):
-                _discard_denied_call(current_results, call.tool_call_id)
+                _remove_denied_call(current_results, call.tool_call_id)
                 CFG.LOGGER.debug("Tool denied, removed from calls")
 
             # PostToolUse fires at execution, not approval.
@@ -147,6 +118,59 @@ async def process_deferred_requests(
             remove_judge_note(call.tool_call_id)
 
     return current_results
+
+
+def rebuild_for_denials(
+    current_results: "DeferredToolResults",
+) -> "DeferredToolResults":
+    """Return a copy with `calls={}` if any approval was denied, else the same object."""
+    # lazy: heavy third-party
+    from pydantic_ai import DeferredToolResults, ToolDenied
+
+    has_denials = any(
+        isinstance(v, ToolDenied) for v in current_results.approvals.values()
+    )
+    if not has_denials:
+        return current_results
+
+    CFG.LOGGER.debug("Tool was denied, clearing calls in deferred results")
+    # Dropped calls never execute, so their recorded overrides would leak.
+    for tool_call_id in current_results.calls:
+        remove_override(tool_call_id)
+    return DeferredToolResults(
+        calls={},
+        approvals=current_results.approvals,
+        metadata=current_results.metadata,
+    )
+
+
+def _as_tool_input(args: object) -> object:
+    """Parse JSON-string args into a dict for a hook's ``tool_input``, if possible."""
+    if isinstance(args, str):
+        try:
+            return json.loads(args)
+        except json.JSONDecodeError:
+            return args
+    return args
+
+
+def _record_override_if_edited(call: "ToolCallPart", result: object) -> None:
+    """Record an edited `ToolApproved` so the tool result tells the model its args changed.
+
+    `getattr` because some approval paths return a duck-typed stand-in
+    without `override_args`.
+    """
+    # lazy: heavy third-party
+    from pydantic_ai import ToolApproved
+
+    if not isinstance(result, ToolApproved):
+        return
+    override_args = getattr(result, "override_args", None)
+    if override_args is None:
+        return
+    # Unparseable args: an empty baseline still reports every edited key.
+    original_args = parse_tool_args(call) or {}
+    record_override(call.tool_call_id, original_args, override_args)
 
 
 async def _apply_pre_tool_use_hook(
@@ -175,35 +199,11 @@ async def _apply_pre_tool_use_hook(
     return pre
 
 
-def _discard_denied_call(
+def _remove_denied_call(
     current_results: "DeferredToolResults", tool_call_id: str
 ) -> None:
     """Drop the call slot a denied call would have executed from."""
     current_results.calls.pop(tool_call_id, None)
-
-
-def rebuild_for_denials(
-    current_results: "DeferredToolResults",
-) -> "DeferredToolResults":
-    """Return a copy with `calls={}` if any approval was denied, else the same object."""
-    # lazy: heavy third-party
-    from pydantic_ai import DeferredToolResults, ToolDenied
-
-    has_denials = any(
-        isinstance(v, ToolDenied) for v in current_results.approvals.values()
-    )
-    if not has_denials:
-        return current_results
-
-    CFG.LOGGER.debug("Tool was denied, clearing calls in deferred results")
-    # Dropped calls never execute, so their recorded overrides would leak.
-    for tool_call_id in current_results.calls:
-        remove_override(tool_call_id)
-    return DeferredToolResults(
-        calls={},
-        approvals=current_results.approvals,
-        metadata=current_results.metadata,
-    )
 
 
 async def _resolve_approval(
@@ -221,7 +221,7 @@ async def _resolve_approval(
       1. Tool policy — a denial stands; its approval cannot carry an MCP write
       2. Permission policy (ALLOW→approve, DENY→deny, ASK→force ask)
       2a. A write to the MCP loader's config — a hard ASK that outranks the
-          approval of 1 and the YOLO of 3 alike (ADR-0062, ADR-0146)
+          approval of 1 and the YOLO of 3 alike (ADR-0055, ADR-0113)
       2b. A hard ASK settled when non-interactive
       2c. Default-approve (the harness's bounded tools; a rule still wins)
       3. YOLO (only with no policy ASK, and never for a sandbox escape)
@@ -318,7 +318,7 @@ async def _apply_tool_policies(
     """Priority 1: tool policies, from a `ToolCallHandler` or a UI method bound to one.
 
     An approval here speaks for an ordinary call. A write to the MCP loader's
-    config is a hard ASK (ADR-0146), so that approval is dropped and the cascade
+    config is a hard ASK (ADR-0113), so that approval is dropped and the cascade
     below asks a human; a denial still stands, because refusing is always safe.
     Without this, an approval would write the config with nobody asked.
     """
@@ -440,7 +440,7 @@ def _approve_via_yolo(
     """Priority 3: YOLO auto-approval; never overrides a policy or hook ASK.
 
     Nor a request to leave the sandbox: the escape hatch is never auto-approved
-    (ADR-0065). The arguments are needed here for that one question — a `Shell`
+    (ADR-0058). The arguments are needed here for that one question — a `Shell`
     call carrying `dangerously_skip_sandbox` is a human's decision however
     ordinary the command looks.
     """
@@ -465,7 +465,7 @@ def _is_mcp_config_write(call: "ToolCallPart") -> bool:
     workspace: they may well mean to edit it, and only they can say. The
     predicate is shared, because the skip decision asks it *before* a call is
     deferred and this asks it after — a guard on only one of the two paths lets
-    the other approve the write first (ADR-0146).
+    the other approve the write first (ADR-0113).
     """
     args = parse_tool_args(call)
     return isinstance(args, dict) and is_mcp_config_write(call.tool_name, args)

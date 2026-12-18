@@ -197,23 +197,6 @@ class Context(AnyContext):
     ):
         self.print(*values, sep=sep, end=end, file=file, flush=flush, plain=plain)
 
-    def _log(
-        self,
-        level: int,
-        label: str,
-        style_fn,
-        *values: object,
-        sep: str | None = " ",
-        end: str | None = "\n",
-        file: TextIO | None = sys.stderr,
-        flush: bool = True,
-    ):
-        if self._shared_ctx.get_logging_level() <= level:
-            sep = " " if sep is None else sep
-            message = sep.join([f"{value}" for value in values])
-            stylized_message = style_fn(f"[{label}] {message}")
-            self.print(stylized_message, sep=sep, end=end, file=file, flush=flush)
-
     def log_debug(
         self,
         *values: object,
@@ -308,3 +291,20 @@ class Context(AnyContext):
             file=file,
             flush=flush,
         )
+
+    def _log(
+        self,
+        level: int,
+        label: str,
+        style_fn,
+        *values: object,
+        sep: str | None = " ",
+        end: str | None = "\n",
+        file: TextIO | None = sys.stderr,
+        flush: bool = True,
+    ):
+        if self._shared_ctx.get_logging_level() <= level:
+            sep = " " if sep is None else sep
+            message = sep.join([f"{value}" for value in values])
+            stylized_message = style_fn(f"[{label}] {message}")
+            self.print(stylized_message, sep=sep, end=end, file=file, flush=flush)

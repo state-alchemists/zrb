@@ -45,14 +45,6 @@ class InputProvenance:
         return label
 
 
-def _spoken(seconds: float) -> str:
-    """`6.4s`, `1m14s` — a dictated utterance is seconds long, so the tenth of
-    a second stays useful until it runs past a minute."""
-    if seconds < 60:
-        return f"{seconds:.1f}s"
-    return format_duration(int(seconds))
-
-
 KEYBOARD_INPUT = InputProvenance("keyboard")
 WEB_INPUT = InputProvenance("web")
 # Not the user's words: a background command reporting that it ended.
@@ -77,3 +69,11 @@ def is_user_input(source: "InputProvenance | None") -> bool:
     may speak for them.
     """
     return source is not None and source.channel in _USER_CHANNELS
+
+
+def _spoken(seconds: float) -> str:
+    """`6.4s`, `1m14s` — a dictated utterance is seconds long, so the tenth of
+    a second stays useful until it runs past a minute."""
+    if seconds < 60:
+        return f"{seconds:.1f}s"
+    return format_duration(int(seconds))

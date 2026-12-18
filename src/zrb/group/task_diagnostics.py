@@ -115,7 +115,7 @@ def find_task_diagnostics(
         # ran. `zrb.builtin.llm.deferred` registers the chat stand-in that way,
         # and a dispatch replaces it with the real task, so an init module that
         # imported the stand-in holds an object the tree no longer does
-        # (ADR-0129). It was registered by zrb, not declared by the project --
+        # (ADR-0108). It was registered by zrb, not declared by the project --
         # unlike a project's own `LazyTask`, whose id the snapshot never saw.
         if id(task) in builtin_ids:
             continue
@@ -136,6 +136,11 @@ def find_task_diagnostics(
             )
         )
     return diagnostics
+
+
+def format_diagnostic(diagnostic: TaskDiagnostic) -> str:
+    """One warning line, pointing at the source that has to change."""
+    return f"{diagnostic.origin}: {diagnostic.detail}"
 
 
 def _collisions(
@@ -250,8 +255,3 @@ def _callback_tasks(task: AnyTask) -> Iterator[AnyTask]:
         wrapped = cast("AnyTask | None", getattr(callback, "task", None))
         if wrapped is not None:
             yield wrapped
-
-
-def format_diagnostic(diagnostic: TaskDiagnostic) -> str:
-    """One warning line, pointing at the source that has to change."""
-    return f"{diagnostic.origin}: {diagnostic.detail}"

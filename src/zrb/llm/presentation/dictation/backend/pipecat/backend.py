@@ -106,6 +106,37 @@ class PipecatDictationBackend(AnyDictationBackend):
                 await abandoned.close()
                 self._refuse_a_closed_service()
 
+    async def transcribe(self, audio: bytes) -> str:
+        """The text spoken in *audio*: 16 kHz mono 16-bit PCM, one utterance.
+
+        A session is expected to have called `prepare` before it records, and
+        saying it again costs nothing; doing it here as well means a backend used
+        without one still transcribes rather than failing on a missing pipeline.
+        """
+        await self.prepare(lambda _message: None)
+        pipeline = self._pipeline
+        if pipeline is None:
+            raise RuntimeError(f"the {self._service_name} service did not start")
+        return await pipeline.transcribe(audio)
+
+    async def aclose(self) -> None:
+        """Stop the pipeline and release the service's model.
+
+        `DictationSession.close` is synchronous; a concurrent `prepare` returns
+        its newly started pipeline here instead of adopting it.
+        """
+        pipeline = self._detach_pipeline()
+        if pipeline is not None:
+            await pipeline.close()
+
+    def release(self) -> None:
+        """Drop the pipeline when no loop remains to stop its worker on.
+
+        `aclose` cannot await a worker from another loop, so dropping the
+        reference lets the model and worker become collectable.
+        """
+        self._detach_pipeline()
+
     async def _start_the_pipeline(self, service: "STTService") -> STTPipeline:
         """Start a pipeline for *service*; clean up the service if startup fails.
 
@@ -151,37 +182,6 @@ class PipecatDictationBackend(AnyDictationBackend):
         the model; Pipecat processors acquire loop-bound state when workers start.
         """
         return stt_manager.create_service(self._service_name, self._config)
-
-    async def transcribe(self, audio: bytes) -> str:
-        """The text spoken in *audio*: 16 kHz mono 16-bit PCM, one utterance.
-
-        A session is expected to have called `prepare` before it records, and
-        saying it again costs nothing; doing it here as well means a backend used
-        without one still transcribes rather than failing on a missing pipeline.
-        """
-        await self.prepare(lambda _message: None)
-        pipeline = self._pipeline
-        if pipeline is None:
-            raise RuntimeError(f"the {self._service_name} service did not start")
-        return await pipeline.transcribe(audio)
-
-    async def aclose(self) -> None:
-        """Stop the pipeline and release the service's model.
-
-        `DictationSession.close` is synchronous; a concurrent `prepare` returns
-        its newly started pipeline here instead of adopting it.
-        """
-        pipeline = self._detach_pipeline()
-        if pipeline is not None:
-            await pipeline.close()
-
-    def release(self) -> None:
-        """Drop the pipeline when no loop remains to stop its worker on.
-
-        `aclose` cannot await a worker from another loop, so dropping the
-        reference lets the model and worker become collectable.
-        """
-        self._detach_pipeline()
 
     def _detach_pipeline(self) -> "STTPipeline | None":
         """Take the pipeline off this backend, and mark it let go for good."""

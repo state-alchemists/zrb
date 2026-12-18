@@ -333,37 +333,37 @@ def _bare_name(model: "str | Model | None") -> str:
 
 def _resolve_from_patterns(name: str) -> ModelCapabilities:
     return ModelCapabilities(
-        supports_image_input=_resolve_image(name),
-        supports_audio_input=_matches_any(name, _AUDIO_PATTERNS),
-        supports_video_input=_matches_any(name, _VIDEO_PATTERNS),
-        supports_document_input=_resolve_document(name),
+        supports_image_input=_can_read_image(name),
+        supports_audio_input=_is_matching_any(name, _AUDIO_PATTERNS),
+        supports_video_input=_is_matching_any(name, _VIDEO_PATTERNS),
+        supports_document_input=_can_read_document(name),
         supports_parallel_tool_calls=_resolve_parallel_tool_calls(name),
         supports_forced_tool_choice=_resolve_forced_tool_choice(name),
         context_window=_resolve_context_window(name),
-        supports_thinking_summary=_matches_any(name, _THINKING_SUMMARY_PATTERNS),
+        supports_thinking_summary=_is_matching_any(name, _THINKING_SUMMARY_PATTERNS),
     )
 
 
-def _resolve_image(name: str) -> bool:
-    if _matches_any(name, _IMAGE_DENY):
+def _can_read_image(name: str) -> bool:
+    if _is_matching_any(name, _IMAGE_DENY):
         return False
-    return _matches_any(name, _IMAGE_PATTERNS)
+    return _is_matching_any(name, _IMAGE_PATTERNS)
 
 
-def _resolve_document(name: str) -> bool:
-    if _matches_any(name, _DOCUMENT_DENY):
+def _can_read_document(name: str) -> bool:
+    if _is_matching_any(name, _DOCUMENT_DENY):
         return False
-    return _matches_any(name, _DOCUMENT_PATTERNS)
+    return _is_matching_any(name, _DOCUMENT_PATTERNS)
 
 
 def _resolve_parallel_tool_calls(name: str) -> bool | None:
-    if _matches_any(name, _NO_PARALLEL_TOOL_CALLS):
+    if _is_matching_any(name, _NO_PARALLEL_TOOL_CALLS):
         return False
     return None
 
 
 def _resolve_forced_tool_choice(name: str) -> bool | None:
-    if _matches_any(name, _IGNORES_FORCED_TOOL_CHOICE):
+    if _is_matching_any(name, _IGNORES_FORCED_TOOL_CHOICE):
         return False
     return None
 
@@ -375,7 +375,7 @@ def _resolve_context_window(name: str) -> int | None:
     return None
 
 
-def _matches_any(name: str, patterns: tuple[str, ...]) -> bool:
+def _is_matching_any(name: str, patterns: tuple[str, ...]) -> bool:
     return any(re.search(p, name, re.IGNORECASE) for p in patterns)
 
 

@@ -157,10 +157,6 @@ class LLMTaskBuilding:
             self._ensure_task_local_hook_manager()
             f(self._llm_task.hook_manager)
 
-    def _ensure_task_local_hook_manager(self) -> None:
-        if self._llm_task.hook_manager is default_hook_manager:
-            self._llm_task.hook_manager = HookManager()
-
     @property
     def custom_model_names(self) -> StrListAttr | None:
         """Extra model names offered by the model picker, beyond the detected ones."""
@@ -261,3 +257,7 @@ class LLMTaskBuilding:
     def get_model(self, ctx: AnyContext) -> str | Model:
         """The task's model, rendered against *ctx*, falling back to `CFG.LLM_MODEL`."""
         return resolve_model(ctx, self._llm_task.model_attr)
+
+    def _ensure_task_local_hook_manager(self) -> None:
+        if self._llm_task.hook_manager is default_hook_manager:
+            self._llm_task.hook_manager = HookManager()

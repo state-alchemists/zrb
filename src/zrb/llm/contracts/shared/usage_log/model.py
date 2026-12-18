@@ -89,7 +89,7 @@ class ContextComposition:
     composition copied onto them would describe a history that no longer exists.
 
     Tool definitions are not counted here. They are constant per configuration
-    and priced separately (ADR-0058), and folding them into a per-turn estimate
+    and priced separately (ADR-0052), and folding them into a per-turn estimate
     would make a fixed cost look like a moving one.
     """
 
@@ -169,15 +169,9 @@ class UsageRecord:
     cost: float | None
     # Which model call spent these tokens. A line without one reads back by kind.
     component: str = COMPONENT_MAIN
-    # The AGENT-type hook that spent them, by the name it is registered under,
-    # when `component` is `hook_agent`. Empty on every other line, and on every
-    # line written before this field existed — which is why a component's hook
-    # rows add up to less than the component until the field has been written
-    # for a whole window.
+    # Registered hook name when `component` is `hook_agent`, else empty.
     hook: str = ""
-    # The sub-agent that spent them, by the name it is registered under, when
-    # `component` is `subagent`. Empty on every other line, and on every line
-    # written before this field existed.
+    # Registered sub-agent name when `component` is `subagent`, else empty.
     agent: str = ""
     # The turn this line belongs to: the same id on every round of one turn and
     # on the per-request rows underneath it (`request_log`).
@@ -212,7 +206,7 @@ class UsageRecord:
         """The conversation this run belongs to, stable across a rename.
 
         A conversation is renamed after its first message
-        (`bold-arch-1234` -> `bold-arch-1234-greetings`, ADR-0109), so the
+        (`bold-arch-1234` -> `bold-arch-1234-greetings`, ADR-0097), so the
         display name in `session` cannot identify it: the first turn's row
         would be filed under a name the session no longer answers to.
         `get_conversation_key` strips the topic slug a rename appends, which
@@ -307,6 +301,43 @@ def get_elapsed_ms(started_at: float) -> int:
     return int((time.monotonic() - started_at) * 1000)
 
 
+def as_int(raw: dict[str, object], key: str) -> int:
+    """The integer at *key* in a persisted row; a non-number is a ``ValueError``."""
+    value = raw[key]
+    if not isinstance(value, (int, float)):
+        raise ValueError(f"{key} is not a number: {value!r}")
+    return int(value)
+
+
+def as_cost(value: object) -> float | None:
+    """A persisted cost, or ``None`` when the row carries none.
+
+    A non-number is a ``ValueError``: a written line that says something the
+    reader cannot price is a malformed row, not an unpriced one.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, (int, float)):
+        raise ValueError(f"cost is not a number: {value!r}")
+    return float(value)
+
+
+def as_datetime(value: object) -> datetime:
+    """A timezone-aware datetime; a naive one is read as UTC.
+
+    Records are always written aware, so the normalisation is for the window
+    bounds a caller passes in — comparing an aware record to a naive bound
+    raises, and `/usage` must not fail because a caller left the zone off.
+    """
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        parsed = datetime.fromisoformat(str(value))
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
 def _is_empty(usage: "RunUsage | UsageTotals") -> bool:
     """True when the run reported nothing at all — no request, no tokens.
 
@@ -343,14 +374,6 @@ def _cost_of(usage: RunUsage) -> float | None:
         return None
 
 
-def as_int(raw: dict[str, object], key: str) -> int:
-    """The integer at *key* in a persisted row; a non-number is a ``ValueError``."""
-    value = raw[key]
-    if not isinstance(value, (int, float)):
-        raise ValueError(f"{key} is not a number: {value!r}")
-    return int(value)
-
-
 def _as_name_counts(value: object) -> dict[str, int]:
     """A `{name: count}` map; anything else, and any bad entry, is dropped.
 
@@ -368,16 +391,9 @@ def _as_name_counts(value: object) -> dict[str, int]:
 
 
 def _as_budget(value: object) -> RoundBudget | None:
-    """What the trigger saw at a round boundary, or ``None`` where the line does not say.
+    """What the trigger saw at a round boundary, or ``None`` when absent or malformed.
 
-    Optional detail, like the composition: a malformed one is dropped rather than
-    making the record — and the tokens it cost — unreadable. Every line written
-    before this field existed answers ``None``, which is also the answer for an
-    auxiliary call that has no round boundary to describe.
-
-    `budget`'s two booleans and its gap are read leniently: a hand-edited or
-    half-written line that carries the counts but not the flags still describes
-    the send it measured.
+    `budget`'s booleans and gap are read leniently so partial records remain readable.
     """
     if not isinstance(value, dict):
         return None
@@ -407,12 +423,7 @@ def _as_gap(value: object) -> float | None:
 
 
 def _as_context(value: object) -> ContextComposition | None:
-    """Where a request's input went, or ``None`` where the line does not say.
-
-    Optional detail, like the compaction reason: a malformed one is dropped
-    rather than making the record — and the tokens it cost — unreadable. Every
-    line written before this field existed answers ``None``.
-    """
+    """Where a request's input went, or ``None`` when absent or malformed."""
     if not isinstance(value, dict):
         return None
     try:
@@ -426,12 +437,7 @@ def _as_context(value: object) -> ContextComposition | None:
 
 
 def _as_compaction(value: object) -> CompactionDetail | None:
-    """Why a compaction ran, or ``None`` where the line does not say.
-
-    Optional detail, like the tool counts: a malformed one is dropped rather
-    than making the record — and the tokens it cost — unreadable. Every line
-    written before this field existed answers ``None``.
-    """
+    """Why a compaction ran, or ``None`` when absent or malformed."""
     if not isinstance(value, dict):
         return None
     try:
@@ -445,32 +451,3 @@ def _as_compaction(value: object) -> CompactionDetail | None:
         )
     except (KeyError, TypeError, ValueError):
         return None
-
-
-def as_cost(value: object) -> float | None:
-    """A persisted cost, or ``None`` when the row carries none.
-
-    A non-number is a ``ValueError``: a written line that says something the
-    reader cannot price is a malformed row, not an unpriced one.
-    """
-    if value is None:
-        return None
-    if not isinstance(value, (int, float)):
-        raise ValueError(f"cost is not a number: {value!r}")
-    return float(value)
-
-
-def as_datetime(value: object) -> datetime:
-    """A timezone-aware datetime; a naive one is read as UTC.
-
-    Records are always written aware, so the normalisation is for the window
-    bounds a caller passes in — comparing an aware record to a naive bound
-    raises, and `/usage` must not fail because a caller left the zone off.
-    """
-    if isinstance(value, datetime):
-        parsed = value
-    else:
-        parsed = datetime.fromisoformat(str(value))
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
-    return parsed

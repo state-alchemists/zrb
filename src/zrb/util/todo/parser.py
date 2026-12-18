@@ -109,6 +109,27 @@ def line_to_todo_task(line: str) -> "TodoTaskModel":
     )
 
 
+def todo_task_to_line(task: "TodoTaskModel") -> str:
+    """Serialize a `TodoTaskModel` back to its todo.txt line."""
+    parts = []
+    if task.completed:
+        parts.append("x")
+    if task.priority:
+        parts.append(f"({task.priority})")
+    if task.completion_date:
+        parts.append(task.completion_date.isoformat())
+    if task.creation_date:
+        parts.append(task.creation_date.isoformat())
+    parts.append(task.description)
+    for project in task.projects:
+        parts.append(f"+{project}")
+    for context in task.contexts:
+        parts.append(f"@{context}")
+    for key, val in task.keyval.items():
+        parts.append(f"{key}:{val}")
+    return " ".join(parts)
+
+
 def _parse_date(date_str: str | None) -> datetime.date | None:
     """Parse a YYYY-MM-DD string. Returns None if `date_str` is None."""
     if date_str:
@@ -176,24 +197,3 @@ def _is_keyval_token(token: str) -> bool:
     if key.isdigit():
         return False
     return not val.startswith("//")
-
-
-def todo_task_to_line(task: "TodoTaskModel") -> str:
-    """Serialize a `TodoTaskModel` back to its todo.txt line."""
-    parts = []
-    if task.completed:
-        parts.append("x")
-    if task.priority:
-        parts.append(f"({task.priority})")
-    if task.completion_date:
-        parts.append(task.completion_date.isoformat())
-    if task.creation_date:
-        parts.append(task.creation_date.isoformat())
-    parts.append(task.description)
-    for project in task.projects:
-        parts.append(f"+{project}")
-    for context in task.contexts:
-        parts.append(f"@{context}")
-    for key, val in task.keyval.items():
-        parts.append(f"{key}:{val}")
-    return " ".join(parts)

@@ -50,6 +50,78 @@ class HookManagerLoading:
             index: int | None = None,
         ) -> None: ...
 
+    def parse_claude_format(self, data: dict, source: str) -> None:
+        """Parse a Claude-nested hook block and register its hooks."""
+        for config in self.create_claude_format_configs(data, source):
+            hook_callable = self._hydrate_hook(config)
+            self.add_hook(hook_callable, config.events, config)
+            logger.debug(f"Registered Claude hook '{config.name}' from {source}")
+
+    def parse_and_register(self, data: dict, source: str) -> None:
+        """Parse one flat (Zrb-format) hook entry and register it; a malformed one is logged."""
+        for config in self._create_flat_configs(data, source):
+            self.register_hook_config(config, source=source)
+
+    def create_hook_configs(self, data: object, source: str) -> list[HookConfig]:
+        """Parse hook declarations into `HookConfig`s without registering them.
+
+        Accepts a Claude-nested mapping, a flat list of entries, or one flat entry.
+        """
+        if isinstance(data, dict):
+            if isinstance(data.get("hooks"), dict):
+                return self.create_claude_format_configs(data, source)
+            if "events" in data and "type" in data:
+                return self._create_flat_configs(data, source)
+            return []
+        if isinstance(data, list):
+            return self._create_flat_configs(data, source)
+        return []
+
+    def create_claude_format_configs(self, data: dict, source: str) -> list[HookConfig]:
+        """The `HookConfig`s a Claude-nested hook block declares.
+
+        Shape::
+
+            {
+              "hooks": {
+                "EventName": [
+                  {"matcher": "regex", "hooks": [ ... ]}
+                ]
+              }
+            }
+
+        Unsupported events and unparsable entries are logged and skipped.
+        """
+        configs: list[HookConfig] = []
+        for event_name, matcher_groups in data.get("hooks", {}).items():
+            try:
+                event = HookEvent.from_claude_string(event_name)
+            except ValueError:
+                # Claude configs legitimately name events zrb does not emit.
+                logger.debug(
+                    f"Skipping unsupported event in Claude config: {event_name}"
+                )
+                continue
+            if not isinstance(matcher_groups, list):
+                continue
+            for group in matcher_groups:
+                configs.extend(_create_claude_group_configs(event, group, source))
+        return configs
+
+    def register_hook_config(
+        self, config: "HookConfig", source: str = "python"
+    ) -> "HookCallable | None":
+        """Hydrate and register *config*, returning the callable.
+
+        Returns `None` (registering nothing) when `config.enabled` is False.
+        """
+        if not config.enabled:
+            return None
+        hook_callable = self._hydrate_hook(config)
+        self.add_hook(hook_callable, config.events, config)
+        logger.info(f"Registered hook '{config.name}' from {source}")
+        return hook_callable
+
     def _load_from_path(self, path: str | Path) -> None:
         try:
             search_path = Path(path).resolve()
@@ -116,65 +188,7 @@ class HookManagerLoading:
         except Exception as e:
             logger.error(f"Failed to load hooks from {file_path}: {e}")
 
-    def parse_claude_format(self, data: dict, source: str) -> None:
-        """Parse a Claude-nested hook block and register its hooks."""
-        for config in self.create_claude_format_configs(data, source):
-            hook_callable = self._hydrate_hook(config)
-            self.add_hook(hook_callable, config.events, config)
-            logger.debug(f"Registered Claude hook '{config.name}' from {source}")
-
-    def parse_and_register(self, data: dict, source: str) -> None:
-        """Parse one flat (Zrb-format) hook entry and register it; a malformed one is logged."""
-        for config in self._build_flat_configs(data, source):
-            self.register_hook_config(config, source=source)
-
-    def create_hook_configs(self, data: object, source: str) -> list[HookConfig]:
-        """Parse hook declarations into `HookConfig`s without registering them.
-
-        Accepts a Claude-nested mapping, a flat list of entries, or one flat entry.
-        """
-        if isinstance(data, dict):
-            if isinstance(data.get("hooks"), dict):
-                return self.create_claude_format_configs(data, source)
-            if "events" in data and "type" in data:
-                return self._build_flat_configs(data, source)
-            return []
-        if isinstance(data, list):
-            return self._build_flat_configs(data, source)
-        return []
-
-    def create_claude_format_configs(self, data: dict, source: str) -> list[HookConfig]:
-        """The `HookConfig`s a Claude-nested hook block declares.
-
-        Shape::
-
-            {
-              "hooks": {
-                "EventName": [
-                  {"matcher": "regex", "hooks": [ ... ]}
-                ]
-              }
-            }
-
-        Unsupported events and unparsable entries are logged and skipped.
-        """
-        configs: list[HookConfig] = []
-        for event_name, matcher_groups in data.get("hooks", {}).items():
-            try:
-                event = HookEvent.from_claude_string(event_name)
-            except ValueError:
-                # Claude configs legitimately name events zrb does not emit.
-                logger.debug(
-                    f"Skipping unsupported event in Claude config: {event_name}"
-                )
-                continue
-            if not isinstance(matcher_groups, list):
-                continue
-            for group in matcher_groups:
-                configs.extend(_build_claude_group_configs(event, group, source))
-        return configs
-
-    def _build_flat_configs(self, data: object, source: str) -> list[HookConfig]:
+    def _create_flat_configs(self, data: object, source: str) -> list[HookConfig]:
         """Parse one flat entry or a list of them, logging and skipping a bad one."""
         items: list = data if isinstance(data, list) else [data]
         configs: list[HookConfig] = []
@@ -186,20 +200,6 @@ class HookManagerLoading:
                     f"Error registering hook from {source}: {e}", exc_info=True
                 )
         return configs
-
-    def register_hook_config(
-        self, config: "HookConfig", source: str = "python"
-    ) -> "HookCallable | None":
-        """Hydrate and register *config*, returning the callable.
-
-        Returns `None` (registering nothing) when `config.enabled` is False.
-        """
-        if not config.enabled:
-            return None
-        hook_callable = self._hydrate_hook(config)
-        self.add_hook(hook_callable, config.events, config)
-        logger.info(f"Registered hook '{config.name}' from {source}")
-        return hook_callable
 
     def _create_hook_config(self, data: dict, source: str | None = None) -> HookConfig:
         name = data["name"]
@@ -275,7 +275,7 @@ class HookManagerLoading:
         )
 
 
-def _build_claude_group_configs(
+def _create_claude_group_configs(
     event: HookEvent, group: dict, source: str
 ) -> list[HookConfig]:
     """The configs one `{matcher, hooks}` group of a Claude block declares."""
@@ -292,7 +292,7 @@ def _build_claude_group_configs(
     configs: list[HookConfig] = []
     for hook_def in group.get("hooks", []):
         try:
-            config = _build_claude_hook_config(event, hook_def, matchers, source)
+            config = _create_claude_hook_config(event, hook_def, matchers, source)
         except Exception as e:
             logger.error(f"Error parsing Claude hook in {source}: {e}")
             continue
@@ -301,7 +301,7 @@ def _build_claude_group_configs(
     return configs
 
 
-def _build_claude_hook_config(
+def _create_claude_hook_config(
     event: HookEvent, hook_def: dict, matchers: list[MatcherConfig], source: str
 ) -> HookConfig | None:
     """The config one hook definition declares, or None unless it is `command`."""

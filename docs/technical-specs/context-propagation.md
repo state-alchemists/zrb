@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../README.md) > [Technical Specs](./llm-context.md) > Context Propagation
+🔖 [Documentation Home](../README.md) > [Technical Specs](README.md) > Context Propagation
 
 # Context Propagation (Technical Specification)
 
@@ -31,7 +31,7 @@ current_ctx: ContextVar[AnyContext | None] = ContextVar("current_ctx", default=N
 
 The active `Context` for the executing task. Set at the start of `execute_task_action()`, reset in its `finally` block.
 
-**Layer 2 — LLM agent execution** (`src/zrb/llm/contracts/shared/agent_state.py`, `src/zrb/llm/capabilities/approval/approval_channel.py`). All ten are set at the start of `run_agent()` and reset in its `finally` block:
+**Layer 2 — LLM agent execution** (`src/zrb/llm/contracts/shared/agent_state.py`). All eleven are set at the start of `run_agent()` and reset in its `finally` block:
 
 | Variable | Type | Purpose |
 |---|---|---|
@@ -42,6 +42,7 @@ The active `Context` for the executing task. Set at the start of `execute_task_a
 | `current_hook_manager` | `HookManager \| None` | Hook manager for the run; nested tools (e.g. delegate) fire SubagentStart/Stop on it |
 | `current_llm_limiter` | `LLMLimiter \| None` | Rate/token limiter for the run; tools that call a model themselves (delegate, web/file/code analysis) reach it through `get_run_llm_limiter()` |
 | `current_agent_run_scope` | `str` | Identifies this agent run to nested tools needing per-conversation state (e.g. `file_observation.py`'s read-before-overwrite tracking) — the session name for a top-level run, a fresh per-delegation id for a sub-agent, so a sub-agent never inherits what its parent or siblings observed |
+| `current_nested_run` | `bool` | Whether this run was started from inside another one (a sub-agent, a hook agent such as the memory reviewer, or a skill); read via `is_current_run_nested()` so listeners and hooks distinguish nested/background runs from the user's own turn |
 | `current_small_model` | `str \| Model \| None` | The UI's own `small_model` (set by `/model small ...`), so the memory reviewer's model and other small-tier consumers resolve per-session instead of leaking one process-wide value across concurrent chat sessions |
 | `current_multimodal_model` | `str \| Model \| None` | The UI's own `multimodal_model` (set by `/model multimodal ...`), read by the attachment-description pipeline and the multimodal dictation backend, per-session for the same reason |
 | `current_model` | `str \| Model \| None` | The run's main model, so a helper needing its own model (the summarizer, the memory reviewer) falls back to it rather than to `CFG.LLM_MODEL` |
@@ -157,4 +158,4 @@ An **agent** hook is the exception, and it runs on the caller's loop (`ThreadPoo
 
 ---
 
-🔖 [Documentation Home](../README.md) > [Technical Specs](./llm-context.md) > Context Propagation
+🔖 [Documentation Home](../README.md) > [Technical Specs](README.md) > Context Propagation

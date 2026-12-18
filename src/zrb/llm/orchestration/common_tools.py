@@ -74,11 +74,6 @@ DEFAULT_AUTO_APPROVED_TOOLS = (
 )
 
 
-def _is_rename_dry_run(args: dict[str, object]) -> bool:
-    """Whether an `LspRenameSymbol` call only reports what it would change."""
-    return args.get("dry_run") is True
-
-
 def apply_common_tools(host: CommonToolHost) -> None:
     """Give *host* the zrb-shipped tools, factories, and approval policies.
 
@@ -101,6 +96,11 @@ def apply_common_tools(host: CommonToolHost) -> None:
     add_policy = getattr(host, "prepend_tool_policy", None)
     if callable(add_policy):
         add_policy(bash_safe_command_policy())
+
+
+def _is_rename_dry_run(args: dict[str, object]) -> bool:
+    """Whether an `LspRenameSymbol` call only reports what it would change."""
+    return args.get("dry_run") is True
 
 
 def _common_tools_provider(

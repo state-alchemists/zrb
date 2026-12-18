@@ -55,19 +55,6 @@ def refresh_goal_badge(
     )
 
 
-def _session_name(session: "str | None") -> str:
-    """The session to read, tolerating a UI that cannot name itself.
-
-    A `MultiUI` fanned over partial children reports a stand-in where a name
-    should be, and a UI built without one reports ``None``. Either falls back to
-    the ambient session — the same default an unnamed tool call already uses —
-    so a badge refresh can never be the thing that breaks a turn.
-    """
-    if isinstance(session, str) and session.strip():
-        return normalize_goal_session(session)
-    return normalize_goal_session(get_current_tool_session())
-
-
 def goal_badge_text(goal: "Goal | None") -> str | None:
     """The badge: the round in play, `blocked`, or nothing when there is no goal.
 
@@ -79,3 +66,16 @@ def goal_badge_text(goal: "Goal | None") -> str | None:
     if goal["status"] == _BLOCKED:
         return "🎯 blocked"
     return f"🎯 {goal_round_number(goal)}/{goal['max_rounds']}"
+
+
+def _session_name(session: "str | None") -> str:
+    """The session to read, tolerating a UI that cannot name itself.
+
+    A `MultiUI` fanned over partial children reports a stand-in where a name
+    should be, and a UI built without one reports ``None``. Either falls back to
+    the ambient session — the same default an unnamed tool call already uses —
+    so a badge refresh can never be the thing that breaks a turn.
+    """
+    if isinstance(session, str) and session.strip():
+        return normalize_goal_session(session)
+    return normalize_goal_session(get_current_tool_session())

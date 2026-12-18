@@ -151,6 +151,7 @@ make_mermaid_script = mermaid_group.add_task(
             "Write the script into `{ctx.input.dir}/{ctx.input.diagram}.mmd`"
         ),
         tools=[analyze_code, write_file],
+        yolo=True,  # allow tools in this unattended pipeline (or pass a PermissionPolicy)
     )
 )
 

@@ -116,29 +116,11 @@ class HookManager(HookManagerLoading, HookManagerExecution, HookManagerBackgroun
         self._search_dirs = value
         self._loaded = False
 
-    def _ensure_loaded(self):
-        """Lazy load hooks on first access. No-op if already loaded."""
-        if not self._loaded:
-            self._scan_and_load()
-            self._loaded = True
-
     def reload(self):
         """Force re-scan hooks. Use after CFG changes or hook file updates."""
         self._loaded = False
         self._registry.clear()
         self._ensure_loaded()
-
-    def _scan_and_load(self, search_dirs: list[str | Path] | None = None):
-        """Run the hook factories, then load hooks from *search_dirs*.
-
-        Existing registrations are kept. The factories run here because the
-        lazy path (`_ensure_loaded`) is the only one a normal chat session
-        takes.
-        """
-        for factory in self._hook_factories:
-            factory(self)
-        for search_dir in self.search_dirs if search_dirs is None else search_dirs:
-            self._load_from_path(search_dir)
 
     def add_hook(
         self,
@@ -185,6 +167,24 @@ class HookManager(HookManagerLoading, HookManagerExecution, HookManagerBackgroun
         """Scan default or supplied directories without clearing manual hooks."""
         self._scan_and_load(search_dirs)
         self._loaded = True
+
+    def _ensure_loaded(self):
+        """Lazy load hooks on first access. No-op if already loaded."""
+        if not self._loaded:
+            self._scan_and_load()
+            self._loaded = True
+
+    def _scan_and_load(self, search_dirs: list[str | Path] | None = None):
+        """Run the hook factories, then load hooks from *search_dirs*.
+
+        Existing registrations are kept. The factories run here because the
+        lazy path (`_ensure_loaded`) is the only one a normal chat session
+        takes.
+        """
+        for factory in self._hook_factories:
+            factory(self)
+        for search_dir in self.search_dirs if search_dirs is None else search_dirs:
+            self._load_from_path(search_dir)
 
     def _default_search_dirs(self) -> list[str | Path]:
         """Directories searched for hook definitions, in precedence order.

@@ -201,44 +201,6 @@ def create_output_field(
     return text_area
 
 
-def _bind_scroll_to_cursor(
-    text_area: TextArea, lines: int = 3, follow: "OutputFollow | None" = None
-) -> None:
-    """Make the mouse wheel move the output cursor instead of the viewport.
-
-    The window pins itself to the cursor, so nudging `vertical_scroll` would
-    snap back on the next streamed chunk. Moving the cursor scrolls for real
-    and, leaving the last line, pauses auto-follow. Works whichever pane has
-    focus.
-
-    *follow*, when one is given, is told where the cursor landed: the refresh
-    loop repaints after the text has grown and cannot work out for itself
-    whether the reader is following or reading further up.
-    """
-    control = text_area.control
-    inner_handler = control.mouse_handler
-
-    def mouse_handler(mouse_event):
-        buf = text_area.buffer
-        if mouse_event.event_type == MouseEventType.SCROLL_UP:
-            buf.cursor_position += buf.document.get_cursor_up_position(count=lines)
-            _note_follow(follow, text_area)
-            return None
-        if mouse_event.event_type == MouseEventType.SCROLL_DOWN:
-            buf.cursor_position += buf.document.get_cursor_down_position(count=lines)
-            _note_follow(follow, text_area)
-            return None
-        return inner_handler(mouse_event)
-
-    control.mouse_handler = mouse_handler
-
-
-def _note_follow(follow: "OutputFollow | None", text_area: TextArea) -> None:
-    """Tell *follow* where the pane's cursor is, when anything is listening."""
-    if follow is not None:
-        follow.note(text_area)
-
-
 def create_layout(
     title: str,
     jargon: str,
@@ -355,6 +317,44 @@ def create_layout(
         ),
         focused_element=input_field,
     )
+
+
+def _bind_scroll_to_cursor(
+    text_area: TextArea, lines: int = 3, follow: "OutputFollow | None" = None
+) -> None:
+    """Make the mouse wheel move the output cursor instead of the viewport.
+
+    The window pins itself to the cursor, so nudging `vertical_scroll` would
+    snap back on the next streamed chunk. Moving the cursor scrolls for real
+    and, leaving the last line, pauses auto-follow. Works whichever pane has
+    focus.
+
+    *follow*, when one is given, is told where the cursor landed: the refresh
+    loop repaints after the text has grown and cannot work out for itself
+    whether the reader is following or reading further up.
+    """
+    control = text_area.control
+    inner_handler = control.mouse_handler
+
+    def mouse_handler(mouse_event):
+        buf = text_area.buffer
+        if mouse_event.event_type == MouseEventType.SCROLL_UP:
+            buf.cursor_position += buf.document.get_cursor_up_position(count=lines)
+            _note_follow(follow, text_area)
+            return None
+        if mouse_event.event_type == MouseEventType.SCROLL_DOWN:
+            buf.cursor_position += buf.document.get_cursor_down_position(count=lines)
+            _note_follow(follow, text_area)
+            return None
+        return inner_handler(mouse_event)
+
+    control.mouse_handler = mouse_handler
+
+
+def _note_follow(follow: "OutputFollow | None", text_area: TextArea) -> None:
+    """Tell *follow* where the pane's cursor is, when anything is listening."""
+    if follow is not None:
+        follow.note(text_area)
 
 
 def _info_bar_height(info_bar_text: Callable[[], AnyFormattedText]) -> int:

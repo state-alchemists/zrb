@@ -62,6 +62,12 @@ class TermuxCameraBackend(AnyCameraBackend):
         finally:
             _remove(path)
 
+    def list_devices(self) -> list[str]:
+        return ["0", "1"]
+
+    def get_failure_hint(self) -> str:
+        return "  Install the Termux:API app (F-Droid) and `pkg install termux-api`.\n"
+
     async def _capture(
         self, device: str | None, path: str, deadline: float | None
     ) -> bytes | None:
@@ -88,12 +94,6 @@ class TermuxCameraBackend(AnyCameraBackend):
                 return photo_file.read() or None
         except OSError:
             return None
-
-    def list_devices(self) -> list[str]:
-        return ["0", "1"]
-
-    def get_failure_hint(self) -> str:
-        return "  Install the Termux:API app (F-Droid) and `pkg install termux-api`.\n"
 
 
 def _remove(path: str) -> None:

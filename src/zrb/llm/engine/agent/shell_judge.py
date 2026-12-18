@@ -1,4 +1,4 @@
-"""One small-model opinion on whether a shell command is safe to skip (ADR-0141).
+"""One small-model opinion on whether a shell command is safe to skip (ADR-0111).
 
 This is the *last* thing consulted before a person is asked. It sits below
 every rule — a permission `ask`, a `PreToolUse` hook's `permissionDecision:
@@ -232,6 +232,131 @@ def verdict_from_output(output: object) -> ShellVerdict:
     )
 
 
+async def judge_shell_command(
+    command: str,
+    *,
+    cwd: str = "",
+    sandbox_off: bool = False,
+    model: "str | Model | None" = None,
+) -> ShellVerdict:
+    """Judge one command. Raises `ShellJudgeError` when the judge did not decide.
+
+    The raising half is separated from `judge_or_unknown` so the broad catch
+    that has to exist here can re-raise instead of swallowing: a handler that
+    only logs is what the broad-except ratchet counts, and rightly, since a
+    swallowed error and a considered "unknown" look identical from outside.
+    """
+    text = command.strip()
+    if len(text) > _MAX_COMMAND_CHARS:
+        return ShellVerdict(
+            level=JUDGE_UNKNOWN,
+            reason=f"too long to judge ({len(text)} characters)",
+        )
+    try:
+        directory = os.path.abspath(cwd or os.getcwd())
+        agent = create_agent(
+            model=resolve_configured_small_model(model),
+            system_prompt=get_prompt("shell_judge"),
+            output_type=JudgeVerdict,
+            # The script a command runs says more about it than the line does,
+            # and reading is the one capability that cannot change anything.
+            tools=[_judge_read_tool(directory)],
+            # Its own call, with nobody to ask: a deferred approval would come
+            # back as no verdict at all.
+            yolo=True,
+            resolve_model=False,
+        )
+        payload, facts = await asyncio.to_thread(
+            _create_payload, text, cwd, sandbox_off
+        )
+        started_at = time.monotonic()
+        with _judge_read_boundary(directory):
+            result = await asyncio.wait_for(
+                agent.run(payload), timeout=JUDGE_TIMEOUT_SECONDS
+            )
+    except Exception as error:
+        CFG.LOGGER.debug(f"Shell judge failed: {error}")
+        raise ShellJudgeError(str(error) or type(error).__name__) from error
+    record_agent_usage(
+        result,
+        component=COMPONENT_SHELL_JUDGE,
+        duration_ms=get_elapsed_ms(started_at),
+    )
+    record_standalone_requests(
+        result, REASON_SHELL_JUDGE, component=COMPONENT_SHELL_JUDGE
+    )
+    _log_spend(result)
+    verdict = verdict_from_output(getattr(result, "output", None))
+    return ShellVerdict(level=verdict.level, reason=verdict.reason, facts=facts)
+
+
+async def judge_or_unknown(
+    command: str,
+    *,
+    cwd: str = "",
+    sandbox_off: bool = False,
+    model: "str | Model | None" = None,
+) -> ShellVerdict:
+    """`judge_shell_command`, with every failure turned into a verdict.
+
+    This is what an approval calls: an exception here would abort an approval
+    that is otherwise fine, so the contract is a verdict, always — the
+    pessimistic one when anything went wrong.
+    """
+    try:
+        return await judge_shell_command(
+            command, cwd=cwd, sandbox_off=sandbox_off, model=model
+        )
+    except ShellJudgeError:
+        return ShellVerdict(level=JUDGE_UNKNOWN, reason="the judge did not finish")
+
+
+def shown_facts(dirt: str, sandbox_off: bool) -> str:
+    """The facts that *raise* the risk, as one line for the approval prompt.
+
+    A sandbox that is on and a clean repository are what a reader already
+    assumes, so they stay silent; the two that make a command worse are named.
+    These come from the call's arguments and from `git status`, never from the
+    model's sentence, so they cannot be vague.
+    """
+    facts: list[str] = []
+    if sandbox_off:
+        facts.append("sandbox off")
+    if dirt.isdigit() and int(dirt) > 0:
+        facts.append(f"{dirt} uncommitted")
+    return " · ".join(facts)
+
+
+def uncommitted_files(directory: str) -> str:
+    """How many paths `git status` reports, or why that could not be read."""
+    try:
+        completed = subprocess.run(
+            [
+                "git",
+                # The judge runs in a model-chosen directory: `core.fsmonitor`
+                # and a hooks path there name programs git would run.
+                # Both are off for this probe, and `-c` must precede the
+                # subcommand.
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "status",
+                "--porcelain",
+            ],
+            cwd=directory,
+            capture_output=True,
+            text=True,
+            timeout=_GIT_STATUS_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unknown (not a readable repository)"
+    if completed.returncode != 0:
+        return "unknown (not a git repository)"
+    counted = len([line for line in completed.stdout.splitlines() if line.strip()])
+    return str(counted)
+
+
 def _judge_read_tool(directory: str) -> "Callable[..., Awaitable[object]]":
     """A `Read` that opens the script a command runs, and nothing else.
 
@@ -324,84 +449,7 @@ def _judge_read_boundary(directory: str) -> "AbstractContextManager[None]":
     )
 
 
-async def judge_shell_command(
-    command: str,
-    *,
-    cwd: str = "",
-    sandbox_off: bool = False,
-    model: "str | Model | None" = None,
-) -> ShellVerdict:
-    """Judge one command. Raises `ShellJudgeError` when the judge did not decide.
-
-    The raising half is separated from `judge_or_unknown` so the broad catch
-    that has to exist here can re-raise instead of swallowing: a handler that
-    only logs is what the broad-except ratchet counts, and rightly, since a
-    swallowed error and a considered "unknown" look identical from outside.
-    """
-    text = command.strip()
-    if len(text) > _MAX_COMMAND_CHARS:
-        return ShellVerdict(
-            level=JUDGE_UNKNOWN,
-            reason=f"too long to judge ({len(text)} characters)",
-        )
-    try:
-        directory = os.path.abspath(cwd or os.getcwd())
-        agent = create_agent(
-            model=resolve_configured_small_model(model),
-            system_prompt=get_prompt("shell_judge"),
-            output_type=JudgeVerdict,
-            # The script a command runs says more about it than the line does,
-            # and reading is the one capability that cannot change anything.
-            tools=[_judge_read_tool(directory)],
-            # Its own call, with nobody to ask: a deferred approval would come
-            # back as no verdict at all.
-            yolo=True,
-            resolve_model=False,
-        )
-        payload, facts = await asyncio.to_thread(_build_payload, text, cwd, sandbox_off)
-        started_at = time.monotonic()
-        with _judge_read_boundary(directory):
-            result = await asyncio.wait_for(
-                agent.run(payload), timeout=JUDGE_TIMEOUT_SECONDS
-            )
-    except Exception as error:
-        CFG.LOGGER.debug(f"Shell judge failed: {error}")
-        raise ShellJudgeError(str(error) or type(error).__name__) from error
-    record_agent_usage(
-        result,
-        component=COMPONENT_SHELL_JUDGE,
-        duration_ms=get_elapsed_ms(started_at),
-    )
-    record_standalone_requests(
-        result, REASON_SHELL_JUDGE, component=COMPONENT_SHELL_JUDGE
-    )
-    _log_spend(result)
-    verdict = verdict_from_output(getattr(result, "output", None))
-    return ShellVerdict(level=verdict.level, reason=verdict.reason, facts=facts)
-
-
-async def judge_or_unknown(
-    command: str,
-    *,
-    cwd: str = "",
-    sandbox_off: bool = False,
-    model: "str | Model | None" = None,
-) -> ShellVerdict:
-    """`judge_shell_command`, with every failure turned into a verdict.
-
-    This is what an approval calls: an exception here would abort an approval
-    that is otherwise fine, so the contract is a verdict, always — the
-    pessimistic one when anything went wrong.
-    """
-    try:
-        return await judge_shell_command(
-            command, cwd=cwd, sandbox_off=sandbox_off, model=model
-        )
-    except ShellJudgeError:
-        return ShellVerdict(level=JUDGE_UNKNOWN, reason="the judge did not finish")
-
-
-def _build_payload(command: str, cwd: str, sandbox_off: bool) -> tuple[str, str]:
+def _create_payload(command: str, cwd: str, sandbox_off: bool) -> tuple[str, str]:
     """The judge's whole input, and the risk facts worth showing a reader."""
     directory = cwd or os.getcwd()
     dirt = uncommitted_files(directory)
@@ -417,52 +465,6 @@ def _build_payload(command: str, cwd: str, sandbox_off: bool) -> tuple[str, str]
         f"Uncommitted files in this repository: {dirt}"
     )
     return text, shown_facts(dirt, sandbox_off)
-
-
-def shown_facts(dirt: str, sandbox_off: bool) -> str:
-    """The facts that *raise* the risk, as one line for the approval prompt.
-
-    A sandbox that is on and a clean repository are what a reader already
-    assumes, so they stay silent; the two that make a command worse are named.
-    These come from the call's arguments and from `git status`, never from the
-    model's sentence, so they cannot be vague.
-    """
-    facts: list[str] = []
-    if sandbox_off:
-        facts.append("sandbox off")
-    if dirt.isdigit() and int(dirt) > 0:
-        facts.append(f"{dirt} uncommitted")
-    return " · ".join(facts)
-
-
-def uncommitted_files(directory: str) -> str:
-    """How many paths `git status` reports, or why that could not be read."""
-    try:
-        completed = subprocess.run(
-            [
-                "git",
-                # The judge runs in a model-chosen directory: `core.fsmonitor`
-                # and a hooks path there name programs git would run.
-                # Both are off for this probe, and `-c` must precede the
-                # subcommand.
-                "-c",
-                "core.fsmonitor=false",
-                "-c",
-                "core.hooksPath=/dev/null",
-                "status",
-                "--porcelain",
-            ],
-            cwd=directory,
-            capture_output=True,
-            text=True,
-            timeout=_GIT_STATUS_TIMEOUT_SECONDS,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return "unknown (not a readable repository)"
-    if completed.returncode != 0:
-        return "unknown (not a git repository)"
-    counted = len([line for line in completed.stdout.splitlines() if line.strip()])
-    return str(counted)
 
 
 def _log_spend(result: object) -> None:

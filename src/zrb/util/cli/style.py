@@ -216,13 +216,6 @@ def set_color_enabled(enabled: bool | None) -> None:
     _terminal_override = enabled
 
 
-def _is_terminal(stream: Any) -> bool:
-    try:
-        return stream is not None and stream.isatty()
-    except (AttributeError, ValueError):
-        return False
-
-
 def stylize_section_header(text: str):
     return stylize(f" {text} ", color=BLACK, background=BG_WHITE, style=UNDERLINE)
 
@@ -281,21 +274,6 @@ _STYLE_NAME_MAP: dict[str, int] = {
     "hide": HIDE,
     "crossed_out": CROSSED_OUT,
 }
-
-
-def _resolve_color(name: str) -> int | None:
-    return _COLOR_NAME_MAP.get(name.lower().strip()) if name else None
-
-
-def _resolve_style(name: str) -> int | None:
-    return _STYLE_NAME_MAP.get(name.lower().strip()) if name else None
-
-
-def _cfg() -> "Config":
-    # lazy: zrb internal (heavy via transitive — CFG composes 15 mixins)
-    from zrb.config.config import CFG
-
-    return CFG
 
 
 def stylize_muted(text: str) -> str:
@@ -373,3 +351,25 @@ def stylize_todo_context(text: str) -> str:
 def stylize_todo_keyval(text: str) -> str:
     cfg = _cfg()
     return stylize(text, color=_resolve_color(cfg.CLI_COLOR_TODO_KEYVAL))
+
+
+def _is_terminal(stream: Any) -> bool:
+    try:
+        return stream is not None and stream.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
+def _resolve_color(name: str) -> int | None:
+    return _COLOR_NAME_MAP.get(name.lower().strip()) if name else None
+
+
+def _resolve_style(name: str) -> int | None:
+    return _STYLE_NAME_MAP.get(name.lower().strip()) if name else None
+
+
+def _cfg() -> "Config":
+    # lazy: zrb internal (heavy via transitive — CFG composes 15 mixins)
+    from zrb.config.config import CFG
+
+    return CFG

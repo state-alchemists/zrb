@@ -134,6 +134,49 @@ async def open_microphone(
     )
 
 
+async def close_microphone(close: Callable[[], object], what: str) -> None:
+    """`close_quietly`, with *close* run off the event loop.
+
+    Stopping a stream can block, and the echo-cancelled one waits on Core Audio
+    to switch voice processing off; on the loop that freezes the UI and a
+    Ctrl+C lands inside the native call, where it escapes as a
+    `KeyboardInterrupt`. Opening is off the loop for the same reason.
+    """
+    await close_quietly(
+        partial(run_in_daemon, close, name="zrb-microphone-close"), what
+    )
+
+
+class _NotStarted(Exception):
+    """A stream that was created but failed to start; *close* closes it."""
+
+    def __init__(self, close: Callable[[], None], cause: Exception) -> None:
+        super().__init__(str(cause))
+        self.close = close
+        self.cause = cause
+
+
+def is_echo_cancelled_stream(stream: object) -> bool:
+    """Whether *stream* came from macOS voice processing.
+
+    `listen` asks this when a stream dies. A voice-processed one is not reopened
+    as it was: it died on a route change, and reopening it would die the same
+    way over and over, so that listening carries on without echo cancellation.
+    """
+    return isinstance(stream, EchoCancelledMicrophone)
+
+
+def is_echo_cancel_usable(config: DictationConfig) -> bool:
+    """Whether *config* asks for echo cancellation and this machine can give
+    it; when it asks and cannot, says why once."""
+    if not config.is_echo_cancel_enabled:
+        return False
+    reason = get_unavailable_reason(config.device)
+    if reason is not None:
+        _warn_once(f"Echo cancellation is off: {reason}")
+    return reason is None
+
+
 async def _open_local_microphone(
     sd: ModuleType,
     on_audio: Callable[..., None],
@@ -231,49 +274,6 @@ def _page_block_frames() -> int:
     """One block of the dictation default, for an open that names no block —
     `record`, which opens the microphone without one."""
     return max(1, int(SAMPLE_RATE * CFG.LLM_DICTATION_BLOCK_DURATION))
-
-
-async def close_microphone(close: Callable[[], object], what: str) -> None:
-    """`close_quietly`, with *close* run off the event loop.
-
-    Stopping a stream can block, and the echo-cancelled one waits on Core Audio
-    to switch voice processing off; on the loop that freezes the UI and a
-    Ctrl+C lands inside the native call, where it escapes as a
-    `KeyboardInterrupt`. Opening is off the loop for the same reason.
-    """
-    await close_quietly(
-        partial(run_in_daemon, close, name="zrb-microphone-close"), what
-    )
-
-
-class _NotStarted(Exception):
-    """A stream that was created but failed to start; *close* closes it."""
-
-    def __init__(self, close: Callable[[], None], cause: Exception) -> None:
-        super().__init__(str(cause))
-        self.close = close
-        self.cause = cause
-
-
-def is_echo_cancelled_stream(stream: object) -> bool:
-    """Whether *stream* came from macOS voice processing.
-
-    `listen` asks this when a stream dies. A voice-processed one is not reopened
-    as it was: it died on a route change, and reopening it would die the same
-    way over and over, so that listening carries on without echo cancellation.
-    """
-    return isinstance(stream, EchoCancelledMicrophone)
-
-
-def is_echo_cancel_usable(config: DictationConfig) -> bool:
-    """Whether *config* asks for echo cancellation and this machine can give
-    it; when it asks and cannot, says why once."""
-    if not config.is_echo_cancel_enabled:
-        return False
-    reason = get_unavailable_reason(config.device)
-    if reason is not None:
-        _warn_once(f"Echo cancellation is off: {reason}")
-    return reason is None
 
 
 @cache

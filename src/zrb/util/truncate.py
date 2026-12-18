@@ -19,11 +19,6 @@ def truncate_chars(text: str, max_chars: int) -> str:
     return text[:room] + _omission_marker(len(text) - room)
 
 
-def _omission_marker(omitted: int) -> str:
-    """The marker naming how many characters were dropped."""
-    return f" ...[TRUNCATED {omitted} chars]"
-
-
 def truncate_text(text: str, max_chars: int, keep: str = "head") -> tuple[str, bool]:
     """Cap ``text`` at ``max_chars``, truncating from one end.
 
@@ -96,3 +91,8 @@ def truncate_head_tail(text: str, head: int, tail: int) -> str:
     if tail <= 0:
         return text[:head] + marker
     return f"{text[:head]}{marker}... {text[-tail:]}"
+
+
+def _omission_marker(omitted: int) -> str:
+    """The marker naming how many characters were dropped."""
+    return f" ...[TRUNCATED {omitted} chars]"

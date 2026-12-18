@@ -14,16 +14,6 @@ from zrb.input.str_input import StrInput
 from zrb.task.make_task import make_task
 
 
-def _parse_json(ctx: AnyContext, text: str) -> object:
-    """Parse JSON, raising a clear error that pinpoints the syntax problem."""
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError as e:
-        message = f"Invalid JSON at line {e.lineno} column {e.colno}: {e.msg}."
-        ctx.print_err(f"❌ {message}")
-        raise ValueError(message) from None
-
-
 @make_task(
     name="format-json",
     description="✨ Pretty-print (indent) JSON",
@@ -181,3 +171,13 @@ def yaml_to_json(ctx: AnyContext) -> str:
     result = json.dumps(data, indent=ctx.input.indent, ensure_ascii=False)
     ctx.print(result)
     return result
+
+
+def _parse_json(ctx: AnyContext, text: str) -> object:
+    """Parse JSON, raising a clear error that pinpoints the syntax problem."""
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as e:
+        message = f"Invalid JSON at line {e.lineno} column {e.colno}: {e.msg}."
+        ctx.print_err(f"❌ {message}")
+        raise ValueError(message) from None

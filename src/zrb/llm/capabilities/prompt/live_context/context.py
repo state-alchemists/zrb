@@ -63,6 +63,63 @@ def previous_git_baseline(message_history: "Sequence[object]") -> str | None:
     return _merge_git_blocks(_recent_live_contexts(message_history))
 
 
+def render_live_context(
+    ctx: AnyContext,
+    model: "Any" = None,
+    inject_memory: bool = False,
+    previous_live_context: str | None = None,
+) -> str:
+    """Render the per-turn runtime state for ``<live-context>``, wiring ambient state.
+
+    *inject_memory* (first turn only) appends the memory block; every later turn
+    carries only what changed since. *model* is accepted but unused. Async callers
+    should use ``render_live_context_async``.
+    """
+    session_name, interactive_bool = _wire_ambient_state(ctx)
+    git_lines, todos_data = _collect_git_info(_todo_manager(), session_name)
+    return _render_parts(
+        git_lines,
+        todos_data,
+        interactive_bool,
+        inject_memory,
+        previous_live_context,
+    )
+
+
+async def render_live_context_async(
+    ctx: AnyContext,
+    model: "Any" = None,
+    inject_memory: bool = False,
+    previous_live_context: str | None = None,
+) -> str:
+    """``render_live_context`` with git and todo fetch offloaded to a thread.
+
+    ContextVar wiring stays on the event loop so its writes land in the
+    caller's context.
+    """
+    session_name, interactive_bool = _wire_ambient_state(ctx)
+    git_lines, todos_data = await asyncio.to_thread(
+        _collect_git_info, _todo_manager(), session_name
+    )
+    return _render_parts(
+        git_lines,
+        todos_data,
+        interactive_bool,
+        inject_memory,
+        previous_live_context,
+    )
+
+
+def render_carried_context() -> str:
+    """The block that rides along with a compacted or inherited context.
+
+    A compaction replaces the messages that carried the block, and a sub-agent
+    inherits the conversation without the turn it arrived in, so both have to be
+    given it again. The memory block is the only store, so there is one answer.
+    """
+    return render_memory_block() or ""
+
+
 def _recent_live_contexts(message_history: "Sequence[object]") -> list[str]:
     """Unwrapped live-context blocks, newest first."""
     blocks: list[str] = []
@@ -459,53 +516,6 @@ def _format_mode_line() -> str | None:
     )
 
 
-def render_live_context(
-    ctx: AnyContext,
-    model: "Any" = None,
-    inject_memory: bool = False,
-    previous_live_context: str | None = None,
-) -> str:
-    """Render the per-turn runtime state for ``<live-context>``, wiring ambient state.
-
-    *inject_memory* (first turn only) appends the memory block; every later turn
-    carries only what changed since. *model* is accepted but unused. Async callers
-    should use ``render_live_context_async``.
-    """
-    session_name, interactive_bool = _wire_ambient_state(ctx)
-    git_lines, todos_data = _collect_git_info(_todo_manager(), session_name)
-    return _render_parts(
-        git_lines,
-        todos_data,
-        interactive_bool,
-        inject_memory,
-        previous_live_context,
-    )
-
-
-async def render_live_context_async(
-    ctx: AnyContext,
-    model: "Any" = None,
-    inject_memory: bool = False,
-    previous_live_context: str | None = None,
-) -> str:
-    """``render_live_context`` with git and todo fetch offloaded to a thread.
-
-    ContextVar wiring stays on the event loop so its writes land in the
-    caller's context.
-    """
-    session_name, interactive_bool = _wire_ambient_state(ctx)
-    git_lines, todos_data = await asyncio.to_thread(
-        _collect_git_info, _todo_manager(), session_name
-    )
-    return _render_parts(
-        git_lines,
-        todos_data,
-        interactive_bool,
-        inject_memory,
-        previous_live_context,
-    )
-
-
 def _wire_ambient_state(ctx: AnyContext) -> tuple[str, bool]:
     """Bind session and interactive-mode ContextVars; returns ``(session_name, interactive_bool)``."""
     try:
@@ -579,16 +589,6 @@ def _render_parts(
     parts.extend(_memory_parts(inject_memory))
 
     return "\n".join(parts)
-
-
-def render_carried_context() -> str:
-    """The block that rides along with a compacted or inherited context.
-
-    A compaction replaces the messages that carried the block, and a sub-agent
-    inherits the conversation without the turn it arrived in, so both have to be
-    given it again. The memory block is the only store, so there is one answer.
-    """
-    return render_memory_block() or ""
 
 
 def _memory_parts(inject_memory: bool) -> list[str]:

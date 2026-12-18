@@ -39,18 +39,8 @@ from llm_layers import LLM, _is_upward, _layer, _unit
 # upward import fails the ratchet instead of joining a list.
 KNOWN_UPWARD_EDGES: set[str] = set()
 
-# Mutual dependencies between two units of the same layer, as "a <-> b". The
-# same rule as above: empty is where this ends, and the two lists are now empty.
-# `subagent <-> task` was the last one — the sub-agent manager builds the chat
-# task a resumed session runs as, and the chat task reaches the manager for its
-# roster, so each asked the other to build what it needed.
-#: The Stop gate has to ask the two background registries whether this session's
-#: work is still live, and both registries live in `capabilities/tool`. The edge
-#: is pinned rather than moved because the alternative — a contracts-layer
-#: register of "what is in flight", filled by the tool layer — is a design of its
-#: own (the fact is the tool's; the hook only asks), and the import is lazy, so a
-#: turn with nothing in flight never loads the background-tool stack.
-KNOWN_SAME_LAYER_CYCLES: set[str] = {"capabilities/hook <-> capabilities/tool"}
+# Mutual dependencies between two units of the same layer, as "a <-> b".
+KNOWN_SAME_LAYER_CYCLES: set[str] = set()
 
 
 def _resolve(module: str) -> str | None:

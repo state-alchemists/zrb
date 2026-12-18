@@ -1,6 +1,6 @@
 # Zrb Agent Guide
 
-Zrb (Zaruba) is a Python coding agent with a built-in task DAG (v3.x): an LLM agent (`zrb llm chat`), pure-Python task definitions, a DAG executor, and CLI and web UI runners. Core in `src/zrb/`.
+Zrb (Zaruba) is a Python coding agent with a built-in task DAG (v4.x): an LLM agent (`zrb llm chat`), pure-Python task definitions, a DAG executor, and CLI and web UI runners. Core in `src/zrb/`.
 
 This file is the entry point, not the manual. It lists what every change must satisfy and points to the page that owns the detail. Read that page — and the module and test it names — before changing the area.
 

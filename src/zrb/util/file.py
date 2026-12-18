@@ -61,28 +61,6 @@ def read_text_file(file_path: str) -> str:
     return _read_text_file_content(os.path.abspath(os.path.expanduser(file_path)))
 
 
-def _read_text_file_content(file_path: str) -> str:
-    # `utf-8-sig` drops a leading BOM, which would otherwise hide a definition's
-    # opening `---`; plain UTF-8 content reads identically.
-    with open(file_path, "r", encoding="utf-8-sig") as f:
-        return f.read()
-
-
-def _read_pdf_file_content(file_path: str) -> str:
-    # lazy: heavy third-party
-    import pdfplumber
-    from pdfplumber.pdf import PDF
-
-    with pdfplumber.open(file_path) as pdf:
-        pdf: PDF
-        texts = []
-        for page in pdf.pages:
-            text = page.extract_text()
-            if text:
-                texts.append(text)
-        return "\n".join(texts)
-
-
 def write_file(
     file_path: str,
     content: str | list[str],
@@ -168,3 +146,25 @@ def matches_any_pattern(name: str, patterns: list[str]) -> bool:
             if fnmatch.fnmatch(part, pattern):
                 return True
     return False
+
+
+def _read_text_file_content(file_path: str) -> str:
+    # `utf-8-sig` drops a leading BOM, which would otherwise hide a definition's
+    # opening `---`; plain UTF-8 content reads identically.
+    with open(file_path, "r", encoding="utf-8-sig") as f:
+        return f.read()
+
+
+def _read_pdf_file_content(file_path: str) -> str:
+    # lazy: heavy third-party
+    import pdfplumber
+    from pdfplumber.pdf import PDF
+
+    with pdfplumber.open(file_path) as pdf:
+        pdf: PDF
+        texts = []
+        for page in pdf.pages:
+            text = page.extract_text()
+            if text:
+                texts.append(text)
+        return "\n".join(texts)

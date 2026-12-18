@@ -39,6 +39,35 @@ _CLOSING_TAG = "</ACTIVATED_SKILL>"
 _NAME_PATTERN = re.compile(r'\bname="([^"]*)"')
 
 
+def create_reattach_message(
+    dropped: "Sequence[ModelMessage]",
+    kept: "Sequence[ModelMessage]",
+    limiter: LLMLimiter,
+) -> "ModelMessage | None":
+    """A turn carrying the skill blocks compaction is about to drop.
+
+    ``None`` when there is nothing to re-attach, so a history without skills
+    compacts exactly as it did before.
+    """
+    present = {
+        name for message in kept for name, _ in _blocks(message_content_text(message))
+    }
+    candidates, unknown = _newest_per_skill(dropped, present)
+    rendered, total = _within_caps(candidates, limiter)
+    _log_decision(dropped, present, candidates, rendered, total, unknown)
+    if not rendered:
+        return None
+    content = create_markdown_section(
+        REATTACH_HEADER, "\n\n".join(text for _, text in rendered)
+    )
+    if not content.strip():
+        return None
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.engine.agent.types import ModelRequest, UserPromptPart
+
+    return ModelRequest(parts=[UserPromptPart(content=content)])
+
+
 def _is_line_start(text: str, position: int) -> bool:
     """True when *position* opens a line, which is where a real block starts."""
     return position == 0 or text[position - 1] == "\n"
@@ -195,32 +224,3 @@ def _log_decision(
         sorted({name for name, _ in candidates} - set(attached)),
         sorted(unknown),
     )
-
-
-def create_reattach_message(
-    dropped: "Sequence[ModelMessage]",
-    kept: "Sequence[ModelMessage]",
-    limiter: LLMLimiter,
-) -> "ModelMessage | None":
-    """A turn carrying the skill blocks compaction is about to drop.
-
-    ``None`` when there is nothing to re-attach, so a history without skills
-    compacts exactly as it did before.
-    """
-    present = {
-        name for message in kept for name, _ in _blocks(message_content_text(message))
-    }
-    candidates, unknown = _newest_per_skill(dropped, present)
-    rendered, total = _within_caps(candidates, limiter)
-    _log_decision(dropped, present, candidates, rendered, total, unknown)
-    if not rendered:
-        return None
-    content = create_markdown_section(
-        REATTACH_HEADER, "\n\n".join(text for _, text in rendered)
-    )
-    if not content.strip():
-        return None
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import ModelRequest, UserPromptPart
-
-    return ModelRequest(parts=[UserPromptPart(content=content)])

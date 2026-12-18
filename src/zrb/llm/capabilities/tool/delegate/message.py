@@ -1,6 +1,6 @@
 """Tools for the main agent and a delegated sub-agent to message each other.
 
-The main agent's side of ADR-0108; the sub-agent's side is
+The main agent's side of ADR-0096; the sub-agent's side is
 `subagent/parent_message.py`. Delivery reuses the live-session registry: a
 message steers into a live turn or queues for the next, and names its sender.
 """

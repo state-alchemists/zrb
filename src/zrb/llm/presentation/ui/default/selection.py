@@ -157,36 +157,6 @@ class UISelection:
             return
         self._start_unpaintable_choice(self._active_choice)
 
-    def _start_unpaintable_choice(self, spec: dict) -> None:
-        """Ask in the transcript, and take the answer as typed free text.
-
-        The choice must close, not merely go unpainted: an active choice is what
-        makes the input field read-only and what makes Enter confirm the
-        highlighted option, so leaving it set would answer with option zero
-        instead of what was typed. What stays is the pending free-text capture
-        the synthetic row uses, so the next Enter resolves this as typed text.
-        """
-        question = spec.get("question", "")
-        context = spec.get("context", "")
-        self._echo_unpaintable_choice(spec)
-        self.end_choice()
-        self._choice_freetext_prefix = ""
-        self._choice_freetext_question = question
-        self._choice_freetext_context = context
-        self._invalidate()
-
-    def _echo_unpaintable_choice(self, spec: dict) -> None:
-        """Put the question and its options in the transcript, for want of a panel."""
-        lines = [f"\n❓ {spec.get('question', '')}\n"]
-        lines += [f"  {line}\n" for line in spec.get("context", "").splitlines()]
-        options = spec.get("options", [])
-        lines += [
-            f"  {get_option_label(option, index)}\n"
-            for index, option in enumerate(options)
-        ]
-        lines.append("  ✎ Type your answer and press Enter.\n")
-        self._append_now("".join(lines))
-
     def end_choice(self) -> None:
         self._choice_freetext_prefix = None
         self._choice_freetext_question = ""
@@ -199,42 +169,6 @@ class UISelection:
         focus_widget(self._ui.input_field, "Input-field")
 
     # widget construction
-
-    def _create_choice_window(self) -> "Window":
-        # lazy: heavy third-party
-        from prompt_toolkit.key_binding import KeyBindings
-        from prompt_toolkit.layout import Window
-        from prompt_toolkit.layout.controls import FormattedTextControl
-
-        kb = KeyBindings()
-
-        @kb.add("up")
-        def _(event):
-            self._move_cursor(-1)
-
-        @kb.add("down")
-        def _(event):
-            self._move_cursor(1)
-
-        @kb.add("space")
-        def _(event):
-            self._toggle_current()
-
-        @kb.add("enter")
-        def _(event):
-            self._confirm_choice()
-
-        control = FormattedTextControl(
-            self.get_choice_text, focusable=True, key_bindings=kb
-        )
-        # Backstop for `get_choice_text`'s own wrapping: a mis-measured line
-        # (wide glyph, resize mid-paint) wraps instead of clipping.
-        return Window(
-            content=control,
-            style="class:choice",
-            dont_extend_height=True,
-            wrap_lines=True,
-        )
 
     def choice_panel(self) -> "AnyContainer":
         """The framed panel, standing in the input frame's place while it runs.
@@ -279,6 +213,109 @@ class UISelection:
     def confirm_choice(self) -> None:
         """Confirm the current selection, resolving the future."""
         self._confirm_choice()
+
+    def handle_confirmation(self, event) -> bool:
+        """Resolve a pending free-text capture, combining any checked options.
+
+        When free-text was reached from a multi-select choice, the typed text is
+        appended after the previously-checked option labels. Falls through to the
+        plain text-confirmation handler when no choice free-text is pending.
+        """
+        prefix = self._choice_freetext_prefix
+        if prefix is None:
+            return self._confirmation.handle_confirmation(event)
+        buff = event.current_buffer
+        typed = buff.text.strip()
+        question = self._choice_freetext_question
+        context = self._choice_freetext_context
+        self._choice_freetext_prefix = None
+        self._choice_freetext_question = ""
+        self._choice_freetext_context = ""
+        combined = ", ".join(part for part in (prefix, typed) if part)
+        # Clear the typed answer before resolving so the restored draft (stashed
+        # when the confirmation activated) is not wiped afterwards.
+        buff.reset()
+        echo = self._answer_echo(question, combined, context)
+        self._ui.resolve_current(combined, echo=echo)
+        return True
+
+    # rendering
+
+    def get_choice_text(self) -> "StyleAndTextTuples":
+        """The rows the panel paints: at most the cap, scrolled to the cursor."""
+        spec = self._active_choice
+        if spec is None:
+            return []
+        frags, cursor_row = self._render_panel(spec)
+        return self._row_window.slice(
+            frags, cursor_row, self.panel_rows(), footer=HINT_ROWS
+        )
+
+    def _start_unpaintable_choice(self, spec: dict) -> None:
+        """Ask in the transcript, and take the answer as typed free text.
+
+        The choice must close, not merely go unpainted: an active choice is what
+        makes the input field read-only and what makes Enter confirm the
+        highlighted option, so leaving it set would answer with option zero
+        instead of what was typed. What stays is the pending free-text capture
+        the synthetic row uses, so the next Enter resolves this as typed text.
+        """
+        question = spec.get("question", "")
+        context = spec.get("context", "")
+        self._echo_unpaintable_choice(spec)
+        self.end_choice()
+        self._choice_freetext_prefix = ""
+        self._choice_freetext_question = question
+        self._choice_freetext_context = context
+        self._invalidate()
+
+    def _echo_unpaintable_choice(self, spec: dict) -> None:
+        """Put the question and its options in the transcript, for want of a panel."""
+        lines = [f"\n❓ {spec.get('question', '')}\n"]
+        lines += [f"  {line}\n" for line in spec.get("context", "").splitlines()]
+        options = spec.get("options", [])
+        lines += [
+            f"  {get_option_label(option, index)}\n"
+            for index, option in enumerate(options)
+        ]
+        lines.append("  ✎ Type your answer and press Enter.\n")
+        self._append_now("".join(lines))
+
+    def _create_choice_window(self) -> "Window":
+        # lazy: heavy third-party
+        from prompt_toolkit.key_binding import KeyBindings
+        from prompt_toolkit.layout import Window
+        from prompt_toolkit.layout.controls import FormattedTextControl
+
+        kb = KeyBindings()
+
+        @kb.add("up")
+        def _(event):
+            self._move_cursor(-1)
+
+        @kb.add("down")
+        def _(event):
+            self._move_cursor(1)
+
+        @kb.add("space")
+        def _(event):
+            self._toggle_current()
+
+        @kb.add("enter")
+        def _(event):
+            self._confirm_choice()
+
+        control = FormattedTextControl(
+            self.get_choice_text, focusable=True, key_bindings=kb
+        )
+        # Backstop for `get_choice_text`'s own wrapping: a mis-measured line
+        # (wide glyph, resize mid-paint) wraps instead of clipping.
+        return Window(
+            content=control,
+            style="class:choice",
+            dont_extend_height=True,
+            wrap_lines=True,
+        )
 
     def _row_count(self) -> int:
         # options + the synthetic free-text row
@@ -355,43 +392,6 @@ class UISelection:
         """
         quoted = "".join(f"  {line}\n" for line in context.splitlines())
         return f"\n❓ {question}\n{quoted}  ✔ {answer}\n"
-
-    def handle_confirmation(self, event) -> bool:
-        """Resolve a pending free-text capture, combining any checked options.
-
-        When free-text was reached from a multi-select choice, the typed text is
-        appended after the previously-checked option labels. Falls through to the
-        plain text-confirmation handler when no choice free-text is pending.
-        """
-        prefix = self._choice_freetext_prefix
-        if prefix is None:
-            return self._confirmation.handle_confirmation(event)
-        buff = event.current_buffer
-        typed = buff.text.strip()
-        question = self._choice_freetext_question
-        context = self._choice_freetext_context
-        self._choice_freetext_prefix = None
-        self._choice_freetext_question = ""
-        self._choice_freetext_context = ""
-        combined = ", ".join(part for part in (prefix, typed) if part)
-        # Clear the typed answer before resolving so the restored draft (stashed
-        # when the confirmation activated) is not wiped afterwards.
-        buff.reset()
-        echo = self._answer_echo(question, combined, context)
-        self._ui.resolve_current(combined, echo=echo)
-        return True
-
-    # rendering
-
-    def get_choice_text(self) -> "StyleAndTextTuples":
-        """The rows the panel paints: at most the cap, scrolled to the cursor."""
-        spec = self._active_choice
-        if spec is None:
-            return []
-        frags, cursor_row = self._render_panel(spec)
-        return self._row_window.slice(
-            frags, cursor_row, self.panel_rows(), footer=HINT_ROWS
-        )
 
     def _render_panel(self, spec: dict) -> "tuple[StyleAndTextTuples, int]":
         """Every row the panel would paint, and the row the cursor sits on."""

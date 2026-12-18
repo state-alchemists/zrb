@@ -23,18 +23,25 @@ Features:
 - Shared History: One conversation, synced across channels
 """
 
+from __future__ import annotations
+
 import asyncio
 import html
 import json
 import os
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import (
-    Application,
-    CallbackQueryHandler,
-    MessageHandler,
-    filters,
-)
+try:
+    from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+    from telegram.ext import (
+        Application,
+        CallbackQueryHandler,
+        MessageHandler,
+        filters,
+    )
+
+    _HAS_TELEGRAM = True
+except ImportError:
+    _HAS_TELEGRAM = False
 
 from zrb.builtin.llm.chat import llm_chat
 from zrb.llm.capabilities.approval import (
@@ -416,7 +423,20 @@ class TelegramApproval(AnyApprovalChannel):
         return None
 
 
-if BOT_TOKEN and CHAT_ID:
+if not _HAS_TELEGRAM:
+    if BOT_TOKEN and CHAT_ID:
+        print("❌ Telegram + CLI dual mode requires python-telegram-bot:")
+        print('   pip install "python-telegram-bot>=20.0"')
+    else:
+        print(
+            "❌ Telegram + CLI dual mode requires python-telegram-bot "
+            "and both environment variables:"
+        )
+        print('   pip install "python-telegram-bot>=20.0"')
+        print('   export TELEGRAM_BOT_TOKEN="your-bot-token"')
+        print('   export TELEGRAM_CHAT_ID="your-chat-id"')
+        print("\nSee README.md for setup instructions.")
+elif BOT_TOKEN and CHAT_ID:
     bot = TelegramBot.get(BOT_TOKEN)
     telegram_approval = TelegramApproval(bot, CHAT_ID)
 

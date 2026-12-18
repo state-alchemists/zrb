@@ -201,24 +201,6 @@ class UISideQuestion:
             return
         self._render_and_fill(self._last_answer, self._cursor_for_rewrap())
 
-    def _cursor_for_rewrap(self) -> "int | tuple[int, int] | None":
-        """The reader's position, anchored for `_fill` to re-find in the new text.
-
-        `None` (the new end) when they were at the old text's end — the
-        common case of watching a long answer stream in. Otherwise a
-        (line, column) pair: not an exact character match (a word that moves
-        lines still lands at the start of wherever its line went), but close
-        enough that a resize leaves the reader on the content they were
-        reading rather than wherever a stale raw offset now falls.
-        """
-        window = self._window
-        if window is None:
-            return 0
-        text, cursor = window.buffer.text, window.buffer.cursor_position
-        if cursor >= len(text):
-            return None
-        return _line_and_column(text, cursor)
-
     def fail(self, message: str, request: object | None = None) -> None:
         """Show why the side question could not be answered."""
         if not self.is_current(request):
@@ -305,6 +287,51 @@ class UISideQuestion:
             return
         self._ui.insert_input_text(data)
 
+    def side_question_panel(self) -> "AnyContainer":
+        """The framed panel, docked above the input while a side answer is up
+        (see `create_layout` for where a panel goes)."""
+        # lazy: heavy third-party
+        from prompt_toolkit.widgets import Frame
+
+        if self._window is None:
+            raise RuntimeError(
+                "init_side_question_state was not called before side_question_panel"
+            )
+        return Frame(
+            self._window,
+            title="Side question · esc closes",
+            style="class:side-question-frame",
+            height=framed_panel_height(self.panel_rows),
+        )
+
+    def panel_rows(self) -> int:
+        """Rows the panel paints: its own fixed height, capped for the screen.
+
+        `PANEL_HEIGHT` is the panel's own scheme — a body of that many rows that
+        scrolls itself, with `PANEL_PAGE_ROWS` for PageUp/PageDown. A short
+        terminal lowers it to the cap instead of pushing the transcript off the
+        bottom; it never grows past `PANEL_HEIGHT` for a longer answer.
+        """
+        return min(PANEL_HEIGHT, panel_row_cap(self._ui))
+
+    def _cursor_for_rewrap(self) -> "int | tuple[int, int] | None":
+        """The reader's position, anchored for `_fill` to re-find in the new text.
+
+        `None` (the new end) when they were at the old text's end — the
+        common case of watching a long answer stream in. Otherwise a
+        (line, column) pair: not an exact character match (a word that moves
+        lines still lands at the start of wherever its line went), but close
+        enough that a resize leaves the reader on the content they were
+        reading rather than wherever a stale raw offset now falls.
+        """
+        window = self._window
+        if window is None:
+            return 0
+        text, cursor = window.buffer.text, window.buffer.cursor_position
+        if cursor >= len(text):
+            return None
+        return _line_and_column(text, cursor)
+
     def _echo(self, body: str) -> str:
         return f"💭 {self._question}\n\n{body}"
 
@@ -374,33 +401,6 @@ class UISideQuestion:
         # TextArea takes no `key_bindings` argument; attach them to its control.
         panel.control.key_bindings = self._create_keybindings()
         return panel
-
-    def side_question_panel(self) -> "AnyContainer":
-        """The framed panel, docked above the input while a side answer is up
-        (see `create_layout` for where a panel goes)."""
-        # lazy: heavy third-party
-        from prompt_toolkit.widgets import Frame
-
-        if self._window is None:
-            raise RuntimeError(
-                "init_side_question_state was not called before side_question_panel"
-            )
-        return Frame(
-            self._window,
-            title="Side question · esc closes",
-            style="class:side-question-frame",
-            height=framed_panel_height(self.panel_rows),
-        )
-
-    def panel_rows(self) -> int:
-        """Rows the panel paints: its own fixed height, capped for the screen.
-
-        `PANEL_HEIGHT` is the panel's own scheme — a body of that many rows that
-        scrolls itself, with `PANEL_PAGE_ROWS` for PageUp/PageDown. A short
-        terminal lowers it to the cap instead of pushing the transcript off the
-        bottom; it never grows past `PANEL_HEIGHT` for a longer answer.
-        """
-        return min(PANEL_HEIGHT, panel_row_cap(self._ui))
 
     def _create_keybindings(self) -> "KeyBindings":
         """Bind the keys a focused panel receives — the panel holds the focus.

@@ -135,13 +135,15 @@ def register_theme(name: str, values: dict[str, str]) -> None:
 
         # Only override what differs from dark; the rest is inherited.
         register_theme("solarized", {
-            "CLI_COLOR_INFO": "#268bd2",
+            "CLI_COLOR_INFO": "cyan",
             "LLM_UI_STYLE_TEXT": "#657b83",
         })
         # then: export ENV_PREFIX_THEME=solarized
 
     Keys are ``LLM_UI_STYLE_*`` / ``CLI_COLOR_*`` / ``CLI_STYLE_*`` names;
-    values are prompt_toolkit (TUI) or Rich (markdown/CLI) style strings.
+    values are prompt_toolkit style strings (TUI), Rich style strings
+    (``LLM_UI_STYLE_MARKDOWN_*``), or ANSI color/style names from
+    ``zrb.util.cli.style`` (``CLI_COLOR_*`` / ``CLI_STYLE_*``).
     """
     THEMES[name] = {**_DARK, **values}
 

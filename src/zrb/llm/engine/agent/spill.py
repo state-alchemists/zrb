@@ -74,6 +74,21 @@ class LocalFileStore:
         """Directory that contains every payload handled by this store."""
         return self._root
 
+    def write(self, key: str, data: bytes) -> str:
+        self._ensure_root()
+        path = self._path(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return key
+
+    def read(self, handle: str) -> bytes:
+        self._ensure_root()
+        target = self._path(handle).resolve()
+        root = self._root.resolve()
+        if not target.is_relative_to(root):
+            raise PermissionError(f"Handle {handle!r} resolves outside the spill root.")
+        return target.read_bytes()
+
     def _path(self, key: str) -> Path:
         segments = [to_safe_filename(part) for part in key.split("/") if part]
         if not segments:
@@ -92,34 +107,9 @@ class LocalFileStore:
             raise PermissionError("Spill root must be owned by the current user.")
         self._root.chmod(0o700)
 
-    def write(self, key: str, data: bytes) -> str:
-        self._ensure_root()
-        path = self._path(key)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-        return key
-
-    def read(self, handle: str) -> bytes:
-        self._ensure_root()
-        target = self._path(handle).resolve()
-        root = self._root.resolve()
-        if not target.is_relative_to(root):
-            raise PermissionError(f"Handle {handle!r} resolves outside the spill root.")
-        return target.read_bytes()
-
 
 #: Shared by the spill path and ``ReadToolResult``.
 default_spill_store = LocalFileStore()
-
-
-def _default_store_access_error(
-    check: "Callable[[str, SandboxPolicy], str | None]",
-) -> str | None:
-    """Return the active sandbox's objection to accessing the spill root."""
-    policy = get_effective_sandbox_policy()
-    if not policy.enabled:
-        return None
-    return check(str(default_spill_store.root), policy)
 
 
 _PREVIEW_CHARS = 1_000
@@ -138,10 +128,6 @@ def to_bytes(value: object) -> bytes:
     return json.dumps(value, default=str).encode("utf-8")
 
 
-def _is_binary(value: object) -> "TypeGuard[bytes | bytearray | memoryview]":
-    return isinstance(value, (bytes, bytearray, memoryview))
-
-
 def json_sketch(value: object) -> str:
     """One-line shape hint for a structured value, or '' for anything else."""
     if isinstance(value, dict):
@@ -155,15 +141,6 @@ def json_sketch(value: object) -> str:
         elem = type(value[0]).__name__ if value else "empty"
         return f"[{len(value)} items of {elem}]"
     return ""
-
-
-def _head_tail_preview(text: str, preview_chars: int) -> str:
-    if len(text) <= preview_chars:
-        return text
-    head = preview_chars // 2
-    tail = preview_chars - head
-    omitted = len(text) - head - tail
-    return f"{text[:head]}\n...[{omitted:,} chars omitted]...\n{text[-tail:]}"
 
 
 def create_spill_preview(
@@ -292,6 +269,29 @@ def read_tool_result(
     if _default_store_access_error(check_read) is not None:
         return "[Blocked by sandbox policy: the spilled result is not readable.]"
     return read_slice(default_spill_store, handle, offset, limit, from_end, pattern)
+
+
+def _default_store_access_error(
+    check: "Callable[[str, SandboxPolicy], str | None]",
+) -> str | None:
+    """Return the active sandbox's objection to accessing the spill root."""
+    policy = get_effective_sandbox_policy()
+    if not policy.enabled:
+        return None
+    return check(str(default_spill_store.root), policy)
+
+
+def _is_binary(value: object) -> "TypeGuard[bytes | bytearray | memoryview]":
+    return isinstance(value, (bytes, bytearray, memoryview))
+
+
+def _head_tail_preview(text: str, preview_chars: int) -> str:
+    if len(text) <= preview_chars:
+        return text
+    head = preview_chars // 2
+    tail = preview_chars - head
+    omitted = len(text) - head - tail
+    return f"{text[:head]}\n...[{omitted:,} chars omitted]...\n{text[-tail:]}"
 
 
 read_tool_result.__name__ = "ReadToolResult"

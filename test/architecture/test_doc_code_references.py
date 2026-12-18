@@ -12,8 +12,8 @@ does not exist, which is worse than no pointer at all.
 A markdown link is the same promise in a different notation — the reader
 clicks it — so a link's target is checked too. That covers the ADR links every
 architecture principle ends with, which the shape guard can only recognize by
-their spelling: `(../../adr/adr-0041.md)` is the right shape whether or not
-`adr-0041.md` exists, and this is what tells the two apart.
+their spelling: `(../../adr/adr-0038.md)` is the right shape whether or not
+`adr-0038.md` exists, and this is what tells the two apart.
 
 A target must also stay inside the checkout. A link that climbs out of it —
 `../../../../etc/passwd`, or a path that leaves only through a symlink — names a
@@ -55,56 +55,7 @@ _NOT_OURS = re.compile(r"^(rich|parser|models)/|^(X|acme\w*|your_\w*)/|path/to|[
 # record cites *as history* — the location a thing used to live at, in the
 # sentence explaining that it moved — is not drift; rewriting it to the new
 # path would make the sentence say the opposite of what happened.
-REFERENCE_EXCEPTIONS: dict[str, set[str]] = {
-    "docs/adr/adr-0124.md": {
-        # The record says this module was deleted; naming where it lived is the
-        # subject of the ADR, and there is no post-removal path to point at.
-        "src/zrb/llm/capabilities/tool/rag.py",
-    },
-    "docs/adr/adr-0088.md": {
-        # The Context and Decision paragraphs name both modules at their
-        # pre-move locations, which is the whole subject of the record. The
-        # post-move names are in "Where it lives" and are checked normally.
-        "agent/run/runtime_state.py",
-        "agent/tool_result.py",
-    },
-    "docs/adr/adr-0055.md": {
-        # The journal is this record's subject, and "Where it lives" and its
-        # "Tests" paragraph name the modules that implemented it. All of them
-        # were deleted with the journal in 3.33.0 (ADR-0138), so there is no
-        # surviving module that embodies the same mechanism to point at.
-        "src/zrb/llm/capabilities/tool/journal.py",
-        "src/zrb/llm/capabilities/tool/journal_write.py",
-        "src/zrb/llm/capabilities/hook/journal_compliance.py",
-        "test/llm/capabilities/tool/test_journal_notes.py",
-        "test/llm/capabilities/tool/test_journal_backlinks.py",
-        "test/llm/capabilities/tool/test_journal_git.py",
-        "test/llm/capabilities/hook/test_journal_compliance.py",
-    },
-    "docs/adr/adr-0127.md": {
-        # The record added the `/usage` Journal section and the event log behind
-        # it; both went with the journal in 3.33.0. The usage half it also
-        # describes is live, and `src/zrb/llm/contracts/shared/usage_log/model.py` is checked normally.
-        "src/zrb/llm/journal_usage_log.py",
-        "src/zrb/llm/capabilities/tool/journal.py",
-        "test/llm/test_journal_usage_log.py",
-        "test/llm/capabilities/tool/test_journal_usage_events.py",
-    },
-    "docs/adr/adr-0134.md": {
-        # This record measures journal retrieval — the `prompted` and
-        # `auto_searched` events and the two `/usage` lines they feed — and
-        # every module it names was deleted with the journal in 3.33.0.
-        "src/zrb/llm/journal_usage_log.py",
-        "src/zrb/llm/orchestration/custom_command/usage_command_journal.py",
-    },
-    "docs/adr/adr-0136.md": {
-        # The ranked cap was extracted into this module, and its adversarial
-        # test walk lived in that test file. Both are gone with the journal in
-        # 3.33.0; the decision has no implementation left to point at.
-        "src/zrb/llm/capabilities/prompt/journal_core.py",
-        "test/llm/capabilities/prompt/test_journal_core.py",
-    },
-}
+REFERENCE_EXCEPTIONS: dict[str, set[str]] = {}
 
 # A markdown inline link's opening, `](`. What follows is scanned rather than
 # matched by one regex: a destination may carry an optional title
@@ -122,19 +73,7 @@ _MD_LINK_OPEN = re.compile(r"\]\(")
 _NOT_A_PATH = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]+:|^#|[{*]", re.IGNORECASE)
 
 # (doc, link target) -> why this dead target is correct as written.
-LINK_EXCEPTIONS: dict[str, set[str]] = {
-    "docs/adr/adr-0055.md": {
-        # The sentence describes how a journal note registers itself, spelling
-        # the link as ` ([note](path))`, so the target is deliberately not a
-        # file — it is the format, not a destination.
-        "path",
-    },
-    "docs/adr/adr-0136.md": {
-        # Same reason: this record ranks a claim above a catalog title, and a
-        # claim is a HUD line spelling its own link. The target is the format.
-        "path",
-    },
-}
+LINK_EXCEPTIONS: dict[str, set[str]] = {}
 
 
 def _live_docs() -> list[Path]:
@@ -367,7 +306,7 @@ def test_a_link_that_leaves_the_checkout_is_drift(tmp_path):
     outside.write_text("not ours\n", encoding="utf-8")
     assert not _inside_repo(_target_path(doc, str(outside)))
     # And an ordinary relative link still resolves inside the checkout.
-    assert _inside_repo(_target_path(doc, "../adr/adr-0041.md"))
+    assert _inside_repo(_target_path(doc, "../adr/adr-0038.md"))
 
 
 def test_a_link_title_is_not_read_as_part_of_the_path():
@@ -389,7 +328,7 @@ def test_a_link_written_in_angle_brackets_is_still_checked():
     to be resolved like any other.
     """
     assert _link_targets_in("[x](<missing page.md>)") == ["missing page.md"]
-    assert _link_targets_in("[x](<../adr/adr-0041.md>)") == ["../adr/adr-0041.md"]
+    assert _link_targets_in("[x](<../adr/adr-0038.md>)") == ["../adr/adr-0038.md"]
 
 
 def test_a_link_under_any_scheme_is_not_read_as_a_repository_path():
@@ -410,7 +349,7 @@ def test_a_link_under_any_scheme_is_not_read_as_a_repository_path():
         "MAILTO:a@b.c",
     ):
         assert _link_targets_in(f"[x]({target})") == []
-    assert _link_targets_in("[x](../adr/adr-0041.md)") == ["../adr/adr-0041.md"]
+    assert _link_targets_in("[x](../adr/adr-0038.md)") == ["../adr/adr-0038.md"]
     assert _link_targets_in(r"[x](C:\page.md)") == [r"C:\page.md"]
 
 

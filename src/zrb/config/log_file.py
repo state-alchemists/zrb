@@ -41,13 +41,19 @@ def install_file_log_handler(logger: logging.Logger | None = None) -> None:
     if has_file_log_handler(target):
         return
     try:
-        handler = _build_handler(os.path.expanduser(path))
+        handler = _create_file_handler(os.path.expanduser(path))
     except OSError as exc:
         target.warning(f"LOGGING_FILE {path!r} cannot be opened: {exc}")
         return
     terminal_level = target.level
     target.addHandler(handler)
     _let_the_file_see_more(target, terminal_level)
+
+
+def has_file_log_handler(logger: logging.Logger | None = None) -> bool:
+    """Whether *logger* — `CFG.LOGGER` left out — is writing a log file."""
+    target = CFG.LOGGER if logger is None else logger
+    return _file_handler(target) is not None
 
 
 def _let_the_file_see_more(logger: logging.Logger, terminal_level: int) -> None:
@@ -79,13 +85,7 @@ def _file_handler(logger: logging.Logger) -> logging.Handler | None:
     )
 
 
-def has_file_log_handler(logger: logging.Logger | None = None) -> bool:
-    """Whether *logger* — `CFG.LOGGER` left out — is writing a log file."""
-    target = CFG.LOGGER if logger is None else logger
-    return _file_handler(target) is not None
-
-
-def _build_handler(path: str) -> logging.Handler:
+def _create_file_handler(path: str) -> logging.Handler:
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     handler = _LogFileHandler(
         path,

@@ -68,6 +68,9 @@ triage = triage_group.add_task(
             "Rule: enterprise customers reporting an outage are always P1."
         ),
         tools=[lookup_customer],
+        # An unattended LLMTask has no interactive UI, so tool calls need
+        # yolo=True (or an explicit `permissions` policy allowing the tool).
+        yolo=True,
     )
 )
 

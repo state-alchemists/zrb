@@ -45,6 +45,7 @@ The changelog lives under `docs/changelog/`:
 | `README.md` | Index page listing every minor version with links. |
 | `v2/` | Per-minor-version files for the 2.x line (e.g. `2.38.0.md`, `2.35.0-2.35.3.md`). |
 | `v3/` | Per-minor-version files for the 3.x line (e.g. `3.0.0.md`). |
+| `v4/` | Per-minor-version files for the 4.x line (e.g. `4.0.0-4.0.1.md`, `4.17.0.md`). |
 | `v1.md` | Archive of the 1.x line (and the 1.0.0 rewrite from 0.x). |
 
 ### Writing an entry
@@ -68,7 +69,7 @@ Each release is a `## <version> (<Month D, YYYY>)` heading followed by one conti
 
 ### Collapsing (compaction)
 
-Each patch release first lands in its own file under its line's directory (`v2/`, `v3/`). Once a minor ages out (a later minor opens), its per-patch files are merged into one range file holding **the whole line under one heading** — `## x.y.0–x.y.z (dates)` — with no per-release headings inside it:
+Each patch release first lands in its own file under its line's directory (`v2/`, `v3/`, `v4/`). Once a minor ages out (a later minor opens), its per-patch files are merged into one range file holding **the whole line under one heading** — `## x.y.0–x.y.z (dates)` — with no per-release headings inside it:
 
 ```mermaid
 flowchart LR

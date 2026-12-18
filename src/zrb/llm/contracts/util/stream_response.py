@@ -8,7 +8,7 @@ where a live turn had put them.
 
 import time
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any
 
 from zrb.llm.contracts.util.spoken import SpokenSplitter
 from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME, SpokenReply
@@ -28,188 +28,20 @@ if TYPE_CHECKING:
         ToolResultEvent,
     )
 
-PrintKind = Literal[
-    "text", "streaming", "progress", "tool_call", "usage", "thinking", "todo_progress"
-]
+from zrb.llm.contracts.util.streamed_block import (  # noqa: F401 -- re-exported
+    CONTINUATION_PAD,
+    DEFAULT_ICON_INDENTATION,
+    DEFAULT_STREAM_INDENTATION,
+    EVENT_INDENT,
+    TEXT_BLOCK_LABEL,
+    PrintKind,
+    StreamedBlock,
+    icon_indentation,
+)
 
 # Minimum seconds between "Prepare tool parameters" spinner repaints: thousands
 # of tool-arg deltas would otherwise flood stdout and add write latency.
 _PROGRESS_REPAINT_INTERVAL = 0.1
-
-TEXT_BLOCK_LABEL = "💬 Response"
-"""What a text block folds into, and the header `settle_text_block` keeps above
-its prose: the same words, whether the block is closed or left readable."""
-
-EVENT_INDENT = "  "
-"""One streamed event's indentation: the two spaces a block's first line sits at,
-with the icon after them. `StreamEventHandler` repeats it once per
-`indent_level`, one by default."""
-
-CONTINUATION_PAD = "   "
-"""Spaces a block's wrapped lines add past the event indentation.
-
-The first line carries the prefix and the icon; every later line sits this much
-further in, so a wrapped paragraph reads as one paragraph under its icon. A
-settled block's prose keeps the same column, which is why `_settle_text` hands
-the prefix to the UI alongside the text."""
-
-DEFAULT_STREAM_INDENTATION = f"{EVENT_INDENT}{CONTINUATION_PAD}"
-"""The column a run's prose sits in before any run has reported one of its own.
-
-`EVENT_INDENT` plus `CONTINUATION_PAD` is where a default run's wrapped prose
-lines land, so it is where the transcript starts: a resumed session replays its
-stored answers before any live run has called `set_stream_indentation`, and a
-replayed answer rendered at the margin would sit five columns left of the one a
-live turn put there. A run that reports its own column still overrides this."""
-
-
-def icon_indentation(column: str) -> str:
-    """Where a block's icon sits, given the column its prose wraps at.
-
-    The two differ by exactly one `CONTINUATION_PAD`: a streamed block's first
-    line carries the event indentation and the icon, and every later line adds
-    the pad. A settled block's marker takes the icon's place, so it starts there
-    rather than at the margin — a header painted flush left jumps left at the
-    moment the block settles, which is the prose the reader was reading.
-
-    A column that does not end in the pad is a UI that chose its own layout;
-    there the marker keeps the margin rather than inventing a column the stream
-    never used.
-    """
-    if column.endswith(CONTINUATION_PAD):
-        return column[: -len(CONTINUATION_PAD)]
-    return ""
-
-
-DEFAULT_ICON_INDENTATION = icon_indentation(DEFAULT_STREAM_INDENTATION)
-"""Where a block's icon sits before any run has reported a column of its own:
-one continuation pad left of `DEFAULT_STREAM_INDENTATION`."""
-
-
-class _BlockContent(NamedTuple):
-    """What a block accumulated: the screen text it printed, plus the
-    undecorated source of that text."""
-
-    full: str
-    source: str
-
-
-class StreamedBlock:
-    """One live-streamed block: the model's thinking, or a stretch of its
-    prose. `StreamEventHandler` holds one of each.
-
-    `kind` is the `print_fn` kind of every chunk; `label` heads the collapsed
-    placeholder line.
-
-    A block can be open and then end in only two ways. `close` collapses it
-    into that placeholder — for thinking always, and for text when the run
-    ends, since `BaseUI.stream_ai_response` renders the final answer itself.
-    `settle` ends it leaving its prose on screen, which is what a text block
-    interrupted by a tool call wants.
-    """
-
-    def __init__(
-        self,
-        kind: PrintKind,
-        label: str,
-        on_start: Callable[[], None] | None,
-        on_collapse: Callable[[str, str], None] | None,
-        format_content: Callable[[str, bool], str],
-        print_fn: Callable[[str, str], Any],
-    ):
-        self._kind: PrintKind = kind
-        self._label = label
-        self._on_start = on_start
-        self._on_collapse = on_collapse
-        self._format_content = format_content
-        self._print_fn = print_fn
-        self._open = False
-        self._open_prefix = ""
-        self._full_chunks: list[str] = []
-        self._source_chunks: list[str] = []
-
-    @property
-    def is_open(self) -> bool:
-        return self._open
-
-    def open(self, prefix: str) -> None:
-        """Start a block whose collapsed line will begin with `prefix`."""
-        if self._on_start is not None:
-            self._on_start()
-        self._open = True
-        self._open_prefix = prefix
-        self._full_chunks = []
-        self._source_chunks = []
-
-    def stream(
-        self, raw: str, preserve_leading_newline: bool, source: str | None = None
-    ) -> None:
-        """Format, accumulate, and print one chunk of the block.
-
-        Accumulated here rather than re-read from the rendered buffer, where
-        `\\r` handling may have erased part of a line.
-
-        `source` is this chunk's own text without the screen decoration `raw`
-        carries — the indentation and the leading icon. `settle` hands it to a
-        markdown renderer, which would read that indentation as code. It
-        defaults to `raw`, correct for a caller that prints the text undecorated.
-        """
-        formatted = self._format_content(raw, preserve_leading_newline)
-        if self._on_collapse is not None:
-            self._full_chunks.append(formatted)
-        self._source_chunks.append(raw if source is None else source)
-        self._print_fn(formatted, self._kind)
-
-    def close(self) -> None:
-        """Collapse the just-finished block, if one was open.
-
-        For the final-text block this collapses only the raw streamed copy;
-        `BaseUI.stream_ai_response` appends the rendered one.
-        """
-        content = self._end()
-        if content is not None:
-            self._collapse(content)
-
-    def settle(self) -> str:
-        """End the block without collapsing it, returning its text.
-
-        The caller puts a rendering of that text where the streamed copy was,
-        so prose written before a tool call stays readable. A block whose
-        source is blank — an empty text part — collapses instead: there is no
-        prose to keep, and a bare icon on a line of its own reads worse than
-        the hint it collapsed into.
-        """
-        content = self._end()
-        if content is None:
-            return ""
-        if content.source.strip():
-            return content.source
-        self._collapse(content)
-        return ""
-
-    def _end(self) -> _BlockContent | None:
-        """Release the block's state, returning what it accumulated."""
-        if not self._open:
-            return None
-        self._open = False
-        full, self._full_chunks = "".join(self._full_chunks), []
-        source, self._source_chunks = "".join(self._source_chunks), []
-        return _BlockContent(full, source)
-
-    def _collapse(self, content: _BlockContent) -> None:
-        if self._on_collapse is None:
-            return
-        # Some providers return only an opaque reasoning signature; the
-        # count shows an empty block as such rather than as a bug.
-        char_count = len(content.full.strip())
-        # No trailing "\n": whatever prints next supplies its own leading one.
-        label = (
-            f"{self._label} ({char_count} chars)"
-            if char_count
-            else f"{self._label} (empty)"
-        )
-        collapsed = self._format_content(f"{self._open_prefix}{label}", True)
-        self._on_collapse(collapsed, content.full)
 
 
 class StreamEventHandler:
@@ -331,26 +163,6 @@ class StreamEventHandler:
     def printed_tool_ids(self) -> set:
         return self._printed_tool_ids
 
-    def _format_content(
-        self, content: str, preserve_leading_newline: bool = False
-    ) -> str:
-        has_trailing_newline = content.endswith("\n")
-        if has_trailing_newline:
-            content = content[:-1]
-
-        if preserve_leading_newline:
-            if content.startswith("\n"):
-                result = "\n" + content[1:].replace("\n", f"\n{self._continuation}")
-            else:
-                result = "\n" + content.replace("\n", f"\n{self._continuation}")
-        else:
-            result = content.replace("\n", f"\n{self._continuation}")
-
-        if has_trailing_newline:
-            result += "\n"
-
-        return result
-
     def fprint(
         self,
         content: str,
@@ -359,26 +171,6 @@ class StreamEventHandler:
     ):
         result = self._format_content(content, preserve_leading_newline)
         return self._print_fn(result, kind)
-
-    def _print_toggle_line(
-        self,
-        collapsed: str,
-        full: str,
-        preserve_leading_newline: bool = False,
-        kind: PrintKind = "tool_call",
-    ):
-        """Print a line that may later be expanded, when a recorder is wired;
-        otherwise print `collapsed`."""
-        if self._tool_block_recorder is not None and collapsed != full:
-            formatted_collapsed = self._format_content(
-                collapsed, preserve_leading_newline
-            )
-            formatted_full = self._format_content(full, preserve_leading_newline)
-            self._tool_block_recorder(formatted_collapsed, formatted_full)
-            return
-        self.fprint(
-            collapsed, preserve_leading_newline=preserve_leading_newline, kind=kind
-        )
 
     async def __call__(self, event: "AgentStreamEvent"):
         # lazy: zrb internal (heavy via transitive)
@@ -408,52 +200,6 @@ class StreamEventHandler:
 
         if not skip_prefix_update:
             self._event_prefix = f"\n{self._indentation}"
-
-    def _update_tool_prepare(self, tool_call_id: str, text: str) -> None:
-        """Print/replace `tool_call_id`'s own "Prepare tool parameters" line.
-
-        Keyed per tool call so interleaved argument streams of parallel calls
-        never overwrite each other's line.
-        """
-        if self._on_tool_prepare_update is None:
-            return
-        prefix = self._tool_prepare_prefix.get(tool_call_id, self._event_prefix)
-        formatted = self._format_content(
-            f"{prefix}{text}" if text else "", preserve_leading_newline=bool(text)
-        )
-        self._on_tool_prepare_update(tool_call_id, formatted)
-
-    def _settle_text(self) -> None:
-        """End an open text block as an intermediate one.
-
-        Text a following part closes is prose written before a tool call, not
-        the turn's answer — `handle_run_result` closes that one — so the block
-        is settled rather than collapsed: the UI renders it in full where the
-        streamed copy was, and the run's answer is still rendered once at the
-        end.
-        """
-        self._flush_text()
-        source = self._text.settle()
-        if source and self._on_text_settle is not None:
-            # The column is not passed here: a UI learns it once, through
-            # `set_stream_indentation`, so this hook keeps the one-argument
-            # contract `llm-custom-ui.md` documents.
-            self._on_text_settle(source)
-
-    def _flush_text(self) -> None:
-        """Print what the end of a piece held back, as the block closes.
-
-        The splitter holds a trailing `<spo` in case the next piece completes
-        `<spoken>`; there is no next piece here, so it was prose after all.
-        """
-        shown = self._spoken.flush()[0]
-        if shown and self._text.is_open:
-            self._text.stream(shown, preserve_leading_newline=False)
-
-    def _shown(self, content: str) -> str:
-        """*content* as the screen shows it: without the `<spoken>` markers,
-        which belong to the ear alone."""
-        return self._spoken.feed(content)[0]
 
     def handle_part_start(self, event: "PartStartEvent") -> bool:
         # lazy: zrb internal (heavy via transitive)
@@ -544,24 +290,6 @@ class StreamEventHandler:
         self._was_tool_call_delta = False
         self._was_tool_call_start = False
         return False
-
-    def _is_response_opening(self, event: "PartStartEvent") -> bool:
-        """Whether a part start begins a model response rather than naming a
-        call that is already streaming.
-
-        A response has one part index zero, so a start there is a new response —
-        except for a tool call whose own arguments were the last thing streamed:
-        pydantic-ai emits a start at an index it already started when a call's
-        arguments finish before its name arrives, which is the same response.
-        """
-        # lazy: zrb internal (heavy via transitive)
-        from zrb.llm.engine.agent.types import ToolCallPart
-
-        if event.index != 0:
-            return False
-        if isinstance(event.part, ToolCallPart):
-            return not self._was_tool_call_delta
-        return True
 
     def handle_part_delta(self, event: "PartDeltaEvent"):
         # lazy: zrb internal (heavy via transitive)
@@ -681,35 +409,6 @@ class StreamEventHandler:
             self._print_toggle_line(collapsed, full, preserve_leading_newline=True)
         self._was_tool_call_delta = False
 
-    def _render_structured_body(self, event: "AgentRunResultEvent") -> None:
-        """Show the structured reply's body in the streamed copy.
-
-        The output tool's parts are hidden while they stream, so without this
-        the run ends having shown no answer at all. The durable copy is still
-        appended by the UI; this is the echo that folds into it.
-        """
-        result = getattr(event.result, "output", None)
-        if not isinstance(result, SpokenReply):
-            return
-        body = result.body.strip()
-        if not body:
-            return
-        if not self._text.is_open:
-            self._text.open(self._event_prefix)
-            self._spoken.reset()
-            marker = "💬 "
-        else:
-            marker = ""
-        # A structured reply's body carries no marker, so it is shown as it was
-        # written: through the splitter, a `<spoken>` the body quotes in prose
-        # would lose the tag here while the transcript kept it.
-        shown = body
-        self._text.stream(
-            f"{self._event_prefix}{marker}{shown}",
-            preserve_leading_newline=True,
-            source=shown,
-        )
-
     def handle_run_result(self, event: "AgentRunResultEvent"):
         # Clear any tool that never got a result event.
         if self._on_tool_call_end is not None:
@@ -742,6 +441,139 @@ class StreamEventHandler:
             kind="usage",
         )
         self._was_tool_call_delta = False
+
+    def _format_content(
+        self, content: str, preserve_leading_newline: bool = False
+    ) -> str:
+        has_trailing_newline = content.endswith("\n")
+        if has_trailing_newline:
+            content = content[:-1]
+
+        if preserve_leading_newline:
+            if content.startswith("\n"):
+                result = "\n" + content[1:].replace("\n", f"\n{self._continuation}")
+            else:
+                result = "\n" + content.replace("\n", f"\n{self._continuation}")
+        else:
+            result = content.replace("\n", f"\n{self._continuation}")
+
+        if has_trailing_newline:
+            result += "\n"
+
+        return result
+
+    def _print_toggle_line(
+        self,
+        collapsed: str,
+        full: str,
+        preserve_leading_newline: bool = False,
+        kind: PrintKind = "tool_call",
+    ):
+        """Print a line that may later be expanded, when a recorder is wired;
+        otherwise print `collapsed`."""
+        if self._tool_block_recorder is not None and collapsed != full:
+            formatted_collapsed = self._format_content(
+                collapsed, preserve_leading_newline
+            )
+            formatted_full = self._format_content(full, preserve_leading_newline)
+            self._tool_block_recorder(formatted_collapsed, formatted_full)
+            return
+        self.fprint(
+            collapsed, preserve_leading_newline=preserve_leading_newline, kind=kind
+        )
+
+    def _update_tool_prepare(self, tool_call_id: str, text: str) -> None:
+        """Print/replace `tool_call_id`'s own "Prepare tool parameters" line.
+
+        Keyed per tool call so interleaved argument streams of parallel calls
+        never overwrite each other's line.
+        """
+        if self._on_tool_prepare_update is None:
+            return
+        prefix = self._tool_prepare_prefix.get(tool_call_id, self._event_prefix)
+        formatted = self._format_content(
+            f"{prefix}{text}" if text else "", preserve_leading_newline=bool(text)
+        )
+        self._on_tool_prepare_update(tool_call_id, formatted)
+
+    def _settle_text(self) -> None:
+        """End an open text block as an intermediate one.
+
+        Text a following part closes is prose written before a tool call, not
+        the turn's answer — `handle_run_result` closes that one — so the block
+        is settled rather than collapsed: the UI renders it in full where the
+        streamed copy was, and the run's answer is still rendered once at the
+        end.
+        """
+        self._flush_text()
+        source = self._text.settle()
+        if source and self._on_text_settle is not None:
+            # The column is not passed here: a UI learns it once, through
+            # `set_stream_indentation`, so this hook keeps the one-argument
+            # contract `llm-custom-ui.md` documents.
+            self._on_text_settle(source)
+
+    def _flush_text(self) -> None:
+        """Print what the end of a piece held back, as the block closes.
+
+        The splitter holds a trailing `<spo` in case the next piece completes
+        `<spoken>`; there is no next piece here, so it was prose after all.
+        """
+        shown = self._spoken.flush()[0]
+        if shown and self._text.is_open:
+            self._text.stream(shown, preserve_leading_newline=False)
+
+    def _shown(self, content: str) -> str:
+        """*content* as the screen shows it: without the `<spoken>` markers,
+        which belong to the ear alone."""
+        return self._spoken.feed(content)[0]
+
+    def _is_response_opening(self, event: "PartStartEvent") -> bool:
+        """Whether a part start begins a model response rather than naming a
+        call that is already streaming.
+
+        A response has one part index zero, so a start there is a new response —
+        except for a tool call whose own arguments were the last thing streamed:
+        pydantic-ai emits a start at an index it already started when a call's
+        arguments finish before its name arrives, which is the same response.
+        """
+        # lazy: zrb internal (heavy via transitive)
+        from zrb.llm.engine.agent.types import ToolCallPart
+
+        if event.index != 0:
+            return False
+        if isinstance(event.part, ToolCallPart):
+            return not self._was_tool_call_delta
+        return True
+
+    def _render_structured_body(self, event: "AgentRunResultEvent") -> None:
+        """Show the structured reply's body in the streamed copy.
+
+        The output tool's parts are hidden while they stream, so without this
+        the run ends having shown no answer at all. The durable copy is still
+        appended by the UI; this is the echo that folds into it.
+        """
+        result = getattr(event.result, "output", None)
+        if not isinstance(result, SpokenReply):
+            return
+        body = result.body.strip()
+        if not body:
+            return
+        if not self._text.is_open:
+            self._text.open(self._event_prefix)
+            self._spoken.reset()
+            marker = "💬 "
+        else:
+            marker = ""
+        # A structured reply's body carries no marker, so it is shown as it was
+        # written: through the splitter, a `<spoken>` the body quotes in prose
+        # would lose the tag here while the transcript kept it.
+        shown = body
+        self._text.stream(
+            f"{self._event_prefix}{marker}{shown}",
+            preserve_leading_newline=True,
+            source=shown,
+        )
 
 
 def create_event_handler(
@@ -815,18 +647,6 @@ def create_event_handler(
     )
 
 
-def _last_request_usage(result: Any) -> Any:
-    """The last `ModelResponse`'s per-request usage = current context size.
-
-    `RunUsage` sums the whole run, so it cannot report window occupancy.
-    """
-    for message in reversed(result.all_messages()):
-        usage = getattr(message, "usage", None)
-        if usage is not None:
-            return usage
-    return None
-
-
 def get_event_part_args(
     event: "AgentStreamEvent | ToolCallEvent", full: bool = False
 ) -> Any:
@@ -852,3 +672,15 @@ def get_event_part_content(event: "AgentStreamEvent") -> str:
     if hasattr(part, "content"):
         return getattr(part, "content")
     return ""
+
+
+def _last_request_usage(result: Any) -> Any:
+    """The last `ModelResponse`'s per-request usage = current context size.
+
+    `RunUsage` sums the whole run, so it cannot report window occupancy.
+    """
+    for message in reversed(result.all_messages()):
+        usage = getattr(message, "usage", None)
+        if usage is not None:
+            return usage
+    return None

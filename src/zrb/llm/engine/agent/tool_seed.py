@@ -160,10 +160,10 @@ def seed_tool_factories() -> tuple[list, list]:
                 Tool(enter_plan_mode, defer_loading=False),
                 Tool(exit_plan_mode, defer_loading=False),
             ]
-            if _resolve_interactive(ctx)
+            if _is_interactive(ctx)
             else []
         ),
-        lambda ctx: [ask_user_question] if _resolve_interactive(ctx) else [],
+        lambda ctx: [ask_user_question] if _is_interactive(ctx) else [],
         # A factory so toggling LLM_TOOL_SPILL_ENABLED via /config applies next run.
         lambda ctx: [read_tool_result] if CFG.LLM_TOOL_SPILL_ENABLED else [],
         # Memory: three tools, none deferred. A schema behind `search_tools` asks
@@ -208,7 +208,7 @@ def seed_tool_factories() -> tuple[list, list]:
     return factories, toolset_factories
 
 
-def _resolve_interactive(ctx: "AnyContext") -> bool:
+def _is_interactive(ctx: "AnyContext") -> bool:
     """Interactivity from ``ctx.input.interactive``, else the ``interactive_mode`` ContextVar."""
     val = getattr(getattr(ctx, "input", None), "interactive", None)
     if isinstance(val, bool):

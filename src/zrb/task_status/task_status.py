@@ -33,9 +33,6 @@ class TaskStatus:
     def reset_history(self):
         self._history = []
 
-    def _record(self, status: str):
-        self._history.append((status, datetime.datetime.now()))
-
     def reset(self):
         self._is_started = False
         self._is_ready = False
@@ -117,3 +114,6 @@ class TaskStatus:
     @property
     def history(self):
         return self._history
+
+    def _record(self, status: str):
+        self._history.append((status, datetime.datetime.now()))

@@ -100,26 +100,6 @@ def is_about_the_subject(query: str, hit: Hit) -> bool:
     return any(_is_word_in(word, surface) for word in wanted for surface in surfaces)
 
 
-def _word_pattern(word: str) -> re.Pattern[str]:
-    """*word* as a pattern that matches it whole, for reuse across a scoring pass.
-
-    Compiling once and searching many times is what lets the ranker hold the same
-    rule as the filter below without making a search slower than the turn it
-    serves: a store of a thousand facts is a thousand surfaces per term.
-    """
-    return re.compile(rf"(?<![0-9a-z]){re.escape(word)}(?![0-9a-z])")
-
-
-def _is_word_in(word: str, surface: str) -> bool:
-    """Whether *word* appears in *surface* as a word, not inside a longer one.
-
-    A plain substring test would read `api` out of `capital` and `db` out of
-    `redbrick`. That is tolerable for a search the model asked for and wrong for
-    a cue it did not: an unasked claim spends context and can steer the turn.
-    """
-    return _word_pattern(word).search(surface) is not None
-
-
 def terms(query: str) -> list[str]:
     """The distinct words of *query* that could name a subject.
 
@@ -194,6 +174,26 @@ def suggest(query: str, limit: int = MAX_SUGGESTIONS) -> list[str]:
             scored.append((-shared, fact.id))
     scored.sort()
     return [fact_id for _shared, fact_id in scored[:limit]]
+
+
+def _word_pattern(word: str) -> re.Pattern[str]:
+    """*word* as a pattern that matches it whole, for reuse across a scoring pass.
+
+    Compiling once and searching many times is what lets the ranker hold the same
+    rule as the filter below without making a search slower than the turn it
+    serves: a store of a thousand facts is a thousand surfaces per term.
+    """
+    return re.compile(rf"(?<![0-9a-z]){re.escape(word)}(?![0-9a-z])")
+
+
+def _is_word_in(word: str, surface: str) -> bool:
+    """Whether *word* appears in *surface* as a word, not inside a longer one.
+
+    A plain substring test would read `api` out of `capital` and `db` out of
+    `redbrick`. That is tolerable for a search the model asked for and wrong for
+    a cue it did not: an unasked claim spends context and can steer the turn.
+    """
+    return _word_pattern(word).search(surface) is not None
 
 
 def _fact_hits(

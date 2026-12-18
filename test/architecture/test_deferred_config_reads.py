@@ -1,4 +1,4 @@
-"""Guards against `CFG.X` being read at import time (R3, ADR-0090 Part 3).
+"""Guards against `CFG.X` being read at import time (R3, ADR-0082 Part 3).
 
 `zrb_init.py` is the primary configuration channel, and it loads *after*
 `zrb.builtin` (and everything else) has already been imported. A `CFG.X` read
@@ -81,6 +81,6 @@ def test_no_cfg_read_happens_at_import_time():
         "These CFG.* reads happen at import time, before zrb_init.py has "
         "loaded, so a user's CFG.X = ... assignment there is silently "
         "ignored. Wrap the read in a callable (lambda _: CFG.X) so "
-        "zrb_init.py can still change it — R3, ADR-0090 Part 3:\n"
+        "zrb_init.py can still change it — R3, ADR-0082 Part 3:\n"
         + "\n".join(violations)
     )

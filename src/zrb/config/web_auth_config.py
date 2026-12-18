@@ -52,10 +52,6 @@ class WebAuthConfig:
         )
         self._find_user_by_username = find_user_by_username
 
-    def _override_or(self, override: T | None, cfg_value: T) -> T:
-        """The constructor override if set, else the live `CFG` value."""
-        return override if override is not None else cfg_value
-
     @property
     def secret_key(self) -> str:
         return self._override_or(self._secret_key, CFG.WEB_SECRET_KEY)
@@ -219,6 +215,10 @@ class WebAuthConfig:
         if user is None:
             user = next((u for u in self.user_list if u.username == username), None)
         return user
+
+    def _override_or(self, override: T | None, cfg_value: T) -> T:
+        """The constructor override if set, else the live `CFG` value."""
+        return override if override is not None else cfg_value
 
 
 web_auth_config = WebAuthConfig()

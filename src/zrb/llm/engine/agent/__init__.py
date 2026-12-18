@@ -41,14 +41,13 @@ class _EngineAgentRunner:
     """The engine half of `zrb.llm.contracts.shared.agent_runner`, resolved on first call."""
 
     def create_agent(self, **kwargs: object) -> Agent:
-        # lazy: circular — this package is the lazy facade; importing the
-        # engine here would load pydantic_ai at package import.
+        # lazy: heavy third-party — defer loading pydantic_ai until first agent call.
         from zrb.llm.engine.agent.common import create_agent
 
         return cast("Callable[..., Agent]", create_agent)(**kwargs)
 
     async def run_agent(self, **kwargs: object) -> tuple[object, list[object]]:
-        # lazy: circular — the runner imports this package.
+        # lazy: heavy third-party — defer loading pydantic_ai until first agent call.
         from zrb.llm.engine.agent.run.runner import run_agent
 
         return await cast(

@@ -62,62 +62,6 @@ def edit_obj(obj: Any, key: str, val: str) -> Any:
     return set_obj_value(obj, key_parts, parsed_value)
 
 
-def _sanitize_obj(obj: Any) -> Any:
-    """Process a value for YAML conversion."""
-    if obj is None or isinstance(obj, (int, float, bool, str)):
-        return obj
-    if isinstance(obj, (list, tuple)):
-        return [_sanitize_obj(item) for item in obj if not _is_complex_obj(item)]
-    if isinstance(obj, dict):
-        return {k: _sanitize_obj(v) for k, v in obj.items() if not _is_complex_obj(v)}
-    if isinstance(obj, set):
-        return [
-            _sanitize_obj(item) for item in sorted(obj) if not _is_complex_obj(item)
-        ]
-    return None
-
-
-def _is_complex_obj(obj: Any) -> bool:
-    return obj is not None and not isinstance(
-        obj, (int, float, bool, str, list, tuple, dict, set)
-    )
-
-
-@cache
-def _multiline_dumper() -> type:
-    """A `yaml.Dumper` that renders multiline strings as blocks.
-
-    A subclass, so the representer does not leak into every other
-    `yaml.dump` in the process, as registering it on `yaml.Dumper` would.
-    """
-    # lazy: heavy third-party
-    import yaml
-
-    class MultilineDumper(yaml.Dumper):
-        pass
-
-    MultilineDumper.add_representer(str, _multiline_string_presenter)
-    return MultilineDumper
-
-
-def _multiline_string_presenter(dumper, data):
-    """Custom representer for multiline strings.
-
-    The value is passed through unchanged, and `|` is only a request: PyYAML
-    drops the block style for a quoted scalar by itself when the content cannot
-    survive a block losslessly (trailing spaces, a trailing tab). Rstripping and
-    rejoining the lines first would eat trailing whitespace and the final
-    newline of a value, which `yaml_dump` is also used to edit.
-    """
-    if "\n" in data:
-        return dumper.represent_scalar("tag:yaml.org,2002:str", data, style="|")
-    return dumper.represent_scalar("tag:yaml.org,2002:str", data)
-
-
-def _parse_key(key: str) -> list[str]:
-    return key.split(".")
-
-
 def load_yaml(value_str: str) -> Any:
     """Parse a string value using YAML rules."""
     # lazy: heavy third-party
@@ -186,3 +130,59 @@ def get_obj_value(obj: Any, keys: list[str]) -> Any:
         else:
             return None
     return current_val
+
+
+def _sanitize_obj(obj: Any) -> Any:
+    """Process a value for YAML conversion."""
+    if obj is None or isinstance(obj, (int, float, bool, str)):
+        return obj
+    if isinstance(obj, (list, tuple)):
+        return [_sanitize_obj(item) for item in obj if not _is_complex_obj(item)]
+    if isinstance(obj, dict):
+        return {k: _sanitize_obj(v) for k, v in obj.items() if not _is_complex_obj(v)}
+    if isinstance(obj, set):
+        return [
+            _sanitize_obj(item) for item in sorted(obj) if not _is_complex_obj(item)
+        ]
+    return None
+
+
+def _is_complex_obj(obj: Any) -> bool:
+    return obj is not None and not isinstance(
+        obj, (int, float, bool, str, list, tuple, dict, set)
+    )
+
+
+@cache
+def _multiline_dumper() -> type:
+    """A `yaml.Dumper` that renders multiline strings as blocks.
+
+    A subclass, so the representer does not leak into every other
+    `yaml.dump` in the process, as registering it on `yaml.Dumper` would.
+    """
+    # lazy: heavy third-party
+    import yaml
+
+    class MultilineDumper(yaml.Dumper):
+        pass
+
+    MultilineDumper.add_representer(str, _multiline_string_presenter)
+    return MultilineDumper
+
+
+def _multiline_string_presenter(dumper, data):
+    """Custom representer for multiline strings.
+
+    The value is passed through unchanged, and `|` is only a request: PyYAML
+    drops the block style for a quoted scalar by itself when the content cannot
+    survive a block losslessly (trailing spaces, a trailing tab). Rstripping and
+    rejoining the lines first would eat trailing whitespace and the final
+    newline of a value, which `yaml_dump` is also used to edit.
+    """
+    if "\n" in data:
+        return dumper.represent_scalar("tag:yaml.org,2002:str", data, style="|")
+    return dumper.represent_scalar("tag:yaml.org,2002:str", data)
+
+
+def _parse_key(key: str) -> list[str]:
+    return key.split(".")

@@ -318,11 +318,8 @@ def test_every_registered_tool_parameter_carries_a_description(monkeypatch):
     `Annotated[..., Field(description=...)]` on the parameter itself —
     pydantic-ai only binds docstring prose to a parameter's schema when it can
     parse a strict `Args:`-style block, so free-form prose (this codebase's
-    norm) silently produces an empty per-parameter description. ADR-0055
-    records this as the mechanism behind a model reusing an existing note slug
-    with nothing in the schema it was filling in warning that reuse overwrites.
-    This turns a missing description into a review-time failure instead of a
-    silent gap.
+    norm) silently produces an empty per-parameter description. This turns a
+    missing description into a review-time failure instead of a silent gap.
 
     Scoped to zrb's own tools (`zrb.llm.capabilities.tool.*`) — third-party MCP toolsets and
     the LSP-server tools (`zrb.llm.capabilities.lsp.tools`) aren't ours to annotate.

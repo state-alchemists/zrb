@@ -40,19 +40,6 @@ _LineState = tuple[frozenset[str], str, str]
 _INITIAL_STATE: _LineState = (frozenset(), "", "")
 
 
-def _build_style(attrs: set[str], fg: str, bg: str) -> str:
-    """Compose a space-joined prompt_toolkit style string.
-
-    Attributes are sorted so the same state always yields the same string.
-    """
-    parts = sorted(attrs)
-    if fg:
-        parts.append(fg)
-    if bg:
-        parts.append(bg)
-    return " ".join(parts)
-
-
 class CLIStyleLexer(Lexer):
     """Prompt_toolkit Lexer that parses ANSI escape codes into style tokens.
 
@@ -103,6 +90,19 @@ class CLIStyleLexer(Lexer):
         return starts
 
 
+def _create_style(attrs: set[str], fg: str, bg: str) -> str:
+    """Compose a space-joined prompt_toolkit style string.
+
+    Attributes are sorted so the same state always yields the same string.
+    """
+    parts = sorted(attrs)
+    if fg:
+        parts.append(fg)
+    if bg:
+        parts.append(bg)
+    return " ".join(parts)
+
+
 def _advance_state(line: str, state: _LineState) -> _LineState:
     """The style state in force after `line`, given the one it starts in."""
     if "\x1b" not in line and "\\033" not in line:
@@ -125,11 +125,11 @@ def _tokenize_line(line: str, state: _LineState) -> StyleAndTextTuples:
     for match in _ANSI_ESCAPE.finditer(line):
         start, end = match.span()
         if start > last_end:
-            tokens.append((_build_style(attrs, fg, bg), line[last_end:start]))
+            tokens.append((_create_style(attrs, fg, bg), line[last_end:start]))
         fg, bg = _apply_escape(match, attrs, fg, bg)
         last_end = end
     if last_end < len(line):
-        tokens.append((_build_style(attrs, fg, bg), line[last_end:]))
+        tokens.append((_create_style(attrs, fg, bg), line[last_end:]))
     return tokens
 
 

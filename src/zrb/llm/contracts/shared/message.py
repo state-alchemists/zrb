@@ -49,14 +49,6 @@ def ensure_alternating_roles(messages: list[Any]) -> list[Any]:
     return merged
 
 
-def _is_tool_call(part: object) -> bool:
-    """True when *part* is a tool call."""
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import ToolCallPart
-
-    return isinstance(part, ToolCallPart)
-
-
 def is_tool_return_part(part: object) -> bool:
     """True when *part* answers a tool call.
 
@@ -80,39 +72,6 @@ def is_tool_return_part(part: object) -> bool:
         and bool(getattr(part, "tool_name", None))
         and bool(getattr(part, "tool_call_id", None))
     )
-
-
-def _strip_orphaned_parts(
-    msg: "Any",
-    orphaned_ids: "set[str]",
-    matches: "Callable[[Any], bool]",
-    ensure_text: bool = False,
-) -> "Any | None":
-    """Return *msg* with parts matching *orphaned_ids* removed, or ``None`` if empty.
-
-    *matches* says which parts answer a call or make one — a predicate rather
-    than a type, because a legacy retry part has to be recognized by its kind.
-    When *ensure_text* is ``True`` and the result has no ``TextPart`` with
-    content, a ``TOOL_CALL_PLACEHOLDER`` text part is prepended so the message
-    stays valid.
-    """
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import TextPart
-
-    new_parts = [
-        p
-        for p in msg.parts
-        if not (matches(p) and getattr(p, "tool_call_id", None) in orphaned_ids)
-    ]
-    if not new_parts:
-        return None
-    if new_parts != list(msg.parts):
-        if ensure_text and not any(
-            isinstance(p, TextPart) and p.content for p in new_parts
-        ):
-            new_parts.insert(0, TextPart(content=TOOL_CALL_PLACEHOLDER))
-        return replace(msg, parts=new_parts)
-    return msg
 
 
 def sanitize_orphaned_tool_calls(messages: list[Any]) -> list[Any]:
@@ -244,6 +203,47 @@ def validate_tool_pair_integrity(messages: list[Any]) -> tuple[bool, list[str]]:
         ),
     ]
     return len(problems) == 0, problems
+
+
+def _is_tool_call(part: object) -> bool:
+    """True when *part* is a tool call."""
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.engine.agent.types import ToolCallPart
+
+    return isinstance(part, ToolCallPart)
+
+
+def _strip_orphaned_parts(
+    msg: "Any",
+    orphaned_ids: "set[str]",
+    matches: "Callable[[Any], bool]",
+    ensure_text: bool = False,
+) -> "Any | None":
+    """Return *msg* with parts matching *orphaned_ids* removed, or ``None`` if empty.
+
+    *matches* says which parts answer a call or make one — a predicate rather
+    than a type, because a legacy retry part has to be recognized by its kind.
+    When *ensure_text* is ``True`` and the result has no ``TextPart`` with
+    content, a ``TOOL_CALL_PLACEHOLDER`` text part is prepended so the message
+    stays valid.
+    """
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.engine.agent.types import TextPart
+
+    new_parts = [
+        p
+        for p in msg.parts
+        if not (matches(p) and getattr(p, "tool_call_id", None) in orphaned_ids)
+    ]
+    if not new_parts:
+        return None
+    if new_parts != list(msg.parts):
+        if ensure_text and not any(
+            isinstance(p, TextPart) and p.content for p in new_parts
+        ):
+            new_parts.insert(0, TextPart(content=TOOL_CALL_PLACEHOLDER))
+        return replace(msg, parts=new_parts)
+    return msg
 
 
 def _tool_call_ids(messages: list[object]) -> tuple[set[str], set[str]]:

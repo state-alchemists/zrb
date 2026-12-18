@@ -14,33 +14,33 @@ from zrb.llm.capabilities.hook.contracts.types import HookEvent, MatcherOperator
 logger = logging.getLogger(__name__)
 
 
-def _match_equals(value: object, matcher_value: object) -> bool:
+def _is_equal_match(value: object, matcher_value: object) -> bool:
     return value == matcher_value
 
 
-def _match_not_equals(value: object, matcher_value: object) -> bool:
+def _is_not_equal_match(value: object, matcher_value: object) -> bool:
     return value != matcher_value
 
 
-def _match_contains(value: object, matcher_value: object) -> bool:
+def _is_contains_match(value: object, matcher_value: object) -> bool:
     if not isinstance(value, str) or not isinstance(matcher_value, str):
         return False
     return matcher_value in value
 
 
-def _match_starts_with(value: object, matcher_value: object) -> bool:
+def _is_prefix_match(value: object, matcher_value: object) -> bool:
     if not isinstance(value, str) or not isinstance(matcher_value, str):
         return False
     return value.startswith(matcher_value)
 
 
-def _match_ends_with(value: object, matcher_value: object) -> bool:
+def _is_suffix_match(value: object, matcher_value: object) -> bool:
     if not isinstance(value, str) or not isinstance(matcher_value, str):
         return False
     return value.endswith(matcher_value)
 
 
-def _match_regex(value: object, matcher_value: object) -> bool:
+def _is_regex_match(value: object, matcher_value: object) -> bool:
     if not isinstance(value, str) or not isinstance(matcher_value, str):
         return False
     try:
@@ -50,20 +50,20 @@ def _match_regex(value: object, matcher_value: object) -> bool:
         return False
 
 
-def _match_glob(value: object, matcher_value: object) -> bool:
+def _is_glob_match(value: object, matcher_value: object) -> bool:
     if not isinstance(value, str) or not isinstance(matcher_value, str):
         return False
     return fnmatch.fnmatch(value, matcher_value)
 
 
 MATCHER_OPERATORS: dict[MatcherOperator, Callable[[object, object], bool]] = {
-    MatcherOperator.EQUALS: _match_equals,
-    MatcherOperator.NOT_EQUALS: _match_not_equals,
-    MatcherOperator.CONTAINS: _match_contains,
-    MatcherOperator.STARTS_WITH: _match_starts_with,
-    MatcherOperator.ENDS_WITH: _match_ends_with,
-    MatcherOperator.REGEX: _match_regex,
-    MatcherOperator.GLOB: _match_glob,
+    MatcherOperator.EQUALS: _is_equal_match,
+    MatcherOperator.NOT_EQUALS: _is_not_equal_match,
+    MatcherOperator.CONTAINS: _is_contains_match,
+    MatcherOperator.STARTS_WITH: _is_prefix_match,
+    MatcherOperator.ENDS_WITH: _is_suffix_match,
+    MatcherOperator.REGEX: _is_regex_match,
+    MatcherOperator.GLOB: _is_glob_match,
 }
 
 

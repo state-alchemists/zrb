@@ -20,6 +20,7 @@ The agent's tools and what feeds them: web search, hooks, skill and agent discov
 - [LSP Server Selection](#lsp-server-selection)
 - [Git Worktrees](#git-worktrees)
 - [Shell Command Judge](#shell-command-judge)
+- [Restricting the Toolbox (`ZRB_LLM_TOOLS`)](#restricting-the-toolbox-zrb_llm_tools)
 - [Sandbox Configuration](#sandbox-configuration)
 
 ---
@@ -67,7 +68,7 @@ Free; reads the Google News RSS feed. No API key, Docker, or configuration neede
 
 Every redirect hop is re-checked the same way, because a public URL can bounce a fetcher inward. The HTTP path follows at most five redirects by hand, validating each `Location`; the browser aborts any main-frame, iframe or subresource request whose URL fails the guard. Every browser request is checked on its own — a host that passed once is not remembered.
 
-By default `WebFetch` does not use the browser. Chromium resolves hostnames with its own resolver, so the address the guard validated is not necessarily the address Chromium connects to; a separate lookup between validation and connection is a DNS-rebinding window. The public-only path resolves each hop once and pins the connection to that address: the `Host` header and TLS SNI/certificate verification still name the URL's hostname, and every redirect hop is validated and pinned again. The plain-HTTP path connects directly, so an HTTP proxy in the environment is not used for it. With `ZRB_LLM_WEB_ALLOW_PRIVATE_HOSTS=on`, private destinations are intentional, so the Playwright page is used again for JavaScript-rendered pages. Chromium is pointed at a loopback CONNECT proxy; the proxy resolves each request target, refuses a non-public answer unless `ZRB_LLM_WEB_ALLOW_PRIVATE_HOSTS=on`, tries the addresses in turn, and tunnels the browser's bytes to the socket it opened. Chromium never resolves the name, so the check-then-connect gap closes while rendering still works. The per-request `page.route` guard stays as a second layer.
+By default `WebFetch` does not launch Chromium: its public-only path uses IP-pinned plain HTTP, resolving each hop once and pinning the connection to the validated address (while keeping the `Host` header and TLS SNI/certificate verification bound to the URL's hostname, and validating and pinning every redirect hop again). That eliminates DNS-rebinding windows without browser overhead, and connects directly without honoring an HTTP proxy in the environment. When `ZRB_LLM_WEB_ALLOW_PRIVATE_HOSTS=on`, private destinations are explicitly permitted and `WebFetch` uses headless Playwright Chromium for JavaScript-rendered pages (falling back to plain HTTP if browser fetch fails): Chromium is routed through `PinnedProxy` (a loopback CONNECT proxy that resolves targets itself so Chromium's own resolver never decides the destination), backed by the per-request `page.route` guard as a second layer.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
@@ -223,13 +224,23 @@ CFG.LLM_SHELL_JUDGE_AUTO_APPROVE_ENABLED = "on"
 
 The judge answers `safe`, `caution`, `dangerous`, or `unknown`. Only `safe` — *with a reason*, since a bare `SAFE:` is read as `unknown` — may skip a prompt, and only when nothing above it in the [precedence chain](../llm/permission-policy.md#the-precedence-chain) said ask: a permission `ask` you wrote, a `PreToolUse` hook's `permissionDecision: "ask"`, and a call carrying `dangerously_skip_sandbox` all still reach a person however ordinary the command is. A judge that times out (20 seconds) or fails answers `unknown`, and the prompt then says the command went unjudged.
 
-It is **reasoning-blind** on purpose: it reads the command, the directory, whether the sandbox is off, and how many uncommitted files the repository holds. Not the conversation, not the assistant's own text. And it is not a security boundary — that is the [sandbox](llm-tools.md#sandbox-configuration); this is a prompt filter that fails closed. [ADR-0141](../adr/adr-0141.md) records the placement and the reasoning.
+It is **reasoning-blind** on purpose: it reads the command, the directory, whether the sandbox is off, and how many uncommitted files the repository holds. Not the conversation, not the assistant's own text. And it is not a security boundary — that is the [sandbox](llm-tools.md#sandbox-configuration); this is a prompt filter that fails closed. [ADR-0111](../adr/adr-0111.md) records the placement and the reasoning.
 
 Its spend shows in `/usage` as the `shell_judge` row of *Who spent it*. The prompt it produces is in [Customizing Tool Approval](../llm/tool-approval.md).
 
 Inside a conversation, `/judge` (`ZRB_LLM_UI_COMMAND_JUDGE`) switches the first knob for that session, and `/judge on` / `/judge off` names the state. It cannot reach the second: a switch that lets a verdict skip the prompt removes a person from the loop, and that is a deployment's decision rather than a keystroke's. The choice is obeyed by the next judged command, including one inside a turn already running, and it leaves both settings as the deployment wrote them — a second session in the same process keeps its own.
 
 When a verdict skips the prompt, the `PermissionRequest` hook never fires. Nothing is being asked, and a hook that announces the prompt — the speech feature reads it aloud — would be describing a question nobody will answer. The judge settles before that event for exactly this reason, so a `safe` command reaches a hook only when some other level has already decided a person has to be asked.
+
+## Restricting the Toolbox (`ZRB_LLM_TOOLS`)
+
+`ZRB_LLM_TOOLS` is the env twin of `tool_registry`: a **name allowlist** of static tools. Empty (default) means all built-in + registered tools.
+
+```bash
+export ZRB_LLM_TOOLS="Shell,Read,Write,Grep,Glob,TodoWrite"
+```
+
+Names are the PascalCase tool names (the `Tool` column in [Built-in LLM Tools](../llm/extending-the-llm.md#built-in-llm-tools)). Per-run factory and toolset tools have no static name, so they are not filtered. To add or drop individual tools, use `tool_registry` in `zrb_init.py`; see [LLM Component Collections](./llm-collections.md).
 
 ## Sandbox Configuration
 

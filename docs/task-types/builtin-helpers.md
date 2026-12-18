@@ -2,7 +2,7 @@
 
 # Built-in Helper Tasks
 
-Zrb ships built-in tasks for common developer operations. By default (`CFG.BUILTIN_TASKS_ENABLED`, env var `ZRB_BUILTIN_TASKS_ENABLED`, is `on`), `import zrb` registers every built-in group. You can also import individual tasks and bind them to your own `cli` group.
+Zrb ships built-in tasks for common developer operations. Importing `zrb` itself is lazy and does not register built-in groups; the CLI entry point (`serve_cli`, when `CFG.BUILTIN_TASKS_ENABLED` / `ZRB_BUILTIN_TASKS_ENABLED` is `on`, the default) or an explicit `import zrb.builtin` registers them on `cli`. You can also import individual tasks and bind them to your own `cli` group.
 
 These are organized into conceptual modules within `zrb.builtin`.
 
@@ -80,7 +80,7 @@ target_inventory.add(
 | `➖ n/a` | The host has no `bash`/`nc` (TCP) or `curl` (HTTP); no Python is needed |
 | `❌ error` | The host never reported: SSH failed, the host timed out, or the command failed |
 
-One SSH session per host probes every selected target. See [ADR-0110](../adr/adr-0110.md).
+One SSH session per host probes every selected target. See [ADR-0098](../adr/adr-0098.md).
 
 ### ⚙️ Config (`config`)
 
@@ -150,6 +150,15 @@ AI assistant integration.
 |---------|-------------|
 | `zrb llm chat` (also available directly as `zrb chat`) | Start an interactive chat session with the configured LLM assistant |
 | `zrb llm please` (also available directly as `zrb please`) | Translate a natural-language request into a single shell command and copy it to the clipboard |
+| `zrb llm system-prompt` | Print the composed system prompt the assistant would receive to raw stdout (optional `--model`) |
+
+### 🧠 Memory (`memory`)
+
+Persistent memory utilities.
+
+| Command | Description |
+|---------|-------------|
+| `zrb memory migrate` | Read a legacy notes directory (`CFG.LLM_NOTES_DIR`) into the memory store without modifying the notes (`--dry_run=true` to preview counts) |
 
 ### 🔑 MD5 (`util md5`)
 
@@ -367,8 +376,9 @@ from zrb.builtin import encode_base64, git_commit, http_request
 | http | `from zrb.builtin import http_request` |
 | json | `from zrb.builtin import format_json` |
 | jwt | `from zrb.builtin import encode_jwt` |
-| llm | `from zrb.builtin import llm_chat` |
+| llm | `from zrb.builtin import llm_chat, system_prompt` |
 | md5 | `from zrb.builtin import hash_md5` |
+| memory | `from zrb.builtin import migrate_notes` |
 | number | `from zrb.builtin import convert_base` |
 | python | `from zrb.builtin import format_python_code` |
 | random | `from zrb.builtin import throw_dice` |

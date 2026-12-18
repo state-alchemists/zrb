@@ -90,13 +90,6 @@ class Cli(Group):
             self._print_run_command(run_command)
             self.print_conversation_name(node, session)
 
-    def _print_run_command(self, run_command: str):
-        print(
-            stylize_muted("To run again:"),
-            stylize_highlight(run_command),
-            file=sys.stderr,
-        )
-
     def print_conversation_name(self, task: AnyTask, session: Session | None):
         """Print conversation name if available in shared context."""
         try:
@@ -114,6 +107,22 @@ class Cli(Group):
                 )
         except (KeyError, AttributeError):
             pass  # Not an LLM chat task or no conversation name
+
+    def get_run_command_param(self, key: str, val: str) -> str:
+        """Format a single ``--key val`` CLI param, quoting `val` so the command
+        a reader copies runs the same value this run did.
+
+        The hint is printed to be copy-pasted, so a value like `a;b` or
+        `$(whoami)` has to survive the shell it is pasted into.
+        """
+        return f"--{key} {shell_quote(val)}"
+
+    def _print_run_command(self, run_command: str):
+        print(
+            stylize_muted("To run again:"),
+            stylize_highlight(run_command),
+            file=sys.stderr,
+        )
 
     def _get_run_command(
         self,
@@ -153,15 +162,6 @@ class Cli(Group):
             if key not in omitted
         ]
         return " ".join(parts)
-
-    def get_run_command_param(self, key: str, val: str) -> str:
-        """Format a single ``--key val`` CLI param, quoting `val` so the command
-        a reader copies runs the same value this run did.
-
-        The hint is printed to be copy-pasted, so a value like `a;b` or
-        `$(whoami)` has to survive the shell it is pasted into.
-        """
-        return f"--{key} {shell_quote(val)}"
 
     def _run_task(
         self, task: AnyTask, args: list[str], run_kwargs: dict[str, str]
@@ -246,16 +246,6 @@ class Cli(Group):
         return kwargs, residual_args
 
 
-def _is_value(arg: str) -> bool:
-    if not arg.startswith("-"):
-        return True
-    try:
-        float(arg)
-    except ValueError:
-        return False
-    return True
-
-
 cli = Cli()
 # The tree the task tools walk, registered where it is built: `zrb.llm` reads it
 # through `zrb.group.root_group` rather than importing this module.
@@ -300,3 +290,13 @@ async def start_server(_: AnyContext):
         )
     )
     await server.serve()
+
+
+def _is_value(arg: str) -> bool:
+    if not arg.startswith("-"):
+        return True
+    try:
+        float(arg)
+    except ValueError:
+        return False
+    return True

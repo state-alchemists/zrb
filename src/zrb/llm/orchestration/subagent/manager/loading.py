@@ -17,15 +17,6 @@ from zrb.util.markdown import get_first_heading
 _Default = TypeVar("_Default")
 
 
-def _as_str_list(raw: Any, default: _Default) -> "list[str] | _Default":
-    """Coerce a list or comma-separated frontmatter field to strings."""
-    if isinstance(raw, list):
-        return [str(item).strip() for item in raw if str(item).strip()]
-    if isinstance(raw, str):
-        return [item.strip() for item in raw.split(",") if item.strip()]
-    return default
-
-
 class SubAgentManagerLoading:
     """Filesystem walker and parsers for ``SubAgentManager``."""
 
@@ -39,13 +30,13 @@ class SubAgentManagerLoading:
             scan_files(
                 Path(directory),
                 max_depth,
-                self._on_file_found,
+                self._handle_agent_file_found,
                 self._ignore_dirs,
             )
         except Exception as e:
             CFG.LOGGER.debug(f"Failed to scan agent directory {directory}: {e}")
 
-    def _on_file_found(self, item: Path) -> None:
+    def _handle_agent_file_found(self, item: Path) -> None:
         full_path = str(item)
 
         if item.name == "AGENT.py" or item.name.endswith(".agent.py"):
@@ -155,3 +146,12 @@ class SubAgentManagerLoading:
             )
         except Exception as e:
             CFG.LOGGER.debug(f"Failed to load Markdown agent {full_path}: {e}")
+
+
+def _as_str_list(raw: Any, default: _Default) -> "list[str] | _Default":
+    """Coerce a list or comma-separated frontmatter field to strings."""
+    if isinstance(raw, list):
+        return [str(item).strip() for item in raw if str(item).strip()]
+    if isinstance(raw, str):
+        return [item.strip() for item in raw.split(",") if item.strip()]
+    return default

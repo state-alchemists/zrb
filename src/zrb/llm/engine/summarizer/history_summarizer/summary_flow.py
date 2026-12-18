@@ -62,7 +62,7 @@ from zrb.llm.engine.summarizer.history_summarizer.history_assembly import (
     _without_prior_summaries,
 )
 from zrb.llm.engine.summarizer.history_summarizer.summary_fitting import (
-    _build_summary_parts,
+    _create_summary_parts,
     _FittedSummary,
     _render_summary_content,
 )
@@ -196,7 +196,7 @@ async def summarize_history(
         )
         _print_split(messages, to_summarize, to_keep, llm_limiter)
         archive_path = verbatim_archive_path(session, history_dir)
-        fitted = await _build_summary_parts(
+        fitted = await _create_summary_parts(
             fork,
             summarizer_agent,
             llm_limiter,
@@ -205,7 +205,7 @@ async def summarize_history(
             spent=spent,
         )
         if fitted is None:
-            # Nothing fits the cap; _build_summary_parts said so.
+            # Nothing fits the cap; _create_summary_parts said so.
             return messages
         if not fitted.model_text:
             zrb_print(
@@ -224,59 +224,45 @@ async def summarize_history(
             structured_tail,
             llm_limiter,
         )
-        # Only now, with a summary that replaces the messages in hand: an
-        # archive written before a failed summarization would claim messages
-        # were replaced while they are still in the history. The kept tail joins
-        # it by the message only when rendering it to text lost something (a
-        # clipped tool result), and a still-unresolved call's trailing messages
-        # stay out because they remain in the history in native form.
-        kept_verbatim = to_keep[: len(to_keep) - len(structured_tail)]
-        archived = _without_prior_summaries(
-            _verbatim_prefix(to_summarize, messages, verbatim_source)
-            + _clipped_tail(kept_verbatim, len(to_keep), messages, verbatim_source)
+        return _archive_replaced_messages(
+            result=result,
+            fitted=fitted,
+            messages=messages,
+            to_summarize=to_summarize,
+            to_keep=to_keep,
+            verbatim_source=verbatim_source,
+            verbatim_tail_message=verbatim_tail_message,
+            structured_tail=structured_tail,
+            archive_path=archive_path,
+            llm_limiter=llm_limiter,
         )
-        if not archived:
-            # Nothing but prior summaries here, which the archive does not
-            # repeat: there is no file to point at.
-            return _without_archive_pointer(
-                fitted,
-                messages,
-                to_keep,
-                verbatim_tail_message,
-                structured_tail,
-                llm_limiter,
-            )
-        if not fitted.archive_note:
-            # The cap has room for the summary but not for the pointer beside it,
-            # and the pointer is the only record of where an archive went. A file
-            # nothing names is one the cleanup may delete while it is still the
-            # only copy of these messages, so the rule is the other way round:
-            # written only where a summary can point at it.
-            zrb_print(
-                stylize_warning(
-                    "  Warning: the archive pointer does not fit beside the "
-                    "summary, so the replaced messages were not archived; the "
-                    "summary is now their only copy."
-                ),
-                plain=True,
-            )
-            return result
-        # The size is counted on `archived`, the list the section renders, so
-        # the section's message and token counts describe the same messages.
-        written = archive_verbatim_history(
-            archived, path=archive_path, tokens=llm_limiter.count_tokens(archived)
-        )
-        if written is not None:
-            return result
-        # A pointer to a file nothing was written to would send the next turn
-        # after a path that is not there, so the block goes out without it.
-        zrb_print(
-            stylize_warning(
-                "  Warning: the verbatim archive could not be written; the summary "
-                "goes out without a pointer to it."
-            ),
-            plain=True,
-        )
+    except Exception as e:
+        zrb_print(stylize_error(f"  Error in summarize_history: {e}"), plain=True)
+        return messages
+    finally:
+        _record_compaction(spent, session_name, messages, started_at, compaction)
+
+
+def _archive_replaced_messages(
+    *,
+    result: "list[ModelMessage]",
+    fitted,
+    messages: "list[ModelMessage]",
+    to_summarize: "list[ModelMessage]",
+    to_keep: "list[ModelMessage]",
+    verbatim_source: "list[ModelMessage] | None",
+    verbatim_tail_message: "ModelMessage | None",
+    structured_tail: "list[ModelMessage]",
+    archive_path: str,
+    llm_limiter: "LLMLimiter",
+) -> "list[ModelMessage]":
+    """Archive replaced messages verbatim or strip the pointer when archiving fails."""
+    kept_verbatim = to_keep[: len(to_keep) - len(structured_tail)]
+    archived = _without_prior_summaries(
+        _verbatim_prefix(to_summarize, messages, verbatim_source)
+        + _clipped_tail(kept_verbatim, len(to_keep), messages, verbatim_source)
+    )
+    if not archived:
         return _without_archive_pointer(
             fitted,
             messages,
@@ -285,49 +271,36 @@ async def summarize_history(
             structured_tail,
             llm_limiter,
         )
-    except Exception as e:
-        zrb_print(stylize_error(f"  Error in summarize_history: {e}"), plain=True)
-        return messages
-    finally:
-        # Whatever the outcome, the calls were paid for: the summarizer reads the
-        # whole conversation before the cap can reject the result.
-        _record_compaction(spent, session_name, messages, started_at, compaction)
-
-
-def _configured_limits(
-    threshold: int | None, window: int | None, tail_ratio: float | None
-) -> "tuple[int, int, float]":
-    """The compaction's limits, each from its setting when the caller gave none."""
-    return (
-        (
-            CFG.LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD
-            if threshold is None
-            else threshold
+    if not fitted.archive_note:
+        zrb_print(
+            stylize_warning(
+                "  Warning: the archive pointer does not fit beside the "
+                "summary, so the replaced messages were not archived; the "
+                "summary is now their only copy."
+            ),
+            plain=True,
+        )
+        return result
+    written = archive_verbatim_history(
+        archived, path=archive_path, tokens=llm_limiter.count_tokens(archived)
+    )
+    if written is not None:
+        return result
+    zrb_print(
+        stylize_warning(
+            "  Warning: the verbatim archive could not be written; the summary "
+            "goes out without a pointer to it."
         ),
-        CFG.LLM_HISTORY_SUMMARIZATION_WINDOW if window is None else window,
-        CFG.LLM_HISTORY_TAIL_BUDGET_RATIO if tail_ratio is None else tail_ratio,
+        plain=True,
     )
-
-
-def _fork_or_defer(
-    messages: "list[ModelMessage]",
-    verbatim_source: "list[ModelMessage] | None",
-    summarizer_agent: Any,
-    session: str,
-    force: bool,
-) -> "tuple[RequestSnapshot | None, bool]":
-    """The request to fork and whether to compact regardless of the limits.
-
-    No request to fork defers the compaction; a forced one is remembered. With
-    one, a forced compaction this session deferred earlier runs now.
-    """
-    fork = find_compaction_fork(
-        messages, verbatim_source, getattr(summarizer_agent, "model", None)
+    return _without_archive_pointer(
+        fitted,
+        messages,
+        to_keep,
+        verbatim_tail_message,
+        structured_tail,
+        llm_limiter,
     )
-    if fork is None:
-        _defer_compaction(session, force)
-        return None, force
-    return fork, _should_run_deferred_compaction(session) or force
 
 
 def find_compaction_fork(
@@ -375,6 +348,60 @@ def find_compaction_fork(
 _deferred_compactions: set[str] = set()
 
 
+def is_compaction_deferred(session: str) -> bool:
+    """Whether *session* has a forced compaction waiting for its next fork."""
+    return session in _deferred_compactions
+
+
+def warn_forced_compaction(command: str, messages: int) -> None:
+    """Say a person asked for this compaction, since no limit answers for it.
+
+    The trigger's fire line only speaks for a threshold or a window; a typed
+    `/compress` reaches the summarizer without either, and a compaction that
+    appears in the log with no reason would read as one the trigger decided.
+    *command* is one of the configured `/compress` commands, never free text.
+    """
+    CFG.LOGGER.warning(
+        "Compaction forced by %s: %d messages in the history", command, messages
+    )
+
+
+def _configured_limits(
+    threshold: int | None, window: int | None, tail_ratio: float | None
+) -> "tuple[int, int, float]":
+    """The compaction's limits, each from its setting when the caller gave none."""
+    return (
+        (
+            CFG.LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD
+            if threshold is None
+            else threshold
+        ),
+        CFG.LLM_HISTORY_SUMMARIZATION_WINDOW if window is None else window,
+        CFG.LLM_HISTORY_TAIL_BUDGET_RATIO if tail_ratio is None else tail_ratio,
+    )
+
+
+def _fork_or_defer(
+    messages: "list[ModelMessage]",
+    verbatim_source: "list[ModelMessage] | None",
+    summarizer_agent: Any,
+    session: str,
+    force: bool,
+) -> "tuple[RequestSnapshot | None, bool]":
+    """The request to fork and whether to compact regardless of the limits.
+
+    No request to fork defers the compaction; a forced one is remembered. With
+    one, a forced compaction this session deferred earlier runs now.
+    """
+    fork = find_compaction_fork(
+        messages, verbatim_source, getattr(summarizer_agent, "model", None)
+    )
+    if fork is None:
+        _defer_compaction(session, force)
+        return None, force
+    return fork, _should_run_deferred_compaction(session) or force
+
+
 def _defer_compaction(session: str, force: bool) -> None:
     """Remember a forced compaction that found nothing to fork, and say so."""
     if not force:
@@ -396,11 +423,6 @@ def _should_run_deferred_compaction(session: str) -> bool:
         return False
     _deferred_compactions.discard(session)
     return True
-
-
-def is_compaction_deferred(session: str) -> bool:
-    """Whether *session* has a forced compaction waiting for its next fork."""
-    return session in _deferred_compactions
 
 
 def _record_compaction(
@@ -438,19 +460,6 @@ def _record_compaction(
             compaction.reason,
             len(messages),
         )
-
-
-def warn_forced_compaction(command: str, messages: int) -> None:
-    """Say a person asked for this compaction, since no limit answers for it.
-
-    The trigger's fire line only speaks for a threshold or a window; a typed
-    `/compress` reaches the summarizer without either, and a compaction that
-    appears in the log with no reason would read as one the trigger decided.
-    *command* is one of the configured `/compress` commands, never free text.
-    """
-    CFG.LOGGER.warning(
-        "Compaction forced by %s: %d messages in the history", command, messages
-    )
 
 
 def _usage_session(

@@ -37,26 +37,6 @@ __all__ = [
 _VENV_BIN_DIRS = ("bin", "Scripts")
 
 
-def _project_environment(root_path: str) -> dict[str, str] | None:
-    """zrb's environment with the project's `.venv` first on `PATH`, or None.
-
-    A Python server resolves imports against the `python` it finds on `PATH`.
-    zrb installed with pipx or uv carries its own interpreter, so without this
-    every import of the project under edit reads as unresolved.
-    """
-    venv_dir = os.path.join(root_path, ".venv")
-    for bin_name in _VENV_BIN_DIRS:
-        bin_dir = os.path.join(venv_dir, bin_name)
-        if os.path.isdir(bin_dir):
-            env = dict(os.environ)
-            env["PATH"] = os.pathsep.join(
-                part for part in (bin_dir, env.get("PATH", "")) if part
-            )
-            env["VIRTUAL_ENV"] = venv_dir
-            return env
-    return None
-
-
 class LSPServer(LSPServerOperations):
     """Manages communication with an LSP server process."""
 
@@ -202,6 +182,10 @@ class LSPServer(LSPServerOperations):
                     self.process = None
                     self.initialized = False
 
+    def path_to_uri(self, path: str) -> str:
+        """Convert file path to URI, matching the encoding used for lookups."""
+        return LSPProtocol.create_text_document_identifier(path)["uri"]
+
     async def _initialize(self) -> bool:
         """Send initialize request to the server."""
         params = JSONRPCMessage.create_request(
@@ -235,10 +219,6 @@ class LSPServer(LSPServerOperations):
         """Get next request ID."""
         self.request_id += 1
         return self.request_id
-
-    def path_to_uri(self, path: str) -> str:
-        """Convert file path to URI, matching the encoding used for lookups."""
-        return LSPProtocol.create_text_document_identifier(path)["uri"]
 
     async def _send_request_raw(self, message: str) -> dict | None:
         """Send a raw JSON-RPC request and wait for response."""
@@ -372,3 +352,23 @@ class LSPServer(LSPServerOperations):
             pass
         except Exception as e:
             zrb_print(f"  LSP message handling error: {e}", plain=True)
+
+
+def _project_environment(root_path: str) -> dict[str, str] | None:
+    """zrb's environment with the project's `.venv` first on `PATH`, or None.
+
+    A Python server resolves imports against the `python` it finds on `PATH`.
+    zrb installed with pipx or uv carries its own interpreter, so without this
+    every import of the project under edit reads as unresolved.
+    """
+    venv_dir = os.path.join(root_path, ".venv")
+    for bin_name in _VENV_BIN_DIRS:
+        bin_dir = os.path.join(venv_dir, bin_name)
+        if os.path.isdir(bin_dir):
+            env = dict(os.environ)
+            env["PATH"] = os.pathsep.join(
+                part for part in (bin_dir, env.get("PATH", "")) if part
+            )
+            env["VIRTUAL_ENV"] = venv_dir
+            return env
+    return None

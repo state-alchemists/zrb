@@ -208,6 +208,30 @@ class EmotionWorker:
                 )
             return self._request
 
+    def close(self) -> None:
+        """Stop the child without waiting for it to end; one already gone, and
+        one still loading, is nothing to do here.
+
+        The session's teardown calls this, and a child that does not answer
+        costs `_stop_child` its grace and then a terminate: that wait is the
+        stopping thread's, not the teardown's. A child that is loading its model
+        reads nothing from the pipe, so this cannot stop it: the wait is polled
+        (`_wait_for_ready`), sees the closed flag within `READY_POLL_SECONDS`,
+        and stops the child it started.
+        """
+        with self._state:
+            self._is_closed = True
+            process, connection = self._process, self._connection
+            self._process, self._connection, self._classify = None, None, None
+        if process is None and connection is None:
+            return
+        threading.Thread(
+            target=_stop_child,
+            args=(process, connection),
+            name="zrb-emotion-stop",
+            daemon=True,
+        ).start()
+
     def _wait_for_ready(self, connection: "Connection") -> "tuple[str, str]":
         """The child's first message: ``("ready", "")`` or ``("error", reason)``.
 
@@ -236,30 +260,6 @@ class EmotionWorker:
                     f"the emotion worker stopped while loading its model ({exc})"
                 ) from exc
             return str(reply[0]), str(reply[1])
-
-    def close(self) -> None:
-        """Stop the child without waiting for it to end; one already gone, and
-        one still loading, is nothing to do here.
-
-        The session's teardown calls this, and a child that does not answer
-        costs `_stop_child` its grace and then a terminate: that wait is the
-        stopping thread's, not the teardown's. A child that is loading its model
-        reads nothing from the pipe, so this cannot stop it: the wait is polled
-        (`_wait_for_ready`), sees the closed flag within `READY_POLL_SECONDS`,
-        and stops the child it started.
-        """
-        with self._state:
-            self._is_closed = True
-            process, connection = self._process, self._connection
-            self._process, self._connection, self._classify = None, None, None
-        if process is None and connection is None:
-            return
-        threading.Thread(
-            target=_stop_child,
-            args=(process, connection),
-            name="zrb-emotion-stop",
-            daemon=True,
-        ).start()
 
     def _request(self, samples: object) -> dict[str, list[object]]:
         """Send one clip to the child and wait for its verdict."""
@@ -325,6 +325,26 @@ class EmotionWorker:
         _stop_child(process, connection)
 
 
+class _ChildSaidError(RuntimeError):
+    """The child was alive and answered: it could not classify that clip."""
+
+
+def make_expendable() -> None:
+    """Say the OOM killer should pick this process, not the chat.
+
+    Linux only, and only where it may be written: a machine that does not allow
+    it leaves the process as ordinary as it was, which is what the debug line
+    says.
+    """
+    if not os.path.exists(OOM_SCORE_PATH):
+        return
+    try:
+        with open(OOM_SCORE_PATH, "w", encoding="utf-8") as score:
+            score.write("1000")
+    except OSError as exc:
+        logger.debug(f"Could not ask the OOM killer to pick this process: {exc}")
+
+
 def _spawn_child(repo: str) -> "tuple[BaseProcess, Connection]":
     """A started child process and this end of the pipe to it."""
     # spawn, not fork: the chat holds torch threads, and a forked child of a
@@ -335,10 +355,6 @@ def _spawn_child(repo: str) -> "tuple[BaseProcess, Connection]":
     process.start()
     child_connection.close()
     return process, parent_connection
-
-
-class _ChildSaidError(RuntimeError):
-    """The child was alive and answered: it could not classify that clip."""
 
 
 def _read_reply(reply: "tuple[str, object]") -> dict[str, list[object]]:
@@ -405,19 +421,3 @@ def _send_quietly(connection: "Connection", reply: "tuple[str, str]") -> None:
         connection.send(reply)
     except (EOFError, OSError):
         pass
-
-
-def make_expendable() -> None:
-    """Say the OOM killer should pick this process, not the chat.
-
-    Linux only, and only where it may be written: a machine that does not allow
-    it leaves the process as ordinary as it was, which is what the debug line
-    says.
-    """
-    if not os.path.exists(OOM_SCORE_PATH):
-        return
-    try:
-        with open(OOM_SCORE_PATH, "w", encoding="utf-8") as score:
-            score.write("1000")
-    except OSError as exc:
-        logger.debug(f"Could not ask the OOM killer to pick this process: {exc}")

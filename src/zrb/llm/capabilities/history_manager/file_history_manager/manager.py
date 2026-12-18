@@ -175,7 +175,7 @@ class FileHistoryManager(AnyHistoryManager):
             )
 
     def rename(self, conversation_name: str, new_name: str) -> None:
-        """Move one conversation's history file to *new_name* (ADR-0109).
+        """Move one conversation's history file to *new_name* (ADR-0097).
 
         Sub-agent transcripts stay where they are: they hang off the
         conversation's key, which a rename keeps. Timestamped backups stay

@@ -96,13 +96,6 @@ def tighten_once(
         )
 
 
-def _is_symlink(path: str) -> bool:
-    try:
-        return stat.S_ISLNK(os.lstat(path).st_mode)
-    except OSError:
-        return False
-
-
 def reject_symlinked_ancestors(path: str) -> None:
     """Raise `PermissionError` if *path*, or its nearest *existing* ancestor,
     is a symlink or not a directory.
@@ -134,58 +127,6 @@ def reject_symlinked_ancestors(path: str) -> None:
         if not stat.S_ISDIR(info.st_mode):
             raise PermissionError(f"{current!r} exists and is not a directory.")
         return
-
-
-def _has_marker(directory: str) -> bool:
-    """Whether a marker this function can trust is already in place.
-
-    `lstat`, not `stat`: a symlink at the marker path must not read as a finished
-    migration, or the narrowing it stands for would be skipped. A regular file
-    only counts when it is ours (owner and mode match what `_write_marker`
-    creates) — anyone else's parent-writable plant fails one of those checks and
-    is treated as no marker at all.
-    """
-    try:
-        info = os.lstat(marker_path(directory))
-    except OSError:
-        return False
-    if not stat.S_ISREG(info.st_mode):
-        return False
-    return info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == FILE_MODE
-
-
-def _narrow_tree(directory: str) -> None:
-    """Walk *directory* without following symlinks, narrowing as it goes."""
-    for root, subdirs, files in os.walk(directory, followlinks=False):
-        for name in files:
-            _chmod(os.path.join(root, name), FILE_MODE)
-        for name in subdirs:
-            _chmod(os.path.join(root, name), DIR_MODE)
-    _chmod(directory, DIR_MODE)
-
-
-def _narrow_owned_entries(directory: str, owns_entry: "Callable[[str], bool]") -> None:
-    """Narrow the direct children of *directory* that `owns_entry` accepts by
-    name, leaving *directory* itself and everything it rejects untouched.
-
-    An accepted directory has its whole subtree narrowed (`_narrow_tree`): zrb
-    exclusively owns that namespace. An accepted file is narrowed on its own.
-    """
-    try:
-        entries = list(os.scandir(directory))
-    except OSError:
-        return
-    for entry in entries:
-        if not owns_entry(entry.name):
-            continue
-        try:
-            info = entry.stat(follow_symlinks=False)
-        except OSError:
-            continue
-        if stat.S_ISDIR(info.st_mode):
-            _narrow_tree(entry.path)
-        elif stat.S_ISREG(info.st_mode):
-            _chmod(entry.path, FILE_MODE)
 
 
 def makedirs_owner_only(path: str) -> None:
@@ -253,6 +194,65 @@ def write_text_owner_only(path: str, content: str) -> None:
         f.seek(0)
         f.truncate()
         f.write(content)
+
+
+def _is_symlink(path: str) -> bool:
+    try:
+        return stat.S_ISLNK(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def _has_marker(directory: str) -> bool:
+    """Whether a marker this function can trust is already in place.
+
+    `lstat`, not `stat`: a symlink at the marker path must not read as a finished
+    migration, or the narrowing it stands for would be skipped. A regular file
+    only counts when it is ours (owner and mode match what `_write_marker`
+    creates) — anyone else's parent-writable plant fails one of those checks and
+    is treated as no marker at all.
+    """
+    try:
+        info = os.lstat(marker_path(directory))
+    except OSError:
+        return False
+    if not stat.S_ISREG(info.st_mode):
+        return False
+    return info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == FILE_MODE
+
+
+def _narrow_tree(directory: str) -> None:
+    """Walk *directory* without following symlinks, narrowing as it goes."""
+    for root, subdirs, files in os.walk(directory, followlinks=False):
+        for name in files:
+            _chmod(os.path.join(root, name), FILE_MODE)
+        for name in subdirs:
+            _chmod(os.path.join(root, name), DIR_MODE)
+    _chmod(directory, DIR_MODE)
+
+
+def _narrow_owned_entries(directory: str, owns_entry: "Callable[[str], bool]") -> None:
+    """Narrow the direct children of *directory* that `owns_entry` accepts by
+    name, leaving *directory* itself and everything it rejects untouched.
+
+    An accepted directory has its whole subtree narrowed (`_narrow_tree`): zrb
+    exclusively owns that namespace. An accepted file is narrowed on its own.
+    """
+    try:
+        entries = list(os.scandir(directory))
+    except OSError:
+        return
+    for entry in entries:
+        if not owns_entry(entry.name):
+            continue
+        try:
+            info = entry.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        if stat.S_ISDIR(info.st_mode):
+            _narrow_tree(entry.path)
+        elif stat.S_ISREG(info.st_mode):
+            _chmod(entry.path, FILE_MODE)
 
 
 def _chmod(path: str, mode: int) -> None:

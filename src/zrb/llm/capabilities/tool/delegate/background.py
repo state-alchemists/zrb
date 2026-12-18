@@ -29,6 +29,7 @@ from zrb.llm.contracts.shared.ambient_state import (
     get_current_tool_session,
     get_session_ownership_key,
 )
+from zrb.llm.contracts.shared.in_flight_work import register_in_flight_checker
 from zrb.llm.contracts.shared.shell_cut import (
     WaitEnding,
     interrupted_notice,
@@ -131,13 +132,6 @@ class _BackgroundRegistry:
                 )
         return self.poll(handle)
 
-    def _consume(self, handle: str) -> tuple[asyncio.Task | None, BufferedUI | None]:
-        """Drop every record of *handle*; return its task and buffer."""
-        self._agent_names.pop(handle, None)
-        self._owners.pop(handle, None)
-        self._notified.discard(handle)
-        return self._tasks.pop(handle, None), self._buffers.pop(handle, None)
-
     async def cancel(self, handle: str) -> str:
         """Cancel an outstanding background agent and consume its handle."""
         task, _ = self._consume(handle)
@@ -211,6 +205,13 @@ class _BackgroundRegistry:
             if task is not None and not task.done():
                 task.cancel()
 
+    def _consume(self, handle: str) -> tuple[asyncio.Task | None, BufferedUI | None]:
+        """Drop every record of *handle*; return its task and buffer."""
+        self._agent_names.pop(handle, None)
+        self._owners.pop(handle, None)
+        self._notified.discard(handle)
+        return self._tasks.pop(handle, None), self._buffers.pop(handle, None)
+
 
 _registry = _BackgroundRegistry()
 
@@ -218,6 +219,14 @@ _registry = _BackgroundRegistry()
 def get_background_registry() -> _BackgroundRegistry:
     """Public accessor for the background-delegation registry."""
     return _registry
+
+
+register_in_flight_checker(
+    "delegate_background",
+    lambda: get_background_registry().has_live_handle(
+        get_session_ownership_key(get_current_tool_session())
+    ),
+)
 
 
 # A ContextVar isolates sessions: each chat session runs its own asyncio task.

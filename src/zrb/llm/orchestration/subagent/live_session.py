@@ -34,14 +34,6 @@ if TYPE_CHECKING:
     from zrb.llm.presentation.ui.buffered import BufferedUI
 
 
-def _current_task() -> "asyncio.Task | None":
-    """The task running this code, or None when there is no running loop."""
-    try:
-        return asyncio.current_task()
-    except RuntimeError:  # e.g. a synchronous caller of `mark_turn_finished`
-        return None
-
-
 @dataclass
 class LiveSubAgentSession:
     """One delegated sub-agent's live, in-memory conversation state."""
@@ -74,7 +66,7 @@ class LiveSubAgentSession:
     # Agent-originated messages in either direction, bounded by
     # `CFG.LLM_AGENT_MESSAGE_LIMIT` so two agents cannot answer each other forever.
     agent_messages_sent: int = 0
-    # A short topic from the small model (ADR-0109); empty until named, and
+    # A short topic from the small model (ADR-0097); empty until named, and
     # for a session restored from disk.
     title: str = ""
     # Saves the history after each continuation under the session's transcript
@@ -182,16 +174,6 @@ class LiveSubAgentSessionRegistry:
             # them queued until the next message happens to start one.
             self._start_continuation(entry)
 
-    def _start_continuation(self, entry: LiveSubAgentSession) -> None:
-        """Claim *entry* for a continuation and spawn it.
-
-        Called synchronously, before the task is scheduled, so two messages
-        arriving back to back cannot both see an idle session and double-spawn.
-        """
-        entry.state = "running"
-        entry.cancelled_by_human = False  # a fresh run, not a stale flag
-        entry.active_task = asyncio.ensure_future(_continue_live_session(entry))
-
     async def send_message(self, session_id: str, agent_id: str, text: str) -> bool:
         """Deliver *text* to the sub-agent *agent_id*: inject it live if its
         turn is currently in flight, otherwise queue it (starting a
@@ -223,7 +205,7 @@ class LiveSubAgentSessionRegistry:
     ) -> LiveSubAgentSession:
         """Register an idle session rebuilt from a saved transcript. It has no
         authority snapshot: a continuation runs under the permissions in force
-        when it starts, not ones granted in an earlier process (ADR-0109)."""
+        when it starts, not ones granted in an earlier process (ADR-0097)."""
         entry = LiveSubAgentSession(
             agent_id=agent_id,
             agent_name=agent_name,
@@ -323,6 +305,16 @@ class LiveSubAgentSessionRegistry:
         bucket"."""
         return len(self._sessions)
 
+    def _start_continuation(self, entry: LiveSubAgentSession) -> None:
+        """Claim *entry* for a continuation and spawn it.
+
+        Called synchronously, before the task is scheduled, so two messages
+        arriving back to back cannot both see an idle session and double-spawn.
+        """
+        entry.state = "running"
+        entry.cancelled_by_human = False  # a fresh run, not a stale flag
+        entry.active_task = asyncio.ensure_future(_continue_live_session(entry))
+
 
 live_subagent_session_registry = LiveSubAgentSessionRegistry()
 
@@ -330,7 +322,7 @@ _titling_tasks: set[asyncio.Task] = set()
 
 
 def start_titling(entry: LiveSubAgentSession, text: str) -> None:
-    """Give *entry* a short topic title from *text* in the background (ADR-0109).
+    """Give *entry* a short topic title from *text* in the background (ADR-0097).
     Silent when auto-naming is off or the model fails."""
     if not CFG.LLM_AUTO_NAME_ENABLED or not text.strip():
         return
@@ -357,6 +349,14 @@ def start_titling(entry: LiveSubAgentSession, text: str) -> None:
         return  # no loop to run it on
     _titling_tasks.add(task)
     task.add_done_callback(_titling_tasks.discard)
+
+
+def _current_task() -> "asyncio.Task | None":
+    """The task running this code, or None when there is no running loop."""
+    try:
+        return asyncio.current_task()
+    except RuntimeError:  # e.g. a synchronous caller of `mark_turn_finished`
+        return None
 
 
 async def _continue_live_session(entry: LiveSubAgentSession) -> None:

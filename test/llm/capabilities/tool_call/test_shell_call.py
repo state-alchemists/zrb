@@ -1,4 +1,4 @@
-"""What counts as a shell call, and where its command lives (ADR-0141).
+"""What counts as a shell call, and where its command lives (ADR-0111).
 
 The shape is shared: the approval formatter, the read-only auto-approve policy
 and the shell judge all have to recognise the same call, so the questions are

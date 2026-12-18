@@ -345,13 +345,11 @@ The deployment's key beats the value the hook ships with, because a built-in's m
 
 A timeout key is a positive whole number of seconds; zero, a negative or a non-number is reported under the key that carried it, like any other integer setting. Unset, each hook keeps the timeout it shipped with, so nothing changes until you set one. The judge has no key here: it already has `ZRB_LLM_FINISH_NUDGE_TIMEOUT` below.
 
-Raise the reviewer's timeout when you move it to a slower model. In a replay, the cheaper `mimo-v2.6-flash` took about 100 s on long turns, against the default 90 s, and timed out on 2 of 50 of them; a review that times out records nothing. The cost of a longer timeout is on quitting: shutdown waits for a pending agent hook up to that hook's own timeout before cancelling it, so a larger value makes quitting `zrb llm chat` wait longer while a review is still in flight.
+Raise `ZRB_LLM_HOOK_MEMORY_REVIEWER_TIMEOUT` when moving the reviewer to a slower model: a review that times out records nothing. The trade-off is shutdown latency: quitting `zrb llm chat` waits for an in-flight agent hook up to its own timeout before cancelling it.
 
 The request log (`request-*.jsonl`) names the model that answered, so a hook's row carries its own model and a cost report stays right.
 
-Thinking on or off changes a hook's behaviour a good deal: in one replay, turning thinking off made the reviewer write about 65% more often. Treat the switch as a setting to measure, not a free saving.
-
-On DeepSeek through Ollama, only off versus on changes anything. `low` and `high` produced the same thinking as the default in direct probes. Effort levels matter only for models whose API honours them, such as gpt-oss, OpenAI and Anthropic.
+Toggle `ZRB_LLM_HOOK_MEMORY_REVIEWER_THINKING` deliberately rather than assuming disabling thinking is a free saving, as changing thinking affects how aggressively the reviewer decides to write. Effort levels (`low`, `high`, etc.) take effect only on models and providers whose API honors them (such as OpenAI, Anthropic, and gpt-oss); models that only support on/off (such as DeepSeek via Ollama) ignore intermediate effort levels.
 
 If every name in `tools` fails to resolve — usually because their feature is off (e.g. the memory tools while `LLM_MEMORY_ENABLED` is `false`) — the hook skips its LLM call. A hook that wants no tools leaves `tools` empty and is unaffected.
 
@@ -380,6 +378,8 @@ After every completed turn, a small sub-agent reads that turn and writes what is
 - **A carried paragraph keeps the hour it already names;** only the new one takes the clock.
 - **It keeps the handover current**, but only when the state of play moved — a decision made, a thread opened or closed, a correction, a plan that shifted. A handover rewritten every turn becomes a log of the last turn, so a turn that only answered a question leaves it alone. It revises the day's `handover` without touching the day's `claim`.
 - **It is handed the loops that are still open** — the six newest, with a count of the rest, because the note carries one list and every line of it is paid for on every turn. This is the difference between "close the loop this turn finished" as a rule and as a decision: without that list, a reviewer can only close a loop it happens to search for a subject it has no reason to suspect is owed, so a thread finished across three turns is read by three turns and closed by none. A retired loop leaves the note, a loop past the six is still reachable by `SearchMemory`, and a claim's `retired_by` says whether the closing was the reviewer's or a conversation's.
+
+How an agent-type hook like this one is wired internally is traced in [LLM Chat Request Lifecycle](./llm-chat-lifecycle.md#tracing-an-agent-type-hook-the-memory-reviewer) (a contributor page).
 
 ### The event log
 
@@ -431,8 +431,6 @@ staging-ssh-port — Staging SSH is on port 2222.  [facts/staging-ssh-port.md] (
 - **Nothing already shown.** The claim ids the conversation has been given — by the block, by the delta, or by an earlier recall — are recorded in the session state, and a recalled claim joins that list, so a cue does not repeat itself turn after turn.
 - **The claim's own safety rules apply.** A claim whose text reads as an instruction is withheld exactly as it would be in a search result, and the block says its lines are data.
 - **No hook timeout**, because nothing here calls a model and the turn is waiting on it.
-
-How an agent-type hook like this one is wired internally is traced in [LLM Chat Request Lifecycle](./llm-chat-lifecycle.md#tracing-an-agent-type-hook-the-memory-reviewer) (a contributor page).
 
 ### The finish-nudge gate
 

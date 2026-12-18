@@ -101,7 +101,7 @@ Prose is one line per paragraph, with no wrapping at a fixed column. Markdown re
 
 Nothing enforces this. There is no reflow script and no CI gate, because a correct one is a Markdown block parser and the failures that come with getting it wrong are worse than a wrapped paragraph; the guard is a review comment. `docs/` was reflowed once so the tree starts from a consistent baseline.
 
-Two places stay out of scope, deliberately. `src/zrb/llm/contracts/shared/markdown/` is model-facing prompt text: its wording is pinned by ADR-0049 and its bytes are part of the cached prefix (ADR-0042), so a reformat there is a behaviour change, not a formatting one. Skill bodies and their companions under `src/zrb/llm_plugin/` are the same kind of text.
+Two places stay out of scope, deliberately. `src/zrb/llm/contracts/shared/markdown/` is model-facing prompt text: its wording is pinned by ADR-0046 and its bytes are part of the cached prefix (ADR-0039), so a reformat there is a behaviour change, not a formatting one. Skill bodies and their companions under `src/zrb/llm_plugin/` are the same kind of text.
 
 ---
 
@@ -138,7 +138,7 @@ Moved to [Context Propagation (Technical Specification)](../technical-specs/cont
 
 ## LLM History Sanitization Layer
 
-Moved to [LLM History Sanitization (Technical Specification)](../technical-specs/llm-history-sanitization.md): the provider inconsistencies, the four-step `sanitize_history()` pipeline, the retry fallbacks, and the pydantic-ai re-audit table.
+Moved to [LLM History Sanitization (Technical Specification)](../technical-specs/llm-history-sanitization.md): the provider inconsistencies, the three-step `sanitize_history()` pipeline, the retry fallbacks, and the pydantic-ai re-audit table.
 
 ---
 

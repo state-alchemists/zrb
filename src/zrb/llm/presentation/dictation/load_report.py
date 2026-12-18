@@ -3,7 +3,7 @@
 A transcriber or the emotion detector says it is loading a model through the
 *report* its `prepare` is handed. When it said so, a line of its own follows
 once the load ends: a check mark when it is ready, a warning when it failed,
-as the initial workspace snapshot's line does (ADR-0101). A model already
+as the initial workspace snapshot's line does (ADR-0089). A model already
 loaded says nothing, so nothing follows.
 """
 

@@ -1,4 +1,4 @@
-"""emotion2vec+ in a child process: the model's load spike lands there (ADR-0115).
+"""emotion2vec+ in a child process: the model's load spike lands there (ADR-0102).
 
 The child is a real process in production and a thread here, so what these
 cover is the protocol — start, ready, classify, a child that died — without
@@ -213,7 +213,7 @@ def test_a_clip_that_gets_no_answer_stops_the_child(in_threads):
 def test_the_emotion_load_takes_the_shared_slot_before_it_imports(monkeypatch):
     """funasr brings torch in with it, and that import is half the spike: the
     slot has to be held before it, or it stacks on the speech warm-up's load,
-    which is the memory that cost a chat its life (ADR-0115)."""
+    which is the memory that cost a chat its life (ADR-0102)."""
     events: list[str] = []
 
     @contextmanager
@@ -361,7 +361,7 @@ def test_a_closed_worker_starts_nothing_more(in_threads):
 def test_a_load_in_the_chat_waits_while_the_child_loads(in_threads):
     """The slot is a lock in the chat's process, and the child has a copy of its
     own: what serializes the two loads is the chat holding its slot from the
-    spawn until the child says it is ready (ADR-0115)."""
+    spawn until the child says it is ready (ADR-0102)."""
     loading = threading.Event()
     release = threading.Event()
     order: list[str] = []

@@ -155,6 +155,20 @@ class StreamedUtterance(Utterance):
         self._pump.daemon = True
         self._pump.start()
 
+    def stop(self) -> None:
+        super().stop()
+        shut_down_socket(self._source)
+
+    def cleanup(self) -> None:
+        pump = self._pump
+        if pump is None:  # never played; else the pump closes it
+            self._source.close()
+        else:  # the player may have quit before reading it all; stopping
+            # ends the read, and the pump does not report it as a failure
+            self.stop()
+            pump.join(_PUMP_JOIN_SECONDS)
+        super().cleanup()
+
     def _pump_into(self, process: "subprocess.Popen[bytes]") -> None:
         stdin = process.stdin
         try:
@@ -172,20 +186,6 @@ class StreamedUtterance(Utterance):
                         stream.close()
                 except OSError:
                     pass
-
-    def stop(self) -> None:
-        super().stop()
-        shut_down_socket(self._source)
-
-    def cleanup(self) -> None:
-        pump = self._pump
-        if pump is None:  # never played; else the pump closes it
-            self._source.close()
-        else:  # the player may have quit before reading it all; stopping
-            # ends the read, and the pump does not report it as a failure
-            self.stop()
-            pump.join(_PUMP_JOIN_SECONDS)
-        super().cleanup()
 
 
 _PUMP_JOIN_SECONDS = 1.0
@@ -214,18 +214,6 @@ def shut_down_socket(source: BinaryIO) -> None:
         _cancel_pending_io(handle)
 
 
-def _cancel_pending_io(handle: int) -> None:
-    """Abort a `recv` blocked on *handle*: unlike on POSIX, a shutdown does
-    not wake it on Windows, and closing the handle here would leave the
-    reader to close it again once the number may belong to another socket."""
-    # lazy: platform-only — `ctypes.windll` exists only on Windows, and
-    # loading ctypes costs import time the other platforms never use.
-    import ctypes
-
-    kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
-    kernel32.CancelIoEx(ctypes.c_void_p(handle), None)
-
-
 def create_streamed_wav_utterance(source: BinaryIO, wav_player: str = "") -> Utterance:
     """An utterance playing the WAV read from *source* as it arrives, when a
     player on PATH reads standard input; else, or with a *wav_player* (which
@@ -252,6 +240,18 @@ def create_wav_utterance(wav_bytes: bytes, wav_player: str = "") -> Utterance:
         os.unlink(path)
         raise
     return Utterance(player + [path], temp_path=path)
+
+
+def _cancel_pending_io(handle: int) -> None:
+    """Abort a `recv` blocked on *handle*: unlike on POSIX, a shutdown does
+    not wake it on Windows, and closing the handle here would leave the
+    reader to close it again once the number may belong to another socket."""
+    # lazy: platform-only — `ctypes.windll` exists only on Windows, and
+    # loading ctypes costs import time the other platforms never use.
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+    kernel32.CancelIoEx(ctypes.c_void_p(handle), None)
 
 
 def _find_wav_player() -> list[str]:

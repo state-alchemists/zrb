@@ -97,6 +97,14 @@ class TerminalApprovalChannel(AnyApprovalChannel):
         reason = truncate_chars(user_response, MAX_DENIAL_REASON_CHARS)
         return ApprovalResult(approved=False, message=f"User denied with: {reason}")
 
+    async def notify(
+        self,
+        message: str,
+        context: ApprovalContext | None = None,
+    ) -> None:
+        """Display notification to terminal."""
+        self._ui.append_to_output(f"  {message}")
+
     async def _handle_via_response_handler(
         self,
         handler: ToolCallHandler,
@@ -141,11 +149,3 @@ class TerminalApprovalChannel(AnyApprovalChannel):
 
         self._ui.append_to_output("  ✅ Approved with edited arguments.\n")
         return ApprovalResult(approved=True, override_args=new_args)
-
-    async def notify(
-        self,
-        message: str,
-        context: ApprovalContext | None = None,
-    ) -> None:
-        """Display notification to terminal."""
-        self._ui.append_to_output(f"  {message}")

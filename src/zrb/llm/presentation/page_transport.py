@@ -73,6 +73,18 @@ def get_page_transport() -> "AnyPageTransport | None":
     return _built_in
 
 
+def is_page_voice_selected() -> bool:
+    """Whether the voice this session speaks and hears belongs to a page rather
+    than to this machine's audio devices.
+
+    This is the question the player asks before it opens anything: an answer of
+    ``True`` means no local device and no player program, because either would
+    say the sentence in a second room.
+    """
+    transport = get_page_transport()
+    return transport is not None and not transport.is_local
+
+
 def _create_face_server_transport(url: str) -> "AnyPageTransport":
     """The built-in transport for *url*, imported where it is built.
 
@@ -86,18 +98,6 @@ def _create_face_server_transport(url: str) -> "AnyPageTransport":
     from zrb.llm.presentation.face_server_transport import FaceServerTransport
 
     return FaceServerTransport(url)
-
-
-def is_page_voice_selected() -> bool:
-    """Whether the voice this session speaks and hears belongs to a page rather
-    than to this machine's audio devices.
-
-    This is the question the player asks before it opens anything: an answer of
-    ``True`` means no local device and no player program, because either would
-    say the sentence in a second room.
-    """
-    transport = get_page_transport()
-    return transport is not None and not transport.is_local
 
 
 def _refuse_half_remote(transport: "AnyPageTransport") -> None:

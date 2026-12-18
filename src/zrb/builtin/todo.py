@@ -29,12 +29,6 @@ from zrb.util.todo.parser import (
 from zrb.util.todo.render import get_visual_todo_card, get_visual_todo_list
 
 
-def _load_todo_list(path: str) -> list[TodoTaskModel]:
-    if os.path.isfile(path):
-        return load_todo_list(path)
-    return []
-
-
 def _get_filter_input(allow_positional_parsing: bool = False) -> StrInput:
     return StrInput(
         name="filter",
@@ -273,24 +267,6 @@ def log_todo(ctx: AnyContext) -> str:
     )
 
 
-def _log_work_path(todo_task: TodoTaskModel) -> str:
-    """The work-log file of a cascaded task (its `id` is always set)."""
-    return os.path.join(CFG.TODO_DIR, "log-work", f"{todo_task.keyval['id']}.json")
-
-
-def _load_log_work(log_work_path: str) -> list[dict[str, Any]]:
-    if not os.path.isfile(log_work_path):
-        return []
-    return json.loads(read_file(log_work_path))
-
-
-def _get_start_work_time_str(stop_work_time_str: str, work_duration_str: str) -> str:
-    work_duration = parse_duration(work_duration_str)
-    stop_work_time = datetime.datetime.strptime(stop_work_time_str, "%Y-%m-%d %H:%M:%S")
-    start_work_time = stop_work_time - datetime.timedelta(seconds=work_duration)
-    return start_work_time.strftime("%Y-%m-%d %H:%M:%S")
-
-
 def _get_default_stop_work_time_str() -> str:
     return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -322,6 +298,30 @@ def edit_todo(ctx: AnyContext) -> str:
     write_file(todo_file_path, new_content)
     todo_list = load_todo_list(todo_file_path)
     return get_visual_todo_list(todo_list, filter=ctx.input.filter)
+
+
+def _load_todo_list(path: str) -> list[TodoTaskModel]:
+    if os.path.isfile(path):
+        return load_todo_list(path)
+    return []
+
+
+def _log_work_path(todo_task: TodoTaskModel) -> str:
+    """The work-log file of a cascaded task (its `id` is always set)."""
+    return os.path.join(CFG.TODO_DIR, "log-work", f"{todo_task.keyval['id']}.json")
+
+
+def _load_log_work(log_work_path: str) -> list[dict[str, Any]]:
+    if not os.path.isfile(log_work_path):
+        return []
+    return json.loads(read_file(log_work_path))
+
+
+def _get_start_work_time_str(stop_work_time_str: str, work_duration_str: str) -> str:
+    work_duration = parse_duration(work_duration_str)
+    stop_work_time = datetime.datetime.strptime(stop_work_time_str, "%Y-%m-%d %H:%M:%S")
+    start_work_time = stop_work_time - datetime.timedelta(seconds=work_duration)
+    return start_work_time.strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _get_todo_txt_content() -> str:

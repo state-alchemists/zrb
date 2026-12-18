@@ -19,7 +19,16 @@ from importlib.abc import Loader
 from types import ModuleType
 from typing import cast
 
-from zrb.context.any_context import zrb_print
+_error_printer: Callable[[str], None] = lambda message: print(
+    message, file=sys.stderr, flush=True
+)
+
+
+def register_load_error_printer(printer: Callable[[str], None]) -> None:
+    """Register how load failures are reported; called by `zrb.context.any_context`."""
+    global _error_printer
+    _error_printer = printer
+
 
 # A loaded file's declarations need a stable `__module__` for pickle, typing and
 # `inspect`, but its bare stem must not answer later imports. The identity below
@@ -64,23 +73,6 @@ def get_user_frames(
     return (outside[-1] if outside else raising), raising
 
 
-def _get_new_python_path(path_to_add: str) -> str:
-    current_python_path = os.environ.get("PYTHONPATH", "")
-    paths = current_python_path.split(os.pathsep) if current_python_path else []
-    if path_to_add not in paths:
-        return os.pathsep.join(paths + [path_to_add]) if paths else path_to_add
-    return current_python_path
-
-
-def _execute(run: Callable[[], object]) -> Exception | None:
-    """Run *run* and hand back whatever it raised, or None when it succeeded."""
-    try:
-        run()
-    except Exception as error:
-        return error
-    return None
-
-
 def load_module(name: str) -> ModuleType:
     return importlib.import_module(name)
 
@@ -117,7 +109,7 @@ def load_file(path: str, raise_on_error: bool = False) -> ModuleType | None:
     except Exception as e:
         if raise_on_error:
             raise
-        zrb_print(f"Error loading file {path}: {e}", plain=True)
+        _error_printer(f"Error loading file {path}: {e}")
         return None
 
 
@@ -159,8 +151,25 @@ def load_module_from_path(name: str, path: str) -> ModuleType | None:
     try:
         return _exec_module_file(name, path, keep_name=True)
     except Exception as e:
-        zrb_print(f"Error loading module {name} from {path}: {e}", plain=True)
+        _error_printer(f"Error loading module {name} from {path}: {e}")
         return None
+
+
+def _get_new_python_path(path_to_add: str) -> str:
+    current_python_path = os.environ.get("PYTHONPATH", "")
+    paths = current_python_path.split(os.pathsep) if current_python_path else []
+    if path_to_add not in paths:
+        return os.pathsep.join(paths + [path_to_add]) if paths else path_to_add
+    return current_python_path
+
+
+def _execute(run: Callable[[], object]) -> Exception | None:
+    """Run *run* and hand back whatever it raised, or None when it succeeded."""
+    try:
+        run()
+    except Exception as error:
+        return error
+    return None
 
 
 def _prepare_file(path: str) -> tuple[str, str]:

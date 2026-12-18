@@ -45,37 +45,6 @@ if TYPE_CHECKING:
     from zrb.llm.orchestration.task.chat.task import LLMChatTask
 
 
-def _subagent_archive_name(name: str) -> "Callable[[], str | None]":
-    """The archive key of a sub-agent run, resolved when compaction runs.
-
-    Keyed by the delegation it belongs to, so a resumed roster entry is a new
-    conversation. With no delegation in scope there is nothing to tell two runs
-    apart, so the name is left to the summarizer's opening-message key rather
-    than making every run of `name` append to one file.
-    """
-
-    def resolve() -> str | None:
-        session = get_current_tool_session()
-        return f"subagent-{session}-{name}" if session else None
-
-    return resolve
-
-
-def _has_fallback_configuration(definition: SubAgentDefinition) -> bool:
-    """Whether *definition* can build a usable agent without its factory.
-
-    A Python `get_agent` factory's definition often has an empty
-    `system_prompt` because the factory supplies the agent, but it may still
-    declare `tools` or `inherit_sections` that the fallback agent would use.
-    Only a definition with none of the three has nothing to fall back to.
-    """
-    return bool(
-        definition.system_prompt.strip()
-        or definition.tools
-        or definition.inherit_sections
-    )
-
-
 class SubAgentBuilding:
     """Builds a runnable sub-agent from a definition in the roster.
 
@@ -232,7 +201,7 @@ class SubAgentBuilding:
 
         # Sections named in the agent's ``inherit_sections`` frontmatter come
         # from the main agent's PromptManager; without it, only its own prompt.
-        inherited_prompt = self._build_inherited_prompt(
+        inherited_prompt = self._create_inherited_prompt(
             ctx, definition.inherit_sections, final_model
         )
 
@@ -251,7 +220,34 @@ class SubAgentBuilding:
             yolo=effective_yolo,
         )
 
-    def _build_inherited_prompt(
+    def get_tool_registry(self) -> "dict[str, Callable | Tool]":
+        """Static tools keyed by name, including the shared zrb tools.
+
+        The shared registry is resolved lazily on the first call, so the heavy
+        tool imports still stay off ``import zrb``. Manually registered tools
+        win name collisions with the shared set.
+        """
+        registry = dict(self._owner.tool_registry_overrides)
+        for tool in tool_registry.get_tools():
+            name = resolved_tool_name(tool)
+            if name is not None:
+                registry.setdefault(name, tool)
+        return registry
+
+    def get_tool_factories(
+        self,
+    ) -> "list[Callable[[AnyContext], Tool | ToolFuncEither | list[Tool | ToolFuncEither]]]":
+        """Config-gated tool factories (memory, plan-mode, skill, ...). Public
+        for the same reason as `get_tool_registry`."""
+        return self._owner.tool_factory_overrides
+
+    def get_all_toolsets(self, ctx: AnyContext) -> "list[AbstractToolset[None]]":
+        """All toolsets including those resolved from factories."""
+        return resolve_factory_items(
+            self._owner.toolset_overrides, self._owner.toolset_factory_overrides, ctx
+        )
+
+    def _create_inherited_prompt(
         self,
         ctx: AnyContext,
         inherit_sections: "list[str] | None",
@@ -296,29 +292,33 @@ class SubAgentBuilding:
             # inheritance so the sub-agent still runs.
             return ""
 
-    def get_tool_registry(self) -> "dict[str, Callable | Tool]":
-        """Static tools keyed by name, including the shared zrb tools.
 
-        The shared registry is resolved lazily on the first call, so the heavy
-        tool imports still stay off ``import zrb``. Manually registered tools
-        win name collisions with the shared set.
-        """
-        registry = dict(self._owner.tool_registry_overrides)
-        for tool in tool_registry.get_tools():
-            name = resolved_tool_name(tool)
-            if name is not None:
-                registry.setdefault(name, tool)
-        return registry
+def _subagent_archive_name(name: str) -> "Callable[[], str | None]":
+    """The archive key of a sub-agent run, resolved when compaction runs.
 
-    def get_tool_factories(
-        self,
-    ) -> "list[Callable[[AnyContext], Tool | ToolFuncEither | list[Tool | ToolFuncEither]]]":
-        """Config-gated tool factories (memory, plan-mode, skill, ...). Public
-        for the same reason as `get_tool_registry`."""
-        return self._owner.tool_factory_overrides
+    Keyed by the delegation it belongs to, so a resumed roster entry is a new
+    conversation. With no delegation in scope there is nothing to tell two runs
+    apart, so the name is left to the summarizer's opening-message key rather
+    than making every run of `name` append to one file.
+    """
 
-    def get_all_toolsets(self, ctx: AnyContext) -> "list[AbstractToolset[None]]":
-        """All toolsets including those resolved from factories."""
-        return resolve_factory_items(
-            self._owner.toolset_overrides, self._owner.toolset_factory_overrides, ctx
-        )
+    def resolve() -> str | None:
+        session = get_current_tool_session()
+        return f"subagent-{session}-{name}" if session else None
+
+    return resolve
+
+
+def _has_fallback_configuration(definition: SubAgentDefinition) -> bool:
+    """Whether *definition* can build a usable agent without its factory.
+
+    A Python `get_agent` factory's definition often has an empty
+    `system_prompt` because the factory supplies the agent, but it may still
+    declare `tools` or `inherit_sections` that the fallback agent would use.
+    Only a definition with none of the three has nothing to fall back to.
+    """
+    return bool(
+        definition.system_prompt.strip()
+        or definition.tools
+        or definition.inherit_sections
+    )

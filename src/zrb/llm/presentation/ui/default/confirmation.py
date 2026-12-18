@@ -38,6 +38,57 @@ class UIConfirmation:
         """Ask a structured multiple-choice question via the selection widget."""
         return await self._enqueue_request("", spec, agent_id)
 
+    def submit_user_answer(self, text: str) -> bool:
+        """Resolve the current prompt, normalizing matching choice labels."""
+        spec = self._ui.confirmation.current_spec
+        answer = _match_choice_label(spec, text) if spec is not None else text
+        return self._ui.resolve_current(answer, echo=answer + "\n")
+
+    def resolve_current(self, text: str, echo: str | None) -> bool:
+        """Resolve the active request with `text`; optionally echo to output."""
+        current = self._ui.confirmation.current
+        if current is None:
+            return False
+        # Cleared first, or the echo is held behind the buffered output.
+        self._ui.confirmation.current = None
+        if echo:
+            # Callers bake the trailing newline into `echo`.
+            self._ui.append_to_output(echo, end="")
+        if not current.done():
+            current.set_result(text)
+        self._ui.end_choice()
+        self._activate_next_confirmation()
+        return True
+
+    def cancel_pending_confirmations(self, flush: bool = True):
+        """Cancel pending confirmations; optionally flush buffered output first."""
+        if flush:
+            self._flush_confirmation_buffer()
+        for future, _, _, _ in self._ui.confirmation.queue:
+            if not future.done():
+                future.cancel()
+        self._ui.confirmation.queue.clear()
+        self._ui.confirmation.current = None
+        self._ui.end_choice()
+        self._restore_input_draft()
+
+    def handle_confirmation(self, event) -> bool:
+        buff = event.current_buffer
+        text = buff.text
+        viewing_agent_id = getattr(self._ui, "viewing_agent_id", None)
+        if viewing_agent_id is not None:
+            # In a sub-agent's view, answer only that agent's own request;
+            # with none pending, the text falls through as a chat message.
+            if self._resolve_for_agent(viewing_agent_id, text):
+                buff.reset()
+                return True
+            return False
+        if self._ui.confirmation.current is None:
+            return False
+        # Reset before resolving, which restores the stashed draft here.
+        buff.reset()
+        return self._ui.resolve_current(text, echo=text + "\n")
+
     async def _enqueue_request(
         self, prompt: str, spec: Any, agent_id: str | None = None
     ) -> str:
@@ -114,28 +165,6 @@ class UIConfirmation:
         buffer.text = text
         buffer.cursor_position = cursor
 
-    def submit_user_answer(self, text: str) -> bool:
-        """Resolve the current prompt, normalizing matching choice labels."""
-        spec = self._ui.confirmation.current_spec
-        answer = _match_choice_label(spec, text) if spec is not None else text
-        return self._ui.resolve_current(answer, echo=answer + "\n")
-
-    def resolve_current(self, text: str, echo: str | None) -> bool:
-        """Resolve the active request with `text`; optionally echo to output."""
-        current = self._ui.confirmation.current
-        if current is None:
-            return False
-        # Cleared first, or the echo is held behind the buffered output.
-        self._ui.confirmation.current = None
-        if echo:
-            # Callers bake the trailing newline into `echo`.
-            self._ui.append_to_output(echo, end="")
-        if not current.done():
-            current.set_result(text)
-        self._ui.end_choice()
-        self._activate_next_confirmation()
-        return True
-
     def _flush_confirmation_buffer(self):
         """Flush buffered main-agent output to the output window."""
         held = self._ui.confirmation.output_buffer
@@ -174,35 +203,6 @@ class UIConfirmation:
 
         # Refresh so the status bar reflects the new confirmation state.
         get_app().invalidate()
-
-    def cancel_pending_confirmations(self, flush: bool = True):
-        """Cancel pending confirmations; optionally flush buffered output first."""
-        if flush:
-            self._flush_confirmation_buffer()
-        for future, _, _, _ in self._ui.confirmation.queue:
-            if not future.done():
-                future.cancel()
-        self._ui.confirmation.queue.clear()
-        self._ui.confirmation.current = None
-        self._ui.end_choice()
-        self._restore_input_draft()
-
-    def handle_confirmation(self, event) -> bool:
-        buff = event.current_buffer
-        text = buff.text
-        viewing_agent_id = getattr(self._ui, "viewing_agent_id", None)
-        if viewing_agent_id is not None:
-            # In a sub-agent's view, answer only that agent's own request;
-            # with none pending, the text falls through as a chat message.
-            if self._resolve_for_agent(viewing_agent_id, text):
-                buff.reset()
-                return True
-            return False
-        if self._ui.confirmation.current is None:
-            return False
-        # Reset before resolving, which restores the stashed draft here.
-        buff.reset()
-        return self._ui.resolve_current(text, echo=text + "\n")
 
     def _resolve_for_agent(self, agent_id: str, text: str) -> bool:
         """Resolve `agent_id`'s own pending confirmation, if any.

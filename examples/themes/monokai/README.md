@@ -6,7 +6,7 @@ Demonstrates registering a **custom style theme** and selecting it with a single
 
 `zrb_init.py` calls `register_theme("monokai", {...})`. Registered themes are a **partial palette merged onto the built-in `dark` theme** — you only list the knobs you want to change, and every omitted knob keeps its `dark` value. This example omits `LLM_UI_STYLE_BOTTOM_TOOLBAR`, `CLI_COLOR_MUTED`, and all the `CLI_STYLE_*` knobs on purpose to show the inheritance.
 
-Knob names are `CFG` attribute names without the `ZRB_` prefix. Values are prompt_toolkit style strings for the LLM UI, and Rich style strings for the markdown / CLI colors.
+Knob names are `CFG` attribute names without the `ZRB_` prefix. Values are prompt_toolkit style strings for the LLM UI, Rich style strings for markdown (`LLM_UI_STYLE_MARKDOWN_*`), and ANSI color/style names (`yellow`, `bright_magenta`, `cyan`, `bold`, `faint`, … from `src/zrb/util/cli/style.py`) for `CLI_COLOR_*` and `CLI_STYLE_*`.
 
 Precedence (highest wins):
 

@@ -169,19 +169,6 @@ class DictationSession:
     def backend(self, backend: AnyDictationBackend) -> None:
         self._backend = backend
 
-    def _get_backend(self) -> AnyDictationBackend:
-        if self._backend is None:
-            if self._is_closed:
-                # An operation outlived its session; a new backend would leak.
-                raise RuntimeError(
-                    "this dictation session has ended, so it builds no backend and "
-                    "transcribes nothing more"
-                )
-            self._backend = get_dictation_backend(
-                self._config.backend or "vosk", self._config
-            )
-        return self._backend
-
     @property
     def is_recording(self) -> bool:
         return self._stop_recording is not None
@@ -198,6 +185,105 @@ class DictationSession:
         self._close_backend()
         self._close_emotion()
         self._show(None)
+
+    def create_commands(self) -> "list[AnyCustomCommand]":
+        push_to_talk: "list[AnyCustomCommand]" = [
+            ActionCommand(
+                command,
+                self.toggle_recording,
+                description="Start or stop a voice recording",
+                can_run_while_thinking=True,
+            )
+            for command in self._config.commands or []
+        ]
+        hands_free = [
+            ActionCommand(
+                command,
+                self.toggle_hands_free,
+                description="Switch hands-free voice input on or off",
+                can_run_while_thinking=True,
+            )
+            for command in self._config.hands_free_commands or []
+        ]
+        return push_to_talk + hands_free
+
+    def toggle_recording(self, kwargs: dict[str, str], ui: "BaseUI | None"):
+        """Stop the recording in progress, else start one."""
+        if self._stop_recording is not None:
+            self._stop_recording.set()
+            return "🎤 Stopping..."
+        if ui is None:
+            return "🎤 Recording needs an interactive chat session."
+        if self.is_hands_free:
+            commands = ", ".join(self._config.hands_free_commands or [])
+            return f"🎤 Hands-free is on; switch it off first ({commands})."
+        try:
+            self._get_backend()
+        except ValueError as e:
+            return f"🎤 {e}"
+        stop = asyncio.Event()
+        self._stop_recording = stop
+        recording = asyncio.ensure_future(
+            self._record_into(ui, stop, asyncio.get_running_loop().time())
+        )
+        # A done callback also handles cancellation before the coroutine starts.
+        recording.add_done_callback(lambda _: self._release_recording(stop))
+        return recording
+
+    def toggle_hands_free(self, kwargs: dict[str, str], ui: "BaseUI | None") -> str:
+        if not self.is_hands_free:
+            try:
+                import_audio()
+                self._get_backend()
+            except (RuntimeError, ValueError) as e:
+                return f"🎤 {e}"
+            if ui is not None:
+                self._ui = ui
+        self.is_hands_free = not self.is_hands_free
+        if self.is_hands_free:
+            self._hands_free_off.clear()
+        else:
+            self._hands_free_off.set()
+            self._release_barge_in()
+            self._show(None)
+        if self._stop_recording is not None:
+            self._stop_recording.set()
+        return f"🎤 Hands-free {'on' if self.is_hands_free else 'off'}"
+
+    async def listen_hands_free(self) -> AsyncGenerator[TriggerReply, None]:
+        """Yield one reply per utterance while hands-free is on, for the life
+        of the session. Progress and failures go to the UI hands-free was last
+        switched on from, else to the log."""
+        while True:
+            while not self.is_hands_free:
+                await asyncio.sleep(0.2)
+            try:
+                await self._prepare_models(self.backend)
+                self._warn_without_wake_words()
+                self._rest(self._listening_badge())
+                async with aclosing(self._replies()) as replies:
+                    async for reply in replies:
+                        yield reply
+            except Exception as exc:
+                # Stop rather than retry a broken microphone forever.
+                self._release_barge_in()
+                self._report(f"Hands-free dictation stopped: {exc}")
+                self.is_hands_free = False
+            finally:
+                self._show(None)
+
+    def _get_backend(self) -> AnyDictationBackend:
+        if self._backend is None:
+            if self._is_closed:
+                # An operation outlived its session; a new backend would leak.
+                raise RuntimeError(
+                    "this dictation session has ended, so it builds no backend and "
+                    "transcribes nothing more"
+                )
+            self._backend = get_dictation_backend(
+                self._config.backend or "vosk", self._config
+            )
+        return self._backend
 
     def _close_emotion(self) -> None:
         """Stop the tone, and the child process that holds its model.
@@ -262,73 +348,9 @@ class DictationSession:
             close_quietly(backend.aclose, "the dictation backend")
         )
 
-    def create_commands(self) -> "list[AnyCustomCommand]":
-        push_to_talk: "list[AnyCustomCommand]" = [
-            ActionCommand(
-                command,
-                self.toggle_recording,
-                description="Start or stop a voice recording",
-                can_run_while_thinking=True,
-            )
-            for command in self._config.commands or []
-        ]
-        hands_free = [
-            ActionCommand(
-                command,
-                self.toggle_hands_free,
-                description="Switch hands-free voice input on or off",
-                can_run_while_thinking=True,
-            )
-            for command in self._config.hands_free_commands or []
-        ]
-        return push_to_talk + hands_free
-
-    def toggle_recording(self, kwargs: dict[str, str], ui: "BaseUI | None"):
-        """Stop the recording in progress, else start one."""
-        if self._stop_recording is not None:
-            self._stop_recording.set()
-            return "🎤 Stopping..."
-        if ui is None:
-            return "🎤 Recording needs an interactive chat session."
-        if self.is_hands_free:
-            commands = ", ".join(self._config.hands_free_commands or [])
-            return f"🎤 Hands-free is on; switch it off first ({commands})."
-        try:
-            self._get_backend()
-        except ValueError as e:
-            return f"🎤 {e}"
-        stop = asyncio.Event()
-        self._stop_recording = stop
-        recording = asyncio.ensure_future(
-            self._record_into(ui, stop, asyncio.get_running_loop().time())
-        )
-        # A done callback also handles cancellation before the coroutine starts.
-        recording.add_done_callback(lambda _: self._release_recording(stop))
-        return recording
-
     def _release_recording(self, stop: asyncio.Event) -> None:
         if self._stop_recording is stop:
             self._stop_recording = None
-
-    def toggle_hands_free(self, kwargs: dict[str, str], ui: "BaseUI | None") -> str:
-        if not self.is_hands_free:
-            try:
-                import_audio()
-                self._get_backend()
-            except (RuntimeError, ValueError) as e:
-                return f"🎤 {e}"
-            if ui is not None:
-                self._ui = ui
-        self.is_hands_free = not self.is_hands_free
-        if self.is_hands_free:
-            self._hands_free_off.clear()
-        else:
-            self._hands_free_off.set()
-            self._release_barge_in()
-            self._show(None)
-        if self._stop_recording is not None:
-            self._stop_recording.set()
-        return f"🎤 Hands-free {'on' if self.is_hands_free else 'off'}"
 
     async def _record_into(
         self, ui: "BaseUI", stop: asyncio.Event, started_at: float
@@ -347,7 +369,7 @@ class DictationSession:
             self._show(None, ui)
         if not text:
             return "🎤 Heard nothing."
-        # Push-to-talk is another way of typing (ADR-0076): the words go
+        # Push-to-talk is another way of typing (ADR-0069): the words go
         # through the submission the keyboard uses, so they queue exactly as
         # typed ones do — no separate delivery policy for having been spoken.
         if ui.input.is_waiting_for_answer and _is_pending_since(ui.input, started_at):
@@ -376,7 +398,7 @@ class DictationSession:
         The microphone waits for the transcriber alone: it loads in about two
         seconds, while emotion2vec+ takes eight to twenty and hears nothing the
         transcriber needs. A tone that arrives a couple of utterances late is
-        worth more than a microphone that opens late (ADR-0115)."""
+        worth more than a microphone that opens late (ADR-0102)."""
         await prepare_reported(backend.name, backend.prepare, self._get_output_ui)
         self._start_emotion_load()
 
@@ -387,7 +409,7 @@ class DictationSession:
             return
         # Marked before the task is scheduled: the microphone opens before that
         # task runs, so the first utterance could otherwise become the thread
-        # that loads the model and wait out the whole load (ADR-0115).
+        # that loads the model and wait out the whole load (ADR-0102).
         emotion.begin_loading()
         load = asyncio.ensure_future(self._prepare_emotion())
         load.add_done_callback(_say_emotion_load_failure)
@@ -415,28 +437,6 @@ class DictationSession:
             async for utterance in mic:
                 return utterance.audio
             return b""
-
-    async def listen_hands_free(self) -> AsyncGenerator[TriggerReply, None]:
-        """Yield one reply per utterance while hands-free is on, for the life
-        of the session. Progress and failures go to the UI hands-free was last
-        switched on from, else to the log."""
-        while True:
-            while not self.is_hands_free:
-                await asyncio.sleep(0.2)
-            try:
-                await self._prepare_models(self.backend)
-                self._warn_without_wake_words()
-                self._rest(self._listening_badge())
-                async with aclosing(self._replies()) as replies:
-                    async for reply in replies:
-                        yield reply
-            except Exception as exc:
-                # Stop rather than retry a broken microphone forever.
-                self._release_barge_in()
-                self._report(f"Hands-free dictation stopped: {exc}")
-                self.is_hands_free = False
-            finally:
-                self._show(None)
 
     async def _replies(self) -> AsyncGenerator[TriggerReply, None]:
         self._armed_until = 0.0
@@ -907,7 +907,7 @@ def _is_pending_since(input_role: "AnyUIInput", started_at: float) -> bool:
 
     A prompt that appeared while the words were being recorded and transcribed
     gets no answer from them: a "yes" said to nothing must not approve a tool
-    call that showed up meanwhile (ADR-0076). A UI that cannot date its prompt
+    call that showed up meanwhile (ADR-0069). A UI that cannot date its prompt
     gets no timed answers either.
     """
     since = input_role.pending_answer_since

@@ -124,7 +124,32 @@ async def write_forked_summary(
     return await summarize_by_fork(fork, summarizer_agent.model, spent)
 
 
-async def _build_summary_parts(
+def summary_cap(conversational_token_threshold: int) -> int:
+    """The token cap for one summary, from `LLM_SUMMARY_MAX_TOKEN_RATIO`.
+
+    ``0`` (or a negative ratio) means no cap. The share is taken of the trigger
+    threshold the run is actually using, so the bound follows a `/model` switch
+    and a registered context window the same way the trigger itself does. The
+    floor keeps a six-section snapshot viable on a small window, where the
+    default share would be a few hundred tokens.
+    """
+    ratio = CFG.LLM_SUMMARY_MAX_TOKEN_RATIO
+    if ratio <= 0:
+        return 0
+    return max(_SUMMARY_CAP_FLOOR, int(conversational_token_threshold * ratio))
+
+
+def summary_timestamp() -> str:
+    """Now, as an offset-bearing ISO 8601 string.
+
+    The local zone is kept rather than converted to UTC: the user and the
+    agent read the same conversation, and the offset is what makes the string
+    unambiguous when they do not share a zone.
+    """
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+async def _create_summary_parts(
     fork: "RequestSnapshot",
     summarizer_agent: Any,
     llm_limiter: "LLMLimiter",
@@ -237,21 +262,6 @@ async def _build_summary_parts(
     )
 
 
-def summary_cap(conversational_token_threshold: int) -> int:
-    """The token cap for one summary, from `LLM_SUMMARY_MAX_TOKEN_RATIO`.
-
-    ``0`` (or a negative ratio) means no cap. The share is taken of the trigger
-    threshold the run is actually using, so the bound follows a `/model` switch
-    and a registered context window the same way the trigger itself does. The
-    floor keeps a six-section snapshot viable on a small window, where the
-    default share would be a few hundred tokens.
-    """
-    ratio = CFG.LLM_SUMMARY_MAX_TOKEN_RATIO
-    if ratio <= 0:
-        return 0
-    return max(_SUMMARY_CAP_FLOOR, int(conversational_token_threshold * ratio))
-
-
 def _fit_note_blocks(
     limiter: "LLMLimiter", cap: int, carried_block: str, archive_note: str
 ) -> "tuple[str, str]":
@@ -320,16 +330,6 @@ def _render_summary_content(
         f"{_SUMMARY_TIMESTAMP_PREFIX}{summary_timestamp()}\n\n"
         f"{body}\n\n{_SUMMARY_END_MARKER}",
     )
-
-
-def summary_timestamp() -> str:
-    """Now, as an offset-bearing ISO 8601 string.
-
-    The local zone is kept rather than converted to UTC: the user and the
-    agent read the same conversation, and the offset is what makes the string
-    unambiguous when they do not share a zone.
-    """
-    return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 async def _fit_summary_block(

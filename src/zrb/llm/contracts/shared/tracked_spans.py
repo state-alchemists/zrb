@@ -207,6 +207,28 @@ class TrackedSpans:
             return False
         return self._splice_collapsed_span(*span, collapsed, full)
 
+    def toggle_at(self, offset: int) -> bool:
+        """Expand/collapse the last collapsible block at-or-before `offset`.
+
+        Returns whether a block was found and toggled.
+        """
+        target = None
+        for block in self._get_blocks():
+            if block[0] > offset:
+                break
+            if isinstance(block[2], CollapsibleBlockSource):
+                target = block
+        if target is None:
+            return False
+        source = target[2]
+        new_expanded = not source.expanded
+        new_text = source.full if new_expanded else source.collapsed
+        if not self.replace(target[0], target[1], new_text):
+            return False
+        source.expanded = new_expanded
+        target[1] = target[0] + len(new_text)
+        return True
+
     def _splice_collapsed_span(
         self, start: int, end: int, collapsed: str, full: str
     ) -> bool:
@@ -249,25 +271,3 @@ class TrackedSpans:
             spans[key] = (start, start + len(styled))
         else:
             spans.pop(key, None)
-
-    def toggle_at(self, offset: int) -> bool:
-        """Expand/collapse the last collapsible block at-or-before `offset`.
-
-        Returns whether a block was found and toggled.
-        """
-        target = None
-        for block in self._get_blocks():
-            if block[0] > offset:
-                break
-            if isinstance(block[2], CollapsibleBlockSource):
-                target = block
-        if target is None:
-            return False
-        source = target[2]
-        new_expanded = not source.expanded
-        new_text = source.full if new_expanded else source.collapsed
-        if not self.replace(target[0], target[1], new_text):
-            return False
-        source.expanded = new_expanded
-        target[1] = target[0] + len(new_text)
-        return True

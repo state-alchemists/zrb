@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../README.md)
+🔖 [Documentation Home](../docs/README.md) > Examples
 
 # Examples
 

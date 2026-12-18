@@ -149,45 +149,6 @@ def send_queued_messages_now(
     return DeliveryReport(DeliveryOutcome.NOTHING_MOVED, held=queue.qsize())
 
 
-def _steer_entries(
-    queue: MessageQueue, run_context: object, entries: "tuple[QueuedMessage, ...]"
-) -> "tuple[tuple[QueuedMessage, ...], bool]":
-    """Steer the still-queued messages at the head of *entries*.
-
-    Returns `(delivered_entries, stopped_with_entries_left)`: the messages
-    handed to the live run, in queue order, and whether the drain stopped
-    early — on a failed `enqueue` (the run finished between two calls) — *and*
-    left entries behind. A failed `enqueue` on the last entry delivers
-    everything and leaves nothing: that is a complete drain, not a partial one,
-    so the flag stays false and the caller reports it as `DELIVERED_EARLY`.
-
-    Each delivered entry is marked (`delivered_at`, `DELIVERED_MARKER`) here,
-    where the entry leaves the queue, so the echo a caller redraws afterwards
-    says what the model read rather than what was still waiting.
-
-    An `/exec` job is not steerable (ADR-0078) and is an ordering barrier: it
-    stops the drain rather than being skipped. The queue is FIFO and the
-    message loop drains it head-first, so steering a message past an `/exec`
-    job would run that message before a command the user queued first — and a
-    follow-up like "report the command's result" most needs that command to
-    have run. The snapshot is taken from the queue itself and nothing awaits
-    while it is drained, so every entry is still queued when it is removed.
-    """
-    delivered: list[QueuedMessage] = []
-    failed_enqueue = False
-    for entry in entries:
-        if not entry.is_editable:
-            break
-        if not steer_into_live_run(run_context, entry.text, entry.attachments):
-            failed_enqueue = True
-            break
-        queue.remove(entry)
-        entry.delivered_at = datetime.now()
-        entry.echo_marker = DELIVERED_MARKER
-        delivered.append(entry)
-    return tuple(delivered), failed_enqueue and queue.qsize() > 0
-
-
 def describe_delivery(report: DeliveryReport) -> str:
     """One line saying what a send-now attempt did."""
     if report.outcome is DeliveryOutcome.DELIVERED_EARLY:
@@ -210,3 +171,42 @@ def describe_delivery(report: DeliveryReport) -> str:
     if report.outcome is DeliveryOutcome.WAITING_ON_DIALOG:
         return "waiting for your answer, so the queue runs after it"
     return "nothing was queued"
+
+
+def _steer_entries(
+    queue: MessageQueue, run_context: object, entries: "tuple[QueuedMessage, ...]"
+) -> "tuple[tuple[QueuedMessage, ...], bool]":
+    """Steer the still-queued messages at the head of *entries*.
+
+    Returns `(delivered_entries, stopped_with_entries_left)`: the messages
+    handed to the live run, in queue order, and whether the drain stopped
+    early — on a failed `enqueue` (the run finished between two calls) — *and*
+    left entries behind. A failed `enqueue` on the last entry delivers
+    everything and leaves nothing: that is a complete drain, not a partial one,
+    so the flag stays false and the caller reports it as `DELIVERED_EARLY`.
+
+    Each delivered entry is marked (`delivered_at`, `DELIVERED_MARKER`) here,
+    where the entry leaves the queue, so the echo a caller redraws afterwards
+    says what the model read rather than what was still waiting.
+
+    An `/exec` job is not steerable (ADR-0071) and is an ordering barrier: it
+    stops the drain rather than being skipped. The queue is FIFO and the
+    message loop drains it head-first, so steering a message past an `/exec`
+    job would run that message before a command the user queued first — and a
+    follow-up like "report the command's result" most needs that command to
+    have run. The snapshot is taken from the queue itself and nothing awaits
+    while it is drained, so every entry is still queued when it is removed.
+    """
+    delivered: list[QueuedMessage] = []
+    failed_enqueue = False
+    for entry in entries:
+        if not entry.is_editable:
+            break
+        if not steer_into_live_run(run_context, entry.text, entry.attachments):
+            failed_enqueue = True
+            break
+        queue.remove(entry)
+        entry.delivered_at = datetime.now()
+        entry.echo_marker = DELIVERED_MARKER
+        delivered.append(entry)
+    return tuple(delivered), failed_enqueue and queue.qsize() > 0

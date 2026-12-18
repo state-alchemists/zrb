@@ -19,17 +19,6 @@ from zrb.task.make_task import make_task
 _TIMESTAMP_CLAIMS = ("exp", "iat", "nbf", "auth_time")
 
 
-def _humanize_claims(ctx: AnyContext, payload: dict[str, Any]) -> None:
-    """Print human-readable values for well-known timestamp claims (stderr)."""
-    for claim in _TIMESTAMP_CLAIMS:
-        value = payload.get(claim)
-        if isinstance(value, (int, float)):
-            human = datetime.datetime.fromtimestamp(
-                value, tz=datetime.timezone.utc
-            ).isoformat()
-            ctx.print(f"  {claim}: {value} ({human})")
-
-
 @make_task(
     name="encode-jwt",
     description="🔒 Encode JWT token",
@@ -147,3 +136,14 @@ def validate_jwt(ctx: AnyContext) -> bool:
     except Exception as e:
         ctx.print_err(f"❌ Validation failed: {e}")
         return False
+
+
+def _humanize_claims(ctx: AnyContext, payload: dict[str, Any]) -> None:
+    """Print human-readable values for well-known timestamp claims (stderr)."""
+    for claim in _TIMESTAMP_CLAIMS:
+        value = payload.get(claim)
+        if isinstance(value, (int, float)):
+            human = datetime.datetime.fromtimestamp(
+                value, tz=datetime.timezone.utc
+            ).isoformat()
+            ctx.print(f"  {claim}: {value} ({human})")

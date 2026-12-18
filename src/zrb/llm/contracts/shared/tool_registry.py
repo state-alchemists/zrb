@@ -53,63 +53,6 @@ class ToolRegistry:
         self._factories_replaced = False
         self._toolsets_replaced = False
 
-    def _resolved(self) -> ToolSeed:
-        """Materialize the lazy seed once, returning the three lists.
-
-        Only a seed closes the door. A registry read before any seed exists
-        returns nothing and stays open, so a caller that runs early — an agent
-        hook fires outside any task run — cannot freeze the built-ins out of
-        the process for every caller after it.
-
-        Whatever was registered first keeps its meaning when the seed lands: a
-        prepended tool stays ahead of the built-ins, an appended one behind
-        them, a removed one removed, and a list replaced wholesale is not
-        reopened by the built-ins.
-        """
-        if self._seed is not None and not self._materialized:
-            tools, factories, toolsets = self._seed()
-            if not self._tools_replaced:
-                self._tools[self._head_count : self._head_count] = [
-                    tool for tool in tools if not self._is_removed(tool)
-                ]
-            if not self._factories_replaced:
-                self._tool_factories[
-                    self._factory_head_count : self._factory_head_count
-                ] = factories
-            if not self._toolsets_replaced:
-                self._toolset_factories[
-                    self._toolset_head_count : self._toolset_head_count
-                ] = toolsets
-            self._materialized = True
-        return (
-            list(self._tools),
-            list(self._tool_factories),
-            list(self._toolset_factories),
-        )
-
-    def _is_removed(self, tool: ToolLike) -> bool:
-        """Whether a `remove_tool` call already dropped *tool* by name or identity."""
-        return any(
-            tool is gone
-            or (isinstance(gone, str) and tool_name(tool) == gone)
-            or (not isinstance(gone, str) and tool_name(gone) == tool_name(tool))
-            for gone in self._removed
-        )
-
-    def _head_after_removal(self, before: list, kept: list, head: int) -> int:
-        """The prepend boundary once the dropped items are gone.
-
-        Only an item *inside* the boundary shortens it: removing an appended
-        one leaves it where it was. Taking the shorter list as the answer would
-        let a removed prepend keep holding a place the seed then lands behind.
-        """
-        kept_ids = {id(item) for item in kept}
-        return head - sum(1 for item in before[:head] if id(item) not in kept_ids)
-
-    def _configured_names(self) -> list[str]:
-        """The ``LLM_TOOLS`` name allowlist, or ``[]`` meaning "all"."""
-        return list(CFG.LLM_TOOLS or [])
-
     def get_tools(self) -> list[ToolLike]:
         """The resolved static tools, in order, filtered by ``CFG.LLM_TOOLS``."""
         tools, _, _ = self._resolved()
@@ -249,6 +192,63 @@ class ToolRegistry:
         host.append_tool(*self.get_tools())
         host.append_tool_factory(*self.get_tool_factories())
         host.append_toolset_factory(*self.get_toolset_factories())
+
+    def _resolved(self) -> ToolSeed:
+        """Materialize the lazy seed once, returning the three lists.
+
+        Only a seed closes the door. A registry read before any seed exists
+        returns nothing and stays open, so a caller that runs early — an agent
+        hook fires outside any task run — cannot freeze the built-ins out of
+        the process for every caller after it.
+
+        Whatever was registered first keeps its meaning when the seed lands: a
+        prepended tool stays ahead of the built-ins, an appended one behind
+        them, a removed one removed, and a list replaced wholesale is not
+        reopened by the built-ins.
+        """
+        if self._seed is not None and not self._materialized:
+            tools, factories, toolsets = self._seed()
+            if not self._tools_replaced:
+                self._tools[self._head_count : self._head_count] = [
+                    tool for tool in tools if not self._is_removed(tool)
+                ]
+            if not self._factories_replaced:
+                self._tool_factories[
+                    self._factory_head_count : self._factory_head_count
+                ] = factories
+            if not self._toolsets_replaced:
+                self._toolset_factories[
+                    self._toolset_head_count : self._toolset_head_count
+                ] = toolsets
+            self._materialized = True
+        return (
+            list(self._tools),
+            list(self._tool_factories),
+            list(self._toolset_factories),
+        )
+
+    def _is_removed(self, tool: ToolLike) -> bool:
+        """Whether a `remove_tool` call already dropped *tool* by name or identity."""
+        return any(
+            tool is gone
+            or (isinstance(gone, str) and tool_name(tool) == gone)
+            or (not isinstance(gone, str) and tool_name(gone) == tool_name(tool))
+            for gone in self._removed
+        )
+
+    def _head_after_removal(self, before: list, kept: list, head: int) -> int:
+        """The prepend boundary once the dropped items are gone.
+
+        Only an item *inside* the boundary shortens it: removing an appended
+        one leaves it where it was. Taking the shorter list as the answer would
+        let a removed prepend keep holding a place the seed then lands behind.
+        """
+        kept_ids = {id(item) for item in kept}
+        return head - sum(1 for item in before[:head] if id(item) not in kept_ids)
+
+    def _configured_names(self) -> list[str]:
+        """The ``LLM_TOOLS`` name allowlist, or ``[]`` meaning "all"."""
+        return list(CFG.LLM_TOOLS or [])
 
 
 #: The shared registry; its seed is wired in ``zrb.llm.engine.agent.tool_seed``.

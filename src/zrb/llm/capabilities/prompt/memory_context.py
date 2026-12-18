@@ -135,6 +135,53 @@ def render_memory_delta() -> str | None:
     return plan.text
 
 
+def claims_in_the_core() -> frozenset[str]:
+    """The claim ids this turn's core carries — or would carry, once rendered.
+
+    The block is written after the hooks run, so a conversation's first turn has
+    no `shown` list yet. A cue that asks only for what was already shown would
+    then offer a pinned claim that the core is about to state a few lines later.
+    Reading the store directly closes that window without depending on order.
+    """
+    try:
+        facts = store.load_facts()
+    except OSError:
+        return frozenset()
+    core_cap = CFG.LLM_MEMORY_CORE_MAX_CHARS
+    today = store.today()
+    core = render.cut_lines(render.render_core(facts, today), core_cap)
+    return frozenset(_core_claim_ids(facts, set(core.splitlines()), today))
+
+
+def shown_claim_ids() -> frozenset[str]:
+    """The claim ids this conversation has already put in front of the model.
+
+    Written by whichever layer showed them — the block, the delta, or a recall —
+    so "already shown" is one fact about the conversation rather than one per
+    caller. An empty store, or a store whose state was never written, reads as
+    nothing shown: the next claim is worth surfacing until something says it was.
+    """
+    state = _read_state()
+    return frozenset(state[1]) if state is not None else frozenset()
+
+
+def note_claims_shown(claim_ids: "list[str]") -> None:
+    """Record claims shown outside the block, so a later turn does not repeat them.
+
+    The same list the block writes, and for the same reason: a claim the model
+    has been given is not news. A recalled claim that is retired afterwards then
+    earns its "Forget this claim" line, which is right — the model had it.
+    """
+    state = _read_state()
+    # No state yet is a conversation's first turn, and the hooks run before the
+    # block is written: starting from an empty baseline instead of returning keeps
+    # the claim out of the next cue, and the block unions it in a moment later.
+    known, shown, diary = state if state is not None else ([], [], "")
+    added = [claim_id for claim_id in claim_ids if claim_id and claim_id not in shown]
+    if added:
+        _write_state(known, shown + added, diary)
+
+
 def _session_key() -> str:
     """The conversation's key, or this process's when there is no conversation."""
     key = get_session_ownership_key()
@@ -163,24 +210,6 @@ def _write_state(known, shown, diary_key: str = "") -> None:
         # Without a record there is no delta, which costs a repeated claim in a
         # later turn. Failing the turn over it would cost the turn.
         pass
-
-
-def claims_in_the_core() -> frozenset[str]:
-    """The claim ids this turn's core carries — or would carry, once rendered.
-
-    The block is written after the hooks run, so a conversation's first turn has
-    no `shown` list yet. A cue that asks only for what was already shown would
-    then offer a pinned claim that the core is about to state a few lines later.
-    Reading the store directly closes that window without depending on order.
-    """
-    try:
-        facts = store.load_facts()
-    except OSError:
-        return frozenset()
-    core_cap = CFG.LLM_MEMORY_CORE_MAX_CHARS
-    today = store.today()
-    core = render.cut_lines(render.render_core(facts, today), core_cap)
-    return frozenset(_core_claim_ids(facts, set(core.splitlines()), today))
 
 
 def _core_claim_ids(facts: "list[Fact]", rendered: "set[str]", today: str) -> list[str]:
@@ -213,35 +242,6 @@ def _shown_so_far(core_ids: list[str]) -> list[str]:
         if claim_id not in shown:
             shown.append(claim_id)
     return shown
-
-
-def shown_claim_ids() -> frozenset[str]:
-    """The claim ids this conversation has already put in front of the model.
-
-    Written by whichever layer showed them — the block, the delta, or a recall —
-    so "already shown" is one fact about the conversation rather than one per
-    caller. An empty store, or a store whose state was never written, reads as
-    nothing shown: the next claim is worth surfacing until something says it was.
-    """
-    state = _read_state()
-    return frozenset(state[1]) if state is not None else frozenset()
-
-
-def note_claims_shown(claim_ids: "list[str]") -> None:
-    """Record claims shown outside the block, so a later turn does not repeat them.
-
-    The same list the block writes, and for the same reason: a claim the model
-    has been given is not news. A recalled claim that is retired afterwards then
-    earns its "Forget this claim" line, which is right — the model had it.
-    """
-    state = _read_state()
-    # No state yet is a conversation's first turn, and the hooks run before the
-    # block is written: starting from an empty baseline instead of returning keeps
-    # the claim out of the next cue, and the block unions it in a moment later.
-    known, shown, diary = state if state is not None else ([], [], "")
-    added = [claim_id for claim_id in claim_ids if claim_id and claim_id not in shown]
-    if added:
-        _write_state(known, shown + added, diary)
 
 
 def _read_state() -> tuple[list[str], list[str], str] | None:

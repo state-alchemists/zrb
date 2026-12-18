@@ -4,7 +4,7 @@
 
 `zrb llm chat` works out of the box: file tools, an interactive TUI, permission prompts and conversation history. Every behavior of the agent is also a value you can supply or a Python callable you can register, **in the same file where you define the rest of your automation**.
 
-This page is the map. Each capability links to its dedicated guide; the two that have no other home — **dynamic prompts** and **history processors** — are documented in full below.
+This page is the map. Each capability links to its dedicated guide (including [Programming the Prompt](programming-the-prompt.md) for dynamic prompts); **history processors** is documented in full below.
 
 ## Table of Contents
 
@@ -103,7 +103,7 @@ from zrb.llm.engine.summarizer.history_summarizer import create_summarizer_histo
 
 summarizer = create_summarizer_history_processor(
     conversational_token_threshold=40_000,  # summarize older turns past this
-    summary_window=6,                        # keep about this many recent messages verbatim
+    summary_window=6,                        # max messages kept in the token-budgeted verbatim tail (backstop cap)
 )
 LLMTask(name="long-chat", history_processors=[summarizer])
 ```

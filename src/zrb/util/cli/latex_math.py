@@ -83,31 +83,6 @@ _SUBSCRIPT = {
 _SUPER_SUB_RE = re.compile(r"([\^_])(\{[^{}]*\}|[^\s\^_{}]+)")
 
 
-def _convert_super_sub(text: str) -> str:
-    """Convert `^exp`/`_sub` runs (as left by pylatexenc, braces already
-    stripped) to Unicode super/subscript characters, one run at a time."""
-
-    def _replace(match: re.Match) -> str:
-        marker, content = match.group(1), match.group(2)
-        if content.startswith("{") and content.endswith("}"):
-            content = content[1:-1]
-        mapping = _SUPERSCRIPT if marker == "^" else _SUBSCRIPT
-        if content and all(ch in mapping for ch in content):
-            return "".join(mapping[ch] for ch in content)
-        return match.group(0)
-
-    return _SUPER_SUB_RE.sub(_replace, text)
-
-
-@lru_cache(maxsize=1)
-def _get_latex_tools():
-    # lazy: heavy third-party
-    from pylatexenc.latex2text import LatexNodes2Text
-    from pylatexenc.latexwalker import LatexWalker, LatexWalkerParseError
-
-    return LatexWalker, LatexWalkerParseError, LatexNodes2Text()
-
-
 def convert_math_to_unicode(
     text: str,
 ) -> str:  # noqa: C901 -- closure-inflated factory; radon score <= 4
@@ -176,3 +151,28 @@ def convert_math_to_unicode(
         return _PLACEHOLDER_RE.sub(lambda m: protected[int(m.group(1))], masked)
     except Exception:
         return text
+
+
+def _convert_super_sub(text: str) -> str:
+    """Convert `^exp`/`_sub` runs (as left by pylatexenc, braces already
+    stripped) to Unicode super/subscript characters, one run at a time."""
+
+    def _replace(match: re.Match) -> str:
+        marker, content = match.group(1), match.group(2)
+        if content.startswith("{") and content.endswith("}"):
+            content = content[1:-1]
+        mapping = _SUPERSCRIPT if marker == "^" else _SUBSCRIPT
+        if content and all(ch in mapping for ch in content):
+            return "".join(mapping[ch] for ch in content)
+        return match.group(0)
+
+    return _SUPER_SUB_RE.sub(_replace, text)
+
+
+@lru_cache(maxsize=1)
+def _get_latex_tools():
+    # lazy: heavy third-party
+    from pylatexenc.latex2text import LatexNodes2Text
+    from pylatexenc.latexwalker import LatexWalker, LatexWalkerParseError
+
+    return LatexWalker, LatexWalkerParseError, LatexNodes2Text()

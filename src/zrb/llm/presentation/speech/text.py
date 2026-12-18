@@ -155,32 +155,6 @@ def needs_spoken_block(text: str) -> bool:
     )
 
 
-def _has_eye_only_structure(text: str) -> bool:
-    """Whether *text* holds a table or a fence, which `clean_for_speech` removes:
-    the ear hears what surrounds it and nothing of it."""
-    lines = text.split("\n")
-    if any(is_table_line(line) for line in lines):
-        return True
-    return any(line.lstrip(" \t").startswith(("```", "~~~")) for line in lines)
-
-
-def _strip_tables(text: str) -> str:
-    """Drop every table: its header, separator and pipe-separated rows."""
-    kept: list[str] = []
-    in_table = False
-    for line in text.split("\n"):
-        if _TABLE_SEPARATOR_RE.match(line):
-            if kept and "|" in kept[-1]:
-                kept.pop()  # the header row
-            in_table = True
-            continue
-        if in_table and "|" in line:
-            continue
-        in_table = False
-        kept.append(line)
-    return "\n".join(kept)
-
-
 def fill_template(template: str, **values: str) -> str:
     """*template* with each ``{name}`` in *values* replaced. Other braces
     are left as written, so a configured phrase needs no escaping. One pass:
@@ -256,3 +230,29 @@ def match_tool_phrase(
             continue
         return filled
     return None
+
+
+def _has_eye_only_structure(text: str) -> bool:
+    """Whether *text* holds a table or a fence, which `clean_for_speech` removes:
+    the ear hears what surrounds it and nothing of it."""
+    lines = text.split("\n")
+    if any(is_table_line(line) for line in lines):
+        return True
+    return any(line.lstrip(" \t").startswith(("```", "~~~")) for line in lines)
+
+
+def _strip_tables(text: str) -> str:
+    """Drop every table: its header, separator and pipe-separated rows."""
+    kept: list[str] = []
+    in_table = False
+    for line in text.split("\n"):
+        if _TABLE_SEPARATOR_RE.match(line):
+            if kept and "|" in kept[-1]:
+                kept.pop()  # the header row
+            in_table = True
+            continue
+        if in_table and "|" in line:
+            continue
+        in_table = False
+        kept.append(line)
+    return "\n".join(kept)

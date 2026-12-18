@@ -168,14 +168,6 @@ class PromptManager:
         self._middlewares = None
         self._deltas.clear()
 
-    def _effective_prompts(self) -> PromptList:
-        """Own prompts (else the registry's current ones) with delta ops applied."""
-        if self._middlewares is None:
-            base = self._prompt_registry.get_prompts()
-        else:
-            base = resolve_prompt_set(self._middlewares)
-        return self._deltas.apply(base)
-
     def append_prompt(self, *middleware: PromptMiddleware | str):
         """Append content emitted after all built-in sections.
 
@@ -246,14 +238,6 @@ class PromptManager:
         )
         return self._finish_live_context(body, ctx)
 
-    def _finish_live_context(self, body: str, ctx: AnyContext) -> str:
-        """Append registered live-context providers and wrap the block."""
-        for extra in self._live_context_providers.render(ctx):
-            body += "\n" + extra
-        if not body.strip():
-            return ""
-        return f"<live-context>\n{body}\n</live-context>"
-
     def compose_prompt(self) -> Callable[[AnyContext], str]:
         """Compose the sections and middlewares into one ``ctx -> prompt`` factory.
 
@@ -287,6 +271,22 @@ class PromptManager:
             return dispatch(0, "")
 
         return composed_prompt_factory
+
+    def _effective_prompts(self) -> PromptList:
+        """Own prompts (else the registry's current ones) with delta ops applied."""
+        if self._middlewares is None:
+            base = self._prompt_registry.get_prompts()
+        else:
+            base = resolve_prompt_set(self._middlewares)
+        return self._deltas.apply(base)
+
+    def _finish_live_context(self, body: str, ctx: AnyContext) -> str:
+        """Append registered live-context providers and wrap the block."""
+        for extra in self._live_context_providers.render(ctx):
+            body += "\n" + extra
+        if not body.strip():
+            return ""
+        return f"<live-context>\n{body}\n</live-context>"
 
     def _get_composed_middlewares(
         self, ctx: AnyContext

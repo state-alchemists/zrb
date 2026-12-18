@@ -63,11 +63,6 @@ class QueueBasedInput:
         finally:
             self.waiting_for_input = False
 
-    def _submit_message(self, text: str, source: InputProvenance | None) -> None:
-        # Passed through even when None: this is a backend channel nobody has
-        # named, and calling it "keyboard" would be a guess the model would act on.
-        self._simple_ui.submit_message(text, source)
-
     def handle_incoming_message(self, text: str, source: InputProvenance | None = None):
         """Route a message from your backend: to a blocked `ask_user`, to a
         custom slash command, or else as a new user message."""
@@ -90,3 +85,8 @@ class QueueBasedInput:
             )
             self._simple_ui.background_tasks.add(task)
             task.add_done_callback(self._simple_ui.background_tasks.discard)
+
+    def _submit_message(self, text: str, source: InputProvenance | None) -> None:
+        # Passed through even when None: this is a backend channel nobody has
+        # named, and calling it "keyboard" would be a guess the model would act on.
+        self._simple_ui.submit_message(text, source)

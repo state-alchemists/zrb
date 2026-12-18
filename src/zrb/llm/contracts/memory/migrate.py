@@ -138,6 +138,23 @@ def convert_if_needed() -> None:
         store.git_commit("memory: convert the notes on first use")
 
 
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Move a journal into the memory store."
+    )
+    parser.add_argument("--from", dest="source", default=None, help="journal directory")
+    parser.add_argument("--dry-run", action="store_true", help="count, write nothing")
+    arguments = parser.parse_args()
+    counts = migrate(arguments.source, arguments.dry_run)
+    state = "would write" if arguments.dry_run else "wrote"
+    print(
+        f"{state} {counts['facts']} facts, {counts['retired']} retired, "
+        f"{counts['diary']} diary entries and {counts['log_lines']} log lines into "
+        f"{paths.memory_dir()}"
+    )
+    return 0
+
+
 def _report_unreadable(count: int) -> None:
     """Say what the pass could not read; the next start tries those files again.
 
@@ -380,7 +397,7 @@ def _migrate_log(source: str, dry_run: bool, unreadable: set[str]) -> dict[str, 
             if not lines:
                 continue
             added = (
-                len(_new_lines(day, lines))
+                len(_create_entry_lines(day, lines))
                 if dry_run
                 else _write_log(day, lines, unreadable)
             )
@@ -388,7 +405,7 @@ def _migrate_log(source: str, dry_run: bool, unreadable: set[str]) -> dict[str, 
     return written
 
 
-def _new_lines(day: str, lines: list[str]) -> list[str]:
+def _create_entry_lines(day: str, lines: list[str]) -> list[str]:
     """The journal lines this day's log does not already hold, normalised."""
     existing = store.log_lines(day)
     seen = set(existing)
@@ -421,7 +438,7 @@ def _write_log(day: str, lines: list[str], unreadable: set[str]) -> int:
     except store.UnreadableLogDay:
         unreadable.add(path)
         return 0
-    fresh = _new_lines(day, lines)
+    fresh = _create_entry_lines(day, lines)
     if not fresh:
         return 0
     merged = sorted(store.log_lines(day) + fresh, key=_clock_key)
@@ -566,23 +583,6 @@ def _is_date(value: str) -> bool:
     except ValueError:
         return False
     return True
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Move a journal into the memory store."
-    )
-    parser.add_argument("--from", dest="source", default=None, help="journal directory")
-    parser.add_argument("--dry-run", action="store_true", help="count, write nothing")
-    arguments = parser.parse_args()
-    counts = migrate(arguments.source, arguments.dry_run)
-    state = "would write" if arguments.dry_run else "wrote"
-    print(
-        f"{state} {counts['facts']} facts, {counts['retired']} retired, "
-        f"{counts['diary']} diary entries and {counts['log_lines']} log lines into "
-        f"{paths.memory_dir()}"
-    )
-    return 0
 
 
 if __name__ == "__main__":

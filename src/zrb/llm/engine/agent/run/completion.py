@@ -61,6 +61,17 @@ if TYPE_CHECKING:
     AgentRunOutput = tuple[Any, History]
 
 
+def is_memory_due_for_turn() -> bool:
+    """Whether a completed turn owes the memory log a line.
+
+    Due on every completed turn while memory is on, whether or not the reviewer
+    is: the line is written by a log-only hook, and switching off the per-turn
+    small-model call must not also stop recording what the day held. The reviewer
+    reads the same flag, and its own switch decides whether it joins.
+    """
+    return bool(CFG.LLM_MEMORY_ENABLED)
+
+
 def _record_run_usage(
     model_name: str,
     usage: "RunUsage",
@@ -256,17 +267,6 @@ def _retry_empty_completion(
     cursor.output = None
 
 
-def is_memory_due_for_turn() -> bool:
-    """Whether a completed turn owes the memory log a line.
-
-    Due on every completed turn while memory is on, whether or not the reviewer
-    is: the line is written by a log-only hook, and switching off the per-turn
-    small-model call must not also stop recording what the day held. The reviewer
-    reads the same flag, and its own switch decides whether it joins.
-    """
-    return bool(CFG.LLM_MEMORY_ENABLED)
-
-
 def _present_answer(
     cursor: TurnCursor, nested_run: bool, extension_state: ExtensionState
 ) -> None:
@@ -347,7 +347,7 @@ async def _finish_turn(
             "turn_id": cursor.turn_id,
             # The turn's last request and its answer, for a judge or reviewer to
             # fork from the provider's cache instead of rereading the turn as
-            # text (ADR-0155). `None` when no request was answered.
+            # text (ADR-0116). `None` when no request was answered.
             "last_request": cursor.last_request,
             "turn_started_at": cursor.started_at.isoformat(),
             # Read here, where the turn ends, rather than by whoever reads the payload:

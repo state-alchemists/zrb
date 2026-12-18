@@ -15,23 +15,6 @@ from zrb.task.cmd_task import CmdTask
 from zrb.util.attr import get_str_attr
 
 
-def _quote_for_remote_shell(value: str) -> str:
-    """Double-quote *value* for the shell rsync's `-e` command runs.
-
-    That shell is not the parent: rsync splits the `-e` string itself before
-    handing it on, so a single-quoted value does not survive. An apostrophe is
-    literal inside double quotes; only backslash, double quote, dollar and
-    backtick need escaping.
-    """
-    escaped = (
-        value.replace("\\", "\\\\")
-        .replace('"', '\\"')
-        .replace("$", "\\$")
-        .replace("`", "\\`")
-    )
-    return f'"{escaped}"'
-
-
 class RsyncTask(CmdTask):
     def __init__(
         self,
@@ -222,3 +205,20 @@ class RsyncTask(CmdTask):
             f"{sshpass}rsync --mkpath -avz -e {ssh_command} "
             f"{exclude_from_with_space}{src} {dst}"
         )
+
+
+def _quote_for_remote_shell(value: str) -> str:
+    """Double-quote *value* for the shell rsync's `-e` command runs.
+
+    That shell is not the parent: rsync splits the `-e` string itself before
+    handing it on, so a single-quoted value does not survive. An apostrophe is
+    literal inside double quotes; only backslash, double quote, dollar and
+    backtick need escaping.
+    """
+    escaped = (
+        value.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("$", "\\$")
+        .replace("`", "\\`")
+    )
+    return f'"{escaped}"'

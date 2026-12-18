@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import atexit
 import logging
-import os
 import queue
 import threading
 import time
 from collections.abc import Callable
-from contextlib import ExitStack
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -33,24 +31,20 @@ from zrb.llm.presentation.speech.pcm_player import (
     is_device_wedged,
     wait_for_streams_to_close,
 )
-from zrb.util.file_lock import FileLockTimeout, hold_file_lock
-from zrb.util.owner_only import makedirs_owner_only
+from zrb.llm.presentation.speech.playback_lock import (  # noqa: F401 -- re-exported
+    is_speaking,
+    play,
+    register_lock_file,
+    unregister_lock_file,
+)
 
 if TYPE_CHECKING:
     from zrb.llm.presentation.speech.backend.audio import SpeechAudio
 
 logger = logging.getLogger(__name__)
 
-_state_lock = threading.Lock()
-# Number of utterances currently playing in this process.
-_playing_count = 0
-# Lock file reference counts for live speakers.
-_lock_files: dict[str, int] = {}
 _STALE_POLL_SECONDS = 0.1
 # How often a sentence waiting for another session to finish speaking looks at
-# whether it still matters: short enough that an interrupt is obeyed at once,
-# long enough to cost nothing while the wait lasts minutes.
-_WAIT_POLL_SECONDS = 0.25
 _PLAYERS = ("auto", "command")
 # How long an output device that failed to open is left alone before a sentence
 # tries it again: changing the output device fails the open while the system
@@ -67,40 +61,6 @@ IsStale = Callable[[], bool] | None
 _QueuedSpeech = tuple["str | Callable[[], str]", IsStale, int, str, bool]
 # One made sentence waiting for the player thread: the same tail as above.
 _ReadySpeech = tuple["Utterance", IsStale, int, bool]
-
-
-def is_speaking(lock_file: str | None = None) -> bool:
-    """Whether this process or a session sharing a lock file is speaking."""
-    with _state_lock:
-        if _playing_count:
-            return True
-        lock_files = {*_lock_files, CFG.LLM_SPEECH_LOCK_FILE}
-    if lock_file:
-        lock_files.add(lock_file)
-    return any(_is_locked(path) for path in lock_files)
-
-
-def _register_lock_file(lock_file: str) -> None:
-    with _state_lock:
-        _lock_files[lock_file] = _lock_files.get(lock_file, 0) + 1
-
-
-def _unregister_lock_file(lock_file: str) -> None:
-    with _state_lock:
-        if _lock_files.get(lock_file, 0) <= 1:
-            _lock_files.pop(lock_file, None)
-        else:
-            _lock_files[lock_file] -= 1
-
-
-def _is_locked(lock_file: str) -> bool:
-    try:
-        with hold_file_lock(lock_file, timeout=0):
-            return False
-    except FileLockTimeout:
-        return True
-    except OSError:
-        return False
 
 
 # Pipecat gives up on a service after this many silent sentences in a row.
@@ -129,7 +89,7 @@ class Speaker:
         self._lock_file = config.lock_file or ""
         self._lock_file_held = bool(self._lock_file)
         if self._lock_file_held:
-            _register_lock_file(self._lock_file)
+            register_lock_file(self._lock_file)
         self._queue: "queue.Queue[_QueuedSpeech | None]" = queue.Queue()
         # Made but not yet played: what the player thread takes next.
         self._ready: "queue.Queue[_ReadySpeech | None]" = queue.Queue(maxsize=1)
@@ -232,46 +192,6 @@ class Speaker:
         """Queue text produced on the speaker's thread."""
         self._enqueue(produce)
 
-    def _enqueue(
-        self,
-        item: "str | Callable[[], str]",
-        is_stale: "IsStale" = None,
-        voice: str = "",
-        cut_when_stale: bool = True,
-    ) -> None:
-        if not self.is_enabled:
-            return
-        if self._worker is None:
-            self._import_audio_before_exit_handler()
-        with self._lock:
-            if self._is_closed:
-                return
-            if self._worker is None:
-                self._worker = threading.Thread(
-                    target=self._prepare_queue,
-                    name=f"{CFG.ROOT_GROUP_NAME}-speech",
-                    daemon=True,
-                )
-                self._player = threading.Thread(
-                    target=self._play_ready,
-                    name=f"{CFG.ROOT_GROUP_NAME}-speech-player",
-                    daemon=True,
-                )
-                self._worker.start()
-                self._player.start()
-                atexit.register(self._drain_at_exit)
-            self._queue.put((item, is_stale, self._generation, voice, cut_when_stale))
-
-    def _import_audio_before_exit_handler(self) -> None:
-        """Import sounddevice before `_drain_at_exit` is registered.
-
-        sounddevice terminates PortAudio from its own exit handler, and exit
-        handlers run last-registered first. Importing it later, when the first
-        sentence is prepared, would make it terminate PortAudio while speech is
-        still playing, before `_drain_at_exit` had stopped anything."""
-        if self._player_mode != "command" and is_in_process_available():
-            guard_exit_handler()
-
     def clear(self) -> None:
         """Drop queued and currently synthesized speech."""
         with self._lock:
@@ -340,6 +260,124 @@ class Speaker:
         utterance = self._prepare(text, is_stale)
         if utterance is not None:
             self._play_prepared((utterance, is_stale, generation, True))
+
+    def warm_up(self) -> None:
+        """Load a local in-process backend's model on a thread of its own, so
+        the first sentence does not wait for it. One word is made and never
+        played.
+
+        Asked for at the start of every turn and answered once per backend set:
+        a call made while one is loading, or after one has loaded, does nothing.
+        A thread per turn would only queue behind the same load.
+
+        The set this warm-up belongs to is read here, with the generation, when
+        it is already cached: a set built later is the thread's to build, and it
+        re-reads the generation before warming what it got.
+        """
+        with self._lock:
+            if self._is_warmed_up or self._is_warming_up or self._is_closed:
+                return
+            self._is_warming_up = True
+            generation = self._warm_up_generation
+            backends = self._backends
+        threading.Thread(
+            target=self._warm_up,
+            args=(generation, backends),
+            name=f"{CFG.ROOT_GROUP_NAME}-speech-warm-up",
+            daemon=True,
+        ).start()
+
+    def restart_backends(self) -> None:
+        """Drop the cached backends, so the next sentence builds fresh ones.
+
+        A backend whose service died (Pipecat marks it unusable) stays dead
+        for as long as it is cached. One the caller supplied is dropped from the
+        cache but not closed: it is the caller's, and it speaks again.
+
+        The fresh set is warmed again by the next `warm_up`: its models are
+        other models."""
+        with self._lock:
+            self._is_restart_pending = False
+            if self._is_closed:
+                return
+            self._backends = None
+            owned, self._owned_backends = self._owned_backends, []
+            self._failing_backend = None
+            failed_renders, self._failed_renders = self._failed_renders, 0
+            # A warm-up still running is warming what `_backends` no longer
+            # holds: its completion must not mark the fresh set warm, and the
+            # set it leaves behind is a new generation's to warm. The guard
+            # stays up until that thread ends: clearing it here would let every
+            # turn park another one behind the same stuck load.
+            self._warm_up_generation += 1
+            self._is_warmed_up = False
+        if failed_renders:
+            logger.warning(
+                f"Replacing the speech backend after {failed_renders} sentence(s) "
+                "it could not render"
+            )
+        for backend in owned:
+            backend.close()
+
+    def close(self) -> None:
+        """Stop playback and release the lock file."""
+        self._cut_off()
+        # Do not wait for a worker still synthesizing or waiting for the lock.
+        self._stop(join_timeout=0)
+        # But do wait for the stream playing to be let go of: a process ending
+        # now would otherwise stop it a second time from PortAudio's exit
+        # handler.
+        wait_for_streams_to_close(_STREAM_CLOSE_WAIT_SECONDS)
+
+    def drain(self) -> None:
+        """Drain queued speech for the configured timeout, then stop."""
+        with self._lock:
+            self._is_closed = True
+            self._unpaused.notify_all()
+        try:
+            self._stop(self._config.drain_timeout)
+        finally:
+            self._cut_off()
+
+    def _enqueue(
+        self,
+        item: "str | Callable[[], str]",
+        is_stale: "IsStale" = None,
+        voice: str = "",
+        cut_when_stale: bool = True,
+    ) -> None:
+        if not self.is_enabled:
+            return
+        if self._worker is None:
+            self._import_audio_before_exit_handler()
+        with self._lock:
+            if self._is_closed:
+                return
+            if self._worker is None:
+                self._worker = threading.Thread(
+                    target=self._prepare_queue,
+                    name=f"{CFG.ROOT_GROUP_NAME}-speech",
+                    daemon=True,
+                )
+                self._player = threading.Thread(
+                    target=self._play_ready,
+                    name=f"{CFG.ROOT_GROUP_NAME}-speech-player",
+                    daemon=True,
+                )
+                self._worker.start()
+                self._player.start()
+                atexit.register(self._drain_at_exit)
+            self._queue.put((item, is_stale, self._generation, voice, cut_when_stale))
+
+    def _import_audio_before_exit_handler(self) -> None:
+        """Import sounddevice before `_drain_at_exit` is registered.
+
+        sounddevice terminates PortAudio from its own exit handler, and exit
+        handlers run last-registered first. Importing it later, when the first
+        sentence is prepared, would make it terminate PortAudio while speech is
+        still playing, before `_drain_at_exit` had stopped anything."""
+        if self._player_mode != "command" and is_in_process_available():
+            guard_exit_handler()
 
     def _prepare(self, text: str, is_stale: "IsStale") -> Utterance | None:
         if not text.strip() or (is_stale is not None and is_stale()):
@@ -577,32 +615,6 @@ class Speaker:
             "the devices are read again before it is tried"
         )
 
-    def warm_up(self) -> None:
-        """Load a local in-process backend's model on a thread of its own, so
-        the first sentence does not wait for it. One word is made and never
-        played.
-
-        Asked for at the start of every turn and answered once per backend set:
-        a call made while one is loading, or after one has loaded, does nothing.
-        A thread per turn would only queue behind the same load.
-
-        The set this warm-up belongs to is read here, with the generation, when
-        it is already cached: a set built later is the thread's to build, and it
-        re-reads the generation before warming what it got.
-        """
-        with self._lock:
-            if self._is_warmed_up or self._is_warming_up or self._is_closed:
-                return
-            self._is_warming_up = True
-            generation = self._warm_up_generation
-            backends = self._backends
-        threading.Thread(
-            target=self._warm_up,
-            args=(generation, backends),
-            name=f"{CFG.ROOT_GROUP_NAME}-speech-warm-up",
-            daemon=True,
-        ).start()
-
     def _warm_up(
         self, generation: int, backends: "list[AnySpeechBackend] | None"
     ) -> None:
@@ -683,38 +695,6 @@ class Speaker:
             if backend is self._failing_backend:
                 self._failing_backend = None
                 self._failed_renders = 0
-
-    def restart_backends(self) -> None:
-        """Drop the cached backends, so the next sentence builds fresh ones.
-
-        A backend whose service died (Pipecat marks it unusable) stays dead
-        for as long as it is cached. One the caller supplied is dropped from the
-        cache but not closed: it is the caller's, and it speaks again.
-
-        The fresh set is warmed again by the next `warm_up`: its models are
-        other models."""
-        with self._lock:
-            self._is_restart_pending = False
-            if self._is_closed:
-                return
-            self._backends = None
-            owned, self._owned_backends = self._owned_backends, []
-            self._failing_backend = None
-            failed_renders, self._failed_renders = self._failed_renders, 0
-            # A warm-up still running is warming what `_backends` no longer
-            # holds: its completion must not mark the fresh set warm, and the
-            # set it leaves behind is a new generation's to warm. The guard
-            # stays up until that thread ends: clearing it here would let every
-            # turn park another one behind the same stuck load.
-            self._warm_up_generation += 1
-            self._is_warmed_up = False
-        if failed_renders:
-            logger.warning(
-                f"Replacing the speech backend after {failed_renders} sentence(s) "
-                "it could not render"
-            )
-        for backend in owned:
-            backend.close()
 
     def _get_backends(self) -> list[AnySpeechBackend]:
         """Return this speaker's cached backends."""
@@ -819,26 +799,6 @@ class Speaker:
                 return False
         return is_stale is None or not is_stale()
 
-    def close(self) -> None:
-        """Stop playback and release the lock file."""
-        self._cut_off()
-        # Do not wait for a worker still synthesizing or waiting for the lock.
-        self._stop(join_timeout=0)
-        # But do wait for the stream playing to be let go of: a process ending
-        # now would otherwise stop it a second time from PortAudio's exit
-        # handler.
-        wait_for_streams_to_close(_STREAM_CLOSE_WAIT_SECONDS)
-
-    def drain(self) -> None:
-        """Drain queued speech for the configured timeout, then stop."""
-        with self._lock:
-            self._is_closed = True
-            self._unpaused.notify_all()
-        try:
-            self._stop(self._config.drain_timeout)
-        finally:
-            self._cut_off()
-
     def _drain_at_exit(self) -> None:
         # Ctrl+C during exit should not add a traceback.
         try:
@@ -860,7 +820,7 @@ class Speaker:
     def _stop(self, join_timeout: float | None) -> None:
         if self._lock_file_held:
             self._lock_file_held = False
-            _unregister_lock_file(self._lock_file)
+            unregister_lock_file(self._lock_file)
         with self._lock:
             worker, self._worker = self._worker, None
             player, self._player = self._player, None
@@ -908,74 +868,6 @@ def _resolve_player(player: str | None) -> str:
     return "auto"
 
 
-def play(
-    utterance: Utterance,
-    config: SpeechConfig,
-    is_still_wanted: "Callable[[], bool] | None" = None,
-) -> None:
-    """Play *utterance* while holding the resolved audio lock.
-
-    Raises `FileLockTimeout` when another session holds the lock past
-    *config.lock_timeout*, and whatever the utterance's player raises.
-
-    With *is_still_wanted*, the wait is a turn rather than a deadline: the lock
-    is tried in slices, for as long as another session takes, and given up the
-    moment *is_still_wanted* turns false. Looking at the lock and taking it are
-    then one act. A look that says "free" is not a promise — a third session can
-    take the device before the lock is reached — so waiting on the look alone
-    loses a queued sentence. Only the taking is caught: a `FileLockTimeout` out
-    of the sentence's own player is the player's failure, not another session,
-    and is raised as it is.
-    """
-    lock_file = config.lock_file or CFG.LLM_SPEECH_LOCK_FILE
-    lock_dir = os.path.dirname(lock_file)
-    if lock_dir and not os.path.isdir(lock_dir):
-        makedirs_owner_only(lock_dir)
-    if is_still_wanted is None:
-        with hold_file_lock(lock_file, timeout=config.lock_timeout):
-            _speak_under_the_lock(utterance, config)
-        return
-    announced = False
-    while True:
-        if not is_still_wanted():
-            # An interrupt, a newer turn, a narration line whose call has ended:
-            # this sentence belongs to a moment that has passed.
-            return
-        with ExitStack() as device:
-            try:
-                device.enter_context(hold_file_lock(lock_file, timeout=0))
-            except FileLockTimeout:
-                # Another session has the device: wait for the next turn.
-                pass
-            else:
-                if not is_still_wanted():
-                    # The device is held, and the sentence stopped being wanted
-                    # while the lock was taken: an interrupt, a newer turn, a
-                    # narration whose call has ended. Checking only before the
-                    # take leaves exactly that window, and a sentence spoken into
-                    # it is one the caller asked to drop. This second look is
-                    # inside the lock, where no other session can take the device,
-                    # so it costs nothing and re-opens no gap.
-                    return
-                _speak_under_the_lock(utterance, config)
-                return
-        if not announced:
-            logger.warning(
-                "Speech waits: another session is speaking, so this sentence "
-                "is read when that one finishes"
-            )
-            announced = True
-        time.sleep(_WAIT_POLL_SECONDS)
-
-
-def _speak_under_the_lock(utterance: Utterance, config: SpeechConfig) -> None:
-    _set_playing(+1)
-    try:
-        utterance.play(config.player_timeout or None)
-    finally:
-        _set_playing(-1)
-
-
 def _stop_when_stale(
     utterance: Utterance, is_stale: "Callable[[], bool]", played: threading.Event
 ) -> None:
@@ -983,9 +875,3 @@ def _stop_when_stale(
         if is_stale():
             utterance.stop()
             return
-
-
-def _set_playing(change: int) -> None:
-    global _playing_count
-    with _state_lock:
-        _playing_count += change

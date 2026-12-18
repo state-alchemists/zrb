@@ -11,26 +11,6 @@ from typing import TypeVar, cast
 _T = TypeVar("_T")
 
 
-def _let_go(on_orphan: Callable[[_T], None] | None, value: object) -> None:
-    """Hand a value nobody is waiting for to *on_orphan*, when there is one."""
-    if on_orphan is not None:
-        on_orphan(cast("_T", value))
-
-
-def _let_go_if_it_landed(
-    future: "asyncio.Future[_T]", on_orphan: Callable[[_T], None] | None
-) -> None:
-    """Let go of what *future* holds, unless it holds a failure or nothing.
-
-    Reading the exception prevents an unhandled-failure report after cancellation.
-    """
-    if future.cancelled():
-        return
-    if future.exception() is not None:
-        return
-    _let_go(on_orphan, future.result())
-
-
 async def run_in_daemon(
     func: Callable[..., _T],
     *args: object,
@@ -80,3 +60,23 @@ async def run_in_daemon(
     except asyncio.CancelledError:
         result.add_done_callback(partial(_let_go_if_it_landed, on_orphan=on_orphan))
         raise
+
+
+def _let_go(on_orphan: Callable[[_T], None] | None, value: object) -> None:
+    """Hand a value nobody is waiting for to *on_orphan*, when there is one."""
+    if on_orphan is not None:
+        on_orphan(cast("_T", value))
+
+
+def _let_go_if_it_landed(
+    future: "asyncio.Future[_T]", on_orphan: Callable[[_T], None] | None
+) -> None:
+    """Let go of what *future* holds, unless it holds a failure or nothing.
+
+    Reading the exception prevents an unhandled-failure report after cancellation.
+    """
+    if future.cancelled():
+        return
+    if future.exception() is not None:
+        return
+    _let_go(on_orphan, future.result())

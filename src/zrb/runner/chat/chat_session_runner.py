@@ -88,7 +88,7 @@ async def run_chat_session(
             CFG.LOGGER.info(f"Processing message: {message[:100]}")
             await session_manager.broadcast(session.session_id, f"[USER] {message}")
             session_obj = Session(
-                shared_ctx=_build_message_context(
+                shared_ctx=_create_message_context(
                     session.session_name, message, queued.get("attachments") or []
                 )
             )
@@ -134,7 +134,7 @@ async def _next_queued_message(
         return None
 
 
-def _build_message_context(
+def _create_message_context(
     session_name: str, message: str, attachments: list[str]
 ) -> SharedContext:
     """The `SharedContext` one queued message runs under."""

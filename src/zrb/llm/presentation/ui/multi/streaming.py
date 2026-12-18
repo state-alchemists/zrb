@@ -18,16 +18,6 @@ if TYPE_CHECKING:
     from zrb.llm.presentation.ui.multi.multi_ui import MultiUI
 
 
-def _whole_ui(part: "MultiUIStreaming") -> "MultiUI":
-    """This part, as the `MultiUI` it always sits inside.
-
-    A turned part is inherited into the composite and never constructed alone,
-    so the cast is a statement of that rule rather than a claim about a value;
-    the type system sees the part, while a turn takes the whole.
-    """
-    return cast("MultiUI", part)
-
-
 class MultiUIStreaming(MultiUIToolForwards):
     """Run one turn, and show it on every child."""
 
@@ -61,3 +51,13 @@ class MultiUIStreaming(MultiUIToolForwards):
             await task
         finally:
             self._running_llm_task = None
+
+
+def _whole_ui(part: "MultiUIStreaming") -> "MultiUI":
+    """This part, as the `MultiUI` it always sits inside.
+
+    A turned part is inherited into the composite and never constructed alone,
+    so the cast is a statement of that rule rather than a claim about a value;
+    the type system sees the part, while a turn takes the whole.
+    """
+    return cast("MultiUI", part)

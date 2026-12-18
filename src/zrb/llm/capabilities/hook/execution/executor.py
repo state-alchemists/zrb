@@ -122,6 +122,16 @@ class _DaemonHookExecutor:
             )
         return future
 
+    def shutdown(self, wait: bool = True) -> None:
+        with self._lock:
+            self._shutting_down = True
+            for _ in self._threads:
+                self._work_queue.put(None)
+            threads = tuple(self._threads)
+        if wait:
+            for thread in threads:
+                thread.join()
+
     def _worker(self) -> None:
         while True:
             work = self._work_queue.get()
@@ -139,16 +149,6 @@ class _DaemonHookExecutor:
                         raise
             finally:
                 self._work_queue.task_done()
-
-    def shutdown(self, wait: bool = True) -> None:
-        with self._lock:
-            self._shutting_down = True
-            for _ in self._threads:
-                self._work_queue.put(None)
-            threads = tuple(self._threads)
-        if wait:
-            for thread in threads:
-                thread.join()
 
 
 class ThreadPoolHookExecutor:

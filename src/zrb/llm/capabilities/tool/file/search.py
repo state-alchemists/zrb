@@ -57,16 +57,6 @@ class FileEntry(TypedDict):
 SearchEntry = str | FileEntry
 
 
-def _relpath_or_abs(path: str, start: str) -> str:
-    """`os.path.relpath`, falling back to the absolute path when *path* and
-    *start* are on different Windows drives (`ValueError`) rather than
-    crashing the whole search."""
-    try:
-        return os.path.relpath(path, start)
-    except ValueError:
-        return os.path.abspath(path)
-
-
 @requires_purpose
 def search_files(
     pattern: Annotated[
@@ -185,6 +175,68 @@ class _SearchTally:
         )
 
 
+def get_file_matches(
+    file_path: str,
+    pattern: re.Pattern,
+    context_lines: int = 2,
+) -> list[FileMatch]:
+    """Search for regex matches in a file with context."""
+
+    def _truncate(s: str) -> str:
+        out, _ = truncate_text(s.rstrip(), _MAX_LINE_LENGTH, keep="head")
+        return out
+
+    with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+        lines = f.readlines()
+    matches = []
+    for line_idx, line in enumerate(lines):
+        if pattern.search(line):
+            line_num = line_idx + 1
+            context_start = max(0, line_idx - context_lines)
+            context_end = min(len(lines), line_idx + context_lines + 1)
+
+            match_data = {
+                "line_number": line_num,
+                "line_content": _truncate(line),
+                "context_before": [
+                    _truncate(lines[j]) for j in range(context_start, line_idx)
+                ],
+                "context_after": [
+                    _truncate(lines[j]) for j in range(line_idx + 1, context_end)
+                ],
+            }
+            matches.append(match_data)
+
+    # Cap matches per file (head-keep) so one busy file can't dominate output.
+    if len(matches) > MAX_MATCHES_PER_FILE:
+        omitted = len(matches) - MAX_MATCHES_PER_FILE
+        kept = matches[:MAX_MATCHES_PER_FILE]
+        kept.append(
+            {
+                "line_number": 0,
+                "line_content": (
+                    f"[TRUNCATED {omitted} matches in this file. Showing first "
+                    f"{MAX_MATCHES_PER_FILE}.]"
+                ),
+                "context_before": [],
+                "context_after": [],
+            }
+        )
+        return kept
+
+    return matches
+
+
+def _relpath_or_abs(path: str, start: str) -> str:
+    """`os.path.relpath`, falling back to the absolute path when *path* and
+    *start* are on different Windows drives (`ValueError`) rather than
+    crashing the whole search."""
+    try:
+        return os.path.relpath(path, start)
+    except ValueError:
+        return os.path.abspath(path)
+
+
 def _path_not_found_message(path: str, abs_path: str) -> str:
     """Why *path* was not found, with the hint that fits how it was written.
 
@@ -227,7 +279,7 @@ def _truncate_file_results(
     return kept, notice
 
 
-def _build_search_output(
+def _create_search_output(
     tally: _SearchTally,
     searched_file_count: int | None,
     regex: str,
@@ -319,7 +371,7 @@ def _search_with_ripgrep(
     tally = _SearchTally(pattern, context_lines, files_only)
     for file_path in matching_files:
         tally.scan(file_path, _relpath_or_abs(file_path, os.getcwd()))
-    return _build_search_output(
+    return _create_search_output(
         tally,
         searched_file_count=None,
         regex=regex,
@@ -370,7 +422,7 @@ def _search_with_os_walk(
             searched_file_count += 1
             tally.scan(file_path, rel_file_path)
 
-    return _build_search_output(
+    return _create_search_output(
         tally,
         searched_file_count=searched_file_count,
         regex=pattern.pattern,
@@ -378,58 +430,6 @@ def _search_with_os_walk(
         files_only=files_only,
         warning=warning,
     )
-
-
-def get_file_matches(
-    file_path: str,
-    pattern: re.Pattern,
-    context_lines: int = 2,
-) -> list[FileMatch]:
-    """Search for regex matches in a file with context."""
-
-    def _truncate(s: str) -> str:
-        out, _ = truncate_text(s.rstrip(), _MAX_LINE_LENGTH, keep="head")
-        return out
-
-    with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-        lines = f.readlines()
-    matches = []
-    for line_idx, line in enumerate(lines):
-        if pattern.search(line):
-            line_num = line_idx + 1
-            context_start = max(0, line_idx - context_lines)
-            context_end = min(len(lines), line_idx + context_lines + 1)
-
-            match_data = {
-                "line_number": line_num,
-                "line_content": _truncate(line),
-                "context_before": [
-                    _truncate(lines[j]) for j in range(context_start, line_idx)
-                ],
-                "context_after": [
-                    _truncate(lines[j]) for j in range(line_idx + 1, context_end)
-                ],
-            }
-            matches.append(match_data)
-
-    # Cap matches per file (head-keep) so one busy file can't dominate output.
-    if len(matches) > MAX_MATCHES_PER_FILE:
-        omitted = len(matches) - MAX_MATCHES_PER_FILE
-        kept = matches[:MAX_MATCHES_PER_FILE]
-        kept.append(
-            {
-                "line_number": 0,
-                "line_content": (
-                    f"[TRUNCATED {omitted} matches in this file. Showing first "
-                    f"{MAX_MATCHES_PER_FILE}.]"
-                ),
-                "context_before": [],
-                "context_after": [],
-            }
-        )
-        return kept
-
-    return matches
 
 
 tag(search_files, Capability.READ)

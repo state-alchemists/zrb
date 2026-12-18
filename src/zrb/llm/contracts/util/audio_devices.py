@@ -23,22 +23,6 @@ DEFAULT_POLL_SECONDS = 2.0
 _SNAPSHOT_ERRORS = (AttributeError, IndexError, KeyError, TypeError, ValueError)
 
 
-def _snapshot_errors(sd: object) -> "tuple[type[BaseException], ...]":
-    """The errors above, plus the ones a device transition raises: while a
-    device is unplugged or made default, PortAudio can fail for a moment to
-    list the devices or name the default, where a read that says nothing
-    keeps the listening going. `PortAudioError` is what the real
-    *sounddevice* raises, when the *sd* at hand has one."""
-    port_audio_error = getattr(sd, "PortAudioError", None)
-    extra = (
-        (port_audio_error,)
-        if isinstance(port_audio_error, type)
-        and issubclass(port_audio_error, BaseException)
-        else ()
-    )
-    return (RuntimeError, OSError) + _SNAPSHOT_ERRORS + extra
-
-
 def read_device_snapshot(
     sd: object,
 ) -> "tuple[tuple[tuple[int, str, int, int], ...], tuple[int, int]] | None":
@@ -125,6 +109,22 @@ def read_system_default_output(sd: object) -> "str | None":
     if name is not None:
         return name
     return read_portaudio_default_output(sd)
+
+
+def _snapshot_errors(sd: object) -> "tuple[type[BaseException], ...]":
+    """The errors above, plus the ones a device transition raises: while a
+    device is unplugged or made default, PortAudio can fail for a moment to
+    list the devices or name the default, where a read that says nothing
+    keeps the listening going. `PortAudioError` is what the real
+    *sounddevice* raises, when the *sd* at hand has one."""
+    port_audio_error = getattr(sd, "PortAudioError", None)
+    extra = (
+        (port_audio_error,)
+        if isinstance(port_audio_error, type)
+        and issubclass(port_audio_error, BaseException)
+        else ()
+    )
+    return (RuntimeError, OSError) + _SNAPSHOT_ERRORS + extra
 
 
 # CoreAudio's system object, and the four-character selectors its properties

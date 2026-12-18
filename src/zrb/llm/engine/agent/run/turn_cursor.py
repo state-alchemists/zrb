@@ -25,72 +25,38 @@ class TurnCursor:
     history: History
     message: PromptMessage = None
     results: "DeferredToolResults | None" = None
-    # The model's output: whatever the agent's `output_type` produced, which is
-    # chosen at runtime, so a static type here would be a guess.
+    # Runtime-chosen `output_type` result.
     output: Any = None
-    # The answer for a reader that is not the screen: a structured reply as the
-    # `final_result` call it was sent as, a text turn as its text. Empty until a
-    # round produces an answer, and the payload falls back to `output`.
+    # Non-screen answer (e.g. structured output tool call); falls back to `output`.
     answer: str = ""
-    # A voice turn's own fields: what the ear hears and the tone it names.
-    # `None` when the turn answered in plain text, which is how the Stop hook
-    # tells the two shapes apart.
+    # Voice reply fields (`spoken is None` marks a plain-text turn).
     spoken: str | None = None
     emotion: str = ""
-    # Whether `spoken` was cut from the text answer rather than named by the
-    # reply's own field. A prose answer is spoken as it streams, so the hook must
-    # not say its opening again; a reply that answered in a call wrote no text,
-    # so its line is still owed.
+    # True when `spoken` was sliced from streamed prose rather than a structured field.
     spoken_from_body: bool = False
     run_history: History = field(default_factory=list)
-    # This whole logical turn's new messages, accumulated per `commit_round`
-    # call — NOT a single slice taken at the end against a fixed baseline.
-    # See `commit_round`'s docstring for why that distinction matters.
+    # Whole logical turn's new messages, appended per `commit_round`.
     accumulated: History = field(default_factory=list)
     round_baseline: int = field(default=0, repr=False)
-    # Parts already on `history[-1]` when `begin_round` snapshots the baseline.
-    # If `ensure_alternating_roles` merges this round's opening prompt into that
-    # trailing request (e.g. a Stop-hook continuation after a `final_result`
-    # acknowledgement), `commit_round` extracts the newly appended parts so
-    # `accumulated` still carries the round's prompt.
+    # Parts already on `history[-1]` at `begin_round`, to extract merged prompt parts.
     round_tail_parts: int = field(default=0, repr=False)
-    # Names this turn — one `_execution_loop`, every round a Stop hook adds
-    # included — for a hook keeping per-turn state (the Stop payload's
-    # `turn_id`). Unique, unlike the run scope, which is the conversation's
-    # name and may be shared by concurrent sessions.
+    # Unique per-turn id shared across Stop-hook continuations (Stop payload `turn_id`).
     turn_id: str = field(default_factory=lambda: uuid.uuid4().hex)
-    # When this turn opened — the cursor is built once, before the first round, so
-    # this is the turn's start and not a round's. The Stop payload carries it as
-    # `turn_started_at`, and a diary paragraph needs it: the hook fires at the
-    # turn's end, and an end-only clock dates a request made at nine to ten.
+    # Turn start timestamp carried into the Stop payload (`turn_started_at`).
     started_at: datetime = field(default_factory=lambda: datetime.now().astimezone())
-    # The last model request this turn sent and the response it got, for a side
-    # agent to fork so it reads the turn from the provider's cache (ADR-0155).
-    # Rounds overwrite it; a round that failed keeps the last one answered.
+    # Last answered request snapshot for cache-sharing side-agent forks (ADR-0116).
     last_request: "RequestSnapshot | None" = field(default=None, repr=False)
-    # How many request rows this turn has written, so the next round numbers its
-    # own from where the last one stopped — a retried round included
-    # (`request_log.record_round_requests`).
+    # Count of request rows already written in this turn (`request_log`).
     requests: int = field(default=0, repr=False)
-    # Where the turn's opening request's input went, until the first round
-    # writes it down. Only that round carries it: the request it describes is
-    # the one prepared before the loop started.
+    # Opening request token composition; consumed once on the first recorded round.
     composition: "ContextComposition | None" = field(default=None, repr=False)
 
     def take_composition(self) -> "ContextComposition | None":
-        """The composition, once — the round that sends the prepared request takes it.
-
-        Cleared on read so a later round cannot file it under a request it does
-        not describe: by then the history has grown by this round's own answer.
-        """
+        """Return and clear the opening request's composition so only one round files it."""
         composition, self.composition = self.composition, None
         return composition
 
-    # What the trigger would have seen at this round's boundary (`round_budget`),
-    # measured before every round and taken by the round that writes a line.
-    # Cleared on read for the same reason as the composition: a round that failed
-    # before recording must not have its measurement filed under its retry, which
-    # measures the history again.
+    # Round-boundary budget measurement; consumed once when the round records usage.
     budget: "RoundBudget | None" = field(default=None, repr=False)
 
     def take_budget(self) -> "RoundBudget | None":
@@ -98,9 +64,7 @@ class TurnCursor:
         budget, self.budget = self.budget, None
         return budget
 
-    # When the previous round finished, monotonic. The wait before this one is
-    # what the provider's prompt cache turns on: a rewrite right after a round is
-    # cheap, and one after a pause pays the whole history again.
+    # Monotonic completion time of the previous round, for inter-round gap reporting.
     last_round_at: float | None = field(default=None, repr=False)
 
     def begin_round(self, sanitized_history: History) -> None:

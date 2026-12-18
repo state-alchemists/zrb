@@ -250,83 +250,6 @@ class LLMLimiter:
             return history
         return remove_leading_output_returns(history[start:])
 
-    def _first_fitting_turn(
-        self,
-        history: list[object],
-        costs: _HistoryTokenCosts,
-        new_msg_tokens: int,
-        available: int,
-    ) -> int:
-        """Index of the oldest message to keep so history plus the new message fits.
-
-        Returns ``len(history)`` when no turn boundary can make it fit. Turns are
-        dropped whole from the front, so the running total is recomputed whenever
-        a drop crosses the usage anchor or moves the active instruction window.
-        """
-        n = len(history)
-
-        usage_anchor = self._usage_anchor(history)
-        if usage_anchor is not None:
-            anchor_index, anchor_tokens = usage_anchor
-            total_tokens = (
-                anchor_tokens
-                + costs.body_total(anchor_index + 1)
-                + costs.instruction_cost_at(anchor_index + 1)
-            )
-        else:
-            total_tokens = costs.body_total(0) + costs.instruction_cost_at(0)
-
-        if total_tokens + new_msg_tokens <= available:
-            return 0
-
-        start = 0
-        while start < n:
-            if total_tokens + new_msg_tokens <= available:
-                break
-
-            next_turn = -1
-            for i in range(start + 1, n):
-                if is_turn_start(history[i]):
-                    next_turn = i
-                    break
-
-            if next_turn == -1:
-                if usage_anchor is not None:
-                    # The anchor is in the final turn. It cannot shrink while
-                    # retained, so assess that turn locally before dropping it.
-                    usage_anchor = None
-                    total_tokens = costs.body_total(start) + costs.instruction_cost_at(
-                        start
-                    )
-                    if total_tokens + new_msg_tokens <= available:
-                        break
-                # No remaining safe turn boundary can make this fit.
-                return n
-
-            if usage_anchor is not None and next_turn > usage_anchor[0]:
-                # The anchor's provider-reported input covered the older slice.
-                # Once that response is dropped, resume local accounting for the
-                # remaining messages rather than treating stale usage as current.
-                usage_anchor = None
-                total_tokens = costs.body_total(next_turn) + costs.instruction_cost_at(
-                    next_turn
-                )
-            else:
-                # Dropped turns precede any usage anchor, so their per-message
-                # estimate is the only measure of the saving.
-                for i in range(start, next_turn):
-                    total_tokens -= costs.body[i]
-
-                # Adjust for the instruction-window shift: the "active last instruction"
-                # may change as old messages are pruned from the front.
-                total_tokens += costs.instruction_cost_at(
-                    next_turn
-                ) - costs.instruction_cost_at(start)
-
-            start = next_turn
-
-        return start
-
     async def acquire(
         self,
         content: Any,
@@ -434,6 +357,149 @@ class LLMLimiter:
             return text[:estimated_chars]
         return text
 
+    def to_str(self, content: Any, skip_instructions: bool = False) -> str:
+        """Flatten arbitrary message content into a string for token counting."""
+        if isinstance(content, str):
+            return content
+        if isinstance(content, (int, float, bool)) or content is None:
+            return str(content)
+        # Collections are walked directly rather than via json.dumps/str(),
+        # which are slow on large message lists.
+        if isinstance(content, list):
+            return self._list_to_str(content, skip_instructions)
+        if isinstance(content, dict):
+            return self._dict_to_str(content, skip_instructions)
+        return self._object_to_str(content, skip_instructions)
+
+    def prune_logs(self):
+        """Drop request/token log entries older than the 60s rate window."""
+        now = time.time()
+        window_start = now - 60
+
+        while self.request_log and self.request_log[0] < window_start:
+            self.request_log.popleft()
+
+        while self.token_log and self.token_log[0][0] < window_start:
+            self.token_log.popleft()
+
+    def can_proceed(self, tokens: int) -> bool:
+        """Whether a request needing `tokens` fits under the current rate limits."""
+        # A limit of 0 blocks everything: a request budget of 0 never admits
+        # any request, and a token budget of 0 rejects any positive token ask.
+        requests_ok = len(self.request_log) < self.max_request_per_minute
+
+        current_tokens = sum(t for _, t in self.token_log)
+        tokens_ok = (current_tokens + tokens) <= self.max_token_per_minute
+
+        return requests_ok and tokens_ok
+
+    def get_limit_reason(self, tokens: int) -> str:
+        """Which limit (requests or tokens) is currently blocking progress."""
+        if len(self.request_log) >= self.max_request_per_minute:
+            return f"Max Requests ({self.max_request_per_minute}/min)"
+        return f"Max Tokens ({self.max_token_per_minute}/min)"
+
+    def calculate_wait_time(self, tokens: int) -> float:
+        """Seconds to wait before a request needing `tokens` would be allowed."""
+        now = time.time()
+        wait = 1.0
+
+        # With a request budget of 0 the log can be empty while still over-limit,
+        # so the oldest entry is read only when one exists.
+        if len(self.request_log) >= self.max_request_per_minute:
+            if self.request_log:
+                oldest = self.request_log[0]
+                wait = max(0.1, 60 - (now - oldest))
+
+        current_tokens = sum(t for _, t in self.token_log)
+        if current_tokens + tokens > self.max_token_per_minute:
+            needed = (current_tokens + tokens) - self.max_token_per_minute
+            freed = 0
+            for ts, count in self.token_log:
+                freed += count
+                if freed >= needed:
+                    wait = max(wait, 60 - (now - ts))
+                    break
+
+        return wait
+
+    def _first_fitting_turn(
+        self,
+        history: list[object],
+        costs: _HistoryTokenCosts,
+        new_msg_tokens: int,
+        available: int,
+    ) -> int:
+        """Index of the oldest message to keep so history plus the new message fits.
+
+        Returns ``len(history)`` when no turn boundary can make it fit. Turns are
+        dropped whole from the front, so the running total is recomputed whenever
+        a drop crosses the usage anchor or moves the active instruction window.
+        """
+        n = len(history)
+
+        usage_anchor = self._usage_anchor(history)
+        if usage_anchor is not None:
+            anchor_index, anchor_tokens = usage_anchor
+            total_tokens = (
+                anchor_tokens
+                + costs.body_total(anchor_index + 1)
+                + costs.instruction_cost_at(anchor_index + 1)
+            )
+        else:
+            total_tokens = costs.body_total(0) + costs.instruction_cost_at(0)
+
+        if total_tokens + new_msg_tokens <= available:
+            return 0
+
+        start = 0
+        while start < n:
+            if total_tokens + new_msg_tokens <= available:
+                break
+
+            next_turn = -1
+            for i in range(start + 1, n):
+                if is_turn_start(history[i]):
+                    next_turn = i
+                    break
+
+            if next_turn == -1:
+                if usage_anchor is not None:
+                    # The anchor is in the final turn. It cannot shrink while
+                    # retained, so assess that turn locally before dropping it.
+                    usage_anchor = None
+                    total_tokens = costs.body_total(start) + costs.instruction_cost_at(
+                        start
+                    )
+                    if total_tokens + new_msg_tokens <= available:
+                        break
+                # No remaining safe turn boundary can make this fit.
+                return n
+
+            if usage_anchor is not None and next_turn > usage_anchor[0]:
+                # The anchor's provider-reported input covered the older slice.
+                # Once that response is dropped, resume local accounting for the
+                # remaining messages rather than treating stale usage as current.
+                usage_anchor = None
+                total_tokens = costs.body_total(next_turn) + costs.instruction_cost_at(
+                    next_turn
+                )
+            else:
+                # Dropped turns precede any usage anchor, so their per-message
+                # estimate is the only measure of the saving.
+                for i in range(start, next_turn):
+                    total_tokens -= costs.body[i]
+
+                # Adjust for the instruction-window shift: the "active last instruction"
+                # may change as old messages are pruned from the front.
+                total_tokens += costs.instruction_cost_at(
+                    next_turn
+                ) - costs.instruction_cost_at(start)
+
+            start = next_turn
+
+        return start
+
     def _history_token_costs(self, history: list[Any]) -> _HistoryTokenCosts:
         """Precompute body and active-instruction costs for each history suffix."""
         body_tokens = [
@@ -487,20 +553,6 @@ class LLMLimiter:
                 output_tokens = getattr(usage, "output_tokens", 0) or 0
                 return index, input_tokens + output_tokens
         return None
-
-    def to_str(self, content: Any, skip_instructions: bool = False) -> str:
-        """Flatten arbitrary message content into a string for token counting."""
-        if isinstance(content, str):
-            return content
-        if isinstance(content, (int, float, bool)) or content is None:
-            return str(content)
-        # Collections are walked directly rather than via json.dumps/str(),
-        # which are slow on large message lists.
-        if isinstance(content, list):
-            return self._list_to_str(content, skip_instructions)
-        if isinstance(content, dict):
-            return self._dict_to_str(content, skip_instructions)
-        return self._object_to_str(content, skip_instructions)
 
     def _list_to_str(self, content: list[Any], skip_instructions: bool) -> str:
         """Flatten a list, appending only the newest `instructions` it carries.
@@ -558,58 +610,6 @@ class LLMLimiter:
             return str(content)
         except Exception:
             return ""
-
-    def prune_logs(self):
-        """Drop request/token log entries older than the 60s rate window."""
-        now = time.time()
-        window_start = now - 60
-
-        while self.request_log and self.request_log[0] < window_start:
-            self.request_log.popleft()
-
-        while self.token_log and self.token_log[0][0] < window_start:
-            self.token_log.popleft()
-
-    def can_proceed(self, tokens: int) -> bool:
-        """Whether a request needing `tokens` fits under the current rate limits."""
-        # A limit of 0 blocks everything: a request budget of 0 never admits
-        # any request, and a token budget of 0 rejects any positive token ask.
-        requests_ok = len(self.request_log) < self.max_request_per_minute
-
-        current_tokens = sum(t for _, t in self.token_log)
-        tokens_ok = (current_tokens + tokens) <= self.max_token_per_minute
-
-        return requests_ok and tokens_ok
-
-    def get_limit_reason(self, tokens: int) -> str:
-        """Which limit (requests or tokens) is currently blocking progress."""
-        if len(self.request_log) >= self.max_request_per_minute:
-            return f"Max Requests ({self.max_request_per_minute}/min)"
-        return f"Max Tokens ({self.max_token_per_minute}/min)"
-
-    def calculate_wait_time(self, tokens: int) -> float:
-        """Seconds to wait before a request needing `tokens` would be allowed."""
-        now = time.time()
-        wait = 1.0
-
-        # With a request budget of 0 the log can be empty while still over-limit,
-        # so the oldest entry is read only when one exists.
-        if len(self.request_log) >= self.max_request_per_minute:
-            if self.request_log:
-                oldest = self.request_log[0]
-                wait = max(0.1, 60 - (now - oldest))
-
-        current_tokens = sum(t for _, t in self.token_log)
-        if current_tokens + tokens > self.max_token_per_minute:
-            needed = (current_tokens + tokens) - self.max_token_per_minute
-            freed = 0
-            for ts, count in self.token_log:
-                freed += count
-                if freed >= needed:
-                    wait = max(wait, 60 - (now - ts))
-                    break
-
-        return wait
 
 
 llm_limiter = LLMLimiter()

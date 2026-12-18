@@ -1,4 +1,4 @@
-"""Naming a conversation from its first message (ADR-0109)."""
+"""Naming a conversation from its first message (ADR-0097)."""
 
 from __future__ import annotations
 

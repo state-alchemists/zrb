@@ -216,7 +216,7 @@ def test_semantic_helpers_read_color_and_style_from_cfg(
 def test_semantic_helpers_are_reconfigurable_at_runtime(
     fn, color_key, style_key, monkeypatch
 ):
-    # ADR-0027: colours/styles are read live from CFG, not baked in at import
+    # ADR-0024: colours/styles are read live from CFG, not baked in at import
     # time, so switching env between calls changes the next call's output.
     monkeypatch.setenv(color_key, "green")
     monkeypatch.setenv(style_key, "underline")

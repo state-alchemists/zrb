@@ -39,10 +39,12 @@ Customize the tokens that trigger built-in UI commands. Each value is a **comma-
 | `ZRB_LLM_UI_COMMAND_EXIT` | Leave the chat session | `/q, :q, /bye, /quit, /exit` |
 | `ZRB_LLM_UI_COMMAND_GOAL` | Show this session's goal in the panel above the input: the objective, the condition that says it is done, the round in play, and the reason when it is blocked. The same contract is drawn as a `🎯 2/3` badge in the status rows while it is open | `/goal` |
 | `ZRB_LLM_UI_COMMAND_INFO` | Show session info and the command list | `/info, /help` |
+| `ZRB_LLM_UI_COMMAND_JUDGE` | Toggle or set the shell command judge consultation for this session (`<cmd>`, `<cmd> on`, `<cmd> off`); never enables auto-approve | `/judge` |
 | `ZRB_LLM_UI_COMMAND_LOAD` | Resume a saved conversation | `/load, /resume` |
 | `ZRB_LLM_UI_COMMAND_PLAN_TOGGLE` | Toggle Plan Mode | `/plan` |
 | `ZRB_LLM_UI_COMMAND_REDIRECT_OUTPUT` | Bare: copy the **last response** to the clipboard. `<cmd> <path>`: write that response to a file | `>, /redirect` |
 | `ZRB_LLM_UI_COMMAND_REWIND` | Rewind to a previous turn | `/rewind` |
+| `ZRB_LLM_UI_COMMAND_SANDBOX` | Toggle or set filesystem sandbox containment for this session (`<cmd>`, `<cmd> on`, `<cmd> off`) without changing `ZRB_LLM_SANDBOX_ENABLED` | `/sandbox` |
 | `ZRB_LLM_UI_COMMAND_SAVE` | Save the current conversation | `/save` |
 | `ZRB_LLM_UI_COMMAND_SET` | `<cmd> <name> <value>` — set a config value for the rest of the process (`/set LLM_SHOW_TOOL_CALL_RESULT_ENABLED on`), or switch a model slot live (`/set model`, `/set small_model`, `/set multimodal_model`) | `/set` |
 | `ZRB_LLM_UI_COMMAND_SET_MODEL` | Switch the model mid-session | `/model` |
@@ -54,7 +56,7 @@ Customize the tokens that trigger built-in UI commands. Each value is a **comma-
 
 > ⚠️ **Don't guess the variable from the command.** Several differ: `/yolo` → `YOLO_TOGGLE`, `/plan` → `PLAN_TOGGLE`, `/model` → `SET_MODEL`, `/compress` → `SUMMARIZE`, `>` → `REDIRECT_OUTPUT`. A wrong name is ignored; zrb warns about it at startup, but the "did you mean" it suggests can be the wrong knob (`ZRB_LLM_UI_COMMAND_YOLO` suggests `..._LOAD`).
 >
-> `/photo`, `/voice`, `/handsfree` and `/speech` belong to the camera, dictation and speech features; their aliases are `ZRB_LLM_CAMERA_COMMANDS`, `ZRB_LLM_DICTATION_COMMANDS`, `ZRB_LLM_DICTATION_HANDS_FREE_COMMANDS` and `ZRB_LLM_SPEECH_COMMANDS` ([Voice and Camera](llm-voice-camera.md#voice-and-camera)).
+> `/photo`, `/screenshot`, `/voice`, `/handsfree` and `/speech` belong to the camera, screenshot, dictation and speech features; their aliases are `ZRB_LLM_CAMERA_COMMANDS`, `ZRB_LLM_SCREENSHOT_COMMANDS`, `ZRB_LLM_DICTATION_COMMANDS`, `ZRB_LLM_DICTATION_HANDS_FREE_COMMANDS` and `ZRB_LLM_SPEECH_COMMANDS` ([Voice and Camera](llm-voice-camera.md#voice-and-camera)).
 
 ## TUI Color Styles
 
@@ -143,14 +145,17 @@ from zrb.config.theme import register_theme
 register_theme(
     "solarized",
     {
-        "CLI_COLOR_INFO": "#268bd2",
+        "CLI_COLOR_INFO": "blue",
+        "CLI_COLOR_WARNING": "yellow",
+        "CLI_COLOR_ERROR": "red",
+        "CLI_COLOR_MUTED": "bright_black",
         "LLM_UI_STYLE_TEXT": "#657b83",
     },
 )
 # then: export ZRB_THEME=solarized
 ```
 
-See `examples/themes/monokai/` for a complete worked example.
+`CLI_COLOR_*` knobs accept ANSI color names (`black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, and `bright_*` variants), while `LLM_UI_STYLE_*` knobs accept hex/prompt_toolkit style strings (or Rich style strings for `LLM_UI_STYLE_MARKDOWN_*`). See `examples/themes/monokai/` for a complete worked example.
 
 ### Theme Examples
 

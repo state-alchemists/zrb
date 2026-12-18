@@ -27,53 +27,6 @@ if TYPE_CHECKING:
 _TABLE_SWAP_LOCK = threading.RLock()
 
 
-@contextmanager
-def _row_lined_tables() -> Generator[None]:
-    """Give every markdown table a rule between its rows.
-
-    Rich's `Markdown` builds a table with `box.SIMPLE` — a header rule and
-    nothing between the rows — and offers no way to ask for more, so the class
-    it names in `rich.markdown` is swapped for the block and put back after it.
-    The box is `SIMPLE` with its row rule filled in: the same shape, still no
-    outer edges. The lock is held for the block as well, so a second render
-    cannot enter while this swap is in place and leave its table on the wrong
-    class, and whatever stood there before is put back exactly as it was found.
-    """
-    # lazy: heavy third-party
-    from rich import box
-    from rich import markdown as rich_markdown
-    from rich.table import Table
-
-    row_lined_box = box.Box(
-        "    \n"  # top
-        "    \n"  # head
-        " ── \n"  # head row
-        "    \n"  # mid
-        " ── \n"  # row: the one line SIMPLE leaves blank
-        " ── \n"  # foot row
-        "    \n"  # foot
-        "    "  # bottom
-    )
-
-    class _RowLinedTable(Table):
-        # Set at render rather than in `__init__`: the only thing this class
-        # has to change is what the table draws, not what it can be built with.
-        def __rich_console__(
-            self, console: "Console", options: "ConsoleOptions"
-        ) -> "RenderResult":
-            self.box = row_lined_box
-            self.show_lines = True
-            yield from super().__rich_console__(console, options)
-
-    with _TABLE_SWAP_LOCK:
-        previous_table = getattr(rich_markdown, "Table", Table)
-        setattr(rich_markdown, "Table", _RowLinedTable)
-        try:
-            yield
-        finally:
-            setattr(rich_markdown, "Table", previous_table)
-
-
 def render_markdown(
     markdown_text: str, width: int | None = None, theme: "Theme | None" = None
 ) -> str:
@@ -122,3 +75,50 @@ def render_markdown(
     output = re.sub(r"(?:(?<=\[)|;)48;2;\d+;\d+;\d+", "", output)
 
     return strip_trailing_padding(output)
+
+
+@contextmanager
+def _row_lined_tables() -> Generator[None]:
+    """Give every markdown table a rule between its rows.
+
+    Rich's `Markdown` builds a table with `box.SIMPLE` — a header rule and
+    nothing between the rows — and offers no way to ask for more, so the class
+    it names in `rich.markdown` is swapped for the block and put back after it.
+    The box is `SIMPLE` with its row rule filled in: the same shape, still no
+    outer edges. The lock is held for the block as well, so a second render
+    cannot enter while this swap is in place and leave its table on the wrong
+    class, and whatever stood there before is put back exactly as it was found.
+    """
+    # lazy: heavy third-party
+    from rich import box
+    from rich import markdown as rich_markdown
+    from rich.table import Table
+
+    row_lined_box = box.Box(
+        "    \n"  # top
+        "    \n"  # head
+        " ── \n"  # head row
+        "    \n"  # mid
+        " ── \n"  # row: the one line SIMPLE leaves blank
+        " ── \n"  # foot row
+        "    \n"  # foot
+        "    "  # bottom
+    )
+
+    class _RowLinedTable(Table):
+        # Set at render rather than in `__init__`: the only thing this class
+        # has to change is what the table draws, not what it can be built with.
+        def __rich_console__(
+            self, console: "Console", options: "ConsoleOptions"
+        ) -> "RenderResult":
+            self.box = row_lined_box
+            self.show_lines = True
+            yield from super().__rich_console__(console, options)
+
+    with _TABLE_SWAP_LOCK:
+        previous_table = getattr(rich_markdown, "Table", Table)
+        setattr(rich_markdown, "Table", _RowLinedTable)
+        try:
+            yield
+        finally:
+            setattr(rich_markdown, "Table", previous_table)

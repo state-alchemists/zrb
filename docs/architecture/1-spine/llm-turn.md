@@ -33,15 +33,15 @@ One turn is several model calls, and each one can go wrong in a different way:
 
 ### Principles
 
-1. **Wrap the agent framework thinly.** pydantic-ai streams the model and calls the tools; zrb builds the agent in one place and drives the loop around it. zrb can then override history and retries where the library's defaults do not fit. → [ADR-0036](../../adr/adr-0036.md)
+1. **Wrap the agent framework thinly.** pydantic-ai streams the model and calls the tools; zrb builds the agent in one place and drives the loop around it. zrb can then override history and retries where the library's defaults do not fit. → [ADR-0033](../../adr/adr-0033.md)
 
-2. **zrb owns the history.** History processors (summarization) run once, before the first model call of a turn, by zrb rather than by the framework. Between the rounds of one turn the history is carried forward untouched, so compaction can never drop the message holding an approved tool call. → [ADR-0041](../../adr/adr-0041.md), [ADR-0040](../../adr/adr-0040.md)
+2. **zrb owns the history.** History processors (summarization) run once, before the first model call of a turn, by zrb rather than by the framework. Between the rounds of one turn the history is carried forward untouched, so compaction can never drop the message holding an approved tool call. → [ADR-0038](../../adr/adr-0038.md), [ADR-0037](../../adr/adr-0037.md)
 
-3. **Each kind of failure gets its own one-shot fix.** A stream error is classified first: back off on 429, drop the oldest turn on prompt-too-long, correct a bad tool call once, fall back to text-only history last. A tool that already ran is committed to history before any retry, never resent. → [ADR-0039](../../adr/adr-0039.md)
+3. **Each kind of failure gets its own one-shot fix.** A stream error is classified first: back off on 429, drop the oldest turn on prompt-too-long, correct a bad tool call once, fall back to text-only history last. A tool that already ran is committed to history before any retry, never resent. → [ADR-0036](../../adr/adr-0036.md)
 
 4. **Per-run facts are ambient and scoped.** The run binds the UI, policies, model and limiter as context variables for its whole life and resets them all when it returns. An explicit argument always beats the inherited value, which is how a sub-agent inherits from its parent without being handed everything. → [ADR-0004](../../adr/adr-0004.md)
 
-5. **Keep the cached prefix byte-stable.** The system prompt holds only facts that do not change during a session. The per-turn state goes into a live-context block at the end of the user's message, where it is frozen into history. → [ADR-0042](../../adr/adr-0042.md)
+5. **Keep the cached prefix byte-stable.** The system prompt holds only facts that do not change during a session. The per-turn state goes into a live-context block at the end of the user's message, where it is frozen into history. → [ADR-0039](../../adr/adr-0039.md)
 
 ### Invariants
 
@@ -76,8 +76,8 @@ flowchart TD
 | `LLMChatTask` | `src/zrb/llm/orchestration/task/chat/task.py` | The chat session's configuration: tools, UIs, hooks, history processors, approval channels |
 | `ChatExecution` | `src/zrb/llm/orchestration/task/chat/execution.py` | Resolves the session once and builds the inner `LLMTask`, adding the summarizer processor |
 | `ChatRunning` | `src/zrb/llm/orchestration/task/chat/running.py` | Runs a one-shot session, and hands an interactive one to the presentation layer |
-| `run_interactive_session` | `src/zrb/llm/presentation/ui/session.py` | Chooses the UI (one, several via `MultiUI`, or the default terminal UI) and runs the session loop |
-| `resolve_history_manager`, `create_session_history_config`, `replay_conversation` | `src/zrb/llm/orchestration/task/chat/persistence.py` | Where a session's conversation is kept: the manager and session name the inner task runs with, and a resumed session's stored conversation put back on screen |
+| `run_interactive_session`, `replay_conversation` | `src/zrb/llm/presentation/ui/session.py` | Chooses the UI (one, several via `MultiUI`, or the default terminal UI), replays a resumed session's stored conversation onto it, and runs the session loop |
+| `resolve_history_manager`, `create_session_history_config` | `src/zrb/llm/orchestration/task/chat/persistence.py` | Where a session's conversation is kept: the manager and session name the inner task runs with |
 | `copy_conversation`, `truncate_conversation` | `src/zrb/llm/capabilities/history_manager/conversation_edits.py` | What `/save` and `/rewind` do to a stored conversation: keep it under a second name, drop what a restored snapshot did not have |
 | `release_chat_resources` | `src/zrb/llm/orchestration/task/chat/teardown.py` | Releases what an interactive session holds, in order, at exit: `SessionEnd`, features, LSP servers, detached hooks, background subprocesses |
 | `LLMTask` | `src/zrb/llm/orchestration/task/llm_task.py` | One turn: load history, compose the prompt, build the agent, call `run_agent`, save |
@@ -133,7 +133,7 @@ When the run returns, `LLMTask` saves the new history. On an error or a cancel, 
 | Approval arrives later through a channel | `process_deferred_requests` returns nothing | The turn suspends: the pending requests and history return, and `Stop` does not fire |
 | A `Stop` hook blocks | `apply_turn_end_extension` in `src/zrb/llm/engine/agent/run/session_extension.py` | Another round runs with the reason injected, up to `STOP_HOOK_BLOCK_CAP` times in a row |
 | A sub-agent's run | `run_agent(nested=...)` | No turn snapshot is taken, and the `Stop` payload marks `nested_run` — see [Sub-agents](../2-extension-surface/sub-agents.md) |
-| A message typed mid-turn | `MessageQueue.deliverable`, `BaseUI.deliver_queued_messages_early` | Queues like every submission; the running turn takes the ready entries at its next checkpoint, holding the one being edited and any inside their grace, and `Ctrl+G` sends everything now ([ADR-0078](../../adr/adr-0078.md), [ADR-0116](../../adr/adr-0116.md)) |
+| A message typed mid-turn | `MessageQueue.deliverable`, `BaseUI.deliver_queued_messages_early` | Queues like every submission; the running turn takes the ready entries at its next checkpoint, holding the one being edited and any inside their grace, and `Ctrl+G` sends everything now ([ADR-0071](../../adr/adr-0071.md), [ADR-0071](../../adr/adr-0071.md)) |
 
 ### Change it here
 
@@ -144,7 +144,7 @@ When the run returns, `LLMTask` saves the new history. On an error or a cancel, 
 | Change where a session's conversation is stored or replayed | `src/zrb/llm/orchestration/task/chat/persistence.py` | `test/llm/orchestration/task/chat/test_persistence.py` |
 | Change what `/save` or `/rewind` does to a stored conversation | `src/zrb/llm/capabilities/history_manager/conversation_edits.py` | `test/llm/capabilities/history_manager/test_conversation_edits.py` |
 | Change what a session releases at exit, or in what order | `src/zrb/llm/orchestration/task/chat/teardown.py` | `test/llm/orchestration/task/chat/test_llm_chat_task_teardown.py` |
-| Change how a typed message becomes a command, an action, or an `@agent` nudge | `src/zrb/llm/orchestration/task/chat/message_expansion.py` | `test/llm/orchestration/task/chat/test_message_expansion.py` |
+| Change how a typed message becomes a command, an action, or an `@agent` nudge | `src/zrb/llm/orchestration/custom_command/message_expansion.py` | `test/llm/orchestration/custom_command/test_message_expansion.py` |
 | Change what a turn loads, sends or saves | `src/zrb/llm/orchestration/task/llm_task.py` | `test/llm/orchestration/task/test_llm_task.py` |
 | Change the round loop or the `Stop` handling | `src/zrb/llm/engine/agent/run/runner.py` | `test/llm/engine/agent/run/` |
 | Change the state carried between rounds | `src/zrb/llm/engine/agent/run/turn_cursor.py` | `test/llm/engine/agent/run/test_turn_cursor.py` |

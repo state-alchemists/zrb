@@ -64,20 +64,6 @@ def builtin_profile(model_id: str) -> str | None:
     return MINIMAL_PROFILE if _is_local(model_id) else STANDARD_PROFILE
 
 
-def _is_local(model_id: str) -> bool:
-    """Whether *model_id* names a locally-served model rather than a hosted one."""
-    lowered = model_id.lower()
-    if _HOSTED_TIER in lowered:
-        return False
-    return any(lowered.startswith(prefix) for prefix in LOCAL_PROVIDERS)
-
-
-def _declared_size(model_id: str) -> float | None:
-    """Parameter count in billions stated by *model_id*, or ``None``."""
-    match = _DECLARED_SIZE.search(model_id)
-    return float(match.group(1)) if match else None
-
-
 def resolve_profile(profile: str | None, model: Any | None = None) -> str:
     """Return a supported profile; ``auto`` consults :func:`builtin_profile`, else ``standard``."""
     value = (profile or DEFAULT_PROFILE).strip().lower()
@@ -93,6 +79,20 @@ def active_profile(model: Any | None = None) -> str:
     if model is None:
         model = CFG.LLM_MODEL
     return resolve_profile(CFG.LLM_PROFILE, model)
+
+
+def _is_local(model_id: str) -> bool:
+    """Whether *model_id* names a locally-served model rather than a hosted one."""
+    lowered = model_id.lower()
+    if _HOSTED_TIER in lowered:
+        return False
+    return any(lowered.startswith(prefix) for prefix in LOCAL_PROVIDERS)
+
+
+def _declared_size(model_id: str) -> float | None:
+    """Parameter count in billions stated by *model_id*, or ``None``."""
+    match = _DECLARED_SIZE.search(model_id)
+    return float(match.group(1)) if match else None
 
 
 def _model_id(model: Any | None) -> str:

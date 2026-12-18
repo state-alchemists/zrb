@@ -112,7 +112,7 @@ async def test_continue_live_session_uses_captured_authority_not_ambient(
     """A continuation must rebind the ORIGINAL delegation's authority, not
     whatever happens to be ambient whenever the continuation later runs.
     `live_session.py` is the one `asyncio.ensure_future` spawn site where
-    ambient inheritance alone would be wrong (ADR-0069's "spawn inside the
+    ambient inheritance alone would be wrong (ADR-0062's "spawn inside the
     still-bound scope" invariant does not hold here — see
     `authority_snapshot.py`)."""
     from zrb.llm.capabilities.permission.policy import PermissionPolicy, Rule

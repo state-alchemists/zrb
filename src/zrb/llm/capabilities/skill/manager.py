@@ -208,29 +208,6 @@ class SkillManager:
     _PLUGIN_ASSET = "plugins"
     _SYNCED_ASSET = "synced"
 
-    def _default_search_dirs(self) -> list[str | Path]:
-        """Compute the default skill search directories in priority order.
-
-        `scan` lets a later directory override an earlier one, so the list
-        runs low → high:
-        1. Builtin (always included, lowest priority)
-        2. User home (~/.claude/, ~/.zrb/)
-        3. Project traversal (filesystem root → cwd for each config dir name)
-        4. Plugins from configured plugin dirs
-        5. Base search directories
-        6. Extra direct skill directories
-        7. The root directory itself
-        """
-        search_dirs: list[str | Path] = []
-        search_dirs.extend(self._get_builtin_dirs())
-        search_dirs.extend(self._get_home_search_dirs())
-        search_dirs.extend(self._get_project_search_dirs())
-        search_dirs.extend(self._get_plugin_search_dirs())
-        search_dirs.extend(self._get_base_search_dirs())
-        search_dirs.extend(self._get_extra_skill_dirs())
-        search_dirs.append(Path(self._root_dir))
-        return search_dirs
-
     def add_skill(self, skill: Skill):
         """Manually register a skill. Survives a later scan/reload."""
         self._registry.add_skill(skill)
@@ -281,6 +258,29 @@ class SkillManager:
                 return f.read()
         except Exception as e:
             return f"Error reading skill file: {e}"
+
+    def _default_search_dirs(self) -> list[str | Path]:
+        """Compute the default skill search directories in priority order.
+
+        `scan` lets a later directory override an earlier one, so the list
+        runs low → high:
+        1. Builtin (always included, lowest priority)
+        2. User home (~/.claude/, ~/.zrb/)
+        3. Project traversal (filesystem root → cwd for each config dir name)
+        4. Plugins from configured plugin dirs
+        5. Base search directories
+        6. Extra direct skill directories
+        7. The root directory itself
+        """
+        search_dirs: list[str | Path] = []
+        search_dirs.extend(self._get_builtin_dirs())
+        search_dirs.extend(self._get_home_search_dirs())
+        search_dirs.extend(self._get_project_search_dirs())
+        search_dirs.extend(self._get_plugin_search_dirs())
+        search_dirs.extend(self._get_base_search_dirs())
+        search_dirs.extend(self._get_extra_skill_dirs())
+        search_dirs.append(Path(self._root_dir))
+        return search_dirs
 
     def _ensure_scanned(self):
         """Auto-scan on first access if not already scanned."""
@@ -410,13 +410,13 @@ class SkillManager:
             scan_files(
                 Path(directory),
                 max_depth,
-                self._on_file_found,
+                self._handle_skill_file_found,
                 self._ignore_dirs,
             )
         except Exception:
             CFG.LOGGER.warning(f"Failed to scan directory: {directory}", exc_info=True)
 
-    def _on_file_found(self, item: Path) -> None:
+    def _handle_skill_file_found(self, item: Path) -> None:
         full_path = str(item)
         if item.name == "SKILL.py" or item.name.endswith(".skill.py"):
             self._load_skill_from_python(full_path)

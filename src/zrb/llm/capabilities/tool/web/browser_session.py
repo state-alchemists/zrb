@@ -55,38 +55,6 @@ class BrowserActionError(RuntimeError):
     """A page action failed; the message is what the model should be told."""
 
 
-def _browser_errors() -> tuple[type[BaseException], ...]:
-    """The driver failures an action reports back instead of raising.
-
-    Playwright's own error type covers a timeout, a selector that never
-    appeared, a navigation that failed and a driver that went away; `OSError`
-    and `ValueError` cover the off-loop calls made around the driver. Named
-    rather than `Exception`, so a defect in this module still raises.
-    """
-    # lazy: heavy third-party, and only a browser that opened reaches this
-    try:
-        from playwright.async_api import Error
-    except ImportError:
-        return (OSError, ValueError)
-    return (Error, OSError, ValueError)
-
-
-def _is_page_closed(page: "Page") -> bool:
-    """Whether *page* is gone: a tab closed, or a browser closed under it.
-
-    A connector that is not Playwright need not answer `is_closed` at all, and an
-    unknown answer counts as alive: relaunching on every action would cost the
-    session's cookies, tabs and login for no failure to report.
-    """
-    is_closed = getattr(page, "is_closed", None)
-    if not callable(is_closed):
-        return False
-    try:
-        return bool(is_closed())
-    except _browser_errors():
-        return True
-
-
 def get_browser_profile_dir() -> Path:
     """The directory the agent's own browser keeps its profile in.
 
@@ -297,23 +265,6 @@ class BrowserSession:
             return self._loop
 
 
-def _start_loop_thread() -> tuple[asyncio.AbstractEventLoop, threading.Thread]:
-    """A running event loop and the daemon thread serving it."""
-    loop = asyncio.new_event_loop()
-    ready = threading.Event()
-
-    def _serve() -> None:
-        asyncio.set_event_loop(loop)
-        loop.call_soon(ready.set)
-        loop.run_forever()
-
-    # Daemon: a browser that never answers must not hold the process open.
-    thread = threading.Thread(target=_serve, name="zrb-browser", daemon=True)
-    thread.start()
-    ready.wait(_LOCAL_PROCESSING_TIMEOUT_SECONDS)
-    return loop, thread
-
-
 async def open_browser_page() -> BrowserPageHandle:
     """Launch the browser this session drives: Chromium with the persistent profile."""
     try:
@@ -332,6 +283,83 @@ async def open_browser_page() -> BrowserPageHandle:
     except BaseException:
         await playwright.stop()
         raise
+
+
+_SESSION: BrowserSession | None = None
+
+
+def get_browser_session() -> BrowserSession:
+    """The process's one browser session, created on first use."""
+    global _SESSION
+    if _SESSION is None:
+        _SESSION = BrowserSession()
+    return _SESSION
+
+
+def set_browser_session(session: BrowserSession | None) -> None:
+    """Replace the process session; `None` forgets it, closing nothing.
+
+    The seam a test drives a fake browser through, and the seam a person with a
+    session of their own can install: the session object is the whole public
+    contract, so a fake connector needs no browser to exercise it (ADR-0031).
+    """
+    global _SESSION
+    _SESSION = session
+
+
+def close_browser_session() -> None:
+    """Close the process session if one is open; registered to run at exit."""
+    if _SESSION is not None:
+        _SESSION.close()
+
+
+def _browser_errors() -> tuple[type[BaseException], ...]:
+    """The driver failures an action reports back instead of raising.
+
+    Playwright's own error type covers a timeout, a selector that never
+    appeared, a navigation that failed and a driver that went away; `OSError`
+    and `ValueError` cover the off-loop calls made around the driver. Named
+    rather than `Exception`, so a defect in this module still raises.
+    """
+    # lazy: heavy third-party, and only a browser that opened reaches this
+    try:
+        from playwright.async_api import Error
+    except ImportError:
+        return (OSError, ValueError)
+    return (Error, OSError, ValueError)
+
+
+def _is_page_closed(page: "Page") -> bool:
+    """Whether *page* is gone: a tab closed, or a browser closed under it.
+
+    A connector that is not Playwright need not answer `is_closed` at all, and an
+    unknown answer counts as alive: relaunching on every action would cost the
+    session's cookies, tabs and login for no failure to report.
+    """
+    is_closed = getattr(page, "is_closed", None)
+    if not callable(is_closed):
+        return False
+    try:
+        return bool(is_closed())
+    except _browser_errors():
+        return True
+
+
+def _start_loop_thread() -> tuple[asyncio.AbstractEventLoop, threading.Thread]:
+    """A running event loop and the daemon thread serving it."""
+    loop = asyncio.new_event_loop()
+    ready = threading.Event()
+
+    def _serve() -> None:
+        asyncio.set_event_loop(loop)
+        loop.call_soon(ready.set)
+        loop.run_forever()
+
+    # Daemon: a browser that never answers must not hold the process open.
+    thread = threading.Thread(target=_serve, name="zrb-browser", daemon=True)
+    thread.start()
+    ready.wait(_LOCAL_PROCESSING_TIMEOUT_SECONDS)
+    return loop, thread
 
 
 async def _launch_browser_page(playwright: "Playwright") -> BrowserPageHandle:
@@ -408,34 +436,6 @@ async def _first_page(context: "BrowserContext") -> "Page":
     """The profile's page if it already has one, else a new tab."""
     pages = context.pages
     return pages[0] if pages else await context.new_page()
-
-
-_SESSION: BrowserSession | None = None
-
-
-def get_browser_session() -> BrowserSession:
-    """The process's one browser session, created on first use."""
-    global _SESSION
-    if _SESSION is None:
-        _SESSION = BrowserSession()
-    return _SESSION
-
-
-def set_browser_session(session: BrowserSession | None) -> None:
-    """Replace the process session; `None` forgets it, closing nothing.
-
-    The seam a test drives a fake browser through, and the seam a person with a
-    session of their own can install: the session object is the whole public
-    contract, so a fake connector needs no browser to exercise it (ADR-0034).
-    """
-    global _SESSION
-    _SESSION = session
-
-
-def close_browser_session() -> None:
-    """Close the process session if one is open; registered to run at exit."""
-    if _SESSION is not None:
-        _SESSION.close()
 
 
 atexit.register(close_browser_session)

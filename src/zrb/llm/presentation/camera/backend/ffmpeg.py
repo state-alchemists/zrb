@@ -82,6 +82,60 @@ class FfmpegCameraBackend(AnyCameraBackend):
         except Exception:
             return None
 
+    def list_devices(self) -> list[str]:
+        """Cached candidates, refreshed in the background when stale.
+
+        Windows dshow names need a slow subprocess probe: they appear once the
+        refresh started here has landed.
+        """
+        self.schedule_device_refresh()
+        if self._cached_devices is not None and self._is_cache_fresh():
+            return list(self._cached_devices)
+        devices = _list_devices_now()
+        self._cache_devices(devices)
+        return devices
+
+    async def refresh_devices(self) -> list[str]:
+        """Probe devices, including the slow Windows ffmpeg listing."""
+        dshow_ffmpeg = _get_dshow_ffmpeg(None)
+        devices = _list_devices_now()
+        if dshow_ffmpeg is not None:
+            devices = await _list_dshow_devices(dshow_ffmpeg) + devices
+        self._cache_devices(devices)
+        return devices
+
+    def schedule_device_refresh(self) -> "asyncio.Task[None] | None":
+        """Start `refresh_devices` in the background when the cache is stale.
+
+        Returns the task, or ``None`` when the cache is fresh, a refresh is
+        already running, or there is no running loop.
+        """
+        if self._refresh_task is not None:
+            return None
+        if self._cached_devices is not None and self._is_cache_fresh():
+            return None
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return None
+
+        async def refresh() -> None:
+            try:
+                await self.refresh_devices()
+            except Exception as e:
+                logger.debug(f"Camera device refresh failed: {e}")
+            finally:
+                self._refresh_task = None
+
+        self._refresh_task = loop.create_task(refresh())
+        return self._refresh_task
+
+    def get_failure_hint(self) -> str:
+        hint = _get_platform_hint(self._tried_v4l2)
+        if self._last_error:
+            hint += f"  ffmpeg said: {self._last_error}\n"
+        return hint
+
     async def _capture(
         self, device: str | None, deadline: float | None
     ) -> bytes | None:
@@ -168,66 +222,12 @@ class FfmpegCameraBackend(AnyCameraBackend):
         )
         return names[0] if names else None
 
-    def list_devices(self) -> list[str]:
-        """Cached candidates, refreshed in the background when stale.
-
-        Windows dshow names need a slow subprocess probe: they appear once the
-        refresh started here has landed.
-        """
-        self.schedule_device_refresh()
-        if self._cached_devices is not None and self._is_cache_fresh():
-            return list(self._cached_devices)
-        devices = _list_devices_now()
-        self._cache_devices(devices)
-        return devices
-
-    async def refresh_devices(self) -> list[str]:
-        """Probe devices, including the slow Windows ffmpeg listing."""
-        dshow_ffmpeg = _get_dshow_ffmpeg(None)
-        devices = _list_devices_now()
-        if dshow_ffmpeg is not None:
-            devices = await _list_dshow_devices(dshow_ffmpeg) + devices
-        self._cache_devices(devices)
-        return devices
-
-    def schedule_device_refresh(self) -> "asyncio.Task[None] | None":
-        """Start `refresh_devices` in the background when the cache is stale.
-
-        Returns the task, or ``None`` when the cache is fresh, a refresh is
-        already running, or there is no running loop.
-        """
-        if self._refresh_task is not None:
-            return None
-        if self._cached_devices is not None and self._is_cache_fresh():
-            return None
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            return None
-
-        async def refresh() -> None:
-            try:
-                await self.refresh_devices()
-            except Exception as e:
-                logger.debug(f"Camera device refresh failed: {e}")
-            finally:
-                self._refresh_task = None
-
-        self._refresh_task = loop.create_task(refresh())
-        return self._refresh_task
-
     def _cache_devices(self, devices: list[str]) -> None:
         self._cached_devices = devices
         self._cached_at = time.monotonic()
 
     def _is_cache_fresh(self) -> bool:
         return time.monotonic() - self._cached_at < DEVICE_CACHE_TTL_SECONDS
-
-    def get_failure_hint(self) -> str:
-        hint = _get_platform_hint(self._tried_v4l2)
-        if self._last_error:
-            hint += f"  ffmpeg said: {self._last_error}\n"
-        return hint
 
 
 def _get_dshow_ffmpeg(device: str | None) -> str | None:

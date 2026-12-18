@@ -70,7 +70,7 @@ async def open_web_page(
         return {
             "error": (
                 f"Failed to fetch content from {url}: {str(e)}. "
-                f"[SYSTEM SUGGESTION]: {_fetch_failure_hint(e)}"
+                f"[SYSTEM SUGGESTION]: {_get_fetch_failure_hint(e)}"
             ),
             "url": url,
         }
@@ -132,7 +132,7 @@ def convert_html_to_markdown(html_text: str) -> str:
 _RETRYABLE_CLIENT_ERRORS = (408, 429)
 
 
-def _fetch_failure_hint(error: Exception) -> str:
+def _get_fetch_failure_hint(error: Exception) -> str:
     """What to do about a failed fetch, by what the server said.
 
     A 4xx answer (404, 410, 403...) means the URL is wrong or the page is

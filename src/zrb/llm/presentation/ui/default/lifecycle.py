@@ -135,47 +135,6 @@ class UILifecycle:
             finally:
                 ui.previous_messages.close()
 
-    def _track_background(self, task: asyncio.Task | None) -> None:
-        """Add a task to `background_tasks` to prevent premature GC."""
-        if task is not None:
-            self._ui.background_tasks.add(task)
-
-    async def _cancel_and_discard(self, task: asyncio.Task | None) -> None:
-        """Cancel `task`, await its termination, and drop it from the set."""
-        if task is None:
-            return
-        task.cancel()
-        try:
-            await task
-        except (asyncio.CancelledError, RuntimeError):
-            pass
-        finally:
-            self._ui.background_tasks.discard(task)
-
-    async def _refresh_loop(self):
-        """Periodically invalidate UI to fix artifacts/lag."""
-        # lazy: heavy third-party
-        from prompt_toolkit.application import get_app
-
-        ui = self._ui
-        while True:
-            try:
-                app = get_app()
-                app.invalidate()
-                if app.layout.has_focus(ui.input_field):
-                    self.scroll_output_to_bottom()
-            except Exception as e:
-                # A transient render error must not kill the loop.
-                CFG.LOGGER.debug(f"Refresh loop repaint failed: {e}")
-            try:
-                # Fast refresh animates thinking/confirmation; slow saves CPU.
-                if ui.is_thinking or ui.confirmation.current is not None:
-                    await asyncio.sleep(_ACTIVE_REPAINT_SECONDS)
-                else:
-                    await asyncio.sleep(idle_repaint_seconds())
-            except RuntimeError:
-                break
-
     def scroll_output_to_bottom(self):
         """Scroll the output field to the bottom, unless the reader has moved away.
 
@@ -245,14 +204,55 @@ class UILifecycle:
             if not task.done():
                 task.cancel()
 
+    def _track_background(self, task: asyncio.Task | None) -> None:
+        """Add a task to `background_tasks` to prevent premature GC."""
+        if task is not None:
+            self._ui.background_tasks.add(task)
+
+    async def _cancel_and_discard(self, task: asyncio.Task | None) -> None:
+        """Cancel `task`, await its termination, and drop it from the set."""
+        if task is None:
+            return
+        task.cancel()
+        try:
+            await task
+        except (asyncio.CancelledError, RuntimeError):
+            pass
+        finally:
+            self._ui.background_tasks.discard(task)
+
+    async def _refresh_loop(self):
+        """Periodically invalidate UI to fix artifacts/lag."""
+        # lazy: heavy third-party
+        from prompt_toolkit.application import get_app
+
+        ui = self._ui
+        while True:
+            try:
+                app = get_app()
+                app.invalidate()
+                if app.layout.has_focus(ui.input_field):
+                    self.scroll_output_to_bottom()
+            except Exception as e:
+                # A transient render error must not kill the loop.
+                CFG.LOGGER.debug(f"Refresh loop repaint failed: {e}")
+            try:
+                # Fast refresh animates thinking/confirmation; slow saves CPU.
+                if ui.is_thinking or ui.confirmation.current is not None:
+                    await asyncio.sleep(_ACTIVE_REPAINT_SECONDS)
+                else:
+                    await asyncio.sleep(idle_repaint_seconds())
+            except RuntimeError:
+                break
+
 
 async def _take_init_snapshot(snapshot_manager: "SnapshotManager", ui: "UI") -> None:
     await snapshot_manager.take_init_snapshot(
-        on_progress=_make_snapshot_progress_handler(ui)
+        on_progress=_create_snapshot_progress_handler(ui)
     )
 
 
-def _make_snapshot_progress_handler(
+def _create_snapshot_progress_handler(
     ui: "UI",
 ) -> "Callable[[SnapshotProgress], None]":
     """Create the progress handler for the initial workspace snapshot."""

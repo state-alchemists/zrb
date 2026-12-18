@@ -52,7 +52,7 @@ def test_arg_pattern_matches_path():
 
 
 def test_arg_pattern_matches_worktree_path():
-    """`worktree_path` is salient (ADR-0061) so a custom rule can target
+    """`worktree_path` is salient (ADR-0055) so a custom rule can target
     ExitWorktree's deletion target; `arg_pattern` matches against it.
     """
     policy = PermissionPolicy(

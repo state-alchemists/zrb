@@ -153,7 +153,7 @@ def _without_prior_summaries(messages: "list[ModelMessage]") -> "list[ModelMessa
         if getattr(message, "parts", None) is None:
             result.append(message)
             continue
-        stripped = _drop_synthetic_parts(message)
+        stripped = _remove_synthetic_parts(message)
         if stripped.parts:
             result.append(stripped)
     return result
@@ -282,7 +282,7 @@ def _is_synthetic_part(part: object, msg: object) -> bool:
     return _is_summary_part(part) or _is_verbatim_tail_part(part, msg)
 
 
-def _drop_synthetic_parts(msg: "ModelMessage") -> "ModelMessage":
+def _remove_synthetic_parts(msg: "ModelMessage") -> "ModelMessage":
     """*msg* without the parts compaction wrote."""
     parts = [part for part in msg.parts if not _is_synthetic_part(part, msg)]
     if len(parts) == len(msg.parts):
@@ -309,7 +309,7 @@ def _find_first_user_message(messages: "list[ModelMessage]") -> Any:
             isinstance(part, UserPromptPart) and not _is_synthetic_part(part, msg)
             for part in msg.parts
         ):
-            return _drop_synthetic_parts(msg)
+            return _remove_synthetic_parts(msg)
     return None
 
 

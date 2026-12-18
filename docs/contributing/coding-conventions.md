@@ -18,10 +18,10 @@ Before writing, read the module you are changing, the test that exercises it, an
 | Principle | What it means here |
 | --- | --- |
 | **S**ingle responsibility | One question per module, one reason per class. `task/base/execution.py` runs a task; `task/base/lifecycle.py` starts and finishes it; a file named "manager" manages one collection. |
-| **O**pen/closed | Add behavior through an existing seam — an ordered collection (`append_X`/`add_X`), a hook, a factory, a registered `Any*` implementation — rather than a new branch in a chain of `if`. A new family is a registry, a manager and a `CFG` allowlist together (ADR-0090). |
+| **O**pen/closed | Add behavior through an existing seam — an ordered collection (`append_X`/`add_X`), a hook, a factory, a registered `Any*` implementation — rather than a new branch in a chain of `if`. A new family is a registry, a manager and a `CFG` allowlist together (ADR-0082). |
 | **L**iskov substitution | An implementation of `Any<Thing>` honors the contract's promises, including its error behavior. Callers program against the `Any*` type, never a concrete class ([Architecture, Philosophy & Conventions](architecture.md#interfaces-everywhere-the-any-pattern)). |
-| **I**nterface segregation | Many small role contracts beat one fat one. `AnyUI` is an aggregate of five accessors (`ui.display`, `ui.input`, `ui.picker`, `ui.session`, `ui.tools`), each with its own `any_ui/<role>.py`, so a backend implements only what it replaces. |
-| **D**ependency inversion | Depend on `Any*` contracts and the L0 facades (`zrb.llm.contracts.shared.agent_runner`), not on the engine or a concrete implementation. `zrb.llm` obeys the layering ladder in ADR-0144. |
+| **I**nterface segregation | Many small role contracts beat one fat one. `AnyUI` is an aggregate of five accessors (`ui.display`, `ui.input`, `ui.picker`, `ui.session`, `ui.tools`), with role contracts in `contracts/ui/` (L0) and `presentation/ui/any_ui/` (L4), so a backend implements only what it replaces. |
+| **D**ependency inversion | Depend on `Any*` contracts and the L0 facades (`zrb.llm.contracts.shared.agent_runner`), not on the engine or a concrete implementation. `zrb.llm` obeys the layering ladder in ADR-0081. |
 
 ## Public API
 
@@ -42,7 +42,7 @@ Review the snapshot diff as carefully as the code: it is the list of every calle
 
 ## Naming
 
-Names follow the two patterns below, plus the fixed action vocabulary that measurement kept (ADR-0098). The vocabulary and the boolean rule are review standards; only the `-> bool` half is a ratchet.
+Names follow the two patterns below, plus the fixed action vocabulary that measurement kept (ADR-0087). The vocabulary and the boolean rule are review standards; only the `-> bool` half is a ratchet.
 
 ### A/HC/LC
 
@@ -71,7 +71,7 @@ A name is **short**, **intuitive** and **descriptive**: `get_task_status`, `is_y
 
 Two exceptions are fixed public surface, not drift: `ctx` (the first parameter of every task a user writes) and `CFG` (the config singleton). Existing names are corrected when a file is touched for another reason; there is no rename sweep.
 
-### One verb per meaning (ADR-0098)
+### One verb per meaning (ADR-0087)
 
 | Verb | Meaning | Not |
 | --- | --- | --- |
@@ -96,7 +96,7 @@ Default to a module-level import. An in-function import must justify itself with
 
 1. **Heavy third-party deferral** — `pydantic_ai`, `prompt_toolkit`, `mcp`, `fastapi`, `boto3`, `anthropic`, `openai`, `playwright`, and the other extras-marked packages.
 2. **Transitively heavy via internal** — a `zrb.*` module that eagerly imports a heavy package inherits the rule; hoisting silently restores the slow load.
-3. **Circular import** — name the cycle: `# lazy: circular — tool → ui → llm_task → here`. A *new* one is a design smell: the module is usually in the wrong layer (ADR-0088), and the allowlist in `test/architecture/test_circular_import_allowlist.py` may only shrink.
+3. **Circular import** — name the cycle: `# lazy: circular — tool → ui → llm_task → here`. A *new* one is a design smell: the module is usually in the wrong layer (ADR-0081), and the allowlist in `test/architecture/test_circular_import_allowlist.py` may only shrink.
 4. **Test patch seam** — tests patch at the source path and rely on the patch taking effect inside a consumer; hoisting binds the name at consumer-load time and bypasses the mock. Tag: `# lazy: tests patch <path>; hoisting bypasses the mock`.
 5. **Platform-only module** — the module does not exist on every supported platform (`msvcrt`, `fcntl`, `termios`). Tag the platform and what the others would pay.
 
@@ -116,10 +116,10 @@ Two more rules that keep startup cheap: an annotation-only name goes behind `if 
 
 - **Aim for under ~30 lines per function** and put a helper below its caller. This is a target for new code, not an invariant: `test/architecture/test_complexity_ratchet.py` pins mccabe and radon at 14, and a function inflated by a nested handler may carry `# noqa: C901` with a one-line reason (it must have a nested `def` and a radon score ≤ 4).
 - **Never cross a `_` name on another object.** Add the public accessor instead; this holds in tests too (`test/architecture/test_private_test_access_ratchet.py`). On a class users subclass, store an owner-only part as `self._base_<aspect>` so a subclass's own attribute cannot silently overwrite it.
-- **Error handling.** An error the *model* must recover from carries `[SYSTEM SUGGESTION]` with the next action (ADR-0057); an error the *user* must fix names the setting, the bad value and the accepted values; no bare `Exception`, and no constant message under 40 characters (R10).
+- **Error handling.** An error the *model* must recover from carries `[SYSTEM SUGGESTION]` with the next action (ADR-0051); an error the *user* must fix names the setting, the bad value and the accepted values; no bare `Exception`, and no constant message under 40 characters (R10).
 - **Cancellation is not an error.** Catch `(asyncio.CancelledError, KeyboardInterrupt, GeneratorExit)` separately, clean up, and re-raise ([Architecture, Philosophy & Conventions](architecture.md#handling-asynchronous-cancellation)).
 - **Task constructors** spell out only the keywords they add and take the parent's as `**kwargs: Unpack[BaseTaskParams]` (`task/base/params.py`). A subclass that accepts fewer keywords forwards a narrower `TypedDict` and calls the `reject_*_params` guard; a shadowed default is `kwargs.setdefault(...)` plus an entry in `test/architecture/test_constructor_surface.py`.
-- **Config knobs.** A switch is `<NAMESPACE>_ENABLED` when it is the master switch of a namespace, verb-first (`ENABLE_`/`SHOW_`/`SEARCH_`/`ALLOW_`) when standalone (R13). A new duration is seconds, `float`, and says so in its doc; a released knob is not re-scaled. No `CFG.X` read at import time: wrap it in a callable (`test/architecture/test_deferred_config_reads.py`). A renamed or removed setting keeps its old key or goes in `RETIRED_SETTINGS`.
+- **Config knobs.** Every on/off switch ends in `_ENABLED` (`LLM_REWIND_ENABLED`, not `LLM_ENABLE_REWIND`); predicates and modes listed in `NOT_A_SWITCH` (`test/architecture/test_switch_knobs_are_named_enabled.py`) are the only exceptions (R13). A new duration is seconds, `float`, and says so in its doc; a released knob is not re-scaled. No `CFG.X` read at import time: wrap it in a callable (`test/architecture/test_deferred_config_reads.py`). A renamed or removed setting keeps its old key or goes in `RETIRED_SETTINGS`.
 - **Every public docstring is documentation a user reads.** Keep it true when you change the signature.
 - **A comment states the constraint, not the story.** Present tense, about the code as it stands. A measurement of our own behaviour — a timing, a count from a run, a dated incident, "this used to…" — never goes in a comment, not even one that defends a constant: it belongs in the ADR, changelog or test that records it, and the comment keeps the constraint. A value that is part of the contract stays — a setting's default, a protocol's cadence, arithmetic from declared units — and a measurement of another system, cited, is not ours to move. A line that repeats what the next statement says is noise. A tool docstring is the exception: it is the model's instruction, so it says when and how to use the tool, and its length is functional.
 

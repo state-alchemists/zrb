@@ -21,7 +21,7 @@ Zrb tasks run in CI/CD pipelines as ordinary commands. The sections below wire t
 
 The recommended way to run Zrb commands in a CI/CD environment is by using the official Docker image: `stalchmst/zrb`.
 
-> ⚠️ **Important:** Always specify a version tag (e.g., `stalchmst/zrb:<version>`, where `<version>` is the release you tested against) for reproducible builds, rather than using `latest`.
+> ⚠️ **Important:** Always pin a specific 4.x release tag (e.g., `stalchmst/zrb:<version>`, where `<version>` is the release you tested against) for reproducible production builds, rather than using `latest`. The examples below use `latest` as a placeholder.
 
 Find available tags on [Docker Hub](https://hub.docker.com/r/stalchmst/zrb/tags).
 
@@ -90,7 +90,7 @@ jobs:
   run-zrb-tasks:
     runs-on: ubuntu-latest
     container:
-      image: stalchmst/zrb:3.15.0
+      image: stalchmst/zrb:latest  # Pin a 4.x release tag in production
 
     steps:
       - name: Check out repository code
@@ -131,7 +131,7 @@ GitLab CI/CD uses a `.gitlab-ci.yml` file in the root of your repository.
 ### Example Pipeline
 
 ```yaml
-image: stalchmst/zrb:3.15.0
+image: stalchmst/zrb:latest  # Pin a 4.x release tag in production
 
 stages:
   - setup
@@ -179,7 +179,7 @@ Bitbucket Pipelines uses a `bitbucket-pipelines.yml` file.
 ### Example Pipeline
 
 ```yaml
-image: stalchmst/zrb:3.15.0
+image: stalchmst/zrb:latest  # Pin a 4.x release tag in production
 
 pipelines:
   default:

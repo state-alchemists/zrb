@@ -67,41 +67,6 @@ _TOKEN_LIMIT_PHRASES = (
 _REQUEST_CONTEXT_WORDS = ("context", "message", "history", "prompt", "input")
 
 
-def _typed_model_errors() -> dict[str, type[Exception]]:
-    """pydantic-ai's typed model errors, imported on first use.
-
-    Lazy because this module is imported by the task layer on every path, while
-    pydantic-ai is heavy and only reached once something has failed.
-    """
-    # lazy: heavy third-party -- pydantic_ai
-    from pydantic_ai import exceptions as pai
-
-    return {
-        "rate_limit": pai.ModelRateLimitError,
-        "quota": pai.ModelQuotaExceededError,
-        "unavailable": pai.ModelUnavailableError,
-        "overloaded": pai.ModelOverloadedError,
-        "server": pai.ModelServerError,
-        "connection": pai.ModelConnectionError,
-        "timeout": pai.ModelTimeoutError,
-        "context_window": pai.ModelContextWindowExceededError,
-    }
-
-
-def _is_typed_model_error(e: BaseException, *kinds: str) -> bool:
-    """True when *e* is one of pydantic-ai's typed model errors.
-
-    pydantic-ai classifies the provider answer where it is received, for the
-    OpenAI-compatible path too (`_model_errors.openai_compatible_category`, which
-    reads `context_length_exceeded` and the wording OpenRouter, vLLM and Groq
-    use), and for Bedrock and Google by their own mappings. So the type is the
-    precise answer and the status code is the approximation; these checks run
-    first and the heuristics stay for errors that arrive untyped.
-    """
-    errors = _typed_model_errors()
-    return isinstance(e, tuple(errors[kind] for kind in kinds))
-
-
 def is_prompt_too_long_error(e: Exception) -> bool:
     """Returns True if the exception is a context length / token limit error.
 
@@ -280,19 +245,6 @@ def retry_unless_permanent(e: BaseException) -> bool:
     return not is_permanent_error(e)
 
 
-def _classify_typed_model_error(e: Exception) -> str | None:
-    """The StopFailure token for a pydantic-ai typed error, or None for an untyped one."""
-    if _is_typed_model_error(e, "context_window"):
-        return "context_length"
-    if _is_typed_model_error(e, "overloaded"):
-        return "overloaded"
-    if _is_typed_model_error(e, "server"):
-        return "server_error"
-    if _is_typed_model_error(e, "rate_limit", "quota"):
-        return "rate_limit"
-    return None
-
-
 def classify_error_type(e: Exception) -> str:
     """Classify an exception into Claude Code's StopFailure error-type tokens, else "unknown".
 
@@ -308,54 +260,6 @@ def classify_error_type(e: Exception) -> str:
     if typed is not None:
         return typed
     return _classify_untyped_error(e)
-
-
-def _classify_untyped_error(e: Exception) -> str:
-    """The status-code and keyword branches, for an error pydantic-ai did not classify."""
-    status_code = getattr(e, "status_code", None)
-    if status_code is None:
-        response = getattr(e, "response", None)
-        status_code = getattr(response, "status_code", None)
-    msg = str(e).lower()
-    token = _token_for_status(e, status_code, msg)
-    if token is not None:
-        return token
-    return _token_for_keywords(msg) or "unknown"
-
-
-def _token_for_status(e: Exception, status_code: int | None, msg: str) -> str | None:
-    """The token an HTTP status implies, or None when it decides nothing.
-
-    Transient statuses win over keywords (Ollama's 500 "Maximum context length
-    exceeded" is transient), matching `handle_stream_error`'s order.
-    """
-    if status_code == 429:
-        return "rate_limit"
-    if status_code is not None and status_code >= 500:
-        if status_code == 529 or "overloaded" in msg:
-            return "overloaded"
-        return "server_error"
-    # Credentials and a wrong model are decidable from the status alone, before
-    # any keyword: a 401 body that happens to say "token limit" is still an
-    # authentication failure, not a conversation to prune.
-    if status_code in (401, 403):
-        return "authentication_failed"
-    if status_code == 404:
-        return "model_not_found"
-    if is_prompt_too_long_error(e):
-        return "context_length"
-    if status_code == 400:
-        return "invalid_request"
-    return None
-
-
-def _token_for_keywords(msg: str) -> str | None:
-    """The token the error text implies, for an error with no decisive status."""
-    if "overloaded" in msg or "529" in msg:
-        return "overloaded"
-    if "rate limit" in msg or "rate_limit" in msg:
-        return "rate_limit"
-    return None
 
 
 def get_retry_wait(e: Exception, attempt: int, max_wait: float) -> float:
@@ -413,3 +317,99 @@ def add_credential_hint(e: Exception) -> Exception:
     hinted = hinted_type(f"{e}\n{hint}")
     hinted.__cause__ = e
     return hinted
+
+
+def _typed_model_errors() -> dict[str, type[Exception]]:
+    """pydantic-ai's typed model errors, imported on first use.
+
+    Lazy because this module is imported by the task layer on every path, while
+    pydantic-ai is heavy and only reached once something has failed.
+    """
+    # lazy: heavy third-party -- pydantic_ai
+    from pydantic_ai import exceptions as pai
+
+    return {
+        "rate_limit": pai.ModelRateLimitError,
+        "quota": pai.ModelQuotaExceededError,
+        "unavailable": pai.ModelUnavailableError,
+        "overloaded": pai.ModelOverloadedError,
+        "server": pai.ModelServerError,
+        "connection": pai.ModelConnectionError,
+        "timeout": pai.ModelTimeoutError,
+        "context_window": pai.ModelContextWindowExceededError,
+    }
+
+
+def _is_typed_model_error(e: BaseException, *kinds: str) -> bool:
+    """True when *e* is one of pydantic-ai's typed model errors.
+
+    pydantic-ai classifies the provider answer where it is received, for the
+    OpenAI-compatible path too (`_model_errors.openai_compatible_category`, which
+    reads `context_length_exceeded` and the wording OpenRouter, vLLM and Groq
+    use), and for Bedrock and Google by their own mappings. So the type is the
+    precise answer and the status code is the approximation; these checks run
+    first and the heuristics stay for errors that arrive untyped.
+    """
+    errors = _typed_model_errors()
+    return isinstance(e, tuple(errors[kind] for kind in kinds))
+
+
+def _classify_typed_model_error(e: Exception) -> str | None:
+    """The StopFailure token for a pydantic-ai typed error, or None for an untyped one."""
+    if _is_typed_model_error(e, "context_window"):
+        return "context_length"
+    if _is_typed_model_error(e, "overloaded"):
+        return "overloaded"
+    if _is_typed_model_error(e, "server"):
+        return "server_error"
+    if _is_typed_model_error(e, "rate_limit", "quota"):
+        return "rate_limit"
+    return None
+
+
+def _classify_untyped_error(e: Exception) -> str:
+    """The status-code and keyword branches, for an error pydantic-ai did not classify."""
+    status_code = getattr(e, "status_code", None)
+    if status_code is None:
+        response = getattr(e, "response", None)
+        status_code = getattr(response, "status_code", None)
+    msg = str(e).lower()
+    token = _token_for_status(e, status_code, msg)
+    if token is not None:
+        return token
+    return _token_for_keywords(msg) or "unknown"
+
+
+def _token_for_status(e: Exception, status_code: int | None, msg: str) -> str | None:
+    """The token an HTTP status implies, or None when it decides nothing.
+
+    Transient statuses win over keywords (Ollama's 500 "Maximum context length
+    exceeded" is transient), matching `handle_stream_error`'s order.
+    """
+    if status_code == 429:
+        return "rate_limit"
+    if status_code is not None and status_code >= 500:
+        if status_code == 529 or "overloaded" in msg:
+            return "overloaded"
+        return "server_error"
+    # Credentials and a wrong model are decidable from the status alone, before
+    # any keyword: a 401 body that happens to say "token limit" is still an
+    # authentication failure, not a conversation to prune.
+    if status_code in (401, 403):
+        return "authentication_failed"
+    if status_code == 404:
+        return "model_not_found"
+    if is_prompt_too_long_error(e):
+        return "context_length"
+    if status_code == 400:
+        return "invalid_request"
+    return None
+
+
+def _token_for_keywords(msg: str) -> str | None:
+    """The token the error text implies, for an error with no decisive status."""
+    if "overloaded" in msg or "529" in msg:
+        return "overloaded"
+    if "rate limit" in msg or "rate_limit" in msg:
+        return "rate_limit"
+    return None

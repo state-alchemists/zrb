@@ -12,16 +12,6 @@ never sends to the model (see ``agent/tool_result.py``).
 from __future__ import annotations
 
 
-def _human_size(num_chars: int) -> str:
-    """Render a character count as a human-friendly size string."""
-    if num_chars < 1024:
-        return f"{num_chars} chars"
-    kb = num_chars / 1024
-    if kb < 1024:
-        return f"{kb:.1f} KB"
-    return f"{kb / 1024:.1f} MB"
-
-
 def truncate_tool_content(content: object, *, limit: int | None) -> tuple[object, bool]:
     """Return ``(possibly-truncated content, was_truncated)``.
 
@@ -52,3 +42,13 @@ def truncate_tool_content(content: object, *, limit: int | None) -> tuple[object
         "tighter Grep pattern, or pipe through head/tail in Shell.]…\n\n"
     )
     return head + marker + tail, True
+
+
+def _human_size(num_chars: int) -> str:
+    """Render a character count as a human-friendly size string."""
+    if num_chars < 1024:
+        return f"{num_chars} chars"
+    kb = num_chars / 1024
+    if kb < 1024:
+        return f"{kb:.1f} KB"
+    return f"{kb / 1024:.1f} MB"

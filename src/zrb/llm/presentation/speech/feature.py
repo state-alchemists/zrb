@@ -85,47 +85,6 @@ _UNSENT_RESULT_NOTICE = (
 )
 
 
-def _volume_delta(argument: str) -> int | None:
-    """The percentage points *argument* asks for, or ``None`` if it asks nothing.
-
-    `+++` is three steps up and `--` two down: the count is the amount. Mixed
-    signs (`+-`) ask for opposite things at once, so they are read as a typo
-    rather than as a request.
-    """
-    if not argument:
-        return None
-    sign = argument[0]
-    if sign not in "+-" or argument != sign * len(argument):
-        return None
-    step = _VOLUME_STEP_PERCENT * len(argument)
-    return step if sign == "+" else -step
-
-
-def _volume_level(argument: str) -> int | None:
-    """The level *argument* names outright, or ``None`` when it names none.
-
-    `15` and `15%` both ask for fifteen percent. Digits are read only when they
-    are the whole argument: `-15` is neither a bare number nor a run of signs, so
-    it is refused rather than read as a level named from below.
-    """
-    text = argument.strip().removesuffix("%").strip()
-    if not text.isdecimal():
-        return None
-    return int(text)
-
-
-def _volume_reply(speaker: "Speaker") -> str:
-    """The level, and where it cannot apply, why.
-
-    A player program plays at its own volume: zrb never sees those samples, so
-    reporting a level without saying so would promise something the next
-    sentence does not do.
-    """
-    if speaker.is_playing_in_process:
-        return f"🔊 Volume {speaker.volume}%"
-    return f"🔊 Volume {speaker.volume}% (a player program keeps its own volume)"
-
-
 def enable_speech(
     task: "LLMTask | LLMChatTask", config: SpeechConfig | None = None
 ) -> None:
@@ -210,17 +169,6 @@ def pause_speech(session_key: str | None = None) -> None:
 def resume_speech(session_key: str | None = None) -> None:
     """Carry on after `pause_speech`: what was heard was not the user."""
     _for_each_session(session_key, lambda session: session.speaker.resume())
-
-
-def _for_each_session(
-    session_key: str | None, act: Callable[["SpeechSession"], None]
-) -> None:
-    key = current_session_key() if session_key is None else session_key
-    for session in list(_speech_sessions.get(key, ())):
-        try:
-            act(session)
-        except Exception as exc:
-            logger.warning(f"Speech control failed: {exc}")
 
 
 def interrupt_speech(session_key: str | None = None) -> None:
@@ -442,6 +390,126 @@ class SpeechSession:
         if self.speaker.is_enabled:
             self.speaker.warm_up()
 
+    async def handle_stop(self, context: HookContext) -> HookResult:
+        """Speak the reply, but not a sub-agent's: only the main turn is for
+        the user. A streamed reply only needs its last words spoken; one
+        cancelled (Esc, a barge-in: the payload names a ``reason``) is not
+        finished at all.
+
+        Also drops the progress lines the turn still has queued, which is why a
+        `progress`-only session gets this hook even though it speaks no reply."""
+        event_data = context.event_data if isinstance(context.event_data, dict) else {}
+        if not self._is_own_session() or event_data.get("nested_run"):
+            return HookResult(success=True)
+        self.progress.reset()
+        # This turn's reply replaces the last one, whether or not it has
+        # anything to say: a note left over from an older turn would be about a
+        # reply that is no longer the last one.
+        self._missed_notice = ""
+        self._wanting_block = False
+        # A repair still being waited for belongs to an earlier turn, whatever
+        # this one goes on to say; this is the generation it is measured against.
+        self._generation += 1
+        if event_data.get("reason"):
+            if "reply" in self._events:
+                # Cancelled: stop the sentence playing too, not only the queue.
+                self.streamed_reply.reset()
+            # Whatever was being said belongs to the cancelled turn, and with
+            # only `progress` on that is a progress line, not a reply.
+            self.speaker.interrupt()
+            return HookResult(success=True)
+        if "reply" not in self._events:
+            # Nothing to say here: a queued progress line is already stale.
+            return HookResult(success=True)
+        structured = self._speak_structured_reply(
+            event_data, shown_reply=context.last_assistant_message
+        )
+        if structured is not None:
+            self._note_body_cut_line(event_data)
+            return structured
+        reply = context.last_assistant_message
+        if reply and self.speaker.is_enabled:
+            self._note_reply(reply)
+            # A text answer whose body held no prose — a table, a fenced block —
+            # has no line for the run to cut, so it reaches this branch instead of
+            # the structured one. The notice is still about the call: the reply
+            # came back as text where the turn asked for it, whatever the shape
+            # of the text. Called after `_note_reply` because it owns the notice
+            # when the run marked the answer, and leaves `_wanting_block` alone so
+            # a reply nothing can read still gets its repair.
+            self._note_body_cut_line(event_data)
+        if self.is_streaming_reply:
+            self.streamed_reply.flush()
+            has_claimed_turn = self.streamed_reply.has_claimed_turn
+            self.streamed_reply.reset()
+            if has_claimed_turn:
+                return HookResult(success=True)
+        if reply:
+            if self._wanting_block:
+                await self._say_repaired(reply)
+            else:
+                self.say_reply(reply)
+        return HookResult(success=True)
+
+    async def handle_permission_request(self, context: HookContext) -> HookResult:
+        """Speak the approval request, unless it is answered first."""
+        if self._is_own_session():
+            self._say(
+                describe_tool_call(
+                    context.tool_name,
+                    context.tool_input,
+                    message=self._config.approval_message,
+                    target_keys=self._config.approval_target_keys,
+                    target_max_chars=self._config.approval_target_max_chars,
+                    actions=self._config.approval_actions,
+                ),
+                is_stale=is_answered_since(get_session_ui(), time.monotonic()),
+            )
+        return HookResult(success=True)
+
+    async def handle_notification(self, context: HookContext) -> HookResult:
+        if (
+            self._is_own_session()
+            and context.notification_type in _QUESTION_NOTIFICATIONS
+        ):
+            question = clean_for_speech(context.message or "")
+            # The prompt appears after this hook, so `asked_at` has to be taken
+            # now: the UI dates the request it asks next, and either way of
+            # answering it — a highlighted option or a typed one — resolves the
+            # same future, which is what this watches.
+            self._say(
+                question or self._config.question_message or "",
+                is_stale=is_answered_since(get_session_ui(), time.monotonic()),
+            )
+        return HookResult(success=True)
+
+    @property
+    def is_streaming_reply(self) -> bool:
+        """Whether the reply is spoken a sentence at a time as it is written."""
+        return bool(self._config.stream)
+
+    @property
+    def has_reply_event(self) -> bool:
+        """Whether replies are among the events this session speaks."""
+        return "reply" in self._events
+
+    def say_reply(self, reply: str) -> None:
+        """Speak *reply*'s `<spoken>` block, or all of it when it opens none.
+
+        Cleaned and in full: nothing shortens a reply for the ear. The block is
+        the line the listener was meant to hear, and a reply that opened none is
+        what `_say_repaired` is for — or, when that fails, this whole read."""
+        self._generation += 1
+        spoken, _shown = split_spoken(reply)
+        if spoken is not None and not spoken.strip():
+            # A block with nothing in it: the model said nothing is to be read
+            # aloud, which is not the same as saying nothing about what is.
+            return
+        text = clean_for_speech(
+            without_blockquotes(reply) if spoken is None else spoken
+        )
+        self._say(text, voice=self._get_voice(get_current_reply_emotion()))
+
     def _say(self, text: str, is_stale: IsStale = None, voice: str = "") -> None:
         # Through `self.speaker` at call time, so a speaker replaced later is
         # the one that speaks.
@@ -543,111 +611,8 @@ class SpeechSession:
             return 0.0
         return self._clock.seconds_since_said()
 
-    async def handle_stop(self, context: HookContext) -> HookResult:
-        """Speak the reply, but not a sub-agent's: only the main turn is for
-        the user. A streamed reply only needs its last words spoken; one
-        cancelled (Esc, a barge-in: the payload names a ``reason``) is not
-        finished at all.
-
-        Also drops the progress lines the turn still has queued, which is why a
-        `progress`-only session gets this hook even though it speaks no reply."""
-        event_data = context.event_data if isinstance(context.event_data, dict) else {}
-        if not self._is_own_session() or event_data.get("nested_run"):
-            return HookResult(success=True)
-        self.progress.reset()
-        # This turn's reply replaces the last one, whether or not it has
-        # anything to say: a note left over from an older turn would be about a
-        # reply that is no longer the last one.
-        self._missed_notice = ""
-        self._wanting_block = False
-        # A repair still being waited for belongs to an earlier turn, whatever
-        # this one goes on to say; this is the generation it is measured against.
-        self._generation += 1
-        if event_data.get("reason"):
-            if "reply" in self._events:
-                # Cancelled: stop the sentence playing too, not only the queue.
-                self.streamed_reply.reset()
-            # Whatever was being said belongs to the cancelled turn, and with
-            # only `progress` on that is a progress line, not a reply.
-            self.speaker.interrupt()
-            return HookResult(success=True)
-        if "reply" not in self._events:
-            # Nothing to say here: a queued progress line is already stale.
-            return HookResult(success=True)
-        structured = self._speak_structured_reply(
-            event_data, shown_reply=context.last_assistant_message
-        )
-        if structured is not None:
-            self._note_body_cut_line(event_data)
-            return structured
-        reply = context.last_assistant_message
-        if reply and self.speaker.is_enabled:
-            self._note_reply(reply)
-            # A text answer whose body held no prose — a table, a fenced block —
-            # has no line for the run to cut, so it reaches this branch instead of
-            # the structured one. The notice is still about the call: the reply
-            # came back as text where the turn asked for it, whatever the shape
-            # of the text. Called after `_note_reply` because it owns the notice
-            # when the run marked the answer, and leaves `_wanting_block` alone so
-            # a reply nothing can read still gets its repair.
-            self._note_body_cut_line(event_data)
-        if self.is_streaming_reply:
-            self.streamed_reply.flush()
-            has_claimed_turn = self.streamed_reply.has_claimed_turn
-            self.streamed_reply.reset()
-            if has_claimed_turn:
-                return HookResult(success=True)
-        if reply:
-            if self._wanting_block:
-                await self._say_repaired(reply)
-            else:
-                self.say_reply(reply)
-        return HookResult(success=True)
-
-    async def handle_permission_request(self, context: HookContext) -> HookResult:
-        """Speak the approval request, unless it is answered first."""
-        if self._is_own_session():
-            self._say(
-                describe_tool_call(
-                    context.tool_name,
-                    context.tool_input,
-                    message=self._config.approval_message,
-                    target_keys=self._config.approval_target_keys,
-                    target_max_chars=self._config.approval_target_max_chars,
-                    actions=self._config.approval_actions,
-                ),
-                is_stale=is_answered_since(get_session_ui(), time.monotonic()),
-            )
-        return HookResult(success=True)
-
-    async def handle_notification(self, context: HookContext) -> HookResult:
-        if (
-            self._is_own_session()
-            and context.notification_type in _QUESTION_NOTIFICATIONS
-        ):
-            question = clean_for_speech(context.message or "")
-            # The prompt appears after this hook, so `asked_at` has to be taken
-            # now: the UI dates the request it asks next, and either way of
-            # answering it — a highlighted option or a typed one — resolves the
-            # same future, which is what this watches.
-            self._say(
-                question or self._config.question_message or "",
-                is_stale=is_answered_since(get_session_ui(), time.monotonic()),
-            )
-        return HookResult(success=True)
-
     def _is_own_session(self) -> bool:
         return current_session_key() == self._session_key
-
-    @property
-    def is_streaming_reply(self) -> bool:
-        """Whether the reply is spoken a sentence at a time as it is written."""
-        return bool(self._config.stream)
-
-    @property
-    def has_reply_event(self) -> bool:
-        """Whether replies are among the events this session speaks."""
-        return "reply" in self._events
 
     async def _say_repaired(self, reply: str) -> None:
         """Speak the line the ear should have had, for a reply that marked none.
@@ -697,23 +662,6 @@ class SpeechSession:
             spoken,
             voice=self._get_voice(repaired.emotion or get_current_reply_emotion()),
         )
-
-    def say_reply(self, reply: str) -> None:
-        """Speak *reply*'s `<spoken>` block, or all of it when it opens none.
-
-        Cleaned and in full: nothing shortens a reply for the ear. The block is
-        the line the listener was meant to hear, and a reply that opened none is
-        what `_say_repaired` is for — or, when that fails, this whole read."""
-        self._generation += 1
-        spoken, _shown = split_spoken(reply)
-        if spoken is not None and not spoken.strip():
-            # A block with nothing in it: the model said nothing is to be read
-            # aloud, which is not the same as saying nothing about what is.
-            return
-        text = clean_for_speech(
-            without_blockquotes(reply) if spoken is None else spoken
-        )
-        self._say(text, voice=self._get_voice(get_current_reply_emotion()))
 
     def _note_body_cut_line(self, event_data: dict) -> None:
         """Carry the notice for a reply whose line the run cut from its body.
@@ -801,6 +749,58 @@ def describe_tool_call(
         action = tool or ""
     target = _spoken_target(args, target_keys, target_max_chars)
     return fill_template(message, action=action, target=target)
+
+
+def _volume_delta(argument: str) -> int | None:
+    """The percentage points *argument* asks for, or ``None`` if it asks nothing.
+
+    `+++` is three steps up and `--` two down: the count is the amount. Mixed
+    signs (`+-`) ask for opposite things at once, so they are read as a typo
+    rather than as a request.
+    """
+    if not argument:
+        return None
+    sign = argument[0]
+    if sign not in "+-" or argument != sign * len(argument):
+        return None
+    step = _VOLUME_STEP_PERCENT * len(argument)
+    return step if sign == "+" else -step
+
+
+def _volume_level(argument: str) -> int | None:
+    """The level *argument* names outright, or ``None`` when it names none.
+
+    `15` and `15%` both ask for fifteen percent. Digits are read only when they
+    are the whole argument: `-15` is neither a bare number nor a run of signs, so
+    it is refused rather than read as a level named from below.
+    """
+    text = argument.strip().removesuffix("%").strip()
+    if not text.isdecimal():
+        return None
+    return int(text)
+
+
+def _volume_reply(speaker: "Speaker") -> str:
+    """The level, and where it cannot apply, why.
+
+    A player program plays at its own volume: zrb never sees those samples, so
+    reporting a level without saying so would promise something the next
+    sentence does not do.
+    """
+    if speaker.is_playing_in_process:
+        return f"🔊 Volume {speaker.volume}%"
+    return f"🔊 Volume {speaker.volume}% (a player program keeps its own volume)"
+
+
+def _for_each_session(
+    session_key: str | None, act: Callable[["SpeechSession"], None]
+) -> None:
+    key = current_session_key() if session_key is None else session_key
+    for session in list(_speech_sessions.get(key, ())):
+        try:
+            act(session)
+        except Exception as exc:
+            logger.warning(f"Speech control failed: {exc}")
 
 
 def _spoken_target(

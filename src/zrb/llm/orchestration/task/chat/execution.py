@@ -204,6 +204,17 @@ class ChatExecution:
             ctx, self._llm_chat_task.toolsets, self._llm_chat_task.toolset_factories
         )
 
+    def get_ui_conversation_name(
+        self, ui: "AnyUI", initial_conversation_name: str
+    ) -> str:
+        """Get the current conversation name from the UI, or fall back to the
+        initial name."""
+        return ui.session.conversation_session_name or initial_conversation_name
+
+    def get_model(self, ctx: AnyContext) -> str | Model:
+        """Resolve the model for this run, falling back to `CFG.LLM_MODEL`."""
+        return resolve_model(ctx, self._llm_chat_task.model)
+
     def _get_ui_commands(self) -> dict[str, list[str]]:
         """The UI slash-command aliases keyed by command name."""
         ui_config = self._llm_chat_task.ui_config
@@ -377,17 +388,6 @@ class ChatExecution:
     def _get_initial_conversation_name(self, ctx: AnyContext) -> str:
         return resolve_conversation_name(ctx, self._llm_chat_task.conversation_name)
 
-    def get_ui_conversation_name(
-        self, ui: "AnyUI", initial_conversation_name: str
-    ) -> str:
-        """Get the current conversation name from the UI, or fall back to the
-        initial name."""
-        return ui.session.conversation_session_name or initial_conversation_name
-
-    def get_model(self, ctx: AnyContext) -> str | Model:
-        """Resolve the model for this run, falling back to `CFG.LLM_MODEL`."""
-        return resolve_model(ctx, self._llm_chat_task.model)
-
 
 def _chat_tool_surface(
     llm_chat_task: "LLMChatTask", ctx: AnyContext
@@ -409,11 +409,11 @@ def _create_should_skip_approval(ctx, llm_chat_task, cap_by_name):
     """
     return create_skip_approval_decision(
         cap_by_name,
-        lambda tool_def, args: _yolo_skip_decision(ctx, llm_chat_task, tool_def, args),
+        lambda tool_def, args: _should_skip_by_yolo(ctx, llm_chat_task, tool_def, args),
     )
 
 
-def _yolo_skip_decision(ctx, llm_chat_task, tool_def, args=None) -> bool:
+def _should_skip_by_yolo(ctx, llm_chat_task, tool_def, args=None) -> bool:
     """Whether YOLO covers this call; the xcom holds a bool or a frozenset of names.
 
     A hard ask never reaches here: the caller refuses to skip one before asking
