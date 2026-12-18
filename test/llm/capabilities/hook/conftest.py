@@ -48,6 +48,8 @@ def _gate(
     delay=0.0,
     max_tracked_turns=64,
     configs=None,
+    fork=True,
+    model="",
 ):
     seen: list = []
     cancelled: list = []
@@ -76,7 +78,8 @@ def _gate(
         ),
     ):
         cfg.LLM_FINISH_NUDGE_ENABLED = enabled
-        cfg.LLM_FINISH_NUDGE_MODEL = ""
+        cfg.LLM_FINISH_NUDGE_MODEL = model
+        cfg.LLM_FINISH_NUDGE_FORK = fork
         cfg.LLM_FINISH_NUDGE_TIMEOUT = timeout
         cfg.LLM_FINISH_NUDGE_MAX_TRACKED_TURNS = max_tracked_turns
         cfg.LOGGER = MagicMock()
@@ -93,6 +96,7 @@ async def _stop(
     nested_run=False,
     turn_id=None,
     queued_message=False,
+    last_request=None,
 ):
     return await manager.execute_hooks(
         HookEvent.STOP,
@@ -105,6 +109,7 @@ async def _stop(
             "nested_run": nested_run,
             "turn_id": turn_id,
             "queued_message": queued_message,
+            "last_request": last_request,
         },
         stop_hook_active=stop_hook_active,
     )

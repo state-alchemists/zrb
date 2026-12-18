@@ -55,6 +55,8 @@ from zrb.llm.contracts.shared.usage_log import (
 if TYPE_CHECKING:
     from pydantic_ai.models import Model
 
+    from zrb.llm.contracts.shared.request_fork import RequestSnapshot
+
 logger = logging.getLogger(__name__)
 
 # Events for which Claude Code injects a command hook's plain stdout into the
@@ -391,6 +393,7 @@ async def run_llm_hook(
     read_paths: tuple[str, ...] = (),
     hook_name: str = "",
     thinking: bool | str | None = None,
+    fork: "RequestSnapshot | None" = None,
 ) -> HookResult:
     """Shared body of the prompt and agent hooks.
 
@@ -417,6 +420,13 @@ async def run_llm_hook(
     *thinking* is this hook's own thinking level, as `LLM_THINKING` spells it.
     `None` sends no setting, so the global default `create_agent` applies stays
     in force; any value, `False` included, overrides it for this run alone.
+
+    *fork* is the turn's last request, continued instead of quoted (ADR-0155).
+    The run then sends the turn's system prompt, tools and settings, so
+    *thinking* is the turn's; *system_prompt* is the task and follows
+    *user_prompt* as the last user message. A model that is not the one the
+    turn ran on fails the hook: its prompts were written for the turn's
+    conversation, and without the fork they would judge nothing.
     """
     try:
         # lazy: heavy third-party — pydantic_ai's message types.
@@ -441,12 +451,29 @@ async def run_llm_hook(
             logger.error(f"Refusing {kind} hook: {message}")
             return HookResult(success=False, output=message)
 
+        resolved_model = resolve_configured_model(model_name)
+        capabilities = []
+        if fork is not None:
+            # lazy: heavy third-party — pydantic_ai's capability base.
+            from zrb.llm.contracts.shared.request_fork import (
+                ForkRequest,
+                describe_fork_mismatch,
+            )
+
+            mismatch = describe_fork_mismatch(fork, resolved_model)
+            if mismatch is not None:
+                logger.error(f"Refusing {kind} hook fork: {mismatch}")
+                return HookResult(success=False, output=f"Cannot fork: {mismatch}")
+            capabilities.append(ForkRequest(fork))
+            user_prompt = f"{user_prompt}\n\n{system_prompt}".strip()
+            system_prompt = ""
         agent = create_agent(
-            model=resolve_configured_model(model_name),
+            model=resolved_model,
             system_prompt=system_prompt,
             tools=tools or [],
             resolve_model=False,  # already resolved above
             yolo=auto_approve,
+            capabilities=capabilities,
             **({"output_type": output_type} if output_type else {}),
             **(
                 {"model_settings": {"thinking": thinking}}

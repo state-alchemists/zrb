@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from pydantic_ai.models import Model
 
     from zrb.llm.capabilities.hook.contracts.interface import HookContext
+    from zrb.llm.contracts.shared.request_fork import RequestSnapshot
     from zrb.llm.contracts.util.history_formatter import TranscriptPolicy
 
 
@@ -80,7 +81,13 @@ class AgentHookConfig:
         output_type: type | None = None,
         read_paths: tuple[str, ...] = (),
         thinking: bool | str | None = None,
+        fork: "RequestSnapshot | None" = None,
     ):
+        if fork is not None and output_type is not None:
+            raise ValueError(
+                "A forked hook answers in text: an output type would change the "
+                "tool list the fork shares with the turn (ADR-0155)."
+            )
         self.system_prompt = system_prompt
         self.tools = tools if tools is not None else []
         self.model = model
@@ -125,6 +132,12 @@ class AgentHookConfig:
         # turns the sandbox on for this hook alone; the deployment's deny-read
         # list still refuses first.
         self.read_paths = tuple(read_paths)
+        # The turn's last request, for a hook that continues it instead of
+        # quoting the turn (ADR-0155): the provider reads the conversation from
+        # its cache. The hook then runs on the turn's model under the turn's
+        # system prompt, tools and settings, and `system_prompt` arrives as the
+        # last user message, after the event. Only `tools` run.
+        self.fork = fork
 
 
 class HookConfig:

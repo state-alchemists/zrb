@@ -164,19 +164,31 @@ def _answer_open_calls(snapshot: RequestSnapshot) -> list[ModelMessage]:
 
 
 def describe_fork_mismatch(
-    snapshot: RequestSnapshot | None, model_name: str | None
+    snapshot: RequestSnapshot | None, model: str | Model | None
 ) -> str | None:
-    """Why *snapshot* cannot be forked for a side agent on *model_name*, or None.
+    """Why *snapshot* cannot be forked for a side agent on *model*, or None.
 
-    *model_name* None means the side agent has no model of its own and would
-    inherit the turn's. A cache belongs to one model, so a side agent configured
-    with another one gains nothing from forking and keeps its own request.
+    *model* None means the side agent has no model of its own and would inherit
+    the turn's. A cache belongs to one model, so a side agent configured with
+    another one gains nothing from forking and keeps its own request. A model
+    given by name is compared without its provider prefix (`ollama:qwen3` serves
+    `qwen3`); a name read wrong only costs the fork, never a wrong request.
     """
     if snapshot is None:
         return "no request was recorded for this turn"
-    if model_name and model_name != snapshot.model_name:
-        return f"the side agent runs on {model_name}, the turn on {snapshot.model_name}"
+    name = _served_name(model)
+    if name and name != snapshot.model_name:
+        return f"the side agent runs on {name}, the turn on {snapshot.model_name}"
     return None
+
+
+def _served_name(model: str | Model | None) -> str:
+    """The name the provider serves *model* under, or "" for no model."""
+    if model is None:
+        return ""
+    if isinstance(model, str):
+        return model.partition(":")[2] or model
+    return _unwrapped(model).model_name
 
 
 def _unwrapped(model: Model) -> Model:
