@@ -7,6 +7,7 @@ from zrb.llm.engine.agent.run.error_classifier import (
     is_missing_reasoning_content_error,
     is_permanent_error,
     is_prompt_too_long_error,
+    is_provider_unreachable_error,
     is_retryable_error,
 )
 
@@ -441,3 +442,34 @@ def test_an_untyped_429_is_still_retried():
 
     assert is_retryable_error(e) is True
     assert is_permanent_error(e) is False
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        'Post "https://ollama.com:443/v1/chat/completions": dial tcp: lookup '
+        "ollama.com: no such host",
+        "[Errno 8] nodename nor servname provided, or not known",
+        "[Errno -3] Temporary failure in name resolution",
+        "[Errno 61] Connection refused",
+    ],
+)
+def test_an_unreachable_provider_is_recognised_by_its_wording(message):
+    assert is_provider_unreachable_error(Exception(message))
+
+
+def test_an_unreachable_provider_is_recognised_through_the_cause_chain():
+    try:
+        try:
+            raise ConnectionResetError("peer went away")
+        except ConnectionResetError as socket_error:
+            raise RuntimeError("request failed") from socket_error
+    except RuntimeError as wrapped:
+        assert is_provider_unreachable_error(wrapped)
+
+
+@pytest.mark.parametrize(
+    "message", ["Bad Gateway", "rate limit exceeded", "model not found"]
+)
+def test_a_provider_that_answered_is_not_unreachable(message):
+    assert not is_provider_unreachable_error(Exception(message))

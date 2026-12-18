@@ -29,6 +29,7 @@ class LLMLimitsMixin:
         self.DEFAULT_LLM_MCP_MAX_RETRIES: str = "3"
         self.DEFAULT_LLM_API_MAX_RETRIES: str = "3"
         self.DEFAULT_LLM_API_MAX_WAIT: str = "60"
+        self.DEFAULT_LLM_API_OUTAGE_WAIT: str = "300"
         self.DEFAULT_LLM_SSE_KEEPALIVE_TIMEOUT: str = "60000"
         self.DEFAULT_LLM_REQUEST_TIMEOUT: str = "300000"
         self.DEFAULT_LLM_INPUT_QUEUE_TIMEOUT: str = "500"
@@ -168,6 +169,15 @@ class LLMLimitsMixin:
     LLM_API_MAX_WAIT = EnvField(
         int,
         doc="Maximum seconds to wait between retries (honors Retry-After header).",
+    )
+
+    LLM_API_OUTAGE_WAIT = EnvField(
+        int,
+        doc=(
+            "Seconds a run keeps retrying while the provider cannot be reached "
+            "(DNS failure, refused or reset connection), separate from "
+            "LLM_API_MAX_RETRIES. 0 leaves them to LLM_API_MAX_RETRIES."
+        ),
     )
 
     LLM_SSE_KEEPALIVE_TIMEOUT = EnvField(

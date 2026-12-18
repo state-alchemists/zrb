@@ -1,5 +1,6 @@
 """Stream-error retry decisions for `run_agent`.
 
+- provider unreachable (DNS, refused, reset): backoff until `LLM_API_OUTAGE_WAIT`
 - transient provider errors (429/5xx): backoff, capped count
 - prompt-too-long: drop one history turn, capped count
 - invalid tool call: inject one corrective message
@@ -23,6 +24,7 @@ from zrb.llm.engine.agent.run.error_classifier import (
     is_invalid_tool_call_error,
     is_missing_reasoning_content_error,
     is_prompt_too_long_error,
+    is_provider_unreachable_error,
     is_retryable_error,
 )
 from zrb.llm.engine.agent.run.history_utils import (
@@ -56,6 +58,9 @@ class RetryState:
         default_factory=lambda: max(0, CFG.LLM_API_MAX_RETRIES - 1)
     )
     max_empty_completion_retries: int = 2
+    outage_retry_count: int = 0
+    outage_waited_seconds: float = 0.0
+    max_outage_wait: float = field(default_factory=lambda: CFG.LLM_API_OUTAGE_WAIT)
 
 
 @dataclass
@@ -82,6 +87,12 @@ async def handle_stream_error(
     Each handler owns one error class and its budget on `state`, returning
     `None` to pass. Order matters: a transient status wins over a keyword guess.
     """
+    if state.max_outage_wait > 0 and is_provider_unreachable_error(exc):
+        # Exclusive: an outage spent past its clock is not then a transient.
+        unreachable = await _retry_unreachable(
+            state, exc, current_history, current_message, print_fn
+        )
+        return unreachable or RetryOutcome(should_retry=False)
     transient = await _retry_transient(
         state, exc, current_history, current_message, print_fn
     )
@@ -106,6 +117,40 @@ async def handle_stream_error(
         if outcome is not None:
             return outcome
     return RetryOutcome(should_retry=False)
+
+
+async def _retry_unreachable(
+    state: RetryState,
+    exc: Exception,
+    current_history: list[ModelMessage],
+    current_message: PromptMessage,
+    print_fn: PrintFn,
+) -> RetryOutcome | None:
+    """Back off and retry while the provider cannot be reached, up to the outage clock.
+
+    The transient count is left alone: two quick retries suit a 502 from a
+    provider having a bad moment, not a resolver that is down for minutes.
+    """
+    remaining = state.max_outage_wait - state.outage_waited_seconds
+    if remaining <= 0:
+        return None
+    state.outage_retry_count += 1
+    wait_secs = min(
+        get_retry_wait(exc, state.outage_retry_count, CFG.LLM_API_MAX_WAIT),
+        remaining,
+    )
+    state.outage_waited_seconds += wait_secs
+    print_fn(
+        f"\n[SYSTEM] Provider unreachable, retrying in {wait_secs:.0f}s"
+        f" ({state.outage_waited_seconds:.0f}s of {state.max_outage_wait:.0f}s)..."
+    )
+    CFG.LOGGER.debug(
+        f"Provider unreachable (attempt {state.outage_retry_count}): {exc}"
+    )
+    await asyncio.sleep(wait_secs)
+    return RetryOutcome(
+        should_retry=True, new_history=current_history, new_message=current_message
+    )
 
 
 async def _retry_transient(
