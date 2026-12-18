@@ -341,6 +341,18 @@ def test_an_unresolved_import_the_edit_added_still_fails_it(project_dir):
     assert "could not be resolved" in result
 
 
+def test_a_second_copy_of_an_unresolved_import_is_one_the_edit_added(project_dir):
+    previous = "from zrb.config import CFG\n"
+    path = project_dir / "mod.py"
+    path.write_text("from zrb.config import CFG\nfrom zrb.config import CFG\n")
+    with patch(
+        "zrb.llm.capabilities.tool.file.post_write_check.lsp_manager.get_diagnostics",
+        new=_unresolved_import_at(2),
+    ):
+        result = _run(format_post_write_diagnostics(str(path), previous))
+    assert result.startswith("FAILED:")
+
+
 def test_an_untouched_line_keeps_its_parse_error(project_dir):
     """Only resolution errors are excused by an unchanged line: a parse error
     there can still be the edit's doing."""

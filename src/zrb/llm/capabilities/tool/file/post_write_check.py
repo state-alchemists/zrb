@@ -21,6 +21,7 @@ noise is recoverable and a hidden syntax error is not.
 from __future__ import annotations
 
 import ast
+import difflib
 import os
 from typing import NamedTuple
 
@@ -150,23 +151,28 @@ async def _query_lsp_errors(abs_path: str) -> list[_LspDiagnostic]:
 
 
 def _untouched_lines(abs_path: str, previous_content: str | None) -> set[int]:
-    """1-based numbers of the lines of *abs_path* whose text *previous_content* held.
+    """1-based numbers of the lines of *abs_path* a diff against *previous_content* keeps.
 
-    Compared by stripped text, not position: an edit above an import moves it
-    without touching it.
+    A diff rather than text membership: a second copy of an existing line is
+    one the write added. Lines are compared stripped, so a re-indented line
+    still counts as kept, and an edit above an import moves it without
+    touching it.
     """
     if not previous_content:
         return set()
     try:
         with open(abs_path, "r", encoding="utf-8") as f:
-            current_lines = f.read().splitlines()
+            current_lines = [line.strip() for line in f.read().splitlines()]
     except (OSError, UnicodeDecodeError):
         return set()
-    previous_lines = {line.strip() for line in previous_content.splitlines()}
+    previous_lines = [line.strip() for line in previous_content.splitlines()]
+    matcher = difflib.SequenceMatcher(
+        None, previous_lines, current_lines, autojunk=False
+    )
     return {
-        number
-        for number, line in enumerate(current_lines, start=1)
-        if line.strip() and line.strip() in previous_lines
+        current_index + 1
+        for block in matcher.get_matching_blocks()
+        for current_index in range(block.b, block.b + block.size)
     }
 
 
