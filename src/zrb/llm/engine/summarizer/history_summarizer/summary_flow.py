@@ -338,9 +338,15 @@ def find_compaction_fork(
     """The conversation's last request when the summary can continue it, else None.
 
     It can when the request sent exactly this history and the summarizer runs
-    on *model*, the one it was sent to: a cache belongs to one model. The
-    history is *verbatim_source* when there is one, the history before its fat
-    results were pruned, because that is what the request sent.
+    on *model*, the one it was sent to: a cache belongs to one model.
+
+    Which copy of the history the request sent depends on when its fat results
+    were pruned. A result the last turn produced went out raw, because pruning
+    runs once, at a turn's start: the request matches *verbatim_source*, the
+    history before this compaction's pruning pass. A result pruned at an earlier
+    turn's start went out pruned and is stored that way, so both copies match.
+    *messages*, the pruned copy, is tried second for a caller that has no
+    verbatim source or whose history was pruned before it was stored.
     """
     # lazy: heavy third-party — the snapshot registry loads pydantic-ai, which a
     # module imported at CLI start should not pay for.
@@ -349,7 +355,9 @@ def find_compaction_fork(
         find_request_for,
     )
 
-    snapshot = find_request_for(verbatim_source or messages)
+    snapshot = find_request_for(verbatim_source) if verbatim_source else None
+    if snapshot is None:
+        snapshot = find_request_for(messages)
     if snapshot is None:
         CFG.LOGGER.warning(
             "Compaction waits a turn: no request recorded in this process sent "
