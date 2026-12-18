@@ -27,7 +27,13 @@ from dataclasses import dataclass, replace
 
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    ToolCallPart,
+    ToolReturnPart,
+)
 from pydantic_ai.models import Model, ModelRequestContext, ModelRequestParameters
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
@@ -94,6 +100,11 @@ class ForkRequest(AbstractCapability[None]):
     definitions and settings. The agent's history is untouched: what it records
     is its own exchange, which is what its result and its usage rows describe.
 
+    A tool call the turn's last response left open is answered before the side
+    agent's messages, because a provider refuses a request whose tool call has no
+    result. The answer follows the turn's response, so the cached prefix ends
+    where it did.
+
     A text answer is always allowed. The turn may have required a tool call or
     an output tool; the fork answers in prose and leaves `tool_choice` on auto,
     because restricting it makes the provider adapter drop tools from the list
@@ -111,12 +122,45 @@ class ForkRequest(AbstractCapability[None]):
         snapshot = self._snapshot
         return replace(
             request_context,
-            messages=[*snapshot.conversation, *request_context.messages],
+            messages=[
+                *snapshot.conversation,
+                *_answer_open_calls(snapshot),
+                *request_context.messages,
+            ],
             model_settings=snapshot.model_settings,
             model_request_parameters=replace(
                 snapshot.parameters, allow_text_output=True
             ),
         )
+
+
+# What pydantic-ai itself answers an output tool with, so a fork reads the end of
+# the turn the way the turn's own history records it.
+_OUTPUT_CALL_ANSWER = "Final result processed."
+_OPEN_CALL_ANSWER = "Not run: the turn ended before this call's result was read."
+
+
+def _answer_open_calls(snapshot: RequestSnapshot) -> list[ModelMessage]:
+    """A request answering every tool call in *snapshot*'s response, if any.
+
+    A turn in reply mode ends on an output tool call, and a failed turn may end
+    on any call: either leaves a call the side agent's prompt cannot follow.
+    """
+    output_names = {tool.name for tool in snapshot.parameters.output_tools}
+    answers = [
+        ToolReturnPart(
+            tool_name=part.tool_name,
+            content=(
+                _OUTPUT_CALL_ANSWER
+                if part.tool_name in output_names
+                else _OPEN_CALL_ANSWER
+            ),
+            tool_call_id=part.tool_call_id,
+        )
+        for part in snapshot.response.parts
+        if isinstance(part, ToolCallPart)
+    ]
+    return [ModelRequest(parts=answers)] if answers else []
 
 
 def describe_fork_mismatch(

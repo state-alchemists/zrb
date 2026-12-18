@@ -12,6 +12,7 @@ import json
 import httpx
 import pytest
 from openai import AsyncOpenAI
+from pydantic import BaseModel
 from pydantic_ai import Agent
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
@@ -108,6 +109,10 @@ def _tool_call(name: str, arguments: dict) -> dict:
             }
         ],
     }
+
+
+class Reply(BaseModel):
+    reply: str
 
 
 def read_file(path: str) -> str:
@@ -235,3 +240,42 @@ async def test_a_fork_is_refused_without_a_snapshot_or_on_another_model():
     assert describe_fork_mismatch(snapshot, None) is None
     assert describe_fork_mismatch(snapshot, "fake") is None
     assert "other-model" in describe_fork_mismatch(snapshot, "other-model")
+
+
+@pytest.mark.asyncio
+async def test_a_fork_answers_the_output_call_a_turn_ends_on():
+    endpoint = _Endpoint(
+        [_tool_call("final_result", {"reply": "hello"}), {"content": "done"}]
+    )
+    recorder = RecordRequest()
+    agent = Agent(endpoint.model(), instructions=SYSTEM, output_type=Reply)
+    await agent.run("Say hello", capabilities=[recorder])
+
+    fork = Agent(endpoint.model())
+    await fork.run("Judge the turn.", capabilities=[ForkRequest(recorder.snapshot)])
+
+    forked = endpoint.bodies[1]["messages"]
+    assert forked[-2] == {
+        "role": "tool",
+        "tool_call_id": "call_final_result",
+        "content": "Final result processed.",
+    }
+    assert forked[-1] == {"role": "user", "content": "Judge the turn."}
+
+
+@pytest.mark.asyncio
+async def test_a_fork_answers_a_call_the_failed_turn_left_open():
+    endpoint = _Endpoint(
+        [_tool_call("read_file", {"path": "a.txt"}), 400, {"content": "ok"}]
+    )
+    recorder = RecordRequest()
+    with pytest.raises(Exception):
+        await _run_turn(endpoint, recorder)
+
+    fork = Agent(endpoint.model())
+    await fork.run("Judge the turn.", capabilities=[ForkRequest(recorder.snapshot)])
+
+    answer = endpoint.bodies[2]["messages"][-2]
+    assert answer["role"] == "tool"
+    assert answer["tool_call_id"] == "call_read_file"
+    assert answer["content"].startswith("Not run")
