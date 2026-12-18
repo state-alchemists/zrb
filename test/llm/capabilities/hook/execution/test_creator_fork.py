@@ -71,7 +71,11 @@ async def test_a_forked_hook_resends_the_turn_and_asks_its_task_last(
         "content": "The turn began with: Fix a.txt\n\nJudge the turn.",
     }
     assert [m["role"] for m in first["messages"]].count("system") == 1
-    assert "Shell" in str(refused["messages"][-1])
+    # The refusal names the tool, then re-aligns the hook to its tools and task.
+    refusal = str(refused["messages"][-1])
+    assert "Shell" in refusal
+    assert "You may call only Read." in refusal
+    assert "Your one task is the one the last user message gives" in refusal
 
 
 @pytest.mark.asyncio

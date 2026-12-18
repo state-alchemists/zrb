@@ -44,6 +44,7 @@ from zrb.llm.contracts.shared.request_log import (
     REASON_HOOK,
     record_standalone_requests,
 )
+from zrb.llm.contracts.shared.tool_resolver import resolved_tool_name
 from zrb.llm.contracts.shared.usage_log import (
     COMPONENT_HOOK,
     get_elapsed_ms,
@@ -464,7 +465,7 @@ async def run_llm_hook(
             if mismatch is not None:
                 logger.error(f"Refusing {kind} hook fork: {mismatch}")
                 return HookResult(success=False, output=f"Cannot fork: {mismatch}")
-            capabilities.append(ForkRequest(fork))
+            capabilities.append(ForkRequest(fork, _fork_reminder(tools)))
             user_prompt = f"{user_prompt}\n\n{system_prompt}".strip()
             system_prompt = ""
         agent = create_agent(
@@ -619,3 +620,15 @@ def _parse_json_object(text: str) -> dict:
     except json.JSONDecodeError:
         return {}
     return parsed if isinstance(parsed, dict) else {}
+
+
+def _fork_reminder(tools: list | None) -> str:
+    """What a forked hook is told when it calls a tool it does not hold."""
+    names = [name for name in map(resolved_tool_name, tools or []) if name]
+    allowed = (
+        f"You may call only {', '.join(names)}." if names else "You may call no tool."
+    )
+    return (
+        f"{allowed} Your one task is the one the last user message gives; "
+        "answer it and nothing else."
+    )
