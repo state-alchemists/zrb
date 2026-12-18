@@ -91,52 +91,21 @@ class AgentHookConfig:
         self.system_prompt = system_prompt
         self.tools = tools if tools is not None else []
         self.model = model
-        # The hook's own thinking level, in the vocabulary of `LLM_THINKING`:
-        # `True`/`False`, or an effort from "minimal" to "xhigh". `None` leaves
-        # the global `LLM_THINKING` in force. A built-in's key
-        # (`LLM_HOOK_<NAME>_THINKING`) beats this value; a hook file's JSON
-        # sets it.
+        # Per-hook thinking override (`None` inherits `LLM_THINKING`).
         self.thinking = thinking
-        # A hook whose answer is one of a few words says so in a shape rather
-        # than in its prompt and a regex: the model answers through a schema, so
-        # an answer that does not fit is a failed call the gate can see, not
-        # prose nothing can read. `None` keeps the answer a string.
+        # Optional structured response schema (`None` returns plain text).
         self.output_type = output_type
-        # The name this hook is registered under, when the config was built for a
-        # built-in: it is how a deployment reaches that hook's transcript cut by
-        # name (`LLM_HOOK_<NAME>_TOOL_RETURN_HEAD_CHARS`). A hook file says its
-        # cut in `render_policy` instead and leaves this unset.
+        # Registered hook name for per-hook config overrides and `/usage` attribution.
         self.name = name
-        # Added after the event's own payload, because what a hook needs to know
-        # can be the state of a file rather than the event: a config is built once
-        # and outlives many turns, so a note is a function of the context and the
-        # store, never a string fixed at registration.
+        # Callable computing dynamic context appended after the event payload.
         self.input_note = input_note
-        # How this hook's event is rendered into its opening prompt, when the
-        # hook knows better than the default in `engine/agent/hook_agent.py`: a
-        # reviewer that writes memories needs the turn whole, a judge reading a
-        # claim needs the arguments more than the returns. `None` takes that
-        # default. A hook file's JSON gives it as an object, one key per policy
-        # field, so the cut stays with the hook that needs it.
+        # Optional transcript rendering policy (`None` uses the default policy).
         self.render_policy = render_policy
-        # A hook runs without a UI and outside the approval cascade, so a tool
-        # call it makes is deferred and never runs. `auto_approve` runs the
-        # hook's agent with yolo, safe only because `tools` bounds its surface.
+        # Hooks run without a UI; `auto_approve` runs their bounded `tools` in yolo mode.
         self.auto_approve = auto_approve
-        # The paths this hook's tools may read, and empty for no extra boundary.
-        # `auto_approve` is what makes this worth naming: a hook's `Read` is not
-        # put to the user, so `tools` bounds *which* tools it calls and this
-        # bounds *where* they reach. A hook that reads to check a claim declares
-        # the turn's own reach — the roots its turn could write — so it can see
-        # the file the turn touched and nothing else on the machine. Binding it
-        # turns the sandbox on for this hook alone; the deployment's deny-read
-        # list still refuses first.
+        # Extra read-only sandbox allowlist for auto-approved hook tool calls.
         self.read_paths = tuple(read_paths)
-        # The turn's last request, for a hook that continues it instead of
-        # quoting the turn (ADR-0155): the provider reads the conversation from
-        # its cache. The hook then runs on the turn's model under the turn's
-        # system prompt, tools and settings, and `system_prompt` arrives as the
-        # last user message, after the event. Only `tools` run.
+        # Optional turn request snapshot forked to read the turn from provider cache.
         self.fork = fork
 
 

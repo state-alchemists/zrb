@@ -118,26 +118,7 @@ async def run_turn(
         ui.append_to_output(f"\n🤖 {timestamp} >>\n")
         session = create_turn_session(ui, user_message, attachments)
         ui.append_to_output(stylize_muted("\n  🔢 Streaming response..."))
-        # The agent inherits the mode `/plan` left on the UI. The turn-local
-        # scope keeps this run's mode off the process-wide state, so two
-        # interleaved turns cannot inherit each other's; closing it copies the
-        # run's final mode back for the badge below.
-        mode_token, parent_mode_state = enter_agent_mode_scope()
-        try:
-            set_current_agent_mode(
-                AgentMode.PLAN if ui.plan_mode_active else AgentMode.BUILD
-            )
-            llm_task.set_ui(ui)
-            llm_task.tool_confirmation = cast(Any, ui.confirm_tool_execution)
-            with scoped(current_answer_presenter, draw_answer):
-                result_data = await llm_task.async_run(session)
-        finally:
-            exit_agent_mode_scope(mode_token, parent_mode_state)
-        # Tools like EnterPlanMode change the mode in-run; keep the badge in step.
-        ui.plan_mode_active = get_current_agent_mode() == AgentMode.PLAN
-        # The run's answer settles the field even when a round already
-        # presented a different string: a non-replacing extension returns an
-        # earlier answer, and the last drawn round is only its acknowledgement.
+        result_data = await _execute_turn_task(ui, llm_task, session, draw_answer)
         if isinstance(result_data, str):
             ui.last_result_data = result_data
             if not presented:
@@ -148,26 +129,12 @@ async def run_turn(
         if conversation is not None:
             conversation.schedule_auto_name(user_message)
     except asyncio.CancelledError:
-        # The final answer never arrived; do not let an intermediate round
-        # stand in for a completed turn.
-        ui.last_result_data = None
-        ui.append_to_output("\n[Cancelled]\n")
-        if presented:
-            ui.append_to_output("[The provisional answer above was not completed.]\n")
+        _report_incomplete_turn(ui, "\n[Cancelled]\n", presented)
         raise
     except Exception as e:
-        ui.last_result_data = None
-        ui.append_to_output(f"\n[Error: {exception_summary(e)}]\n")
-        if presented:
-            ui.append_to_output("[The provisional answer above was not completed.]\n")
+        _report_incomplete_turn(ui, f"\n[Error: {exception_summary(e)}]\n", presented)
     finally:
-        # Flag, then system info, then repaint, so the status bar never paints
-        # a stale value.
         ui.set_thinking(False, repaint=False)
-        # The finish gate charges its round inside the run, in a pool thread
-        # whose context carries no UI, so the badge cannot hear about it there.
-        # Read the store back here, on the thread that owns the screen, or the
-        # badge goes on naming the round before the one the turn used.
         refresh_goal_badge(ui.conversation_session_name, ui=ui)
         await ui.session.update_system_info()
         ui.display.invalidate_ui()
@@ -192,3 +159,33 @@ def create_turn_session(
         is_web_mode=True,
     )
     return Session(shared_ctx)
+
+
+async def _execute_turn_task(
+    ui: TurnHost,
+    llm_task: LLMTask,
+    session: AnySession,
+    draw_answer,
+) -> object:
+    """Run *llm_task* inside a turn-local agent-mode scope and sync the plan badge."""
+    mode_token, parent_mode_state = enter_agent_mode_scope()
+    try:
+        set_current_agent_mode(
+            AgentMode.PLAN if ui.plan_mode_active else AgentMode.BUILD
+        )
+        llm_task.set_ui(ui)
+        llm_task.tool_confirmation = cast(Any, ui.confirm_tool_execution)
+        with scoped(current_answer_presenter, draw_answer):
+            result_data = await llm_task.async_run(session)
+    finally:
+        exit_agent_mode_scope(mode_token, parent_mode_state)
+    ui.plan_mode_active = get_current_agent_mode() == AgentMode.PLAN
+    return result_data
+
+
+def _report_incomplete_turn(ui: TurnHost, header: str, presented: bool) -> None:
+    """Clear any provisional answer and announce why the turn did not complete."""
+    ui.last_result_data = None
+    ui.append_to_output(header)
+    if presented:
+        ui.append_to_output("[The provisional answer above was not completed.]\n")

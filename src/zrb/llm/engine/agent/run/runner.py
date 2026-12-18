@@ -184,66 +184,22 @@ async def run_agent(
         # structured result fills it. A nested run must not clear the parent's.
         current_reply_emotion.set("")
 
-    # ExitStack keeps set/reset symmetric: if a later bind raises, the vars
-    # already bound are still reset, and no unset token is ever reset.
     stack = ExitStack()
     try:
-        bind_contextvar(stack, current_ui, effective_ui)
-        # A hook that holds the turn says so in the status line. A ContextVar,
-        # not state on the manager: one manager can serve concurrent runs, and
-        # an observer stored on it would report one run's hooks to another
-        # run's screen.
-        bind_contextvar(
-            stack, current_hook_state_observer, _hook_status_badge(effective_ui)
+        _bind_run_context(
+            stack,
+            agent=agent,
+            limiter=limiter,
+            effective_ui=effective_ui,
+            effective_tool_confirmation=effective_tool_confirmation,
+            effective_yolo=effective_yolo,
+            effective_hook_manager=effective_hook_manager,
+            effective_approval_channel=effective_approval_channel,
+            effective_policy=effective_policy,
+            effective_sandbox=effective_sandbox,
+            run_scope=run_scope,
+            nested_run=nested_run,
         )
-        bind_contextvar(stack, current_tool_confirmation, effective_tool_confirmation)
-        bind_contextvar(stack, current_yolo, effective_yolo)
-        bind_contextvar(stack, current_hook_manager, effective_hook_manager)
-        # Set by `/model small|multimodal`; most UIs hold none, so readers
-        # fall back to CFG on None.
-        session = effective_ui.session
-        bind_contextvar(stack, current_small_model, session.small_model)
-        bind_contextvar(stack, current_multimodal_model, session.multimodal_model)
-        # Helpers (summarizer, memory reviewer) fall back to this rather than
-        # `CFG.LLM_MODEL`, which after a `/model` switch may lack credentials.
-        bind_contextvar(stack, current_model, getattr(agent, "model", None))
-        bind_contextvar(stack, current_llm_limiter, limiter)
-        # The turn's "step aside" flag: a send-now cuts it, and the shell call
-        # that is holding the turn moves its command to the background. A nested
-        # run shares its parent's, so a shell inside a sub-agent is reachable by
-        # the same key.
-        bind_contextvar(stack, current_shell_cut_signal, signal_for_run())
-        bind_contextvar(stack, current_agent_run_scope, run_scope or uuid.uuid4().hex)
-        # Read by every hook payload (see HookManager.execute_hooks), so a
-        # listener can tell this run's events from the turn's: a nested run has
-        # no user behind it.
-        bind_contextvar(stack, current_nested_run, nested_run)
-        bind_contextvar(stack, current_approval_channel, effective_approval_channel)
-        bind_contextvar(stack, current_permission_policy, effective_policy)
-        bind_contextvar(stack, current_sandbox_policy, effective_sandbox)
-        # Passed as `agent.run(deps=...)` for `sandbox_gate`. An explicit run
-        # policy is frozen for the run; `None` leaves the gate to resolve from
-        # `CFG` per call, which is what lets a `/sandbox` toggle reach an
-        # in-flight turn the way it already reaches the shell tool.
-        sandbox_deps = effective_sandbox
-        # The gate reads this above through `deps`; the status bar is drawn in
-        # the UI's task, where the run's context variables are invisible, so the
-        # same answer is published on the session and cleared when it ends. A
-        # nested run inherits the session's policy and must not speak for it.
-        if not nested_run:
-            stack.callback(_publish_run_sandbox_policy, effective_ui, None)
-            _publish_run_sandbox_policy(
-                effective_ui,
-                None if effective_sandbox is None else effective_sandbox.enabled,
-            )
-        # Backstop: EnterWorktree/ExitWorktree own this per tool call; this
-        # restores the run-start value so a missed ExitWorktree can't leak the
-        # worktree past the run.
-        bind_contextvar(stack, active_worktree, active_worktree.get())
-        # Per-run agent mode so concurrent runs don't clobber each other; the
-        # final mode propagates back on close so an in-run switch persists.
-        mode_token, mode_parent = enter_agent_mode_scope()
-        stack.callback(exit_agent_mode_scope, mode_token, mode_parent)
 
         effective_print_fn, effective_event_handler = setup_print_and_events(
             print_fn, event_handler, effective_ui
@@ -262,15 +218,12 @@ async def run_agent(
             effective_message,
         )
         if block_reason is not None:
-            # A UserPromptSubmit hook blocked the prompt.
             return block_reason, message_history
 
         prompt_content = _get_prompt_content(effective_message, attachments, print_fn)
         prompt_content = await _apply_multimodal_fallback(
             prompt_content, agent, effective_print_fn
         )
-        # On the user turn, not the system prompt, so the cacheable prefix
-        # stays byte-stable across turns.
         prompt_content = append_live_context(prompt_content, live_context)
 
         prepared = await _prepare_history(
@@ -281,17 +234,11 @@ async def run_agent(
             system_prompt,
             print_fn,
             effective_hook_manager,
-            # The typed message, not `prompt_content`: a fallback model may have
-            # replaced an attachment with its own description of the image, and a
-            # stored record must not present that as the user's words.
             typed_prompt=message or "",
         )
         current_history, current_message, merged_opening = _prepare_opening_turn(
             agent, prepared.history, prompt_content
         )
-
-        # The budget is spent per request, not per turn: every tool round asks the
-        # model again, so the model is where it is spent.
         paced_model = _paced_model(prepared, agent, limiter, effective_print_fn)
 
         return await _execution_loop(
@@ -305,17 +252,61 @@ async def run_agent(
             effective_hook_manager=effective_hook_manager,
             effective_approval_channel=effective_approval_channel,
             checkpoint_fn=checkpoint_fn,
-            sandbox_deps=sandbox_deps,
+            sandbox_deps=effective_sandbox,
             nested_run=nested_run,
             composition=prepared.composition,
-            # What the system prompt costs, so the loop's per-round probe measures
-            # the history against the same allowance the trigger used.
             system_tokens=prepared.reserved_tokens,
             model=paced_model,
             initial_accumulated=merged_opening,
         )
     finally:
         stack.close()
+
+
+def _bind_run_context(
+    stack: ExitStack,
+    *,
+    agent: "Agent[None, Any]",
+    limiter: LLMLimiter,
+    effective_ui: AnyUI,
+    effective_tool_confirmation: AnyToolConfirmation,
+    effective_yolo: bool,
+    effective_hook_manager: HookManager,
+    effective_approval_channel: "AnyApprovalChannel | None",
+    effective_policy: "PermissionPolicy | None",
+    effective_sandbox: "SandboxPolicy | None",
+    run_scope: str,
+    nested_run: bool,
+) -> None:
+    """Bind per-run ContextVars and scopes onto *stack* for symmetric teardown."""
+    bind_contextvar(stack, current_ui, effective_ui)
+    bind_contextvar(
+        stack, current_hook_state_observer, _hook_status_badge(effective_ui)
+    )
+    bind_contextvar(stack, current_tool_confirmation, effective_tool_confirmation)
+    bind_contextvar(stack, current_yolo, effective_yolo)
+    bind_contextvar(stack, current_hook_manager, effective_hook_manager)
+    session = effective_ui.session
+    bind_contextvar(stack, current_small_model, session.small_model)
+    bind_contextvar(stack, current_multimodal_model, session.multimodal_model)
+    bind_contextvar(stack, current_model, getattr(agent, "model", None))
+    bind_contextvar(stack, current_llm_limiter, limiter)
+    bind_contextvar(stack, current_shell_cut_signal, signal_for_run())
+    bind_contextvar(stack, current_agent_run_scope, run_scope or uuid.uuid4().hex)
+    bind_contextvar(stack, current_nested_run, nested_run)
+    bind_contextvar(stack, current_approval_channel, effective_approval_channel)
+    bind_contextvar(stack, current_permission_policy, effective_policy)
+    bind_contextvar(stack, current_sandbox_policy, effective_sandbox)
+    if not nested_run:
+        stack.callback(_publish_run_sandbox_policy, effective_ui, None)
+        _publish_run_sandbox_policy(
+            effective_ui,
+            None if effective_sandbox is None else effective_sandbox.enabled,
+        )
+    # Restore run-start worktree on exit so a missed ExitWorktree never leaks.
+    bind_contextvar(stack, active_worktree, active_worktree.get())
+    mode_token, mode_parent = enter_agent_mode_scope()
+    stack.callback(exit_agent_mode_scope, mode_token, mode_parent)
 
 
 async def _run_startup_hooks(

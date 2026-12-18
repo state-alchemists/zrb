@@ -169,15 +169,9 @@ class UsageRecord:
     cost: float | None
     # Which model call spent these tokens. A line without one reads back by kind.
     component: str = COMPONENT_MAIN
-    # The AGENT-type hook that spent them, by the name it is registered under,
-    # when `component` is `hook_agent`. Empty on every other line, and on every
-    # line written before this field existed — which is why a component's hook
-    # rows add up to less than the component until the field has been written
-    # for a whole window.
+    # Registered hook name when `component` is `hook_agent`, else empty.
     hook: str = ""
-    # The sub-agent that spent them, by the name it is registered under, when
-    # `component` is `subagent`. Empty on every other line, and on every line
-    # written before this field existed.
+    # Registered sub-agent name when `component` is `subagent`, else empty.
     agent: str = ""
     # The turn this line belongs to: the same id on every round of one turn and
     # on the per-request rows underneath it (`request_log`).
@@ -397,16 +391,9 @@ def _as_name_counts(value: object) -> dict[str, int]:
 
 
 def _as_budget(value: object) -> RoundBudget | None:
-    """What the trigger saw at a round boundary, or ``None`` where the line does not say.
+    """What the trigger saw at a round boundary, or ``None`` when absent or malformed.
 
-    Optional detail, like the composition: a malformed one is dropped rather than
-    making the record — and the tokens it cost — unreadable. Every line written
-    before this field existed answers ``None``, which is also the answer for an
-    auxiliary call that has no round boundary to describe.
-
-    `budget`'s two booleans and its gap are read leniently: a hand-edited or
-    half-written line that carries the counts but not the flags still describes
-    the send it measured.
+    `budget`'s booleans and gap are read leniently so partial records remain readable.
     """
     if not isinstance(value, dict):
         return None
@@ -436,12 +423,7 @@ def _as_gap(value: object) -> float | None:
 
 
 def _as_context(value: object) -> ContextComposition | None:
-    """Where a request's input went, or ``None`` where the line does not say.
-
-    Optional detail, like the compaction reason: a malformed one is dropped
-    rather than making the record — and the tokens it cost — unreadable. Every
-    line written before this field existed answers ``None``.
-    """
+    """Where a request's input went, or ``None`` when absent or malformed."""
     if not isinstance(value, dict):
         return None
     try:
@@ -455,12 +437,7 @@ def _as_context(value: object) -> ContextComposition | None:
 
 
 def _as_compaction(value: object) -> CompactionDetail | None:
-    """Why a compaction ran, or ``None`` where the line does not say.
-
-    Optional detail, like the tool counts: a malformed one is dropped rather
-    than making the record — and the tokens it cost — unreadable. Every line
-    written before this field existed answers ``None``.
-    """
+    """Why a compaction ran, or ``None`` when absent or malformed."""
     if not isinstance(value, dict):
         return None
     try:

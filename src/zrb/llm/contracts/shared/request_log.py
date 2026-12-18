@@ -175,9 +175,7 @@ class RequestRecord:
     # How many messages the prompt carried, and the digest of what they said.
     prompt_messages: int
     prompt_hash: str
-    # The AGENT-type hook that sent these requests, when `component` is
-    # `hook_agent`: the name it is registered under. Empty otherwise, and on
-    # every row written before this field existed.
+    # Registered hook name when `component` is `hook_agent`, else empty.
     hook: str = ""
     cost: float | None = None
 

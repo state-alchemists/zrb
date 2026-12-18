@@ -224,59 +224,45 @@ async def summarize_history(
             structured_tail,
             llm_limiter,
         )
-        # Only now, with a summary that replaces the messages in hand: an
-        # archive written before a failed summarization would claim messages
-        # were replaced while they are still in the history. The kept tail joins
-        # it by the message only when rendering it to text lost something (a
-        # clipped tool result), and a still-unresolved call's trailing messages
-        # stay out because they remain in the history in native form.
-        kept_verbatim = to_keep[: len(to_keep) - len(structured_tail)]
-        archived = _without_prior_summaries(
-            _verbatim_prefix(to_summarize, messages, verbatim_source)
-            + _clipped_tail(kept_verbatim, len(to_keep), messages, verbatim_source)
+        return _archive_replaced_messages(
+            result=result,
+            fitted=fitted,
+            messages=messages,
+            to_summarize=to_summarize,
+            to_keep=to_keep,
+            verbatim_source=verbatim_source,
+            verbatim_tail_message=verbatim_tail_message,
+            structured_tail=structured_tail,
+            archive_path=archive_path,
+            llm_limiter=llm_limiter,
         )
-        if not archived:
-            # Nothing but prior summaries here, which the archive does not
-            # repeat: there is no file to point at.
-            return _without_archive_pointer(
-                fitted,
-                messages,
-                to_keep,
-                verbatim_tail_message,
-                structured_tail,
-                llm_limiter,
-            )
-        if not fitted.archive_note:
-            # The cap has room for the summary but not for the pointer beside it,
-            # and the pointer is the only record of where an archive went. A file
-            # nothing names is one the cleanup may delete while it is still the
-            # only copy of these messages, so the rule is the other way round:
-            # written only where a summary can point at it.
-            zrb_print(
-                stylize_warning(
-                    "  Warning: the archive pointer does not fit beside the "
-                    "summary, so the replaced messages were not archived; the "
-                    "summary is now their only copy."
-                ),
-                plain=True,
-            )
-            return result
-        # The size is counted on `archived`, the list the section renders, so
-        # the section's message and token counts describe the same messages.
-        written = archive_verbatim_history(
-            archived, path=archive_path, tokens=llm_limiter.count_tokens(archived)
-        )
-        if written is not None:
-            return result
-        # A pointer to a file nothing was written to would send the next turn
-        # after a path that is not there, so the block goes out without it.
-        zrb_print(
-            stylize_warning(
-                "  Warning: the verbatim archive could not be written; the summary "
-                "goes out without a pointer to it."
-            ),
-            plain=True,
-        )
+    except Exception as e:
+        zrb_print(stylize_error(f"  Error in summarize_history: {e}"), plain=True)
+        return messages
+    finally:
+        _record_compaction(spent, session_name, messages, started_at, compaction)
+
+
+def _archive_replaced_messages(
+    *,
+    result: "list[ModelMessage]",
+    fitted,
+    messages: "list[ModelMessage]",
+    to_summarize: "list[ModelMessage]",
+    to_keep: "list[ModelMessage]",
+    verbatim_source: "list[ModelMessage] | None",
+    verbatim_tail_message: "ModelMessage | None",
+    structured_tail: "list[ModelMessage]",
+    archive_path: str,
+    llm_limiter: "LLMLimiter",
+) -> "list[ModelMessage]":
+    """Archive replaced messages verbatim or strip the pointer when archiving fails."""
+    kept_verbatim = to_keep[: len(to_keep) - len(structured_tail)]
+    archived = _without_prior_summaries(
+        _verbatim_prefix(to_summarize, messages, verbatim_source)
+        + _clipped_tail(kept_verbatim, len(to_keep), messages, verbatim_source)
+    )
+    if not archived:
         return _without_archive_pointer(
             fitted,
             messages,
@@ -285,13 +271,36 @@ async def summarize_history(
             structured_tail,
             llm_limiter,
         )
-    except Exception as e:
-        zrb_print(stylize_error(f"  Error in summarize_history: {e}"), plain=True)
-        return messages
-    finally:
-        # Whatever the outcome, the calls were paid for: the summarizer reads the
-        # whole conversation before the cap can reject the result.
-        _record_compaction(spent, session_name, messages, started_at, compaction)
+    if not fitted.archive_note:
+        zrb_print(
+            stylize_warning(
+                "  Warning: the archive pointer does not fit beside the "
+                "summary, so the replaced messages were not archived; the "
+                "summary is now their only copy."
+            ),
+            plain=True,
+        )
+        return result
+    written = archive_verbatim_history(
+        archived, path=archive_path, tokens=llm_limiter.count_tokens(archived)
+    )
+    if written is not None:
+        return result
+    zrb_print(
+        stylize_warning(
+            "  Warning: the verbatim archive could not be written; the summary "
+            "goes out without a pointer to it."
+        ),
+        plain=True,
+    )
+    return _without_archive_pointer(
+        fitted,
+        messages,
+        to_keep,
+        verbatim_tail_message,
+        structured_tail,
+        llm_limiter,
+    )
 
 
 def find_compaction_fork(

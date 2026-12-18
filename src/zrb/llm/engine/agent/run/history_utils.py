@@ -474,15 +474,11 @@ def _normalize_for_request(part: ModelRequestPart) -> ModelRequestPart:
     )
 
     if isinstance(part, ToolReturnPart):
-        # A retry is this same part with `outcome='retried'` since pydantic-ai
-        # 2.60; it maps to the user role rather than the tool role, so it keeps
-        # no tool_call_id, and `_tool_return_to_text` words it as feedback.
+        # Retry returns map to the user role without a tool_call_id.
         return UserPromptPart(content=_tool_return_to_text(part))
     if getattr(part, "part_kind", None) == "retry-prompt":
-        # History written before 2.60 carries the deprecated `RetryPromptPart`.
-        # It must still be flattened rather than passed through to a provider
-        # mapper that no longer knows it; the kind string identifies it without
-        # this module importing the deprecated class.
+        # Match by kind string to flatten legacy retry parts without importing
+        # the deprecated `RetryPromptPart` class.
         return UserPromptPart(content=_legacy_retry_to_text(part))
     if isinstance(part, (UserPromptPart, SystemPromptPart)):
         return _sanitize_content(part)

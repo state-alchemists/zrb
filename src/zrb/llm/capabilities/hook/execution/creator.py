@@ -222,7 +222,7 @@ async def run_llm_hook(
     *hook_name* is the name the hook is registered under, written onto the
     summed line and the request rows alike so `/usage` can say which hook spent
     the tokens instead of pooling every hook under one `hook_agent` row. Empty
-    leaves both unnamed, which is what the line said before the field existed.
+    leaves both unnamed.
 
     *thinking* is this hook's own thinking level, as `LLM_THINKING` spells it.
     `None` sends no setting, so the global default `create_agent` applies stays
@@ -236,12 +236,6 @@ async def run_llm_hook(
     conversation, and without the fork they would judge nothing.
     """
     try:
-        # lazy: heavy third-party — pydantic_ai's message types.
-        from zrb.llm.engine.agent.types import ToolCallPart
-
-        # A hook agent is a nested agent inside a run, so an unconfigured one
-        # inherits that run's model (a `/model` switch, `--model`) before
-        # falling back to the static default — same reason the summarizer does.
         model_name = model or get_current_model() or CFG.LLM_MODEL
         if not model_name:
             logger.error(f"No LLM model configured for {kind} hook")
@@ -259,26 +253,17 @@ async def run_llm_hook(
             return HookResult(success=False, output=message)
 
         resolved_model = resolve_configured_model(model_name)
-        capabilities = []
-        if fork is not None:
-            # lazy: heavy third-party — pydantic_ai's capability base.
-            from zrb.llm.contracts.shared.request_snapshot import (
-                ForkRequest,
-                describe_fork_mismatch,
-            )
+        capabilities, user_prompt, system_prompt, fork_error = _prepare_fork_capability(
+            fork, resolved_model, tools, user_prompt, system_prompt, kind
+        )
+        if fork_error is not None:
+            return fork_error
 
-            mismatch = describe_fork_mismatch(fork, resolved_model)
-            if mismatch is not None:
-                logger.error(f"Refusing {kind} hook fork: {mismatch}")
-                return HookResult(success=False, output=f"Cannot fork: {mismatch}")
-            capabilities.append(ForkRequest(fork, _fork_reminder(tools)))
-            user_prompt = f"{user_prompt}\n\n{system_prompt}".strip()
-            system_prompt = ""
         agent = create_agent(
             model=resolved_model,
             system_prompt=system_prompt,
             tools=tools or [],
-            resolve_model=False,  # already resolved above
+            resolve_model=False,
             yolo=auto_approve,
             capabilities=capabilities,
             **({"output_type": output_type} if output_type else {}),
@@ -288,38 +273,11 @@ async def run_llm_hook(
                 else {}
             ),
         )
-        # A hook's agent is a nested run by definition: no user is waiting on it, and
-        # the events it fires — its own prompt, its tool calls — are not the turn's.
-        # Something has to say so, or a listener that paints the user's state from
-        # those events (the avatar says "thinking") keeps painting it after the turn
-        # ended, because nothing sends that run's own idle. The runner binds this
-        # ContextVar for a sub-agent's run; a hook does not go through the runner, so
-        # it binds the same one here.
-        token = current_nested_run.set(True)
-        try:
-            # The hook's own tool calls run inside this block, so a write can
-            # record *who* made it: `usage_component` is the ambient answer to
-            # "which model call is this", and a `forget` inside a hook stamps
-            # `hook_agent` on the claim rather than the conversation's own name.
-            # `usage_caller` adds the hook's own name, so the rounds this run
-            # writes are filed under this hook and not under all of them. The
-            # lines the run records are attributed explicitly below, so this
-            # adds no line and moves none.
-            policy = _hook_sandbox_policy(read_paths)
-            with (
-                sandbox_policy(policy),
-                usage_component(COMPONENT_HOOK),
-                usage_caller(hook_name),
-            ):
-                started_at = time.monotonic()
-                result = await agent.run(user_prompt)
-        finally:
-            current_nested_run.reset(token)
+        started_at, result = await _execute_scoped_hook_agent(
+            agent, user_prompt, read_paths, hook_name
+        )
 
         output_text, shaped = _hook_output(result.output)
-        # No `model=`: this is the configured name, and `create_agent` resolved
-        # it above. The result's own response names the model that served the
-        # request, which is what `/usage` groups by.
         record_agent_usage(
             result,
             component=COMPONENT_HOOK,
@@ -333,16 +291,76 @@ async def run_llm_hook(
             success=True,
             output=output_text,
             modifications=shaped,
-            tool_calls=sum(
-                1
-                for message in result.new_messages()
-                for part in getattr(message, "parts", [])
-                if isinstance(part, ToolCallPart)
-            ),
+            tool_calls=_count_tool_calls(result),
         )
     except Exception as e:
         logger.error(f"Error executing {kind} hook: {e}", exc_info=True)
         return HookResult(success=False, output=str(e))
+
+
+def _prepare_fork_capability(
+    fork: "RequestSnapshot | None",
+    resolved_model: "str | Model | None",
+    tools: list | None,
+    user_prompt: str,
+    system_prompt: str,
+    kind: str,
+) -> tuple[list[object], str, str, HookResult | None]:
+    """Attach `ForkRequest` and fold *system_prompt* into *user_prompt* when forking."""
+    if fork is None:
+        return [], user_prompt, system_prompt, None
+    # lazy: heavy third-party — pydantic_ai's capability base.
+    from zrb.llm.contracts.shared.request_snapshot import (
+        ForkRequest,
+        describe_fork_mismatch,
+    )
+
+    mismatch = describe_fork_mismatch(fork, resolved_model)
+    if mismatch is not None:
+        logger.error(f"Refusing {kind} hook fork: {mismatch}")
+        return (
+            [],
+            user_prompt,
+            system_prompt,
+            HookResult(success=False, output=f"Cannot fork: {mismatch}"),
+        )
+    merged_prompt = f"{user_prompt}\n\n{system_prompt}".strip()
+    return [ForkRequest(fork, _fork_reminder(tools))], merged_prompt, "", None
+
+
+async def _execute_scoped_hook_agent(
+    agent: object,
+    user_prompt: str,
+    read_paths: tuple[str, ...],
+    hook_name: str,
+):
+    """Run *agent* marked as a nested hook run with sandbox and usage attribution."""
+    token = current_nested_run.set(True)
+    try:
+        policy = _hook_sandbox_policy(read_paths)
+        with (
+            sandbox_policy(policy),
+            usage_component(COMPONENT_HOOK),
+            usage_caller(hook_name),
+        ):
+            started_at = time.monotonic()
+            result = await agent.run(user_prompt)  # type: ignore[attr-defined]
+        return started_at, result
+    finally:
+        current_nested_run.reset(token)
+
+
+def _count_tool_calls(result: object) -> int:
+    """Count `ToolCallPart` entries produced by a hook agent run."""
+    # lazy: heavy third-party — pydantic_ai's message types.
+    from zrb.llm.engine.agent.types import ToolCallPart
+
+    return sum(
+        1
+        for message in result.new_messages()  # type: ignore[attr-defined]
+        for part in getattr(message, "parts", [])
+        if isinstance(part, ToolCallPart)
+    )
 
 
 def _abandon_spawned_process(process: subprocess.Popen) -> None:
