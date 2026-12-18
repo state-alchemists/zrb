@@ -213,7 +213,7 @@ await lsp_manager.find_definition("MyClass", "src/my_file.py")
 **Lazy start, per project root:**
 
 1. First LSP call for a file → walk up to its project root (see [markers](#project-root-not-detected)).
-2. Start the server process for that language and root.
+2. Start the server process for that language and root. When the root holds a `.venv`, its `bin` (`Scripts` on Windows) goes first on the server's `PATH` and `VIRTUAL_ENV` names it, so a Python server resolves imports with the project's interpreter rather than the one zrb was installed with.
 3. Reuse it for later calls (a dead server is restarted).
 4. Stop everything with `lsp_manager.shutdown_all()`.
 
@@ -252,6 +252,12 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file://
 # Test gopls
 echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file:///tmp"}}' | gopls serve
 ```
+
+### Every Import Reported Unresolved
+
+**Symptom:** every write to a Python file comes back `FAILED` with `Import "…" could not be resolved` for imports that work.
+
+**Solution:** the server is resolving against an interpreter without the project's packages. zrb hands it `<root>/.venv` when that exists; a virtualenv kept elsewhere needs its `bin` on `PATH` before zrb starts, or a `venvPath`/`venv` entry in `pyrightconfig.json`.
 
 ### Project Root Not Detected
 

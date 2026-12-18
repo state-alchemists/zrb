@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 
 from zrb.config.config import CFG
 from zrb.context.any_context import zrb_print
@@ -30,6 +31,30 @@ __all__ = [
     "get_lsp_config_for_file",
     "lsp_server_configs",
 ]
+
+
+# Where a virtualenv keeps its executables: POSIX, then Windows.
+_VENV_BIN_DIRS = ("bin", "Scripts")
+
+
+def _project_environment(root_path: str) -> dict[str, str] | None:
+    """zrb's environment with the project's `.venv` first on `PATH`, or None.
+
+    A Python server resolves imports against the `python` it finds on `PATH`.
+    zrb installed with pipx or uv carries its own interpreter, so without this
+    every import of the project under edit reads as unresolved.
+    """
+    venv_dir = os.path.join(root_path, ".venv")
+    for bin_name in _VENV_BIN_DIRS:
+        bin_dir = os.path.join(venv_dir, bin_name)
+        if os.path.isdir(bin_dir):
+            env = dict(os.environ)
+            env["PATH"] = os.pathsep.join(
+                part for part in (bin_dir, env.get("PATH", "")) if part
+            )
+            env["VIRTUAL_ENV"] = venv_dir
+            return env
+    return None
 
 
 class LSPServer(LSPServerOperations):
@@ -85,6 +110,7 @@ class LSPServer(LSPServerOperations):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=self.root_path,
+                env=_project_environment(self.root_path),
             )
 
             self.reader = self.process.stdout
