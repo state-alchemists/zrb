@@ -152,7 +152,7 @@ async def _replace_in_file_locked(
     return compose_write_result(
         f"Successfully updated {path} ({replacements} replacement(s))"
         f"{fuzzy_note}{newline_note}",
-        await format_post_write_diagnostics(abs_path),
+        await format_post_write_diagnostics(abs_path, content),
     )
 
 

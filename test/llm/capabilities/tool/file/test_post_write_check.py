@@ -291,6 +291,76 @@ def test_import_inside_a_project_surfaces_the_lsp_verdict(project_dir):
     get_diagnostics.assert_called_once()
 
 
+def _unresolved_import_at(line):
+    return AsyncMock(
+        return_value={
+            "found": True,
+            "diagnostics": [
+                {"line": line, "message": 'Import "zrb.config" could not be resolved'}
+            ],
+        }
+    )
+
+
+def test_an_unresolved_import_the_edit_left_alone_does_not_fail_it(project_dir):
+    """A server without the project's interpreter flags every import; an edit
+    below them did not break them."""
+    previous = "from zrb.config import CFG\n\nx = 1\n"
+    path = project_dir / "mod.py"
+    path.write_text("from zrb.config import CFG\n\nx = 2\n")
+    with patch(
+        "zrb.llm.capabilities.tool.file.post_write_check.lsp_manager.get_diagnostics",
+        new=_unresolved_import_at(1),
+    ):
+        result = _run(format_post_write_diagnostics(str(path), previous))
+    assert result == ""
+
+
+def test_an_import_moved_by_the_edit_counts_as_untouched(project_dir):
+    previous = "from zrb.config import CFG\n"
+    path = project_dir / "mod.py"
+    path.write_text('"""Docstring added above."""\n\nfrom zrb.config import CFG\n')
+    with patch(
+        "zrb.llm.capabilities.tool.file.post_write_check.lsp_manager.get_diagnostics",
+        new=_unresolved_import_at(3),
+    ):
+        result = _run(format_post_write_diagnostics(str(path), previous))
+    assert result == ""
+
+
+def test_an_unresolved_import_the_edit_added_still_fails_it(project_dir):
+    previous = "x = 1\n"
+    path = project_dir / "mod.py"
+    path.write_text("from zrb.confg import CFG\nx = 1\n")
+    with patch(
+        "zrb.llm.capabilities.tool.file.post_write_check.lsp_manager.get_diagnostics",
+        new=_unresolved_import_at(1),
+    ):
+        result = _run(format_post_write_diagnostics(str(path), previous))
+    assert result.startswith("FAILED:")
+    assert "could not be resolved" in result
+
+
+def test_an_untouched_line_keeps_its_parse_error(project_dir):
+    """Only resolution errors are excused by an unchanged line: a parse error
+    there can still be the edit's doing."""
+    previous = "items = [\n    1,\n]\n"
+    path = project_dir / "mod.ts"
+    path.write_text("items = [\n    1,\n")
+    get_diagnostics = AsyncMock(
+        return_value={
+            "found": True,
+            "diagnostics": [{"line": 2, "message": "']' expected."}],
+        }
+    )
+    with patch(
+        "zrb.llm.capabilities.tool.file.post_write_check.lsp_manager.get_diagnostics",
+        new=get_diagnostics,
+    ):
+        result = _run(format_post_write_diagnostics(str(path), previous))
+    assert result.startswith("FAILED:")
+
+
 def test_undefined_name_outside_a_project_still_fails(tmp_path):
     """The LSP is asked everywhere now; an undefined name is still pyflakes' to catch."""
     path = tmp_path / "typo.py"

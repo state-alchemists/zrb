@@ -81,6 +81,7 @@ async def _write_file_locked(path: str, abs_path: str, content: str, mode: str) 
         if blocked is not None:
             return blocked
 
+    previous_content = _read_previous_content(abs_path) if existed_before else None
     parent = os.path.dirname(abs_path)
     # Reported (not refused) so a path resolved against the wrong base is noticed.
     created_dir = bool(parent) and not os.path.isdir(parent)
@@ -109,8 +110,17 @@ async def _write_file_locked(path: str, abs_path: str, content: str, mode: str) 
     dir_note = f" (created new directory {parent})" if created_dir else ""
     return compose_write_result(
         f"Successfully wrote to {path}{dir_note}",
-        await format_post_write_diagnostics(abs_path),
+        await format_post_write_diagnostics(abs_path, previous_content),
     )
+
+
+def _read_previous_content(abs_path: str) -> str | None:
+    """The file before the write, for the post-write check; None if unreadable."""
+    try:
+        with open(abs_path, "r", encoding="utf-8") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError):
+        return None
 
 
 tag(write_file, Capability.EDIT)

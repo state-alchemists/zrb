@@ -448,3 +448,45 @@ def test_replace_in_file_multiple_matches(tmp_path):
     assert "Successfully updated" in result
     with open(file_path) as f:
         assert f.read() == "FOO bar foo baz"
+
+
+def _unresolved_first_import():
+    """A server started without the project's interpreter: line 1 never resolves."""
+    return patch(
+        "zrb.llm.capabilities.tool.file.post_write_check.lsp_manager.get_diagnostics",
+        new=AsyncMock(
+            return_value={
+                "found": True,
+                "diagnostics": [
+                    {"line": 1, "message": 'Import "zrb.config" could not be resolved'}
+                ],
+            }
+        ),
+    )
+
+
+def test_replace_in_file_is_not_failed_by_an_import_it_left_alone(tmp_path):
+    (tmp_path / "pyproject.toml").write_text("")
+    path = tmp_path / "mod.py"
+    path.write_text("from zrb.config import CFG\nx = 1\n")
+    with _unresolved_first_import():
+        result = _r(str(path), "x = 1", "x = 2")
+    assert result.startswith("Successfully updated")
+
+
+def test_write_file_is_not_failed_by_an_import_it_kept(tmp_path):
+    (tmp_path / "pyproject.toml").write_text("")
+    path = tmp_path / "mod.py"
+    path.write_text("from zrb.config import CFG\nx = 1\n")
+    _rd(str(path))
+    with _unresolved_first_import():
+        result = _w(str(path), "from zrb.config import CFG\nx = 2\n")
+    assert result.startswith("Successfully wrote")
+
+
+def test_write_file_creating_a_file_reports_its_unresolved_import(tmp_path):
+    (tmp_path / "pyproject.toml").write_text("")
+    path = tmp_path / "new_mod.py"
+    with _unresolved_first_import():
+        result = _w(str(path), "from zrb.config import CFG\n")
+    assert result.startswith("FAILED:")
