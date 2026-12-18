@@ -91,13 +91,13 @@ class FakeOpenAIEndpoint:
             )
         return httpx.Response(200, json=_completion(answer))
 
-    def model(self) -> OpenAIChatModel:
+    def model(self, name: str = "fake") -> OpenAIChatModel:
         client = AsyncOpenAI(
             base_url="http://fake/v1",
             api_key="test",
             http_client=httpx.AsyncClient(transport=httpx.MockTransport(self)),
         )
-        return OpenAIChatModel("fake", provider=OpenAIProvider(openai_client=client))
+        return OpenAIChatModel(name, provider=OpenAIProvider(openai_client=client))
 
 
 def _tool_call(name: str, arguments: dict) -> dict:

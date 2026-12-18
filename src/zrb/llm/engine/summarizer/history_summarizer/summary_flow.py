@@ -297,15 +297,12 @@ def _fork_for_compaction(
 ) -> "RequestSnapshot | None":
     """The conversation's last request when the summary may continue it, else None.
 
-    It may when the setting is on, the request sent exactly this history, and the
-    summarizer runs on *model*, the one it was sent to: a cache belongs to one
-    model. The history is *verbatim_source* when there is one, the history
+    It may when the request sent exactly this history and the summarizer runs
+    on *model*, the one it was sent to: a cache belongs to one model. The history is *verbatim_source* when there is one, the history
     before its fat results were pruned, because that is what the request sent.
     """
-    if not CFG.LLM_CONVERSATIONAL_SUMMARIZATION_FORK:
-        return None
-    # lazy: heavy third-party — the snapshot registry loads pydantic-ai, and a
-    # compaction with the fork off should not pay for it.
+    # lazy: heavy third-party — the snapshot registry loads pydantic-ai, which a
+    # module imported at CLI start should not pay for.
     from zrb.llm.contracts.shared.request_fork import (
         describe_fork_mismatch,
         find_request_for,

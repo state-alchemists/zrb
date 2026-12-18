@@ -50,7 +50,6 @@ Two details of that picture are easy to miss. The recent tail is rendered back i
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `ZRB_LLM_CONVERSATIONAL_SUMMARIZATION_FORK` | Write a compaction's summary by continuing the conversation's last request ([ADR-0155](../adr/adr-0155.md)) instead of quoting the history in chunks: the provider reads the conversation from its cache, and the summarizer sees every tool result whole. Applies only when the summarizer runs on the conversation's own model and the history is the one that request sent; otherwise the chunked summary runs as before. Off until its summaries are measured against the chunked ones | `off` |
 | `ZRB_LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD` | Token count triggering full history summarization. Left unset, it is recomputed on every request from the run's actual model (`/model` included): 75% of the model's known context window, or of `MAX_TOKEN_PER_REQUEST` for a model zrb doesn't recognize, and never more than `200000` however large that window is. Set explicitly — its own env var, or `DEFAULT_LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD` in `zrb_init.py` — it is a fixed value instead | The smaller of `200000` and 75% of the effective context window |
 | `ZRB_LLM_MESSAGE_SUMMARIZATION_TOKEN_THRESHOLD` | Token budget for one tool result before it is pruned to a head, a tail and a pointer to the verbatim file | `8000` |
 | `ZRB_LLM_HISTORY_SUMMARIZATION_WINDOW` | Most messages kept verbatim after summarization | `300` |

@@ -72,9 +72,9 @@ async def _turn(endpoint, ask: str) -> list:
     return result.all_messages()
 
 
-async def _compact(endpoint, history, stores) -> list:
+async def _compact(endpoint, history, stores, model: str = "fake") -> list:
     summarizer = create_agent(
-        model=endpoint.model(),
+        model=endpoint.model(model),
         system_prompt="You summarize conversations.",
         resolve_model=False,
     )
@@ -91,9 +91,8 @@ async def _compact(endpoint, history, stores) -> list:
 
 @pytest.mark.asyncio
 async def test_a_forked_summary_resends_the_turn_and_asks_last(
-    openai_endpoint, tool_call_answer, stores, monkeypatch
+    openai_endpoint, tool_call_answer, stores
 ):
-    monkeypatch.setattr(CFG, "LLM_CONVERSATIONAL_SUMMARIZATION_FORK", True)
     endpoint = openai_endpoint(
         [
             tool_call_answer("Read", {"path": "parser.py"}),
@@ -118,16 +117,14 @@ async def test_a_forked_summary_resends_the_turn_and_asks_last(
 
 
 @pytest.mark.asyncio
-async def test_with_the_setting_off_the_summary_reads_chunks(
-    openai_endpoint, stores, monkeypatch
-):
-    monkeypatch.setattr(CFG, "LLM_CONVERSATIONAL_SUMMARIZATION_FORK", False)
+async def test_a_summarizer_on_another_model_reads_chunks(openai_endpoint, stores):
+    """A cache belongs to one model: another model's summary cannot fork it."""
     endpoint = openai_endpoint(
         [{"content": "The parser is fixed."}, {"content": SNAPSHOT}]
     )
     history = await _turn(endpoint, "Fix the parser in fork test two.")
 
-    await _compact(endpoint, history, stores)
+    await _compact(endpoint, history, stores, model="other")
 
     chunked = endpoint.bodies[1]
     assert "tools" not in chunked
@@ -138,11 +135,8 @@ async def test_with_the_setting_off_the_summary_reads_chunks(
 
 
 @pytest.mark.asyncio
-async def test_a_history_no_request_sent_reads_chunks(
-    openai_endpoint, stores, monkeypatch
-):
+async def test_a_history_no_request_sent_reads_chunks(openai_endpoint, stores):
     """A history that moved past the request is not the conversation it sent."""
-    monkeypatch.setattr(CFG, "LLM_CONVERSATIONAL_SUMMARIZATION_FORK", True)
     endpoint = openai_endpoint(
         [{"content": "The parser is fixed."}, {"content": SNAPSHOT}]
     )
@@ -155,8 +149,7 @@ async def test_a_history_no_request_sent_reads_chunks(
 
 
 @pytest.mark.asyncio
-async def test_a_failed_fork_falls_back_to_chunks(openai_endpoint, stores, monkeypatch):
-    monkeypatch.setattr(CFG, "LLM_CONVERSATIONAL_SUMMARIZATION_FORK", True)
+async def test_a_failed_fork_falls_back_to_chunks(openai_endpoint, stores):
     endpoint = openai_endpoint(
         [{"content": "The parser is fixed."}, 400, {"content": SNAPSHOT}]
     )
