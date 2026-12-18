@@ -11,9 +11,11 @@ that exists. A **resolution error** is about the file's surroundings: outside a
 project there is no import graph to resolve against, so ``Import
 "zrb.llm.capabilities.tool" could not be resolved`` describes ``/tmp`` rather than what was
 written, and would frame a correct write as a failed edit. Outside a project
-those are dropped. Inside one they count only on a line the write added: a
-server started without the project's interpreter cannot resolve any of its
-imports, and an edit that left those lines alone did not break them. Everything
+those are dropped. Inside one, in Python, they count only on a line the write
+added: a server started without the project's interpreter cannot resolve any of
+its imports, and an edit that left those lines alone did not break them. Other
+languages keep them all, since a C `#include HEADER` can break when only the
+`#define` above it changed. Everything
 else is kept, including a message this module does not recognise, because
 noise is recoverable and a hidden syntax error is not.
 """
@@ -58,6 +60,12 @@ _PROJECT_DEPENDENT_PHRASES = (
     "no such file or directory",
     "not found in include path",
 )
+
+
+# Where an import line resolves on its own text and the environment alone, so a
+# line the write kept cannot have been broken by it. Not C or C++: `#include
+# HEADER` resolves through a `#define` the write may have changed above it.
+_SELF_CONTAINED_IMPORT_SUFFIXES = (".py", ".pyi", ".pyw")
 
 
 class _LspDiagnostic(NamedTuple):
@@ -158,7 +166,7 @@ def _untouched_lines(abs_path: str, previous_content: str | None) -> set[int]:
     still counts as kept, and an edit above an import moves it without
     touching it.
     """
-    if not previous_content:
+    if not previous_content or not abs_path.endswith(_SELF_CONTAINED_IMPORT_SUFFIXES):
         return set()
     try:
         with open(abs_path, "r", encoding="utf-8") as f:

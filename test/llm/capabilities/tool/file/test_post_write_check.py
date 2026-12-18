@@ -353,6 +353,31 @@ def test_a_second_copy_of_an_unresolved_import_is_one_the_edit_added(project_dir
     assert result.startswith("FAILED:")
 
 
+def test_an_untouched_include_still_fails_when_its_macro_changed(project_dir):
+    """Outside Python a kept line can resolve through one the write changed."""
+    previous = '#define HEADER "present.hpp"\n#include HEADER\n'
+    path = project_dir / "main.cpp"
+    path.write_text('#define HEADER "missing.hpp"\n#include HEADER\n')
+    get_diagnostics = AsyncMock(
+        return_value={
+            "found": True,
+            "diagnostics": [
+                {
+                    "line": 2,
+                    "message": "'missing.hpp' file not found",
+                    "code": "pp_file_not_found",
+                }
+            ],
+        }
+    )
+    with patch(
+        "zrb.llm.capabilities.tool.file.post_write_check.lsp_manager.get_diagnostics",
+        new=get_diagnostics,
+    ):
+        result = _run(format_post_write_diagnostics(str(path), previous))
+    assert result.startswith("FAILED:")
+
+
 def test_an_untouched_line_keeps_its_parse_error(project_dir):
     """Only resolution errors are excused by an unchanged line: a parse error
     there can still be the edit's doing."""
