@@ -7,6 +7,8 @@ import sys
 import pytest
 
 from zrb.llm.capabilities.hook.execution.process_io import (
+    _MAX_HOOK_OUTPUT_BYTES,
+    _read_pipe,
     has_exited,
     read_hook_output,
     wait_for_exit,
@@ -198,3 +200,48 @@ def test_an_exited_child_is_seen_but_left_unreaped():
     assert process.returncode is None  # nobody reaped it
     assert process.wait() == 0
     assert has_exited(process)  # and once reaped, it still reads as exited
+
+
+@pytest.mark.skipif(os.name != "posix", reason="polls POSIX pipes")
+def test_read_hook_output_caps_what_it_retains_but_drains_to_eof():
+    "A noisy child neither grows memory without bound nor blocks on a full pipe."
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.stdout.buffer.write(b'x' * 3_000_000); "
+            "sys.stderr.buffer.write(b'e' * 3_000_000)",
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+    stdout, stderr = read_hook_output(process, b"")
+    process.wait()
+
+    assert len(stdout) == _MAX_HOOK_OUTPUT_BYTES
+    assert len(stderr) == _MAX_HOOK_OUTPUT_BYTES
+    assert process.returncode == 0
+
+
+@pytest.mark.skipif(os.name != "posix", reason="polls POSIX pipes")
+def test_read_pipe_discards_bytes_past_the_cap():
+    import selectors
+
+    read_fd, write_fd = os.pipe()
+    os.write(write_fd, b"abcdefgh")
+    sel = selectors.DefaultSelector()
+    pipe = os.fdopen(read_fd, "rb", buffering=0)
+    key = sel.register(pipe, selectors.EVENT_READ)
+    buf = bytearray()
+    try:
+        _read_pipe(sel, key, buf, max_bytes=5)
+        os.write(write_fd, b"ij")
+        _read_pipe(sel, key, buf, max_bytes=5)
+    finally:
+        sel.close()
+        pipe.close()
+        os.close(write_fd)
+
+    assert bytes(buf) == b"abcde"

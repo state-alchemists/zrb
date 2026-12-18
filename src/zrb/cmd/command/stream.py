@@ -8,6 +8,8 @@ from collections.abc import Callable
 
 from zrb.config.config import CFG
 
+_LINE_BREAK = re.compile(r"[\r\n]")
+
 
 class CommandOutput:
     """Read both pipes of a running command, printing as the output arrives.
@@ -199,12 +201,10 @@ def _feed_stream(
     text = state.decoder.decode(chunk)
     state.capture(text)
     state.buffer += text
-    while True:
-        match = re.search(r"[\r\n]", state.buffer)
-        if match is None:
-            break
-        _emit_line(state.buffer[: match.start()], print_method, display_queue)
-        state.buffer = state.buffer[match.end() :]
+    parts = _LINE_BREAK.split(state.buffer)
+    for part in parts[:-1]:
+        _emit_line(part, print_method, display_queue)
+    state.buffer = parts[-1]
     if len(state.buffer) > CFG.CMD_BUFFER_LIMIT:
         _emit_line(state.buffer, print_method, display_queue)
         state.buffer = ""

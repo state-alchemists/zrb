@@ -153,6 +153,21 @@ async def test_command_hook_exit2_reason_from_stderr():
 
 @posix_shell_only
 @pytest.mark.asyncio
+async def test_command_hook_exit2_still_blocks_on_non_utf8_output():
+    "A block reason with an invalid byte must not turn a block into a pass."
+    hook = create_command_hook(
+        CommandHookConfig(command="printf 'bad \\377 byte' >&2; exit 2")
+    )
+    context = HookContext(event=HookEvent.PRE_TOOL_USE, event_data={})
+
+    result = await hook(context)
+
+    assert result.should_stop is True
+    assert "bad" in result.modifications.get("reason", "")
+
+
+@posix_shell_only
+@pytest.mark.asyncio
 async def test_command_hook_exit2_reason_from_stdout_plain_text():
     "Legacy zrb behavior: a plain-stdout reason on exit 2 still works."
     hook = create_command_hook(

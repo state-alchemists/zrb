@@ -162,8 +162,8 @@ def create_command_hook(
 
             return _interpret_exit(
                 exit_code=process.returncode,
-                output=stdout.decode().strip(),
-                stderr_output=stderr.decode().strip(),
+                output=stdout.decode("utf-8", errors="replace").strip(),
+                stderr_output=stderr.decode("utf-8", errors="replace").strip(),
                 context=context,
                 command=config.command,
             )

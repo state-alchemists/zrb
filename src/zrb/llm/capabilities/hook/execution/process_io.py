@@ -16,6 +16,10 @@ _HOOK_DRAIN_INTERVAL = 0.05
 # Bounded so a large stdin payload cannot monopolize the loop between polls.
 _PIPE_WRITE_CHUNK = 32768
 
+# Per-stream cap on retained stdout/stderr bytes; excess bytes are drained and
+# discarded to EOF so a noisy child cannot OOM or block on a full pipe.
+_MAX_HOOK_OUTPUT_BYTES = 1024 * 1024
+
 
 def read_hook_output(
     process: subprocess.Popen, stdin_payload: bytes
@@ -35,22 +39,22 @@ def read_hook_output(
     POSIX only; Windows cannot poll pipes, so it falls back to ``communicate``.
     """
     if os.name != "posix":
-        return process.communicate(input=stdin_payload)
+        return _capped(process.communicate(input=stdin_payload))
 
     sel = selectors.DefaultSelector()
-    collected: dict[int, list[bytes]] = {}
-    stdout_chunks: list[bytes] = []
-    stderr_chunks: list[bytes] = []
+    collected: dict[int, bytearray] = {}
+    stdout_buf = bytearray()
+    stderr_buf = bytearray()
     pending = memoryview(stdin_payload)
     try:
-        for pipe, chunks in (
-            (process.stdout, stdout_chunks),
-            (process.stderr, stderr_chunks),
+        for pipe, buf in (
+            (process.stdout, stdout_buf),
+            (process.stderr, stderr_buf),
         ):
             if pipe is not None:
                 os.set_blocking(pipe.fileno(), False)
                 sel.register(pipe, selectors.EVENT_READ)
-                collected[pipe.fileno()] = chunks
+                collected[pipe.fileno()] = buf
         if process.stdin is not None:
             if pending:
                 os.set_blocking(process.stdin.fileno(), False)
@@ -81,7 +85,15 @@ def read_hook_output(
             _close_pipe(pipe)
     # The pipes can all close before the child exits.
     wait_for_exit(process)
-    return b"".join(stdout_chunks), b"".join(stderr_chunks)
+    return bytes(stdout_buf), bytes(stderr_buf)
+
+
+def _capped(streams: tuple[bytes | None, bytes | None]) -> tuple[bytes, bytes]:
+    """Keep at most `_MAX_HOOK_OUTPUT_BYTES` of each collected stream."""
+    stdout, stderr = streams
+    return (stdout or b"")[:_MAX_HOOK_OUTPUT_BYTES], (stderr or b"")[
+        :_MAX_HOOK_OUTPUT_BYTES
+    ]
 
 
 def has_exited(process: subprocess.Popen) -> bool:
@@ -134,9 +146,10 @@ async def run_detached(
 def _read_pipe(
     sel: "selectors.BaseSelector",
     key: "selectors.SelectorKey",
-    chunks: list[bytes],
+    buf: bytearray,
+    max_bytes: int = _MAX_HOOK_OUTPUT_BYTES,
 ) -> None:
-    """Drain one ready pipe; unregister and close it at EOF."""
+    """Drain one ready pipe up to *max_bytes* retained; discard excess until EOF."""
     try:
         data = os.read(key.fd, 32768)
     except BlockingIOError:
@@ -144,7 +157,9 @@ def _read_pipe(
     except OSError:
         data = b""
     if data:
-        chunks.append(data)
+        remaining = max_bytes - len(buf)
+        if remaining > 0:
+            buf.extend(data[:remaining])
         return
     _unregister(sel, key.fileobj)
     _close_pipe(key.fileobj)
