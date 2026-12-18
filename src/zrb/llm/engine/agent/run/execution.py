@@ -122,17 +122,26 @@ async def _do_agent_run(
     # lazy: heavy third-party
     from pydantic_ai import UsageLimits
 
-    return await agent.run(
-        cursor.message,
-        message_history=cursor.history if send_history is None else send_history,
-        deferred_tool_results=cursor.results,
-        usage_limits=UsageLimits(request_limit=_request_limit()),
-        event_stream_handler=handler,
-        model=model,
-        # deps_type is pinned to None (see create_agent); `sandbox_gate` reads
-        # `ctx.deps` regardless.
-        deps=cast(Any, sandbox_deps),
-    )
+    # lazy: heavy third-party — the recorder is a pydantic-ai capability.
+    from zrb.llm.contracts.shared.request_fork import RecordRequest
+
+    recorder = RecordRequest()
+    try:
+        return await agent.run(
+            cursor.message,
+            message_history=cursor.history if send_history is None else send_history,
+            deferred_tool_results=cursor.results,
+            usage_limits=UsageLimits(request_limit=_request_limit()),
+            event_stream_handler=handler,
+            model=model,
+            # deps_type is pinned to None (see create_agent); `sandbox_gate` reads
+            # `ctx.deps` regardless.
+            deps=cast(Any, sandbox_deps),
+            capabilities=[recorder],
+        )
+    finally:
+        if recorder.snapshot is not None:
+            cursor.last_request = recorder.snapshot
 
 
 async def _execution_loop(

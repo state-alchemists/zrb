@@ -345,6 +345,10 @@ async def _finish_turn(
             "changed_paths": turn_changed_paths(cursor.accumulated),
             "run_scope": get_current_agent_run_scope(),
             "turn_id": cursor.turn_id,
+            # The turn's last request and its answer, for a judge or reviewer to
+            # fork from the provider's cache instead of rereading the turn as
+            # text (ADR-0155). `None` when no request was answered.
+            "last_request": cursor.last_request,
             "turn_started_at": cursor.started_at.isoformat(),
             # Read here, where the turn ends, rather than by whoever reads the payload:
             # the memory reviewer's hook is asynchronous, so a Stop at 23:59 can be
