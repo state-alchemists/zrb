@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -91,6 +92,54 @@ async def test_stop_force_kills_when_terminate_times_out(lsp_server, monkeypatch
     proc.kill.assert_called_once()
     assert lsp_server.process is None
     assert lsp_server.initialized is False
+
+
+async def _launch_env(root_path):
+    """The `env` the server process was launched with, from *root_path*."""
+    server = LSPServer(
+        config=LSPServerConfig(
+            name="test-lsp",
+            language_ids=["python"],
+            file_extensions=[".py"],
+            command=["python", "-m", "pylsp"],
+        ),
+        root_path=str(root_path),
+    )
+    queue = asyncio.Queue()
+    queue.put_nowait(
+        _frame({"jsonrpc": "2.0", "id": 1, "result": {"capabilities": {}}})
+    )
+    with patch("asyncio.create_subprocess_exec") as mock_exec:
+        mock_exec.return_value = _queued_subprocess(queue)
+        assert await server.start() is True
+    await server.stop()
+    return mock_exec.call_args.kwargs["env"]
+
+
+@pytest.mark.asyncio
+async def test_start_puts_the_project_venv_first_on_path(tmp_path, monkeypatch):
+    """A Python server resolves imports with the `python` on its PATH; zrb
+    installed with pipx would otherwise lend it an interpreter without the
+    project's packages."""
+    monkeypatch.setenv("PATH", "/usr/bin")
+    bin_dir = tmp_path / ".venv" / "bin"
+    bin_dir.mkdir(parents=True)
+    env = await _launch_env(tmp_path)
+    assert env["PATH"].split(os.pathsep) == [str(bin_dir), "/usr/bin"]
+    assert env["VIRTUAL_ENV"] == str(tmp_path / ".venv")
+
+
+@pytest.mark.asyncio
+async def test_start_finds_a_windows_venv(tmp_path):
+    scripts_dir = tmp_path / ".venv" / "Scripts"
+    scripts_dir.mkdir(parents=True)
+    env = await _launch_env(tmp_path)
+    assert env["PATH"].split(os.pathsep)[0] == str(scripts_dir)
+
+
+@pytest.mark.asyncio
+async def test_start_without_a_venv_inherits_the_environment(tmp_path):
+    assert await _launch_env(tmp_path) is None
 
 
 @pytest.mark.asyncio
