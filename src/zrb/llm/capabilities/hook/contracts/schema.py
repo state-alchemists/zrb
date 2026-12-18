@@ -93,7 +93,9 @@ class AgentHookConfig:
         self.model = model
         # Per-hook thinking override (`None` inherits `LLM_THINKING`).
         self.thinking = thinking
-        # Optional structured response schema (`None` returns plain text).
+        # A response schema, for a hook whose answer is one of a few words: an
+        # answer that does not fit fails the call instead of arriving as prose
+        # nothing can read. `None` keeps the answer a string.
         self.output_type = output_type
         # Registered hook name for per-hook config overrides and `/usage` attribution.
         self.name = name
@@ -103,7 +105,10 @@ class AgentHookConfig:
         self.render_policy = render_policy
         # Hooks run without a UI; `auto_approve` runs their bounded `tools` in yolo mode.
         self.auto_approve = auto_approve
-        # Extra read-only sandbox allowlist for auto-approved hook tool calls.
+        # Where an auto-approved hook's tools may read. `tools` bounds which
+        # tools it calls; this bounds how far they reach — a hook checking a
+        # claim declares its turn's own roots, so it sees the file the turn
+        # touched and nothing else on the machine.
         self.read_paths = tuple(read_paths)
         # Optional turn request snapshot forked to read the turn from provider cache.
         self.fork = fork

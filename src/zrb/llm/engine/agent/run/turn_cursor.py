@@ -38,7 +38,10 @@ class TurnCursor:
     # Whole logical turn's new messages, appended per `commit_round`.
     accumulated: History = field(default_factory=list)
     round_baseline: int = field(default=0, repr=False)
-    # Parts already on `history[-1]` at `begin_round`, to extract merged prompt parts.
+    # Parts already on `history[-1]` at `begin_round`. Alternating-roles repair
+    # (`ensure_alternating_roles`) can fold this round's prompt into that
+    # request; counting what was there first is how `commit_round` lifts only
+    # the new parts into `accumulated`.
     round_tail_parts: int = field(default=0, repr=False)
     # Unique per-turn id shared across Stop-hook continuations (Stop payload `turn_id`).
     turn_id: str = field(default_factory=lambda: uuid.uuid4().hex)
