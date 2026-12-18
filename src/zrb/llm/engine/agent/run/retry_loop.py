@@ -161,10 +161,9 @@ async def _retry_transient(
     print_fn: PrintFn,
 ) -> RetryOutcome | None:
     """Back off and retry a 429/5xx, while the global transient budget lasts."""
-    if not (
-        is_retryable_error(exc)
-        and state.transient_retry_count < state.max_transient_retries
-    ):
+    # An outage reaches here only with its own clock off, and is then transient.
+    is_transient = is_retryable_error(exc) or is_provider_unreachable_error(exc)
+    if not (is_transient and state.transient_retry_count < state.max_transient_retries):
         return None
     state.transient_retry_count += 1
     wait_secs = get_retry_wait(exc, state.transient_retry_count, CFG.LLM_API_MAX_WAIT)

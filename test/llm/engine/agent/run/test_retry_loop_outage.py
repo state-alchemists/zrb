@@ -1,5 +1,6 @@
 """An unreachable provider is waited out on its own clock, not the transient count."""
 
+import socket
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -71,3 +72,20 @@ async def test_a_plain_502_still_spends_the_transient_budget():
         await handle_stream_error(state, exc, ["h"], "hello", [], MagicMock())
     assert state.transient_retry_count == 1
     assert state.outage_waited_seconds == 0
+
+
+@pytest.mark.asyncio
+async def test_a_zero_outage_clock_still_retries_a_raw_dns_failure():
+    """A bare resolver error carries no status, and is transient all the same."""
+    state = RetryState(max_transient_retries=1, max_outage_wait=0)
+    with patch("asyncio.sleep", new_callable=AsyncMock):
+        outcome = await handle_stream_error(
+            state,
+            socket.gaierror(8, "nodename nor servname provided, or not known"),
+            ["h"],
+            "hello",
+            [],
+            MagicMock(),
+        )
+    assert outcome.should_retry is True
+    assert state.transient_retry_count == 1
