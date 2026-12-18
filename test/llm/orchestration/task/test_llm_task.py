@@ -160,7 +160,7 @@ class TestLLMTaskExecution:
 
         with (
             patch(
-                "zrb.llm.orchestration.task.llm_task.resolve_skip_approval"
+                "zrb.llm.orchestration.task.llm_execution.resolve_skip_approval"
             ) as resolve,
             patch("zrb.llm.orchestration.task.llm_task.create_agent"),
             patch(
