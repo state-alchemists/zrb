@@ -8,6 +8,7 @@ untyped. What is done about each answer is `retry_loop.py`'s.
 from __future__ import annotations
 
 import re
+import socket
 
 from zrb.config.config import CFG
 
@@ -176,6 +177,46 @@ def is_missing_reasoning_content_error(e: Exception) -> bool:
             message = error.get("Message", "")
             if code == "ValidationException" and not message:
                 return True
+    return False
+
+
+# What a failure says when the provider could not be reached at all, as the
+# socket, the resolver, or a gateway relaying either puts it. A local gateway
+# (ollama) answers 502 with the upstream's own words, so the status alone cannot
+# tell an outage from a provider's bad moment.
+_UNREACHABLE_PHRASES = (
+    "no such host",
+    "name or service not known",
+    "nodename nor servname",
+    "temporary failure in name resolution",
+    "getaddrinfo failed",
+    "connection refused",
+    "connection reset",
+    "network is unreachable",
+    "dial tcp",
+)
+
+
+def is_provider_unreachable_error(e: BaseException) -> bool:
+    """True when the request never reached a provider that could answer it.
+
+    A network or DNS outage, unlike a 429 or a 500, lasts minutes rather than
+    seconds, so it is waited out on its own clock (`LLM_API_OUTAGE_WAIT`)
+    rather than on the transient retry count. The cause chain is read too: an
+    SDK wraps the socket error it was given.
+    """
+    seen: set[int] = set()
+    current: BaseException | None = e
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if _is_typed_model_error(current, "connection"):
+            return True
+        if isinstance(current, (ConnectionError, socket.gaierror)):
+            return True
+        message = str(current).lower()
+        if any(phrase in message for phrase in _UNREACHABLE_PHRASES):
+            return True
+        current = current.__cause__ or current.__context__
     return False
 
 
