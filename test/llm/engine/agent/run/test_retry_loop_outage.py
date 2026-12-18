@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from zrb.config.config import CFG
 from zrb.llm.engine.agent.run.retry_loop import RetryState, handle_stream_error
 
 
@@ -89,3 +90,23 @@ async def test_a_zero_outage_clock_still_retries_a_raw_dns_failure():
         )
     assert outcome.should_retry is True
     assert state.transient_retry_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retry_after", [0, None])
+async def test_a_zero_wait_still_spends_the_outage_clock(monkeypatch, retry_after):
+    """`Retry-After: 0` or `LLM_API_MAX_WAIT=0` must not retry without end."""
+    monkeypatch.setattr(CFG, "LLM_API_MAX_WAIT", 0)
+    exc = _dns_outage()
+    if retry_after is not None:
+        exc.retry_after = retry_after
+    state = RetryState(max_transient_retries=2, max_outage_wait=3)
+    with patch("asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
+        retried = []
+        for _ in range(6):
+            outcome = await handle_stream_error(
+                state, exc, ["h"], "hello", [], MagicMock()
+            )
+            retried.append(outcome.should_retry)
+    assert retried == [True, True, True, False, False, False]
+    assert [call.args[0] for call in mock_sleep.call_args_list] == [1, 1, 1]

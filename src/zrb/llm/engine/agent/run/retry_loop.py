@@ -119,6 +119,10 @@ async def handle_stream_error(
     return RetryOutcome(should_retry=False)
 
 
+# The least an outage retry waits, so every one spends some of the outage clock.
+_MIN_OUTAGE_WAIT_SECONDS = 1.0
+
+
 async def _retry_unreachable(
     state: RetryState,
     exc: Exception,
@@ -135,8 +139,13 @@ async def _retry_unreachable(
     if remaining <= 0:
         return None
     state.outage_retry_count += 1
+    # Floored: a `Retry-After: 0` or `LLM_API_MAX_WAIT=0` would otherwise wait
+    # nothing, spend nothing of the clock, and retry without end.
     wait_secs = min(
-        get_retry_wait(exc, state.outage_retry_count, CFG.LLM_API_MAX_WAIT),
+        max(
+            _MIN_OUTAGE_WAIT_SECONDS,
+            get_retry_wait(exc, state.outage_retry_count, CFG.LLM_API_MAX_WAIT),
+        ),
         remaining,
     )
     state.outage_waited_seconds += wait_secs
