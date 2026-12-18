@@ -46,7 +46,7 @@ graph TD
 
 ### Capabilities
 
-The `Capability` enum lives in `src/zrb/llm/capabilities/permission/capability.py`; the built-in tools are tagged in `src/zrb/llm/orchestration/common_tools.py`:
+The `Capability` enum lives in `src/zrb/llm/capabilities/permission/capability.py`; the built-in tools are tagged where they are defined under `src/zrb/llm/capabilities/tool/` and seeded in `src/zrb/llm/engine/agent/tool_seed.py`:
 
 | Capability | Description | Example Tools |
 |------------|-------------|---------------|
@@ -148,7 +148,7 @@ You can set the default policy globally or per-task.
 export ZRB_LLM_PERMISSIONS="read:allow,edit:ask,execute:ask,*:deny"
 ```
 
-The value is a comma- or semicolon-separated list of `key:action` rules, or one bare `allow`, `ask` or `deny` for every tool. An entry without a `:` is skipped. An action other than `allow`, `ask` or `deny` is not rejected: the rule still matches first, but it decides nothing, so a misspelt `deny` silently stops denying. Check the spelling.
+The value is a comma- or semicolon-separated list of `key:action` rules, or one bare `allow`, `ask` or `deny` for every tool. An entry without a `:` is skipped. An action other than `allow`, `ask` or `deny` raises `ValueError` in `Rule.__post_init__`, so a misspelled `deny` fails fast instead of silently loosening the policy.
 
 ### Gating the built-in `zrb llm chat`
 

@@ -140,16 +140,13 @@ from zrb.context.any_context import AnyContext
 from zrb.dot_dict.dot_dict import DotDict
 from zrb.session.session import Session
 
-def create_test_context(task, inputs=None, envs=None):
+def create_test_context(inputs=None, envs=None):
     """Create a minimal test context."""
     session = MagicMock(spec=Session)
     session.get_task_status.return_value = MagicMock()
     
     ctx = MagicMock(spec=AnyContext)
-    ctx.task = task
     ctx.session = session
-    ctx.session_id = "test-session"
-    ctx.task_name = task.name
     ctx.attempt = 1
     
     # Inputs
@@ -173,7 +170,7 @@ def create_test_context(task, inputs=None, envs=None):
     return ctx
 ```
 
-> **Note:** `ctx.task`, `ctx.task_name`, and `ctx.session_id` set above are test-only synthetic conveniences for this helper's own assertions — they are not real attributes on `AnyContext`/`Context` (`src/zrb/context/any_context.py`, `src/zrb/context/context.py`). Setting them here only works because `ctx` is a `MagicMock(spec=AnyContext)`, which permits assigning arbitrary attributes; production task code cannot rely on `ctx.task`/`ctx.task_name`/`ctx.session_id` being present.
+> **Note:** `MagicMock(spec=AnyContext)` catches accidental reads of non-existent attributes on `ctx`, while still allowing arbitrary assignments in tests — stick to the real `AnyContext` surface (`input`, `env`, `xcom`, `session`, `attempt`, `print`, `log_*`; see `src/zrb/context/any_context.py`) so tests do not mask attributes that are absent on a real `Context`.
 
 ```python
 @pytest.mark.asyncio
@@ -188,7 +185,7 @@ async def test_with_realistic_context():
         return f"Processed: {name}"
     
     task = group.add_task(Task(name="greet", action=my_action))
-    ctx = create_test_context(task, inputs={"name": "Alice"})
+    ctx = create_test_context(inputs={"name": "Alice"})
     
     result = await task.exec_action(ctx)
     assert result == "Processed: Alice"

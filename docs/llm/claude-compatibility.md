@@ -200,6 +200,7 @@ A matcher keyed on a value zrb never emits simply never fires.
 
 - `PreCommand` / `PostCommand` — bracket a UI command in the chat TUI (Claude's nearest analogue is `UserPromptExpansion`, with a different contract).
 - `PermissionResolved` — the interactive approval's answer is known; observe-only. Claude's nearest analogue is `PermissionDenied`, which fires only on a denial.
+- `Emotion` — observe-only; fires with `emotion` and `emotion_source` (`user` or `assistant`) when `ZRB_LLM_EMOTION_ENABLED` is on (see [Hooks → Emotion](./hooks.md#emotion)).
 
 #### What ports cleanly
 

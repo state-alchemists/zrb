@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../README.md) > [Technical Specs](./llm-context.md) > LLM History Sanitization
+🔖 [Documentation Home](../README.md) > [Technical Specs](README.md) > LLM History Sanitization
 
 # LLM History Sanitization (Technical Specification)
 
@@ -153,7 +153,7 @@ Two defenses cover this (see ADR-0037):
 
 A weak or overloaded provider can also **succeed** with no real content: zero output tokens, no tool call, and empty text or just the `"(tool call)"` placeholder (from `filter_nil_content`, or imitated by the model). Unguarded, that placeholder reaches the user as the answer.
 
-`_execution_loop` (`execution.py`) checks `is_empty_completion(cursor.output)` (`history_utils.py`) after the round — *after* the `DeferredToolRequests` branch (a deferred result is a legitimate outcome) and *before* `_finish_turn` (the stop/`SESSION_END` hooks). It returns `True` only for a **str** output that is blank or one of `_EMPTY_COMPLETION_MARKERS` (`"(tool call)"` and the bare `"(tool call"` imitation); structured outputs are never caught.
+`_execution_loop` (`execution.py`) checks `is_empty_completion(cursor.output)` (`history_utils.py`) after the round — *after* the `DeferredToolRequests` branch (a deferred result is a legitimate outcome) and *before* `_finish_turn` (the `Stop` hooks). It returns `True` only for a **str** output that is blank or one of `_EMPTY_COMPLETION_MARKERS` (`"(tool call)"` and the bare `"(tool call"` imitation); structured outputs are never caught.
 
 On a hit, `_retry_empty_completion` regenerates the turn: `history_without_trailing_response(run_history)` drops the degenerate trailing `ModelResponse` (keeping tool returns, so the deferred-resume case works), `current_message`/`current_results` reset to `None`, and it re-requests. This is bounded by `RetryState.max_empty_completion_retries` (default 2), after which it raises a clear `RuntimeError` ("Model returned an empty response …"). Real answers are non-empty prose, so it never rejects real output.
 
@@ -191,4 +191,4 @@ Two upstream changes were adopted: `ModelHTTPError` now carries `headers` and a 
 
 ---
 
-🔖 [Documentation Home](../README.md) > [Technical Specs](./llm-context.md) > LLM History Sanitization
+🔖 [Documentation Home](../README.md) > [Technical Specs](README.md) > LLM History Sanitization

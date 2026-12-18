@@ -91,6 +91,7 @@ triage = triage_group.add_task(
         name="triage",
         message=Tpl("Triage this ticket:\n\n{ctx.xcom['intake'].peek()}"),
         tools=[lookup_customer],
+        yolo=True,  # unattended pipeline step; or pass an explicit PermissionPolicy
     )
 )
 

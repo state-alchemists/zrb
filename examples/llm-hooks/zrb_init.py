@@ -12,6 +12,7 @@ Hook Events:
 - POST_TOOL_USE: After a tool succeeds (can block, replace output)
 - POST_TOOL_USE_FAILURE: After a tool raises
 - PERMISSION_REQUEST: Tool reaches interactive approval (can auto-resolve)
+- PERMISSION_RESOLVED: Interactive approval answer is known (observe-only)
 - NOTIFICATION: System notifications
 - STOP: Turn finishes — per-turn extension and block-to-continue point
 - STOP_FAILURE: Turn ends on an unrecoverable API error (observe-only)
@@ -19,6 +20,7 @@ Hook Events:
 - POST_COMPACT: After history summarization (can inject context)
 - SUBAGENT_START / SUBAGENT_STOP: Around a sub-agent delegation (observe-only)
 - SESSION_END: Terminal — fires once when chat session ends (matches on `source`)
+- EMOTION: Emotion read from the user's prompt or the model's reply (observe-only)
 
 Any event can also request `continue: false` to halt the whole run (distinct
 from a per-event block); on UserPromptSubmit/Stop it ends the turn.
@@ -196,16 +198,18 @@ async def arg_rewrite_hook(context: HookContext) -> HookResult:
 
 
 # =============================================================================
-# Example 5: Journal Reminder Hook (Stop — turn extension)
+# Example 5: Memory Reminder Hook (Stop — turn extension)
 # =============================================================================
 
 
-class JournalReminderHook:
-    """Remind LLM to journal at each turn end.
+class MemoryReminderHook:
+    """Remind LLM to save durable learnings to memory at each turn end.
 
     Uses Stop (not SessionEnd — SessionEnd is now terminal, fires once).
     systemMessage turn-extension with replace_response=False (default)
-    means the user sees the original response; journaling is a side effect.
+    means the user sees the original response; updating memory is a side effect.
+    Note: zrb ships a built-in asynchronous `memory-reviewer` hook on Stop;
+    this example shows how to build a custom turn-extension hook of your own.
     """
 
     def __init__(self):
@@ -221,8 +225,7 @@ class JournalReminderHook:
                 success=True,
                 modifications={
                     "systemMessage": (
-                        "Review the turn for learnings worth documenting. "
-                        "Update any relevant notes."
+                        "Review the turn for durable learnings worth saving to memory."
                     ),
                 },
             )
@@ -550,7 +553,7 @@ async def killswitch_hook(context: HookContext) -> HookResult:
 
 # Create hook instances
 session_tracker = SessionTrackerHook()
-journal_reminder = JournalReminderHook()
+memory_reminder = MemoryReminderHook()
 response_transformer = ResponseTransformerHook(max_length=1000)
 
 
@@ -576,9 +579,9 @@ def register_hooks(manager):
     # Arg rewriting — PreToolUse only
     manager.add_hook(arg_rewrite_hook, events=[HookEvent.PRE_TOOL_USE])
 
-    # Journal reminder — uses Stop (per-turn), not SessionEnd (terminal)
+    # Memory reminder — uses Stop (per-turn), not SessionEnd (terminal)
     manager.add_hook(
-        journal_reminder,
+        memory_reminder,
         events=[
             HookEvent.POST_TOOL_USE,
             HookEvent.STOP,
@@ -688,7 +691,7 @@ llm_chat.append_hook_factory(register_hooks)
 #                     PermissionRequest: Auto-deny approval
 
 # STOP vs SESSION_END:
-# - Stop fires per-turn — use for journaling, summarization, block-to-continue
+# - Stop fires per-turn — use for memory review, summarization, block-to-continue
 # - SessionEnd is terminal — fires once on chat exit (/exit, EOF, Ctrl+C)
 # If migrating from SessionEnd, move per-turn hooks to Stop.
 

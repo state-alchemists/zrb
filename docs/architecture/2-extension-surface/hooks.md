@@ -57,7 +57,7 @@ A hook is a small program the user plugs into the agent's lifecycle: run a linte
 
 ### The parts
 
-The code is grouped the way the job divides: `contracts/` holds the event, config and payload types and imports nothing from the rest; `execution/` turns a config into a callable and runs it — the matcher, the subprocess creator, pipe I/O, process-group kill, the thread-pool executor; `builtin/` holds the two hooks zrb ships; `manager/` finds the hook sources, parses them and applies the stop rules. `registry`, `hook_loader`, `skill_frontmatter`, `turn_evidence` and `agent_hook_registry` stay single files at the root, because each is one job with no parts.
+The code is grouped the way the job divides: `contracts/` holds the event, config and payload types and imports nothing from the rest; `execution/` turns a config into a callable and runs it — the matcher, the subprocess creator, pipe I/O, process-group kill, the thread-pool executor; `builtin/` holds the four modules that register the six hooks zrb ships (`memory-reviewer`, `memory-event-log`, `memory-interrupt-log`, `memory-week`, `memory-recall`, `finish-nudge`); `manager/` finds the hook sources, parses them and applies the stop rules. `registry`, `hook_loader`, `skill_frontmatter`, `turn_evidence` and `agent_hook_registry` stay single files at the root, because each is one job with no parts.
 
 ```mermaid
 flowchart TD
@@ -100,7 +100,7 @@ sequenceDiagram
     X-->>W: deny, ask, allow or new input
 ```
 
-1. **Load.** If `HOOKS_ENABLED` is off, `execute_hooks` returns an empty list and never scans. Otherwise the first call runs the built-in factories (the memory reviewer, the finish-nudge gate, the skill frontmatter) and loads every search directory.
+1. **Load.** If `HOOKS_ENABLED` is off, `execute_hooks` returns an empty list and never scans. Otherwise the first call runs the built-in factories (the four modules registering the six shipped hooks — `memory-reviewer`, `memory-event-log`, `memory-interrupt-log`, `memory-week`, `memory-recall`, `finish-nudge` — plus skill frontmatter) and loads every search directory.
 2. **Select.** The manager builds a `HookContext`, takes global hooks plus this event's hooks, and sorts them by `priority`, highest first. A hook with no config counts as 0.
 3. **Run.** Each hook first checks its matchers. A command hook gets the event as JSON on stdin and as size-capped `CLAUDE_*` variables; exit 0 is success, exit 2 is a block, anything else is a failure. A timeout kills the whole process tree.
 4. **Stop or continue.** A block stops the chain only for events in `BLOCKING_EVENTS`; `continue: false` stops it for any event.

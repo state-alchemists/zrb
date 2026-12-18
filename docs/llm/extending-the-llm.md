@@ -47,6 +47,36 @@ The built-in `zrb llm chat` task and its sub-agents get these. An `LLMTask` or `
 | `WebFetch` | `open_web_page` | Fetch a URL and return its content as Markdown. Optionally summarizes via a sub-agent to reduce token usage. |
 | `WebSearch` | `search_internet` | Search the web by query string. Defaults to Google News RSS (free, no setup). Optionally use SerpAPI, Brave, or SearXNG via `ZRB_SEARCH_INTERNET_METHOD`. |
 
+### Browser
+
+Registered only when `ZRB_LLM_BROWSER_ENABLED=on` (off by default). All five share one persistent Chromium session (`ZRB_LLM_BROWSER_PROFILE_DIR`) and obey the same public-host URL guard as `WebFetch`. See [Browser Tool Configuration](../configuration/llm-tools.md#browser-tool-configuration).
+
+| Tool | Function | Description |
+|------|----------|-------------|
+| `BrowserNavigate` | `navigate_browser` | Open an `http`/`https` URL in the agent's browser session and report the resulting URL and title. |
+| `BrowserSnapshot` | `get_browser_snapshot` | Return a numbered interactive outline of the current page so elements can be targeted by ref number. |
+| `BrowserClick` | `click_browser_target` | Click an element by snapshot ref number or CSS selector (`EXECUTE` capability; denied in Plan Mode). |
+| `BrowserType` | `type_browser_text` | Type text into an input or textarea by snapshot ref number or CSS selector (`EXECUTE` capability; denied in Plan Mode). |
+| `BrowserScreenshot` | `capture_browser_screenshot` | Save a PNG screenshot of the current page to `~/.zrb/browser/screenshots/`. |
+
+### Memory Tools
+
+Registered when `ZRB_LLM_MEMORY_ENABLED=on` (on by default). See [Memory](#memory) below and [LLM Memory](../technical-specs/llm-memory.md).
+
+| Tool | Function | Description |
+|------|----------|-------------|
+| `SearchMemory` | `search_memory` | Search facts, diary entries, weeks, and logs in the long-term memory store. |
+| `Remember` | `remember` | Record or revise a durable fact, open loop, diary entry, or handover in the memory store. |
+| `Forget` | `forget` | Retire a stored memory claim so it no longer surfaces in the core or recall. |
+
+### Tool Result Overflow
+
+Registered only when `ZRB_LLM_TOOL_SPILL_ENABLED=on` (off by default).
+
+| Tool | Function | Description |
+|------|----------|-------------|
+| `ReadToolResult` | `read_tool_result` | Page through or filter (by literal substring) an oversized tool result spilled past `ZRB_LLM_MAX_TOOL_RESULT_CHARS`. |
+
 ### User Interaction
 
 | Tool | Function | Description |
@@ -229,7 +259,7 @@ from pydantic_ai import Tool
 my_chat_task.append_tool(Tool(get_weather, defer_loading=True))
 ```
 
-The trade-off is discovery: a deferred tool is invisible until searched for, so give it a name the model would think to search. This is how zrb ships its own rarely-used tools (`analyze_code`, `LspRenameSymbol`, `LspGetWorkspaceSymbols`, the worktree tools, MCP toolsets, …). A navigation tool is not one of them: reading is what the agent is for, so the LSP reads ship visible whenever a language server is on `$PATH`. A tool that only makes sense beside one every turn can already see should not be behind that search: `MonitorProcess` reads the handle `Shell(background=True)` returns, and `Shell` is seeded loaded, so the reader is seeded loaded too — otherwise the answer to a background command is one search away from the process it is meant to wait on. Tools that are useless in a given environment are better *unregistered* than deferred — zrb skips the LSP tools when no language server is installed, the worktree tools outside a git repo, and the memory tools when `ZRB_LLM_MEMORY_ENABLED` is off.
+The trade-off is discovery: a deferred tool is invisible until searched for, so give it a name the model would think to search. This is how zrb ships its own rarely-used tools (`analyze_code`, `LspRenameSymbol`, `LspGetWorkspaceSymbols`, `ListZrbTasks`, `RunZrbTask`, MCP toolsets, …). Worktree tools load eagerly when inside a git repo (paying nothing outside one), and LSP navigation tools load eagerly whenever a language server is on `$PATH` because reading is what the agent is for. A tool that only makes sense beside one every turn can already see should not be behind that search: `MonitorProcess` reads the handle `Shell(background=True)` returns, and `Shell` is seeded loaded, so the reader is seeded loaded too — otherwise the answer to a background command is one search away from the process it is meant to wait on. Tools that are useless in a given environment are better *unregistered* than deferred — zrb skips the LSP tools when no language server is installed, the worktree tools outside a git repo, and the memory tools when `ZRB_LLM_MEMORY_ENABLED` is off.
 
 Note that `defer_loading` (a per-turn *token*-cost lever) is unrelated to import cost: `from pydantic_ai import Tool` at module scope eagerly imports `pydantic_ai` (~1.7s). To keep that off the `zrb` startup path, do the import and the `Tool(...)` wrap inside a factory, which runs only when the task first executes:
 
@@ -262,15 +292,15 @@ my_task.append_tool(get_weather) # then layer on your own
 
 Zrb discovers sub-agents defined in Claude-compatible `AGENT.md` or `*.agent.md` files (plus any non-README `.md` directly inside an `agents/` directory, and Python `AGENT.py` / `*.agent.py` files); the main assistant delegates to them with `DelegateToAgent`.
 
-Sub-agent files are discovered from (in priority order):
-1. `~/.zrb/agents/`, `~/.claude/agents/` — user-global agents
-2. `<project>/.zrb/agents/`, `<project>/.claude/agents/` — project agents (root → cwd)
-3. Plugin agent directories, from `ZRB_LLM_PLUGIN_DIRS`
-4. Paths in `CFG.LLM_BASE_SEARCH_DIRS`
-5. Paths in `ZRB_LLM_EXTRA_AGENT_DIRS`
-6. Zrb's built-in `core_agents/` — always included
-7. Zrb's optional built-in `agents/` — included when `LLM_BUILTIN_AGENTS_ENABLED` is enabled
-8. The manager's `scan_root` (recursive scan target)
+Sub-agent files are discovered from (in low-to-high priority order — a later directory overrides an earlier one on a name collision):
+1. Zrb's built-in `core_agents/` — always included (lowest priority)
+2. Zrb's optional built-in `agents/` — included when `LLM_BUILTIN_AGENTS_ENABLED` is enabled
+3. `~/.claude/agents/`, `~/.zrb/agents/` (plus plugins within) — user-global agents
+4. `<project>/.claude/agents/`, `<project>/.zrb/agents/` (plus plugins within) — project agents (filesystem root → cwd)
+5. Plugin agent directories, from `ZRB_LLM_PLUGIN_DIRS`
+6. Paths in `CFG.LLM_BASE_SEARCH_DIRS` (plus plugins within)
+7. Paths in `ZRB_LLM_EXTRA_AGENT_DIRS`
+8. The manager's `scan_root` (recursive scan target, highest priority)
 
 Core agents are listed before optional ones in the `AVAILABLE AGENTS` roster and `SearchAgent` results. `generalist` is the built-in core agent, so it stays available with optional built-in agents disabled. Sub-agents keep their work out of the main conversation's context.
 
@@ -366,7 +396,7 @@ task.append_history_processor(
     create_summarizer_history_processor(
         message_token_threshold=8_000,        # summarize one tool result above this
         conversational_token_threshold=60_000, # compress the history above this
-        summary_window=40,                     # messages kept verbatim
+        summary_window=40,                     # max messages in the token-budgeted verbatim tail (backstop cap)
     )
 )
 ```
@@ -377,7 +407,7 @@ The building blocks are in `zrb.llm.engine.summarizer`, all `async` except `spli
 
 | Function | What it does |
 |---|---|
-| `summarize_history(messages, agent=None, summary_window=None, limiter=None, conversational_token_threshold=None, force=False)` | Replace older messages with one summary, keeping the last `summary_window`. `force=True` compresses even under the threshold, as `/compress` does |
+| `summarize_history(messages, agent=None, summary_window=None, limiter=None, conversational_token_threshold=None, force=False)` | Replace older messages with one summary, keeping the newest messages that fit the tail token budget (`LLM_HISTORY_TAIL_BUDGET_RATIO` / `LLM_HISTORY_TAIL_MAX_TOKENS`), capped at `summary_window` messages. `force=True` compresses even under the threshold, as `/compress` does |
 | `summarize_messages(messages, agent=None, limiter=None, message_token_threshold=None, conversational_token_threshold=None)` | Summarize each tool result above `message_token_threshold`, leaving the rest |
 | `split_history(messages, summary_window, limiter, conversational_token_threshold)` | Return `(to_summarize, to_keep)` without cutting a tool call from its return |
 | `summarize_text_plain(text, agent, limiter, threshold)` / `summarize_long_text(...)` | Summarize any text; long text is summarized in chunks, then consolidated |

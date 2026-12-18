@@ -55,7 +55,7 @@ All interval and delay values are in **milliseconds**.
 | `ZRB_LLM_MAX_CONSOLE_OUTPUT_CHARS` | Max characters of a shell command's output mirrored to the console (separate from `ZRB_LLM_MAX_OUTPUT_CHARS`, which caps what the model sees). Output past the cap is still captured and reaches the model. | `100000` |
 | `ZRB_LLM_MAX_TOOL_RESULT_CHARS` | Model-facing tool-result threshold (characters). With `ZRB_LLM_TOOL_SPILL_ENABLED=on`, larger results are spilled losslessly to a private local store and replaced by a preview and a `ReadToolResult` handle; otherwise they are flagged `oversized` in app-only metadata and passed through. `0` disables both. | `100000` |
 | `ZRB_LLM_TOOL_SPILL_ENABLED` | Enables lossless spill above `ZRB_LLM_MAX_TOOL_RESULT_CHARS`. The payload is stored under the system temp directory; `ReadToolResult` pages it or filters by literal substring. | `off` |
-| `ZRB_LLM_HISTORY_MAX_DISPLAY_CHARS` | Maximum characters shown by the `/history` command | `5000` |
+| `ZRB_LLM_HISTORY_MAX_DISPLAY_CHARS` | Default `max_length` (characters) when formatting/replaying conversation history via `format_history_as_text` in `history_formatter.py` (ignored when `full=True`) | `5000` |
 | `ZRB_LLM_HISTORY_TRUNCATE_LENGTH` | Maximum chars per field when formatting history entries | `100` |
 | `ZRB_LLM_MAX_IMAGE_DIMENSION` | Longest-edge cap (pixels) for attached images before sending to LLM | `1568` |
 | `ZRB_LLM_IMAGE_JPEG_QUALITY` | JPEG quality (1-95) for re-encoding photos; PNGs are unaffected | `85` |
@@ -70,7 +70,7 @@ All interval and delay values are in **milliseconds**.
 
 ## `/usage` Resume Line
 
-`/usage` reads the local log, so every number it prints describes a turn already paid for — except one line, and this is the pair that decides when it appears. It warns when the conversation's saved history is large and its newest message is old. Past a provider's prompt-cache lifetime the prefix is re-sent whole, which costs about as many fresh input tokens as the history holds; a new session instead pays only its own system prompt (18–24k). Measured on 2026-11-12: three turns resuming after 37, 21 and 127 idle minutes paid 351,517 fresh input tokens to produce 5,484 output tokens — a fifth of that day's fresh input.
+`/usage` reads the local log, so every number it prints describes a turn already paid for — except one line, and this is the pair that decides when it appears. It warns when the conversation's saved history is large and its newest message is old. Past a provider's prompt-cache lifetime the prefix is re-sent whole as fresh input, costing roughly as many uncached tokens as the history holds; opening a new session pays only its own system prompt (typically 18–24k tokens).
 
 | Variable | Description | Default |
 |----------|-------------|---------|

@@ -12,6 +12,7 @@ This page covers the end-user surface: the interactive TUI and embedding `LLMTas
 
 - [Interactive Chat](#interactive-chat-zrb-llm-chat)
   - [TUI Commands](#tui-commands)
+  - [Recalling Previous Messages](#recalling-previous-messages)
   - [Queued Messages](#queued-messages)
   - [Session Token Tracking](#session-token-tracking)
   - [Approval Policies](#approval-policies)
@@ -57,10 +58,16 @@ This launches a full-screen chat application where you can have a conversation w
 | `!` or `/exec <shell_cmd>` | Execute shell command |
 | `/btw <question>` | Ask a side question answered by a separate agent that sees the conversation but has **no tools** — it cannot read a file or run a command, so it answers from what is already in context. The exchange is not saved to history, and it is shown in a panel above the input (`Enter` closes it without submitting the draft; `Esc` also closes it) rather than scrolled into the transcript. Works while the assistant is thinking |
 | `/plan` | Toggle [Plan Mode](./plan-mode.md) (read-only discovery) |
+| `/sandbox [on\|off]` | Toggle or set filesystem [sandbox](./sandbox.md) containment for the current session without changing deployment config |
+| `/judge [on\|off]` | Toggle or set the [shell command judge](../configuration/llm-tools.md#shell-command-judge) consultation for the current session (never enables auto-approve) |
+| `/usage [session\|today\|week\|all]` | Show token spend, prompt-cache hits, cost (when priced), component breakdown, compaction summary, tool stats, and memory stats |
+| `/goal` | Display the session's open goal (objective, `done_when` condition, round budget, and status) in the panel above the input |
+| `/todo` | Display the session's todo checklist in the panel above the input |
 | `/rewind [n\|sha]` | List or restore filesystem + history [snapshots](../configuration/llm-context.md#rewind--snapshots) (on by default; `ZRB_LLM_REWIND_ENABLED`) |
 | `/voice`, `/v` | Record speech: a pause or `/voice` again stops, and the transcript is submitted like typed text — it queues for the next turn (or answers a prompt already on screen). Needs `zrb[voice]` |
 | `/handsfree` | Switch hands-free voice input on or off: every utterance becomes a turn, or answers the pending approval |
 | `/speech` | Switch reading replies aloud on or off |
+| `/volume [n\|++\|--]` | Report or adjust speech volume (`0`–`200`, or step up/down with `+`/`-`) |
 
 > 💡 **Tip:** Any `/command` that matches a loaded skill will be executed as a skill.
 >

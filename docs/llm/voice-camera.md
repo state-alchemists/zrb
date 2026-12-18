@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../README.md) > [LLM Integration](llm-integration.md) > Voice and Camera
+🔖 [Documentation Home](../README.md) > [LLM](./) > Voice and Camera
 
 # Voice and Camera
 
@@ -379,4 +379,4 @@ enable_speech(chat)
 
 The features are built only from `LLMChatTask`'s public extension points — `append_custom_command`, `append_trigger`, `append_hook_factory`, `append_stream_observer` — so the same shapes are open to your own features. A stream observer is called with every event a run streams, text deltas included, after the UI. [LLMChatTask → Triggers & Custom Commands](../task-types/llmchat-task.md#triggers--custom-commands) describes them.
 
-🔖 [Documentation Home](../README.md) > [LLM Integration](llm-integration.md) > Voice and Camera
+🔖 [Documentation Home](../README.md) > [LLM](./) > Voice and Camera

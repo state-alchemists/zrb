@@ -13,7 +13,6 @@ What the system prompt is built from, and every way to change it.
   - [Prompt Component Configuration](#prompt-component-configuration)
   - [Prompt Profile (matching the prompt to the model)](#prompt-profile-matching-the-prompt-to-the-model)
   - [Programmatic Prompt Customization](#programmatic-prompt-customization)
-  - [Restricting the toolbox (`ZRB_LLM_TOOLS`)](#restricting-the-toolbox-zrb_llm_tools)
 
 ---
 
@@ -41,17 +40,32 @@ First found wins:
 
 ### Overridable Prompts
 
+All built-in markdown prompts live under `src/zrb/llm/contracts/shared/markdown/` and can be overridden through the hierarchy above:
+
 - `persona`
 - `principle`
 - `workflow`
 - `example`
 - `profile` (always resolves as `profile.{name}.md`; see [Prompt Profile](#prompt-profile-matching-the-prompt-to-the-model))
 - `conversational_summarizer`
+- `conversational_summarizer_fork`
 - `message_summarizer`
 - `file_extractor`
 - `repo_extractor`
 - `repo_summarizer`
 - `web_summarizer`
+- `memory_reviewer`
+- `memory_week`
+- `finish_nudge`
+- `shell_judge`
+- `side_question`
+- `conversation_namer`
+- `barge_in`
+- `emotion_live`
+- `speech_repair`
+- `speech_structured`
+- `multimodal_audio`
+- `multimodal_image`
 
 ### Prompt Component Configuration
 
@@ -88,12 +102,4 @@ What each profile changes and how `auto` reads a model id: [Programming the Prom
 
 Each task exposes its `PromptManager` as `task.prompt_manager`; `prompt_registry` in `zrb_init.py` sets the default every task starts from. Appending content, per-turn live context, and overriding a built-in prompt file are covered in [Programming the Prompt](../llm/programming-the-prompt.md) (rungs 5–7); the lookup chain a file override follows is the [hierarchy above](#prompt-customization-hierarchy).
 
-### Restricting the toolbox (`ZRB_LLM_TOOLS`)
-
-`ZRB_LLM_TOOLS` is the env twin of `tool_registry`: a **name allowlist** of static tools. Empty (default) means all built-in + registered tools.
-
-```bash
-export ZRB_LLM_TOOLS="Shell,Read,Write,Grep,Glob,TodoWrite"
-```
-
-Names are the PascalCase tool names (the `Tool` column in [Built-in LLM Tools](../llm/extending-the-llm.md#built-in-llm-tools)). Per-run factory and toolset tools have no static name, so they are not filtered. To add or drop individual tools, use `tool_registry` in `zrb_init.py`; see [LLM Component Collections](./llm-collections.md).
+> 💡 To restrict which built-in tools the agent sees (`ZRB_LLM_TOOLS`), see [LLM Tools & Extensions → Restricting the Toolbox](llm-tools.md#restricting-the-toolbox-zrb_llm_tools).

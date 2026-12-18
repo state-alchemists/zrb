@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../README.md) > [Technical Specs](./llm-memory.md)
+🔖 [Documentation Home](../README.md) > [Technical Specs](README.md) > LLM Memory
 
 # LLM Memory (Technical Specification)
 
@@ -849,4 +849,4 @@ whose normal answer is "nothing". Instrumentation to watch: refusal rate and cor
 occupancy. A core that shrinks because pinning became expensive would look exactly
 like a core that is doing its job.
 
-🔖 [Documentation Home](../README.md) > [Technical Specs](./llm-memory.md)
+🔖 [Documentation Home](../README.md) > [Technical Specs](README.md) > LLM Memory

@@ -12,7 +12,9 @@ bold/faint attributes) keeps its `dark` value instead of blanking out.
 Knob names are the `CFG` attribute names without the `ZRB_` prefix. Values are
 whatever the knob's consumer expects:
     - LLM UI knobs   -> prompt_toolkit style strings (hex, ansi*, "fg:… bold")
-    - MARKDOWN/CLI   -> Rich style strings ("bold #66d9ef underline")
+    - MARKDOWN knobs -> Rich style strings ("bold #66d9ef underline")
+    - CLI_COLOR_*/CLI_STYLE_* -> ANSI color/style names from zrb.util.cli.style
+      ("yellow", "bright_magenta", "cyan", "bold", "faint", …; hex is ignored)
 
 Usage:
     cd examples/themes/monokai
@@ -64,15 +66,15 @@ register_theme(
         "LLM_UI_STYLE_MARKDOWN_LINK_URL": "italic #66d9ef underline",
         "LLM_UI_STYLE_MARKDOWN_H1": "bold #f92672",
         "LLM_UI_STYLE_MARKDOWN_CODE": "bold #e6db74",
-        # --- CLI semantic colors (Rich color names/hex) ---
-        "CLI_COLOR_WARNING": "#e6db74",
-        "CLI_COLOR_ERROR": "#f92672",
-        "CLI_COLOR_SUCCESS": "#a6e22e",
-        "CLI_COLOR_HIGHLIGHT": "#e6db74",
-        "CLI_COLOR_INFO": "#66d9ef",
-        "CLI_COLOR_TODO_PROJECT": "#e6db74",
-        "CLI_COLOR_TODO_CONTEXT": "#66d9ef",
-        "CLI_COLOR_TODO_KEYVAL": "#ae81ff",
+        # --- CLI semantic colors (ANSI color names from zrb.util.cli.style) ---
+        "CLI_COLOR_WARNING": "bright_yellow",
+        "CLI_COLOR_ERROR": "bright_magenta",
+        "CLI_COLOR_SUCCESS": "bright_green",
+        "CLI_COLOR_HIGHLIGHT": "yellow",
+        "CLI_COLOR_INFO": "cyan",
+        "CLI_COLOR_TODO_PROJECT": "yellow",
+        "CLI_COLOR_TODO_CONTEXT": "cyan",
+        "CLI_COLOR_TODO_KEYVAL": "magenta",
         # Note: LLM_UI_STYLE_BOTTOM_TOOLBAR, CLI_COLOR_MUTED, and every
         # CLI_STYLE_* knob are deliberately omitted — they inherit their `dark`
         # values via the merge.

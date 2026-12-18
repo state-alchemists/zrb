@@ -17,12 +17,14 @@ Hooks allow you to intercept and modify LLM behavior at specific points in the c
 | **POST_TOOL_USE** | After a tool succeeds. Can block the result or replace it (`updatedToolOutput`) | **Yes** |
 | **POST_TOOL_USE_FAILURE** | After a tool raises | No |
 | **PERMISSION_REQUEST** | A tool call reaches an interactive approval prompt (fires only when the user is actually asked). Can auto-resolve via `hookSpecificOutput.decision.behavior` (`allow`/`deny`) | **Yes** |
+| **PERMISSION_RESOLVED** | The interactive approval's answer is known. Observe-only; carries `tool` and `approved` (`true`/`false`/`null`) | No |
 | **NOTIFICATION** | System notifications. `AskUserQuestion` fires one with `notification_type='elicitation_dialog'` | No |
 | **STOP** | A turn finishes and control returns to the user. Per-turn "done" signal. Can **block-to-continue** (`decision: "block"` + `reason`) to force another turn, and carries the `systemMessage` turn-extension | **Yes** |
 | **STOP_FAILURE** | A turn ends on an unrecoverable API error. Observe-only; matches on `error_type` | No |
 | **PRE_COMPACT** | Before history summarization (`trigger: "auto"`). Can inject `additionalContext`; can **block** compaction | **Yes** |
 | **POST_COMPACT** | After history summarization completes. Can inject `additionalContext` | No |
 | **SUBAGENT_START** / **SUBAGENT_STOP** | Around a sub-agent delegation. Observe-only; matches on `agent_type` | No |
+| **EMOTION** | zrb-specific, with `ZRB_LLM_EMOTION_ENABLED` on: an emotion read from the user's prompt or the model's reply. Observe-only; matches on `emotion_source` (`user`/`assistant`) | No |
 
 ## Hook Types
 
@@ -114,7 +116,7 @@ When a `Stop` hook returns a `systemMessage` modification, the turn extends:
 
 ```python
 # Side effects only (default) — extended turn invisible to user
-# Use for journaling, notifications, logging
+# Use for memory review, notifications, logging
 return HookResult(
     success=True,
     modifications={"systemMessage": "Review the turn for learnings worth documenting."}
@@ -141,7 +143,7 @@ A `Stop` hook can force another turn by blocking with a reason:
 return HookResult.block(reason="I need more information before concluding.")
 ```
 
-> **Migrating from `SessionEnd`:** `SessionEnd` is now **terminal** (fires once when the chat ends). If you had a hook on `SessionEnd` for per-turn journaling, summarization, or turn-extension, move it to `Stop`.
+> **Migrating from `SessionEnd`:** `SessionEnd` is now **terminal** (fires once when the chat ends). If you had a hook on `SessionEnd` for per-turn memory review, summarization, or turn-extension, move it to `Stop`.
 
 ## Example Files
 

@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../README.md) > [Technical Specs](./llm-context.md)
+🔖 [Documentation Home](../README.md) > [Technical Specs](README.md) > LLM Notes Directory
 
 # LLM Notes Directory (Historical)
 
@@ -85,4 +85,4 @@ Two paths read the directory, and both use `src/zrb/llm/contracts/memory/migrate
 
 Both are additive: no note is edited or deleted, a run interrupted by a crash continues on the next start rather than duplicating, and a second run changes nothing. What a migrated store contains, and the fact-by-fact mapping, is [LLM Memory → From the journal notes](./llm-memory.md#91-from-the-journal-notes).
 
-🔖 [Documentation Home](../README.md) > [Technical Specs](./llm-context.md)
+🔖 [Documentation Home](../README.md) > [Technical Specs](README.md) > LLM Notes Directory

@@ -138,7 +138,7 @@ Moved to [Context Propagation (Technical Specification)](../technical-specs/cont
 
 ## LLM History Sanitization Layer
 
-Moved to [LLM History Sanitization (Technical Specification)](../technical-specs/llm-history-sanitization.md): the provider inconsistencies, the four-step `sanitize_history()` pipeline, the retry fallbacks, and the pydantic-ai re-audit table.
+Moved to [LLM History Sanitization (Technical Specification)](../technical-specs/llm-history-sanitization.md): the provider inconsistencies, the three-step `sanitize_history()` pipeline, the retry fallbacks, and the pydantic-ai re-audit table.
 
 ---
 

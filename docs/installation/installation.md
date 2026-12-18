@@ -2,7 +2,7 @@
 
 # Installation & Setup
 
-From a quick `pipx` install to Docker and Android setups. Zrb requires Python 3.11 to <3.15.
+From a quick `pipx` install to Docker and Android setups. Zrb requires Python 3.11.5 to <3.15.
 
 ---
 
@@ -93,7 +93,7 @@ The core install covers the task engine, the web UI, and `zrb llm chat` with Ope
 | `anthropic`, `google`, `groq`, `mistral`, `xai`, `cohere`, `bedrock`, `huggingface` | That LLM provider's SDK (see [Supported Providers](../configuration/llm-models.md#supported-providers)) |
 | `vertexai` | Google Vertex auth (`google-auth`); use with `google` |
 | `voyageai` | Voyage AI SDK (Python < 3.14 only) |
-| `playwright` | Headless Chromium for `WebFetch`, so JavaScript-rendered pages load. Also download the browser with the zrb venv's `playwright install chromium`; without it, `WebFetch` falls back to plain HTTP |
+| `playwright` | Headless Chromium for the Browser tools (`BrowserNavigate`, `BrowserClick`, `BrowserType`, `BrowserSnapshot`, `BrowserScreenshot`, …) and for `WebFetch` on JavaScript-rendered pages when `ZRB_LLM_WEB_ALLOW_PRIVATE_HOSTS=on` (by default `WebFetch` uses pinned plain HTTP for public hosts). Also download the browser with the zrb venv's `playwright install chromium`; without it, Browser tools are unavailable and `WebFetch` uses plain HTTP |
 | `voice` | `vosk`, `sounddevice`, `numpy` for dictation and local speech playback |
 | `python` | `black` and `isort` |
 
@@ -153,7 +153,7 @@ What the script does, asking before each change:
 
 ### Using the Installation Script - PowerShell (Windows)
 
-`install.ps1` needs Python 3.11 to <3.15 installed first:
+`install.ps1` needs Python 3.11.5 to <3.15 installed first:
 
 ```powershell
 # Option 1: Using winget (recommended)
@@ -432,7 +432,7 @@ rm -rf ~/.pyenv
 |---------|----------|
 | `zrb: command not found` | Run `pipx ensurepath` then restart your terminal, or ensure `~/.local/bin` is in your `PATH` |
 | `pipx: command not found` | Install pipx: `python -m pip install --user pipx && python -m pipx ensurepath` |
-| Python version too old | Zrb requires Python 3.11 to <3.15. Check with `python --version` |
+| Python version too old | Zrb requires Python 3.11.5 to <3.15. Check with `python --version` |
 | `pipx install zrb` fails with Python version error | Uninstall stale venv first: `pipx uninstall zrb` then reinstall |
 | Docker container exits immediately | Add `-it` flags: `docker run -it ...` |
 | Module not found errors (extras) | Run `pipx inject zrb "zrb[anthropic]"` (or whichever extra you need) |

@@ -4,7 +4,7 @@ Talk to zrb and hear it answer. Replies, approval prompts and questions are read
 
 ```bash
 cd examples/voice-interaction
-zrb chat                   # /voice, talk, pause (or /voice again); edit, Enter
+zrb chat                   # /voice, talk, pause (or /voice again) to submit
                            # or /handsfree, then just talk
 zrb voice say "hello"      # hear the current speech backend
 zrb voice mic-test         # check the microphone level for hands-free
@@ -16,7 +16,7 @@ Every setting is listed in [LLM configuration](../../docs/configuration/llm-conf
 
 ## Listening
 
-**Push-to-talk** (default). Type `/voice` and talk. A pause of `ZRB_LLM_DICTATION_SILENCE` seconds (default 1), or `/voice` again, stops the recording; the transcript lands in the input box to edit or send with Enter.
+**Push-to-talk** (default). Type `/voice` and talk. A pause of `ZRB_LLM_DICTATION_SILENCE` seconds (default 1), or `/voice` again, stops the recording; the transcript is submitted directly, queuing it like typed text (or answering a pending approval or question prompt).
 
 **Hands-free.** Type `/handsfree` to switch it on or off; `ZRB_LLM_DICTATION_MODE=hands_free` starts sessions with it on. The microphone stays open and every utterance is submitted as a turn. While zrb waits for a tool approval, a short "yes" (`ZRB_LLM_DICTATION_APPROVE_WORDS`) approves it; anything else denies it, with what you said as the reason, so "no, use pytest instead" tells the agent why. Audio captured while zrb is speaking is dropped.
 
