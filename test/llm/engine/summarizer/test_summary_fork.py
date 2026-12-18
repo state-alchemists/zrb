@@ -1,4 +1,4 @@
-"""A compaction continues the conversation's last request, or waits until it can.
+"""A compaction continues the conversation's last request, or quotes the history.
 
 The turn is built by zrb's own `create_agent` against a fake OpenAI-compatible
 endpoint, and the tests read the JSON bodies it receives: a fork must reach the
@@ -150,69 +150,93 @@ async def test_a_summarizer_that_calls_a_tool_is_told_its_one_task(
     assert "parser fixed" in str(result[0])
 
 
+def _quoted_history_ask(body: dict) -> str:
+    """The user message a summary written without a fork was asked with."""
+    return body["messages"][-1]["content"]
+
+
 @pytest.mark.asyncio
-async def test_a_summarizer_on_another_model_waits_a_turn(openai_endpoint, stores):
-    """A cache belongs to one model: another model's summary cannot fork it."""
-    endpoint = openai_endpoint([{"content": "The parser is fixed."}])
+async def test_a_summarizer_on_another_model_quotes_the_history(
+    openai_endpoint, stores
+):
+    """A cache belongs to one model: another model's summary cannot fork it, and
+    still writes its summary from the history quoted as text."""
+    endpoint = openai_endpoint(
+        [{"content": "The parser is fixed."}, {"content": SNAPSHOT}]
+    )
     history = await _turn(endpoint, "Fix the parser in fork test two.")
 
     result = await _compact(
-        endpoint, history, stores, model="other", session="waits-for-a-model"
+        endpoint, history, stores, model="other", session="quotes-for-a-model"
     )
 
-    assert result == history
-    assert len(endpoint.bodies) == 1
+    assert len(endpoint.bodies) == 2
+    assert "tools" not in endpoint.bodies[1]
+    assert "Fix the parser in fork test two." in _quoted_history_ask(endpoint.bodies[1])
+    assert "parser fixed" in str(result[0])
 
 
 @pytest.mark.asyncio
-async def test_a_history_no_request_sent_waits_a_turn(openai_endpoint, stores):
-    """A history that moved past the request is not the conversation it sent."""
-    endpoint = openai_endpoint([{"content": "The parser is fixed."}])
+async def test_a_history_no_request_sent_is_quoted(openai_endpoint, stores):
+    """A history that moved past the request is not the conversation it sent, so
+    it is summarized from its own text rather than left uncompacted."""
+    endpoint = openai_endpoint(
+        [{"content": "The parser is fixed."}, {"content": SNAPSHOT}]
+    )
     history = await _turn(endpoint, "Fix the parser in fork test three.")
     edited = [*history[:-1], history[0]]
 
-    result = await _compact(endpoint, edited, stores, session="waits-for-a-request")
+    result = await _compact(endpoint, edited, stores, session="quotes-for-a-history")
 
-    assert result == edited
-    assert len(endpoint.bodies) == 1
+    assert len(endpoint.bodies) == 2
+    assert "parser fixed" in str(result[0])
 
 
 @pytest.mark.asyncio
-async def test_a_failed_fork_leaves_the_history(openai_endpoint, stores):
-    endpoint = openai_endpoint([{"content": "The parser is fixed."}, 400])
+async def test_a_refused_fork_falls_back_to_the_quoted_history(openai_endpoint, stores):
+    endpoint = openai_endpoint(
+        [{"content": "The parser is fixed."}, 400, {"content": SNAPSHOT}]
+    )
     history = await _turn(endpoint, "Fix the parser in fork test four.")
 
     result = await _compact(endpoint, history, stores)
 
-    assert result == history
     assert "tools" in endpoint.bodies[1]
-    assert len(endpoint.bodies) == 2
+    assert "tools" not in endpoint.bodies[2]
+    assert "parser fixed" in str(result[0])
 
 
 @pytest.mark.asyncio
-async def test_a_compress_with_nothing_to_fork_runs_after_the_next_turn(
-    openai_endpoint, stores
-):
-    """`/compress` on a history no request sent yet is remembered: the next
-    compaction that can fork runs it, under the threshold or not."""
-    endpoint = openai_endpoint(
-        [{"content": "The parser is fixed."}, {"content": SNAPSHOT}]
-    )
+async def test_a_compress_with_nothing_to_fork_runs_at_once(openai_endpoint, stores):
+    """`/compress` on a history no request sent yet does not wait for one."""
+    endpoint = openai_endpoint([{"content": SNAPSHOT}])
     loaded = [ModelRequest(parts=[UserPromptPart(content="Loaded from disk.")])]
 
-    assert await _compact(endpoint, loaded, stores) == loaded
-    assert endpoint.bodies == []
+    result = await _compact(endpoint, loaded, stores)
 
-    history = await _turn(endpoint, "Fix the parser in fork test five.")
-    processor = create_summarizer_history_processor(
-        conversational_agent=_summarizer(endpoint),
-        limiter=_Limiter(),
-        conversational_token_threshold=100_000,
-        session_name="bold-arch-1234",
-        history_dir=str(stores),
-    )
-    result = await processor(history, 0)
-
-    assert len(endpoint.bodies) == 2
+    assert len(endpoint.bodies) == 1
+    assert "Loaded from disk." in _quoted_history_ask(endpoint.bodies[0])
     assert "parser fixed" in str(result[0])
-    assert not summary_flow.is_compaction_deferred("bold-arch-1234")
+
+
+def test_a_quoted_history_keeps_the_newest_messages_within_its_budget():
+    from zrb.llm.engine.summarizer.text_summarizer import _render_within
+
+    messages = [
+        ModelRequest(parts=[UserPromptPart(content=f"message {i} " + "x" * 400)])
+        for i in range(10)
+    ]
+
+    text = _render_within(messages, _Limiter(), budget=300)
+
+    assert "message 9 " in text
+    assert "message 0 " not in text
+    assert _Limiter().count_tokens(text) <= 300 + 20
+
+
+def test_a_quoted_history_always_keeps_its_newest_message():
+    from zrb.llm.engine.summarizer.text_summarizer import _render_within
+
+    huge = ModelRequest(parts=[UserPromptPart(content="y" * 40_000)])
+
+    assert "yyyy" in _render_within([huge], _Limiter(), budget=10)

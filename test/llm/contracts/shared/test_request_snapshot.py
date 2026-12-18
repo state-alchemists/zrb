@@ -300,3 +300,12 @@ def test_a_history_that_moved_on_matches_no_request():
     assert find_request_for([*snapshot.conversation, asked_again]) is None
     assert find_request_for(snapshot.conversation[:1]) is None
     assert find_request_for([]) is None
+
+
+def test_a_history_that_diverged_names_where(monkeypatch):
+    from zrb.llm.contracts.shared import request_snapshot
+
+    monkeypatch.setattr(
+        request_snapshot, "_remembered", request_snapshot.deque(maxlen=8)
+    )
+    assert "no request is recorded" in request_snapshot.describe_history_divergence([])

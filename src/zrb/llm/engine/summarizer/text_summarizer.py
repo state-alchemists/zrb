@@ -7,11 +7,16 @@ the compaction's total and the request log. Building the agent is
 """
 
 import asyncio
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from zrb.config.config import CFG
 from zrb.context.any_context import zrb_print
 from zrb.llm.contracts.config.limiter import LLMLimiter
+from zrb.llm.contracts.shared.message_text import (
+    TAIL_TOOL_OUTPUT_LIMIT,
+    message_to_text,
+)
 from zrb.llm.contracts.shared.request_log import (
     REASON_SUMMARIZER,
     record_standalone_requests,
@@ -28,9 +33,11 @@ from zrb.llm.engine.agent.summarizer import (
 from zrb.util.cli.style import stylize_error
 
 if TYPE_CHECKING:
+    from pydantic_ai import Agent
     from pydantic_ai.models import Model
 
     from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
+    from zrb.llm.engine.agent.types import ModelMessage
 
 
 async def summarize_text_plain(
@@ -67,6 +74,47 @@ async def summarize_by_fork(
     agent = create_forked_summarizer_agent(snapshot, model)
     result = await _run_agent_with_retry(agent, forked_summary_task(), spent)
     return _as_text(getattr(result, "output", ""))
+
+
+async def summarize_by_reading(
+    messages: "Sequence[ModelMessage]",
+    agent: "Agent[None, str]",
+    limiter: "LLMLimiter",
+    budget: int,
+    spent: "UsageTotals | None" = None,
+) -> str:
+    """One summary of *messages* quoted as text, when no request can be forked.
+
+    The conversation is sent as new text under the summarizer's own system prompt,
+    so the provider reads none of it from a cache: this costs a full pass, which is
+    why the fork is tried first. It is one call, never chunks: each tool result is
+    clipped, and the oldest messages are left out until the text fits *budget*, so
+    a summary is always written. What the oldest messages said is not lost: a
+    summary they carried is itself a message, and the caller archives the rest.
+    """
+    text = _render_within(messages, limiter, budget)
+    result = await _run_agent_with_retry(
+        agent, f"Conversation history to summarize:\n\n{text}", spent
+    )
+    return _as_text(getattr(result, "output", ""))
+
+
+def _render_within(
+    messages: "Sequence[ModelMessage]", limiter: "LLMLimiter", budget: int
+) -> str:
+    """The newest of *messages* as text, as many as fit in *budget* tokens."""
+    rendered = [
+        message_to_text(message, TAIL_TOOL_OUTPUT_LIMIT) for message in messages
+    ]
+    kept: list[str] = []
+    used = 0
+    for piece in reversed(rendered):
+        cost = limiter.count_tokens(piece)
+        if kept and used + cost > budget:
+            break
+        kept.append(piece)
+        used += cost
+    return "\n".join(reversed(kept))
 
 
 async def summarize_short_text(
