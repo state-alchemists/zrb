@@ -127,6 +127,30 @@ async def test_a_forked_summary_resends_the_turn_and_asks_last(
 
 
 @pytest.mark.asyncio
+async def test_a_summarizer_that_calls_a_tool_is_told_its_one_task(
+    openai_endpoint, tool_call_answer, stores
+):
+    """The turn's tools are on the wire for the cache; the summarizer holds none,
+    so a call is refused before it runs and the refusal re-aligns it."""
+    endpoint = openai_endpoint(
+        [
+            {"content": "The parser is fixed."},
+            tool_call_answer("Read", {"path": "parser.py"}),
+            {"content": SNAPSHOT},
+        ]
+    )
+    history = await _turn(endpoint, "Fix the parser in fork test six.")
+
+    result = await _compact(endpoint, history, stores, session="calls-a-tool")
+
+    refusal = str(endpoint.bodies[2]["messages"][-1])
+    assert "Unknown tool name" in refusal
+    assert "You may call no tool." in refusal
+    assert "<state_snapshot> block" in refusal
+    assert "parser fixed" in str(result[0])
+
+
+@pytest.mark.asyncio
 async def test_a_summarizer_on_another_model_waits_a_turn(openai_endpoint, stores):
     """A cache belongs to one model: another model's summary cannot fork it."""
     endpoint = openai_endpoint([{"content": "The parser is fixed."}])

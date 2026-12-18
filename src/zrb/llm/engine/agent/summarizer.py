@@ -24,6 +24,14 @@ if TYPE_CHECKING:
     from zrb.llm.contracts.shared.request_fork import RequestSnapshot
 
 
+#: Added to the refusal of a tool call a forked summarizer makes: the turn's
+#: tools are on the wire for the cache, and it holds none of them.
+_FORKED_SUMMARY_REMINDER = (
+    "You may call no tool. Your one task is to write the <state_snapshot> block "
+    "the last user message asks for; answer with it and nothing else."
+)
+
+
 def create_summarizer_agent(
     model: "str | None | Model" = None,
     system_prompt: str | None = None,
@@ -79,7 +87,7 @@ def create_forked_summarizer_agent(
     return create_agent(
         model=model,
         system_prompt="",
-        capabilities=[ForkRequest(snapshot)],
+        capabilities=[ForkRequest(snapshot, _FORKED_SUMMARY_REMINDER)],
         resolve_model=False,
     )
 
