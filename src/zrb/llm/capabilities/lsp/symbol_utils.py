@@ -19,6 +19,31 @@ def uri_to_path(uri: str) -> str:
     return path
 
 
+def collect_text_edits(workspace_edit: dict) -> dict[str, list[dict]]:
+    """Normalize a WorkspaceEdit into {uri: [TextEdit]}.
+
+    `documentChanges` wins when non-empty; the spec says a client must not also
+    apply `changes`, which would repeat every edit.
+    """
+    edits_by_uri: dict[str, list[dict]] = {}
+    document_changes = workspace_edit.get("documentChanges")
+    if isinstance(document_changes, list) and document_changes:
+        for doc_edit in document_changes:
+            if not isinstance(doc_edit, dict):
+                continue
+            uri = (doc_edit.get("textDocument") or {}).get("uri")
+            edits = doc_edit.get("edits")
+            if uri and isinstance(edits, list):
+                edits_by_uri.setdefault(uri, []).extend(edits)
+        return edits_by_uri
+    changes = workspace_edit.get("changes")
+    if isinstance(changes, dict):
+        for uri, edits in changes.items():
+            if isinstance(edits, list):
+                edits_by_uri.setdefault(uri, []).extend(edits)
+    return edits_by_uri
+
+
 def format_document_symbols(symbols: list, depth: int = 0) -> list[dict]:
     """Flatten LSP document symbols into a list with hierarchy depth.
 

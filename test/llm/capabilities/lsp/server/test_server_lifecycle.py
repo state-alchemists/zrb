@@ -7,7 +7,7 @@ import pytest
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.lsp.configs import LSPServerConfig
-from zrb.llm.capabilities.lsp.protocol import LSPServerError, LSPTimeoutError
+from zrb.llm.capabilities.lsp.protocol import LSPError, LSPServerError, LSPTimeoutError
 from zrb.llm.capabilities.lsp.server.server import LSPServer
 
 
@@ -252,11 +252,100 @@ async def test_read_loop_survives_bad_messages_then_times_out(lsp_server):
     )
     queue.put_nowait(b"Content-Length: 8\r\n\r\nnot json")
     queue.put_nowait(_frame({"id": [], "result": 1}))
-    queue.put_nowait(b"Content-Length: abc\r\n\r\n{}")
 
-    lsp_server.config.timeout = 1
+    lsp_server.config.timeout = 0.2
     with pytest.raises(LSPTimeoutError):
         await lsp_server.goto_definition("/never/here.py", 0, 0)
+    await lsp_server.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "bad_frame",
+    [
+        b"Content-Length: abc\r\n\r\n{}",
+        b"Content-Length: -4\r\n\r\n{}",
+        b"Content-Length: 999999999\r\n\r\n{}",
+        b"X-No-Length: 1\r\n\r\n{}",
+        b"X" * (20 * 1024),
+    ],
+    ids=["non-numeric", "negative", "oversized", "missing", "endless-header"],
+)
+async def test_read_loop_framing_error_fails_pending_requests_and_marks_dead(
+    lsp_server, bad_frame
+):
+    queue = asyncio.Queue()
+    queue.put_nowait(
+        _frame({"jsonrpc": "2.0", "id": 1, "result": {"capabilities": {}}})
+    )
+    with patch("asyncio.create_subprocess_exec") as mock_exec:
+        mock_exec.return_value = _queued_subprocess(queue)
+        assert await lsp_server.start() is True
+
+    async def inject_bad_frame():
+        while 2 not in lsp_server.pending_requests:
+            await asyncio.sleep(0.005)
+        queue.put_nowait(bad_frame)
+
+    feeder = asyncio.create_task(inject_bad_frame())
+    lsp_server.config.timeout = 5
+    with pytest.raises(LSPError) as exc_info:
+        await lsp_server.goto_definition("/never/here.py", 0, 0)
+    assert not isinstance(exc_info.value, LSPTimeoutError)
+    await feeder
+    assert lsp_server.initialized is False
+    assert lsp_server.is_alive is False
+    assert lsp_server.pending_requests == {}
+    await lsp_server.stop()
+
+
+@pytest.mark.asyncio
+async def test_stop_closes_writer_even_when_drain_raises_broken_pipe(lsp_server):
+    queue = asyncio.Queue()
+    queue.put_nowait(
+        _frame({"jsonrpc": "2.0", "id": 1, "result": {"capabilities": {}}})
+    )
+    proc = _queued_subprocess(queue)
+    with patch("asyncio.create_subprocess_exec", return_value=proc):
+        assert await lsp_server.start() is True
+
+    proc.stdin.drain = AsyncMock(side_effect=BrokenPipeError("broken pipe"))
+    await lsp_server.stop()
+    proc.stdin.close.assert_called_once()
+    assert lsp_server.process is None
+    assert lsp_server.initialized is False
+
+
+@pytest.mark.asyncio
+async def test_diagnostics_cache_is_bounded(lsp_server, monkeypatch):
+    from zrb.llm.capabilities.lsp.server import server as server_module
+
+    monkeypatch.setattr(server_module, "_MAX_DIAGNOSTICS", 3)
+    queue = asyncio.Queue()
+    queue.put_nowait(
+        _frame({"jsonrpc": "2.0", "id": 1, "result": {"capabilities": {}}})
+    )
+    with patch("asyncio.create_subprocess_exec") as mock_exec:
+        mock_exec.return_value = _queued_subprocess(queue)
+        assert await lsp_server.start() is True
+    for i in range(5):
+        queue.put_nowait(
+            _frame(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "textDocument/publishDiagnostics",
+                    "params": {"uri": f"file:///f{i}.py", "diagnostics": []},
+                }
+            )
+        )
+    while "file:///f4.py" not in lsp_server.diagnostics:
+        await asyncio.sleep(0.005)
+    assert list(lsp_server.diagnostics) == [
+        "file:///f2.py",
+        "file:///f3.py",
+        "file:///f4.py",
+    ]
+    await lsp_server.stop()
 
 
 @pytest.mark.asyncio

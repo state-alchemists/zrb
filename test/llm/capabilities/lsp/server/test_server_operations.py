@@ -392,6 +392,68 @@ async def test_notification_without_writer_still_marks_file_open(lsp_server, tmp
     assert lsp_server.path_to_uri(str(target)) in lsp_server.open_files
 
 
+@pytest.mark.asyncio
+async def test_rename_prefers_document_changes_over_changes_without_double_apply(
+    lsp_server, tmp_path
+):
+    target = tmp_path / "mod.py"
+    target.write_text("old_name\n")
+    uri = lsp_server.path_to_uri(str(target))
+    # An insertion is not idempotent, so a double-apply is visible on disk.
+    edit = {
+        "range": {
+            "start": {"line": 0, "character": 0},
+            "end": {"line": 0, "character": 0},
+        },
+        "newText": "# ",
+    }
+    workspace_edit = {
+        "documentChanges": [{"textDocument": {"uri": uri}, "edits": [edit]}],
+        "changes": {uri: [edit]},
+    }
+    queue = asyncio.Queue()
+    assert await _start_server(lsp_server, queue)
+    feeder = asyncio.create_task(
+        _feed_when_pending(
+            lsp_server,
+            queue,
+            {2: {"result": {}}, 3: {"result": workspace_edit}},
+        )
+    )
+    result = await lsp_server.rename("/never/here.py", 0, 0, "new_name", dry_run=False)
+    assert result["applied"] is True
+    assert target.read_text() == "# old_name\n"
+    await feeder
+    await lsp_server.stop()
+
+
+@pytest.mark.asyncio
+async def test_open_files_closes_oldest_beyond_cap(lsp_server, tmp_path, monkeypatch):
+    from zrb.llm.capabilities.lsp.server import operations as ops_module
+
+    monkeypatch.setattr(ops_module, "_MAX_OPEN_FILES", 2)
+    lsp_server.initialized = True
+    lsp_server.writer = MagicMock()
+    lsp_server.writer.drain = AsyncMock()
+
+    uris = []
+    for i in range(3):
+        f = tmp_path / f"f{i}.py"
+        f.write_text(f"x = {i}\n")
+        await lsp_server.did_open_text_document(str(f))
+        uris.append(lsp_server.path_to_uri(str(f)))
+        lsp_server.diagnostics[uris[-1]] = (None, [])
+
+    assert lsp_server.open_files == {uris[1], uris[2]}
+    assert uris[0] not in lsp_server.diagnostics
+    sent = [
+        json.loads(call.args[0].decode().split("\r\n\r\n", 1)[1])
+        for call in lsp_server.writer.write.call_args_list
+    ]
+    closes = [m for m in sent if m.get("method") == "textDocument/didClose"]
+    assert [m["params"]["textDocument"]["uri"] for m in closes] == [uris[0]]
+
+
 async def _start_server(server, queue):
     queue.put_nowait(
         _frame({"jsonrpc": "2.0", "id": 1, "result": {"capabilities": {}}})

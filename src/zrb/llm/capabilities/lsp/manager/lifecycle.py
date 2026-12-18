@@ -107,6 +107,10 @@ class LSPManagerLifecycle:
                 if server.is_alive:
                     return server
                 del self._servers[key]
+                try:
+                    await server.stop()  # reap a process whose read loop died
+                except OSError as e:
+                    CFG.LOGGER.debug(f"LSP dead-server stop failed: {e}")
 
             server = LSPServer(config, root)
             success = await server.start()

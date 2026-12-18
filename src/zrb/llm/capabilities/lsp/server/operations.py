@@ -3,10 +3,14 @@
 import asyncio
 from typing import TYPE_CHECKING, Any
 
+from zrb.config.config import CFG
 from zrb.context.any_context import zrb_print
 from zrb.llm.capabilities.lsp.configs import detect_language_from_file
 from zrb.llm.capabilities.lsp.protocol import JSONRPCMessage, LSPServerError
-from zrb.llm.capabilities.lsp.symbol_utils import uri_to_path
+from zrb.llm.capabilities.lsp.symbol_utils import collect_text_edits, uri_to_path
+
+# Documents kept open at once; the oldest is closed beyond this.
+_MAX_OPEN_FILES = 128
 
 
 class LSPServerOperations:
@@ -108,6 +112,7 @@ class LSPServerOperations:
         )
         await self._send_notification_raw(notif)
         self._open_files.add(uri)
+        await self._close_excess_open_files()
 
     async def did_change_text_document(self, file_path: str) -> None:
         """Send ``textDocument/didChange`` as a full-document replacement.
@@ -279,6 +284,25 @@ class LSPServerOperations:
             return {**workspace_edit, "applied": applied}
         return None
 
+    async def _close_excess_open_files(self) -> None:
+        """Send ``didClose`` for the longest-open documents beyond the cap.
+
+        `_versions` is in opening order, so its head is the oldest. A closed file
+        is reopened by `_ensure_open` on its next query.
+        """
+        while len(self._open_files) > _MAX_OPEN_FILES and self._versions:
+            uri = next(iter(self._versions))
+            del self._versions[uri]
+            self._open_files.discard(uri)
+            self._diagnostics.pop(uri, None)
+            notif = JSONRPCMessage.create_notification(
+                "textDocument/didClose", {"textDocument": {"uri": uri}}
+            )
+            try:
+                await self._send_notification_raw(notif)
+            except OSError as e:
+                CFG.LOGGER.debug(f"LSP didClose failed for {uri}: {e}")
+
     async def _ensure_open(self, file_path: str, *, wait_ready: float = 2.0) -> None:
         """Sync ``file_path`` to the server before a query.
 
@@ -307,7 +331,7 @@ class LSPServerOperations:
 
     def _apply_workspace_edit(self, workspace_edit: dict) -> bool:
         """Apply an LSP ``WorkspaceEdit`` to disk; True only if every file was written."""
-        edits_by_uri = self._collect_text_edits(workspace_edit)
+        edits_by_uri = collect_text_edits(workspace_edit)
         if not edits_by_uri:
             return False
         success = True
@@ -315,26 +339,6 @@ class LSPServerOperations:
             if not self._apply_text_edits_to_file(uri, edits):
                 success = False
         return success
-
-    @staticmethod
-    def _collect_text_edits(workspace_edit: dict) -> dict[str, list[dict]]:
-        """Normalize ``changes`` / ``documentChanges`` into {uri: [TextEdit]}."""
-        edits_by_uri: dict[str, list[dict]] = {}
-        document_changes = workspace_edit.get("documentChanges")
-        if isinstance(document_changes, list):
-            for doc_edit in document_changes:
-                if not isinstance(doc_edit, dict):
-                    continue
-                uri = (doc_edit.get("textDocument") or {}).get("uri")
-                edits = doc_edit.get("edits")
-                if uri and isinstance(edits, list):
-                    edits_by_uri.setdefault(uri, []).extend(edits)
-        changes = workspace_edit.get("changes")
-        if isinstance(changes, dict):
-            for uri, edits in changes.items():
-                if isinstance(edits, list):
-                    edits_by_uri.setdefault(uri, []).extend(edits)
-        return edits_by_uri
 
     def _apply_text_edits_to_file(self, uri: str, edits: list[dict]) -> bool:
         """Apply a list of LSP ``TextEdit``s to a single file."""
