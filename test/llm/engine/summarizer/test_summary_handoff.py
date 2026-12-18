@@ -60,24 +60,11 @@ class CharLimiter(LLMLimiter):
         return text[: max_tokens * CHARS_PER_TOKEN]
 
 
-async def _unchanged(summary_text, *_args, **_kwargs) -> str:
-    return summary_text
-
-
 @pytest.fixture(autouse=True)
 def _quiet_dependencies():
-    """Consolidation and the journal index have their own tests.
-
-    Consolidation would spend the fake outputs here, and a real journal index
-    would eat the cap these tests are about.
-    """
-    with (
-        patch(
-            "zrb.llm.engine.summarizer.history_summarizer.summary_fitting.consolidate_summaries",
-            new=AsyncMock(side_effect=_unchanged),
-        ),
-        patch(JOURNAL_PATCH, return_value=""),
-    ):
+    """The journal index has its own tests: a real one would eat the cap these
+    tests are about."""
+    with patch(JOURNAL_PATCH, return_value=""):
         yield
 
 

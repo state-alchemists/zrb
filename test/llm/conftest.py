@@ -111,3 +111,31 @@ def _tool_call(name: str, arguments: dict) -> dict:
             }
         ],
     }
+
+
+@pytest.fixture
+def forked_summary(monkeypatch):
+    """Compact as if a turn had recorded this history's request, with the
+    test's own summarizer agent writing the summary.
+
+    The fitting, the archive and the kept tail are then tested without a wire;
+    `test/llm/engine/summarizer/test_summary_fork.py` tests the fork itself.
+    """
+    # lazy: zrb internal (heavy via transitive) — only compaction tests need it.
+    from zrb.llm.contracts.config.limiter import llm_limiter
+    from zrb.llm.engine.summarizer.history_summarizer import (
+        summary_fitting,
+        summary_flow,
+    )
+    from zrb.llm.engine.summarizer.text_summarizer import summarize_short_text
+
+    monkeypatch.setattr(
+        summary_flow, "find_compaction_fork", lambda *args, **kwargs: object()
+    )
+
+    async def write(fork, agent, spent):
+        return await summarize_short_text(
+            "Summarize.", agent, llm_limiter, 10**9, spent
+        )
+
+    monkeypatch.setattr(summary_fitting, "write_forked_summary", write)

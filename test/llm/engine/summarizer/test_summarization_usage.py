@@ -51,6 +51,9 @@ _PER_CALL = RunUsage(input_tokens=1000, output_tokens=20, requests=1)
 class _Limiter:
     """Token counting by characters, so a test needs no tokenizer."""
 
+    def get_effective_context_window(self, model) -> int:
+        return 1_000_000
+
     def count_tokens(self, content):
         if isinstance(content, str):
             return len(content) // 4
@@ -120,8 +123,8 @@ def usage_dir(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_one_compaction_writes_one_line_not_one_per_call(usage_dir):
-    """Two calls, one event: the chunk call and the consolidation it needed."""
-    agent = _FakeAgent([_TWO_SNAPSHOTS, _MERGED])
+    """Two calls, one event: the summary and the rewrite its shape needed."""
+    agent = _FakeAgent(["no snapshot here", _MERGED])
 
     await _summarize(agent, usage_dir, force=True)
 
@@ -133,8 +136,8 @@ async def test_one_compaction_writes_one_line_not_one_per_call(usage_dir):
 
 @pytest.mark.asyncio
 async def test_the_line_is_the_sum_of_the_calls(usage_dir):
-    """A consolidation is part of the compaction's cost, not a second compaction."""
-    agent = _FakeAgent([_TWO_SNAPSHOTS, _MERGED])
+    """A rewrite is part of the compaction's cost, not a second compaction."""
+    agent = _FakeAgent(["no snapshot here", _MERGED])
 
     await _summarize(agent, usage_dir, force=True)
 

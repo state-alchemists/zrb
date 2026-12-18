@@ -1,4 +1,4 @@
-"""A compaction may continue the conversation's last request instead of chunking it.
+"""A compaction continues the conversation's last request, or waits until it can.
 
 The turn is built by zrb's own `create_agent` against a fake OpenAI-compatible
 endpoint, and the tests read the JSON bodies it receives: a fork must reach the
@@ -6,11 +6,16 @@ wire as the turn's request, extended, and anything else must not change.
 """
 
 import pytest
+from pydantic_ai.messages import ModelRequest, UserPromptPart
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.shared.request_fork import RecordRequest, remember_request
 from zrb.llm.engine.agent.common import create_agent
-from zrb.llm.engine.summarizer.history_summarizer import summarize_history
+from zrb.llm.engine.summarizer.history_summarizer import (
+    create_summarizer_history_processor,
+    summarize_history,
+    summary_flow,
+)
 
 _SECTIONS = (
     "where_we_are",
@@ -72,19 +77,24 @@ async def _turn(endpoint, ask: str) -> list:
     return result.all_messages()
 
 
-async def _compact(endpoint, history, stores, model: str = "fake") -> list:
-    summarizer = create_agent(
+def _summarizer(endpoint, model: str = "fake"):
+    return create_agent(
         model=endpoint.model(model),
         system_prompt="You summarize conversations.",
         resolve_model=False,
     )
+
+
+async def _compact(
+    endpoint, history, stores, model: str = "fake", session: str = "bold-arch-1234"
+) -> list:
     return await summarize_history(
         history,
-        agent=summarizer,
+        agent=_summarizer(endpoint, model),
         limiter=_Limiter(),
         conversational_token_threshold=100_000,
         force=True,
-        session_name="bold-arch-1234",
+        session_name=session,
         history_dir=str(stores),
     )
 
@@ -117,46 +127,68 @@ async def test_a_forked_summary_resends_the_turn_and_asks_last(
 
 
 @pytest.mark.asyncio
-async def test_a_summarizer_on_another_model_reads_chunks(openai_endpoint, stores):
+async def test_a_summarizer_on_another_model_waits_a_turn(openai_endpoint, stores):
     """A cache belongs to one model: another model's summary cannot fork it."""
-    endpoint = openai_endpoint(
-        [{"content": "The parser is fixed."}, {"content": SNAPSHOT}]
-    )
+    endpoint = openai_endpoint([{"content": "The parser is fixed."}])
     history = await _turn(endpoint, "Fix the parser in fork test two.")
 
-    await _compact(endpoint, history, stores, model="other")
+    result = await _compact(
+        endpoint, history, stores, model="other", session="waits-for-a-model"
+    )
 
-    chunked = endpoint.bodies[1]
-    assert "tools" not in chunked
-    assert chunked["messages"][0] == {
-        "role": "system",
-        "content": "You summarize conversations.",
-    }
+    assert result == history
+    assert len(endpoint.bodies) == 1
 
 
 @pytest.mark.asyncio
-async def test_a_history_no_request_sent_reads_chunks(openai_endpoint, stores):
+async def test_a_history_no_request_sent_waits_a_turn(openai_endpoint, stores):
     """A history that moved past the request is not the conversation it sent."""
-    endpoint = openai_endpoint(
-        [{"content": "The parser is fixed."}, {"content": SNAPSHOT}]
-    )
+    endpoint = openai_endpoint([{"content": "The parser is fixed."}])
     history = await _turn(endpoint, "Fix the parser in fork test three.")
     edited = [*history[:-1], history[0]]
 
-    await _compact(endpoint, edited, stores)
+    result = await _compact(endpoint, edited, stores, session="waits-for-a-request")
 
-    assert "tools" not in endpoint.bodies[1]
+    assert result == edited
+    assert len(endpoint.bodies) == 1
 
 
 @pytest.mark.asyncio
-async def test_a_failed_fork_falls_back_to_chunks(openai_endpoint, stores):
-    endpoint = openai_endpoint(
-        [{"content": "The parser is fixed."}, 400, {"content": SNAPSHOT}]
-    )
+async def test_a_failed_fork_leaves_the_history(openai_endpoint, stores):
+    endpoint = openai_endpoint([{"content": "The parser is fixed."}, 400])
     history = await _turn(endpoint, "Fix the parser in fork test four.")
 
     result = await _compact(endpoint, history, stores)
 
+    assert result == history
     assert "tools" in endpoint.bodies[1]
-    assert "tools" not in endpoint.bodies[2]
+    assert len(endpoint.bodies) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_compress_with_nothing_to_fork_runs_after_the_next_turn(
+    openai_endpoint, stores
+):
+    """`/compress` on a history no request sent yet is remembered: the next
+    compaction that can fork runs it, under the threshold or not."""
+    endpoint = openai_endpoint(
+        [{"content": "The parser is fixed."}, {"content": SNAPSHOT}]
+    )
+    loaded = [ModelRequest(parts=[UserPromptPart(content="Loaded from disk.")])]
+
+    assert await _compact(endpoint, loaded, stores) == loaded
+    assert endpoint.bodies == []
+
+    history = await _turn(endpoint, "Fix the parser in fork test five.")
+    processor = create_summarizer_history_processor(
+        conversational_agent=_summarizer(endpoint),
+        limiter=_Limiter(),
+        conversational_token_threshold=100_000,
+        session_name="bold-arch-1234",
+        history_dir=str(stores),
+    )
+    result = await processor(history, 0)
+
+    assert len(endpoint.bodies) == 2
     assert "parser fixed" in str(result[0])
+    assert not summary_flow.is_compaction_deferred("bold-arch-1234")

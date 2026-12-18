@@ -15,10 +15,6 @@ from zrb.llm.contracts.config.model_resolver import resolve_configured_small_mod
 from zrb.llm.contracts.shared.usage_log import (
     UsageTotals,
 )
-from zrb.llm.engine.summarizer.chunk_processor import (
-    chunk_and_summarize,
-    consolidate_summaries,
-)
 from zrb.llm.engine.summarizer.text_summarizer import (
     summarize_by_fork,
     summarize_short_text,
@@ -32,7 +28,6 @@ from zrb.util.markdown import create_markdown_section
 
 if TYPE_CHECKING:
     from pydantic_ai import Agent
-    from pydantic_ai.models import Model
 
     from zrb.llm.contracts.shared.request_fork import RequestSnapshot
     from zrb.llm.engine.agent.types import ModelMessage
@@ -122,101 +117,34 @@ class _FittedSummary:
         )
 
 
-async def _summarize_conversation(
-    messages: "list[ModelMessage]",
-    summarizer_agent: "Agent[None, str]",
-    llm_limiter: "LLMLimiter",
-    conversational_token_threshold: int,
-    spent: "UsageTotals | None",
-    fork: "RequestSnapshot | None",
+async def write_forked_summary(
+    fork: "RequestSnapshot", summarizer_agent: Any, spent: "UsageTotals | None"
 ) -> str:
-    """The summary text: the fork's when one is given and answers, else the chunks'."""
-    model = summarizer_agent.model
-    if fork is not None and model is not None:
-        summary = await _summarize_by_fork(fork, model, spent)
-        if summary.strip():
-            return summary
-    return await chunk_and_summarize(
-        messages,
-        summarizer_agent,
-        llm_limiter,
-        conversational_token_threshold,
-        include_last_user_intent_instruction=True,
-        spent=spent,
-    )
-
-
-async def _summarize_by_fork(
-    fork: "RequestSnapshot", model: "str | Model", spent: "UsageTotals | None"
-) -> str:
-    """The forked summary, or "" when the fork failed and the chunks should run.
-
-    `gather` hands the failure back as a value, so the fallback is not a broad
-    `except Exception` (ADR-0017), the same way the snapshot rewrite below is.
-    """
-    (summary,) = await asyncio.gather(
-        summarize_by_fork(fork, model, spent),
-        return_exceptions=True,
-    )
-    if isinstance(summary, str):
-        return summary
-    if not isinstance(summary, Exception):
-        raise summary
-    zrb_print(
-        stylize_warning(
-            f"  Forked summary failed, summarizing in chunks instead: {summary}"
-        ),
-        plain=True,
-    )
-    return ""
+    """The summary *fork* continues into, on the summarizer's model."""
+    return await summarize_by_fork(fork, summarizer_agent.model, spent)
 
 
 async def _build_summary_parts(
-    to_summarize: list[Any],
-    to_keep: list[Any],
+    fork: "RequestSnapshot",
     summarizer_agent: Any,
     llm_limiter: "LLMLimiter",
     conversational_token_threshold: int,
     archive_path: str | None = None,
     spent: "UsageTotals | None" = None,
-    fork: "RequestSnapshot | None" = None,
 ) -> "_FittedSummary | None":
     """Summarize the whole conversation, capping it and re-seeding the memory.
 
-    *to_summarize* is what gets replaced and *to_keep* is what stays verbatim,
-    but the model reads both: a snapshot written only from the replaced part
-    describes the conversation as it stood at the split, and its
-    `<where_we_are>`, `<now>` and `<next>` are the next agent's headline — so
-    they would ask for work the kept tail already finished.
+    The summary continues *fork*, the conversation's last request, so the model
+    reads the whole conversation, the kept tail included, from the provider's
+    cache with every tool result whole. Reading the tail matters: a snapshot
+    written only up to the split describes the conversation as it stood there,
+    and its `<where_we_are>`, `<now>` and `<next>` would ask for work the kept
+    tail already finished.
 
     Returns the parts the cap approved, or ``None`` when not even the framing
     fits the cap. An empty `model_text` means the model answered with nothing.
-
-    *fork* is the conversation's last request, when the summary may continue it
-    instead of reading the history in chunks (ADR-0155). A fork that fails
-    falls back to the chunks, so the setting can only cost a compaction a call.
     """
-    summary_text = await _summarize_conversation(
-        to_summarize + to_keep,
-        summarizer_agent,
-        llm_limiter,
-        conversational_token_threshold,
-        spent,
-        fork,
-    )
-    has_multiple_snapshots = summary_text.count("<state_snapshot>") > 1
-    is_near_threshold = llm_limiter.count_tokens(summary_text) > (
-        conversational_token_threshold * 0.8
-    )
-    if is_near_threshold or has_multiple_snapshots:
-        summary_text = await consolidate_summaries(
-            summary_text,
-            summarizer_agent,
-            conversational_token_threshold,
-            has_multiple_snapshots,
-            limiter=llm_limiter,
-            spent=spent,
-        )
+    summary_text = await write_forked_summary(fork, summarizer_agent, spent)
     if not summary_text.strip():
         return _FittedSummary(model_text="", carried_block="", archive_note="")
     problem = _snapshot_problem(summary_text)

@@ -1,4 +1,4 @@
-"""Two-tier history compaction: chunk fat results, then summarize the older turns.
+"""Two-tier history compaction: prune fat results, then summarize the older turns.
 
 The package is split by job: `summary_processor` decides when a compaction
 fires, `summary_flow` runs it, `summary_fitting` keeps the snapshot inside

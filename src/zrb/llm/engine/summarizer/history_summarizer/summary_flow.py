@@ -123,7 +123,7 @@ async def summarize_history(
     tail_budget_ratio: float | None = None,
     compaction: "CompactionDetail | None" = None,
 ) -> "list[ModelMessage]":
-    """Replace older messages with a chunked summary, keeping a recent tail.
+    """Replace older messages with a summary, keeping a recent tail.
 
     The tail is the newest turns that fit the summarizer's token budget — the
     share `LLM_HISTORY_TAIL_BUDGET_RATIO` sets, overridable per call through
@@ -146,6 +146,13 @@ async def summarize_history(
     fired — and it rides on the usage line so `/usage` can report it beside the
     cost. A caller that does not know passes nothing, and the record carries
     nothing.
+
+    The summary continues the conversation's last request, so it is written only
+    when a request recorded in this process sent exactly this history, on the
+    summarizer's model. Otherwise — a session loaded from disk, a history edited
+    since, a `/model` switch — the compaction waits: the history goes out as it
+    is, that request is recorded, and the next compaction forks it. A forced one
+    that waits is remembered, and runs at the next compaction that can fork.
     """
     # The compaction's own charge, written once it is over: the calls happen at
     # the leaves of this call tree and nothing else in a run ever sees them.
@@ -153,14 +160,18 @@ async def summarize_history(
     started_at = time.monotonic()
     try:
         llm_limiter = limiter or default_llm_limiter
-        if conversational_token_threshold is None:
-            conversational_token_threshold = (
-                CFG.LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD
+        conversational_token_threshold, summary_window, tail_budget_ratio = (
+            _configured_limits(
+                conversational_token_threshold, summary_window, tail_budget_ratio
             )
-        if summary_window is None:
-            summary_window = CFG.LLM_HISTORY_SUMMARIZATION_WINDOW
-        if tail_budget_ratio is None:
-            tail_budget_ratio = CFG.LLM_HISTORY_TAIL_BUDGET_RATIO
+        )
+        summarizer_agent = agent or create_conversational_summarizer_agent()
+        session = _resolve_session_name(session_name, messages)
+        fork, force = _fork_or_defer(
+            messages, verbatim_source, summarizer_agent, session, force
+        )
+        if fork is None:
+            return messages
         to_summarize, to_keep = split_history(
             messages,
             summary_window,
@@ -184,21 +195,14 @@ async def summarize_history(
             _prepare_kept_tail(messages, to_summarize, to_keep)
         )
         _print_split(messages, to_summarize, to_keep, llm_limiter)
-        archive_path = verbatim_archive_path(
-            _resolve_session_name(session_name, messages), history_dir
-        )
-        summarizer_agent = agent or create_conversational_summarizer_agent()
+        archive_path = verbatim_archive_path(session, history_dir)
         fitted = await _build_summary_parts(
-            to_summarize,
-            to_keep,
+            fork,
             summarizer_agent,
             llm_limiter,
             conversational_token_threshold,
             archive_path=archive_path,
             spent=spent,
-            fork=_fork_for_compaction(
-                messages, verbatim_source, getattr(summarizer_agent, "model", None)
-            ),
         )
         if fitted is None:
             # Nothing fits the cap; _build_summary_parts said so.
@@ -290,16 +294,53 @@ async def summarize_history(
         _record_compaction(spent, session_name, messages, started_at, compaction)
 
 
-def _fork_for_compaction(
+def _configured_limits(
+    threshold: int | None, window: int | None, tail_ratio: float | None
+) -> "tuple[int, int, float]":
+    """The compaction's limits, each from its setting when the caller gave none."""
+    return (
+        (
+            CFG.LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD
+            if threshold is None
+            else threshold
+        ),
+        CFG.LLM_HISTORY_SUMMARIZATION_WINDOW if window is None else window,
+        CFG.LLM_HISTORY_TAIL_BUDGET_RATIO if tail_ratio is None else tail_ratio,
+    )
+
+
+def _fork_or_defer(
+    messages: "list[ModelMessage]",
+    verbatim_source: "list[ModelMessage] | None",
+    summarizer_agent: Any,
+    session: str,
+    force: bool,
+) -> "tuple[RequestSnapshot | None, bool]":
+    """The request to fork and whether to compact regardless of the limits.
+
+    No request to fork defers the compaction; a forced one is remembered. With
+    one, a forced compaction this session deferred earlier runs now.
+    """
+    fork = find_compaction_fork(
+        messages, verbatim_source, getattr(summarizer_agent, "model", None)
+    )
+    if fork is None:
+        _defer_compaction(session, force)
+        return None, force
+    return fork, _should_run_deferred_compaction(session) or force
+
+
+def find_compaction_fork(
     messages: "list[ModelMessage]",
     verbatim_source: "list[ModelMessage] | None",
     model: "str | Model | None",
 ) -> "RequestSnapshot | None":
-    """The conversation's last request when the summary may continue it, else None.
+    """The conversation's last request when the summary can continue it, else None.
 
-    It may when the request sent exactly this history and the summarizer runs
-    on *model*, the one it was sent to: a cache belongs to one model. The history is *verbatim_source* when there is one, the history
-    before its fat results were pruned, because that is what the request sent.
+    It can when the request sent exactly this history and the summarizer runs
+    on *model*, the one it was sent to: a cache belongs to one model. The
+    history is *verbatim_source* when there is one, the history before its fat
+    results were pruned, because that is what the request sent.
     """
     # lazy: heavy third-party — the snapshot registry loads pydantic-ai, which a
     # module imported at CLI start should not pay for.
@@ -310,13 +351,48 @@ def _fork_for_compaction(
 
     snapshot = find_request_for(verbatim_source or messages)
     if snapshot is None:
-        CFG.LOGGER.debug("Summary in chunks: no request sent this history.")
+        CFG.LOGGER.warning(
+            "Compaction waits a turn: no request recorded in this process sent "
+            "this history."
+        )
         return None
     mismatch = describe_fork_mismatch(snapshot, model)
     if mismatch is not None:
-        CFG.LOGGER.debug(f"Summary in chunks: {mismatch}.")
+        CFG.LOGGER.warning(f"Compaction waits a turn: {mismatch}.")
         return None
     return snapshot
+
+
+#: Sessions whose forced compaction is waiting for a request it can fork.
+_deferred_compactions: set[str] = set()
+
+
+def _defer_compaction(session: str, force: bool) -> None:
+    """Remember a forced compaction that found nothing to fork, and say so."""
+    if not force:
+        return
+    _deferred_compactions.add(session)
+    zrb_print(
+        stylize_warning(
+            "  Nothing in this history was sent to the model in this process yet, "
+            "so there is no request to summarize from. Compacting once your next "
+            "message has sent it."
+        ),
+        plain=True,
+    )
+
+
+def _should_run_deferred_compaction(session: str) -> bool:
+    """Whether *session* has a forced compaction waiting, clearing it."""
+    if session not in _deferred_compactions:
+        return False
+    _deferred_compactions.discard(session)
+    return True
+
+
+def is_compaction_deferred(session: str) -> bool:
+    """Whether *session* has a forced compaction waiting for its next fork."""
+    return session in _deferred_compactions
 
 
 def _record_compaction(

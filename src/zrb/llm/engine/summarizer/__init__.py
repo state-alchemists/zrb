@@ -1,9 +1,5 @@
 """Summarization modules for LLM conversations."""
 
-from zrb.llm.engine.summarizer.chunk_processor import (
-    chunk_and_summarize,
-    consolidate_summaries,
-)
 from zrb.llm.engine.summarizer.history_splitter import (
     count_history_tokens,
     count_tail_tokens,
@@ -30,8 +26,6 @@ from zrb.llm.engine.summarizer.text_summarizer import (
 )
 
 __all__ = [
-    "chunk_and_summarize",
-    "consolidate_summaries",
     "create_summarizer_history_processor",
     "summarize_history",
     "summarize_messages",
