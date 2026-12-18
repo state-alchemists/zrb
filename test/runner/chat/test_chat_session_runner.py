@@ -315,3 +315,32 @@ async def test_unexpected_setup_failure_broadcasts_and_ends_session(mock_deps):
 
     broadcasts = [call[0][1] for call in session_manager.broadcast.call_args_list]
     assert any("[ERROR]" in b and "boom" in b for b in broadcasts)
+
+
+@pytest.mark.asyncio
+async def test_the_ui_bound_for_a_message_is_unbound_when_it_ends(mock_deps):
+    """A finished message leaves no UI behind for the route to answer through."""
+    session, llm_chat_task, session_manager = mock_deps
+    session.chat_ui = None
+    seen_while_running = []
+
+    async def run(session=None):
+        session_obj.chat_ui = "bound-ui"
+        seen_while_running.append(session_obj.chat_ui)
+
+    session_obj = session
+    llm_chat_task.async_run = AsyncMock(side_effect=run)
+    session.input_queue.put_nowait({"message": "hello", "attachments": []})
+
+    task = asyncio.create_task(
+        run_chat_session(session, llm_chat_task, session_manager)
+    )
+    await _wait_for(lambda: llm_chat_task.async_run.called)
+    await _wait_for(lambda: session.chat_ui is None)
+
+    assert seen_while_running == ["bound-ui"]
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass

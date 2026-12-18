@@ -189,6 +189,7 @@ async def _run_one_message(
             await _unwind_cancelled_task(llm_task)
             raise
         finally:
+            session.chat_ui = None
             _apply_task_config(llm_chat_task, saved)
 
 

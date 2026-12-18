@@ -179,3 +179,44 @@ async def test_start_event_loop_is_noop():
     )
     # Should return immediately, no exception
     await ui.start_event_loop()
+
+
+@pytest.mark.asyncio
+async def test_a_blocked_get_input_reports_that_it_waits_for_an_answer(mock_deps):
+    """The route asks the UI whether a question waits; the flag must be the real one."""
+    ui, _, _ = mock_deps
+
+    asking = asyncio.create_task(ui.get_input("Which?"))
+    await asyncio.sleep(0.01)
+    assert ui.input.is_waiting_for_answer is True
+
+    ui.input.submit_answer("this one")
+    assert await asking == "this one"
+    assert ui.input.is_waiting_for_answer is False
+
+
+def test_the_factory_binds_its_ui_to_the_session():
+    from zrb.runner.chat.chat_session_manager import ChatSession
+
+    session = ChatSession(session_id="test-id", session_name="test-session")
+    session_manager = MagicMock()
+    session_manager.get_session.return_value = session
+    factory = create_http_ui_factory(
+        session_manager=session_manager,
+        session_id="test-id",
+        session_name="test-session",
+        approval_channel=MagicMock(),
+    )
+
+    ui = factory(
+        ctx=MagicMock(),
+        llm_task=MagicMock(),
+        history_manager=MagicMock(),
+        ui_commands=None,
+        initial_message=None,
+        initial_conversation_name=None,
+        initial_yolo=False,
+        initial_attachments=None,
+    )
+
+    assert session.chat_ui is ui

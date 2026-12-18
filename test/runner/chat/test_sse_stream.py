@@ -213,3 +213,23 @@ class TestSSEStreamResponse:
         finally:
             response.close()
             await generator.aclose()
+
+
+class TestSSEStreamTracksReaders:
+    @pytest.mark.asyncio
+    async def test_a_stream_counts_as_a_reader_until_it_closes(self):
+        from zrb.runner.chat.chat_session_manager import ChatSession
+        from zrb.runner.chat.sse_stream import SSEStreamResponse
+
+        session = ChatSession(session_id="s", session_name="s")
+        manager = MagicMock()
+        manager.get_session.return_value = session
+        response = SSEStreamResponse(session_id="s", session_manager=manager)
+        generator = response.body_iterator
+
+        await generator.__anext__()
+        assert session.active_streams == 1
+
+        response.close()
+        await generator.aclose()
+        assert session.active_streams == 0

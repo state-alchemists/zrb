@@ -1,6 +1,7 @@
 let currentSessionId = null;
 let eventSource = null;
 let pendingApproval = null;
+let currentApprovalToolCallId = null;
 let currentPage = 1;
 let totalPages = 1;
 let isInEditMode = false;
@@ -509,6 +510,7 @@ function showApprovalPanel(data) {
         }
     } else if (data.pending_approvals.length > 0) {
         const approval = data.pending_approvals[0];
+        currentApprovalToolCallId = approval.tool_call_id || null;
         content.innerHTML = `
             <p><strong>Tool:</strong> ${approval.tool_name}</p>
             <p><strong>Args:</strong></p>
@@ -526,6 +528,7 @@ function hideApprovalPanel() {
     document.getElementById('edit-panel').classList.add('hidden');
     document.getElementById('edit-args').value = '';
     pendingApproval = null;
+    currentApprovalToolCallId = null;
     isInEditMode = false;
 }
 
@@ -556,13 +559,14 @@ async function handleApproval(action) {
         isApprovalAction = true;
     }
     
+    const payload = {message, isApprovalAction: isApprovalAction};
+    if (currentApprovalToolCallId) {
+        payload.tool_call_id = currentApprovalToolCallId;
+    }
     await fetch(`/api/v1/chat/sessions/${currentSessionId}/messages`, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-            message,
-            isApprovalAction: isApprovalAction
-        })
+        body: JSON.stringify(payload)
     });
     
     hideApprovalPanel();

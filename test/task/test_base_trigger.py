@@ -284,3 +284,41 @@ def test_an_explicit_color_or_icon_wins_over_the_trigger_default():
     trigger = BaseTrigger(name="watch", color=99, icon="🔔")
     assert trigger.color == 99
     assert trigger.icon == "🔔"
+
+
+@pytest.mark.asyncio
+async def test_a_failing_callback_does_not_orphan_its_siblings():
+    """The fan-out lets every callback settle before it surfaces the failure."""
+    import asyncio
+
+    finished: list[str] = []
+
+    class BrokenCallback(AnyCallback):
+        async def async_run(self, parent_session, session):
+            raise RuntimeError("callback exploded")
+
+    class SlowCallback(AnyCallback):
+        async def async_run(self, parent_session, session):
+            await asyncio.sleep(0.05)
+            finished.append("slow")
+
+    trigger = BaseTrigger(
+        name="test_trigger",
+        action=lambda ctx: "payload",
+        callback=[BrokenCallback(), SlowCallback()],
+    )
+    session = Session(shared_ctx=SharedContext(input={}), state_logger=MagicMock())
+    # What had finished at the moment the fan-out itself ended.
+    finished_when_fanout_ended: list[list[str]] = []
+    defer_coro = session.defer_coro
+
+    def watch_fanout(coro):
+        coro.add_done_callback(lambda _: finished_when_fanout_ended.append(finished[:]))
+        defer_coro(coro)
+
+    session.defer_coro = watch_fanout
+
+    with pytest.raises(RuntimeError, match="callback exploded"):
+        await trigger.exec_root_tasks(session)
+
+    assert finished_when_fanout_ended == [["slow"]]

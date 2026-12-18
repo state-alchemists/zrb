@@ -60,7 +60,7 @@ def serve_task_session_api(  # noqa: C901 -- closure-inflated factory; radon sco
         session = Session(shared_ctx=shared_ctx, root_group=root_group)
         coro = asyncio.create_task(task.async_run(session, str_kwargs=inputs))
         coroutines.append(coro)
-        coro.add_done_callback(lambda coro: coroutines.remove(coro))
+        coro.add_done_callback(lambda done: _settle_task_run(coroutines, done))
         return NewSessionResponse(session_name=session.name)
 
     @app.get(
@@ -118,6 +118,17 @@ def serve_task_session_api(  # noqa: C901 -- closure-inflated factory; radon sco
         ):
             return create_error_response(404)  # pyright: ignore[reportReturnType]
         return sanitize_session_state_log(task, session_state_log)
+
+
+def _settle_task_run(coroutines: list, done: "asyncio.Task") -> None:
+    """Forget a finished run and read its outcome, so a failure is not left unretrieved.
+
+    The run records its own failure in the session log; nobody awaits the task.
+    """
+    if done in coroutines:
+        coroutines.remove(done)
+    if not done.cancelled() and done.exception() is not None:
+        CFG.LOGGER.warning(f"Task session run failed: {done.exception()!r}")
 
 
 def read_task_session_state_log(

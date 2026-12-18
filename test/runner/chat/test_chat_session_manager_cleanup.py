@@ -1,7 +1,7 @@
 """Tests for chat_session_manager.py."""
 
 import asyncio
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -238,3 +238,178 @@ class TestChatSessionManagerCleanup:
         removed = await manager.remove_session("cancellable")
         assert removed is True
         assert manager.get_session("cancellable") is None
+
+
+class TestSessionRetention:
+    """A long-running server keeps a bounded, reclaimable set of sessions."""
+
+    @pytest.fixture(autouse=True)
+    def isolate(self, tmp_path, monkeypatch):
+        import tempfile
+
+        from zrb.runner.chat.chat_session_manager import ChatSessionManager
+
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+        ChatSessionManager.reset_instance()
+        yield
+        ChatSessionManager.reset_instance()
+
+    @pytest.mark.asyncio
+    async def test_remove_session_deletes_its_uploads(self):
+        import os
+
+        from zrb.runner.chat.chat_api_uploads import save_uploaded_attachment
+        from zrb.runner.chat.chat_session_manager import ChatSessionManager
+
+        manager = ChatSessionManager()
+        await manager.create_session(session_id="uploader")
+        path = save_uploaded_attachment("uploader", "a.png", b"\x89PNG\r\n\x1a\n")
+        assert os.path.exists(path)
+
+        await manager.remove_session("uploader")
+
+        assert not os.path.exists(path)
+        assert not os.path.exists(os.path.dirname(path))
+
+    @pytest.mark.asyncio
+    async def test_cancel_all_sessions_reclaims_every_session_despite_a_failure(self):
+        from zrb.runner.chat.chat_session_manager import ChatSessionManager
+
+        manager = ChatSessionManager()
+
+        async def fails():
+            raise RuntimeError("task blew up")
+
+        async def waits():
+            await asyncio.sleep(100)
+
+        broken = await manager.create_session(session_id="broken")
+        broken.task_coroutine = asyncio.create_task(fails())
+        await asyncio.sleep(0)
+        healthy = await manager.create_session(session_id="healthy")
+        healthy.task_coroutine = asyncio.create_task(waits())
+        cleared: list[str] = []
+
+        with patch(
+            "zrb.runner.chat.chat_session_manager.close_feature_sessions",
+            side_effect=lambda sid: (
+                cleared.append(sid),
+                (
+                    (_ for _ in ()).throw(RuntimeError("close failed"))
+                    if sid == "broken"
+                    else None
+                ),
+            ),
+        ):
+            await manager.cancel_all_sessions()
+
+        assert healthy.task_coroutine.cancelled()
+        assert sorted(cleared) == ["broken", "healthy"]
+        assert manager.sessions == {}
+
+    @pytest.mark.asyncio
+    async def test_cancel_all_sessions_stops_background_shells(self):
+        from zrb.runner.chat.chat_session_manager import ChatSessionManager
+
+        manager = ChatSessionManager()
+        await manager.create_session(session_id="shell-owner")
+        registry = MagicMock()
+        registry.cancel_for_session = AsyncMock()
+
+        with patch(
+            "zrb.llm.capabilities.tool.shell.background.get_shell_background_registry",
+            return_value=registry,
+        ):
+            await manager.cancel_all_sessions()
+
+        registry.cancel_for_session.assert_awaited_once_with("shell-owner")
+
+    @pytest.mark.asyncio
+    async def test_a_session_past_the_idle_ttl_is_evicted_when_another_is_created(
+        self,
+    ):
+        from zrb.runner.chat.chat_session_manager import ChatSessionManager
+
+        manager = ChatSessionManager(session_idle_ttl_seconds=10)
+        stale = await manager.create_session(session_id="stale")
+        stale.last_activity -= 11
+        await manager.create_session(session_id="fresh")
+
+        assert not manager.has_session("stale")
+        assert manager.has_session("fresh")
+
+    @pytest.mark.asyncio
+    async def test_the_oldest_idle_session_makes_room_over_the_cap(self):
+        from zrb.runner.chat.chat_session_manager import ChatSessionManager
+
+        manager = ChatSessionManager(max_sessions=2)
+        older = await manager.create_session(session_id="older")
+        newer = await manager.create_session(session_id="newer")
+        older.last_activity -= 5
+        newer.last_activity -= 1
+
+        await manager.create_session(session_id="third")
+
+        assert sorted(manager.sessions) == ["newer", "third"]
+
+    @pytest.mark.asyncio
+    async def test_a_session_in_use_is_never_evicted(self):
+        from zrb.runner.chat.chat_session_manager import ChatSessionManager
+
+        manager = ChatSessionManager(max_sessions=1, session_idle_ttl_seconds=1)
+        running = await manager.create_session(session_id="running")
+        running.is_processing = True
+        running.last_activity -= 100
+
+        await manager.create_session(session_id="newcomer")
+        assert manager.has_session("running")
+
+        running.is_processing = False
+        running.active_streams = 1
+        await manager.create_session(session_id="another")
+        assert manager.has_session("running")
+
+        running.active_streams = 0
+        running.approval_channel = MagicMock()
+        running.approval_channel.has_pending_approvals.return_value = True
+        await manager.create_session(session_id="yet-another")
+        assert manager.has_session("running")
+
+    @pytest.mark.asyncio
+    async def test_an_evicted_session_is_cancelled_and_released(self):
+        from zrb.runner.chat.chat_session_manager import ChatSessionManager
+
+        manager = ChatSessionManager(session_idle_ttl_seconds=1)
+        stale = await manager.create_session(session_id="stale")
+        stale.task_coroutine = asyncio.create_task(asyncio.sleep(100))
+        stale.last_activity -= 10
+
+        await manager.create_session(session_id="fresh")
+
+        assert stale.task_coroutine.cancelled()
+
+    @pytest.mark.asyncio
+    async def test_an_unread_output_queue_keeps_only_the_newest_chunks(self):
+        from zrb.runner.chat import chat_session_manager as module
+
+        manager = module.ChatSessionManager()
+        session = await manager.create_session(session_id="unread")
+        total = module.OUTPUT_QUEUE_MAXSIZE + 5
+
+        for index in range(total):
+            await manager.broadcast("unread", f"chunk-{index}")
+
+        assert session.output_queue.qsize() == module.OUTPUT_QUEUE_MAXSIZE
+        assert session.output_queue.get_nowait()["text"] == "chunk-5"
+
+    @pytest.mark.asyncio
+    async def test_a_full_input_queue_refuses_more_input(self):
+        from zrb.runner.chat import chat_session_manager as module
+
+        manager = module.ChatSessionManager()
+        await manager.create_session(session_id="flooded")
+        for _ in range(module.INPUT_QUEUE_MAXSIZE):
+            await manager.send_input("flooded", "msg")
+
+        with pytest.raises(asyncio.QueueFull):
+            await manager.send_input("flooded", "one too many")
