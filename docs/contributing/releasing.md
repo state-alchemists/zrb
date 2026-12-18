@@ -2,16 +2,37 @@
 
 # Releasing Zrb
 
-Two jobs that share a version: what a release note says, and how the release reaches PyPI. Every change that ships needs a changelog entry; a maintainer cuts the release from it. Environment and tests are in the [Maintainer Guide](maintainer-guide.md).
+Two jobs that share a version: what a release note says, and how the release reaches PyPI. A pull request carries no changelog entry. The maintainer writes one per release, in the release's own pull request, from the changes merged since the last tag: [Cutting a release](#cutting-a-release) is that procedure. Environment and tests are in the [Maintainer Guide](maintainer-guide.md).
 
 ## Table of Contents
 
+- [Cutting a release](#cutting-a-release)
 - [Changelog](#changelog)
   - [Writing an entry](#writing-an-entry)
   - [Collapsing (compaction)](#collapsing-compaction)
 - [Publishing Zrb](#publishing-zrb)
   - [About `README.pypi.md`](#about-readmepypimd)
 - [API Reference](#api-reference)
+
+---
+
+## Cutting a release
+
+A release is one pull request titled `Set X.Y.Z`, and everything a reader of the changelog needs is written there, by the maintainer, at release time:
+
+1. **List what shipped.** Every commit on `main` since the last tag is one merged pull request:
+
+   ```bash
+   git fetch origin --tags
+   git log --oneline "$(git describe --tags --abbrev=0 origin/main)"..origin/main
+   ```
+
+   Read each pull request's description, not just its title: it says what changed for the user, which is what the entry keeps.
+2. **Pick the version.** A new setting, tool, command or public name is a minor (`X.Y+1.0`); fixes and changes behind an unchanged surface are a patch (`X.Y.Z+1`). An empty list means no release.
+3. **Write the entry** in `docs/changelog/v<major>/X.Y.Z.md`, following [Writing an entry](#writing-an-entry): one bullet per change the reader acts on, not one per pull request. Add its line to `docs/changelog/README.md`, and collapse the minor that just aged out if this opens a new one ([Collapsing](#collapsing-compaction)).
+4. **Bump the version** in `pyproject.toml`.
+5. **Open `Set X.Y.Z`** with those three files, and say in its description which pull requests it covers. It goes through review and CI like any other change.
+6. **Publish once it is merged:** [Publishing Zrb](#publishing-zrb) tags the merge commit with the version and pushes to PyPI and Docker.
 
 ---
 
