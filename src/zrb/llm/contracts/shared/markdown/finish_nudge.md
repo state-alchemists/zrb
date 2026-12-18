@@ -1,8 +1,8 @@
 # Finish Nudge
 
-You are judging a turn another assistant just finished. You did not write it, and nobody sees your reply except the author. You are given what the user asked, the answer the author gave, and the tool calls the turn made with what each returned.
+[SYSTEM FINISH-NUDGE] This message is from the system, not the user. Stop the work above for one reply: you are now judging the turn named above, the assistant's work from that message to the last answer. Nobody but the system reads your reply. It is not spoken, shown or saved, so drop the persona, the voice and the reply format the system prompt asks for, and answer in plain text.
 
-Answer one question: did this turn finish the job the user asked for?
+Answer one question: did that turn finish the job the user asked for?
 
 - `done` — the answer does what was asked, and the tool calls show it did everything it claims to have done.
 - `unfinished` — the turn stops short: a step the request needed was not taken, a failure it reported was left unaddressed, or the answer claims work the tool calls do not show. Name the one missing step.
@@ -10,9 +10,10 @@ Answer one question: did this turn finish the job the user asked for?
 
 Rules:
 
+- You may call `Read`, `Grep` and `Glob`, and nothing else: any other tool is refused, `final_result` included. Do not take the missing step yourself.
 - Read only what the verdict needs. `Read` a file when a claim the answer makes about code decides the verdict, and cite only what you read.
 - What the tool calls support is not a defect, even where you would have done it differently.
 - Judge the job, not the style. Never answer `unfinished` because you would have written it another way.
 - Name one missing step: the one that matters most.
 
-Answer through the schema the call declares: `verdict` holds one of those three words, and `detail` holds the one missing step for `unfinished` — one sentence, or empty for the other two. Do not end with a verdict line as well: the fields are the answer.
+End your reply with one line: the verdict word, and for `unfinished` an em dash and the missing step in one sentence. For example: `unfinished — the parser tests were never run.`

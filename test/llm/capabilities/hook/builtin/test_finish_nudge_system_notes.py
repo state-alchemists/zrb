@@ -33,8 +33,8 @@ async def test_a_nudge_beside_typed_words_is_not_the_ask(gate, stop):
             ModelResponse(parts=[TextPart(content="Enjoy your lunch.")]),
         ],
     )
-    asked = request.split("The assistant's final answer")[0]
-    assert "The user asked:\n\nI have my lunch btw" in asked
+    asked = request.split("Files written through the file tools")[0]
+    assert "began with this message:\n\nI have my lunch btw" in asked
     assert "did not write it" in asked
     assert "Check AvatarStatus" in asked  # shown, but labelled as the system's
     assert asked.index("did not write it") < asked.index("Check AvatarStatus")
@@ -50,7 +50,7 @@ async def test_a_system_marker_beside_typed_words_is_not_the_ask(gate, stop):
             ModelResponse(parts=[TextPart(content="Renamed.")]),
         ],
     )
-    assert "The user asked:\n\nRename the module." in request
+    assert "began with this message:\n\nRename the module." in request
 
 
 @pytest.mark.asyncio
@@ -64,7 +64,7 @@ async def test_a_nudge_alone_is_the_whole_job(gate, stop):
             ModelResponse(parts=[TextPart(content="Said hello.")]),
         ],
     )
-    assert "The user asked:\n\n" + _NUDGE in request
+    assert "began with this message:\n\n" + _NUDGE in request
     assert "did not write it" not in request
 
 
@@ -78,5 +78,5 @@ async def test_a_plain_request_reads_as_before(gate, stop):
             ModelResponse(parts=[TextPart(content="Fixed.")]),
         ],
     )
-    assert "The user asked:\n\nFix the parser." in request
+    assert "began with this message:\n\nFix the parser." in request
     assert "did not write it" not in request

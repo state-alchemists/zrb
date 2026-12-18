@@ -16,6 +16,8 @@ from zrb.llm.capabilities.hook.builtin.memory_reviewer import (
     create_memory_reviewer_hook_config,
 )
 
+from ..conftest import turn_snapshot
+
 
 def test_the_reviewer_reads_no_further_than_its_turn_could_write():
     read_paths = create_memory_reviewer_hook_config().config.read_paths
@@ -24,6 +26,6 @@ def test_the_reviewer_reads_no_further_than_its_turn_could_write():
 
 
 def test_the_judge_reads_no_further_than_its_turn_could_write():
-    read_paths = create_finish_nudge_hook_config().read_paths
+    read_paths = create_finish_nudge_hook_config(turn_snapshot()).read_paths
     assert read_paths
     assert os.path.realpath(os.getcwd()) in read_paths

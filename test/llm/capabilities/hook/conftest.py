@@ -6,10 +6,14 @@ from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
 import pytest
+from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
+from pydantic_ai.models import ModelRequestParameters
+from pydantic_ai.models.test import TestModel
 
 from zrb.llm.capabilities.hook.contracts.interface import HookResult
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.skill_frontmatter import reset_skill_hook_configs
+from zrb.llm.contracts.shared.request_fork import RequestSnapshot
 
 
 @pytest.fixture(autouse=True)
@@ -48,8 +52,6 @@ def _gate(
     delay=0.0,
     max_tracked_turns=64,
     configs=None,
-    fork=True,
-    model="",
 ):
     seen: list = []
     cancelled: list = []
@@ -78,8 +80,6 @@ def _gate(
         ),
     ):
         cfg.LLM_FINISH_NUDGE_ENABLED = enabled
-        cfg.LLM_FINISH_NUDGE_MODEL = model
-        cfg.LLM_FINISH_NUDGE_FORK = fork
         cfg.LLM_FINISH_NUDGE_TIMEOUT = timeout
         cfg.LLM_FINISH_NUDGE_MAX_TRACKED_TURNS = max_tracked_turns
         cfg.LOGGER = MagicMock()
@@ -96,7 +96,7 @@ async def _stop(
     nested_run=False,
     turn_id=None,
     queued_message=False,
-    last_request=None,
+    last_request="recorded",
 ):
     return await manager.execute_hooks(
         HookEvent.STOP,
@@ -109,7 +109,9 @@ async def _stop(
             "nested_run": nested_run,
             "turn_id": turn_id,
             "queued_message": queued_message,
-            "last_request": last_request,
+            "last_request": (
+                turn_snapshot() if last_request == "recorded" else last_request
+            ),
         },
         stop_hook_active=stop_hook_active,
     )
@@ -117,3 +119,15 @@ async def _stop(
 
 def _blocked(results) -> list:
     return [r for r in results if r.blocked or r.decision == "block"]
+
+
+def turn_snapshot() -> RequestSnapshot:
+    """A turn's last request as the runner records it, for the judge to fork."""
+    asked = ModelRequest(parts=[UserPromptPart(content="Fix the parser.")])
+    return RequestSnapshot(
+        model=TestModel(),
+        messages=(asked,),
+        response=ModelResponse(parts=[TextPart(content="The parser is fixed.")]),
+        model_settings=None,
+        parameters=ModelRequestParameters(),
+    )

@@ -72,8 +72,6 @@ class LLMContentMixin:
         self.DEFAULT_LLM_MEMORY_LOG_RETENTION_DAYS: str = "0"
         self.DEFAULT_LLM_MEMORY_LOCK_TIMEOUT: str = "30"
         self.DEFAULT_LLM_FINISH_NUDGE_ENABLED: str = "on"
-        self.DEFAULT_LLM_FINISH_NUDGE_MODEL: str = ""
-        self.DEFAULT_LLM_FINISH_NUDGE_FORK: str = "on"
         self.DEFAULT_LLM_FINISH_NUDGE_TIMEOUT: str = "45"
         self.DEFAULT_LLM_FINISH_NUDGE_MAX_TRACKED_TURNS: str = "64"
         self.DEFAULT_LLM_SHELL_JUDGE_ENABLED: str = "off"
@@ -342,26 +340,6 @@ class LLMContentMixin:
             "because a turn that announces the work instead of doing it is the "
             "failure the prompt alone has been observed not to prevent. Costs "
             "one judge run per turn."
-        ),
-    )
-
-    LLM_FINISH_NUDGE_MODEL = EnvField(
-        str,
-        doc=(
-            "Model for the finish-nudge judge. Empty uses the run's own model; a "
-            "different model shares fewer of the author's blind spots."
-        ),
-    )
-
-    LLM_FINISH_NUDGE_FORK = EnvField(
-        to_boolean,
-        serialize=on_off,
-        doc=(
-            "Let the finish-nudge judge continue the turn's last request instead "
-            "of reading a digest of it: the provider reads the conversation from "
-            "its cache, and the judge sees every tool result whole. Applies only "
-            "when the judge runs on the turn's own model. Off gives the judge a "
-            "fresh context and a digest, as before."
         ),
     )
 

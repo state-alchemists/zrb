@@ -12,9 +12,6 @@ from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 
 from zrb.config.config import CFG
-from zrb.llm.capabilities.hook.builtin.finish_nudge import (
-    create_finish_nudge_hook_config,
-)
 from zrb.llm.capabilities.hook.contracts.interface import HookContext
 from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
@@ -103,22 +100,6 @@ async def test_a_hook_file_hook_ignores_the_builtin_keys(monkeypatch):
     agent_cls = await _run_hook(config)
 
     assert agent_cls.call_args.kwargs["model"] == "file-model"
-    assert agent_cls.call_args.kwargs["model_settings"] == {"thinking": False}
-
-
-@pytest.mark.asyncio
-async def test_the_finish_nudge_judge_reads_its_own_keys(monkeypatch):
-    """The judge's config names itself, so its keys reach it; its own model
-    setting (`LLM_FINISH_NUDGE_MODEL`) is what the key falls back to."""
-    monkeypatch.setattr(CFG, "LLM_FINISH_NUDGE_MODEL", "judge-model", raising=False)
-    monkeypatch.delenv(f"{_PREFIX}_LLM_HOOK_FINISH_NUDGE_MODEL", raising=False)
-    agent_cls = await _run_hook(create_finish_nudge_hook_config())
-    assert agent_cls.call_args.kwargs["model"] == "judge-model"
-
-    monkeypatch.setenv(f"{_PREFIX}_LLM_HOOK_FINISH_NUDGE_MODEL", "cheaper-judge")
-    monkeypatch.setenv(f"{_PREFIX}_LLM_HOOK_FINISH_NUDGE_THINKING", "false")
-    agent_cls = await _run_hook(create_finish_nudge_hook_config())
-    assert agent_cls.call_args.kwargs["model"] == "cheaper-judge"
     assert agent_cls.call_args.kwargs["model_settings"] == {"thinking": False}
 
 

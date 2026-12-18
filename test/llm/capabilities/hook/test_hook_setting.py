@@ -35,20 +35,20 @@ def test_an_empty_model_key_is_unset(monkeypatch):
 
 
 def test_a_hooks_own_thinking_key_beats_its_config(monkeypatch):
-    monkeypatch.setenv(f"{_PREFIX}_LLM_HOOK_FINISH_NUDGE_THINKING", "low")
-    assert resolve_hook_thinking("finish-nudge", True) == "low"
+    monkeypatch.setenv(f"{_PREFIX}_LLM_HOOK_MEMORY_WEEK_THINKING", "low")
+    assert resolve_hook_thinking("memory-week", True) == "low"
 
 
 def test_thinking_off_in_the_key_is_a_value_not_an_absence(monkeypatch):
-    monkeypatch.setenv(f"{_PREFIX}_LLM_HOOK_FINISH_NUDGE_THINKING", "off")
-    assert resolve_hook_thinking("finish-nudge", True) is False
+    monkeypatch.setenv(f"{_PREFIX}_LLM_HOOK_MEMORY_WEEK_THINKING", "off")
+    assert resolve_hook_thinking("memory-week", True) is False
 
 
 def test_a_hooks_thinking_falls_back_to_its_config_then_to_nothing(monkeypatch):
-    monkeypatch.delenv(f"{_PREFIX}_LLM_HOOK_FINISH_NUDGE_THINKING", raising=False)
-    assert resolve_hook_thinking("finish-nudge", "high") == "high"
-    assert resolve_hook_thinking("finish-nudge", False) is False
-    assert resolve_hook_thinking("finish-nudge", None) is None
+    monkeypatch.delenv(f"{_PREFIX}_LLM_HOOK_MEMORY_WEEK_THINKING", raising=False)
+    assert resolve_hook_thinking("memory-week", "high") == "high"
+    assert resolve_hook_thinking("memory-week", False) is False
+    assert resolve_hook_thinking("memory-week", None) is None
 
 
 def test_a_hook_without_a_declared_key_reads_as_unset(monkeypatch):
