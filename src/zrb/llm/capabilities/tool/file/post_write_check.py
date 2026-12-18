@@ -11,14 +11,19 @@ that exists. A **resolution error** is about the file's surroundings: outside a
 project there is no import graph to resolve against, so ``Import
 "zrb.llm.capabilities.tool" could not be resolved`` describes ``/tmp`` rather than what was
 written, and would frame a correct write as a failed edit. Outside a project
-only those are dropped; everything else is kept, including a message this
-module does not recognise, because noise is recoverable and a hidden syntax
-error is not.
+those are dropped. Inside one, in Python, they count only on a line the write
+added: a server started without the project's interpreter cannot resolve any of
+its imports, and an edit that left those lines alone did not break them. Other
+languages keep them all, since a C `#include HEADER` can break when only the
+`#define` above it changed. Everything
+else is kept, including a message this module does not recognise, because
+noise is recoverable and a hidden syntax error is not.
 """
 
 from __future__ import annotations
 
 import ast
+import difflib
 import os
 from typing import NamedTuple
 
@@ -57,15 +62,25 @@ _PROJECT_DEPENDENT_PHRASES = (
 )
 
 
+# Where an import line resolves on its own text and the environment alone, so a
+# line the write kept cannot have been broken by it. Not C or C++: `#include
+# HEADER` resolves through a `#define` the write may have changed above it.
+_SELF_CONTAINED_IMPORT_SUFFIXES = (".py", ".pyi", ".pyw")
+
+
 class _LspDiagnostic(NamedTuple):
     line: int
     message: str
     code: str
 
 
-async def format_post_write_diagnostics(abs_path: str) -> str:
+async def format_post_write_diagnostics(
+    abs_path: str, previous_content: str | None = None
+) -> str:
     """A ``[DIAGNOSTIC]`` block when the edit introduced errors, else ``""``.
 
+    *previous_content* is the file before the write, or None for a new file;
+    a resolution error on a line it already held is not the write's doing.
     The ``[SYSTEM SUGGESTION]`` makes the model re-read before editing again
     rather than editing blind.
     """
@@ -73,8 +88,14 @@ async def format_post_write_diagnostics(abs_path: str) -> str:
         return ""
 
     lsp_errors = await _query_lsp_errors(abs_path)
-    if not lsp_manager.has_project_context(abs_path):
-        lsp_errors = [error for error in lsp_errors if not _is_project_dependent(error)]
+    untouched_lines = _untouched_lines(abs_path, previous_content)
+    is_in_project = lsp_manager.has_project_context(abs_path)
+    lsp_errors = [
+        error
+        for error in lsp_errors
+        if not _is_project_dependent(error)
+        or (is_in_project and error.line not in untouched_lines)
+    ]
     static_errors = _static_check_errors(abs_path)
     merged = [(error.line, error.message) for error in lsp_errors] + static_errors
     seen: set[tuple[int, str]] = set()
@@ -135,6 +156,32 @@ async def _query_lsp_errors(abs_path: str) -> list[_LspDiagnostic]:
         _LspDiagnostic(d.get("line", 1), d.get("message", ""), str(d.get("code") or ""))
         for d in diagnostics
     ]
+
+
+def _untouched_lines(abs_path: str, previous_content: str | None) -> set[int]:
+    """1-based numbers of the lines of *abs_path* a diff against *previous_content* keeps.
+
+    A diff rather than text membership: a second copy of an existing line is
+    one the write added. Lines are compared stripped, so a re-indented line
+    still counts as kept, and an edit above an import moves it without
+    touching it.
+    """
+    if not previous_content or not abs_path.endswith(_SELF_CONTAINED_IMPORT_SUFFIXES):
+        return set()
+    try:
+        with open(abs_path, "r", encoding="utf-8") as f:
+            current_lines = [line.strip() for line in f.read().splitlines()]
+    except (OSError, UnicodeDecodeError):
+        return set()
+    previous_lines = [line.strip() for line in previous_content.splitlines()]
+    matcher = difflib.SequenceMatcher(
+        None, previous_lines, current_lines, autojunk=False
+    )
+    return {
+        current_index + 1
+        for block in matcher.get_matching_blocks()
+        for current_index in range(block.b, block.b + block.size)
+    }
 
 
 def _is_project_dependent(diagnostic: _LspDiagnostic) -> bool:
