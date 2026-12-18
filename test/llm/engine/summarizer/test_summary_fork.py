@@ -9,7 +9,7 @@ import pytest
 from pydantic_ai.messages import ModelRequest, UserPromptPart
 
 from zrb.config.config import CFG
-from zrb.llm.contracts.shared.request_fork import RecordRequest, remember_request
+from zrb.llm.contracts.shared.request_snapshot import RecordRequest, remember_request
 from zrb.llm.engine.agent.common import create_agent
 from zrb.llm.engine.summarizer.history_summarizer import (
     create_summarizer_history_processor,

@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
     from pydantic_ai.models import Model
 
-    from zrb.llm.contracts.shared.request_fork import RequestSnapshot
+    from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
     from zrb.llm.engine.agent.types import ModelMessage
 else:
     ModelMessage = Any
@@ -350,7 +350,7 @@ def find_compaction_fork(
     """
     # lazy: heavy third-party — the snapshot registry loads pydantic-ai, which a
     # module imported at CLI start should not pay for.
-    from zrb.llm.contracts.shared.request_fork import (
+    from zrb.llm.contracts.shared.request_snapshot import (
         describe_fork_mismatch,
         find_request_for,
     )

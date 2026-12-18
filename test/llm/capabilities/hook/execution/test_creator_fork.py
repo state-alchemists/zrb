@@ -8,7 +8,7 @@ prefix the hook must resend unchanged.
 import pytest
 
 from zrb.llm.capabilities.hook.execution.creator import run_llm_hook
-from zrb.llm.contracts.shared.request_fork import RecordRequest
+from zrb.llm.contracts.shared.request_snapshot import RecordRequest
 from zrb.llm.engine.agent.common import create_agent
 
 

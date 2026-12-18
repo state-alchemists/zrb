@@ -15,7 +15,7 @@ from zrb.llm.engine.agent.run.history_utils import TurnPruneFloor
 if TYPE_CHECKING:
     from pydantic_ai import DeferredToolResults
 
-    from zrb.llm.contracts.shared.request_fork import RequestSnapshot
+    from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
     from zrb.llm.contracts.shared.usage_log import ContextComposition, RoundBudget
     from zrb.llm.engine.agent.run.typing_aliases import History, PromptMessage
 

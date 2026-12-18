@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from pydantic_ai.models import Model
 
     from zrb.llm.capabilities.hook.contracts.interface import HookContext
-    from zrb.llm.contracts.shared.request_fork import RequestSnapshot
+    from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
     from zrb.llm.contracts.util.history_formatter import TranscriptPolicy
 
 

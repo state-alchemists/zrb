@@ -24,7 +24,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.models.test import TestModel
 
-from zrb.llm.contracts.shared.request_fork import (
+from zrb.llm.contracts.shared.request_snapshot import (
     ForkRequest,
     RecordRequest,
     RequestSnapshot,

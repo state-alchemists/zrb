@@ -44,7 +44,7 @@ from zrb.llm.contracts.shared.prompt_text import get_prompt
 
 if TYPE_CHECKING:
     from zrb.llm.capabilities.hook.manager import HookManager
-    from zrb.llm.contracts.shared.request_fork import RequestSnapshot
+    from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
     from zrb.llm.engine.agent.types import ToolCallPart
 
 _NAME = "finish-nudge"
@@ -328,7 +328,7 @@ def _turn_request_to_fork(payload: dict[str, object]) -> "RequestSnapshot | None
     passes it.
     """
     # lazy: heavy third-party — the snapshot type loads pydantic-ai.
-    from zrb.llm.contracts.shared.request_fork import RequestSnapshot
+    from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
 
     snapshot = payload.get("last_request")
     if not isinstance(snapshot, RequestSnapshot):

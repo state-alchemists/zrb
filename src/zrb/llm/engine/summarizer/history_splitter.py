@@ -2,7 +2,7 @@
 
 `split_history` keeps the newest turns that fit a tail budget, preferring a turn
 boundary that does not cost too much of it, and hands back the two lists.
-Summarizing either half is `chunk_processor.py`'s.
+Summarizing the half that is dropped is `history_summarizer/summary_flow.py`'s.
 """
 
 import math
