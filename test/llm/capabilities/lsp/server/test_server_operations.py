@@ -105,6 +105,37 @@ async def test_did_open_skips_already_open_file(lsp_server):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "file_name, language_id",
+    [
+        ("Card.jsx", "javascriptreact"),
+        ("Card.tsx", "typescriptreact"),
+        ("card.js", "javascript"),
+        ("card.ts", "typescript"),
+    ],
+)
+async def test_did_open_names_the_language_of_the_extension(
+    tmp_path, file_name, language_id
+):
+    config = LSPServerConfig(
+        name="typescript-language-server",
+        command=["typescript-language-server", "--stdio"],
+        language_ids=["typescript", "javascript", "typescriptreact", "javascriptreact"],
+        file_extensions=[".ts", ".tsx", ".js", ".jsx"],
+    )
+    server = LSPServer(config=config, root_path=str(tmp_path))
+    target = tmp_path / file_name
+    target.write_text("export const x = 1;\n")
+    server.initialized = True
+    server.writer = MagicMock()
+    server.writer.drain = AsyncMock()
+    await server.did_open_text_document(str(target))
+    frame = server.writer.write.call_args.args[0].decode()
+    message = json.loads(frame.split("\r\n\r\n", 1)[1])
+    assert message["params"]["textDocument"]["languageId"] == language_id
+
+
+@pytest.mark.asyncio
 async def test_did_change_requires_initialized(lsp_server):
     await lsp_server.did_change_text_document("/x.py")
     assert lsp_server.open_files == set()

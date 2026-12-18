@@ -19,10 +19,27 @@ def test_matches_file():
     assert config.matches_file("no_extension") is False
 
 
+def test_language_id_for_falls_back_to_the_first_declared():
+    config = LSPServerConfig(
+        name="test_server",
+        command=["test_server"],
+        language_ids=["testlang"],
+        file_extensions=[".jsx"],
+    )
+    assert config.language_id_for("Card.jsx") == "testlang"
+    empty = LSPServerConfig(
+        name="empty", command=["empty"], language_ids=[], file_extensions=[".x"]
+    )
+    assert empty.language_id_for("a.x") is None
+
+
 def test_detect_language_from_file():
     assert detect_language_from_file("script.py") == "python"
     assert detect_language_from_file("main.go") == "go"
     assert detect_language_from_file("index.ts") == "typescript"
+    assert detect_language_from_file("Card.jsx") == "javascriptreact"
+    assert detect_language_from_file("Card.tsx") == "typescriptreact"
+    assert detect_language_from_file("main.cpp") == "cpp"
     assert detect_language_from_file("unknown.ext") is None
     assert detect_language_from_file("no_extension") is None
 

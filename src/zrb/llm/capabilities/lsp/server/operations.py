@@ -90,7 +90,7 @@ class LSPServerOperations:
         except Exception:
             return
         language_id = (
-            (self.config.language_ids[0] if self.config.language_ids else None)
+            self.config.language_id_for(file_path)
             or detect_language_from_file(file_path)
             or "plaintext"
         )
