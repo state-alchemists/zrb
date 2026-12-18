@@ -123,7 +123,10 @@ async def _do_agent_run(
     from pydantic_ai import UsageLimits
 
     # lazy: heavy third-party — the recorder is a pydantic-ai capability.
-    from zrb.llm.contracts.shared.request_fork import RecordRequest, remember_request
+    from zrb.llm.contracts.shared.request_snapshot import (
+        RecordRequest,
+        remember_request,
+    )
 
     recorder = RecordRequest()
     try:

@@ -29,7 +29,7 @@ from zrb.util.markdown import create_markdown_section
 if TYPE_CHECKING:
     from pydantic_ai import Agent
 
-    from zrb.llm.contracts.shared.request_fork import RequestSnapshot
+    from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
     from zrb.llm.engine.agent.types import ModelMessage
 else:
     ModelMessage = Any

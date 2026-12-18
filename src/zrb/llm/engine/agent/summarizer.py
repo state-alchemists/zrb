@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from pydantic_ai import Agent
     from pydantic_ai.models import Model
 
-    from zrb.llm.contracts.shared.request_fork import RequestSnapshot
+    from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
 
 
 #: Added to the refusal of a tool call a forked summarizer makes: the turn's
@@ -82,7 +82,7 @@ def create_forked_summarizer_agent(
     holds no tools, so a call to one of the conversation's is refused.
     """
     # lazy: heavy third-party — the fork is a pydantic-ai capability.
-    from zrb.llm.contracts.shared.request_fork import ForkRequest
+    from zrb.llm.contracts.shared.request_snapshot import ForkRequest
 
     return create_agent(
         model=model,

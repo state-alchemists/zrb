@@ -30,7 +30,7 @@ from zrb.util.cli.style import stylize_error
 if TYPE_CHECKING:
     from pydantic_ai.models import Model
 
-    from zrb.llm.contracts.shared.request_fork import RequestSnapshot
+    from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
 
 
 async def _run_agent_with_retry(

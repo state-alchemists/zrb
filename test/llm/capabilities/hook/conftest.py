@@ -13,7 +13,7 @@ from pydantic_ai.models.test import TestModel
 from zrb.llm.capabilities.hook.contracts.interface import HookResult
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.skill_frontmatter import reset_skill_hook_configs
-from zrb.llm.contracts.shared.request_fork import RequestSnapshot
+from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
 
 
 @pytest.fixture(autouse=True)

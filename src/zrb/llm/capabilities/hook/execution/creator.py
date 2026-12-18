@@ -56,7 +56,7 @@ from zrb.llm.contracts.shared.usage_log import (
 if TYPE_CHECKING:
     from pydantic_ai.models import Model
 
-    from zrb.llm.contracts.shared.request_fork import RequestSnapshot
+    from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -456,7 +456,7 @@ async def run_llm_hook(
         capabilities = []
         if fork is not None:
             # lazy: heavy third-party — pydantic_ai's capability base.
-            from zrb.llm.contracts.shared.request_fork import (
+            from zrb.llm.contracts.shared.request_snapshot import (
                 ForkRequest,
                 describe_fork_mismatch,
             )

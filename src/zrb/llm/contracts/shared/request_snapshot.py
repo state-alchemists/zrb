@@ -1,4 +1,4 @@
-"""Fork a turn's last model request, so a side agent reads it from the provider's cache.
+"""Record a turn's last model request, so a side agent reads it from the provider's cache.
 
 A provider caches the leading bytes of a request: system prompt, then tool
 definitions, then messages (ADR-0042). A hook or the summarizer that rebuilds the
