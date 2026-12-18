@@ -15,6 +15,7 @@ from zrb.llm.engine.agent.run.history_utils import TurnPruneFloor
 if TYPE_CHECKING:
     from pydantic_ai import DeferredToolResults
 
+    from zrb.llm.contracts.shared.request_fork import RequestSnapshot
     from zrb.llm.contracts.shared.usage_log import ContextComposition, RoundBudget
     from zrb.llm.engine.agent.run.typing_aliases import History, PromptMessage
 
@@ -63,6 +64,10 @@ class TurnCursor:
     # `turn_started_at`, and a diary paragraph needs it: the hook fires at the
     # turn's end, and an end-only clock dates a request made at nine to ten.
     started_at: datetime = field(default_factory=lambda: datetime.now().astimezone())
+    # The last model request this turn sent and the response it got, for a side
+    # agent to fork so it reads the turn from the provider's cache (ADR-0155).
+    # Rounds overwrite it; a round that failed keeps the last one answered.
+    last_request: "RequestSnapshot | None" = field(default=None, repr=False)
     # How many request rows this turn has written, so the next round numbers its
     # own from where the last one stopped — a retried round included
     # (`request_log.record_round_requests`).

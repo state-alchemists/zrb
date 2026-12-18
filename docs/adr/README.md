@@ -118,6 +118,7 @@ Delete a record when its decision no longer applies anywhere — do not leave a 
 - **ADR-0142** — [A usage line names the call that spent it](adr-0142.md)
 - **ADR-0143** — [One usage line per request, with its reason and a digest of its prompt](adr-0143.md)
 - **ADR-0153** — [A usage line names the hook that spent it](adr-0153.md)
+- **ADR-0155** — [A side agent forks the turn's last request, so it reads the conversation from cache](adr-0155.md)
 
 ### Prompt
 
