@@ -12,12 +12,12 @@ from zrb.llm.presentation.speech.backend.any_speech_backend import (
     SpeechMadeNoAudio,
     SpeechServiceStopped,
 )
+from zrb.llm.presentation.speech.backend.pipecat.tts import TTSPipeline
 from zrb.llm.presentation.voice.manager import tts_manager
 from zrb.llm.presentation.voice.registry import tts_registry
 
 if TYPE_CHECKING:
     from zrb.llm.presentation.speech.backend.audio import SpeechAudio
-    from zrb.llm.presentation.speech.backend.pipecat.tts import TTSPipeline
     from zrb.llm.presentation.speech.backend.utterance import Utterance
     from zrb.llm.presentation.speech.config import SpeechConfig
 
@@ -137,9 +137,6 @@ class PipecatSpeechBackend(AnySpeechBackend):
             self._starting.release()
 
     def _start_pipeline(self) -> "TTSPipeline":
-        # lazy: circular — defer the pipeline import until first use.
-        from zrb.llm.presentation.speech.backend.pipecat.tts import TTSPipeline
-
         service = tts_manager.create_service(self._service_name, self._config)
         pipeline = TTSPipeline.start(service)
         with self._state:

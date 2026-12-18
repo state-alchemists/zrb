@@ -45,6 +45,7 @@ from zrb.llm.capabilities.tool.shell.command.process import (
 )
 from zrb.llm.contracts.shared.agent_state import get_current_ui
 from zrb.llm.contracts.shared.ambient_state import get_current_chat_session_id
+from zrb.llm.contracts.shared.in_flight_work import register_in_flight_checker
 from zrb.llm.contracts.shared.input_source import BACKGROUND_INPUT
 from zrb.llm.contracts.shared.shell_cut import (
     WaitEnding,
@@ -688,6 +689,14 @@ atexit.register(_registry.force_kill_all)
 
 def get_shell_background_registry() -> _ShellBackgroundRegistry:
     return _registry
+
+
+register_in_flight_checker(
+    "shell_background",
+    lambda: get_shell_background_registry().has_live_process(
+        get_current_chat_session_id()
+    ),
+)
 
 
 def _unknown_handle_message(handle: str) -> str:

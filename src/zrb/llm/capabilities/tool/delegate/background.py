@@ -29,6 +29,7 @@ from zrb.llm.contracts.shared.ambient_state import (
     get_current_tool_session,
     get_session_ownership_key,
 )
+from zrb.llm.contracts.shared.in_flight_work import register_in_flight_checker
 from zrb.llm.contracts.shared.shell_cut import (
     WaitEnding,
     interrupted_notice,
@@ -218,6 +219,14 @@ _registry = _BackgroundRegistry()
 def get_background_registry() -> _BackgroundRegistry:
     """Public accessor for the background-delegation registry."""
     return _registry
+
+
+register_in_flight_checker(
+    "delegate_background",
+    lambda: get_background_registry().has_live_handle(
+        get_session_ownership_key(get_current_tool_session())
+    ),
+)
 
 
 # A ContextVar isolates sessions: each chat session runs its own asyncio task.

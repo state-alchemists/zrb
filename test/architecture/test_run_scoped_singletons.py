@@ -62,7 +62,7 @@ def test_no_module_fires_hooks_straight_on_the_singleton():
 
 def test_no_agent_tool_imports_the_singleton_limiter():
     offenders = []
-    for path in sorted((SRC / "llm" / "tool").rglob("*.py")):
+    for path in sorted((SRC / "llm" / "capabilities" / "tool").rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if (

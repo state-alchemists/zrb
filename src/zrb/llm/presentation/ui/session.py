@@ -13,7 +13,12 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
+from zrb.config.config import CFG
 from zrb.llm.contracts.shared.feature_config import bound_session_ui
+from zrb.llm.orchestration.custom_command.message_expansion import (
+    expand_message,
+    is_action_command,
+)
 from zrb.llm.orchestration.custom_command.resolver import (
     resolve_custom_commands,
     run_custom_command,
@@ -53,16 +58,6 @@ async def run_interactive_session(
 
     Returns the UI's last output, which is what the command line exits with.
     """
-    # lazy: circular — `task/chat/execution.py` imports `ui/fallback/resolution`
-    # for `resolve_ui`, so a module-level import back into `task/` closes the
-    # package cycle (test_circular_import_allowlist.py). Both helpers are
-    # needed once per session, not when this module loads.
-    from zrb.llm.orchestration.task.chat.message_expansion import (
-        expand_message,
-        is_action_command,
-    )
-    from zrb.llm.orchestration.task.chat.persistence import replay_conversation
-
     resolved_custom_commands = resolve_custom_commands(llm_chat_task.custom_commands)
     # An action may need the UI (`/photo` attaches to it), which does not
     # exist yet: run it once the UI does.
@@ -94,7 +89,7 @@ async def run_interactive_session(
         else:
             resolved_uis.append(factory_ui)
 
-    default_ui_kwargs = _build_default_ui_kwargs(
+    default_ui_kwargs = _create_default_ui_kwargs(
         llm_chat_task,
         ctx=ctx,
         llm_task_core=llm_task_core,
@@ -135,7 +130,30 @@ async def run_interactive_session(
     return last_output
 
 
-def _build_default_ui_kwargs(
+def replay_conversation(
+    ui: "AnyUI", history_manager: "AnyHistoryManager", conversation_name: str
+) -> None:
+    """Put a stored conversation on screen; a missing one is not an error.
+
+    The UI replays it through `replay_history`; a UI that does not override that
+    writes a plain text dump.
+    """
+    if not conversation_name:
+        return
+    try:
+        history = history_manager.load(conversation_name)
+        if not history:
+            return
+        ui.display.replay_history(history)
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        CFG.LOGGER.warning(
+            f"Failed to load history for session {conversation_name}: {e}"
+        )
+
+
+def _create_default_ui_kwargs(
     llm_chat_task: "LLMChatTask",
     *,
     ctx: "AnyContext",

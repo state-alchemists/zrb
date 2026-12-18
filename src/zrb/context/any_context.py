@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from typing import TextIO
 
 from zrb.context.any_shared_context import AnySharedContext
+from zrb.util.load import register_load_error_printer
 
 
 class AnyContext(AnySharedContext):
@@ -172,3 +173,6 @@ def zrb_print(
         ctx.print(*values, sep=sep, end=end, file=file, flush=flush, plain=plain)
         return
     print(*values, sep=sep, end=end, file=file, flush=flush)
+
+
+register_load_error_printer(lambda message: zrb_print(message, plain=True))

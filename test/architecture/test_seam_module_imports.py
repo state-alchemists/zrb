@@ -24,6 +24,7 @@ LLM = pathlib.Path(__file__).parents[2] / "src" / "zrb" / "llm"
 SEAMS: dict[str, str] = {
     "contracts/shared/agent_runner.py": "zrb.llm.engine.agent",
     "contracts/shared/delegation_api.py": "zrb.llm.orchestration.subagent",
+    "contracts/shared/in_flight_work.py": "zrb.llm.capabilities.tool",
 }
 
 

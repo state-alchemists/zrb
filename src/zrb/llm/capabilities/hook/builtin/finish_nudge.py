@@ -29,17 +29,14 @@ from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig, HookConf
 from zrb.llm.capabilities.hook.contracts.types import HookEvent, HookType
 from zrb.llm.capabilities.sandbox.policy import resolved_writable_roots
 from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
-from zrb.llm.contracts.shared.ambient_state import (
-    get_current_chat_session_id,
-    get_current_tool_session,
-    get_session_ownership_key,
-)
+from zrb.llm.contracts.shared.ambient_state import get_current_tool_session
 from zrb.llm.contracts.shared.goal_store import (
     GOAL_TOOL_NAMES,
     Goal,
     goal_manager,
     goal_text_line,
 )
+from zrb.llm.contracts.shared.in_flight_work import has_in_flight_work
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 
 if TYPE_CHECKING:
@@ -152,18 +149,7 @@ def _is_work_in_flight(payload: dict[str, object]) -> bool:
     """
     if payload.get("queued_message"):
         return True
-    # lazy: heavy — a Stop hook runs on every turn, and these two registries
-    # pull the background-tool stack with them; a turn with nothing in flight
-    # should not pay for the import.
-    from zrb.llm.capabilities.tool.delegate.background import get_background_registry
-    from zrb.llm.capabilities.tool.shell.background.registry import (
-        get_shell_background_registry,
-    )
-
-    if get_shell_background_registry().has_live_process(get_current_chat_session_id()):
-        return True
-    owner = get_session_ownership_key(get_current_tool_session())
-    return get_background_registry().has_live_handle(owner)
+    return has_in_flight_work()
 
 
 def _block_for_open_goal(payload: dict[str, object]) -> HookResult | None:

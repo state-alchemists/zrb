@@ -22,18 +22,6 @@ SRC = REPO_ROOT / "src" / "zrb"
 
 # Relative path -> expected `# lazy: circular` count; additions need reasons.
 CIRCULAR_IMPORT_ALLOWLIST: dict[str, int] = {
-    # Pipecat and its re-exporting backend package form a genuine cycle; defer the
-    # backend half where the pipeline is built.
-    "llm/presentation/speech/backend/pipecat/backend.py": 1,
-    # zrb.llm.engine.agent is a lazy facade; its registration adapter resolves
-    # engine pieces on first call to avoid pulling pydantic_ai at import time.
-    "llm/engine/agent/__init__.py": 2,
-    # The interactive session loop reads the typed message and puts the stored
-    # conversation back on screen. `orchestration/task/chat/execution.py` imports
-    # `presentation/ui/fallback/resolution.py` for `resolve_ui`, so importing the
-    # task package back at module level would make the two packages import each
-    # other; the helpers are needed once per session instead.
-    "llm/presentation/ui/session.py": 1,
     # The page transport answers where this session's voice is, so the microphone,
     # speaker and text box packages ask it — and the built-in transport it falls
     # back to is built from those same three classes. Deferred at the one place
@@ -64,12 +52,7 @@ def test_circular_import_workarounds_match_the_allowlist():
 
 # Package pairs allowed to import each other at runtime (imports under
 # `TYPE_CHECKING` or inside a function excluded); additions need reasons.
-PACKAGE_CYCLE_ALLOWLIST: set[frozenset[str]] = {
-    # `util/load.py` reports a failed user-code load through `zrb_print`, which
-    # routes to the running task's context; that context state is owned by
-    # `zrb.context`, not by a helper package.
-    frozenset({"zrb.context", "zrb.util"}),
-}
+PACKAGE_CYCLE_ALLOWLIST: set[frozenset[str]] = set()
 
 
 def _package_of(module: str) -> str:
