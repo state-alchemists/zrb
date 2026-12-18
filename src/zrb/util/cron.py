@@ -50,29 +50,6 @@ def parse_cron_field(field: str, min_value: int, max_value: int):
     return values
 
 
-def _parse_cron_range(
-    part: str, field: str, min_value: int, max_value: int
-) -> tuple[int, int]:
-    """`start-end` bounds checked; a reversed range is an error, not an empty set."""
-    start, end = map(int, part.split("-"))
-    _check_cron_value(start, field, min_value, max_value)
-    _check_cron_value(end, field, min_value, max_value)
-    if start > end:
-        raise ValueError(
-            f"Cron field '{field}' has a reversed range '{part}' "
-            f"(start must not be greater than end)"
-        )
-    return start, end
-
-
-def _check_cron_value(value: int, field: str, min_value: int, max_value: int) -> None:
-    if value < min_value or value > max_value:
-        raise ValueError(
-            f"Cron field '{field}' has out-of-range value {value} "
-            f"(allowed: {min_value}-{max_value})"
-        )
-
-
 def _is_yearly(dt: datetime.datetime) -> bool:
     return (dt.month, dt.day, dt.hour, dt.minute) == (1, 1, 0, 0)
 
@@ -163,3 +140,26 @@ def match_cron(cron_pattern: str, dt: datetime.datetime):
     return (
         dt.minute in minutes and dt.hour in hours and dt.month in months and day_match
     )
+
+
+def _parse_cron_range(
+    part: str, field: str, min_value: int, max_value: int
+) -> tuple[int, int]:
+    """`start-end` bounds checked; a reversed range is an error, not an empty set."""
+    start, end = map(int, part.split("-"))
+    _check_cron_value(start, field, min_value, max_value)
+    _check_cron_value(end, field, min_value, max_value)
+    if start > end:
+        raise ValueError(
+            f"Cron field '{field}' has a reversed range '{part}' "
+            f"(start must not be greater than end)"
+        )
+    return start, end
+
+
+def _check_cron_value(value: int, field: str, min_value: int, max_value: int) -> None:
+    if value < min_value or value > max_value:
+        raise ValueError(
+            f"Cron field '{field}' has out-of-range value {value} "
+            f"(allowed: {min_value}-{max_value})"
+        )

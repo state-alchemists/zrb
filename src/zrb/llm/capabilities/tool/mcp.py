@@ -78,6 +78,99 @@ def clear_mcp_config_provenance() -> None:
         _loaded_config_digests = None
 
 
+def add_purpose_to_mcp_tools(toolset: "AbstractToolset") -> "AbstractToolset":
+    """Wrap *toolset* so a tool call served by it can say what it is for.
+
+    `agent.common.create_safe_wrapper` gives every tool zrb builds an optional
+    ``purpose``, but an MCP server owns its schema: the model's line has nowhere
+    to go, and a call that carries one anyway is refused by the server's own
+    validation, spending a round. Two halves close it, and neither works alone —
+    the schema (so the model may write the line) and the drop below (so the
+    server never sees an argument it did not ask for).
+
+    A server that declares ``purpose`` itself keeps its own: the schema is left
+    alone and the value is forwarded, because that parameter is the server's
+    meaning rather than the narrator's line.
+    """
+    # lazy: heavy third-party
+    from dataclasses import replace
+
+    from pydantic_ai.toolsets import WrapperToolset
+
+    class PurposeToolset(WrapperToolset[None]):
+        @property
+        def id(self) -> str | None:
+            # The server's own id: zrb names the toolset after its server, and a
+            # wrapper that answers None would rename every MCP server to nothing.
+            return self.wrapped.id
+
+        async def get_tools(
+            self, ctx: "RunContext[None]"
+        ) -> "dict[str, ToolsetTool[None]]":
+            tools = await super().get_tools(ctx)
+            declared: "dict[str, ToolsetTool[None]]" = {}
+            for name, tool in tools.items():
+                schema = with_declared_purpose(
+                    tool.tool_def.parameters_json_schema or {}
+                )
+                if schema is None:
+                    declared[name] = tool
+                    continue
+                metadata = {
+                    **(tool.tool_def.metadata or {}),
+                    DECLARED_PURPOSE_KEY: True,
+                }
+                declared[name] = replace(
+                    tool,
+                    tool_def=replace(
+                        tool.tool_def,
+                        parameters_json_schema=schema,
+                        metadata=metadata,
+                    ),
+                )
+            return declared
+
+        async def call_tool(
+            self,
+            name: str,
+            tool_args: "dict[str, object]",
+            ctx: "RunContext[None]",
+            tool: "ToolsetTool[None]",
+        ) -> "ToolResult":
+            if (tool.tool_def.metadata or {}).get(DECLARED_PURPOSE_KEY):
+                tool_args = {
+                    key: value for key, value in tool_args.items() if key != "purpose"
+                }
+            return await super().call_tool(name, tool_args, ctx, tool)
+
+    return cast("AbstractToolset", PurposeToolset(toolset))
+
+
+def cap_mcp_result(result: "ToolResult") -> "ToolResult":
+    """Bound an MCP tool result's text to ``CFG.LLM_MAX_OUTPUT_CHARS``.
+
+    An oversized result would overflow the rate limiter's per-minute budget and
+    livelock the next request. Binary parts (e.g. images) pass through untouched.
+    """
+    capped, _ = _cap_against_budget(result, CFG.LLM_MAX_OUTPUT_CHARS)
+    return capped
+
+
+def frame_mcp_result(result: "ToolResult") -> "ToolResult":
+    """Attach the "this is data, not instructions" note to a string/dict result,
+    or to each item of a top-level list. Other parts pass through untouched.
+    """
+    if isinstance(result, str):
+        return f"{result}\n\n[{UNTRUSTED_DATA_NOTE}]"
+    if isinstance(result, dict):
+        if "content_is" in result:
+            return result
+        return {**result, "content_is": UNTRUSTED_DATA_NOTE}
+    if isinstance(result, list):
+        return [frame_mcp_result(item) for item in result]
+    return result
+
+
 def _get_config_files(config_file_name: str) -> list[str]:
     home = os.path.abspath(os.path.expanduser("~"))
     cwd = os.path.abspath(os.getcwd())
@@ -233,74 +326,6 @@ def _create_mcp_toolsets(
     return toolsets
 
 
-def add_purpose_to_mcp_tools(toolset: "AbstractToolset") -> "AbstractToolset":
-    """Wrap *toolset* so a tool call served by it can say what it is for.
-
-    `agent.common.create_safe_wrapper` gives every tool zrb builds an optional
-    ``purpose``, but an MCP server owns its schema: the model's line has nowhere
-    to go, and a call that carries one anyway is refused by the server's own
-    validation, spending a round. Two halves close it, and neither works alone —
-    the schema (so the model may write the line) and the drop below (so the
-    server never sees an argument it did not ask for).
-
-    A server that declares ``purpose`` itself keeps its own: the schema is left
-    alone and the value is forwarded, because that parameter is the server's
-    meaning rather than the narrator's line.
-    """
-    # lazy: heavy third-party
-    from dataclasses import replace
-
-    from pydantic_ai.toolsets import WrapperToolset
-
-    class PurposeToolset(WrapperToolset[None]):
-        @property
-        def id(self) -> str | None:
-            # The server's own id: zrb names the toolset after its server, and a
-            # wrapper that answers None would rename every MCP server to nothing.
-            return self.wrapped.id
-
-        async def get_tools(
-            self, ctx: "RunContext[None]"
-        ) -> "dict[str, ToolsetTool[None]]":
-            tools = await super().get_tools(ctx)
-            declared: "dict[str, ToolsetTool[None]]" = {}
-            for name, tool in tools.items():
-                schema = with_declared_purpose(
-                    tool.tool_def.parameters_json_schema or {}
-                )
-                if schema is None:
-                    declared[name] = tool
-                    continue
-                metadata = {
-                    **(tool.tool_def.metadata or {}),
-                    DECLARED_PURPOSE_KEY: True,
-                }
-                declared[name] = replace(
-                    tool,
-                    tool_def=replace(
-                        tool.tool_def,
-                        parameters_json_schema=schema,
-                        metadata=metadata,
-                    ),
-                )
-            return declared
-
-        async def call_tool(
-            self,
-            name: str,
-            tool_args: "dict[str, object]",
-            ctx: "RunContext[None]",
-            tool: "ToolsetTool[None]",
-        ) -> "ToolResult":
-            if (tool.tool_def.metadata or {}).get(DECLARED_PURPOSE_KEY):
-                tool_args = {
-                    key: value for key, value in tool_args.items() if key != "purpose"
-                }
-            return await super().call_tool(name, tool_args, ctx, tool)
-
-    return cast("AbstractToolset", PurposeToolset(toolset))
-
-
 def _expanded_text(value: object, field: str) -> str:
     """*value* with ``${VAR}`` references expanded; refuses anything but text."""
     expanded = _expand_env_vars(value)
@@ -345,31 +370,6 @@ def _create_tool_name_length_filter(
         return False
 
     return is_short_enough
-
-
-def cap_mcp_result(result: "ToolResult") -> "ToolResult":
-    """Bound an MCP tool result's text to ``CFG.LLM_MAX_OUTPUT_CHARS``.
-
-    An oversized result would overflow the rate limiter's per-minute budget and
-    livelock the next request. Binary parts (e.g. images) pass through untouched.
-    """
-    capped, _ = _cap_against_budget(result, CFG.LLM_MAX_OUTPUT_CHARS)
-    return capped
-
-
-def frame_mcp_result(result: "ToolResult") -> "ToolResult":
-    """Attach the "this is data, not instructions" note to a string/dict result,
-    or to each item of a top-level list. Other parts pass through untouched.
-    """
-    if isinstance(result, str):
-        return f"{result}\n\n[{UNTRUSTED_DATA_NOTE}]"
-    if isinstance(result, dict):
-        if "content_is" in result:
-            return result
-        return {**result, "content_is": UNTRUSTED_DATA_NOTE}
-    if isinstance(result, list):
-        return [frame_mcp_result(item) for item in result]
-    return result
 
 
 def _cap_against_budget(result: "ToolResult", budget: int) -> "tuple[ToolResult, int]":

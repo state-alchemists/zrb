@@ -110,6 +110,31 @@ async def run_on_hosts(
     return list(await asyncio.gather(*(run_one(h) for h in hosts)))
 
 
+def create_probe_script(targets: Sequence[Target]) -> str:
+    """Script printing `<index> <status>` per target.
+
+    Status is `ok`, an HTTP code, `refused`, `timeout`, `dns`, `fail` or `n/a`.
+    """
+    lines = [_PROBE_FUNCTIONS]
+    for i, target in enumerate(targets):
+        if target.kind == "http":
+            probe = f"probe_http {shlex.quote(target.get_url())}"
+        else:
+            probe = f"probe_tcp {shlex.quote(target.host)} {target.port}"
+        lines.append(f'echo "{i} $({probe})"')
+    return "\n".join(lines)
+
+
+def parse_probe_output(output: str, count: int) -> list[str]:
+    """Statuses by target index; a target the host never reported is `error`."""
+    statuses = ["error"] * count
+    for line in output.splitlines():
+        index, _, status = line.strip().partition(" ")
+        if status and _is_target_index(index, count):
+            statuses[int(index)] = status
+    return statuses
+
+
 async def _run_on_host(
     host: Host, script: str, timeout: float, posix_only: bool
 ) -> HostResult:
@@ -144,31 +169,6 @@ async def _run_on_host(
     streams = [result.output] if return_code == 0 else [result.output, result.error]
     output = "\n".join(text for text in streams if text)
     return HostResult(host, return_code == 0, output.replace("\r", "").strip())
-
-
-def create_probe_script(targets: Sequence[Target]) -> str:
-    """Script printing `<index> <status>` per target.
-
-    Status is `ok`, an HTTP code, `refused`, `timeout`, `dns`, `fail` or `n/a`.
-    """
-    lines = [_PROBE_FUNCTIONS]
-    for i, target in enumerate(targets):
-        if target.kind == "http":
-            probe = f"probe_http {shlex.quote(target.get_url())}"
-        else:
-            probe = f"probe_tcp {shlex.quote(target.host)} {target.port}"
-        lines.append(f'echo "{i} $({probe})"')
-    return "\n".join(lines)
-
-
-def parse_probe_output(output: str, count: int) -> list[str]:
-    """Statuses by target index; a target the host never reported is `error`."""
-    statuses = ["error"] * count
-    for line in output.splitlines():
-        index, _, status = line.strip().partition(" ")
-        if status and _is_target_index(index, count):
-            statuses[int(index)] = status
-    return statuses
 
 
 def _is_target_index(index: str, count: int) -> bool:

@@ -92,6 +92,11 @@ class ScreenshotToolBackend(AnyScreenshotBackend):
             self._last_error = "exited without writing an image"
         return data
 
+    def get_failure_hint(self) -> str:
+        if self._last_error:
+            return f"  {self.name}: {self._last_error}\n"
+        return ""
+
     async def _run_to_stdout(
         self, display: str | None, deadline: float | None
     ) -> bytes | None:
@@ -121,11 +126,6 @@ class ScreenshotToolBackend(AnyScreenshotBackend):
         if not (display and self._tool.uses_x_display):
             return None
         return {**os.environ, "DISPLAY": display}
-
-    def get_failure_hint(self) -> str:
-        if self._last_error:
-            return f"  {self.name}: {self._last_error}\n"
-        return ""
 
 
 def _read(path: str) -> bytes | None:

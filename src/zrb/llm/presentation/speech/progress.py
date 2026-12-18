@@ -113,6 +113,12 @@ class ProgressNarrator:
         elif kind == "function_tool_result":
             self._finish(_result_call_id(event))
 
+    def reset(self) -> None:
+        """Drop progress lines still queued when the turn ends."""
+        with self._lock:
+            self._generation += 1
+            self._running.clear()
+
     def _finish(self, call_id: str) -> None:
         """Book a tool result: the call it names has ended."""
         with self._lock:
@@ -144,19 +150,6 @@ class ProgressNarrator:
         with self._lock:
             return generation != self._generation or call_id not in self._running
 
-    def reset(self) -> None:
-        """Drop progress lines still queued when the turn ends."""
-        with self._lock:
-            self._generation += 1
-            self._running.clear()
-
-
-def _result_call_id(event: Any) -> str:
-    call_id = getattr(event, "tool_call_id", None)
-    if call_id is None:
-        call_id = getattr(getattr(event, "result", None), "tool_call_id", "")
-    return str(call_id or "")
-
 
 class SpeechClock:
     """When a session last queued something to say."""
@@ -169,3 +162,10 @@ class SpeechClock:
 
     def seconds_since_said(self) -> float:
         return time.monotonic() - self._said_at
+
+
+def _result_call_id(event: Any) -> str:
+    call_id = getattr(event, "tool_call_id", None)
+    if call_id is None:
+        call_id = getattr(getattr(event, "result", None), "tool_call_id", "")
+    return str(call_id or "")

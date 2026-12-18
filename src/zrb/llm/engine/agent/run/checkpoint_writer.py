@@ -41,27 +41,6 @@ class CheckpointWriter:
         if self._in_flight is None:
             self._in_flight = asyncio.create_task(self._write_until_caught_up())
 
-    async def _write_until_caught_up(self) -> None:
-        while self._latest is not None:
-            snapshot = self._latest
-            self._latest = None
-            try:
-                results = await asyncio.gather(
-                    self._checkpoint_fn(snapshot), return_exceptions=True
-                )
-            except Exception:
-                # The checkpointer raised before it handed back an awaitable, or
-                # handed back something that is not one. The task keeps the
-                # failure for `drain` to retrieve, and the snapshot it owed
-                # stays waiting unless a newer one has replaced it.
-                if self._latest is None:
-                    self._latest = snapshot
-                raise
-            for result in results:
-                if isinstance(result, Exception):
-                    CFG.LOGGER.warning(f"Checkpoint save failed: {result}")
-        self._in_flight = None
-
     async def drain(self) -> None:
         """Wait for every write this writer owes, the last snapshot included.
 
@@ -88,6 +67,27 @@ class CheckpointWriter:
                         CFG.LOGGER.warning(f"Checkpoint save failed: {retry_error}")
         finally:
             self._in_flight = None
+
+    async def _write_until_caught_up(self) -> None:
+        while self._latest is not None:
+            snapshot = self._latest
+            self._latest = None
+            try:
+                results = await asyncio.gather(
+                    self._checkpoint_fn(snapshot), return_exceptions=True
+                )
+            except Exception:
+                # The checkpointer raised before it handed back an awaitable, or
+                # handed back something that is not one. The task keeps the
+                # failure for `drain` to retrieve, and the snapshot it owed
+                # stays waiting unless a newer one has replaced it.
+                if self._latest is None:
+                    self._latest = snapshot
+                raise
+            for result in results:
+                if isinstance(result, Exception):
+                    CFG.LOGGER.warning(f"Checkpoint save failed: {result}")
+        self._in_flight = None
 
 
 def create_checkpoint_writer(

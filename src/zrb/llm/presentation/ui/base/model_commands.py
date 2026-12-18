@@ -80,26 +80,6 @@ class BaseUIModelCommands:
         """Flip this session's tool sandbox and force refresh."""
         self._apply_sandbox_state(not is_sandbox_enabled_for(self._base_ui))
 
-    def _apply_sandbox_state(self, is_enabled: bool) -> None:
-        """Record this session's choice, and say it once.
-
-        The choice is the conversation's, so it is written onto this UI and
-        nowhere else: `get_effective_sandbox_policy()` asks for it on every
-        call, which is what lets the next tool call — including one inside a
-        turn that is already running — obey it. `LLM_SANDBOX_ENABLED` keeps
-        meaning what the environment says, and a second session in the same
-        process is unaffected.
-
-        Deliberately not mid-turn for the model's own picture of itself: the
-        system prompt is composed once, when the turn starts, so a flip leaves
-        it describing the state the turn began in. The status bar and the tool
-        result are what say otherwise, and the next turn's prompt has it right.
-        """
-        self._base_ui.sandbox_override = is_enabled
-        state = "On" if is_enabled else "Off"
-        self._base_ui.append_to_output(stylize_muted(f"\n  🐚 SANDBOX: {state}\n"))
-        self._base_ui.display.invalidate_ui()
-
     # Dispatchers answer "consumed or not" and are named `handle_*` by the
     # table's contract, so they carry no `-> bool` annotation — ADR-0098 counts
     # that annotation, and a handler is not the check its name would describe.
@@ -123,29 +103,11 @@ class BaseUIModelCommands:
         """
         return self._sandbox_request(text) is not None
 
-    def _sandbox_request(self, text: str) -> str | None:
-        """What `text` asks of the sandbox: `flip`, `on`, `off`, or None."""
-        return self._toggle_request(text, self._base_ui.sandbox_commands)
-
     # judge
 
     def toggle_judge(self) -> None:
         """Flip this session's shell judge and force refresh."""
         self._apply_judge_state(not is_shell_judge_enabled_for(self._base_ui))
-
-    def _apply_judge_state(self, is_enabled: bool) -> None:
-        """Record this session's choice, and say it once.
-
-        Consultation only, in both directions: `/judge on` also withdraws the
-        auto half for this conversation, even where `--judge auto-approve` or
-        the environment granted it. A keystroke may always make the judge ask
-        more; turning the second grant back on is a launch flag or the
-        environment, never a command.
-        """
-        self._base_ui.judge_override = is_enabled
-        state = "On — a safe verdict still asks" if is_enabled else "Off"
-        self._base_ui.append_to_output(stylize_muted(f"\n  ⚖ JUDGE: {state}\n"))
-        self._base_ui.display.invalidate_ui()
 
     def handle_toggle_judge(self, text: str):
         request = self._judge_request(text)
@@ -160,28 +122,6 @@ class BaseUIModelCommands:
     def is_judge_request(self, text: str) -> bool:
         """Whether this UI would act on `text` — asked before it is classified."""
         return self._judge_request(text) is not None
-
-    def _judge_request(self, text: str) -> str | None:
-        """What `text` asks of the judge: `flip`, `on`, `off`, or None."""
-        return self._toggle_request(text, self._base_ui.judge_commands)
-
-    def _toggle_request(self, text: str, commands: "list[str]") -> str | None:
-        """The request an on/off switch's line carries, or None.
-
-        One parse for both switches, shared with the `accepts` predicates on
-        their routes, so classification and the handler cannot disagree about
-        what a command takes.
-        """
-        stripped = text.strip().lower()
-        for cmd in commands:
-            token = cmd.lower()
-            if stripped == token:
-                return "flip"
-            if stripped == f"{token} on":
-                return "on"
-            if stripped == f"{token} off":
-                return "off"
-        return None
 
     def toggle_plan(self):
         """Toggle plan mode on/off and force refresh."""
@@ -233,16 +173,6 @@ class BaseUIModelCommands:
             nxt = "normal"
         self._apply_cycle_mode(nxt)
 
-    def _apply_cycle_mode(self, name: str) -> None:
-        is_plan = name == "plan"
-        self._base_ui.plan_mode_active = is_plan
-        set_current_agent_mode(AgentMode.PLAN if is_plan else AgentMode.BUILD)
-        # Cycle states are mutually exclusive: leaving accept-edits (or any
-        # other state) clears yolo so plan and auto-approve never stack.
-        self._base_ui.yolo = _AUTO_EDIT_TOOLS if name == "accept_edits" else False
-        self._base_ui.append_to_output(stylize_muted(f"\n  {_MODE_BANNERS[name]}\n"))
-        self._base_ui.display.invalidate_ui()
-
     def handle_set_model_command(self, text: str) -> bool:
         text = text.strip()
         for cmd in self._base_ui.set_model_commands:
@@ -271,32 +201,6 @@ class BaseUIModelCommands:
                     self._set_live_model("model", arg)
                 return True
         return False
-
-    def _set_live_model(self, slot: str, model_name: str) -> None:
-        """Apply a model switch to one of the UI's live model slots.
-
-        Mirrors the three branches of `/model` so `/set` can drive the same
-        live switch. `slot` is one of `model`, `small_model`,
-        `multimodal_model`.
-        """
-        if slot == "small_model":
-            # Bound by run_agent as `current_small_model`.
-            self._base_ui.small_model = model_name
-            label = "Small model"
-        elif slot == "multimodal_model":
-            # Bound by run_agent as `current_multimodal_model`.
-            self._base_ui.multimodal_model = model_name
-            label = "Multimodal model"
-        else:
-            self._base_ui.model = model_name
-            try:
-                self._base_ui.llm_task.prompt_manager.model = model_name
-            except Exception as e:
-                CFG.LOGGER.debug(f"Failed to set prompt-manager model: {e}")
-            label = "Model"
-        self._base_ui.append_to_output(
-            stylize_muted(f"\n  🤖 {label} switched to: {model_name}\n")
-        )
 
     def handle_set_command(self, text: str):
         text = text.strip()
@@ -345,6 +249,102 @@ class BaseUIModelCommands:
             self._set_cfg_setting(name.upper(), value)
             return True
         return False
+
+    def _apply_sandbox_state(self, is_enabled: bool) -> None:
+        """Record this session's choice, and say it once.
+
+        The choice is the conversation's, so it is written onto this UI and
+        nowhere else: `get_effective_sandbox_policy()` asks for it on every
+        call, which is what lets the next tool call — including one inside a
+        turn that is already running — obey it. `LLM_SANDBOX_ENABLED` keeps
+        meaning what the environment says, and a second session in the same
+        process is unaffected.
+
+        Deliberately not mid-turn for the model's own picture of itself: the
+        system prompt is composed once, when the turn starts, so a flip leaves
+        it describing the state the turn began in. The status bar and the tool
+        result are what say otherwise, and the next turn's prompt has it right.
+        """
+        self._base_ui.sandbox_override = is_enabled
+        state = "On" if is_enabled else "Off"
+        self._base_ui.append_to_output(stylize_muted(f"\n  🐚 SANDBOX: {state}\n"))
+        self._base_ui.display.invalidate_ui()
+
+    def _sandbox_request(self, text: str) -> str | None:
+        """What `text` asks of the sandbox: `flip`, `on`, `off`, or None."""
+        return self._toggle_request(text, self._base_ui.sandbox_commands)
+
+    def _apply_judge_state(self, is_enabled: bool) -> None:
+        """Record this session's choice, and say it once.
+
+        Consultation only, in both directions: `/judge on` also withdraws the
+        auto half for this conversation, even where `--judge auto-approve` or
+        the environment granted it. A keystroke may always make the judge ask
+        more; turning the second grant back on is a launch flag or the
+        environment, never a command.
+        """
+        self._base_ui.judge_override = is_enabled
+        state = "On — a safe verdict still asks" if is_enabled else "Off"
+        self._base_ui.append_to_output(stylize_muted(f"\n  ⚖ JUDGE: {state}\n"))
+        self._base_ui.display.invalidate_ui()
+
+    def _judge_request(self, text: str) -> str | None:
+        """What `text` asks of the judge: `flip`, `on`, `off`, or None."""
+        return self._toggle_request(text, self._base_ui.judge_commands)
+
+    def _toggle_request(self, text: str, commands: "list[str]") -> str | None:
+        """The request an on/off switch's line carries, or None.
+
+        One parse for both switches, shared with the `accepts` predicates on
+        their routes, so classification and the handler cannot disagree about
+        what a command takes.
+        """
+        stripped = text.strip().lower()
+        for cmd in commands:
+            token = cmd.lower()
+            if stripped == token:
+                return "flip"
+            if stripped == f"{token} on":
+                return "on"
+            if stripped == f"{token} off":
+                return "off"
+        return None
+
+    def _apply_cycle_mode(self, name: str) -> None:
+        is_plan = name == "plan"
+        self._base_ui.plan_mode_active = is_plan
+        set_current_agent_mode(AgentMode.PLAN if is_plan else AgentMode.BUILD)
+        # Cycle states are mutually exclusive: leaving accept-edits (or any
+        # other state) clears yolo so plan and auto-approve never stack.
+        self._base_ui.yolo = _AUTO_EDIT_TOOLS if name == "accept_edits" else False
+        self._base_ui.append_to_output(stylize_muted(f"\n  {_MODE_BANNERS[name]}\n"))
+        self._base_ui.display.invalidate_ui()
+
+    def _set_live_model(self, slot: str, model_name: str) -> None:
+        """Apply a model switch to one of the UI's live model slots.
+
+        Mirrors the three branches of `/model` so `/set` can drive the same
+        live switch. `slot` is one of `model`, `small_model`,
+        `multimodal_model`.
+        """
+        if slot == "small_model":
+            # Bound by run_agent as `current_small_model`.
+            self._base_ui.small_model = model_name
+            label = "Small model"
+        elif slot == "multimodal_model":
+            # Bound by run_agent as `current_multimodal_model`.
+            self._base_ui.multimodal_model = model_name
+            label = "Multimodal model"
+        else:
+            self._base_ui.model = model_name
+            try:
+                self._base_ui.llm_task.prompt_manager.model = model_name
+            except Exception as e:
+                CFG.LOGGER.debug(f"Failed to set prompt-manager model: {e}")
+            label = "Model"
+        self._base_ui.append_to_output(
+            stylize_muted(f"\n  🤖 {label} switched to: {model_name}\n")
+        )
 
     def _refresh_live_session(self, name: str, value: object) -> None:
         """Apply a changed startup-snapshotted setting to the running session.

@@ -12,11 +12,6 @@ from zrb.input.str_input import StrInput
 from zrb.task.make_task import make_task
 
 
-def _tzinfo(name: str) -> datetime.timezone | None:
-    # "local" -> None lets datetime use the system local timezone.
-    return datetime.timezone.utc if name == "utc" else None
-
-
 @make_task(
     name="now",
     description="🕒 Show the current time as epoch and ISO 8601",
@@ -106,3 +101,8 @@ def iso_to_epoch(ctx: AnyContext) -> str:
     result = str(int(moment.timestamp()))
     ctx.print(result)
     return result
+
+
+def _tzinfo(name: str) -> datetime.timezone | None:
+    # "local" -> None lets datetime use the system local timezone.
+    return datetime.timezone.utc if name == "utc" else None

@@ -177,6 +177,35 @@ def week_material(week: str) -> str:
     return "\n".join([header, *lines])
 
 
+def previous_week(week: str) -> str:
+    """The ISO week before *week*.
+
+    Public because the block's tests need the same week the hook will write
+    about, and computing it a second way in a test is how a test drifts from the
+    code it is testing.
+    """
+    monday, _ = week_span(week)
+    return iso_week((date.fromisoformat(monday) - timedelta(days=7)).isoformat())
+
+
+def claim_from(text: str) -> str:
+    """The sentence in *text*, or ``""`` when there is none the store can hold.
+
+    The model is asked for a sentence and may decorate it — a bullet, a heading,
+    a quote. The decoration is stripped rather than refused. The sentence itself
+    is checked, because a week note is read back inside a prompt and text that
+    reads as an instruction is not a claim.
+    """
+    for raw in text.splitlines():
+        line = _undecorated(raw)
+        if not line:
+            continue
+        if injection_reason(line):
+            return ""
+        return _bounded(line)
+    return ""
+
+
 def _written_days(start: str, end: str) -> list[tuple[str, Diary]]:
     """Every day in ``[start, end]`` that has an active entry with a claim."""
     first = date.fromisoformat(start)
@@ -187,17 +216,6 @@ def _written_days(start: str, end: str) -> list[tuple[str, Diary]]:
         if entry is not None and entry.is_active and entry.claim.strip():
             found.append((day, entry))
     return found
-
-
-def previous_week(week: str) -> str:
-    """The ISO week before *week*.
-
-    Public because the block's tests need the same week the hook will write
-    about, and computing it a second way in a test is how a test drifts from the
-    code it is testing.
-    """
-    monday, _ = week_span(week)
-    return iso_week((date.fromisoformat(monday) - timedelta(days=7)).isoformat())
 
 
 async def _ask_model(material: str) -> str:
@@ -237,24 +255,6 @@ async def _ask_model(material: str) -> str:
         CFG.LOGGER.debug(f"memory-week: the small model failed: {error}")
         return ""
     return claim_from(str(result.output or ""))
-
-
-def claim_from(text: str) -> str:
-    """The sentence in *text*, or ``""`` when there is none the store can hold.
-
-    The model is asked for a sentence and may decorate it — a bullet, a heading,
-    a quote. The decoration is stripped rather than refused. The sentence itself
-    is checked, because a week note is read back inside a prompt and text that
-    reads as an instruction is not a claim.
-    """
-    for raw in text.splitlines():
-        line = _undecorated(raw)
-        if not line:
-            continue
-        if injection_reason(line):
-            return ""
-        return _bounded(line)
-    return ""
 
 
 def _undecorated(raw: str) -> str:

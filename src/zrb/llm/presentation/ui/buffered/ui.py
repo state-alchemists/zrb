@@ -193,17 +193,6 @@ class BufferedUI(UIStateDefaultsMixin, AnyUI, AnyUIDisplay):
         if rebase_from >= 0:
             self._spans.rebase(rebase_from, len(self._merged_output) - len(previous))
 
-    def _set_merged_output(self, text: str) -> None:
-        self._merged_output = text
-
-    def _register_collapsed_block(
-        self, start: int, end: int, source: CollapsibleBlockSource
-    ) -> None:
-        self._rendered_blocks.append([start, end, source])
-
-    def _append_progress_line(self, text: str) -> None:
-        self.append_to_output(text, end="", kind="progress")
-
     def append_answer(self, markdown_text: str) -> None:
         """Accept the turn's answer, pre-rendered: this buffer keeps no source.
 
@@ -378,3 +367,14 @@ class BufferedUI(UIStateDefaultsMixin, AnyUI, AnyUIDisplay):
         self.append_to_output(
             *values, sep=sep, end=end, file=file, flush=flush, kind=kind
         )
+
+    def _set_merged_output(self, text: str) -> None:
+        self._merged_output = text
+
+    def _register_collapsed_block(
+        self, start: int, end: int, source: CollapsibleBlockSource
+    ) -> None:
+        self._rendered_blocks.append([start, end, source])
+
+    def _append_progress_line(self, text: str) -> None:
+        self.append_to_output(text, end="", kind="progress")

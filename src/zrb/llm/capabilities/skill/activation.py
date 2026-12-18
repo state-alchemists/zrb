@@ -17,20 +17,6 @@ from zrb.llm.capabilities.skill.util import (
 _DELIMITERS = ("<ACTIVATED_SKILL", "</ACTIVATED_SKILL>")
 
 
-def _neutralize_delimiters(body: str) -> str:
-    """Stop a body from faking the tag that wraps it.
-
-    The body is model-authored and rendered inside `<ACTIVATED_SKILL>`; a skill
-    documenting this markup would otherwise close or reopen the block it lives
-    in — for the model reading it, and for the reader that re-attaches the block
-    after compaction. Only the tag literals change, so markdown and code fences
-    stay exactly as written.
-    """
-    for delimiter in _DELIMITERS:
-        body = body.replace(delimiter, delimiter.replace("<", "&lt;"))
-    return body
-
-
 def skill_body(content: str) -> str:
     """The skill's markdown body, without the YAML frontmatter it may open with.
 
@@ -88,3 +74,17 @@ def create_activation_block(
         + "\n".join(lines)
         + f"\n\n{body}\n</ACTIVATED_SKILL>"
     )
+
+
+def _neutralize_delimiters(body: str) -> str:
+    """Stop a body from faking the tag that wraps it.
+
+    The body is model-authored and rendered inside `<ACTIVATED_SKILL>`; a skill
+    documenting this markup would otherwise close or reopen the block it lives
+    in — for the model reading it, and for the reader that re-attaches the block
+    after compaction. Only the tag literals change, so markdown and code fences
+    stay exactly as written.
+    """
+    for delimiter in _DELIMITERS:
+        body = body.replace(delimiter, delimiter.replace("<", "&lt;"))
+    return body

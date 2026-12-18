@@ -48,32 +48,6 @@ class HookRegistry:
         """
         self._register(hook, events, config, index)
 
-    def _register(
-        self,
-        hook: HookCallable,
-        events: list[HookEvent] | None,
-        config: HookConfig | None,
-        index: int | None,
-    ) -> None:
-        """Record *config* and put *hook* in the list for each event, or the global one."""
-        if config:
-            self._hook_to_config[hook] = config
-        if events:
-            for event in events:
-                self._insert_hook(self._hooks[event], hook, index)
-        else:
-            self._insert_hook(self._global_hooks, hook, index)
-
-    @staticmethod
-    def _insert_hook(
-        hooks: list[HookCallable], hook: HookCallable, index: int | None
-    ) -> None:
-        """Put *hook* at *index* in *hooks*, or at its end when *index* is None."""
-        if index is None:
-            hooks.append(hook)
-        else:
-            hooks.insert(index, hook)
-
     def remove_hook(self, hook: HookCallable) -> None:
         """Drop *hook* from every event and the global list."""
         for event in list(self._hooks):
@@ -84,7 +58,7 @@ class HookRegistry:
     def remove_event_hooks(self, event: HookEvent) -> None:
         """Drop every hook registered for *event* (global hooks untouched)."""
         self._hooks.pop(event, None)
-        self._prune_hook_configs()
+        self._remove_hook_configs()
 
     def set_hooks(
         self,
@@ -96,18 +70,7 @@ class HookRegistry:
         self._hooks[event] = list(hooks)
         if configs:
             self._hook_to_config.update(configs)
-        self._prune_hook_configs()
-
-    def _prune_hook_configs(self) -> None:
-        """Drop config entries whose hook is no longer registered anywhere."""
-        registered = set(self._global_hooks)
-        for event_hooks in self._hooks.values():
-            registered.update(event_hooks)
-        self._hook_to_config = {
-            hook: config
-            for hook, config in self._hook_to_config.items()
-            if hook in registered
-        }
+        self._remove_hook_configs()
 
     def clear(self) -> None:
         """Drop the entire collection. Used by a reload to restart from scan."""
@@ -127,20 +90,6 @@ class HookRegistry:
     def get_global_hooks(self) -> list[HookCallable]:
         """Global hooks, filtered by the ``CFG.LLM_HOOKS`` allowlist."""
         return self._filter(self._global_hooks)
-
-    def _filter(self, hooks: list[HookCallable]) -> list[HookCallable]:
-        """Drop hooks hidden by the ``LLM_HOOKS`` allowlist."""
-        allowed = list(CFG.LLM_HOOKS or [])
-        if not allowed:
-            return list(hooks)
-        return [h for h in hooks if self._hook_name(h) in allowed]
-
-    def _hook_name(self, hook: HookCallable) -> str:
-        """The config name for *hook*, else its ``__name__``/``name``."""
-        config = self._hook_to_config.get(hook)
-        if config is not None:
-            return config.name
-        return getattr(hook, "__name__", "") or getattr(hook, "name", "") or ""
 
     @overload
     def get_hook_config(
@@ -168,6 +117,57 @@ class HookRegistry:
         By identity: a re-parse mints a fresh `HookConfig` that must still register.
         """
         return any(existing is config for existing in self._hook_to_config.values())
+
+    def _register(
+        self,
+        hook: HookCallable,
+        events: list[HookEvent] | None,
+        config: HookConfig | None,
+        index: int | None,
+    ) -> None:
+        """Record *config* and put *hook* in the list for each event, or the global one."""
+        if config:
+            self._hook_to_config[hook] = config
+        if events:
+            for event in events:
+                self._insert_hook(self._hooks[event], hook, index)
+        else:
+            self._insert_hook(self._global_hooks, hook, index)
+
+    @staticmethod
+    def _insert_hook(
+        hooks: list[HookCallable], hook: HookCallable, index: int | None
+    ) -> None:
+        """Put *hook* at *index* in *hooks*, or at its end when *index* is None."""
+        if index is None:
+            hooks.append(hook)
+        else:
+            hooks.insert(index, hook)
+
+    def _remove_hook_configs(self) -> None:
+        """Drop config entries whose hook is no longer registered anywhere."""
+        registered = set(self._global_hooks)
+        for event_hooks in self._hooks.values():
+            registered.update(event_hooks)
+        self._hook_to_config = {
+            hook: config
+            for hook, config in self._hook_to_config.items()
+            if hook in registered
+        }
+
+    def _filter(self, hooks: list[HookCallable]) -> list[HookCallable]:
+        """Drop hooks hidden by the ``LLM_HOOKS`` allowlist."""
+        allowed = list(CFG.LLM_HOOKS or [])
+        if not allowed:
+            return list(hooks)
+        return [h for h in hooks if self._hook_name(h) in allowed]
+
+    def _hook_name(self, hook: HookCallable) -> str:
+        """The config name for *hook*, else its ``__name__``/``name``."""
+        config = self._hook_to_config.get(hook)
+        if config is not None:
+            return config.name
+        return getattr(hook, "__name__", "") or getattr(hook, "name", "") or ""
 
 
 hook_registry = HookRegistry()

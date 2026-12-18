@@ -149,6 +149,30 @@ def send_queued_messages_now(
     return DeliveryReport(DeliveryOutcome.NOTHING_MOVED, held=queue.qsize())
 
 
+def describe_delivery(report: DeliveryReport) -> str:
+    """One line saying what a send-now attempt did."""
+    if report.outcome is DeliveryOutcome.DELIVERED_EARLY:
+        return (
+            f"sent {report.delivered} queued message(s) into this turn"
+            f" ({report.held} still waiting)"
+        )
+    if report.outcome is DeliveryOutcome.DELIVERED_PARTIAL:
+        return (
+            f"sent {report.delivered} queued message(s), then the run ended"
+            f" ({report.held} still waiting)"
+        )
+    if report.outcome is DeliveryOutcome.FELL_BACK_TO_CANCEL:
+        if report.delivered:
+            return (
+                f"sent {report.delivered} queued message(s), then the run ended —"
+                " interrupted the turn so the rest run next"
+            )
+        return "interrupted the turn, so the queue runs next"
+    if report.outcome is DeliveryOutcome.WAITING_ON_DIALOG:
+        return "waiting for your answer, so the queue runs after it"
+    return "nothing was queued"
+
+
 def _steer_entries(
     queue: MessageQueue, run_context: object, entries: "tuple[QueuedMessage, ...]"
 ) -> "tuple[tuple[QueuedMessage, ...], bool]":
@@ -186,27 +210,3 @@ def _steer_entries(
         entry.echo_marker = DELIVERED_MARKER
         delivered.append(entry)
     return tuple(delivered), failed_enqueue and queue.qsize() > 0
-
-
-def describe_delivery(report: DeliveryReport) -> str:
-    """One line saying what a send-now attempt did."""
-    if report.outcome is DeliveryOutcome.DELIVERED_EARLY:
-        return (
-            f"sent {report.delivered} queued message(s) into this turn"
-            f" ({report.held} still waiting)"
-        )
-    if report.outcome is DeliveryOutcome.DELIVERED_PARTIAL:
-        return (
-            f"sent {report.delivered} queued message(s), then the run ended"
-            f" ({report.held} still waiting)"
-        )
-    if report.outcome is DeliveryOutcome.FELL_BACK_TO_CANCEL:
-        if report.delivered:
-            return (
-                f"sent {report.delivered} queued message(s), then the run ended —"
-                " interrupted the turn so the rest run next"
-            )
-        return "interrupted the turn, so the queue runs next"
-    if report.outcome is DeliveryOutcome.WAITING_ON_DIALOG:
-        return "waiting for your answer, so the queue runs after it"
-    return "nothing was queued"

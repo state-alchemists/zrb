@@ -30,14 +30,14 @@ def persist_subagent_history(conversation_name: str, history: list[object]) -> N
         manager = default_history_manager()
         manager.update(conversation_name, cast("list[ModelMessage]", history))
         manager.save(conversation_name, write_backup=False)
-        _prune_old_subagent_history()
+        _delete_old_subagent_history()
     except Exception as e:  # noqa: BLE001
         CFG.LOGGER.debug(
             f"Failed to persist sub-agent history '{conversation_name}': {e}"
         )
 
 
-def _prune_old_subagent_history() -> None:
+def _delete_old_subagent_history() -> None:
     """Delete delegated transcripts beyond ``CFG.LLM_SUBAGENT_HISTORY_RETAIN``."""
     retain = CFG.LLM_SUBAGENT_HISTORY_RETAIN
     if retain < 0:

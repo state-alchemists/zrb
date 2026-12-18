@@ -184,9 +184,9 @@ class HTTPChatApprovalChannel(AnyApprovalChannel):
             self.session_manager.broadcast(self.session_id, message)
         )
         self._broadcast_tasks.add(task)
-        task.add_done_callback(self._on_broadcast_done)
+        task.add_done_callback(self._handle_broadcast_done)
 
-    def _on_broadcast_done(self, task: asyncio.Task) -> None:
+    def _handle_broadcast_done(self, task: asyncio.Task) -> None:
         self._broadcast_tasks.discard(task)
         if task.cancelled():
             return

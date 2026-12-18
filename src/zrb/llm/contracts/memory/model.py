@@ -638,17 +638,6 @@ _ALLOWED_CONTROLS = frozenset("\n\r\t")
 _LINE_BREAKS = frozenset("\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029")
 
 
-def _invisible_char(text: str) -> str | None:
-    """The first invisible or reordering character in *text*, or ``None``."""
-    for char in text:
-        if char in _ALLOWED_CONTROLS:
-            continue
-        point = ord(char)
-        if any(low <= point <= high for low, high in _INVISIBLE_RANGES):
-            return f"U+{point:04X}"
-    return None
-
-
 def format_stamp(moment: datetime | None = None) -> str:
     """A naive local ISO stamp, seconds of precision, as the files store it."""
     return (moment or datetime.now()).replace(microsecond=0).isoformat()
@@ -680,6 +669,17 @@ def split_document(text: str) -> tuple[dict[str, str], str]:
         if lines[end].strip() == FENCE:
             return _read_fields(lines[1:end]), "\n".join(lines[end + 1 :]).strip()
     return {}, text
+
+
+def _invisible_char(text: str) -> str | None:
+    """The first invisible or reordering character in *text*, or ``None``."""
+    for char in text:
+        if char in _ALLOWED_CONTROLS:
+            continue
+        point = ord(char)
+        if any(low <= point <= high for low, high in _INVISIBLE_RANGES):
+            return f"U+{point:04X}"
+    return None
 
 
 def _read_fields(lines: list[str]) -> dict[str, str]:

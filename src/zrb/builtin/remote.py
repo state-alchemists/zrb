@@ -45,45 +45,6 @@ _timeout_input = IntInput(
 )
 
 
-def _select_hosts(ctx: AnyContext) -> list[Host]:
-    hosts = host_inventory.select(comma_list(ctx.input.host_labels))
-    if not hosts:
-        raise ValueError(
-            "[SYSTEM SUGGESTION] No host matches the given labels. Register hosts "
-            "with `host_inventory.add(Host(...))` in zrb_init.py."
-        )
-    return hosts
-
-
-def _format(
-    ctx: AnyContext,
-    headers: Sequence[str],
-    rows: Sequence[Sequence[str]],
-    records: Sequence[dict[str, object]],
-    plain_headers: Sequence[str],
-    plain_rows: Sequence[Sequence[str]],
-) -> str:
-    """Render in the chosen format; csv takes the emoji-free `plain_*` cells."""
-    fmt = ctx.input.format
-    if fmt == "json":
-        text = json.dumps(records, indent=2, ensure_ascii=False)
-    elif fmt == "csv":
-        text = create_csv(plain_headers, plain_rows)
-    elif fmt == "markdown":
-        text = create_markdown_table(headers, rows)
-    else:
-        return render_table(headers, rows)
-    _copy_to_clipboard(ctx, text)
-    return text
-
-
-def _copy_to_clipboard(ctx: AnyContext, text: str) -> None:
-    if copy_text(text):
-        ctx.print(stylize_green("📋 Copied to clipboard"))
-    else:
-        ctx.print(stylize_red("❗ Could not access clipboard, please copy manually"))
-
-
 @make_task(
     name="remote-run",
     description="💻 Run a command on every selected host",
@@ -191,6 +152,45 @@ async def remote_check(ctx: AnyContext) -> str:
         *(f"{t.name} ({t.get_address()})" for t in targets),
     ]
     return _format(ctx, headers, rows, records, plain_headers, plain_rows)
+
+
+def _select_hosts(ctx: AnyContext) -> list[Host]:
+    hosts = host_inventory.select(comma_list(ctx.input.host_labels))
+    if not hosts:
+        raise ValueError(
+            "[SYSTEM SUGGESTION] No host matches the given labels. Register hosts "
+            "with `host_inventory.add(Host(...))` in zrb_init.py."
+        )
+    return hosts
+
+
+def _format(
+    ctx: AnyContext,
+    headers: Sequence[str],
+    rows: Sequence[Sequence[str]],
+    records: Sequence[dict[str, object]],
+    plain_headers: Sequence[str],
+    plain_rows: Sequence[Sequence[str]],
+) -> str:
+    """Render in the chosen format; csv takes the emoji-free `plain_*` cells."""
+    fmt = ctx.input.format
+    if fmt == "json":
+        text = json.dumps(records, indent=2, ensure_ascii=False)
+    elif fmt == "csv":
+        text = create_csv(plain_headers, plain_rows)
+    elif fmt == "markdown":
+        text = create_markdown_table(headers, rows)
+    else:
+        return render_table(headers, rows)
+    _copy_to_clipboard(ctx, text)
+    return text
+
+
+def _copy_to_clipboard(ctx: AnyContext, text: str) -> None:
+    if copy_text(text):
+        ctx.print(stylize_green("📋 Copied to clipboard"))
+    else:
+        ctx.print(stylize_red("❗ Could not access clipboard, please copy manually"))
 
 
 _FAILED_STATUSES = ("refused", "timeout", "dns", "fail", "error")

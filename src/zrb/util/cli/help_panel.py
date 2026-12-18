@@ -41,15 +41,15 @@ def render_help_panel(panel: HelpPanel, width: int | None = None) -> str:
     from rich.console import Console, Group
     from rich.text import Text
 
-    content = _build_content(panel)
+    content = _create_content(panel)
     art = panel.art.strip("\n")
-    if art != "" and not _fits_side_by_side(art, width):
+    if art != "" and not _can_fit_side_by_side(art, width):
         # Cropped rather than wrapped: re-flowing art lines would scramble the
         # picture, while a clipped edge still reads as the same picture.
         stacked_art = Text.from_ansi(art, no_wrap=True, overflow="crop")
         renderable: "RenderableType" = Group(stacked_art, Text(""), content)
     elif art != "":
-        renderable = _build_side_by_side(art, content)
+        renderable = _create_side_by_side(art, content)
     else:
         renderable = content
 
@@ -59,7 +59,18 @@ def render_help_panel(panel: HelpPanel, width: int | None = None) -> str:
     return strip_trailing_padding(capture.get())
 
 
-def _build_content(panel: HelpPanel) -> "RenderableType":
+def get_art_width(art: str) -> int:
+    """Widest visible line of `art`, in terminal cells."""
+    # lazy: heavy third-party
+    from rich.text import Text
+
+    return max(
+        (Text.from_ansi(line).cell_len for line in art.splitlines()),
+        default=0,
+    )
+
+
+def _create_content(panel: HelpPanel) -> "RenderableType":
     """Header text plus a single table holding every help section."""
     # lazy: heavy third-party
     from rich.console import Group
@@ -68,13 +79,13 @@ def _build_content(panel: HelpPanel) -> "RenderableType":
     parts: list["RenderableType"] = []
     if panel.header.strip() != "":
         parts.extend([Text.from_ansi(panel.header.strip("\n")), Text("")])
-    sections = _build_sections(panel)
+    sections = _create_sections(panel)
     if sections:
-        parts.append(_build_table(sections))
+        parts.append(_create_table(sections))
     return Group(*parts)
 
 
-def _build_sections(panel: HelpPanel) -> list[tuple[str, list[tuple[str, str]]]]:
+def _create_sections(panel: HelpPanel) -> list[tuple[str, list[tuple[str, str]]]]:
     """The non-empty help sections, each a caption plus its rows."""
     sections: list[tuple[str, list[tuple[str, str]]]] = []
     if panel.commands:
@@ -92,7 +103,9 @@ def _cap_rows(rows: list[tuple[str, str]], limit: int | None) -> list[tuple[str,
     return rows[:limit] + [("...", f"and {len(rows) - limit} more")]
 
 
-def _build_table(sections: list[tuple[str, list[tuple[str, str]]]]) -> "RenderableType":
+def _create_table(
+    sections: list[tuple[str, list[tuple[str, str]]]],
+) -> "RenderableType":
     """One table for every section, keys sharing a single column.
 
     rich has no column-spanning cell, so each key/description pair is a
@@ -118,11 +131,11 @@ def _build_table(sections: list[tuple[str, list[tuple[str, str]]]]) -> "Renderab
             table.add_row("")
         table.add_row(Text(caption, style="bold"))
         for key, description in rows:
-            table.add_row(_build_row(key, description, key_width))
+            table.add_row(_create_row(key, description, key_width))
     return table
 
 
-def _build_row(key: str, description: str, key_width: int) -> "RenderableType":
+def _create_row(key: str, description: str, key_width: int) -> "RenderableType":
     """One key/description pair, laid out to a fixed key column."""
     # lazy: heavy third-party
     from rich.table import Table
@@ -150,7 +163,7 @@ def _key_column_width(sections: list[tuple[str, list[tuple[str, str]]]]) -> int:
     )
 
 
-def _build_side_by_side(art: str, content: "RenderableType") -> "RenderableType":
+def _create_side_by_side(art: str, content: "RenderableType") -> "RenderableType":
     """One borderless row: the art in column 1, the table beside it."""
     # lazy: heavy third-party
     from rich.table import Table
@@ -172,18 +185,7 @@ def _build_side_by_side(art: str, content: "RenderableType") -> "RenderableType"
     return outer
 
 
-def _fits_side_by_side(art: str, width: int | None) -> bool:
+def _can_fit_side_by_side(art: str, width: int | None) -> bool:
     if width is None:
         return True
     return width - get_art_width(art) - _SIDE_BY_SIDE_OVERHEAD >= MIN_CONTENT_WIDTH
-
-
-def get_art_width(art: str) -> int:
-    """Widest visible line of `art`, in terminal cells."""
-    # lazy: heavy third-party
-    from rich.text import Text
-
-    return max(
-        (Text.from_ansi(line).cell_len for line in art.splitlines()),
-        default=0,
-    )

@@ -1,6 +1,6 @@
 """The queue meets the run loop: a checkpoint hands the ready messages over.
 
-`_build_event_stream_handler` registers the live run and, on a history that ends
+`_create_event_stream_handler` registers the live run and, on a history that ends
 in a `ModelRequest`, lets the UI deliver what the queue calls ready. What those
 entries are is the queue's business (see `test_message_queue_delivery`); this
 pins that the run loop asks, and asks at the right moment.
@@ -12,7 +12,7 @@ import pytest
 from pydantic_ai.messages import ModelRequest, ModelResponse
 
 from zrb.llm.engine.agent.run.execution import (
-    _build_event_stream_handler,
+    _create_event_stream_handler,
     _deliver_queued_messages,
 )
 from zrb.llm.engine.agent.run.partial_run import PartialRunAccumulator
@@ -20,7 +20,7 @@ from zrb.llm.presentation.ui.fallback.std_ui import StdUI
 
 
 def _handler(ui):
-    return _build_event_stream_handler(
+    return _create_event_stream_handler(
         effective_ui=ui,
         effective_event_handler=None,
         partial_run=PartialRunAccumulator(),

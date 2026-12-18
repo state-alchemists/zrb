@@ -140,6 +140,46 @@ class GlobalStreamCapture:
                 os.dup2(self.pipe_w, sys.stdout.fileno())
                 os.dup2(self.pipe_w, sys.stderr.fileno())
 
+    def get_original_stdout(self) -> TextIO:
+        """Returns a file object connected to the original stdout (terminal)."""
+        if os.name == "nt":
+            try:
+                # CONOUT$ is safer than duping a redirected FD 1.
+                return open("CONOUT$", "w", encoding="utf-8", errors="replace")
+            except Exception:
+                # Fall through to the portable os.dup.
+                pass
+        new_fd = os.dup(self.original_stdout_fd)
+        return os.fdopen(
+            new_fd,
+            "w",
+            encoding="utf-8",
+            errors="replace",
+            closefd=True,
+        )
+
+    def get_buffered_output(self) -> str:
+        """Returns every line captured up to `stop()`; what a lingering writer
+        emits after that is shown by `show_buffered_output()` instead."""
+        return b"".join(self._buffer).decode(self.terminal_encoding, "replace")
+
+    def show_buffered_output(self) -> None:
+        """Print the captured output, then whatever the lingering writer already
+        emitted, and from then on print its output as it arrives."""
+        handover = self._handover
+        if handover is None:
+            self._write_to_terminal(b"".join(self._buffer))
+            return
+        with handover.lock:
+            data = b"".join(self._buffer) + b"".join(handover.lines)
+            # Any newline-free tail comes after the lines: a later line absorbs
+            # it, so when both exist the lines came first.
+            data += handover.tail.expandtabs(4)
+            handover.tail = b""
+            handover.lines.clear()
+            self._write_to_terminal(data)
+            handover.released = True
+
     def _reader(self, pipe_r, handover: _Handover):
         # Chunks, not lines: a flushed line must leave the pipe even when its
         # newline or EOF never comes, as with a child that outlives the session.
@@ -208,43 +248,3 @@ class GlobalStreamCapture:
             if written <= 0:
                 return
             data = data[written:]
-
-    def get_original_stdout(self) -> TextIO:
-        """Returns a file object connected to the original stdout (terminal)."""
-        if os.name == "nt":
-            try:
-                # CONOUT$ is safer than duping a redirected FD 1.
-                return open("CONOUT$", "w", encoding="utf-8", errors="replace")
-            except Exception:
-                # Fall through to the portable os.dup.
-                pass
-        new_fd = os.dup(self.original_stdout_fd)
-        return os.fdopen(
-            new_fd,
-            "w",
-            encoding="utf-8",
-            errors="replace",
-            closefd=True,
-        )
-
-    def get_buffered_output(self) -> str:
-        """Returns every line captured up to `stop()`; what a lingering writer
-        emits after that is shown by `show_buffered_output()` instead."""
-        return b"".join(self._buffer).decode(self.terminal_encoding, "replace")
-
-    def show_buffered_output(self) -> None:
-        """Print the captured output, then whatever the lingering writer already
-        emitted, and from then on print its output as it arrives."""
-        handover = self._handover
-        if handover is None:
-            self._write_to_terminal(b"".join(self._buffer))
-            return
-        with handover.lock:
-            data = b"".join(self._buffer) + b"".join(handover.lines)
-            # Any newline-free tail comes after the lines: a later line absorbs
-            # it, so when both exist the lines came first.
-            data += handover.tail.expandtabs(4)
-            handover.tail = b""
-            handover.lines.clear()
-            self._write_to_terminal(data)
-            handover.released = True

@@ -59,7 +59,7 @@ class FileSessionStateLogger(AnySessionStateLogger):
         session_log_dir = self.get_session_log_dir()
         if session_log_dir not in self._pruned_dirs:
             self._pruned_dirs.add(session_log_dir)
-            self._prune_expired(session_log_dir, keep=session_log.name)
+            self._delete_expired(session_log_dir, keep=session_log.name)
         session_file_path = self.get_session_file_path(session_log.name)
         session_dir_path = os.path.dirname(session_file_path)
         if not os.path.isdir(session_dir_path):
@@ -113,7 +113,10 @@ class FileSessionStateLogger(AnySessionStateLogger):
         data = [session_log for _, session_log in paginated_sessions]
         return _state_log_models().SessionStateLogList(total=total, data=data)
 
-    def _prune_expired(self, session_log_dir: str, keep: str) -> None:
+    def get_session_file_path(self, session_name: str) -> str:
+        return os.path.join(self.get_session_log_dir(), f"{session_name}.json")
+
+    def _delete_expired(self, session_log_dir: str, keep: str) -> None:
         """Delete expired logs and their timeline entries, except *keep*.
 
         A timeline entry whose log is gone is removed too, since listing would
@@ -165,9 +168,6 @@ class FileSessionStateLogger(AnySessionStateLogger):
         except ValueError as e:
             zrb_print(f"Error: Skipping session-log retention: {e}", plain=True)
             return (0, 0)
-
-    def get_session_file_path(self, session_name: str) -> str:
-        return os.path.join(self.get_session_log_dir(), f"{session_name}.json")
 
     def _get_timeline_dir_path(self, session_log: "SessionStateLog") -> str:
         start_time = self._get_start_time(session_log)

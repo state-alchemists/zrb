@@ -132,13 +132,6 @@ class _BackgroundRegistry:
                 )
         return self.poll(handle)
 
-    def _consume(self, handle: str) -> tuple[asyncio.Task | None, BufferedUI | None]:
-        """Drop every record of *handle*; return its task and buffer."""
-        self._agent_names.pop(handle, None)
-        self._owners.pop(handle, None)
-        self._notified.discard(handle)
-        return self._tasks.pop(handle, None), self._buffers.pop(handle, None)
-
     async def cancel(self, handle: str) -> str:
         """Cancel an outstanding background agent and consume its handle."""
         task, _ = self._consume(handle)
@@ -211,6 +204,13 @@ class _BackgroundRegistry:
             task, _ = self._consume(handle)
             if task is not None and not task.done():
                 task.cancel()
+
+    def _consume(self, handle: str) -> tuple[asyncio.Task | None, BufferedUI | None]:
+        """Drop every record of *handle*; return its task and buffer."""
+        self._agent_names.pop(handle, None)
+        self._owners.pop(handle, None)
+        self._notified.discard(handle)
+        return self._tasks.pop(handle, None), self._buffers.pop(handle, None)
 
 
 _registry = _BackgroundRegistry()

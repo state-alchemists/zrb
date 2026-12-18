@@ -97,18 +97,6 @@ def panel_content_height(content_rows) -> "Callable[[], Dimension]":
     return _exact_height(content_rows)
 
 
-def _exact_height(rows) -> "Callable[[], Dimension]":
-    """An exact height, re-read on every render: `rows()` changes as data lands."""
-
-    def height() -> "Dimension":
-        # lazy: heavy third-party
-        from prompt_toolkit.layout.dimension import Dimension
-
-        return Dimension.exact(rows())
-
-    return height
-
-
 def rendered_row_count(frags: "StyleAndTextTuples") -> int:
     """How many terminal rows *frags* paint."""
     return len(_split_rows(frags))
@@ -165,6 +153,18 @@ class RowWindow:
         first = min(self._first_row, anchor)
         first = max(first, anchor - rows + 1)
         return max(0, min(first, total - rows))
+
+
+def _exact_height(rows) -> "Callable[[], Dimension]":
+    """An exact height, re-read on every render: `rows()` changes as data lands."""
+
+    def height() -> "Dimension":
+        # lazy: heavy third-party
+        from prompt_toolkit.layout.dimension import Dimension
+
+        return Dimension.exact(rows())
+
+    return height
 
 
 def _split_rows(frags: "StyleAndTextTuples") -> list["StyleAndTextTuples"]:

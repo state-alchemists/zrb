@@ -171,70 +171,9 @@ class Session(AnySession):
         )
         self._main_task_path = [] if main_task_path is None else main_task_path
 
-    def _build_task_status_log(
-        self,
-    ) -> tuple[dict[str, "TaskStatusStateLog"], str]:
-        """Flatten every task's status history and find the earliest timestamp."""
-        task_status_log: dict[str, TaskStatusStateLog] = {}
-        log_start_time = ""
-        for task, task_status in self._task_status.items():
-            history_log = [
-                _state_log_models().TaskStatusHistoryStateLog(
-                    status=status,
-                    time=status_at.strftime("%Y-%m-%d %H:%M:%S.%f"),
-                )
-                for status, status_at in task_status.history
-            ]
-            if len(history_log) > 0 and (
-                log_start_time == "" or history_log[0].time < log_start_time
-            ):
-                log_start_time = history_log[0].time
-            task_status_log[task.name] = _state_log_models().TaskStatusStateLog(
-                is_started=task_status.is_started,
-                is_ready=task_status.is_ready,
-                is_completed=task_status.is_completed,
-                is_skipped=task_status.is_skipped,
-                is_failed=task_status.is_failed,
-                is_permanently_failed=task_status.is_permanently_failed,
-                is_terminated=task_status.is_terminated,
-                history=history_log,
-            )
-        return task_status_log, log_start_time
-
-    def _sanitize_input(self) -> dict[str, Any]:
-        """Mask secret input values and stringify non-JSON-serializable ones."""
-        secret_names = self._get_secret_input_names()
-        sanitized_input: dict[str, Any] = {}
-        for key, value in self.shared_ctx.input.items():
-            if key in secret_names:
-                sanitized_input[key] = SECRET_MASK
-                continue
-            try:
-                json.dumps(value)
-                sanitized_input[key] = value
-            except (TypeError, OverflowError):
-                sanitized_input[key] = str(value)
-        return sanitized_input
-
-    def _get_secret_input_names(self) -> set[str]:
-        """Collect names of secret inputs declared by every registered task.
-
-        `BaseInput.update_shared_context` also stores a hyphenated input under
-        its snake_case alias, so masking only the declared name would persist
-        the value under the alias.
-        """
-        secret_names: set[str] = set()
-        for task in self._task_status:
-            for task_input in task.inputs:
-                if not task_input.is_secret:
-                    continue
-                secret_names.add(task_input.name)
-                secret_names.add(to_snake_case(task_input.name))
-        return secret_names
-
     def as_state_log(self) -> "SessionStateLog":
         """Snapshot this session as a serializable log (polled by the web UI, persisted by the state logger)."""
-        task_status_log, log_start_time = self._build_task_status_log()
+        task_status_log, log_start_time = self._create_task_status_log()
         sanitized_input = self._sanitize_input()
         final_result = self.final_result
 
@@ -255,13 +194,6 @@ class Session(AnySession):
     def get_ctx(self, task: AnyTask) -> AnyContext:
         self._register_single_task(task)
         return self._context[task]
-
-    @staticmethod
-    def _as_task(
-        coro: Coroutine[Any, Any, Any] | asyncio.Task[Any],
-    ) -> asyncio.Task[Any]:
-        """Normalize a coro-or-task into a scheduled Task."""
-        return coro if isinstance(coro, asyncio.Task) else asyncio.create_task(coro)
 
     def defer_monitoring(
         self, task: AnyTask, coro: Coroutine[Any, Any, Any] | asyncio.Task[Any]
@@ -295,19 +227,6 @@ class Session(AnySession):
             if not self._reap_finished_coro(existing_coro)
         ]
 
-    def _reap_finished_coro(self, coro: asyncio.Task[Any]) -> bool:
-        """Return True when *coro* is done, logging its exception if any.
-
-        Reading the exception avoids "Task exception was never retrieved".
-        """
-        if not coro.done():
-            return False
-        if not coro.cancelled():
-            exc = coro.exception()
-            if exc is not None:
-                CFG.LOGGER.error(f"Deferred coroutine failed: {exc!r}")
-        return True
-
     async def wait_deferred(self):
         await self._wait_deferred_action_and_monitoring()
         # Loop: a trigger callback can defer new coros while a batch is awaited.
@@ -315,53 +234,6 @@ class Session(AnySession):
             batch = self._coros
             self._coros = []
             await gather_isolated(*batch)
-
-    async def _wait_deferred_action_and_monitoring(self):
-        # Watched together and fail fast: monitoring loops and long-running
-        # actions never return on their own, so waiting on either group first
-        # would hide a failure in the other. The dicts are re-read each round
-        # because a monitor restarts its action under a new coro.
-        while True:
-            monitors = list(self._monitoring_coros.values())
-            actions = list(self._action_coros.items())
-            watched = monitors + [coro for _, coro in actions]
-            failed = next((coro for coro in monitors if _has_stopped(coro)), None)
-            if failed is None:
-                failed = next(
-                    (
-                        coro
-                        for task, coro in actions
-                        if self._has_action_stopped(task, coro)
-                    ),
-                    None,
-                )
-            if failed is not None:
-                await cancel_and_settle(watched)
-                await failed
-                return
-            pending = [coro for coro in watched if not coro.done()]
-            if not pending:
-                return
-            try:
-                await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
-            except BaseException:
-                await cancel_and_settle(watched)
-                raise
-
-    def _is_restartable(self, task: AnyTask) -> bool:
-        # A monitor cancels its task's action to restart it; until the session
-        # ends, that cancellation is not a failure.
-        return task in self._monitoring_coros and not self._is_terminated
-
-    def _has_action_stopped(self, task: AnyTask, coro: asyncio.Task[object]) -> bool:
-        """Whether a watched action ended in a way the deferred wait must act on.
-
-        A cancelled action counts unless a monitor will restart it, since that
-        cancellation *is* the restart.
-        """
-        if has_failed(coro):
-            return True
-        return coro.cancelled() and not self._is_restartable(task)
 
     def register_task(self, task: AnyTask):
         # Iterative to avoid recursion limits. `done` marks fully registered
@@ -435,33 +307,6 @@ class Session(AnySession):
         self._register_single_task(task)
         return self._task_status[task]
 
-    def _register_single_task(self, task: AnyTask):
-        if task.name not in self._shared_ctx.xcom:
-            self._shared_ctx.xcom[task.name] = Xcom([])
-        if task not in self._context:
-            self._context[task] = Context(
-                shared_ctx=self._shared_ctx,
-                task_name=task.name,
-                color=self._get_color(task),
-                icon=self._get_icon(task),
-            )
-        if task not in self._task_status:
-            self._task_status[task] = TaskStatus()
-        if task not in self._downstreams:
-            self._downstreams[task] = []
-        if task not in self._upstreams:
-            self._upstreams[task] = []
-
-    def _get_color(self, task: AnyTask) -> int:
-        if task.color is not None:
-            return task.color
-        return next(self._colors)
-
-    def _get_icon(self, task: AnyTask) -> str:
-        if task.icon is not None:
-            return task.icon
-        return next(self._icons)
-
     def is_allowed_to_run(self, task: AnyTask):
         """Whether ``task`` may run now: not ended, not skipped, upstreams done.
 
@@ -495,6 +340,161 @@ class Session(AnySession):
         """Whether *predecessor* still needs *task* to run."""
         unneeded = self._unneeded_from.get(predecessor)
         return unneeded is None or task not in unneeded
+
+    def _create_task_status_log(
+        self,
+    ) -> tuple[dict[str, "TaskStatusStateLog"], str]:
+        """Flatten every task's status history and find the earliest timestamp."""
+        task_status_log: dict[str, TaskStatusStateLog] = {}
+        log_start_time = ""
+        for task, task_status in self._task_status.items():
+            history_log = [
+                _state_log_models().TaskStatusHistoryStateLog(
+                    status=status,
+                    time=status_at.strftime("%Y-%m-%d %H:%M:%S.%f"),
+                )
+                for status, status_at in task_status.history
+            ]
+            if len(history_log) > 0 and (
+                log_start_time == "" or history_log[0].time < log_start_time
+            ):
+                log_start_time = history_log[0].time
+            task_status_log[task.name] = _state_log_models().TaskStatusStateLog(
+                is_started=task_status.is_started,
+                is_ready=task_status.is_ready,
+                is_completed=task_status.is_completed,
+                is_skipped=task_status.is_skipped,
+                is_failed=task_status.is_failed,
+                is_permanently_failed=task_status.is_permanently_failed,
+                is_terminated=task_status.is_terminated,
+                history=history_log,
+            )
+        return task_status_log, log_start_time
+
+    def _sanitize_input(self) -> dict[str, Any]:
+        """Mask secret input values and stringify non-JSON-serializable ones."""
+        secret_names = self._get_secret_input_names()
+        sanitized_input: dict[str, Any] = {}
+        for key, value in self.shared_ctx.input.items():
+            if key in secret_names:
+                sanitized_input[key] = SECRET_MASK
+                continue
+            try:
+                json.dumps(value)
+                sanitized_input[key] = value
+            except (TypeError, OverflowError):
+                sanitized_input[key] = str(value)
+        return sanitized_input
+
+    def _get_secret_input_names(self) -> set[str]:
+        """Collect names of secret inputs declared by every registered task.
+
+        `BaseInput.update_shared_context` also stores a hyphenated input under
+        its snake_case alias, so masking only the declared name would persist
+        the value under the alias.
+        """
+        secret_names: set[str] = set()
+        for task in self._task_status:
+            for task_input in task.inputs:
+                if not task_input.is_secret:
+                    continue
+                secret_names.add(task_input.name)
+                secret_names.add(to_snake_case(task_input.name))
+        return secret_names
+
+    @staticmethod
+    def _as_task(
+        coro: Coroutine[Any, Any, Any] | asyncio.Task[Any],
+    ) -> asyncio.Task[Any]:
+        """Normalize a coro-or-task into a scheduled Task."""
+        return coro if isinstance(coro, asyncio.Task) else asyncio.create_task(coro)
+
+    def _reap_finished_coro(self, coro: asyncio.Task[Any]) -> bool:
+        """Return True when *coro* is done, logging its exception if any.
+
+        Reading the exception avoids "Task exception was never retrieved".
+        """
+        if not coro.done():
+            return False
+        if not coro.cancelled():
+            exc = coro.exception()
+            if exc is not None:
+                CFG.LOGGER.error(f"Deferred coroutine failed: {exc!r}")
+        return True
+
+    async def _wait_deferred_action_and_monitoring(self):
+        # Watched together and fail fast: monitoring loops and long-running
+        # actions never return on their own, so waiting on either group first
+        # would hide a failure in the other. The dicts are re-read each round
+        # because a monitor restarts its action under a new coro.
+        while True:
+            monitors = list(self._monitoring_coros.values())
+            actions = list(self._action_coros.items())
+            watched = monitors + [coro for _, coro in actions]
+            failed = next((coro for coro in monitors if _has_stopped(coro)), None)
+            if failed is None:
+                failed = next(
+                    (
+                        coro
+                        for task, coro in actions
+                        if self._has_action_stopped(task, coro)
+                    ),
+                    None,
+                )
+            if failed is not None:
+                await cancel_and_settle(watched)
+                await failed
+                return
+            pending = [coro for coro in watched if not coro.done()]
+            if not pending:
+                return
+            try:
+                await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+            except BaseException:
+                await cancel_and_settle(watched)
+                raise
+
+    def _is_restartable(self, task: AnyTask) -> bool:
+        # A monitor cancels its task's action to restart it; until the session
+        # ends, that cancellation is not a failure.
+        return task in self._monitoring_coros and not self._is_terminated
+
+    def _has_action_stopped(self, task: AnyTask, coro: asyncio.Task[object]) -> bool:
+        """Whether a watched action ended in a way the deferred wait must act on.
+
+        A cancelled action counts unless a monitor will restart it, since that
+        cancellation *is* the restart.
+        """
+        if has_failed(coro):
+            return True
+        return coro.cancelled() and not self._is_restartable(task)
+
+    def _register_single_task(self, task: AnyTask):
+        if task.name not in self._shared_ctx.xcom:
+            self._shared_ctx.xcom[task.name] = Xcom([])
+        if task not in self._context:
+            self._context[task] = Context(
+                shared_ctx=self._shared_ctx,
+                task_name=task.name,
+                color=self._get_color(task),
+                icon=self._get_icon(task),
+            )
+        if task not in self._task_status:
+            self._task_status[task] = TaskStatus()
+        if task not in self._downstreams:
+            self._downstreams[task] = []
+        if task not in self._upstreams:
+            self._upstreams[task] = []
+
+    def _get_color(self, task: AnyTask) -> int:
+        if task.color is not None:
+            return task.color
+        return next(self._colors)
+
+    def _get_icon(self, task: AnyTask) -> str:
+        if task.icon is not None:
+            return task.icon
+        return next(self._icons)
 
 
 def _has_stopped(coro: asyncio.Task[object]) -> bool:

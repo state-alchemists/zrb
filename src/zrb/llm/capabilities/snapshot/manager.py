@@ -447,7 +447,7 @@ class SnapshotManager:
             ):
                 return _Commit(head, len(snapshot.unreadable), snapshot.repositories)
         parent = ["-p", head] if head else []
-        message = _build_commit_message(label, message_count, snapshot)
+        message = _create_commit_message(label, message_count, snapshot)
         # On stdin: the message may exceed a command-line argument's limit.
         sha = store.git(
             ["commit-tree", "--no-gpg-sign", snapshot.tree, *parent],
@@ -523,6 +523,18 @@ class SnapshotManager:
             logger.debug(f"Snapshot store housekeeping failed: {e}")
 
 
+def get_rewind_retention() -> int:
+    """How long a conversation's rewind history is kept, in seconds.
+
+    Read from `CFG.LLM_SNAPSHOT_RETENTION` where the manager is built, so a
+    value the duration grammar does not cover fails there and names the setting
+    rather than reading as a shorter one. 0 keeps every history.
+    """
+    return parse_duration(
+        CFG.LLM_SNAPSHOT_RETENTION, f"{CFG.ENV_PREFIX}_LLM_SNAPSHOT_RETENTION"
+    )
+
+
 def _check_location(snapshot_dir: str, workdir: str) -> str:
     """Why *snapshot_dir* cannot serve *workdir*, or empty.
 
@@ -539,18 +551,6 @@ def _check_location(snapshot_dir: str, workdir: str) -> str:
 def _create_deadline() -> float:
     """When an operation starting now must be done (CFG read per operation)."""
     return time.monotonic() + CFG.LLM_SNAPSHOT_OPERATION_TIMEOUT
-
-
-def get_rewind_retention() -> int:
-    """How long a conversation's rewind history is kept, in seconds.
-
-    Read from `CFG.LLM_SNAPSHOT_RETENTION` where the manager is built, so a
-    value the duration grammar does not cover fails there and names the setting
-    rather than reading as a shorter one. 0 keeps every history.
-    """
-    return parse_duration(
-        CFG.LLM_SNAPSHOT_RETENTION, f"{CFG.ENV_PREFIX}_LLM_SNAPSHOT_RETENTION"
-    )
 
 
 async def _do_nothing() -> None:
@@ -631,7 +631,7 @@ _RECORD_FIELDS = ("unreadable", "left_out", "repositories")
 _COUNT_TAG = re.compile(r" \[mc:(\d+|-)\]$")
 
 
-def _build_commit_message(
+def _create_commit_message(
     label: str, message_count: int | None, snapshot: StoreSnapshot
 ) -> str:
     one_line = " ".join(label.splitlines())

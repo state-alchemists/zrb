@@ -67,6 +67,11 @@ class PreviousMessageHistory(History):
 
     # -- persistence --------------------------------------------------------
 
+    def close(self) -> None:
+        """Make one bounded attempt to persist messages pending at session end."""
+        if self._session_new:
+            self._write_persistent(timeout=_TEARDOWN_LOCK_TIMEOUT_SECONDS)
+
     def _history_file(self) -> str:
         return os.path.join(self._history_dir, "previous-messages.json")
 
@@ -95,11 +100,6 @@ class PreviousMessageHistory(History):
         """Drop entries past `_max_entries` from the in-memory list."""
         if self._max_entries > 0 and len(self._persistent) > self._max_entries:
             del self._persistent[self._max_entries :]
-
-    def close(self) -> None:
-        """Make one bounded attempt to persist messages pending at session end."""
-        if self._session_new:
-            self._write_persistent(timeout=_TEARDOWN_LOCK_TIMEOUT_SECONDS)
 
     def _write_persistent(self, timeout: float = _LOCK_TIMEOUT_SECONDS) -> None:
         """Persist pending messages merged with disk; failures leave them queued."""

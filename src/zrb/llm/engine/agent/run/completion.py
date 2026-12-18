@@ -61,6 +61,17 @@ if TYPE_CHECKING:
     AgentRunOutput = tuple[Any, History]
 
 
+def is_memory_due_for_turn() -> bool:
+    """Whether a completed turn owes the memory log a line.
+
+    Due on every completed turn while memory is on, whether or not the reviewer
+    is: the line is written by a log-only hook, and switching off the per-turn
+    small-model call must not also stop recording what the day held. The reviewer
+    reads the same flag, and its own switch decides whether it joins.
+    """
+    return bool(CFG.LLM_MEMORY_ENABLED)
+
+
 def _record_run_usage(
     model_name: str,
     usage: "RunUsage",
@@ -254,17 +265,6 @@ def _retry_empty_completion(
     cursor.message = None
     cursor.results = None
     cursor.output = None
-
-
-def is_memory_due_for_turn() -> bool:
-    """Whether a completed turn owes the memory log a line.
-
-    Due on every completed turn while memory is on, whether or not the reviewer
-    is: the line is written by a log-only hook, and switching off the per-turn
-    small-model call must not also stop recording what the day held. The reviewer
-    reads the same flag, and its own switch decides whether it joins.
-    """
-    return bool(CFG.LLM_MEMORY_ENABLED)
 
 
 def _present_answer(

@@ -89,19 +89,6 @@ class Target:
         return f"{bracket_ipv6(self.host)}:{self.port}"
 
 
-def _redact_userinfo(url: str) -> str:
-    parts = urlsplit(url)
-    _, at, hostinfo = parts.netloc.rpartition("@")
-    if not at:
-        return url
-    netloc = f"***@{hostinfo}"
-    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
-
-
-def _to_labels(labels: Iterable[str]) -> frozenset[str]:
-    return frozenset([labels] if isinstance(labels, str) else labels)
-
-
 T = TypeVar("T", Host, Target)
 
 
@@ -139,6 +126,19 @@ class Inventory(Generic[T]):
         if not wanted:
             return self.get_all()
         return [i for i in self._items.values() if wanted & (set(i.labels) | {i.name})]
+
+
+def _redact_userinfo(url: str) -> str:
+    parts = urlsplit(url)
+    _, at, hostinfo = parts.netloc.rpartition("@")
+    if not at:
+        return url
+    netloc = f"***@{hostinfo}"
+    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+
+def _to_labels(labels: Iterable[str]) -> frozenset[str]:
+    return frozenset([labels] if isinstance(labels, str) else labels)
 
 
 host_inventory: Inventory[Host] = Inventory()

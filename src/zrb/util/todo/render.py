@@ -33,7 +33,9 @@ def get_visual_todo_list(todo_list: list["TodoTaskModel"], filter: str) -> str:
     """Render `todo_list` as a tabular string, filtering by a todo.txt-format query."""
     todo_filter = line_to_todo_task(filter)
     filtered_todo_list = [
-        todo_task for todo_task in todo_list if _matches_filter(todo_task, todo_filter)
+        todo_task
+        for todo_task in todo_list
+        if _is_matching_filter(todo_task, todo_filter)
     ]
     if len(filtered_todo_list) == 0:
         return "\n".join(["", "  Empty todo list... 🌵🦖", ""])
@@ -64,28 +66,6 @@ def get_visual_todo_list(todo_list: list["TodoTaskModel"], filter: str) -> str:
         for todo_task in filtered_todo_list
     )
     return "\n".join(results)
-
-
-def _matches_filter(todo_task: "TodoTaskModel", todo_filter: "TodoTaskModel") -> bool:
-    """Whether `todo_task` satisfies every clause of a todo.txt-format query.
-
-    Description matches as a case-insensitive substring; contexts, projects
-    and key/value pairs must all be present.
-    """
-    filter_description = todo_filter.description.lower().strip()
-    if (
-        filter_description != ""
-        and filter_description not in todo_task.description.lower()
-    ):
-        return False
-    if not all(context in todo_task.contexts for context in todo_filter.contexts):
-        return False
-    if not all(project in todo_task.projects for project in todo_filter.projects):
-        return False
-    return all(
-        key in todo_task.keyval and todo_task.keyval[key] == val
-        for key, val in todo_filter.keyval.items()
-    )
 
 
 def get_visual_todo_header(
@@ -205,12 +185,6 @@ def get_line_str(
     return gap.join([priority, description])
 
 
-def _get_minimum_width(field_widths: list[int]) -> int:
-    """Total width needed for `field_widths` plus gaps between them."""
-    gap_width = GAP_WIDTH * (len(field_widths) - 1)
-    return sum(field_width for field_width in field_widths) + gap_width
-
-
 def get_visual_todo_card(
     todo_task: "TodoTaskModel", log_work_list: list[dict[str, str]]
 ) -> str:
@@ -264,3 +238,33 @@ def date_to_str(date: datetime.date | None) -> str:
     if date is None:
         return "".ljust(14)
     return date.strftime("%a %Y-%m-%d")
+
+
+def _is_matching_filter(
+    todo_task: "TodoTaskModel", todo_filter: "TodoTaskModel"
+) -> bool:
+    """Whether `todo_task` satisfies every clause of a todo.txt-format query.
+
+    Description matches as a case-insensitive substring; contexts, projects
+    and key/value pairs must all be present.
+    """
+    filter_description = todo_filter.description.lower().strip()
+    if (
+        filter_description != ""
+        and filter_description not in todo_task.description.lower()
+    ):
+        return False
+    if not all(context in todo_task.contexts for context in todo_filter.contexts):
+        return False
+    if not all(project in todo_task.projects for project in todo_filter.projects):
+        return False
+    return all(
+        key in todo_task.keyval and todo_task.keyval[key] == val
+        for key, val in todo_filter.keyval.items()
+    )
+
+
+def _get_minimum_width(field_widths: list[int]) -> int:
+    """Total width needed for `field_widths` plus gaps between them."""
+    gap_width = GAP_WIDTH * (len(field_widths) - 1)
+    return sum(field_width for field_width in field_widths) + gap_width

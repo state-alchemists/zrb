@@ -245,6 +245,42 @@ class UIAgentPicker:
             self._show_viewed_agent_output(session.buffered_ui.get_buffered_output())
         return toggled
 
+    # widget construction
+
+    def agent_picker_panel(self) -> "AnyContainer":
+        """The framed panel, standing in the input frame's place while it is up.
+
+        The picker binds Up/Down/Enter/Esc/Left on its own control and forwards
+        nothing, so a typed character reaches no widget at all while it holds
+        the focus: the input is dead, and the picker takes its rows
+        (`create_layout`).
+        """
+        # lazy: heavy third-party
+        from prompt_toolkit.widgets import Frame
+
+        return Frame(
+            self._agent_picker_window,
+            title="Talk to a sub-agent",
+            style="class:agent-picker-frame",
+            height=framed_panel_height(self.panel_rows),
+        )
+
+    def panel_rows(self) -> int:
+        """Rows the picker paints: its sessions, capped like every docked panel."""
+        if not self._picker_sessions:
+            return 0
+        frags, _ = self._render_picker()
+        return min(rendered_row_count(frags), panel_row_cap(self._ui))
+
+    # rendering
+
+    def get_agent_picker_text(self) -> "StyleAndTextTuples":
+        """The rows the picker paints: at most the cap, scrolled to the cursor."""
+        if not self._picker_sessions:
+            return []
+        frags, cursor_row = self._render_picker()
+        return self._row_window.slice(frags, cursor_row, self.panel_rows(), footer=2)
+
     def _get_viewed_session(self, agent_id: str) -> "LiveSubAgentSession | None":
         # lazy: transitively heavy via internal — live_session.py imports
         # run_agent (zrb.llm.engine.agent.run.runner), which pulls in pydantic_ai.
@@ -261,8 +297,6 @@ class UIAgentPicker:
         if content == self._ui.output_text:
             return
         self._ui.set_output_text(content)
-
-    # widget construction
 
     def _create_agent_picker_window(self) -> Any:
         # lazy: heavy third-party
@@ -305,40 +339,6 @@ class UIAgentPicker:
             dont_extend_height=True,
             wrap_lines=True,
         )
-
-    def agent_picker_panel(self) -> "AnyContainer":
-        """The framed panel, standing in the input frame's place while it is up.
-
-        The picker binds Up/Down/Enter/Esc/Left on its own control and forwards
-        nothing, so a typed character reaches no widget at all while it holds
-        the focus: the input is dead, and the picker takes its rows
-        (`create_layout`).
-        """
-        # lazy: heavy third-party
-        from prompt_toolkit.widgets import Frame
-
-        return Frame(
-            self._agent_picker_window,
-            title="Talk to a sub-agent",
-            style="class:agent-picker-frame",
-            height=framed_panel_height(self.panel_rows),
-        )
-
-    def panel_rows(self) -> int:
-        """Rows the picker paints: its sessions, capped like every docked panel."""
-        if not self._picker_sessions:
-            return 0
-        frags, _ = self._render_picker()
-        return min(rendered_row_count(frags), panel_row_cap(self._ui))
-
-    # rendering
-
-    def get_agent_picker_text(self) -> "StyleAndTextTuples":
-        """The rows the picker paints: at most the cap, scrolled to the cursor."""
-        if not self._picker_sessions:
-            return []
-        frags, cursor_row = self._render_picker()
-        return self._row_window.slice(frags, cursor_row, self.panel_rows(), footer=2)
 
     def _render_picker(self) -> "tuple[StyleAndTextTuples, int]":
         """Every row the picker would paint, and the row the cursor sits on."""
@@ -390,7 +390,7 @@ class UIAgentPicker:
         # window's own wrap stays as the backstop for a mis-measured line.
         prefix = f" {cursor}"
         tail: StyleAndTextTuples = [(style, f" [{state}]")]
-        if self._agent_needs_approval(session.agent_id):
+        if self._needs_agent_approval(session.agent_id):
             tail.append(("class:agent-picker.needs-approval", " ⏳ needs approval"))
         if running and activity_entry.task:
             tail.append(
@@ -411,7 +411,7 @@ class UIAgentPicker:
         columns = getattr(self._ui, "output_field_width", None)
         return max(24, (columns or 84) - 4)
 
-    def _agent_needs_approval(self, agent_id: str) -> bool:
+    def _needs_agent_approval(self, agent_id: str) -> bool:
         """Whether `agent_id` has an unresolved confirmation request queued.
 
         Flags which of several in-flight sub-agents is blocked on approval.

@@ -47,59 +47,6 @@ DEFAULT_EXCLUDED_PATTERNS = [
 ]
 
 
-def _listing_result(abs_path: str, sorted_files: list[str]) -> dict[str, object]:
-    """Cap the listing and record what was shown for RM's listed-path check."""
-    truncated, omitted = _truncate_file_list(sorted_files)
-    record_listed(abs_path, [os.path.join(abs_path, p) for p in truncated])
-    if omitted is None:
-        return {"files": sorted_files}
-    return {
-        "files": truncated,
-        "truncation_notice": (
-            f"[TRUNCATED {omitted} files. Showing first {len(truncated)} "
-            f"of {len(sorted_files)}.]"
-        ),
-    }
-
-
-def _truncate_file_list(
-    sorted_files: list[str],
-) -> tuple[list[str], int | None]:
-    """Head-keep within the output budget; ``(files, omitted_count or None)``."""
-    kept, omitted = truncate_items(sorted_files, CFG.LLM_MAX_OUTPUT_CHARS)
-    return kept, (omitted or None)
-
-
-def _summarize_by_top_level(files: list[str]) -> list[dict[str, str | int]]:
-    """File counts per immediate child (`.` for files directly in the root)."""
-    counts: dict[str, int] = {}
-    for path in files:
-        top = path.split(os.sep, 1)[0] if os.sep in path else "."
-        counts[top] = counts.get(top, 0) + 1
-    return [{"path": top, "files": count} for top, count in sorted(counts.items())]
-
-
-def _pattern_escape_reason(abs_path: str, pattern: str) -> str | None:
-    """Why *pattern* would search outside *abs_path*, or ``None``.
-
-    ``os.path.join`` throws *abs_path* away for an absolute pattern, and a ``..``
-    segment climbs out of it. The sandbox gate judges the ``path`` argument, so a
-    search rooted anywhere else lists files the sandbox never saw; the join has to
-    land inside the directory the caller named.
-    """
-    if os.path.isabs(pattern):
-        return f"'{pattern}' is absolute"
-    joined = os.path.normpath(os.path.join(abs_path, pattern))
-    try:
-        inside = os.path.commonpath([joined, abs_path]) == abs_path
-    except ValueError:
-        # Mixed absolute/relative (or two Windows drives) — not inside.
-        inside = False
-    if inside:
-        return None
-    return f"'{pattern}' resolves outside it, to '{joined}'"
-
-
 @requires_purpose
 def list_files(
     path: Annotated[str, Field(description="Directory to list.")] = ".",
@@ -263,6 +210,59 @@ def glob_files(
             "policy; they are not listed."
         )
     return result
+
+
+def _listing_result(abs_path: str, sorted_files: list[str]) -> dict[str, object]:
+    """Cap the listing and record what was shown for RM's listed-path check."""
+    truncated, omitted = _truncate_file_list(sorted_files)
+    record_listed(abs_path, [os.path.join(abs_path, p) for p in truncated])
+    if omitted is None:
+        return {"files": sorted_files}
+    return {
+        "files": truncated,
+        "truncation_notice": (
+            f"[TRUNCATED {omitted} files. Showing first {len(truncated)} "
+            f"of {len(sorted_files)}.]"
+        ),
+    }
+
+
+def _truncate_file_list(
+    sorted_files: list[str],
+) -> tuple[list[str], int | None]:
+    """Head-keep within the output budget; ``(files, omitted_count or None)``."""
+    kept, omitted = truncate_items(sorted_files, CFG.LLM_MAX_OUTPUT_CHARS)
+    return kept, (omitted or None)
+
+
+def _summarize_by_top_level(files: list[str]) -> list[dict[str, str | int]]:
+    """File counts per immediate child (`.` for files directly in the root)."""
+    counts: dict[str, int] = {}
+    for path in files:
+        top = path.split(os.sep, 1)[0] if os.sep in path else "."
+        counts[top] = counts.get(top, 0) + 1
+    return [{"path": top, "files": count} for top, count in sorted(counts.items())]
+
+
+def _pattern_escape_reason(abs_path: str, pattern: str) -> str | None:
+    """Why *pattern* would search outside *abs_path*, or ``None``.
+
+    ``os.path.join`` throws *abs_path* away for an absolute pattern, and a ``..``
+    segment climbs out of it. The sandbox gate judges the ``path`` argument, so a
+    search rooted anywhere else lists files the sandbox never saw; the join has to
+    land inside the directory the caller named.
+    """
+    if os.path.isabs(pattern):
+        return f"'{pattern}' is absolute"
+    joined = os.path.normpath(os.path.join(abs_path, pattern))
+    try:
+        inside = os.path.commonpath([joined, abs_path]) == abs_path
+    except ValueError:
+        # Mixed absolute/relative (or two Windows drives) — not inside.
+        inside = False
+    if inside:
+        return None
+    return f"'{pattern}' resolves outside it, to '{joined}'"
 
 
 tag(list_files, Capability.READ)

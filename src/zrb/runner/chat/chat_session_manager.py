@@ -218,45 +218,6 @@ class ChatSessionManager:
         ranked.sort(key=lambda item: item[1], reverse=True)
         return ranked
 
-    def _session_listing(self) -> list[SessionListing]:
-        """History + active sessions as display dicts, most recent first."""
-        listing: list[SessionListing] = []
-        seen: set[str] = set()
-        for base_name, _mtime, file_count in self.scan_sessions():
-            seen.add(base_name)
-            is_active = base_name in self._sessions
-            # An active session is always a root session, even if its name
-            # matches the delegated-session shape.
-            delegated = None if is_active else parse_delegated_session(base_name)
-            listing.append(
-                {
-                    "session_id": base_name,
-                    "session_name": base_name,
-                    "is_active": is_active,
-                    "is_processing": (
-                        self._sessions[base_name].is_processing if is_active else False
-                    ),
-                    "message_count": file_count,
-                    "parent_session_id": delegated[0] if delegated else None,
-                    "agent_name": delegated[1] if delegated else None,
-                }
-            )
-        # Active sessions with no history file yet are the newest.
-        extras: list[SessionListing] = [
-            {
-                "session_id": session_id,
-                "session_name": session.session_name,
-                "is_active": True,
-                "is_processing": session.is_processing,
-                "message_count": 0,
-                "parent_session_id": None,
-                "agent_name": None,
-            }
-            for session_id, session in self._sessions.items()
-            if session_id not in seen
-        ]
-        return extras + listing
-
     def get_sessions_count(self) -> int:
         return len(self._session_listing())
 
@@ -444,6 +405,45 @@ class ChatSessionManager:
             handled = approval_channel.handle_response(response)
             return {"handled": handled, "type": "approval"}
         return {"handled": False, "error": "No pending approvals"}
+
+    def _session_listing(self) -> list[SessionListing]:
+        """History + active sessions as display dicts, most recent first."""
+        listing: list[SessionListing] = []
+        seen: set[str] = set()
+        for base_name, _mtime, file_count in self.scan_sessions():
+            seen.add(base_name)
+            is_active = base_name in self._sessions
+            # An active session is always a root session, even if its name
+            # matches the delegated-session shape.
+            delegated = None if is_active else parse_delegated_session(base_name)
+            listing.append(
+                {
+                    "session_id": base_name,
+                    "session_name": base_name,
+                    "is_active": is_active,
+                    "is_processing": (
+                        self._sessions[base_name].is_processing if is_active else False
+                    ),
+                    "message_count": file_count,
+                    "parent_session_id": delegated[0] if delegated else None,
+                    "agent_name": delegated[1] if delegated else None,
+                }
+            )
+        # Active sessions with no history file yet are the newest.
+        extras: list[SessionListing] = [
+            {
+                "session_id": session_id,
+                "session_name": session.session_name,
+                "is_active": True,
+                "is_processing": session.is_processing,
+                "message_count": 0,
+                "parent_session_id": None,
+                "agent_name": None,
+            }
+            for session_id, session in self._sessions.items()
+            if session_id not in seen
+        ]
+        return extras + listing
 
 
 def _shown_content(msg: object) -> str | None:

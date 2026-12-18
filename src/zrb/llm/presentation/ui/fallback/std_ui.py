@@ -69,7 +69,7 @@ class StdUIPicker(AnyUIPicker):
             raise KeyboardInterrupt
         if selection == []:
             return "(no answer)"
-        if _wants_free_text(selection):
+        if _needs_free_text(selection):
             return await self._ask_free_text(spec, selection, multi)
         return resolve_choice_selection(spec, selection)
 
@@ -214,7 +214,7 @@ def _choice_values(options: list) -> list[tuple[int | str, str]]:
     return values
 
 
-def _wants_free_text(selection: Any) -> bool:
+def _needs_free_text(selection: Any) -> bool:
     """Whether the user picked the free-text row, in either dialog shape."""
     return selection == FREE_TEXT or (
         isinstance(selection, list) and FREE_TEXT in selection

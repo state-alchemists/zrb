@@ -254,16 +254,6 @@ def record_round_requests(
     record_requests(rows)
 
 
-def _say_unfiled(why: str) -> None:
-    """Say once that a round's requests were not filed, and where they should be."""
-    CFG.LOGGER.warning(
-        f"Request log: no rows written for this round ({why}). The turn is "
-        f"unaffected, but a per-request report cannot explain it. The file is "
-        f"`request-YYYY-MM.jsonl` under {CFG.LLM_USAGE_DIR} "
-        f"(`{CFG.ENV_PREFIX}_LLM_USAGE_DIR`)."
-    )
-
-
 def record_standalone_requests(
     result: object,
     reason: str,
@@ -321,66 +311,6 @@ def record_standalone_requests(
             later_reason=reason,
         )
     )
-
-
-def _messages_of(result: object) -> History:
-    """The messages a finished run produced, or nothing when it cannot say."""
-    new_messages = getattr(result, "new_messages", None)
-    if not callable(new_messages):
-        return []
-    produced = new_messages()
-    return produced if isinstance(produced, list) else []
-
-
-def _rows_for(
-    *,
-    history: History,
-    new_messages: History,
-    turn: str,
-    first_index: int,
-    reason: str,
-    component: str | None = None,
-    hook: str = "",
-    later_reason: str = REASON_FOLLOW_UP,
-) -> list[RequestRecord]:
-    """The rows one run's requests make, numbered from *first_index*.
-
-    Shared by the turn's writer and the standalone one so the two cannot drift
-    on what a row says; the only differences between them are where the turn id,
-    the starting index and the component come from, and what a later request is
-    filed as. *component* left out is the ambient one, which is right for a
-    round: the turn loop binds it, so a round's rows are filed under the
-    component that ran it.
-
-    *later_reason* is `follow_up` by default, which is what a round's later
-    requests are: inside a round, only a tool return can put another request.
-    A standalone run passes its own *reason* instead, because its reason names
-    the call site and the site's cost is a sum over its whole run — `index` is
-    what says which request of the run a row is.
-    """
-    session = current_conversation_name()
-    row_component = current_component() if component is None else component
-    rows: list[RequestRecord] = []
-    index = first_index
-    for digest, prompt_messages, response in _requests_sent(history, new_messages):
-        rows.append(
-            RequestRecord(
-                timestamp=_stamp(response),
-                model=_model_of(response),
-                session=session,
-                component=row_component,
-                hook=hook,
-                reason=reason if index == first_index else later_reason,
-                turn=turn,
-                index=index,
-                prompt_hash=digest,
-                prompt_messages=prompt_messages,
-                cost=_cost_of(response),
-                **counts_of_request(getattr(response, "usage", None)),
-            )
-        )
-        index += 1
-    return rows
 
 
 def record_requests(records: Iterable[RequestRecord]) -> list[RequestRecord]:
@@ -442,6 +372,76 @@ def counts_of_request(usage: object) -> dict[str, int]:
     return {
         name: _as_count(getattr(usage, attr, 0)) for name, attr in _COUNT_ATTR.items()
     }
+
+
+def _say_unfiled(why: str) -> None:
+    """Say once that a round's requests were not filed, and where they should be."""
+    CFG.LOGGER.warning(
+        f"Request log: no rows written for this round ({why}). The turn is "
+        f"unaffected, but a per-request report cannot explain it. The file is "
+        f"`request-YYYY-MM.jsonl` under {CFG.LLM_USAGE_DIR} "
+        f"(`{CFG.ENV_PREFIX}_LLM_USAGE_DIR`)."
+    )
+
+
+def _messages_of(result: object) -> History:
+    """The messages a finished run produced, or nothing when it cannot say."""
+    new_messages = getattr(result, "new_messages", None)
+    if not callable(new_messages):
+        return []
+    produced = new_messages()
+    return produced if isinstance(produced, list) else []
+
+
+def _rows_for(
+    *,
+    history: History,
+    new_messages: History,
+    turn: str,
+    first_index: int,
+    reason: str,
+    component: str | None = None,
+    hook: str = "",
+    later_reason: str = REASON_FOLLOW_UP,
+) -> list[RequestRecord]:
+    """The rows one run's requests make, numbered from *first_index*.
+
+    Shared by the turn's writer and the standalone one so the two cannot drift
+    on what a row says; the only differences between them are where the turn id,
+    the starting index and the component come from, and what a later request is
+    filed as. *component* left out is the ambient one, which is right for a
+    round: the turn loop binds it, so a round's rows are filed under the
+    component that ran it.
+
+    *later_reason* is `follow_up` by default, which is what a round's later
+    requests are: inside a round, only a tool return can put another request.
+    A standalone run passes its own *reason* instead, because its reason names
+    the call site and the site's cost is a sum over its whole run — `index` is
+    what says which request of the run a row is.
+    """
+    session = current_conversation_name()
+    row_component = current_component() if component is None else component
+    rows: list[RequestRecord] = []
+    index = first_index
+    for digest, prompt_messages, response in _requests_sent(history, new_messages):
+        rows.append(
+            RequestRecord(
+                timestamp=_stamp(response),
+                model=_model_of(response),
+                session=session,
+                component=row_component,
+                hook=hook,
+                reason=reason if index == first_index else later_reason,
+                turn=turn,
+                index=index,
+                prompt_hash=digest,
+                prompt_messages=prompt_messages,
+                cost=_cost_of(response),
+                **counts_of_request(getattr(response, "usage", None)),
+            )
+        )
+        index += 1
+    return rows
 
 
 def _requests_sent(

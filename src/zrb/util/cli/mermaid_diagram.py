@@ -25,32 +25,6 @@ _COMPACT_STEPS = [
 ]
 
 
-@lru_cache(maxsize=1)
-def _get_renderer():
-    # lazy: heavy third-party
-    from termaid import render
-
-    return render
-
-
-def _max_line_width(art: str) -> int:
-    return max((len(line) for line in art.splitlines()), default=0)
-
-
-def _render_fit(render, body: str, target_width: "int | None") -> str:
-    """Render `body`, shrinking gap/padding if it's wider than `target_width`
-    (Rich word-wrapping would corrupt the box-drawing art)."""
-    art = render(body)
-    if target_width is None or _max_line_width(art) <= target_width:
-        return art
-    for overrides in _COMPACT_STEPS:
-        candidate = render(body, **overrides)
-        if _max_line_width(candidate) <= target_width:
-            return candidate
-        art = candidate
-    return art  # narrowest attempt; may still exceed target_width
-
-
 def convert_mermaid_to_art(text: str, width: "int | None" = None) -> str:
     """Render ```mermaid / ```mmd fenced blocks as Unicode diagram art.
 
@@ -84,3 +58,29 @@ def convert_mermaid_to_art(text: str, width: "int | None" = None) -> str:
         return _FENCED_CODE.sub(_replace, text)
     except Exception:
         return text
+
+
+@lru_cache(maxsize=1)
+def _get_renderer():
+    # lazy: heavy third-party
+    from termaid import render
+
+    return render
+
+
+def _max_line_width(art: str) -> int:
+    return max((len(line) for line in art.splitlines()), default=0)
+
+
+def _render_fit(render, body: str, target_width: "int | None") -> str:
+    """Render `body`, shrinking gap/padding if it's wider than `target_width`
+    (Rich word-wrapping would corrupt the box-drawing art)."""
+    art = render(body)
+    if target_width is None or _max_line_width(art) <= target_width:
+        return art
+    for overrides in _COMPACT_STEPS:
+        candidate = render(body, **overrides)
+        if _max_line_width(candidate) <= target_width:
+            return candidate
+        art = candidate
+    return art  # narrowest attempt; may still exceed target_width

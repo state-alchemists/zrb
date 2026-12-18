@@ -307,6 +307,43 @@ def get_elapsed_ms(started_at: float) -> int:
     return int((time.monotonic() - started_at) * 1000)
 
 
+def as_int(raw: dict[str, object], key: str) -> int:
+    """The integer at *key* in a persisted row; a non-number is a ``ValueError``."""
+    value = raw[key]
+    if not isinstance(value, (int, float)):
+        raise ValueError(f"{key} is not a number: {value!r}")
+    return int(value)
+
+
+def as_cost(value: object) -> float | None:
+    """A persisted cost, or ``None`` when the row carries none.
+
+    A non-number is a ``ValueError``: a written line that says something the
+    reader cannot price is a malformed row, not an unpriced one.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, (int, float)):
+        raise ValueError(f"cost is not a number: {value!r}")
+    return float(value)
+
+
+def as_datetime(value: object) -> datetime:
+    """A timezone-aware datetime; a naive one is read as UTC.
+
+    Records are always written aware, so the normalisation is for the window
+    bounds a caller passes in — comparing an aware record to a naive bound
+    raises, and `/usage` must not fail because a caller left the zone off.
+    """
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        parsed = datetime.fromisoformat(str(value))
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
 def _is_empty(usage: "RunUsage | UsageTotals") -> bool:
     """True when the run reported nothing at all — no request, no tokens.
 
@@ -341,14 +378,6 @@ def _cost_of(usage: RunUsage) -> float | None:
         return float(value)
     except (TypeError, ValueError):
         return None
-
-
-def as_int(raw: dict[str, object], key: str) -> int:
-    """The integer at *key* in a persisted row; a non-number is a ``ValueError``."""
-    value = raw[key]
-    if not isinstance(value, (int, float)):
-        raise ValueError(f"{key} is not a number: {value!r}")
-    return int(value)
 
 
 def _as_name_counts(value: object) -> dict[str, int]:
@@ -445,32 +474,3 @@ def _as_compaction(value: object) -> CompactionDetail | None:
         )
     except (KeyError, TypeError, ValueError):
         return None
-
-
-def as_cost(value: object) -> float | None:
-    """A persisted cost, or ``None`` when the row carries none.
-
-    A non-number is a ``ValueError``: a written line that says something the
-    reader cannot price is a malformed row, not an unpriced one.
-    """
-    if value is None:
-        return None
-    if not isinstance(value, (int, float)):
-        raise ValueError(f"cost is not a number: {value!r}")
-    return float(value)
-
-
-def as_datetime(value: object) -> datetime:
-    """A timezone-aware datetime; a naive one is read as UTC.
-
-    Records are always written aware, so the normalisation is for the window
-    bounds a caller passes in — comparing an aware record to a naive bound
-    raises, and `/usage` must not fail because a caller left the zone off.
-    """
-    if isinstance(value, datetime):
-        parsed = value
-    else:
-        parsed = datetime.fromisoformat(str(value))
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
-    return parsed

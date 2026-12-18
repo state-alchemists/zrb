@@ -238,19 +238,6 @@ def record_agent_usage(
     )
 
 
-def _write_record(record: UsageRecord) -> UsageRecord | None:
-    """Append *record* to its month file, or ``None`` when the file system refused it."""
-    path = usage_store_path(record.timestamp)
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record.to_dict(), ensure_ascii=False) + "\n")
-    except OSError:
-        CFG.LOGGER.debug(f"Usage log not written: {path}", exc_info=True)
-        return None
-    return record
-
-
 def read_records(
     *,
     since: datetime | None = None,
@@ -313,29 +300,6 @@ def store_files(
     return [path for path in candidates if os.path.exists(path)]
 
 
-def _months_between(start: datetime, end: datetime) -> list[datetime]:
-    """The first day of each month from *start* to *end*, inclusive."""
-    months: list[datetime] = []
-    year, month = start.year, start.month
-    while (year, month) <= (end.year, end.month):
-        months.append(datetime(year, month, 1, tzinfo=timezone.utc))
-        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
-    return months
-
-
-def _files_in(base: str, prefix: str) -> list[str]:
-    """Every file of the log named by *prefix* in *base*, in name order (which is month order)."""
-    try:
-        names = os.listdir(base)
-    except OSError:
-        return []
-    return [
-        os.path.join(base, name)
-        for name in sorted(names)
-        if name.startswith(prefix) and name.endswith(_FILE_SUFFIX)
-    ]
-
-
 def is_within_window(
     at: datetime, since: datetime | None, until: datetime | None
 ) -> bool:
@@ -389,10 +353,6 @@ def parse_line(
         return None
 
 
-def _parse_line(line: str) -> UsageRecord | None:
-    return parse_line(line, UsageRecord.from_dict, "usage line")
-
-
 def count_tool_calls(
     messages: Iterable[object],
     output_tool_name: str = "",
@@ -440,6 +400,77 @@ def count_tool_calls(
     return calls, errors
 
 
+def pending_tool_call_ids(output: object) -> set[str]:
+    """The ids of the calls a run left waiting, not failed.
+
+    A deferred `output` is a run that stopped on purpose: the model asked for
+    tools this process hands to someone else, or for calls a person has yet to
+    approve. Those calls carry no tool return, and `count_tool_calls` would
+    read that silence as a failure, so a writer that can see the output hands
+    the ids over. Anything else — a plain answer, a sentence, a test double —
+    leaves nothing waiting.
+    """
+    # lazy: heavy third-party — a deferred output is rare, and this module's
+    # counter is otherwise free of pydantic_ai.
+    from pydantic_ai import DeferredToolRequests
+
+    if not isinstance(output, DeferredToolRequests):
+        return set()
+    waiting: list[object] = []
+    for field_name in ("calls", "approvals"):
+        parts = getattr(output, field_name, ())
+        # A test double standing in for the output carries neither as a list;
+        # nothing is waiting there, and nothing may be read out of a mock.
+        if isinstance(parts, (list, tuple)):
+            waiting.extend(parts)
+    waiting_ids: set[str] = set()
+    for part in waiting:
+        call_id = getattr(part, "tool_call_id", "")
+        if isinstance(call_id, str) and call_id:
+            waiting_ids.add(call_id)
+    return waiting_ids
+
+
+def _write_record(record: UsageRecord) -> UsageRecord | None:
+    """Append *record* to its month file, or ``None`` when the file system refused it."""
+    path = usage_store_path(record.timestamp)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record.to_dict(), ensure_ascii=False) + "\n")
+    except OSError:
+        CFG.LOGGER.debug(f"Usage log not written: {path}", exc_info=True)
+        return None
+    return record
+
+
+def _months_between(start: datetime, end: datetime) -> list[datetime]:
+    """The first day of each month from *start* to *end*, inclusive."""
+    months: list[datetime] = []
+    year, month = start.year, start.month
+    while (year, month) <= (end.year, end.month):
+        months.append(datetime(year, month, 1, tzinfo=timezone.utc))
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return months
+
+
+def _files_in(base: str, prefix: str) -> list[str]:
+    """Every file of the log named by *prefix* in *base*, in name order (which is month order)."""
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return []
+    return [
+        os.path.join(base, name)
+        for name in sorted(names)
+        if name.startswith(prefix) and name.endswith(_FILE_SUFFIX)
+    ]
+
+
+def _parse_line(line: str) -> UsageRecord | None:
+    return parse_line(line, UsageRecord.from_dict, "usage line")
+
+
 def _tool_parts(messages: Iterable[object]) -> Iterator[object]:
     """Every part of every message, or nothing when a message holds none."""
     for message in messages:
@@ -482,34 +513,3 @@ def _count_the_unanswered(
         if not call_id or call_id in answered or call_id in pending_call_ids:
             continue
         errors[name] = errors.get(name, 0) + 1
-
-
-def pending_tool_call_ids(output: object) -> set[str]:
-    """The ids of the calls a run left waiting, not failed.
-
-    A deferred `output` is a run that stopped on purpose: the model asked for
-    tools this process hands to someone else, or for calls a person has yet to
-    approve. Those calls carry no tool return, and `count_tool_calls` would
-    read that silence as a failure, so a writer that can see the output hands
-    the ids over. Anything else — a plain answer, a sentence, a test double —
-    leaves nothing waiting.
-    """
-    # lazy: heavy third-party — a deferred output is rare, and this module's
-    # counter is otherwise free of pydantic_ai.
-    from pydantic_ai import DeferredToolRequests
-
-    if not isinstance(output, DeferredToolRequests):
-        return set()
-    waiting: list[object] = []
-    for field_name in ("calls", "approvals"):
-        parts = getattr(output, field_name, ())
-        # A test double standing in for the output carries neither as a list;
-        # nothing is waiting there, and nothing may be read out of a mock.
-        if isinstance(parts, (list, tuple)):
-            waiting.extend(parts)
-    waiting_ids: set[str] = set()
-    for part in waiting:
-        call_id = getattr(part, "tool_call_id", "")
-        if isinstance(call_id, str) and call_id:
-            waiting_ids.add(call_id)
-    return waiting_ids

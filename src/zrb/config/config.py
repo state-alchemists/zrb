@@ -65,34 +65,6 @@ from zrb.util.string.suggestion import suggest_name
 _TYPO_CUTOFF = 0.85
 
 
-def _is_project_env_key(name: str, patterns: list[str]) -> bool:
-    """Whether prefix-relative ``name`` is one a project claims as its own.
-
-    A pattern is either the exact name or an `fnmatch` glob (`LLM_PROXY_*`).
-    """
-    return any(fnmatchcase(name, pattern) for pattern in patterns)
-
-
-def _is_assignable_field(cls: type, name: str) -> bool:
-    """Whether ``name`` on ``cls`` has a path for ``CFG.<name> = ...``."""
-    attr = getattr(cls, name, None)
-    if isinstance(attr, EnvField):
-        return True
-    # A read-write @property; a read-only one (e.g. LOGGER) has no setter.
-    return isinstance(attr, property) and attr.fset is not None
-
-
-def _uncastable_setting_message(
-    name: str, raw: str, field: EnvField, error: Exception
-) -> str:
-    accepted = (
-        "'on' or 'off'"
-        if field.is_boolean
-        else f"a value parseable by {field.cast_name}()"
-    )
-    return f"CFG.{name} = {raw!r} is not valid: expected {accepted}. ({error})"
-
-
 class Config(
     FoundationMixin,
     WebMixin,
@@ -146,17 +118,6 @@ class Config(
             raise AttributeError(
                 f"{type(self).__name__!r} object has no attribute {name!r}"
             )
-
-    def _unknown_knob_message(self, name: str) -> str:
-        known = self.get_settable_field_names()
-        suggestions = suggest_name(name, known)
-        message = f"CFG has no setting named {name!r}."
-        if suggestions:
-            message += " Did you mean " + " / ".join(suggestions) + "?"
-        return (
-            message
-            + f" ({len(known)} settings; see `{self.ROOT_GROUP_NAME} config explain`.)"
-        )
 
     def get_settable_field_names(self) -> list[str]:
         """Sorted names of every setting assignable via ``CFG.<name> = ...``."""
@@ -257,6 +218,45 @@ class Config(
         if not isinstance(field, EnvField):
             raise AttributeError(f"{name} is not an environment-backed config field")
         return field.is_set(self.ENV_PREFIX)
+
+    def _unknown_knob_message(self, name: str) -> str:
+        known = self.get_settable_field_names()
+        suggestions = suggest_name(name, known)
+        message = f"CFG has no setting named {name!r}."
+        if suggestions:
+            message += " Did you mean " + " / ".join(suggestions) + "?"
+        return (
+            message
+            + f" ({len(known)} settings; see `{self.ROOT_GROUP_NAME} config explain`.)"
+        )
+
+
+def _is_project_env_key(name: str, patterns: list[str]) -> bool:
+    """Whether prefix-relative ``name`` is one a project claims as its own.
+
+    A pattern is either the exact name or an `fnmatch` glob (`LLM_PROXY_*`).
+    """
+    return any(fnmatchcase(name, pattern) for pattern in patterns)
+
+
+def _is_assignable_field(cls: type, name: str) -> bool:
+    """Whether ``name`` on ``cls`` has a path for ``CFG.<name> = ...``."""
+    attr = getattr(cls, name, None)
+    if isinstance(attr, EnvField):
+        return True
+    # A read-write @property; a read-only one (e.g. LOGGER) has no setter.
+    return isinstance(attr, property) and attr.fset is not None
+
+
+def _uncastable_setting_message(
+    name: str, raw: str, field: EnvField, error: Exception
+) -> str:
+    accepted = (
+        "'on' or 'off'"
+        if field.is_boolean
+        else f"a value parseable by {field.cast_name}()"
+    )
+    return f"CFG.{name} = {raw!r} is not valid: expected {accepted}. ({error})"
 
 
 CFG = Config()

@@ -49,26 +49,6 @@ class CmdTaskError(RuntimeError):
 _PLACEHOLDER = re.compile(r"\{ctx\.")
 
 
-def _reject_unrendered_placeholder(task_name: str, cmd: CmdVal) -> None:
-    """Fail when a plain-string command carries a `{ctx.` placeholder.
-
-    `Tpl`, `Cmd`/`CmdPath` and callables resolve against context; plain strings
-    also allow shell braces such as `${VAR}` and `awk '{print}'`. The error
-    names `cmd` or `cmd[<index>]` without quoting possible credentials.
-    """
-    values = cmd if isinstance(cmd, list) else [cmd]
-    for index, value in enumerate(values):
-        if isinstance(value, str) and _PLACEHOLDER.search(value):
-            where = f"cmd[{index}]" if isinstance(cmd, list) else "cmd"
-            raise ValueError(
-                f"CmdTask({task_name!r}) has a `{{ctx.` placeholder in the plain "
-                f"string `{where}`. A bare string is a literal and is never "
-                "rendered, so the shell would receive those characters as "
-                "written. Wrap it in `Tpl(...)` to render it against the task "
-                "context."
-            )
-
-
 class CmdTask(BaseTask):
     def __init__(
         self,
@@ -292,3 +272,23 @@ class CmdTask(BaseTask):
             line_number_repr = str(index + 1).rjust(4, "0")
             lines_repr.append(f"   {line_number_repr} | {line}")
         return "\n" + "\n".join(lines_repr)
+
+
+def _reject_unrendered_placeholder(task_name: str, cmd: CmdVal) -> None:
+    """Fail when a plain-string command carries a `{ctx.` placeholder.
+
+    `Tpl`, `Cmd`/`CmdPath` and callables resolve against context; plain strings
+    also allow shell braces such as `${VAR}` and `awk '{print}'`. The error
+    names `cmd` or `cmd[<index>]` without quoting possible credentials.
+    """
+    values = cmd if isinstance(cmd, list) else [cmd]
+    for index, value in enumerate(values):
+        if isinstance(value, str) and _PLACEHOLDER.search(value):
+            where = f"cmd[{index}]" if isinstance(cmd, list) else "cmd"
+            raise ValueError(
+                f"CmdTask({task_name!r}) has a `{{ctx.` placeholder in the plain "
+                f"string `{where}`. A bare string is a literal and is never "
+                "rendered, so the shell would receive those characters as "
+                "written. Wrap it in `Tpl(...)` to render it against the task "
+                "context."
+            )

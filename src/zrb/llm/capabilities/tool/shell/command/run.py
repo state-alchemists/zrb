@@ -46,18 +46,6 @@ from zrb.llm.contracts.shared.ambient_state import (
 )
 
 
-def _resolve_shell_cwd(cwd: str) -> str:
-    """The directory a command runs in: the active worktree when none is named.
-
-    A worktree entered with `EnterWorktree` is where the turn's work happens, so
-    a shell that started in the parent checkout would edit the files the
-    worktree was opened to leave alone.
-    """
-    if cwd:
-        return resolve_worktree_path(cwd)
-    return get_active_worktree() or os.getcwd()
-
-
 @requires_purpose
 async def run_shell_command(
     command: Annotated[str, Field(description="Non-interactive command.")],
@@ -270,6 +258,18 @@ async def run_shell_command(
         # closing them here would kill the output the caller can still poll.
         if handle is None:
             close_transport_if_started(process)
+
+
+def _resolve_shell_cwd(cwd: str) -> str:
+    """The directory a command runs in: the active worktree when none is named.
+
+    A worktree entered with `EnterWorktree` is where the turn's work happens, so
+    a shell that started in the parent checkout would edit the files the
+    worktree was opened to leave alone.
+    """
+    if cwd:
+        return resolve_worktree_path(cwd)
+    return get_active_worktree() or os.getcwd()
 
 
 run_shell_command.__name__ = "Shell"

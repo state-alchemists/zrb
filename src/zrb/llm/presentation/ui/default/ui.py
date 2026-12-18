@@ -211,7 +211,7 @@ class UI(BaseUI, AnyUIDisplay):
             app_keybindings=self._app_kb, llm_task=self.llm_task
         )
 
-    def _on_render(self, app: "Application") -> None:
+    def _handle_render(self, app: "Application") -> None:
         try:
             # A panel the terminal shrank out from under still owns the keys:
             # closing it here is what keeps a hidden choice from being answered.
@@ -279,7 +279,7 @@ class UI(BaseUI, AnyUIDisplay):
             )
             # prompt_toolkit redraws on SIGWINCH, so a render is the cheapest
             # place to notice a new width and re-wrap the markdown on screen.
-            self._application.after_render.add_handler(self._on_render)
+            self._application.after_render.add_handler(self._handle_render)
             if self._initial_message:
                 self._application.after_render.add_handler(self.on_first_render)
         return self._application

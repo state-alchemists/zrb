@@ -47,7 +47,7 @@ Coding Agent + Task Engine
 """
 
 
-def _strict_init(raw: str) -> bool:
+def _is_strict_init(raw: str) -> bool:
     """Cast `INIT_STRICT`, resolving `auto` from stderr's TTY status."""
     if raw.strip().lower() in ("", "auto"):
         try:
@@ -208,7 +208,7 @@ class FoundationMixin:
     )
 
     INIT_STRICT = EnvField(
-        _strict_init,
+        _is_strict_init,
         serialize=on_off,
         doc=(
             "Exit non-zero when any init module or script fails to load, instead "

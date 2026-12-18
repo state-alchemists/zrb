@@ -100,13 +100,6 @@ def create_usage_commands() -> list[AnyCustomCommand]:
     ]
 
 
-def _complete_period(arg_prefix: str) -> list[str]:
-    """The periods that start with what has been typed, so `/usage <tab>` lists
-    them instead of silently offering nothing."""
-    prefix = arg_prefix.strip().lower()
-    return [period for period in PERIODS if period.startswith(prefix)]
-
-
 def render_usage(
     records: list[UsageRecord],
     label: str,
@@ -165,6 +158,13 @@ def render_usage(
         if extra:
             sections.extend(["", *extra])
     return "\n".join(sections)
+
+
+def _complete_period(arg_prefix: str) -> list[str]:
+    """The periods that start with what has been typed, so `/usage <tab>` lists
+    them instead of silently offering nothing."""
+    prefix = arg_prefix.strip().lower()
+    return [period for period in PERIODS if period.startswith(prefix)]
 
 
 def _component_section(records: list[UsageRecord]) -> list[str]:

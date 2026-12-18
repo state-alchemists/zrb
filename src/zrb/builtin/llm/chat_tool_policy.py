@@ -90,10 +90,6 @@ def path_inside_parent(path: str, parent_path: str) -> bool:
         return False
 
 
-def _resolved(path: str) -> str:
-    return os.path.realpath(os.path.abspath(os.path.expanduser(path)))
-
-
 def path_inside_any_parent(path: str, parent_paths: list[str]) -> bool:
     """Check if *path* is inside any of the given *parent_paths*."""
     for parent in parent_paths:
@@ -120,3 +116,7 @@ def approve_if_path_inside_skill_or_plugin_dir(args: dict[str, Any]) -> bool:
     if path_inside_any_parent(abs_path, list(CFG.LLM_PLUGIN_DIRS)):
         return True
     return False
+
+
+def _resolved(path: str) -> str:
+    return os.path.realpath(os.path.abspath(os.path.expanduser(path)))

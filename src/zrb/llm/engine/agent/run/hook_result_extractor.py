@@ -37,11 +37,6 @@ def extract_replace_response(hook_results: list[HookExecutionResult]) -> bool:
     return False
 
 
-def _hook_specific(result: HookExecutionResult) -> dict:
-    """Return the result's hookSpecificOutput dict (Claude nests fields here)."""
-    return result.hook_specific_output or {}
-
-
 def extract_additional_context(hook_results: list[HookExecutionResult]) -> str | None:
     """Extract the first additionalContext from hook results, if any.
 
@@ -189,16 +184,6 @@ def extract_pre_tool_decision(
     )
 
 
-def _pre_tool_reason(result: HookExecutionResult, hso: dict) -> str | None:
-    """The most specific reason a PreToolUse hook gave, if any."""
-    return (
-        hso.get("permissionDecisionReason")
-        or result.permission_decision_reason
-        or result.reason
-        or hso.get("reason")
-    )
-
-
 @dataclass
 class PostToolDecision:
     """A PostToolUse hook's decision over a completed tool call."""
@@ -233,4 +218,19 @@ def extract_post_tool_decision(
             )
     return PostToolDecision(
         updated_output=updated_output, additional_context=additional_context
+    )
+
+
+def _hook_specific(result: HookExecutionResult) -> dict:
+    """Return the result's hookSpecificOutput dict (Claude nests fields here)."""
+    return result.hook_specific_output or {}
+
+
+def _pre_tool_reason(result: HookExecutionResult, hso: dict) -> str | None:
+    """The most specific reason a PreToolUse hook gave, if any."""
+    return (
+        hso.get("permissionDecisionReason")
+        or result.permission_decision_reason
+        or result.reason
+        or hso.get("reason")
     )

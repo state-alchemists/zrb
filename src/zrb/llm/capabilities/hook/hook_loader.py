@@ -20,11 +20,6 @@ from zrb.util.dir_search import (
 logger = logging.getLogger(__name__)
 
 
-def _zrb_dir_name() -> str:
-    """The Zrb config directory name, read lazily from CFG."""
-    return f".{CFG.ROOT_GROUP_NAME}"
-
-
 def get_search_directories() -> list[str | Path]:
     """Get all hook search directories/files in priority order.
 
@@ -40,6 +35,31 @@ def get_search_directories() -> list[str | Path]:
     dirs.extend(_get_project_hook_dirs())
     dirs.extend(_get_custom_hook_dirs())
     return _dedup_paths(dirs)
+
+
+def get_plugin_root_for_path(path: str | Path) -> str | None:
+    """The plugin directory *path* was discovered under, or `None`.
+
+    Exported to plugin hooks as `CLAUDE_PLUGIN_ROOT`, as Claude Code does.
+    """
+    try:
+        resolved = Path(path).resolve()
+    except Exception:
+        return None
+    candidates = [BUILTIN_PLUGIN_DIR] + [Path(p) for p in CFG.LLM_PLUGIN_DIRS]
+    for root in candidates:
+        try:
+            resolved_root = root.resolve()
+        except Exception:
+            continue
+        if resolved == resolved_root or resolved_root in resolved.parents:
+            return str(resolved_root)
+    return None
+
+
+def _zrb_dir_name() -> str:
+    """The Zrb config directory name, read lazily from CFG."""
+    return f".{CFG.ROOT_GROUP_NAME}"
 
 
 def _dedup_paths(paths: list[str | Path]) -> list[str | Path]:
@@ -172,23 +192,3 @@ def _get_project_hook_dirs() -> list[str | Path]:
 def _get_custom_hook_dirs() -> list[str | Path]:
     """Custom directories from ``CFG.HOOKS_DIRS``."""
     return [Path(d) for d in CFG.HOOKS_DIRS]
-
-
-def get_plugin_root_for_path(path: str | Path) -> str | None:
-    """The plugin directory *path* was discovered under, or `None`.
-
-    Exported to plugin hooks as `CLAUDE_PLUGIN_ROOT`, as Claude Code does.
-    """
-    try:
-        resolved = Path(path).resolve()
-    except Exception:
-        return None
-    candidates = [BUILTIN_PLUGIN_DIR] + [Path(p) for p in CFG.LLM_PLUGIN_DIRS]
-    for root in candidates:
-        try:
-            resolved_root = root.resolve()
-        except Exception:
-            continue
-        if resolved == resolved_root or resolved_root in resolved.parents:
-            return str(resolved_root)
-    return None

@@ -155,6 +155,68 @@ _OUTPUT_CALL_ANSWER = "Final result processed."
 _OPEN_CALL_ANSWER = "Not run: the turn ended before this call's result was read."
 
 
+def describe_fork_mismatch(
+    snapshot: RequestSnapshot | None, model: str | Model | None
+) -> str | None:
+    """Why *snapshot* cannot be forked for a side agent on *model*, or None.
+
+    *model* None means the side agent has no model of its own and would inherit
+    the turn's. A cache belongs to one model, so a side agent configured with
+    another one gains nothing from forking and keeps its own request. A model
+    given by name is compared without its provider prefix (`ollama:qwen3` serves
+    `qwen3`); a name read wrong only costs the fork, never a wrong request.
+    """
+    if snapshot is None:
+        return "no request was recorded for this turn"
+    name = _served_name(model)
+    if name and name != snapshot.model_name:
+        return f"the side agent runs on {name}, the turn on {snapshot.model_name}"
+    return None
+
+
+# Enough for the conversations one process holds at once — a chat, its
+# sub-agents, a hook's own run — and small enough that what it keeps alive is a
+# handful of requests.
+_REMEMBERED_REQUESTS = 8
+_remembered: deque[RequestSnapshot] = deque(maxlen=_REMEMBERED_REQUESTS)
+_remembered_lock = threading.Lock()
+
+
+def remember_request(snapshot: RequestSnapshot) -> None:
+    """Keep *snapshot* for a side agent that runs after its turn has ended.
+
+    The summarizer compacts at the start of the next turn, when the turn that
+    sent the request is gone; it finds the request again by the history it
+    continues (`find_request_for`).
+    """
+    with _remembered_lock:
+        _remembered.append(snapshot)
+
+
+def find_request_for(messages: Sequence[ModelMessage]) -> RequestSnapshot | None:
+    """The remembered request whose conversation *messages* continue, or None.
+
+    Matched by value, not by session: a history whose leading messages equal a
+    request's messages and its response is that conversation, whoever holds it.
+    What may follow is only the results of calls the response made, each call
+    answered at most once; the snapshot returned carries them as `answers`. A
+    history with anything else after it has moved on, and the newest such
+    snapshot does not describe it.
+    """
+    with _remembered_lock:
+        candidates = list(reversed(_remembered))
+    for snapshot in candidates:
+        conversation = snapshot.conversation
+        if len(messages) < len(conversation):
+            continue
+        answers = _answers_to(snapshot.response, messages[len(conversation) :])
+        if answers is not None and list(messages[: len(conversation)]) == list(
+            conversation
+        ):
+            return replace(snapshot, answers=answers) if answers else snapshot
+    return None
+
+
 def _with_reminder(messages: list[ModelMessage], reminder: str) -> list[ModelMessage]:
     """*messages* with *reminder* after every refusal of an unknown tool.
 
@@ -218,25 +280,6 @@ def _answer_open_calls(snapshot: RequestSnapshot) -> list[ModelMessage]:
     return [ModelRequest(parts=answers)] if answers else []
 
 
-def describe_fork_mismatch(
-    snapshot: RequestSnapshot | None, model: str | Model | None
-) -> str | None:
-    """Why *snapshot* cannot be forked for a side agent on *model*, or None.
-
-    *model* None means the side agent has no model of its own and would inherit
-    the turn's. A cache belongs to one model, so a side agent configured with
-    another one gains nothing from forking and keeps its own request. A model
-    given by name is compared without its provider prefix (`ollama:qwen3` serves
-    `qwen3`); a name read wrong only costs the fork, never a wrong request.
-    """
-    if snapshot is None:
-        return "no request was recorded for this turn"
-    name = _served_name(model)
-    if name and name != snapshot.model_name:
-        return f"the side agent runs on {name}, the turn on {snapshot.model_name}"
-    return None
-
-
 def _served_name(model: str | Model | None) -> str:
     """The name the provider serves *model* under, or "" for no model."""
     if model is None:
@@ -244,49 +287,6 @@ def _served_name(model: str | Model | None) -> str:
     if isinstance(model, str):
         return model.partition(":")[2] or model
     return _unwrapped(model).model_name
-
-
-# Enough for the conversations one process holds at once — a chat, its
-# sub-agents, a hook's own run — and small enough that what it keeps alive is a
-# handful of requests.
-_REMEMBERED_REQUESTS = 8
-_remembered: deque[RequestSnapshot] = deque(maxlen=_REMEMBERED_REQUESTS)
-_remembered_lock = threading.Lock()
-
-
-def remember_request(snapshot: RequestSnapshot) -> None:
-    """Keep *snapshot* for a side agent that runs after its turn has ended.
-
-    The summarizer compacts at the start of the next turn, when the turn that
-    sent the request is gone; it finds the request again by the history it
-    continues (`find_request_for`).
-    """
-    with _remembered_lock:
-        _remembered.append(snapshot)
-
-
-def find_request_for(messages: Sequence[ModelMessage]) -> RequestSnapshot | None:
-    """The remembered request whose conversation *messages* continue, or None.
-
-    Matched by value, not by session: a history whose leading messages equal a
-    request's messages and its response is that conversation, whoever holds it.
-    What may follow is only the results of calls the response made, each call
-    answered at most once; the snapshot returned carries them as `answers`. A
-    history with anything else after it has moved on, and the newest such
-    snapshot does not describe it.
-    """
-    with _remembered_lock:
-        candidates = list(reversed(_remembered))
-    for snapshot in candidates:
-        conversation = snapshot.conversation
-        if len(messages) < len(conversation):
-            continue
-        answers = _answers_to(snapshot.response, messages[len(conversation) :])
-        if answers is not None and list(messages[: len(conversation)]) == list(
-            conversation
-        ):
-            return replace(snapshot, answers=answers) if answers else snapshot
-    return None
 
 
 def _answers_to(

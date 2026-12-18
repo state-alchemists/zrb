@@ -101,12 +101,6 @@ async def cancel_task_runs(
     )
 
 
-def _consume_outcome(task_run: "asyncio.Task") -> None:
-    """Read a finished run's result or exception so asyncio stops holding it."""
-    if not task_run.cancelled():
-        task_run.exception()
-
-
 def create_web_app(
     root_group: AnyGroup,
     web_auth_config: WebAuthConfig,
@@ -161,3 +155,9 @@ def create_web_app(
         app, root_group, web_auth_config, session_state_logger, _COROS
     )
     return app
+
+
+def _consume_outcome(task_run: "asyncio.Task") -> None:
+    """Read a finished run's result or exception so asyncio stops holding it."""
+    if not task_run.cancelled():
+        task_run.exception()

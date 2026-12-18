@@ -101,35 +101,6 @@ class UIMessageEditing:
     def queued_edit_draft(self, value: str) -> None:
         self._queued_edit_draft = value
 
-    def _load_edit_text(self, buffer: Any, text: str) -> None:
-        """Put `text` in the input buffer with the cursor at its end.
-
-        `Buffer.text` keeps the cursor where it was, which would strand it
-        mid-message when recalling a text longer than the draft it replaces.
-        """
-        buffer.text = text
-        buffer.cursor_position = len(text)
-
-    @property
-    def _previous_history(self) -> "PreviousMessageHistory | None":
-        """The previous-message history, or None when the owner has none."""
-        return getattr(self._ui, "previous_messages", None)
-
-    def _previous_recall_active(self) -> bool:
-        """Whether the input still holds the untouched recalled previous message."""
-        index = self._previous_recall_index
-        if index is None:
-            return False
-        history = self._previous_history
-        if history is None:
-            return False
-        strings = history.recall_strings()
-        if index >= len(strings):
-            return False
-        buffer = self._ui.input_field.buffer
-        recalled = strings[index]
-        return buffer.text == recalled and buffer.cursor_position == len(buffer.text)
-
     def reset_previous_recall(self) -> None:
         """Forget any in-progress previous-message recall (called after /load)."""
         self._previous_recall_index = None
@@ -207,21 +178,6 @@ class UIMessageEditing:
         self._load_edit_text(buffer, strings[self._previous_recall_index])
         return True
 
-    def _recall_latest(self, buffer: Any, save_draft: bool = False) -> bool:
-        """Load the newest queued message into the input field.
-
-        On the first recall (`save_draft=True`), save the in-progress text for
-        Down; later stale-edit recalls leave the saved draft untouched.
-        """
-        newest = self._ui.effective_message_queue.latest_editable()
-        if newest is None:
-            return False
-        if save_draft:
-            self._queued_edit_draft = buffer.text
-        self.queued_edit_entry = newest
-        self._load_edit_text(buffer, newest.text)
-        return True
-
     def handle_down_arrow(self, event: Any) -> bool:
         """Step toward the newest queued message, then exit edit mode.
 
@@ -273,17 +229,6 @@ class UIMessageEditing:
         self.queued_edit_entry = None
         self._load_edit_text(buffer, self._queued_edit_draft)
         return True
-
-    def _note_uneditable_recall(self) -> None:
-        """Explain why a recalled message needs a second Enter to submit."""
-        self.queued_edit_entry = None
-        self.reset_previous_recall()
-        self._ui.append_to_output(
-            stylize_warning(
-                "\n  ❗ Message is no longer waiting (already started or sent); "
-                "press Enter again to send it as a new message.\n"
-            )
-        )
 
     def handle_enter_queued_edit(self, event: Any) -> bool:
         """Handle Enter after recalling a still-queued message.
@@ -388,6 +333,115 @@ class UIMessageEditing:
                 index, index + len(echo), source, self.render_echo
             )
 
+    def redraw_echo(self, entry: QueuedMessage) -> str | None:
+        """Splice `entry`'s echo back into the output buffer at its current text.
+
+        Markdown vs. plain is re-decided from `entry.text` each time. Returns
+        the rewritten echo, or ``None`` when no valid span can be redrawn.
+        """
+        span = self._validated_echo_span(entry)
+        if span is None:
+            return None
+        source = self._create_echo_source(entry)
+        echo = self.render_echo(source, self._ui.output_field_width)
+        if not self._ui.replace_output_span(span.start, span.end, echo):
+            return None
+        # Re-register so the block keeps tracking (and re-wrapping) the echo.
+        self._ui.set_rendered_block(
+            span.start, span.start + len(echo), source, self.render_echo
+        )
+        entry.echo_spans[self._ui] = EchoSpan(
+            start=span.start,
+            end=span.start + len(echo),
+            text=echo,
+        )
+        return echo
+
+    def remove_echo(self, entry: QueuedMessage) -> None:
+        """Take `entry`'s echoed line out of this UI's output buffer.
+
+        A stale span is left alone rather than risking transcript corruption. A
+        sub-agent view uses `_parked_echo_span` because the main transcript is
+        behind the view.
+        """
+        span = self._validated_echo_span(entry)
+        if span is None:
+            span = self._parked_echo_span(entry)
+        if span is None:
+            return
+        block = self._echo_block(entry)
+        if block is not None:
+            self._ui.rendered_blocks.remove(block)
+        entry.echo_spans.pop(self._ui, None)
+        self._ui.replace_output_span(span.start, span.end, "")
+
+    def render_echo(self, source: RenderedEcho, width: int | None) -> str:
+        """Render a queued message's whole echo — header, body, separator.
+
+        As the block's re-render hook it must reproduce the whole spliced
+        region. Records the result on `source` on every call, re-wraps
+        included.
+        """
+        source.rendered = (
+            f"{source.header}{self._render_echo_body(source.text, width)}\n"
+        )
+        return source.rendered
+
+    def _load_edit_text(self, buffer: Any, text: str) -> None:
+        """Put `text` in the input buffer with the cursor at its end.
+
+        `Buffer.text` keeps the cursor where it was, which would strand it
+        mid-message when recalling a text longer than the draft it replaces.
+        """
+        buffer.text = text
+        buffer.cursor_position = len(text)
+
+    @property
+    def _previous_history(self) -> "PreviousMessageHistory | None":
+        """The previous-message history, or None when the owner has none."""
+        return getattr(self._ui, "previous_messages", None)
+
+    def _previous_recall_active(self) -> bool:
+        """Whether the input still holds the untouched recalled previous message."""
+        index = self._previous_recall_index
+        if index is None:
+            return False
+        history = self._previous_history
+        if history is None:
+            return False
+        strings = history.recall_strings()
+        if index >= len(strings):
+            return False
+        buffer = self._ui.input_field.buffer
+        recalled = strings[index]
+        return buffer.text == recalled and buffer.cursor_position == len(buffer.text)
+
+    def _recall_latest(self, buffer: Any, save_draft: bool = False) -> bool:
+        """Load the newest queued message into the input field.
+
+        On the first recall (`save_draft=True`), save the in-progress text for
+        Down; later stale-edit recalls leave the saved draft untouched.
+        """
+        newest = self._ui.effective_message_queue.latest_editable()
+        if newest is None:
+            return False
+        if save_draft:
+            self._queued_edit_draft = buffer.text
+        self.queued_edit_entry = newest
+        self._load_edit_text(buffer, newest.text)
+        return True
+
+    def _note_uneditable_recall(self) -> None:
+        """Explain why a recalled message needs a second Enter to submit."""
+        self.queued_edit_entry = None
+        self.reset_previous_recall()
+        self._ui.append_to_output(
+            stylize_warning(
+                "\n  ❗ Message is no longer waiting (already started or sent); "
+                "press Enter again to send it as a new message.\n"
+            )
+        )
+
     def _validated_echo_span(self, entry: QueuedMessage) -> EchoSpan | None:
         """The echo span still safe to splice for this UI, or ``None``.
 
@@ -474,48 +528,6 @@ class UIMessageEditing:
         ts = entry.echo_timestamp or datetime.now().strftime("%H:%M")
         return f"\n{marker} {ts} >> "
 
-    def redraw_echo(self, entry: QueuedMessage) -> str | None:
-        """Splice `entry`'s echo back into the output buffer at its current text.
-
-        Markdown vs. plain is re-decided from `entry.text` each time. Returns
-        the rewritten echo, or ``None`` when no valid span can be redrawn.
-        """
-        span = self._validated_echo_span(entry)
-        if span is None:
-            return None
-        source = self._create_echo_source(entry)
-        echo = self.render_echo(source, self._ui.output_field_width)
-        if not self._ui.replace_output_span(span.start, span.end, echo):
-            return None
-        # Re-register so the block keeps tracking (and re-wrapping) the echo.
-        self._ui.set_rendered_block(
-            span.start, span.start + len(echo), source, self.render_echo
-        )
-        entry.echo_spans[self._ui] = EchoSpan(
-            start=span.start,
-            end=span.start + len(echo),
-            text=echo,
-        )
-        return echo
-
-    def remove_echo(self, entry: QueuedMessage) -> None:
-        """Take `entry`'s echoed line out of this UI's output buffer.
-
-        A stale span is left alone rather than risking transcript corruption. A
-        sub-agent view uses `_parked_echo_span` because the main transcript is
-        behind the view.
-        """
-        span = self._validated_echo_span(entry)
-        if span is None:
-            span = self._parked_echo_span(entry)
-        if span is None:
-            return
-        block = self._echo_block(entry)
-        if block is not None:
-            self._ui.rendered_blocks.remove(block)
-        entry.echo_spans.pop(self._ui, None)
-        self._ui.replace_output_span(span.start, span.end, "")
-
     def _parked_echo_span(self, entry: QueuedMessage) -> EchoSpan | None:
         """`entry`'s span within the parked main transcript, or ``None``.
 
@@ -529,18 +541,6 @@ class UIMessageEditing:
         if parked is None:
             return None
         return self._refresh_echo_span(entry, parked)
-
-    def render_echo(self, source: RenderedEcho, width: int | None) -> str:
-        """Render a queued message's whole echo — header, body, separator.
-
-        As the block's re-render hook it must reproduce the whole spliced
-        region. Records the result on `source` on every call, re-wraps
-        included.
-        """
-        source.rendered = (
-            f"{source.header}{self._render_echo_body(source.text, width)}\n"
-        )
-        return source.rendered
 
     def _render_echo_body(self, text: str, width: int | None) -> str:
         """Render a queued message's echo body at `width`.

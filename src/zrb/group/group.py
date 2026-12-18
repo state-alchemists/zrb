@@ -155,34 +155,6 @@ class Group(AnyGroup):
         self._tasks[alias] = task
         return task
 
-    def _remove_registered(
-        self, items: dict[str, Any], target: Any, item_type: type, label: str
-    ) -> dict[str, Any]:
-        """Remove *target* by object, else by alias, else by name."""
-        original_len = len(items)
-        if isinstance(target, item_type):
-            new_items = {
-                alias: existing
-                for alias, existing in items.items()
-                if target != existing
-            }
-            if len(new_items) == original_len:
-                raise ValueError(f"Cannot remove {label} {target} from {self}")
-            return new_items
-        new_items = {
-            alias: existing for alias, existing in items.items() if alias != target
-        }
-        if len(new_items) < original_len:
-            return new_items
-        new_items = {
-            alias: existing
-            for alias, existing in items.items()
-            if existing.name != target
-        }
-        if len(new_items) < original_len:
-            return new_items
-        raise ValueError(f"Cannot remove {label} {target} from {self}")
-
     def remove_group(self, group: "AnyGroup | str"):
         """Unregister a subgroup, by object, by alias, or by name.
 
@@ -296,6 +268,34 @@ class Group(AnyGroup):
         if isinstance(node, AnyTask):
             node = resolve_task(node)
         return node, node_path, residual_args
+
+    def _remove_registered(
+        self, items: dict[str, Any], target: Any, item_type: type, label: str
+    ) -> dict[str, Any]:
+        """Remove *target* by object, else by alias, else by name."""
+        original_len = len(items)
+        if isinstance(target, item_type):
+            new_items = {
+                alias: existing
+                for alias, existing in items.items()
+                if target != existing
+            }
+            if len(new_items) == original_len:
+                raise ValueError(f"Cannot remove {label} {target} from {self}")
+            return new_items
+        new_items = {
+            alias: existing for alias, existing in items.items() if alias != target
+        }
+        if len(new_items) < original_len:
+            return new_items
+        new_items = {
+            alias: existing
+            for alias, existing in items.items()
+            if existing.name != target
+        }
+        if len(new_items) < original_len:
+            return new_items
+        raise ValueError(f"Cannot remove {label} {target} from {self}")
 
 
 def _match_task_and_group(

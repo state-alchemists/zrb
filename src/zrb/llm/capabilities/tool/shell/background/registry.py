@@ -90,7 +90,7 @@ class FinishedBackgroundProcessRow(TypedDict):
     output_tail: str
 
 
-def _new_capture() -> StreamCapture:
+def _create_capture() -> StreamCapture:
     # echo=0: background output is never mirrored to the console.
     # cap_spill: a background process has no deadline, so its spill file stops
     # at `SPILL_MAX_CHARS`; a foreground capture is bounded by its timeout.
@@ -100,8 +100,8 @@ def _new_capture() -> StreamCapture:
 @dataclass
 class _BackgroundProcess:
     process: asyncio.subprocess.Process
-    stdout_cap: StreamCapture = field(default_factory=_new_capture)
-    stderr_cap: StreamCapture = field(default_factory=_new_capture)
+    stdout_cap: StreamCapture = field(default_factory=_create_capture)
+    stderr_cap: StreamCapture = field(default_factory=_create_capture)
     description: str = ""
     returncode: int | None = None
     tasks: list[asyncio.Task] = field(default_factory=list)
@@ -282,6 +282,185 @@ class _ShellBackgroundRegistry:
             return
         bp.stdout_read_chars = bp.stdout_cap.total_chars
         bp.stderr_read_chars = bp.stderr_cap.total_chars
+
+    async def collect(self, handle: str, wait: float = 0.0, full: bool = False) -> str:
+        """Poll a handle, blocking up to ``wait`` seconds for exit and full drain.
+
+        The process is not killed on timeout, and an interrupting message ends
+        the wait instead of holding the turn: the call then reports itself
+        interrupted, keeping the process as it is for the retry. *full* asks for
+        everything the handle still retains rather than what is new.
+        """
+        bp = self._procs.get(handle)
+        if bp is None or _is_foreign_session(bp):
+            return _unknown_handle_message(handle)
+        if bp.returncode is None and wait > 0:
+            capped = min(wait, CFG.LLM_BACKGROUND_WAIT_MAX)
+            bp.waiters += 1
+            try:
+                ending = await wait_for_ending(
+                    set(bp.tasks), capped, _queued_message_wait(bp)
+                )
+            finally:
+                bp.waiters -= 1
+            # A process that exited as the cut or the message landed is
+            # reported, not waited on: `poll` consumes the handle of a finished
+            # process. Anything else is news the user brought, and the notice
+            # names the call that picks the wait up again.
+            if ending is not WaitEnding.EXITED and bp.returncode is None:
+                if ending is not WaitEnding.CEILING:
+                    return (
+                        interrupted_notice(f"MonitorProcess(handle='{handle}', wait=N)")
+                        + "\n\n"
+                        + self.poll(handle, full)
+                    )
+                # The poll alone leaves the model believing it waited the time it
+                # asked for; the notice says what the wait actually held.
+                return f"{self.poll(handle, full)}\n{wait_notice(wait, capped)}"
+        return self.poll(handle, full)
+
+    def poll(self, handle: str, full: bool = False) -> str:
+        bp = self._procs.get(handle)
+        if bp is None or _is_foreign_session(bp):
+            return _unknown_handle_message(handle)
+        # The exit is news once: the live context skips a process whose exit a
+        # poll has already reported, so the same ending is not given twice.
+        if bp.returncode is not None:
+            bp.ending_seen = True
+        lines = [f"Process: {bp.description}", f"Status: {_status_line(bp)}"]
+        lines.extend(_output_lines(bp, full))
+        truncation_note = _truncation_note(bp.stdout_cap, bp.stderr_cap)
+        if truncation_note:
+            lines.append(truncation_note)
+        lines.extend(self._ending_lines(handle, bp))
+        return "\n".join(lines)
+
+    def summary(self, session_id: str | None = None) -> "list[BackgroundProcessRow]":
+        """A read-only view of the handles this registry holds.
+
+        Unlike `poll`, this never retires an entry: asking what is running is
+        not the consumption that releases a handle. *session_id* filters to one
+        owner — a live-context line must not name another chat's processes.
+        """
+        now = time.monotonic()
+        rows: "list[BackgroundProcessRow]" = []
+        for handle, bp in self._procs.items():
+            if session_id is not None and bp.owner_session_id != session_id:
+                continue
+            rows.append(
+                {
+                    "handle": handle,
+                    "description": bp.description,
+                    "returncode": bp.returncode,
+                    "seconds": max(now - bp.started_at, 0.0),
+                }
+            )
+        return rows
+
+    def has_live_process(self, session_id: str | None = None) -> bool:
+        """Whether a handle this session owns is still running.
+
+        `summary` answers with rows; this answers the one question a caller asks
+        before it decides anything: a command still running is a result nobody
+        has yet, not a turn that failed to produce one.
+        """
+        for bp in self._procs.values():
+            if session_id is not None and bp.owner_session_id != session_id:
+                continue
+            if _is_still_running(bp):
+                return True
+        return False
+
+    def announce_finished(
+        self, session_id: str | None = None
+    ) -> "list[FinishedBackgroundProcessRow]":
+        """Finished processes this session owns whose ending nobody has read.
+
+        The live context calls this once per render: an ending the model did not
+        poll is reported on the next turn, with the tail of what it wrote,
+        instead of surviving only as `exited` in the standing row. Only a
+        process whose output is whole is announced — a child that outlived the
+        shell can still be writing to the pipes — so the tail is the ending's
+        tail, not a slice of it. Each entry is marked announced and keeps its
+        handle: this is the announcement, not the read that retires it, so
+        `MonitorProcess` still returns the rest. A process whose exit a `poll`
+        already reported is skipped, so the same news is not given twice.
+        *session_id* filters to one owner, as `summary` does.
+        """
+        now = time.monotonic()
+        rows: "list[FinishedBackgroundProcessRow]" = []
+        for handle, bp in self._procs.items():
+            if (
+                bp.returncode is None
+                or _is_still_running(bp)
+                or bp.ending_seen
+                or bp.ending_announced
+            ):
+                continue
+            if session_id is not None and bp.owner_session_id != session_id:
+                continue
+            bp.ending_announced = True
+            rows.append(
+                {
+                    "handle": handle,
+                    "returncode": bp.returncode,
+                    "seconds": max(now - bp.started_at, 0.0),
+                    "output_tail": _output_tail(bp),
+                }
+            )
+        return rows
+
+    async def kill(self, handle: str) -> str:
+        bp = self._procs.get(handle)
+        if bp is None or _is_foreign_session(bp):
+            return _unknown_handle_message(handle)
+        if not _is_still_running(bp):
+            return (
+                f"Process '{handle}' has already exited (code {bp.process.returncode})."
+            )
+        bp.stop_requested = True
+        await _stop_process(bp)
+        self._procs.pop(handle, None)
+        _remove_pid_file(bp.pid_file)
+        return f"Killed process '{handle}'."
+
+    async def cancel_all(self) -> None:
+        """Kill and reap every background process, so none outlives the event loop."""
+        for bp in list(self._procs.values()):
+            bp.stop_requested = True
+            await _stop_process(bp)
+            _remove_pid_file(bp.pid_file)
+        self._procs.clear()
+
+    async def cancel_for_session(self, session_id: str) -> None:
+        """Kill every background process owned by *session_id*.
+
+        *session_id* is `ChatSessionManager`'s unique key, not a display name.
+        """
+        for handle, bp in list(self._procs.items()):
+            if bp.owner_session_id != session_id:
+                continue
+            bp.stop_requested = True
+            await _stop_process(bp)
+            self._procs.pop(handle, None)
+            _remove_pid_file(bp.pid_file)
+
+    def force_kill_all(self) -> None:
+        """Synchronously SIGKILL any running background process.
+
+        Loop-free `atexit` backstop, for when the event loop is already closed.
+        Never raises.
+        """
+        for bp in list(self._procs.values()):
+            if bp.process.returncode is not None:
+                _remove_pid_file(bp.pid_file)
+                continue
+            try:
+                kill_pid(bp.process.pid, print_method=CFG.LOGGER.debug)
+            except Exception:  # noqa: BLE001 - atexit backstop, must never raise
+                pass
+            _remove_pid_file(bp.pid_file)
+        self._procs.clear()
 
     def _register(self, bp: _BackgroundProcess) -> str:
         """Store *bp* under a new handle and start the tasks that feed and reap it.
@@ -469,58 +648,6 @@ class _ShellBackgroundRegistry:
             # the next turn's live context, so this costs the nudge, not the result.
             CFG.LOGGER.debug(f"Could not wake the session for {handle}: {e}")
 
-    async def collect(self, handle: str, wait: float = 0.0, full: bool = False) -> str:
-        """Poll a handle, blocking up to ``wait`` seconds for exit and full drain.
-
-        The process is not killed on timeout, and an interrupting message ends
-        the wait instead of holding the turn: the call then reports itself
-        interrupted, keeping the process as it is for the retry. *full* asks for
-        everything the handle still retains rather than what is new.
-        """
-        bp = self._procs.get(handle)
-        if bp is None or _is_foreign_session(bp):
-            return _unknown_handle_message(handle)
-        if bp.returncode is None and wait > 0:
-            capped = min(wait, CFG.LLM_BACKGROUND_WAIT_MAX)
-            bp.waiters += 1
-            try:
-                ending = await wait_for_ending(
-                    set(bp.tasks), capped, _queued_message_wait(bp)
-                )
-            finally:
-                bp.waiters -= 1
-            # A process that exited as the cut or the message landed is
-            # reported, not waited on: `poll` consumes the handle of a finished
-            # process. Anything else is news the user brought, and the notice
-            # names the call that picks the wait up again.
-            if ending is not WaitEnding.EXITED and bp.returncode is None:
-                if ending is not WaitEnding.CEILING:
-                    return (
-                        interrupted_notice(f"MonitorProcess(handle='{handle}', wait=N)")
-                        + "\n\n"
-                        + self.poll(handle, full)
-                    )
-                # The poll alone leaves the model believing it waited the time it
-                # asked for; the notice says what the wait actually held.
-                return f"{self.poll(handle, full)}\n{wait_notice(wait, capped)}"
-        return self.poll(handle, full)
-
-    def poll(self, handle: str, full: bool = False) -> str:
-        bp = self._procs.get(handle)
-        if bp is None or _is_foreign_session(bp):
-            return _unknown_handle_message(handle)
-        # The exit is news once: the live context skips a process whose exit a
-        # poll has already reported, so the same ending is not given twice.
-        if bp.returncode is not None:
-            bp.ending_seen = True
-        lines = [f"Process: {bp.description}", f"Status: {_status_line(bp)}"]
-        lines.extend(_output_lines(bp, full))
-        truncation_note = _truncation_note(bp.stdout_cap, bp.stderr_cap)
-        if truncation_note:
-            lines.append(truncation_note)
-        lines.extend(self._ending_lines(handle, bp))
-        return "\n".join(lines)
-
     def _ending_lines(self, handle: str, bp: "_BackgroundProcess") -> list[str]:
         """The last rows of a finished process, and the handle it retires.
 
@@ -554,133 +681,6 @@ class _ShellBackgroundRegistry:
             bp.ui.input.withdraw_message(message, BACKGROUND_INPUT)
         except (RuntimeError, OSError) as e:
             CFG.LOGGER.debug(f"Could not withdraw a wake-up: {e}")
-
-    def summary(self, session_id: str | None = None) -> "list[BackgroundProcessRow]":
-        """A read-only view of the handles this registry holds.
-
-        Unlike `poll`, this never retires an entry: asking what is running is
-        not the consumption that releases a handle. *session_id* filters to one
-        owner — a live-context line must not name another chat's processes.
-        """
-        now = time.monotonic()
-        rows: "list[BackgroundProcessRow]" = []
-        for handle, bp in self._procs.items():
-            if session_id is not None and bp.owner_session_id != session_id:
-                continue
-            rows.append(
-                {
-                    "handle": handle,
-                    "description": bp.description,
-                    "returncode": bp.returncode,
-                    "seconds": max(now - bp.started_at, 0.0),
-                }
-            )
-        return rows
-
-    def has_live_process(self, session_id: str | None = None) -> bool:
-        """Whether a handle this session owns is still running.
-
-        `summary` answers with rows; this answers the one question a caller asks
-        before it decides anything: a command still running is a result nobody
-        has yet, not a turn that failed to produce one.
-        """
-        for bp in self._procs.values():
-            if session_id is not None and bp.owner_session_id != session_id:
-                continue
-            if _is_still_running(bp):
-                return True
-        return False
-
-    def announce_finished(
-        self, session_id: str | None = None
-    ) -> "list[FinishedBackgroundProcessRow]":
-        """Finished processes this session owns whose ending nobody has read.
-
-        The live context calls this once per render: an ending the model did not
-        poll is reported on the next turn, with the tail of what it wrote,
-        instead of surviving only as `exited` in the standing row. Only a
-        process whose output is whole is announced — a child that outlived the
-        shell can still be writing to the pipes — so the tail is the ending's
-        tail, not a slice of it. Each entry is marked announced and keeps its
-        handle: this is the announcement, not the read that retires it, so
-        `MonitorProcess` still returns the rest. A process whose exit a `poll`
-        already reported is skipped, so the same news is not given twice.
-        *session_id* filters to one owner, as `summary` does.
-        """
-        now = time.monotonic()
-        rows: "list[FinishedBackgroundProcessRow]" = []
-        for handle, bp in self._procs.items():
-            if (
-                bp.returncode is None
-                or _is_still_running(bp)
-                or bp.ending_seen
-                or bp.ending_announced
-            ):
-                continue
-            if session_id is not None and bp.owner_session_id != session_id:
-                continue
-            bp.ending_announced = True
-            rows.append(
-                {
-                    "handle": handle,
-                    "returncode": bp.returncode,
-                    "seconds": max(now - bp.started_at, 0.0),
-                    "output_tail": _output_tail(bp),
-                }
-            )
-        return rows
-
-    async def kill(self, handle: str) -> str:
-        bp = self._procs.get(handle)
-        if bp is None or _is_foreign_session(bp):
-            return _unknown_handle_message(handle)
-        if not _is_still_running(bp):
-            return (
-                f"Process '{handle}' has already exited (code {bp.process.returncode})."
-            )
-        bp.stop_requested = True
-        await _stop_process(bp)
-        self._procs.pop(handle, None)
-        _remove_pid_file(bp.pid_file)
-        return f"Killed process '{handle}'."
-
-    async def cancel_all(self) -> None:
-        """Kill and reap every background process, so none outlives the event loop."""
-        for bp in list(self._procs.values()):
-            bp.stop_requested = True
-            await _stop_process(bp)
-            _remove_pid_file(bp.pid_file)
-        self._procs.clear()
-
-    async def cancel_for_session(self, session_id: str) -> None:
-        """Kill every background process owned by *session_id*.
-
-        *session_id* is `ChatSessionManager`'s unique key, not a display name.
-        """
-        for handle, bp in list(self._procs.items()):
-            if bp.owner_session_id != session_id:
-                continue
-            bp.stop_requested = True
-            await _stop_process(bp)
-            self._procs.pop(handle, None)
-            _remove_pid_file(bp.pid_file)
-
-    def force_kill_all(self) -> None:
-        """Synchronously SIGKILL any running background process.
-
-        Loop-free `atexit` backstop, for when the event loop is already closed.
-        Never raises.
-        """
-        for bp in list(self._procs.values()):
-            if bp.process.returncode is not None:
-                _remove_pid_file(bp.pid_file)
-                continue
-            try:
-                kill_pid(bp.process.pid, print_method=CFG.LOGGER.debug)
-            except Exception:  # noqa: BLE001 - atexit backstop, must never raise
-                pass
-            _remove_pid_file(bp.pid_file)
-        self._procs.clear()
 
 
 _registry = _ShellBackgroundRegistry()

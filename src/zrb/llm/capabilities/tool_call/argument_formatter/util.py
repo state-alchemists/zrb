@@ -18,17 +18,6 @@ from zrb.util.cli.terminal import get_terminal_size
 _WHITESPACE_MARKS = {" ": "·", "\t": "→"}
 
 
-def _mark_invisible_whitespace(line: str) -> str:
-    """`·` for each trailing space, `→` for each tab, the rest untouched."""
-    body = line.rstrip(" \t")
-    if body == line and "\t" not in line:
-        return line
-    marks = _WHITESPACE_MARKS
-    marked_body = "".join(marks.get(char, char) for char in body)
-    marked_tail = "".join(marks.get(char, char) for char in line[len(body) :])
-    return marked_body + marked_tail
-
-
 def format_diff(
     old_content: str,
     new_content: str,
@@ -147,3 +136,14 @@ def render_indented_markdown(markdown: str) -> str:
     """
     rendered = render_markdown(markdown, width=get_terminal_size().columns)
     return "\n".join(" " * 7 + line for line in rendered.splitlines())
+
+
+def _mark_invisible_whitespace(line: str) -> str:
+    """`·` for each trailing space, `→` for each tab, the rest untouched."""
+    body = line.rstrip(" \t")
+    if body == line and "\t" not in line:
+        return line
+    marks = _WHITESPACE_MARKS
+    marked_body = "".join(marks.get(char, char) for char in body)
+    marked_tail = "".join(marks.get(char, char) for char in line[len(body) :])
+    return marked_body + marked_tail

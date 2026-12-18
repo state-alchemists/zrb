@@ -54,28 +54,6 @@ def current_session_key() -> str:
 _renamed_field_warnings: "set[tuple[str, str]]" = set()
 
 
-def _warn_renamed_field(owner: str, old: str, new: str) -> None:
-    """Say once that ``<owner>(<old>=...)`` belongs to *new* now."""
-    if (owner, old) in _renamed_field_warnings:
-        return
-    _renamed_field_warnings.add((owner, old))
-    warn_deprecated(f"{owner}({old}=...)", new)
-
-
-def _renamed_field_property(owner: str, old: str, new: str) -> property:
-    """A property that reads and writes *new* under the name *old*."""
-
-    def read(config: object) -> object:
-        _warn_renamed_field(owner, old, new)
-        return getattr(config, new)
-
-    def write(config: object, value: object) -> None:
-        _warn_renamed_field(owner, old, new)
-        setattr(config, new, value)
-
-    return property(read, write)
-
-
 def accepts_renamed_fields(**renamed: str) -> Callable[[type[T]], type[T]]:
     """Let a config dataclass answer to the field names it used to have.
 
@@ -281,3 +259,25 @@ def replace_feature_sessions(
         return sessions
     sessions.replace(create, close)
     return sessions
+
+
+def _warn_renamed_field(owner: str, old: str, new: str) -> None:
+    """Say once that ``<owner>(<old>=...)`` belongs to *new* now."""
+    if (owner, old) in _renamed_field_warnings:
+        return
+    _renamed_field_warnings.add((owner, old))
+    warn_deprecated(f"{owner}({old}=...)", new)
+
+
+def _renamed_field_property(owner: str, old: str, new: str) -> property:
+    """A property that reads and writes *new* under the name *old*."""
+
+    def read(config: object) -> object:
+        _warn_renamed_field(owner, old, new)
+        return getattr(config, new)
+
+    def write(config: object, value: object) -> None:
+        _warn_renamed_field(owner, old, new)
+        setattr(config, new, value)
+
+    return property(read, write)

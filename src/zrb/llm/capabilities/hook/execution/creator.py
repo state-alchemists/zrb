@@ -100,7 +100,7 @@ def create_command_hook(
     config: CommandHookConfig, timeout: float | None = None
 ) -> HookCallable:
     async def command_hook(context: HookContext) -> HookResult:
-        env = _build_hook_env(context, plugin_root=config.plugin_root)
+        env = _create_hook_env(context, plugin_root=config.plugin_root)
         stdin_payload = _encode_stdin_payload(context)
         hook_cwd = _resolve_hook_cwd(config, context)
         try:
@@ -175,187 +175,6 @@ def create_command_hook(
     return command_hook
 
 
-def _abandon_spawned_process(process: subprocess.Popen) -> None:
-    """Kill a child whose spawn landed after the caller stopped waiting."""
-    _kill_and_reap_off_loop(process, read_process_group(process))
-
-
-def _kill_and_reap_off_loop(process: subprocess.Popen, pgid: int | None) -> None:
-    """Kill a hook child and reap it on its own thread.
-
-    Called while the awaiting task is being cancelled, so it may not await
-    anything, and the reap blocks until the child exits.
-    """
-    kill_process_tree(process, pgid)
-    threading.Thread(
-        target=reap_killed_process,
-        args=(process, pgid),
-        name="zrb-hook-reap",
-        daemon=True,
-    ).start()
-
-
-def _build_hook_env(
-    context: HookContext, plugin_root: str | None = None
-) -> dict[str, str]:
-    """Build the size-bounded ``CLAUDE_*`` environment for a hook child."""
-    env = os.environ.copy()
-    env["CLAUDE_HOOK_EVENT"] = str(context.event.value)
-    env["CLAUDE_HOOK_EVENT_NAME"] = context.hook_event_name or str(context.event.value)
-    env["CLAUDE_CWD"] = context.cwd or ""
-    env["CLAUDE_TRANSCRIPT_PATH"] = context.transcript_path or ""
-    env["CLAUDE_PERMISSION_MODE"] = context.permission_mode
-    env["CLAUDE_PROJECT_DIR"] = context.cwd or os.getcwd()
-    env["CLAUDE_PLUGIN_ROOT"] = plugin_root or ""
-    env["CLAUDE_CODE_REMOTE"] = "true" if context.metadata.get("remote") else "false"
-    try:
-        if context.event_data is not None:
-            _set_bounded_env(env, "CLAUDE_EVENT_DATA", json.dumps(context.event_data))
-        else:
-            env["CLAUDE_EVENT_DATA"] = "null"
-    except (TypeError, ValueError):
-        _set_bounded_env(env, "CLAUDE_EVENT_DATA", str(context.event_data))
-    for field in _ENV_CONTEXT_FIELDS:
-        value = getattr(context, field, None)
-        if value is None:
-            continue
-        encoded = json.dumps(value) if isinstance(value, dict) else str(value)
-        _set_bounded_env(env, f"CLAUDE_{field.upper()}", encoded)
-    return env
-
-
-def _set_bounded_env(env: dict[str, str], key: str, value: str) -> None:
-    """Set *key* unless it would blow the exec arg+env limit — see _build_hook_env."""
-    if len(value) <= _MAX_HOOK_ENV_BYTES:
-        env[key] = value
-
-
-def _encode_stdin_payload(context: HookContext) -> bytes:
-    """Encode the Claude-shaped JSON payload sent to hook stdin."""
-    claude_payload = context.to_claude_json()
-    try:
-        return json.dumps(claude_payload).encode()
-    except (TypeError, ValueError):
-        # Tool args/results may carry non-serializable objects. Fall back to a
-        # minimal payload so stdin-driven hooks can still route on event.
-        return json.dumps(
-            {"hook_event_name": claude_payload.get("hook_event_name")}
-        ).encode()
-
-
-def _resolve_hook_cwd(config: CommandHookConfig, context: HookContext) -> str | None:
-    """The directory to run the hook in, or None to inherit the parent's.
-
-    A "~" is expanded (the OS does not, unlike a shell) and a missing
-    directory falls back to inheriting, so a display-formatted or stale cwd
-    never fails the hook with ``[Errno 2]``.
-    """
-    raw_cwd = config.working_dir or context.cwd
-    if not raw_cwd:
-        return None
-    expanded = os.path.expanduser(raw_cwd)
-    return expanded if os.path.isdir(expanded) else None
-
-
-def _interpret_exit(
-    exit_code: int | None,
-    output: str,
-    stderr_output: str,
-    context: HookContext,
-    command: str,
-) -> HookResult:
-    """Convert a hook's exit code and streams into a `HookResult`."""
-    if exit_code == 2:
-        return _blocked_result(output, stderr_output)
-    if exit_code == 0:
-        return _success_result(output, context)
-    if exit_code is not None and exit_code < 0:
-        return _signal_result(exit_code, command)
-    return _failure_result(exit_code, output, stderr_output)
-
-
-def _json_object(output: str) -> dict | None:
-    """*output* parsed as a JSON object, or None when it is anything else."""
-    try:
-        data = json.loads(output)
-    except json.JSONDecodeError:
-        return None
-    return data if isinstance(data, dict) else None
-
-
-def _blocked_result(output: str, stderr_output: str) -> HookResult:
-    """Build the result for exit code 2, preserving the block reason."""
-    # Claude Code format: {"decision": "block", "reason": "...", ...}
-    control = _json_object(output)
-    modifications = control or {}
-
-    # Only treat stdout as the reason when it was NOT a JSON control object (a
-    # JSON object without a reason key keeps the default).
-    plain_stdout = None if control is not None else (output or None)
-    reason = (
-        modifications.get("reason")
-        or stderr_output
-        or plain_stdout
-        or "Blocked by hook"
-    )
-
-    blocking_modifications = {
-        "decision": "block",
-        "reason": reason,
-        "exit_code": 2,
-    }
-    blocking_modifications.update(modifications)
-    return HookResult(
-        success=False,
-        output=output,
-        should_stop=True,
-        modifications=blocking_modifications,
-    )
-
-
-def _success_result(output: str, context: HookContext) -> HookResult:
-    """Build a success result, parsing JSON control output when present."""
-    modifications: dict[str, object] = dict(_json_object(output) or {})
-
-    if output and not modifications and context.event in _STDOUT_CONTEXT_EVENTS:
-        modifications["additionalContext"] = output
-
-    return HookResult(success=True, output=output, modifications=modifications)
-
-
-def _signal_result(exit_code: int, command: str) -> HookResult:
-    """A negative return code — the child was killed by a signal.
-
-    POSIX reports -N for signal N. This is almost always the terminal delivering
-    SIGINT (-2, Ctrl+C) or SIGTERM (-15) to the whole process group during
-    interrupt/teardown, not the hook failing. Treating it as a quiet non-failure
-    keeps a normal Ctrl+C from reporting a "Command hook failed" error.
-    """
-    sig_num = -exit_code
-    try:
-        sig_name = signal.Signals(sig_num).name
-    except ValueError:
-        sig_name = f"signal {sig_num}"
-    logger.debug(f"Command hook interrupted by {sig_name}: {command[:60]}")
-    return HookResult(
-        success=False,
-        output=f"Command hook interrupted by {sig_name}",
-    )
-
-
-def _failure_result(
-    exit_code: int | None, output: str, stderr_output: str
-) -> HookResult:
-    """Any other non-zero exit — a genuine hook failure."""
-    error_msg = f"Command failed with exit code {exit_code}"
-    if stderr_output:
-        error_msg += f": {stderr_output}"
-    elif output:
-        error_msg += f": {output}"
-    logger.error(f"Command hook failed: {error_msg}")
-    return HookResult(success=False, output=error_msg)
-
-
 def create_prompt_hook(config: PromptHookConfig, name: str = "") -> HookCallable:
     async def prompt_hook(context: HookContext) -> HookResult:
         """Run an LLM with the configured prompt template and return its output."""
@@ -368,19 +187,6 @@ def create_prompt_hook(config: PromptHookConfig, name: str = "") -> HookCallable
         )
 
     return prompt_hook
-
-
-def _render_prompt_template(template: str, context: HookContext) -> str:
-    """Substitute ``{{field}}`` placeholders from *context*'s scalar fields."""
-    for field_name in dir(context):
-        if field_name.startswith("_"):
-            continue
-        field_value = getattr(context, field_name)
-        if isinstance(field_value, (str, int, float, bool)):
-            placeholder = f"{{{{{field_name}}}}}"
-            if placeholder in template:
-                template = template.replace(placeholder, str(field_value))
-    return template
 
 
 async def run_llm_hook(
@@ -537,6 +343,200 @@ async def run_llm_hook(
     except Exception as e:
         logger.error(f"Error executing {kind} hook: {e}", exc_info=True)
         return HookResult(success=False, output=str(e))
+
+
+def _abandon_spawned_process(process: subprocess.Popen) -> None:
+    """Kill a child whose spawn landed after the caller stopped waiting."""
+    _kill_and_reap_off_loop(process, read_process_group(process))
+
+
+def _kill_and_reap_off_loop(process: subprocess.Popen, pgid: int | None) -> None:
+    """Kill a hook child and reap it on its own thread.
+
+    Called while the awaiting task is being cancelled, so it may not await
+    anything, and the reap blocks until the child exits.
+    """
+    kill_process_tree(process, pgid)
+    threading.Thread(
+        target=reap_killed_process,
+        args=(process, pgid),
+        name="zrb-hook-reap",
+        daemon=True,
+    ).start()
+
+
+def _create_hook_env(
+    context: HookContext, plugin_root: str | None = None
+) -> dict[str, str]:
+    """Build the size-bounded ``CLAUDE_*`` environment for a hook child."""
+    env = os.environ.copy()
+    env["CLAUDE_HOOK_EVENT"] = str(context.event.value)
+    env["CLAUDE_HOOK_EVENT_NAME"] = context.hook_event_name or str(context.event.value)
+    env["CLAUDE_CWD"] = context.cwd or ""
+    env["CLAUDE_TRANSCRIPT_PATH"] = context.transcript_path or ""
+    env["CLAUDE_PERMISSION_MODE"] = context.permission_mode
+    env["CLAUDE_PROJECT_DIR"] = context.cwd or os.getcwd()
+    env["CLAUDE_PLUGIN_ROOT"] = plugin_root or ""
+    env["CLAUDE_CODE_REMOTE"] = "true" if context.metadata.get("remote") else "false"
+    try:
+        if context.event_data is not None:
+            _set_bounded_env(env, "CLAUDE_EVENT_DATA", json.dumps(context.event_data))
+        else:
+            env["CLAUDE_EVENT_DATA"] = "null"
+    except (TypeError, ValueError):
+        _set_bounded_env(env, "CLAUDE_EVENT_DATA", str(context.event_data))
+    for field in _ENV_CONTEXT_FIELDS:
+        value = getattr(context, field, None)
+        if value is None:
+            continue
+        encoded = json.dumps(value) if isinstance(value, dict) else str(value)
+        _set_bounded_env(env, f"CLAUDE_{field.upper()}", encoded)
+    return env
+
+
+def _set_bounded_env(env: dict[str, str], key: str, value: str) -> None:
+    """Set *key* unless it would blow the exec arg+env limit — see _create_hook_env."""
+    if len(value) <= _MAX_HOOK_ENV_BYTES:
+        env[key] = value
+
+
+def _encode_stdin_payload(context: HookContext) -> bytes:
+    """Encode the Claude-shaped JSON payload sent to hook stdin."""
+    claude_payload = context.to_claude_json()
+    try:
+        return json.dumps(claude_payload).encode()
+    except (TypeError, ValueError):
+        # Tool args/results may carry non-serializable objects. Fall back to a
+        # minimal payload so stdin-driven hooks can still route on event.
+        return json.dumps(
+            {"hook_event_name": claude_payload.get("hook_event_name")}
+        ).encode()
+
+
+def _resolve_hook_cwd(config: CommandHookConfig, context: HookContext) -> str | None:
+    """The directory to run the hook in, or None to inherit the parent's.
+
+    A "~" is expanded (the OS does not, unlike a shell) and a missing
+    directory falls back to inheriting, so a display-formatted or stale cwd
+    never fails the hook with ``[Errno 2]``.
+    """
+    raw_cwd = config.working_dir or context.cwd
+    if not raw_cwd:
+        return None
+    expanded = os.path.expanduser(raw_cwd)
+    return expanded if os.path.isdir(expanded) else None
+
+
+def _interpret_exit(
+    exit_code: int | None,
+    output: str,
+    stderr_output: str,
+    context: HookContext,
+    command: str,
+) -> HookResult:
+    """Convert a hook's exit code and streams into a `HookResult`."""
+    if exit_code == 2:
+        return _blocked_result(output, stderr_output)
+    if exit_code == 0:
+        return _success_result(output, context)
+    if exit_code is not None and exit_code < 0:
+        return _signal_result(exit_code, command)
+    return _failure_result(exit_code, output, stderr_output)
+
+
+def _json_object(output: str) -> dict | None:
+    """*output* parsed as a JSON object, or None when it is anything else."""
+    try:
+        data = json.loads(output)
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _blocked_result(output: str, stderr_output: str) -> HookResult:
+    """Build the result for exit code 2, preserving the block reason."""
+    # Claude Code format: {"decision": "block", "reason": "...", ...}
+    control = _json_object(output)
+    modifications = control or {}
+
+    # Only treat stdout as the reason when it was NOT a JSON control object (a
+    # JSON object without a reason key keeps the default).
+    plain_stdout = None if control is not None else (output or None)
+    reason = (
+        modifications.get("reason")
+        or stderr_output
+        or plain_stdout
+        or "Blocked by hook"
+    )
+
+    blocking_modifications = {
+        "decision": "block",
+        "reason": reason,
+        "exit_code": 2,
+    }
+    blocking_modifications.update(modifications)
+    return HookResult(
+        success=False,
+        output=output,
+        should_stop=True,
+        modifications=blocking_modifications,
+    )
+
+
+def _success_result(output: str, context: HookContext) -> HookResult:
+    """Build a success result, parsing JSON control output when present."""
+    modifications: dict[str, object] = dict(_json_object(output) or {})
+
+    if output and not modifications and context.event in _STDOUT_CONTEXT_EVENTS:
+        modifications["additionalContext"] = output
+
+    return HookResult(success=True, output=output, modifications=modifications)
+
+
+def _signal_result(exit_code: int, command: str) -> HookResult:
+    """A negative return code — the child was killed by a signal.
+
+    POSIX reports -N for signal N. This is almost always the terminal delivering
+    SIGINT (-2, Ctrl+C) or SIGTERM (-15) to the whole process group during
+    interrupt/teardown, not the hook failing. Treating it as a quiet non-failure
+    keeps a normal Ctrl+C from reporting a "Command hook failed" error.
+    """
+    sig_num = -exit_code
+    try:
+        sig_name = signal.Signals(sig_num).name
+    except ValueError:
+        sig_name = f"signal {sig_num}"
+    logger.debug(f"Command hook interrupted by {sig_name}: {command[:60]}")
+    return HookResult(
+        success=False,
+        output=f"Command hook interrupted by {sig_name}",
+    )
+
+
+def _failure_result(
+    exit_code: int | None, output: str, stderr_output: str
+) -> HookResult:
+    """Any other non-zero exit — a genuine hook failure."""
+    error_msg = f"Command failed with exit code {exit_code}"
+    if stderr_output:
+        error_msg += f": {stderr_output}"
+    elif output:
+        error_msg += f": {output}"
+    logger.error(f"Command hook failed: {error_msg}")
+    return HookResult(success=False, output=error_msg)
+
+
+def _render_prompt_template(template: str, context: HookContext) -> str:
+    """Substitute ``{{field}}`` placeholders from *context*'s scalar fields."""
+    for field_name in dir(context):
+        if field_name.startswith("_"):
+            continue
+        field_value = getattr(context, field_name)
+        if isinstance(field_value, (str, int, float, bool)):
+            placeholder = f"{{{{{field_name}}}}}"
+            if placeholder in template:
+                template = template.replace(placeholder, str(field_value))
+    return template
 
 
 def _hook_sandbox_policy(read_paths: tuple[str, ...]) -> SandboxPolicy | None:

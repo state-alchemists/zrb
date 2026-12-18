@@ -40,6 +40,88 @@ async def get_clipboard_image() -> bytes | None:
         return None
 
 
+# macOS
+
+
+# Windows
+
+
+# Linux / WSL
+
+# MIME types to try with wl-paste, in preference order.
+# Windows clipboard images are often BMP/DIB, not PNG.
+_WAYLAND_IMAGE_TYPES = ("image/png", "image/bmp", "image/jpeg", "image/tiff")
+
+
+# Clipboard writing
+
+
+def copy_text(text: str) -> bool:
+    """Copy text to system clipboard.
+
+    Tries the following in order, returning ``True`` on the first success:
+
+    1. **Termux** — ``termux-clipboard-set`` (native Android clipboard).
+    2. **pyperclip** — the project's existing clipboard backend (xclip /
+       xsel / pbcopy / …).
+    3. **OSC 52** — terminal escape that works over SSH when the terminal
+       emulator supports it.
+
+    Returns ``True`` if the text was successfully placed on the clipboard.
+    """
+    if is_termux():
+        try:
+            # Text goes over stdin, not argv: a copied transcript easily exceeds
+            # ARG_MAX, which would fail the whole copy with E2BIG. The 3s
+            # ceiling blocks the caller: `copy_text` is sync all the way up to
+            # the /copy command handler.
+            proc = subprocess.run(
+                ["termux-clipboard-set"],
+                input=text.encode("utf-8"),
+                timeout=3,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            if proc.returncode == 0:
+                return True
+        except Exception:
+            pass
+    try:
+        # lazy: heavy third-party
+        import pyperclip
+
+        pyperclip.copy(text)
+        return True
+    except Exception:
+        # OSC 52 fallback — works over SSH when the terminal emulator
+        # (iTerm2, GNOME Terminal, etc.) supports it.
+        if sys.stdout.isatty():
+            try:
+                _write_osc52(text)
+                return True
+            except Exception:
+                pass
+        return False
+
+
+def missing_tool_hint() -> str:
+    """Return a short help string when clipboard image reading fails on Linux."""
+    if sys.platform not in ("linux", "linux2"):
+        return ""
+
+    if is_wsl():
+        return ""
+
+    if os.environ.get("WAYLAND_DISPLAY"):
+        if shutil.which("wl-paste") is None:
+            return "  Install wl-clipboard (wl-paste) for clipboard image support.\n"
+        return ""
+
+    if shutil.which("xclip") is None:
+        return "  Install xclip for clipboard image support.\n"
+    return ""
+
+
 def _grab_clipboard_png() -> bytes | None:
     """The clipboard image as PNG bytes through Pillow; `ImportError` without it."""
     # lazy: heavy third-party
@@ -52,9 +134,6 @@ def _grab_clipboard_png() -> bytes | None:
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
-
-
-# macOS
 
 
 async def _macos() -> bytes | None:
@@ -104,21 +183,11 @@ async def _macos_osascript() -> bytes | None:
     return data or None
 
 
-# Windows
-
-
 def _windows() -> bytes | None:
     try:
         return _grab_clipboard_png()
     except ImportError:
         return None  # Pillow is required on Windows; handled by caller
-
-
-# Linux / WSL
-
-# MIME types to try with wl-paste, in preference order.
-# Windows clipboard images are often BMP/DIB, not PNG.
-_WAYLAND_IMAGE_TYPES = ("image/png", "image/bmp", "image/jpeg", "image/tiff")
 
 
 async def _linux() -> bytes | None:
@@ -192,57 +261,6 @@ async def _run(cmd: list[str]) -> bytes | None:
         return None
 
 
-# Clipboard writing
-
-
-def copy_text(text: str) -> bool:
-    """Copy text to system clipboard.
-
-    Tries the following in order, returning ``True`` on the first success:
-
-    1. **Termux** — ``termux-clipboard-set`` (native Android clipboard).
-    2. **pyperclip** — the project's existing clipboard backend (xclip /
-       xsel / pbcopy / …).
-    3. **OSC 52** — terminal escape that works over SSH when the terminal
-       emulator supports it.
-
-    Returns ``True`` if the text was successfully placed on the clipboard.
-    """
-    if is_termux():
-        try:
-            # Text goes over stdin, not argv: a copied transcript easily exceeds
-            # ARG_MAX, which would fail the whole copy with E2BIG. The 3s
-            # ceiling blocks the caller: `copy_text` is sync all the way up to
-            # the /copy command handler.
-            proc = subprocess.run(
-                ["termux-clipboard-set"],
-                input=text.encode("utf-8"),
-                timeout=3,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            if proc.returncode == 0:
-                return True
-        except Exception:
-            pass
-    try:
-        # lazy: heavy third-party
-        import pyperclip
-
-        pyperclip.copy(text)
-        return True
-    except Exception:
-        # OSC 52 fallback — works over SSH when the terminal emulator
-        # (iTerm2, GNOME Terminal, etc.) supports it.
-        if sys.stdout.isatty():
-            try:
-                _write_osc52(text)
-                return True
-            except Exception:
-                pass
-        return False
-
-
 def _write_osc52(text: str) -> None:
     """Send clipboard content via OSC 52 escape sequence.
 
@@ -259,21 +277,3 @@ def _write_osc52(text: str) -> None:
     else:
         sys.stdout.write(f"\x1b]52;c;{encoded}\x07")
     sys.stdout.flush()
-
-
-def missing_tool_hint() -> str:
-    """Return a short help string when clipboard image reading fails on Linux."""
-    if sys.platform not in ("linux", "linux2"):
-        return ""
-
-    if is_wsl():
-        return ""
-
-    if os.environ.get("WAYLAND_DISPLAY"):
-        if shutil.which("wl-paste") is None:
-            return "  Install wl-clipboard (wl-paste) for clipboard image support.\n"
-        return ""
-
-    if shutil.which("xclip") is None:
-        return "  Install xclip for clipboard image support.\n"
-    return ""

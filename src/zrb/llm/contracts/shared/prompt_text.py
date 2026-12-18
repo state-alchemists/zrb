@@ -55,15 +55,6 @@ def get_prompt(name: str, profile: str | None = None, **extra_replacements: str)
     return _fill_cfg_placeholders(prompt)
 
 
-def _load_prompt_for_profile(name: str, profile: str | None) -> str:
-    """Resolve a section's raw text, preferring a named profile file."""
-    if profile:
-        variant = get_default_prompt(f"{name}.{profile}")
-        if variant:
-            return variant
-    return get_default_prompt(name)
-
-
 def get_default_prompt(name: str) -> str:
     """The raw text of prompt *name*, from the first of these that has it:
 
@@ -93,6 +84,15 @@ def get_default_prompt(name: str) -> str:
             return base
 
     return _read_package_prompt(name)
+
+
+def _load_prompt_for_profile(name: str, profile: str | None) -> str:
+    """Resolve a section's raw text, preferring a named profile file."""
+    if profile:
+        variant = get_default_prompt(f"{name}.{profile}")
+        if variant:
+            return variant
+    return get_default_prompt(name)
 
 
 def _find_custom_prompt(name: str, cwd: str, prompt_dir: str) -> str:

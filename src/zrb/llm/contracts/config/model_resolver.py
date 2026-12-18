@@ -248,36 +248,6 @@ class ModelResolver:
 model_resolver = ModelResolver()
 
 
-def _provider_prefix(model: "str | Model | None") -> str:
-    """The provider a model name names, or `""` for a bare name."""
-    if not isinstance(model, str) or ":" not in model:
-        return ""
-    return model.split(":", 1)[0]
-
-
-def _openai_compatible_key(
-    api_key: str | None, model: "str | Model | None"
-) -> "str | None":
-    """Return the compatible-provider key without leaking OpenAI credentials."""
-    if api_key:
-        return api_key
-    if _provider_prefix(model) in ("", "openai", "openai-chat"):
-        return None
-    return "api-key-not-set"
-
-
-def _configured_credentials(model: "str | Model | None") -> tuple[str, str]:
-    """Read configured credentials, withholding mismatched vendor keys."""
-    api_key, base_url = CFG.LLM_API_KEY, CFG.LLM_BASE_URL
-    if base_url or not api_key:
-        return api_key, base_url
-    configured = CFG.LLM_PROVIDER or _provider_prefix(CFG.LLM_MODEL)
-    target = _provider_prefix(model)
-    if configured and target and configured != target:
-        return "", ""
-    return api_key, base_url
-
-
 def resolve_configured_model(model: "str | Model | None" = None) -> "str | Model":
     """Resolve *model* (or `CFG.LLM_MODEL`) using the configured credentials."""
     resolved = _resolve_with_configured_credentials(model or CFG.LLM_MODEL)
@@ -315,6 +285,36 @@ def resolve_configured_multimodal_model(
     if not target:
         return None
     return _resolve_with_configured_credentials(target)
+
+
+def _provider_prefix(model: "str | Model | None") -> str:
+    """The provider a model name names, or `""` for a bare name."""
+    if not isinstance(model, str) or ":" not in model:
+        return ""
+    return model.split(":", 1)[0]
+
+
+def _openai_compatible_key(
+    api_key: str | None, model: "str | Model | None"
+) -> "str | None":
+    """Return the compatible-provider key without leaking OpenAI credentials."""
+    if api_key:
+        return api_key
+    if _provider_prefix(model) in ("", "openai", "openai-chat"):
+        return None
+    return "api-key-not-set"
+
+
+def _configured_credentials(model: "str | Model | None") -> tuple[str, str]:
+    """Read configured credentials, withholding mismatched vendor keys."""
+    api_key, base_url = CFG.LLM_API_KEY, CFG.LLM_BASE_URL
+    if base_url or not api_key:
+        return api_key, base_url
+    configured = CFG.LLM_PROVIDER or _provider_prefix(CFG.LLM_MODEL)
+    target = _provider_prefix(model)
+    if configured and target and configured != target:
+        return "", ""
+    return api_key, base_url
 
 
 def _resolve_with_configured_credentials(

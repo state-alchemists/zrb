@@ -93,6 +93,22 @@ class BaseTaskMonitoring:
 
         ctx.log_info("Stopping readiness monitoring.")
 
+    def get_readiness_config(self) -> tuple[list[AnyTask], float, int, float]:
+        """Return (checks, period, failure threshold, timeout).
+
+        The failure threshold is at least 1: with a non-positive value the
+        loop would skip every check (`failure_count < threshold` is false) and
+        then restart the action each period (`failure_count >= threshold`).
+        """
+        task = self._task
+        checks = task.readiness_checks
+        return (
+            checks,
+            task.readiness_check_period,
+            max(1, task.readiness_failure_threshold),
+            task.readiness_timeout,
+        )
+
     async def _reset_check_tasks(
         self, session: AnySession, readiness_checks: list[AnyTask], ctx
     ) -> None:
@@ -193,19 +209,3 @@ class BaseTaskMonitoring:
                         )
                     )
         return result
-
-    def get_readiness_config(self) -> tuple[list[AnyTask], float, int, float]:
-        """Return (checks, period, failure threshold, timeout).
-
-        The failure threshold is at least 1: with a non-positive value the
-        loop would skip every check (`failure_count < threshold` is false) and
-        then restart the action each period (`failure_count >= threshold`).
-        """
-        task = self._task
-        checks = task.readiness_checks
-        return (
-            checks,
-            task.readiness_check_period,
-            max(1, task.readiness_failure_threshold),
-            task.readiness_timeout,
-        )

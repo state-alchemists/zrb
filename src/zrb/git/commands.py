@@ -45,25 +45,6 @@ async def get_diff(
     )
 
 
-def _parse_diff_file_markers(lines: list[str]) -> dict[str, dict[str, bool]]:
-    """Map each path in a unified diff to which of its `---`/`+++` sides appeared.
-
-    A path with only `+++` was created, only `---` removed, and both updated.
-    """
-    diff: dict[str, dict[str, bool]] = {}
-    for line in lines:
-        is_minus = line.startswith("---")
-        if not is_minus and not line.startswith("+++"):
-            continue
-        # Only the `a/`/`b/` form names a file: a marker reads like
-        # `--- a/some-file.txt`.
-        if line[4:6] not in ("a/", "b/"):
-            continue
-        state = diff.setdefault(line[6:], {"plus": False, "minus": False})
-        state["minus" if is_minus else "plus"] = True
-    return diff
-
-
 async def get_repo_dir(print_method: Callable[..., Any] = print) -> str:
     """The repository's top-level (root) directory, as an absolute path."""
     cmd_result, exit_code = await run_command(
@@ -100,15 +81,6 @@ async def get_branches(
     return _parse_branch_names(cmd_result.output)
 
 
-def _parse_branch_names(output: str) -> list[str]:
-    """Branch names from `git branch` output, without the `*`/`+` markers."""
-    return [
-        branch.lstrip("*+").strip()
-        for branch in output.strip().split("\n")
-        if branch.strip()
-    ]
-
-
 async def get_worktrees(
     repo_dir: str, print_method: Callable[..., None] = print
 ) -> dict[str, list[str]]:
@@ -128,64 +100,6 @@ async def get_worktrees(
     )
     ensure_success(exit_code)
     return _parse_worktrees(cmd_result.output)
-
-
-def _parse_worktrees(output: str) -> dict[str, list[str]]:
-    worktrees: dict[str, list[str]] = {}
-    path = ""
-    for line in (*output.splitlines(), ""):
-        if line.startswith("worktree "):
-            path = _parse_git_path(line.removeprefix("worktree "))
-        elif line.startswith("branch refs/heads/") and path:
-            branch = line.removeprefix("branch refs/heads/")
-            worktrees.setdefault(branch, []).append(path)
-        elif not line:
-            path = ""
-    return worktrees
-
-
-def _parse_git_path(path: str) -> str:
-    if not path.startswith('"'):
-        return path
-    if len(path) < 2 or not path.endswith('"'):
-        raise ValueError(f"Invalid Git path: {path}")
-
-    escaped = path[1:-1]
-    decoded = bytearray()
-    index = 0
-    escapes = {
-        "a": 0x07,
-        "b": 0x08,
-        "t": 0x09,
-        "n": 0x0A,
-        "v": 0x0B,
-        "f": 0x0C,
-        "r": 0x0D,
-        "\\": 0x5C,
-        '"': 0x22,
-    }
-    while index < len(escaped):
-        char = escaped[index]
-        if char != "\\":
-            decoded.extend(char.encode("utf-8"))
-            index += 1
-            continue
-        index += 1
-        if index >= len(escaped):
-            raise ValueError(f"Invalid Git path: {path}")
-        char = escaped[index]
-        if char in escapes:
-            decoded.append(escapes[char])
-            index += 1
-            continue
-        if char not in "01234567":
-            raise ValueError(f"Invalid Git path: {path}")
-        end = index
-        while end < len(escaped) and end < index + 3 and escaped[end] in "01234567":
-            end += 1
-        decoded.append(int(escaped[index:end], 8))
-        index = end
-    return decoded.decode("utf-8")
 
 
 async def remove_worktree(
@@ -282,3 +196,89 @@ async def push(
         print_method=print_method,
     )
     ensure_success(exit_code)
+
+
+def _parse_diff_file_markers(lines: list[str]) -> dict[str, dict[str, bool]]:
+    """Map each path in a unified diff to which of its `---`/`+++` sides appeared.
+
+    A path with only `+++` was created, only `---` removed, and both updated.
+    """
+    diff: dict[str, dict[str, bool]] = {}
+    for line in lines:
+        is_minus = line.startswith("---")
+        if not is_minus and not line.startswith("+++"):
+            continue
+        # Only the `a/`/`b/` form names a file: a marker reads like
+        # `--- a/some-file.txt`.
+        if line[4:6] not in ("a/", "b/"):
+            continue
+        state = diff.setdefault(line[6:], {"plus": False, "minus": False})
+        state["minus" if is_minus else "plus"] = True
+    return diff
+
+
+def _parse_branch_names(output: str) -> list[str]:
+    """Branch names from `git branch` output, without the `*`/`+` markers."""
+    return [
+        branch.lstrip("*+").strip()
+        for branch in output.strip().split("\n")
+        if branch.strip()
+    ]
+
+
+def _parse_worktrees(output: str) -> dict[str, list[str]]:
+    worktrees: dict[str, list[str]] = {}
+    path = ""
+    for line in (*output.splitlines(), ""):
+        if line.startswith("worktree "):
+            path = _parse_git_path(line.removeprefix("worktree "))
+        elif line.startswith("branch refs/heads/") and path:
+            branch = line.removeprefix("branch refs/heads/")
+            worktrees.setdefault(branch, []).append(path)
+        elif not line:
+            path = ""
+    return worktrees
+
+
+def _parse_git_path(path: str) -> str:
+    if not path.startswith('"'):
+        return path
+    if len(path) < 2 or not path.endswith('"'):
+        raise ValueError(f"Invalid Git path: {path}")
+
+    escaped = path[1:-1]
+    decoded = bytearray()
+    index = 0
+    escapes = {
+        "a": 0x07,
+        "b": 0x08,
+        "t": 0x09,
+        "n": 0x0A,
+        "v": 0x0B,
+        "f": 0x0C,
+        "r": 0x0D,
+        "\\": 0x5C,
+        '"': 0x22,
+    }
+    while index < len(escaped):
+        char = escaped[index]
+        if char != "\\":
+            decoded.extend(char.encode("utf-8"))
+            index += 1
+            continue
+        index += 1
+        if index >= len(escaped):
+            raise ValueError(f"Invalid Git path: {path}")
+        char = escaped[index]
+        if char in escapes:
+            decoded.append(escapes[char])
+            index += 1
+            continue
+        if char not in "01234567":
+            raise ValueError(f"Invalid Git path: {path}")
+        end = index
+        while end < len(escaped) and end < index + 3 and escaped[end] in "01234567":
+            end += 1
+        decoded.append(int(escaped[index:end], 8))
+        index = end
+    return decoded.decode("utf-8")

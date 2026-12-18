@@ -80,29 +80,6 @@ def is_speaking(lock_file: str | None = None) -> bool:
     return any(_is_locked(path) for path in lock_files)
 
 
-def _register_lock_file(lock_file: str) -> None:
-    with _state_lock:
-        _lock_files[lock_file] = _lock_files.get(lock_file, 0) + 1
-
-
-def _unregister_lock_file(lock_file: str) -> None:
-    with _state_lock:
-        if _lock_files.get(lock_file, 0) <= 1:
-            _lock_files.pop(lock_file, None)
-        else:
-            _lock_files[lock_file] -= 1
-
-
-def _is_locked(lock_file: str) -> bool:
-    try:
-        with hold_file_lock(lock_file, timeout=0):
-            return False
-    except FileLockTimeout:
-        return True
-    except OSError:
-        return False
-
-
 # Pipecat gives up on a service after this many silent sentences in a row.
 _RENDER_FAILURES_BEFORE_RESTART = 3
 # How many times one sentence is offered to a backend before it is given up
@@ -232,46 +209,6 @@ class Speaker:
         """Queue text produced on the speaker's thread."""
         self._enqueue(produce)
 
-    def _enqueue(
-        self,
-        item: "str | Callable[[], str]",
-        is_stale: "IsStale" = None,
-        voice: str = "",
-        cut_when_stale: bool = True,
-    ) -> None:
-        if not self.is_enabled:
-            return
-        if self._worker is None:
-            self._import_audio_before_exit_handler()
-        with self._lock:
-            if self._is_closed:
-                return
-            if self._worker is None:
-                self._worker = threading.Thread(
-                    target=self._prepare_queue,
-                    name=f"{CFG.ROOT_GROUP_NAME}-speech",
-                    daemon=True,
-                )
-                self._player = threading.Thread(
-                    target=self._play_ready,
-                    name=f"{CFG.ROOT_GROUP_NAME}-speech-player",
-                    daemon=True,
-                )
-                self._worker.start()
-                self._player.start()
-                atexit.register(self._drain_at_exit)
-            self._queue.put((item, is_stale, self._generation, voice, cut_when_stale))
-
-    def _import_audio_before_exit_handler(self) -> None:
-        """Import sounddevice before `_drain_at_exit` is registered.
-
-        sounddevice terminates PortAudio from its own exit handler, and exit
-        handlers run last-registered first. Importing it later, when the first
-        sentence is prepared, would make it terminate PortAudio while speech is
-        still playing, before `_drain_at_exit` had stopped anything."""
-        if self._player_mode != "command" and is_in_process_available():
-            guard_exit_handler()
-
     def clear(self) -> None:
         """Drop queued and currently synthesized speech."""
         with self._lock:
@@ -340,6 +277,124 @@ class Speaker:
         utterance = self._prepare(text, is_stale)
         if utterance is not None:
             self._play_prepared((utterance, is_stale, generation, True))
+
+    def warm_up(self) -> None:
+        """Load a local in-process backend's model on a thread of its own, so
+        the first sentence does not wait for it. One word is made and never
+        played.
+
+        Asked for at the start of every turn and answered once per backend set:
+        a call made while one is loading, or after one has loaded, does nothing.
+        A thread per turn would only queue behind the same load.
+
+        The set this warm-up belongs to is read here, with the generation, when
+        it is already cached: a set built later is the thread's to build, and it
+        re-reads the generation before warming what it got.
+        """
+        with self._lock:
+            if self._is_warmed_up or self._is_warming_up or self._is_closed:
+                return
+            self._is_warming_up = True
+            generation = self._warm_up_generation
+            backends = self._backends
+        threading.Thread(
+            target=self._warm_up,
+            args=(generation, backends),
+            name=f"{CFG.ROOT_GROUP_NAME}-speech-warm-up",
+            daemon=True,
+        ).start()
+
+    def restart_backends(self) -> None:
+        """Drop the cached backends, so the next sentence builds fresh ones.
+
+        A backend whose service died (Pipecat marks it unusable) stays dead
+        for as long as it is cached. One the caller supplied is dropped from the
+        cache but not closed: it is the caller's, and it speaks again.
+
+        The fresh set is warmed again by the next `warm_up`: its models are
+        other models."""
+        with self._lock:
+            self._is_restart_pending = False
+            if self._is_closed:
+                return
+            self._backends = None
+            owned, self._owned_backends = self._owned_backends, []
+            self._failing_backend = None
+            failed_renders, self._failed_renders = self._failed_renders, 0
+            # A warm-up still running is warming what `_backends` no longer
+            # holds: its completion must not mark the fresh set warm, and the
+            # set it leaves behind is a new generation's to warm. The guard
+            # stays up until that thread ends: clearing it here would let every
+            # turn park another one behind the same stuck load.
+            self._warm_up_generation += 1
+            self._is_warmed_up = False
+        if failed_renders:
+            logger.warning(
+                f"Replacing the speech backend after {failed_renders} sentence(s) "
+                "it could not render"
+            )
+        for backend in owned:
+            backend.close()
+
+    def close(self) -> None:
+        """Stop playback and release the lock file."""
+        self._cut_off()
+        # Do not wait for a worker still synthesizing or waiting for the lock.
+        self._stop(join_timeout=0)
+        # But do wait for the stream playing to be let go of: a process ending
+        # now would otherwise stop it a second time from PortAudio's exit
+        # handler.
+        wait_for_streams_to_close(_STREAM_CLOSE_WAIT_SECONDS)
+
+    def drain(self) -> None:
+        """Drain queued speech for the configured timeout, then stop."""
+        with self._lock:
+            self._is_closed = True
+            self._unpaused.notify_all()
+        try:
+            self._stop(self._config.drain_timeout)
+        finally:
+            self._cut_off()
+
+    def _enqueue(
+        self,
+        item: "str | Callable[[], str]",
+        is_stale: "IsStale" = None,
+        voice: str = "",
+        cut_when_stale: bool = True,
+    ) -> None:
+        if not self.is_enabled:
+            return
+        if self._worker is None:
+            self._import_audio_before_exit_handler()
+        with self._lock:
+            if self._is_closed:
+                return
+            if self._worker is None:
+                self._worker = threading.Thread(
+                    target=self._prepare_queue,
+                    name=f"{CFG.ROOT_GROUP_NAME}-speech",
+                    daemon=True,
+                )
+                self._player = threading.Thread(
+                    target=self._play_ready,
+                    name=f"{CFG.ROOT_GROUP_NAME}-speech-player",
+                    daemon=True,
+                )
+                self._worker.start()
+                self._player.start()
+                atexit.register(self._drain_at_exit)
+            self._queue.put((item, is_stale, self._generation, voice, cut_when_stale))
+
+    def _import_audio_before_exit_handler(self) -> None:
+        """Import sounddevice before `_drain_at_exit` is registered.
+
+        sounddevice terminates PortAudio from its own exit handler, and exit
+        handlers run last-registered first. Importing it later, when the first
+        sentence is prepared, would make it terminate PortAudio while speech is
+        still playing, before `_drain_at_exit` had stopped anything."""
+        if self._player_mode != "command" and is_in_process_available():
+            guard_exit_handler()
 
     def _prepare(self, text: str, is_stale: "IsStale") -> Utterance | None:
         if not text.strip() or (is_stale is not None and is_stale()):
@@ -577,32 +632,6 @@ class Speaker:
             "the devices are read again before it is tried"
         )
 
-    def warm_up(self) -> None:
-        """Load a local in-process backend's model on a thread of its own, so
-        the first sentence does not wait for it. One word is made and never
-        played.
-
-        Asked for at the start of every turn and answered once per backend set:
-        a call made while one is loading, or after one has loaded, does nothing.
-        A thread per turn would only queue behind the same load.
-
-        The set this warm-up belongs to is read here, with the generation, when
-        it is already cached: a set built later is the thread's to build, and it
-        re-reads the generation before warming what it got.
-        """
-        with self._lock:
-            if self._is_warmed_up or self._is_warming_up or self._is_closed:
-                return
-            self._is_warming_up = True
-            generation = self._warm_up_generation
-            backends = self._backends
-        threading.Thread(
-            target=self._warm_up,
-            args=(generation, backends),
-            name=f"{CFG.ROOT_GROUP_NAME}-speech-warm-up",
-            daemon=True,
-        ).start()
-
     def _warm_up(
         self, generation: int, backends: "list[AnySpeechBackend] | None"
     ) -> None:
@@ -683,38 +712,6 @@ class Speaker:
             if backend is self._failing_backend:
                 self._failing_backend = None
                 self._failed_renders = 0
-
-    def restart_backends(self) -> None:
-        """Drop the cached backends, so the next sentence builds fresh ones.
-
-        A backend whose service died (Pipecat marks it unusable) stays dead
-        for as long as it is cached. One the caller supplied is dropped from the
-        cache but not closed: it is the caller's, and it speaks again.
-
-        The fresh set is warmed again by the next `warm_up`: its models are
-        other models."""
-        with self._lock:
-            self._is_restart_pending = False
-            if self._is_closed:
-                return
-            self._backends = None
-            owned, self._owned_backends = self._owned_backends, []
-            self._failing_backend = None
-            failed_renders, self._failed_renders = self._failed_renders, 0
-            # A warm-up still running is warming what `_backends` no longer
-            # holds: its completion must not mark the fresh set warm, and the
-            # set it leaves behind is a new generation's to warm. The guard
-            # stays up until that thread ends: clearing it here would let every
-            # turn park another one behind the same stuck load.
-            self._warm_up_generation += 1
-            self._is_warmed_up = False
-        if failed_renders:
-            logger.warning(
-                f"Replacing the speech backend after {failed_renders} sentence(s) "
-                "it could not render"
-            )
-        for backend in owned:
-            backend.close()
 
     def _get_backends(self) -> list[AnySpeechBackend]:
         """Return this speaker's cached backends."""
@@ -819,26 +816,6 @@ class Speaker:
                 return False
         return is_stale is None or not is_stale()
 
-    def close(self) -> None:
-        """Stop playback and release the lock file."""
-        self._cut_off()
-        # Do not wait for a worker still synthesizing or waiting for the lock.
-        self._stop(join_timeout=0)
-        # But do wait for the stream playing to be let go of: a process ending
-        # now would otherwise stop it a second time from PortAudio's exit
-        # handler.
-        wait_for_streams_to_close(_STREAM_CLOSE_WAIT_SECONDS)
-
-    def drain(self) -> None:
-        """Drain queued speech for the configured timeout, then stop."""
-        with self._lock:
-            self._is_closed = True
-            self._unpaused.notify_all()
-        try:
-            self._stop(self._config.drain_timeout)
-        finally:
-            self._cut_off()
-
     def _drain_at_exit(self) -> None:
         # Ctrl+C during exit should not add a traceback.
         try:
@@ -887,25 +864,6 @@ class Speaker:
             owned, self._owned_backends = self._owned_backends, []
         for backend in owned:
             backend.close()
-
-
-def _spoken_excerpt(text: str) -> str:
-    """The start of *text*, so a sentence that went unsaid can be found again.
-
-    Only a sentence that could not be spoken is written this way, and only its
-    start: the log is one more place a conversation would otherwise be left in
-    full."""
-    if len(text) <= _SPOKEN_EXCERPT_CHARS:
-        return repr(text)
-    return repr(text[:_SPOKEN_EXCERPT_CHARS] + "...")
-
-
-def _resolve_player(player: str | None) -> str:
-    mode = (player or "auto").strip().lower()
-    if mode in _PLAYERS:
-        return mode
-    logger.warning(f"Unknown speech player {player!r}: use auto or command; auto it is")
-    return "auto"
 
 
 def play(
@@ -966,6 +924,48 @@ def play(
             )
             announced = True
         time.sleep(_WAIT_POLL_SECONDS)
+
+
+def _register_lock_file(lock_file: str) -> None:
+    with _state_lock:
+        _lock_files[lock_file] = _lock_files.get(lock_file, 0) + 1
+
+
+def _unregister_lock_file(lock_file: str) -> None:
+    with _state_lock:
+        if _lock_files.get(lock_file, 0) <= 1:
+            _lock_files.pop(lock_file, None)
+        else:
+            _lock_files[lock_file] -= 1
+
+
+def _is_locked(lock_file: str) -> bool:
+    try:
+        with hold_file_lock(lock_file, timeout=0):
+            return False
+    except FileLockTimeout:
+        return True
+    except OSError:
+        return False
+
+
+def _spoken_excerpt(text: str) -> str:
+    """The start of *text*, so a sentence that went unsaid can be found again.
+
+    Only a sentence that could not be spoken is written this way, and only its
+    start: the log is one more place a conversation would otherwise be left in
+    full."""
+    if len(text) <= _SPOKEN_EXCERPT_CHARS:
+        return repr(text)
+    return repr(text[:_SPOKEN_EXCERPT_CHARS] + "...")
+
+
+def _resolve_player(player: str | None) -> str:
+    mode = (player or "auto").strip().lower()
+    if mode in _PLAYERS:
+        return mode
+    logger.warning(f"Unknown speech player {player!r}: use auto or command; auto it is")
+    return "auto"
 
 
 def _speak_under_the_lock(utterance: Utterance, config: SpeechConfig) -> None:

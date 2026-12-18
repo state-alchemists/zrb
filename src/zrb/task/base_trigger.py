@@ -95,6 +95,20 @@ class BaseTrigger(BaseTask):
         self._register_exchange_push_callback(session)
         return await super().exec_chain(session)
 
+    def push_exchange_xcom(self, session: AnySession, data: Any):
+        """Publish an event to this trigger's queue, firing its callbacks."""
+        exchange_xcom = self._get_exchange_xcom(session)
+        exchange_xcom.push(data)
+
+    def pop_exchange_xcom(self, session: AnySession) -> Any:
+        """Remove and return the oldest pending event.
+
+        Raises:
+            IndexError: If no event is pending.
+        """
+        exchange_xcom = self._get_exchange_xcom(session)
+        return exchange_xcom.pop()
+
     def _register_exchange_push_callback(self, session: AnySession) -> None:
         """Create the exchange queue and register this session's push callback."""
         if session in self._registered_sessions:
@@ -135,17 +149,3 @@ class BaseTrigger(BaseTask):
         if self.queue_name not in shared_ctx.xcom:
             shared_ctx.xcom[self.queue_name] = Xcom()
         return shared_ctx.xcom[self.queue_name]
-
-    def push_exchange_xcom(self, session: AnySession, data: Any):
-        """Publish an event to this trigger's queue, firing its callbacks."""
-        exchange_xcom = self._get_exchange_xcom(session)
-        exchange_xcom.push(data)
-
-    def pop_exchange_xcom(self, session: AnySession) -> Any:
-        """Remove and return the oldest pending event.
-
-        Raises:
-            IndexError: If no event is pending.
-        """
-        exchange_xcom = self._get_exchange_xcom(session)
-        return exchange_xcom.pop()

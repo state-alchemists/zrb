@@ -97,19 +97,6 @@ _REF_PATTERN = re.compile(r"^[\[\]@eE]*(\d+)[\]@]*$")
 _POPUP_TIMEOUT_MILLISECONDS = 1000
 
 
-def _page_action_timeout_seconds() -> float:
-    """Seconds one browser action may take; `LLM_WEB_PAGE_TIMEOUT` is in ms."""
-    return CFG.LLM_WEB_PAGE_TIMEOUT / 1000
-
-
-def _target_selector(target: str) -> str:
-    """The Playwright selector for *target*: a snapshot ref, or a CSS selector."""
-    match = _REF_PATTERN.match(target.strip())
-    if match is None:
-        return target
-    return f'[data-zrb-ref="{match.group(1)}"]'
-
-
 def get_browser_screenshot_path() -> Path:
     """A fresh png path under `~/.zrb/browser/screenshots`, one file per screenshot.
 
@@ -123,83 +110,6 @@ def get_browser_screenshot_path() -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     return directory / f"browser-{stamp}.png"
-
-
-async def _page_summary(page) -> dict:
-    """Where the page ended up, and what it calls itself."""
-    return {"url": page.url, "title": await page.title()}
-
-
-async def _run_page_action(action: PageAction, url: str | None = None) -> dict:
-    """Run *action* in the process session and turn a failure into a usable reply.
-
-    The failure is a dict, not an exception: a model that gets an error back can
-    name what went wrong and try the next thing, where a raised one ends the call.
-    The URL preflight lives here rather than in each tool, so every failure on the
-    way to the page -- a resolver that cannot answer, a malformed URL, a launch
-    that never happened -- comes back through the same reply.
-    """
-    if url is not None:
-        try:
-            await run_blocking(
-                refuse_unsafe_web_url, url, timeout=_GUARD_TIMEOUT_SECONDS
-            )
-        except (OSError, ValueError) as error:
-            return {"error": _uncheckable_url_error(url, error), "url": url}
-    timeout = _page_action_timeout_seconds()
-    try:
-        return await run_blocking(
-            get_browser_session().run_page_action,
-            action,
-            timeout,
-            timeout=timeout + TIMEOUT_MARGIN_SECONDS,
-        )
-    except BrowserUnavailableError as error:
-        return {"error": str(error), "url": None}
-    except (BrowserActionError, OSError, ValueError) as error:
-        return {"error": _failed_action_message(error), "url": None}
-
-
-def _failed_action_message(error: BaseException) -> str:
-    """What to tell the model when the browser answered with a failure."""
-    return (
-        f"Browser action failed: {error}. [SYSTEM SUGGESTION]: Call "
-        "BrowserSnapshot to see what is on the page before retrying, and "
-        "use a ref from that snapshot rather than a guess."
-    )
-
-
-def _uncheckable_url_error(url: str, error: BaseException) -> str:
-    """What to tell the model about *url*: the guard's refusal, or why it never ran.
-
-    The guard's own refusal already names the reason and the next step, so it is
-    passed through. Anything else means the URL was never checked -- a malformed
-    one `urlsplit` rejects, or a lookup that failed -- and saying so keeps the
-    model from retrying the same unusable string.
-    """
-    if isinstance(error, UnsafeWebUrlError):
-        return str(error)
-    return (
-        f"Refusing to open {url}: the URL could not be checked "
-        f"({type(error).__name__}: {error}). [SYSTEM SUGGESTION]: Use an absolute "
-        "http(s) URL whose host resolves, or use WebSearch instead."
-    )
-
-
-def _popup_timeout_error() -> type[BaseException]:
-    """The error a click with no popup raises: Playwright's, or the built-in one.
-
-    A missing popup is the common outcome of a click, so `_click_page` has to
-    tell it apart from a click that failed. The two errors are unrelated classes
-    in Playwright, and the built-in one is what a test without the optional
-    dependency sees.
-    """
-    # lazy: heavy third-party
-    try:
-        from playwright.async_api import TimeoutError as PlaywrightTimeoutError
-    except ImportError:
-        return TimeoutError
-    return PlaywrightTimeoutError
 
 
 @requires_purpose
@@ -285,35 +195,6 @@ async def click_browser_target(
     return await _run_page_action(_action)
 
 
-async def _click_page(page, selector: str) -> dict:
-    """Click *selector*, follow the tab it opens, and report where the session is.
-
-    A click can open a new tab, and Playwright announces it on the page that was
-    clicked -- a wait started after the click is already too late -- so the wait
-    has to be listening around it. The tab it hands back becomes the session's
-    active page; without that, BrowserSnapshot keeps reading the tab the click
-    left and the model acts on markup it has already left behind. A click that
-    opens nothing is not a failure: the wait runs out, and the page it was on is
-    the answer, with whatever the click revealed on it.
-
-    The new tab is in the same browser context as the page that opened it, so the
-    context guard covers its first request; there is no separate check to make
-    here.
-    """
-    click_landed = False
-    try:
-        async with page.expect_popup(timeout=_POPUP_TIMEOUT_MILLISECONDS) as popup_info:
-            await page.click(selector, timeout=CFG.LLM_WEB_PAGE_TIMEOUT)
-            click_landed = True
-        popup = await popup_info.value
-    except (TimeoutError, _popup_timeout_error()):
-        if not click_landed:
-            raise
-        return {**(await _page_summary(page)), "opened_new_page": False}
-    get_browser_session().set_active_page(popup)
-    return {**(await _page_summary(popup)), "opened_new_page": True}
-
-
 @requires_purpose
 async def type_browser_text(
     target: Annotated[
@@ -368,6 +249,125 @@ async def capture_browser_screenshot(purpose: Purpose = "") -> dict:
         return {**(await _page_summary(page)), "path": str(path)}
 
     return await _run_page_action(_action)
+
+
+def _page_action_timeout_seconds() -> float:
+    """Seconds one browser action may take; `LLM_WEB_PAGE_TIMEOUT` is in ms."""
+    return CFG.LLM_WEB_PAGE_TIMEOUT / 1000
+
+
+def _target_selector(target: str) -> str:
+    """The Playwright selector for *target*: a snapshot ref, or a CSS selector."""
+    match = _REF_PATTERN.match(target.strip())
+    if match is None:
+        return target
+    return f'[data-zrb-ref="{match.group(1)}"]'
+
+
+async def _page_summary(page) -> dict:
+    """Where the page ended up, and what it calls itself."""
+    return {"url": page.url, "title": await page.title()}
+
+
+async def _run_page_action(action: PageAction, url: str | None = None) -> dict:
+    """Run *action* in the process session and turn a failure into a usable reply.
+
+    The failure is a dict, not an exception: a model that gets an error back can
+    name what went wrong and try the next thing, where a raised one ends the call.
+    The URL preflight lives here rather than in each tool, so every failure on the
+    way to the page -- a resolver that cannot answer, a malformed URL, a launch
+    that never happened -- comes back through the same reply.
+    """
+    if url is not None:
+        try:
+            await run_blocking(
+                refuse_unsafe_web_url, url, timeout=_GUARD_TIMEOUT_SECONDS
+            )
+        except (OSError, ValueError) as error:
+            return {"error": _uncheckable_url_error(url, error), "url": url}
+    timeout = _page_action_timeout_seconds()
+    try:
+        return await run_blocking(
+            get_browser_session().run_page_action,
+            action,
+            timeout,
+            timeout=timeout + TIMEOUT_MARGIN_SECONDS,
+        )
+    except BrowserUnavailableError as error:
+        return {"error": str(error), "url": None}
+    except (BrowserActionError, OSError, ValueError) as error:
+        return {"error": _failed_action_message(error), "url": None}
+
+
+def _failed_action_message(error: BaseException) -> str:
+    """What to tell the model when the browser answered with a failure."""
+    return (
+        f"Browser action failed: {error}. [SYSTEM SUGGESTION]: Call "
+        "BrowserSnapshot to see what is on the page before retrying, and "
+        "use a ref from that snapshot rather than a guess."
+    )
+
+
+def _uncheckable_url_error(url: str, error: BaseException) -> str:
+    """What to tell the model about *url*: the guard's refusal, or why it never ran.
+
+    The guard's own refusal already names the reason and the next step, so it is
+    passed through. Anything else means the URL was never checked -- a malformed
+    one `urlsplit` rejects, or a lookup that failed -- and saying so keeps the
+    model from retrying the same unusable string.
+    """
+    if isinstance(error, UnsafeWebUrlError):
+        return str(error)
+    return (
+        f"Refusing to open {url}: the URL could not be checked "
+        f"({type(error).__name__}: {error}). [SYSTEM SUGGESTION]: Use an absolute "
+        "http(s) URL whose host resolves, or use WebSearch instead."
+    )
+
+
+def _popup_timeout_error() -> type[BaseException]:
+    """The error a click with no popup raises: Playwright's, or the built-in one.
+
+    A missing popup is the common outcome of a click, so `_click_page` has to
+    tell it apart from a click that failed. The two errors are unrelated classes
+    in Playwright, and the built-in one is what a test without the optional
+    dependency sees.
+    """
+    # lazy: heavy third-party
+    try:
+        from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+    except ImportError:
+        return TimeoutError
+    return PlaywrightTimeoutError
+
+
+async def _click_page(page, selector: str) -> dict:
+    """Click *selector*, follow the tab it opens, and report where the session is.
+
+    A click can open a new tab, and Playwright announces it on the page that was
+    clicked -- a wait started after the click is already too late -- so the wait
+    has to be listening around it. The tab it hands back becomes the session's
+    active page; without that, BrowserSnapshot keeps reading the tab the click
+    left and the model acts on markup it has already left behind. A click that
+    opens nothing is not a failure: the wait runs out, and the page it was on is
+    the answer, with whatever the click revealed on it.
+
+    The new tab is in the same browser context as the page that opened it, so the
+    context guard covers its first request; there is no separate check to make
+    here.
+    """
+    click_landed = False
+    try:
+        async with page.expect_popup(timeout=_POPUP_TIMEOUT_MILLISECONDS) as popup_info:
+            await page.click(selector, timeout=CFG.LLM_WEB_PAGE_TIMEOUT)
+            click_landed = True
+        popup = await popup_info.value
+    except (TimeoutError, _popup_timeout_error()):
+        if not click_landed:
+            raise
+        return {**(await _page_summary(page)), "opened_new_page": False}
+    get_browser_session().set_active_page(popup)
+    return {**(await _page_summary(popup)), "opened_new_page": True}
 
 
 navigate_browser.__name__ = "BrowserNavigate"

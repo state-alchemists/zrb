@@ -77,14 +77,6 @@ def get_windows_posix_shell() -> str:
     return ""
 
 
-def _is_in_windows_dir(path: str) -> bool:
-    """Whether *path* sits under the Windows directory, where the only `bash`
-    is the WSL launcher."""
-    system_root = os.getenv("SystemRoot") or "C:\\Windows"
-    prefix = ntpath.normcase(system_root).rstrip("\\") + "\\"
-    return ntpath.normcase(path).startswith(prefix)
-
-
 _EXE_SUFFIX = re.compile(r"\.exe$", re.IGNORECASE)
 
 
@@ -209,3 +201,11 @@ def limit_token_threshold(
         threshold,
         get_max_token_threshold(factor, max_tokens_per_minute, max_tokens_per_request),
     )
+
+
+def _is_in_windows_dir(path: str) -> bool:
+    """Whether *path* sits under the Windows directory, where the only `bash`
+    is the WSL launcher."""
+    system_root = os.getenv("SystemRoot") or "C:\\Windows"
+    prefix = ntpath.normcase(system_root).rstrip("\\") + "\\"
+    return ntpath.normcase(path).startswith(prefix)

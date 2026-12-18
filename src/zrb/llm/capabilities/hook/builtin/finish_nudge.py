@@ -120,6 +120,28 @@ def create_finish_nudge_hook() -> HookCallable:
     return finish_nudge
 
 
+def create_finish_nudge_hook_config(fork: "RequestSnapshot") -> AgentHookConfig:
+    """The judge's config: read-only tools, an auto-approved run, the turn forked.
+
+    The judge continues the turn's last request: it reads the conversation from
+    the provider's cache, under the turn's own tool list and model, and answers
+    its word in text, because an output tool would change that list.
+    """
+    return AgentHookConfig(
+        system_prompt=get_prompt("finish_nudge"),
+        tools=_JUDGE_TOOLS,
+        name=_NAME,
+        # A hook has no approval channel: a deferred `Read` would judge
+        # nothing. Its tool list is fixed to three read-only tools above.
+        auto_approve=True,
+        # The code an answer makes a claim about, and nothing else: the roots
+        # its turn could write, so a `Read` that checks the claim lands and a
+        # read of the machine behind it does not.
+        read_paths=resolved_writable_roots(get_effective_sandbox_policy()),
+        fork=fork,
+    )
+
+
 async def _nudge(context: HookContext, payload: dict[str, object]) -> HookResult:
     """Nudge the turn in *payload* for the judge's verdict, else pass."""
     report = await _judge(context, payload)
@@ -251,28 +273,6 @@ def _goal_block_reason(goal: Goal) -> str:
         "Call UpdateGoal with status `complete` when done_when is met, or "
         "`blocked` with the reason it cannot be — do not answer as if the goal "
         "were finished while it is open."
-    )
-
-
-def create_finish_nudge_hook_config(fork: "RequestSnapshot") -> AgentHookConfig:
-    """The judge's config: read-only tools, an auto-approved run, the turn forked.
-
-    The judge continues the turn's last request: it reads the conversation from
-    the provider's cache, under the turn's own tool list and model, and answers
-    its word in text, because an output tool would change that list.
-    """
-    return AgentHookConfig(
-        system_prompt=get_prompt("finish_nudge"),
-        tools=_JUDGE_TOOLS,
-        name=_NAME,
-        # A hook has no approval channel: a deferred `Read` would judge
-        # nothing. Its tool list is fixed to three read-only tools above.
-        auto_approve=True,
-        # The code an answer makes a claim about, and nothing else: the roots
-        # its turn could write, so a `Read` that checks the claim lands and a
-        # read of the machine behind it does not.
-        read_paths=resolved_writable_roots(get_effective_sandbox_policy()),
-        fork=fork,
     )
 
 

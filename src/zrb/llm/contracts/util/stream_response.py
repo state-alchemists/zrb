@@ -331,26 +331,6 @@ class StreamEventHandler:
     def printed_tool_ids(self) -> set:
         return self._printed_tool_ids
 
-    def _format_content(
-        self, content: str, preserve_leading_newline: bool = False
-    ) -> str:
-        has_trailing_newline = content.endswith("\n")
-        if has_trailing_newline:
-            content = content[:-1]
-
-        if preserve_leading_newline:
-            if content.startswith("\n"):
-                result = "\n" + content[1:].replace("\n", f"\n{self._continuation}")
-            else:
-                result = "\n" + content.replace("\n", f"\n{self._continuation}")
-        else:
-            result = content.replace("\n", f"\n{self._continuation}")
-
-        if has_trailing_newline:
-            result += "\n"
-
-        return result
-
     def fprint(
         self,
         content: str,
@@ -359,26 +339,6 @@ class StreamEventHandler:
     ):
         result = self._format_content(content, preserve_leading_newline)
         return self._print_fn(result, kind)
-
-    def _print_toggle_line(
-        self,
-        collapsed: str,
-        full: str,
-        preserve_leading_newline: bool = False,
-        kind: PrintKind = "tool_call",
-    ):
-        """Print a line that may later be expanded, when a recorder is wired;
-        otherwise print `collapsed`."""
-        if self._tool_block_recorder is not None and collapsed != full:
-            formatted_collapsed = self._format_content(
-                collapsed, preserve_leading_newline
-            )
-            formatted_full = self._format_content(full, preserve_leading_newline)
-            self._tool_block_recorder(formatted_collapsed, formatted_full)
-            return
-        self.fprint(
-            collapsed, preserve_leading_newline=preserve_leading_newline, kind=kind
-        )
 
     async def __call__(self, event: "AgentStreamEvent"):
         # lazy: zrb internal (heavy via transitive)
@@ -408,52 +368,6 @@ class StreamEventHandler:
 
         if not skip_prefix_update:
             self._event_prefix = f"\n{self._indentation}"
-
-    def _update_tool_prepare(self, tool_call_id: str, text: str) -> None:
-        """Print/replace `tool_call_id`'s own "Prepare tool parameters" line.
-
-        Keyed per tool call so interleaved argument streams of parallel calls
-        never overwrite each other's line.
-        """
-        if self._on_tool_prepare_update is None:
-            return
-        prefix = self._tool_prepare_prefix.get(tool_call_id, self._event_prefix)
-        formatted = self._format_content(
-            f"{prefix}{text}" if text else "", preserve_leading_newline=bool(text)
-        )
-        self._on_tool_prepare_update(tool_call_id, formatted)
-
-    def _settle_text(self) -> None:
-        """End an open text block as an intermediate one.
-
-        Text a following part closes is prose written before a tool call, not
-        the turn's answer — `handle_run_result` closes that one — so the block
-        is settled rather than collapsed: the UI renders it in full where the
-        streamed copy was, and the run's answer is still rendered once at the
-        end.
-        """
-        self._flush_text()
-        source = self._text.settle()
-        if source and self._on_text_settle is not None:
-            # The column is not passed here: a UI learns it once, through
-            # `set_stream_indentation`, so this hook keeps the one-argument
-            # contract `llm-custom-ui.md` documents.
-            self._on_text_settle(source)
-
-    def _flush_text(self) -> None:
-        """Print what the end of a piece held back, as the block closes.
-
-        The splitter holds a trailing `<spo` in case the next piece completes
-        `<spoken>`; there is no next piece here, so it was prose after all.
-        """
-        shown = self._spoken.flush()[0]
-        if shown and self._text.is_open:
-            self._text.stream(shown, preserve_leading_newline=False)
-
-    def _shown(self, content: str) -> str:
-        """*content* as the screen shows it: without the `<spoken>` markers,
-        which belong to the ear alone."""
-        return self._spoken.feed(content)[0]
 
     def handle_part_start(self, event: "PartStartEvent") -> bool:
         # lazy: zrb internal (heavy via transitive)
@@ -544,24 +458,6 @@ class StreamEventHandler:
         self._was_tool_call_delta = False
         self._was_tool_call_start = False
         return False
-
-    def _is_response_opening(self, event: "PartStartEvent") -> bool:
-        """Whether a part start begins a model response rather than naming a
-        call that is already streaming.
-
-        A response has one part index zero, so a start there is a new response —
-        except for a tool call whose own arguments were the last thing streamed:
-        pydantic-ai emits a start at an index it already started when a call's
-        arguments finish before its name arrives, which is the same response.
-        """
-        # lazy: zrb internal (heavy via transitive)
-        from zrb.llm.engine.agent.types import ToolCallPart
-
-        if event.index != 0:
-            return False
-        if isinstance(event.part, ToolCallPart):
-            return not self._was_tool_call_delta
-        return True
 
     def handle_part_delta(self, event: "PartDeltaEvent"):
         # lazy: zrb internal (heavy via transitive)
@@ -681,35 +577,6 @@ class StreamEventHandler:
             self._print_toggle_line(collapsed, full, preserve_leading_newline=True)
         self._was_tool_call_delta = False
 
-    def _render_structured_body(self, event: "AgentRunResultEvent") -> None:
-        """Show the structured reply's body in the streamed copy.
-
-        The output tool's parts are hidden while they stream, so without this
-        the run ends having shown no answer at all. The durable copy is still
-        appended by the UI; this is the echo that folds into it.
-        """
-        result = getattr(event.result, "output", None)
-        if not isinstance(result, SpokenReply):
-            return
-        body = result.body.strip()
-        if not body:
-            return
-        if not self._text.is_open:
-            self._text.open(self._event_prefix)
-            self._spoken.reset()
-            marker = "💬 "
-        else:
-            marker = ""
-        # A structured reply's body carries no marker, so it is shown as it was
-        # written: through the splitter, a `<spoken>` the body quotes in prose
-        # would lose the tag here while the transcript kept it.
-        shown = body
-        self._text.stream(
-            f"{self._event_prefix}{marker}{shown}",
-            preserve_leading_newline=True,
-            source=shown,
-        )
-
     def handle_run_result(self, event: "AgentRunResultEvent"):
         # Clear any tool that never got a result event.
         if self._on_tool_call_end is not None:
@@ -742,6 +609,139 @@ class StreamEventHandler:
             kind="usage",
         )
         self._was_tool_call_delta = False
+
+    def _format_content(
+        self, content: str, preserve_leading_newline: bool = False
+    ) -> str:
+        has_trailing_newline = content.endswith("\n")
+        if has_trailing_newline:
+            content = content[:-1]
+
+        if preserve_leading_newline:
+            if content.startswith("\n"):
+                result = "\n" + content[1:].replace("\n", f"\n{self._continuation}")
+            else:
+                result = "\n" + content.replace("\n", f"\n{self._continuation}")
+        else:
+            result = content.replace("\n", f"\n{self._continuation}")
+
+        if has_trailing_newline:
+            result += "\n"
+
+        return result
+
+    def _print_toggle_line(
+        self,
+        collapsed: str,
+        full: str,
+        preserve_leading_newline: bool = False,
+        kind: PrintKind = "tool_call",
+    ):
+        """Print a line that may later be expanded, when a recorder is wired;
+        otherwise print `collapsed`."""
+        if self._tool_block_recorder is not None and collapsed != full:
+            formatted_collapsed = self._format_content(
+                collapsed, preserve_leading_newline
+            )
+            formatted_full = self._format_content(full, preserve_leading_newline)
+            self._tool_block_recorder(formatted_collapsed, formatted_full)
+            return
+        self.fprint(
+            collapsed, preserve_leading_newline=preserve_leading_newline, kind=kind
+        )
+
+    def _update_tool_prepare(self, tool_call_id: str, text: str) -> None:
+        """Print/replace `tool_call_id`'s own "Prepare tool parameters" line.
+
+        Keyed per tool call so interleaved argument streams of parallel calls
+        never overwrite each other's line.
+        """
+        if self._on_tool_prepare_update is None:
+            return
+        prefix = self._tool_prepare_prefix.get(tool_call_id, self._event_prefix)
+        formatted = self._format_content(
+            f"{prefix}{text}" if text else "", preserve_leading_newline=bool(text)
+        )
+        self._on_tool_prepare_update(tool_call_id, formatted)
+
+    def _settle_text(self) -> None:
+        """End an open text block as an intermediate one.
+
+        Text a following part closes is prose written before a tool call, not
+        the turn's answer — `handle_run_result` closes that one — so the block
+        is settled rather than collapsed: the UI renders it in full where the
+        streamed copy was, and the run's answer is still rendered once at the
+        end.
+        """
+        self._flush_text()
+        source = self._text.settle()
+        if source and self._on_text_settle is not None:
+            # The column is not passed here: a UI learns it once, through
+            # `set_stream_indentation`, so this hook keeps the one-argument
+            # contract `llm-custom-ui.md` documents.
+            self._on_text_settle(source)
+
+    def _flush_text(self) -> None:
+        """Print what the end of a piece held back, as the block closes.
+
+        The splitter holds a trailing `<spo` in case the next piece completes
+        `<spoken>`; there is no next piece here, so it was prose after all.
+        """
+        shown = self._spoken.flush()[0]
+        if shown and self._text.is_open:
+            self._text.stream(shown, preserve_leading_newline=False)
+
+    def _shown(self, content: str) -> str:
+        """*content* as the screen shows it: without the `<spoken>` markers,
+        which belong to the ear alone."""
+        return self._spoken.feed(content)[0]
+
+    def _is_response_opening(self, event: "PartStartEvent") -> bool:
+        """Whether a part start begins a model response rather than naming a
+        call that is already streaming.
+
+        A response has one part index zero, so a start there is a new response —
+        except for a tool call whose own arguments were the last thing streamed:
+        pydantic-ai emits a start at an index it already started when a call's
+        arguments finish before its name arrives, which is the same response.
+        """
+        # lazy: zrb internal (heavy via transitive)
+        from zrb.llm.engine.agent.types import ToolCallPart
+
+        if event.index != 0:
+            return False
+        if isinstance(event.part, ToolCallPart):
+            return not self._was_tool_call_delta
+        return True
+
+    def _render_structured_body(self, event: "AgentRunResultEvent") -> None:
+        """Show the structured reply's body in the streamed copy.
+
+        The output tool's parts are hidden while they stream, so without this
+        the run ends having shown no answer at all. The durable copy is still
+        appended by the UI; this is the echo that folds into it.
+        """
+        result = getattr(event.result, "output", None)
+        if not isinstance(result, SpokenReply):
+            return
+        body = result.body.strip()
+        if not body:
+            return
+        if not self._text.is_open:
+            self._text.open(self._event_prefix)
+            self._spoken.reset()
+            marker = "💬 "
+        else:
+            marker = ""
+        # A structured reply's body carries no marker, so it is shown as it was
+        # written: through the splitter, a `<spoken>` the body quotes in prose
+        # would lose the tag here while the transcript kept it.
+        shown = body
+        self._text.stream(
+            f"{self._event_prefix}{marker}{shown}",
+            preserve_leading_newline=True,
+            source=shown,
+        )
 
 
 def create_event_handler(
@@ -815,18 +815,6 @@ def create_event_handler(
     )
 
 
-def _last_request_usage(result: Any) -> Any:
-    """The last `ModelResponse`'s per-request usage = current context size.
-
-    `RunUsage` sums the whole run, so it cannot report window occupancy.
-    """
-    for message in reversed(result.all_messages()):
-        usage = getattr(message, "usage", None)
-        if usage is not None:
-            return usage
-    return None
-
-
 def get_event_part_args(
     event: "AgentStreamEvent | ToolCallEvent", full: bool = False
 ) -> Any:
@@ -852,3 +840,15 @@ def get_event_part_content(event: "AgentStreamEvent") -> str:
     if hasattr(part, "content"):
         return getattr(part, "content")
     return ""
+
+
+def _last_request_usage(result: Any) -> Any:
+    """The last `ModelResponse`'s per-request usage = current context size.
+
+    `RunUsage` sums the whole run, so it cannot report window occupancy.
+    """
+    for message in reversed(result.all_messages()):
+        usage = getattr(message, "usage", None)
+        if usage is not None:
+            return usage
+    return None

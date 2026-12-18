@@ -192,6 +192,107 @@ async def analyze_code(
     return summarized_infos[0]
 
 
+# Same shape as `tool/file/read.py`: six columns, then a tab. The extractor
+# cites these numbers as `path:start-end`, which the main agent opens with Read.
+_LINE_NUMBER_FORMAT = "{:>6}\t"
+
+
+def get_file_metadatas(
+    dir_path: str,
+    extensions: list[str],
+    include_patterns: list[str] | None,
+    exclude_patterns: list[str],
+    visible: set[str] | None = None,
+) -> list[dict[str, str]]:
+    """Return `{path, content}` for every matching file, sorted by path."""
+    metadata_list = []
+    for file_path, rel_path in _collect_matching_files(
+        dir_path, extensions, include_patterns, exclude_patterns, visible=visible
+    ):
+        try:
+            metadata_list.append(
+                {"path": rel_path, "content": _read_content(file_path)}
+            )
+        except Exception as e:
+            zrb_print(f"Error reading file {file_path}: {e}", plain=True)
+    metadata_list.sort(key=lambda m: m["path"])
+    return metadata_list
+
+
+async def extract_info(
+    file_metadatas: list[dict[str, str | dict]],
+    query: str,
+    token_limit: int,
+) -> list[str]:
+    agent = create_agent(
+        model=resolve_configured_model(),
+        system_prompt=get_prompt("repo_extractor"),
+        resolve_model=False,
+    )
+
+    extracted_infos = []
+    content_buffer = []
+    current_token_count = 0
+
+    # Estimated token overhead of the prompt template.
+    base_overhead = 100
+
+    for metadata in file_metadatas:
+        path = metadata.get("path", "")
+
+        if "lsp_symbols" in metadata:
+            payload = {
+                "path": path,
+                "symbols": metadata.get("lsp_symbols", []),
+                "diagnostics": metadata.get("lsp_diagnostics", []),
+                "note": "LSP semantic context - symbol names, types, and locations",
+            }
+        else:
+            payload = {"path": path, "content": metadata.get("content", "")}
+
+        # An oversized file could exceed the per-minute token budget, which the
+        # rate limiter would never admit, so truncate it to fit.
+        content, file_tokens = _fit_file_payload(payload, token_limit - base_overhead)
+
+        if current_token_count + file_tokens + base_overhead > token_limit:
+            if content_buffer:
+                await run_repo_agent(
+                    agent, query, content_buffer, "files", extracted_infos
+                )
+
+            content_buffer = [content]
+            current_token_count = file_tokens
+        else:
+            content_buffer.append(content)
+            current_token_count += file_tokens
+
+    if content_buffer:
+        await run_repo_agent(agent, query, content_buffer, "files", extracted_infos)
+
+    return extracted_infos
+
+
+async def run_repo_agent(agent, query, content, content_key, output_list):
+    """Run a stateless repo-analysis agent and append its result.
+
+    `content_key` is "files" for the extractor (list of JSON strings) or
+    "extracted_info" for the summarizer (single string buffer).
+    """
+    prompt_data = {"main_assistant_query": query, content_key: content}
+    message = json.dumps(prompt_data)
+    # One repository pass is several runs — a batch per extractor call, a buffer
+    # per summarizer call — and each is its own bill: tagged, `/usage` reports
+    # what a pass cost instead of folding it into the conversation's rounds.
+    with usage_component(COMPONENT_ANALYZE_CODE):
+        result, _ = await run_agent(
+            agent=agent,
+            message=message,
+            message_history=[],
+            limiter=get_run_llm_limiter(),
+        )
+    output_list.append(str(result))
+
+
 def _should_include_file(
     rel_path: str,
     include_patterns: list[str] | None,
@@ -256,11 +357,6 @@ def _collect_matching_files(
     return matches
 
 
-# Same shape as `tool/file/read.py`: six columns, then a tab. The extractor
-# cites these numbers as `path:start-end`, which the main agent opens with Read.
-_LINE_NUMBER_FORMAT = "{:>6}\t"
-
-
 def _read_content(file_path: str) -> str:
     """The file's text, numbered ``cat -n`` style, undecodable bytes dropped.
 
@@ -277,28 +373,6 @@ def _number_lines(text: str) -> str:
         _LINE_NUMBER_FORMAT.format(number) + line
         for number, line in enumerate(text.splitlines(keepends=True), start=1)
     )
-
-
-def get_file_metadatas(
-    dir_path: str,
-    extensions: list[str],
-    include_patterns: list[str] | None,
-    exclude_patterns: list[str],
-    visible: set[str] | None = None,
-) -> list[dict[str, str]]:
-    """Return `{path, content}` for every matching file, sorted by path."""
-    metadata_list = []
-    for file_path, rel_path in _collect_matching_files(
-        dir_path, extensions, include_patterns, exclude_patterns, visible=visible
-    ):
-        try:
-            metadata_list.append(
-                {"path": rel_path, "content": _read_content(file_path)}
-            )
-        except Exception as e:
-            zrb_print(f"Error reading file {file_path}: {e}", plain=True)
-    metadata_list.sort(key=lambda m: m["path"])
-    return metadata_list
 
 
 async def _get_file_metadatas_with_lsp(
@@ -354,59 +428,6 @@ async def _get_file_metadatas_with_lsp(
     return metadata_list
 
 
-async def extract_info(
-    file_metadatas: list[dict[str, str | dict]],
-    query: str,
-    token_limit: int,
-) -> list[str]:
-    agent = create_agent(
-        model=resolve_configured_model(),
-        system_prompt=get_prompt("repo_extractor"),
-        resolve_model=False,
-    )
-
-    extracted_infos = []
-    content_buffer = []
-    current_token_count = 0
-
-    # Estimated token overhead of the prompt template.
-    base_overhead = 100
-
-    for metadata in file_metadatas:
-        path = metadata.get("path", "")
-
-        if "lsp_symbols" in metadata:
-            payload = {
-                "path": path,
-                "symbols": metadata.get("lsp_symbols", []),
-                "diagnostics": metadata.get("lsp_diagnostics", []),
-                "note": "LSP semantic context - symbol names, types, and locations",
-            }
-        else:
-            payload = {"path": path, "content": metadata.get("content", "")}
-
-        # An oversized file could exceed the per-minute token budget, which the
-        # rate limiter would never admit, so truncate it to fit.
-        content, file_tokens = _fit_file_payload(payload, token_limit - base_overhead)
-
-        if current_token_count + file_tokens + base_overhead > token_limit:
-            if content_buffer:
-                await run_repo_agent(
-                    agent, query, content_buffer, "files", extracted_infos
-                )
-
-            content_buffer = [content]
-            current_token_count = file_tokens
-        else:
-            content_buffer.append(content)
-            current_token_count += file_tokens
-
-    if content_buffer:
-        await run_repo_agent(agent, query, content_buffer, "files", extracted_infos)
-
-    return extracted_infos
-
-
 def _fit_file_payload(payload: dict, budget: int) -> tuple[str, int]:
     """Serialize a per-file payload to fit ``budget``; returns ``(json, tokens)``.
 
@@ -422,12 +443,12 @@ def _fit_file_payload(payload: dict, budget: int) -> tuple[str, int]:
     envelope = limiter.count_tokens(json.dumps({**payload, key: ""}))
     text = limiter.truncate_text(text, max(budget - envelope, 1))
     if key == "content":
-        text = _drop_partial_last_line(text)
+        text = _remove_partial_last_line(text)
     content = json.dumps({**payload, key: text + "\n...[TRUNCATED]"})
     return content, limiter.count_tokens(content)
 
 
-def _drop_partial_last_line(text: str) -> str:
+def _remove_partial_last_line(text: str) -> str:
     """Keep whole lines only, so a cut never lands inside one.
 
     The extractor quotes what it is given under a line number, and a numbered
@@ -471,27 +492,6 @@ async def _summarize_info(
         )
 
     return summarized_infos
-
-
-async def run_repo_agent(agent, query, content, content_key, output_list):
-    """Run a stateless repo-analysis agent and append its result.
-
-    `content_key` is "files" for the extractor (list of JSON strings) or
-    "extracted_info" for the summarizer (single string buffer).
-    """
-    prompt_data = {"main_assistant_query": query, content_key: content}
-    message = json.dumps(prompt_data)
-    # One repository pass is several runs — a batch per extractor call, a buffer
-    # per summarizer call — and each is its own bill: tagged, `/usage` reports
-    # what a pass cost instead of folding it into the conversation's rounds.
-    with usage_component(COMPONENT_ANALYZE_CODE):
-        result, _ = await run_agent(
-            agent=agent,
-            message=message,
-            message_history=[],
-            limiter=get_run_llm_limiter(),
-        )
-    output_list.append(str(result))
 
 
 analyze_code.__name__ = "AnalyzeCode"

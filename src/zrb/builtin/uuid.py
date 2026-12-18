@@ -25,20 +25,6 @@ _NAMESPACES = {
 }
 
 
-def _is_valid_uuid(id_value: str, version: int | None = None) -> bool:
-    """Whether *id_value* is a well-formed UUID, optionally of *version*.
-
-    The version has to be compared, not handed to the parser:
-    `uuid.UUID(value, version=N)` *sets* the version bits of whatever it reads,
-    so it accepts a v4 string as a v1 one. Omit *version* to accept any.
-    """
-    try:
-        parsed = uuid.UUID(id_value)
-    except (AttributeError, TypeError, ValueError):
-        return False
-    return version is None or parsed.version == version
-
-
 @make_task(
     name="generate-uuid-v1",
     description="🔨 Generate UUID V1",
@@ -190,6 +176,20 @@ def validate_uuid_v4(ctx: AnyContext) -> bool:
 )
 def validate_uuid_v5(ctx: AnyContext) -> bool:
     return _is_valid_and_reported(ctx, 5)
+
+
+def _is_valid_uuid(id_value: str, version: int | None = None) -> bool:
+    """Whether *id_value* is a well-formed UUID, optionally of *version*.
+
+    The version has to be compared, not handed to the parser:
+    `uuid.UUID(value, version=N)` *sets* the version bits of whatever it reads,
+    so it accepts a v4 string as a v1 one. Omit *version* to accept any.
+    """
+    try:
+        parsed = uuid.UUID(id_value)
+    except (AttributeError, TypeError, ValueError):
+        return False
+    return version is None or parsed.version == version
 
 
 def _is_valid_and_reported(ctx: AnyContext, version: int | None) -> bool:

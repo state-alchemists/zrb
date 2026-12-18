@@ -121,6 +121,25 @@ async def ask_user_question(
     return "\n".join(answers)
 
 
+def create_choice_spec(idx: int, total: int, q: dict[str, object]) -> "ChoiceSpec":
+    """Build the widget spec for question *q*.
+
+    `ask_user_question` has already checked both keys are present and that
+    `options` is non-empty, so they are read directly here.
+    """
+    return {
+        "question": cast(str, q["question"]),
+        # Options go through verbatim: a UI may render any per-option key
+        # (`recommended`, and whatever it grows next), so nothing is dropped.
+        "options": cast("list[ChoiceOption]", q["options"]),
+        "context": str(q.get("context") or ""),
+        "multi_select": bool(q.get("multi_select")),
+        "header": _question_header(q),
+        "index": idx,
+        "total": total,
+    }
+
+
 async def _notify_question_pending(questions: list[dict[str, object]]) -> None:
     """Fire an ``elicitation_dialog`` Notification (best-effort).
 
@@ -143,25 +162,6 @@ def _question_header(q: dict[str, object]) -> str:
     if header:
         return str(header)
     return str(q.get("question") or "").strip().rstrip("?")[:40]
-
-
-def create_choice_spec(idx: int, total: int, q: dict[str, object]) -> "ChoiceSpec":
-    """Build the widget spec for question *q*.
-
-    `ask_user_question` has already checked both keys are present and that
-    `options` is non-empty, so they are read directly here.
-    """
-    return {
-        "question": cast(str, q["question"]),
-        # Options go through verbatim: a UI may render any per-option key
-        # (`recommended`, and whatever it grows next), so nothing is dropped.
-        "options": cast("list[ChoiceOption]", q["options"]),
-        "context": str(q.get("context") or ""),
-        "multi_select": bool(q.get("multi_select")),
-        "header": _question_header(q),
-        "index": idx,
-        "total": total,
-    }
 
 
 def _resolve_answer(q: dict[str, object], raw: str) -> str:

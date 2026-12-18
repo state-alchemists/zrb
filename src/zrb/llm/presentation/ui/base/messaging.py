@@ -147,22 +147,6 @@ class BaseUIMessaging:
                 except RuntimeError:
                     break
 
-    async def _run_queued_job(self, entry: "QueuedMessage") -> None:
-        """Run one queued job to completion, absorbing its failure, and raise
-        `CancelledError` when the loop was cancelled meanwhile (quitting),
-        even if the job absorbed the cancel."""
-        current_task = asyncio.create_task(entry.run())
-        self._base_ui.running_llm_task = current_task
-        try:
-            await current_task
-        except asyncio.CancelledError:
-            await settle_previous_job(current_task)
-        except Exception as e:
-            logger.error(f"Error executing job: {e}")
-        finally:
-            self._base_ui.running_llm_task = None
-        raise_if_cancelling()
-
     def submit_user_message(
         self,
         llm_task: AnyTask,
@@ -229,3 +213,19 @@ class BaseUIMessaging:
             immediate_entry=self.effective_message_queue.peek_latest(),
             move_shell=move_shell,
         )
+
+    async def _run_queued_job(self, entry: "QueuedMessage") -> None:
+        """Run one queued job to completion, absorbing its failure, and raise
+        `CancelledError` when the loop was cancelled meanwhile (quitting),
+        even if the job absorbed the cancel."""
+        current_task = asyncio.create_task(entry.run())
+        self._base_ui.running_llm_task = current_task
+        try:
+            await current_task
+        except asyncio.CancelledError:
+            await settle_previous_job(current_task)
+        except Exception as e:
+            logger.error(f"Error executing job: {e}")
+        finally:
+            self._base_ui.running_llm_task = None
+        raise_if_cancelling()

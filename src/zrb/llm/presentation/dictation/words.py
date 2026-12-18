@@ -124,16 +124,6 @@ def is_transcriber_guess(text: str) -> bool:
     return _is_one_phrase_repeated(words)
 
 
-def _is_one_phrase_repeated(words: list[str]) -> bool:
-    """Whether *words* are one phrase said at least twice, perhaps cut off
-    part-way through the last time ("the top of the top of the top")."""
-    for size in range(1, len(words) // 2 + 1):
-        times = len(words) // size + 1
-        if words == (words[:size] * times)[: len(words)]:
-            return True
-    return False
-
-
 def is_said_alone(
     text: str,
     phrases: list[list[str]],
@@ -168,6 +158,16 @@ def read_barge_in(
     if any(heard[: len(phrase)] == phrase for phrase in stop_words if phrase):
         return "redirect"
     return None
+
+
+def _is_one_phrase_repeated(words: list[str]) -> bool:
+    """Whether *words* are one phrase said at least twice, perhaps cut off
+    part-way through the last time ("the top of the top of the top")."""
+    for size in range(1, len(words) // 2 + 1):
+        times = len(words) // size + 1
+        if words == (words[:size] * times)[: len(words)]:
+            return True
+    return False
 
 
 def _get_plain_words(text: str, polite_words: Collection[str] | None) -> list[str]:

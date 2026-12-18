@@ -183,6 +183,33 @@ class RemoteTyped:
             pass
 
 
+class RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """Refuse a redirect: the request carries the face server's token, and urllib's handler would
+    take that header to whatever host the answer named."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(
+            req.full_url, code, f"refused a redirect to {newurl}", headers, fp
+        )
+
+
+_opener: urllib.request.OpenerDirector | None = None
+
+
+def open_typed_in(
+    url: str,
+    headers: dict[str, str],
+    timeout: float,
+    opener: urllib.request.OpenerDirector | None = None,
+) -> http.client.HTTPResponse:
+    """The text box route, open: one long response of newline-framed UTF-8.
+
+    *opener* is where a test stands in for the connection; a session leaves it out.
+    """
+    request = urllib.request.Request(f"{url}{TYPED_PATH}", headers=headers)
+    return (opener or _get_opener()).open(request, timeout=timeout)
+
+
 def _abort(response: http.client.HTTPResponse) -> None:
     """Make a read that is blocked in ``readline()`` return.
 
@@ -225,19 +252,6 @@ def _typed_lines(
             yield line
 
 
-class RefuseRedirects(urllib.request.HTTPRedirectHandler):
-    """Refuse a redirect: the request carries the face server's token, and urllib's handler would
-    take that header to whatever host the answer named."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise urllib.error.HTTPError(
-            req.full_url, code, f"refused a redirect to {newurl}", headers, fp
-        )
-
-
-_opener: urllib.request.OpenerDirector | None = None
-
-
 def _get_opener() -> urllib.request.OpenerDirector:
     """The opener, built the first time a call needs it.
 
@@ -251,17 +265,3 @@ def _get_opener() -> urllib.request.OpenerDirector:
     if _opener is None:
         _opener = urllib.request.build_opener(RefuseRedirects)
     return _opener
-
-
-def open_typed_in(
-    url: str,
-    headers: dict[str, str],
-    timeout: float,
-    opener: urllib.request.OpenerDirector | None = None,
-) -> http.client.HTTPResponse:
-    """The text box route, open: one long response of newline-framed UTF-8.
-
-    *opener* is where a test stands in for the connection; a session leaves it out.
-    """
-    request = urllib.request.Request(f"{url}{TYPED_PATH}", headers=headers)
-    return (opener or _get_opener()).open(request, timeout=timeout)

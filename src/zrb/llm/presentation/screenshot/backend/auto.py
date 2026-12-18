@@ -91,16 +91,6 @@ class AutoScreenshotBackend(AnyScreenshotBackend):
                 return data
         return None
 
-    def _create_chain(self) -> list[ChainBackend]:
-        return [
-            (
-                PillowScreenshotBackend(self._timeout)
-                if tool is None
-                else ScreenshotToolBackend(tool, self._timeout)
-            )
-            for tool in _get_platform_chain()
-        ]
-
     def list_displays(self) -> list[str]:
         if is_termux():
             return []
@@ -115,6 +105,16 @@ class AutoScreenshotBackend(AnyScreenshotBackend):
         for backend in self._tried:
             hint += backend.get_failure_hint()
         return hint
+
+    def _create_chain(self) -> list[ChainBackend]:
+        return [
+            (
+                PillowScreenshotBackend(self._timeout)
+                if tool is None
+                else ScreenshotToolBackend(tool, self._timeout)
+            )
+            for tool in _get_platform_chain()
+        ]
 
 
 def _get_platform_chain() -> "list[ScreenshotTool | None]":

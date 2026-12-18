@@ -47,35 +47,6 @@ def path_write_lock(abs_path: str) -> asyncio.Lock:
     return _path_locks[abs_path]
 
 
-def _hash(content: str) -> str:
-    return hashlib.sha256(content.encode("utf-8", errors="surrogateescape")).hexdigest()
-
-
-def _bucket(
-    store: "OrderedDict[str, _BucketT]",
-    scope: str,
-    default_factory: Callable[[], _BucketT],
-) -> _BucketT:
-    """Get-or-create *scope*'s bucket, mark it MRU, and evict past the cap."""
-    bucket = store.get(scope)
-    if bucket is None:
-        bucket = default_factory()
-        store[scope] = bucket
-    else:
-        store.move_to_end(scope)
-    while len(store) > MAX_OBSERVED_SCOPES:
-        store.popitem(last=False)
-    return bucket
-
-
-def _peek(store: "OrderedDict[str, _BucketT]", scope: str) -> "_BucketT | None":
-    """Look up *scope*'s bucket without creating one, marking it MRU if present."""
-    bucket = store.get(scope)
-    if bucket is not None:
-        store.move_to_end(scope)
-    return bucket
-
-
 def record_observed(abs_path: str, content: str) -> None:
     """Record `content` as this run's knowledge of `abs_path`'s full current content."""
     scope = get_current_agent_run_scope()
@@ -114,15 +85,6 @@ def record_listed(root_abs_path: str, shown_paths: list[str]) -> None:
     except OSError:
         return
     _bucket(_listed_dirs, scope, dict)[root_abs_path] = snapshot
-
-
-def _binary_refusal(abs_path: str) -> str:
-    return (
-        f"Error: {abs_path} is a binary file.\n"
-        "[SYSTEM SUGGESTION]: Write outputs UTF-8 text only and cannot "
-        "modify binary content — writing would corrupt it. Use a shell "
-        "command or a tool suited to the file's format instead."
-    )
 
 
 def check_writable_text(abs_path: str) -> str | None:
@@ -179,64 +141,6 @@ def check_observed(abs_path: str) -> str | None:
     return None
 
 
-def _temp_roots() -> set[str]:
-    return {
-        root
-        for d in (tempfile.gettempdir(), "/tmp")
-        for root in (d.rstrip("/"), os.path.realpath(d))
-    }
-
-
-def _is_under_temp_root(key: str) -> bool:
-    for root in _temp_roots():
-        real = os.path.normcase(os.path.realpath(root))
-        try:
-            if os.path.commonpath([key, real]) == real and key != real:
-                return True
-        except ValueError:  # different drives, or one path relative
-            continue
-    return False
-
-
-def _temp_path_key(path: str) -> str:
-    """`path` with its directory resolved and its own name kept, so `/tmp/x`
-    and `/private/tmp/x` match while a symlink is judged as the link."""
-    return os.path.normcase(
-        os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
-    )
-
-
-def _temp_path_pattern() -> "re.Pattern[str]":
-    """Matches a path under a temp root, written with either separator.
-
-    A path may be single- or double-quoted, which is how a name with a space is
-    written; a bare one ends at whitespace or a shell operator, and on POSIX may
-    carry a backslash-escaped space.
-    """
-    roots = []
-    for root in sorted(_temp_roots(), key=len, reverse=True):
-        parts = [re.escape(part) for part in re.split(r"[\\/]", root)]
-        roots.append(r"[\\/]".join(parts))
-    under = rf"(?:{'|'.join(roots)})[\\/]"
-    bare_char = r"[^\s'\"`<>|;&()]" if os.name == "nt" else r"(?:\\ |[^\s'\"`<>|;&()])"
-    flags = re.IGNORECASE if os.name == "nt" else 0
-    return re.compile(
-        rf"'(?P<single>{under}[^'\n]+)'"
-        rf'|"(?P<double>{under}[^"\n]+)"'
-        rf"|(?P<bare>{under}{bare_char}+)",
-        flags,
-    )
-
-
-def _named_paths(command: str) -> list[str]:
-    """The temp-directory paths *command* names, quoting undone."""
-    found = []
-    for match in _temp_path_pattern().finditer(command):
-        path = match.group("single") or match.group("double")
-        found.append(path or match.group("bare").replace("\\ ", " "))
-    return found
-
-
 def record_named_temp_paths(command: str) -> None:
     """Record each temp-directory path the agent's `command` names.
 
@@ -264,10 +168,6 @@ def is_named_temp_path(abs_path: str) -> bool:
     """Whether a Shell command or its output in this run named `abs_path`."""
     named = _peek(_named_temp_paths, get_current_agent_run_scope())
     return named is not None and _temp_path_key(os.path.normpath(abs_path)) in named
-
-
-def _is_real_directory(abs_path: str) -> bool:
-    return os.path.isdir(abs_path) and not os.path.islink(abs_path)
 
 
 def check_listed(abs_path: str, *, recursive: bool) -> str | None:
@@ -329,3 +229,103 @@ def clear_observed() -> None:
     _listed_paths.clear()
     _listed_dirs.clear()
     _named_temp_paths.clear()
+
+
+def _hash(content: str) -> str:
+    return hashlib.sha256(content.encode("utf-8", errors="surrogateescape")).hexdigest()
+
+
+def _bucket(
+    store: "OrderedDict[str, _BucketT]",
+    scope: str,
+    default_factory: Callable[[], _BucketT],
+) -> _BucketT:
+    """Get-or-create *scope*'s bucket, mark it MRU, and evict past the cap."""
+    bucket = store.get(scope)
+    if bucket is None:
+        bucket = default_factory()
+        store[scope] = bucket
+    else:
+        store.move_to_end(scope)
+    while len(store) > MAX_OBSERVED_SCOPES:
+        store.popitem(last=False)
+    return bucket
+
+
+def _peek(store: "OrderedDict[str, _BucketT]", scope: str) -> "_BucketT | None":
+    """Look up *scope*'s bucket without creating one, marking it MRU if present."""
+    bucket = store.get(scope)
+    if bucket is not None:
+        store.move_to_end(scope)
+    return bucket
+
+
+def _binary_refusal(abs_path: str) -> str:
+    return (
+        f"Error: {abs_path} is a binary file.\n"
+        "[SYSTEM SUGGESTION]: Write outputs UTF-8 text only and cannot "
+        "modify binary content — writing would corrupt it. Use a shell "
+        "command or a tool suited to the file's format instead."
+    )
+
+
+def _temp_roots() -> set[str]:
+    return {
+        root
+        for d in (tempfile.gettempdir(), "/tmp")
+        for root in (d.rstrip("/"), os.path.realpath(d))
+    }
+
+
+def _is_under_temp_root(key: str) -> bool:
+    for root in _temp_roots():
+        real = os.path.normcase(os.path.realpath(root))
+        try:
+            if os.path.commonpath([key, real]) == real and key != real:
+                return True
+        except ValueError:  # different drives, or one path relative
+            continue
+    return False
+
+
+def _temp_path_key(path: str) -> str:
+    """`path` with its directory resolved and its own name kept, so `/tmp/x`
+    and `/private/tmp/x` match while a symlink is judged as the link."""
+    return os.path.normcase(
+        os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+    )
+
+
+def _temp_path_pattern() -> "re.Pattern[str]":
+    """Matches a path under a temp root, written with either separator.
+
+    A path may be single- or double-quoted, which is how a name with a space is
+    written; a bare one ends at whitespace or a shell operator, and on POSIX may
+    carry a backslash-escaped space.
+    """
+    roots = []
+    for root in sorted(_temp_roots(), key=len, reverse=True):
+        parts = [re.escape(part) for part in re.split(r"[\\/]", root)]
+        roots.append(r"[\\/]".join(parts))
+    under = rf"(?:{'|'.join(roots)})[\\/]"
+    bare_char = r"[^\s'\"`<>|;&()]" if os.name == "nt" else r"(?:\\ |[^\s'\"`<>|;&()])"
+    flags = re.IGNORECASE if os.name == "nt" else 0
+    return re.compile(
+        rf"'(?P<single>{under}[^'\n]+)'"
+        rf'|"(?P<double>{under}[^"\n]+)"'
+        rf"|(?P<bare>{under}{bare_char}+)",
+        flags,
+    )
+
+
+def _named_paths(command: str) -> list[str]:
+    """The temp-directory paths *command* names, quoting undone."""
+    found = []
+    for match in _temp_path_pattern().finditer(command):
+        path = match.group("single") or match.group("double")
+        found.append(path or match.group("bare").replace("\\ ", " "))
+    return found
+
+
+def _is_real_directory(abs_path: str) -> bool:
+    return os.path.isdir(abs_path) and not os.path.islink(abs_path)

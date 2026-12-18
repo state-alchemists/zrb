@@ -22,15 +22,6 @@ class MultiUIRunLoop(MultiUIInput):
     ) -> Any:
         return await self.main_ui.input.run_interactive_command(cmd, shell=shell)
 
-    async def _start_child_ui(self, ui: AnyUI) -> None:
-        """Start a child UI's event loop if it has one."""
-        # `start_event_loop` is EventDrivenUI-only, hence the probe.
-        start_event_loop: Any = getattr(ui, "start_event_loop", None)
-        if start_event_loop is not None:
-            await start_event_loop()
-        elif ui is not self.main_ui:
-            await ui.run_async()
-
     async def run_async(self) -> str:
         """Run all child UIs and the shared message loop."""
         main_ui = self.main_ui
@@ -61,6 +52,27 @@ class MultiUIRunLoop(MultiUIInput):
             else (self.main_ui.last_output if self.main_ui is not None else "")
         )
         return self.last_output
+
+    def on_exit(self):
+        for task in self._child_tasks:
+            task.cancel()
+        for task in self._pending_input_tasks:
+            task.cancel()
+        if self._process_messages_task:
+            self._process_messages_task.cancel()
+        try:
+            self.main_ui.on_exit()
+        except Exception as e:
+            CFG.LOGGER.debug(f"Main UI on_exit failed: {e}")
+
+    async def _start_child_ui(self, ui: AnyUI) -> None:
+        """Start a child UI's event loop if it has one."""
+        # `start_event_loop` is EventDrivenUI-only, hence the probe.
+        start_event_loop: Any = getattr(ui, "start_event_loop", None)
+        if start_event_loop is not None:
+            await start_event_loop()
+        elif ui is not self.main_ui:
+            await ui.run_async()
 
     async def _await_main_task(self, main_task: asyncio.Task) -> None:
         """Await the main UI, unwinding it on cancellation without masking that."""
@@ -99,15 +111,3 @@ class MultiUIRunLoop(MultiUIInput):
             if not task.done():
                 task.cancel()
         self._pending_input_tasks = []
-
-    def on_exit(self):
-        for task in self._child_tasks:
-            task.cancel()
-        for task in self._pending_input_tasks:
-            task.cancel()
-        if self._process_messages_task:
-            self._process_messages_task.cancel()
-        try:
-            self.main_ui.on_exit()
-        except Exception as e:
-            CFG.LOGGER.debug(f"Main UI on_exit failed: {e}")

@@ -87,6 +87,116 @@ class BaseTaskExecution:
             return await self._execute_action_without_readiness_checks(session)
         return await self._execute_action_with_readiness_checks(session)
 
+    async def execute_action_with_retry(self, session: AnySession) -> Any:
+        """Run the action with retries, then successors or fallbacks."""
+        task = self._task
+        ctx = task.get_ctx(session)
+        retries = task.retries
+        retry_period = task.retry_period
+        max_attempt = retries + 1
+        ctx.set_max_attempt(max_attempt)
+
+        for attempt in range(max_attempt):
+            ctx.set_attempt(attempt + 1)
+            if attempt > 0:
+                ctx.log_info(f"Retrying in {retry_period}s...")
+                await asyncio.sleep(retry_period)
+
+            try:
+                ctx.log_info("Marked as started")
+                session.get_task_status(task).mark_as_started()
+
+                result = await run_async(task.exec_action(ctx))
+
+                ctx.log_info("Marked as completed")
+                session.get_task_status(task).mark_as_completed()
+
+                task_xcom: Xcom | None = ctx.xcom.get(task.name)
+                if task_xcom is not None:
+                    task_xcom.push(result)
+
+                self.skip_fallbacks(session)
+            except (
+                asyncio.CancelledError,
+                KeyboardInterrupt,
+                GeneratorExit,
+                SystemExit,
+            ):
+                # SystemExit is a request to stop the process, not a failure.
+                ctx.log_warning("Task cancelled or interrupted")
+                session.get_task_status(task).mark_as_failed()
+                raise
+            except BaseException as e:
+                ctx.log_error(
+                    f"Attempt {attempt + 1}/{max_attempt} failed: "
+                    f"{exception_summary(e)}"
+                )
+                session.get_task_status(task).mark_as_failed()
+
+                retry_if = task.retry_if
+                if attempt < max_attempt - 1 and retry_if is not None:
+                    if not self._is_retryable(ctx, retry_if, e):
+                        ctx.log_error("Not retryable, skipping remaining attempts")
+                        attempt = max_attempt - 1
+                if attempt < max_attempt - 1:
+                    continue
+                ctx.log_error("Marked as permanently failed")
+                ctx.log_debug(traceback.format_exc())
+                session.get_task_status(task).mark_as_permanently_failed()
+                self.skip_successors(session)
+                await run_async(self.execute_fallbacks(session))
+                raise e
+            else:
+                # Outside the try: a failing successor must not retry this action.
+                await run_async(self.execute_successors(session))
+                return result
+
+    async def run_default_action(self, ctx: AnyContext) -> Any:
+        """Run `task.action`: the default `BaseTask.exec_action` body."""
+        action = self._task.action
+        if action is None:
+            ctx.log_debug("No action defined for this task.")
+            return None
+        if isinstance(action, str):
+            ctx.log_debug(f"Literal action string: {action}")
+            return action
+        if callable(action):
+            # A `Tpl` (or any other callable object) has no `__name__`.
+            action_name = getattr(action, "__name__", repr(action))
+            ctx.log_debug(f"Executing callable action: {action_name}")
+            return await run_async(action(ctx))
+        ctx.log_warning(f"Unsupported action type: {type(action)}")
+        return None
+
+    async def execute_successors(self, session: "AnySession"):
+        """Executes all successor tasks."""
+        await self._execute_task_group(session, self._task.successors, "successor")
+
+    def skip_successors(self, session: AnySession):
+        """Marks all successor tasks as skipped."""
+        self._skip_task_group(session, self._task.successors, "successor")
+
+    async def execute_fallbacks(self, session: AnySession):
+        """Executes all fallback tasks."""
+        await self._execute_task_group(session, self._task.fallbacks, "fallback")
+
+    def skip_fallbacks(self, session: AnySession):
+        """Record that this task needs none of its fallback tasks to run.
+
+        The write-off belongs to this task's edge to each fallback, not to the
+        fallback: a task another parent also names as its fallback is still
+        needed there, and marking the shared fallback skipped is what writes the
+        rollback off before that parent can fail. The fallback's own status is
+        left alone, so an outcome it already reached still reads true.
+        """
+        fallbacks = self._task.fallbacks
+        if not fallbacks:
+            return
+        ctx = self._task.get_ctx(session)
+        ctx.log_info(f"Skipping {len(fallbacks)} fallback(s)")
+        for fallback in fallbacks:
+            session.mark_as_unneeded_from(fallback, self._task)
+
     async def _execute_action_without_readiness_checks(self, session: AnySession):
         """No readiness checks configured: run the action and wait for it directly."""
         task = self._task
@@ -249,70 +359,6 @@ class BaseTaskExecution:
             raise readiness_error
         raise RuntimeError(f"Readiness checks for task '{task.name}' did not complete")
 
-    async def execute_action_with_retry(self, session: AnySession) -> Any:
-        """Run the action with retries, then successors or fallbacks."""
-        task = self._task
-        ctx = task.get_ctx(session)
-        retries = task.retries
-        retry_period = task.retry_period
-        max_attempt = retries + 1
-        ctx.set_max_attempt(max_attempt)
-
-        for attempt in range(max_attempt):
-            ctx.set_attempt(attempt + 1)
-            if attempt > 0:
-                ctx.log_info(f"Retrying in {retry_period}s...")
-                await asyncio.sleep(retry_period)
-
-            try:
-                ctx.log_info("Marked as started")
-                session.get_task_status(task).mark_as_started()
-
-                result = await run_async(task.exec_action(ctx))
-
-                ctx.log_info("Marked as completed")
-                session.get_task_status(task).mark_as_completed()
-
-                task_xcom: Xcom | None = ctx.xcom.get(task.name)
-                if task_xcom is not None:
-                    task_xcom.push(result)
-
-                self.skip_fallbacks(session)
-            except (
-                asyncio.CancelledError,
-                KeyboardInterrupt,
-                GeneratorExit,
-                SystemExit,
-            ):
-                # SystemExit is a request to stop the process, not a failure.
-                ctx.log_warning("Task cancelled or interrupted")
-                session.get_task_status(task).mark_as_failed()
-                raise
-            except BaseException as e:
-                ctx.log_error(
-                    f"Attempt {attempt + 1}/{max_attempt} failed: "
-                    f"{exception_summary(e)}"
-                )
-                session.get_task_status(task).mark_as_failed()
-
-                retry_if = task.retry_if
-                if attempt < max_attempt - 1 and retry_if is not None:
-                    if not self._is_retryable(ctx, retry_if, e):
-                        ctx.log_error("Not retryable, skipping remaining attempts")
-                        attempt = max_attempt - 1
-                if attempt < max_attempt - 1:
-                    continue
-                ctx.log_error("Marked as permanently failed")
-                ctx.log_debug(traceback.format_exc())
-                session.get_task_status(task).mark_as_permanently_failed()
-                self.skip_successors(session)
-                await run_async(self.execute_fallbacks(session))
-                raise e
-            else:
-                # Outside the try: a failing successor must not retry this action.
-                await run_async(self.execute_successors(session))
-                return result
-
     def _is_retryable(
         self,
         ctx: AnyContext,
@@ -332,23 +378,6 @@ class BaseTaskExecution:
                 "treating as not retryable"
             )
             return False
-
-    async def run_default_action(self, ctx: AnyContext) -> Any:
-        """Run `task.action`: the default `BaseTask.exec_action` body."""
-        action = self._task.action
-        if action is None:
-            ctx.log_debug("No action defined for this task.")
-            return None
-        if isinstance(action, str):
-            ctx.log_debug(f"Literal action string: {action}")
-            return action
-        if callable(action):
-            # A `Tpl` (or any other callable object) has no `__name__`.
-            action_name = getattr(action, "__name__", repr(action))
-            ctx.log_debug(f"Executing callable action: {action_name}")
-            return await run_async(action(ctx))
-        ctx.log_warning(f"Unsupported action type: {type(action)}")
-        return None
 
     async def _execute_task_group(
         self,
@@ -387,35 +416,6 @@ class BaseTaskExecution:
                 if status.is_started or status.is_completed or status.is_skipped:
                     continue
                 status.mark_as_skipped()
-
-    async def execute_successors(self, session: "AnySession"):
-        """Executes all successor tasks."""
-        await self._execute_task_group(session, self._task.successors, "successor")
-
-    def skip_successors(self, session: AnySession):
-        """Marks all successor tasks as skipped."""
-        self._skip_task_group(session, self._task.successors, "successor")
-
-    async def execute_fallbacks(self, session: AnySession):
-        """Executes all fallback tasks."""
-        await self._execute_task_group(session, self._task.fallbacks, "fallback")
-
-    def skip_fallbacks(self, session: AnySession):
-        """Record that this task needs none of its fallback tasks to run.
-
-        The write-off belongs to this task's edge to each fallback, not to the
-        fallback: a task another parent also names as its fallback is still
-        needed there, and marking the shared fallback skipped is what writes the
-        rollback off before that parent can fail. The fallback's own status is
-        left alone, so an outcome it already reached still reads true.
-        """
-        fallbacks = self._task.fallbacks
-        if not fallbacks:
-            return
-        ctx = self._task.get_ctx(session)
-        ctx.log_info(f"Skipping {len(fallbacks)} fallback(s)")
-        for fallback in fallbacks:
-            session.mark_as_unneeded_from(fallback, self._task)
 
 
 async def run_readiness_check(session: AnySession, check: "AnyTask") -> None:

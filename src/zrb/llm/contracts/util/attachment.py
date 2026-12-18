@@ -189,37 +189,6 @@ def get_pasted_attachment_paths(text: str) -> list[str] | None:
     return None
 
 
-def _split_pasted_paths(text: str) -> list[str]:
-    # Windows paths use backslashes, which POSIX shlex reads as escapes.
-    posix = os.name != "nt"
-    try:
-        tokens = shlex.split(text, posix=posix)
-    except ValueError:
-        return []  # unbalanced quote: prose, not a path list
-    if not posix:
-        tokens = [token.strip('"') for token in tokens]
-    return tokens
-
-
-def _to_local_path(token: str) -> str:
-    if token.startswith("file://"):
-        parsed = urlparse(token)
-        # url2pathname turns Windows' `/C:/x` into `C:\x`; a host other than
-        # localhost is a UNC share, `file://server/share/x`.
-        host = "" if parsed.netloc in ("", "localhost") else parsed.netloc
-        token = url2pathname(f"//{host}{parsed.path}" if host else parsed.path)
-    return os.path.abspath(os.path.expanduser(token))
-
-
-def _is_pasteable_attachment(path: str) -> bool:
-    media_type = get_media_type(path)
-    return (
-        media_type is not None
-        and not media_type.startswith("text/")
-        and os.path.isfile(path)
-    )
-
-
 def get_media_type(filename: str) -> str | None:
     """Guess media type string based on file extension."""
     ext = filename.lower().rsplit(".", 1)[-1] if "." in filename else ""
@@ -260,3 +229,34 @@ def get_media_type(filename: str) -> str | None:
         "3gp": "video/3gpp",
     }
     return mapping.get(ext)
+
+
+def _split_pasted_paths(text: str) -> list[str]:
+    # Windows paths use backslashes, which POSIX shlex reads as escapes.
+    posix = os.name != "nt"
+    try:
+        tokens = shlex.split(text, posix=posix)
+    except ValueError:
+        return []  # unbalanced quote: prose, not a path list
+    if not posix:
+        tokens = [token.strip('"') for token in tokens]
+    return tokens
+
+
+def _to_local_path(token: str) -> str:
+    if token.startswith("file://"):
+        parsed = urlparse(token)
+        # url2pathname turns Windows' `/C:/x` into `C:\x`; a host other than
+        # localhost is a UNC share, `file://server/share/x`.
+        host = "" if parsed.netloc in ("", "localhost") else parsed.netloc
+        token = url2pathname(f"//{host}{parsed.path}" if host else parsed.path)
+    return os.path.abspath(os.path.expanduser(token))
+
+
+def _is_pasteable_attachment(path: str) -> bool:
+    media_type = get_media_type(path)
+    return (
+        media_type is not None
+        and not media_type.startswith("text/")
+        and os.path.isfile(path)
+    )

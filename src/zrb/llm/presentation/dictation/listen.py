@@ -206,6 +206,41 @@ class UtteranceCutter:
             return None
         return self._continue_speech(block, loud, captured_at, is_over_zrb)
 
+    @property
+    def is_hearing(self) -> bool:
+        """Whether an utterance is in progress."""
+        return bool(self._speech)
+
+    @property
+    def utterance_count(self) -> int:
+        """How many utterances have started: tells the one in progress from
+        the one before it."""
+        return self._utterance_count
+
+    @property
+    def speech_blocks(self) -> list[Any]:
+        """The blocks of the utterance in progress, pre-roll included."""
+        return self._speech
+
+    @property
+    def quiet_seconds(self) -> float:
+        """How long the utterance in progress has been quiet."""
+        return self._silent_blocks * self._block_seconds
+
+    def flush(self, ended_at: float) -> "tuple[list[Any], float, float] | None":
+        """The utterance in progress, as `feed` would return it, if it holds
+        enough speech; for a recording stopped mid-sentence."""
+        return self._finish(ended_at)
+
+    def reset(self) -> None:
+        """Forget the utterance in progress, its barge-in count, and the
+        pre-roll. The room's floor is kept: it describes the room, not the
+        utterance, and clearing it would throw away what a loud room taught
+        at the end of every utterance in it."""
+        self._speech, self._silent_blocks = [], 0
+        self._loud_echo_blocks = 0
+        self._pre_roll.clear()
+
     def _get_bar(self, is_over_zrb: bool) -> float:
         """The bar a block must reach: over zrb, ``barge_in_margin`` times what
         its voice reaches the microphone; otherwise the room's own floor."""
@@ -256,32 +291,6 @@ class UtteranceCutter:
             return None
         return self._finish(captured_at)
 
-    @property
-    def is_hearing(self) -> bool:
-        """Whether an utterance is in progress."""
-        return bool(self._speech)
-
-    @property
-    def utterance_count(self) -> int:
-        """How many utterances have started: tells the one in progress from
-        the one before it."""
-        return self._utterance_count
-
-    @property
-    def speech_blocks(self) -> list[Any]:
-        """The blocks of the utterance in progress, pre-roll included."""
-        return self._speech
-
-    @property
-    def quiet_seconds(self) -> float:
-        """How long the utterance in progress has been quiet."""
-        return self._silent_blocks * self._block_seconds
-
-    def flush(self, ended_at: float) -> "tuple[list[Any], float, float] | None":
-        """The utterance in progress, as `feed` would return it, if it holds
-        enough speech; for a recording stopped mid-sentence."""
-        return self._finish(ended_at)
-
     def _finish(self, ended_at: float) -> "tuple[list[Any], float, float] | None":
         """End the utterance in progress, returning it if it holds enough
         speech. Its barge-in status is kept for `is_finished_barge_in`
@@ -305,15 +314,6 @@ class UtteranceCutter:
 
     def _to_blocks(self, seconds: float | None) -> int:
         return to_blocks(seconds, self._block_seconds)
-
-    def reset(self) -> None:
-        """Forget the utterance in progress, its barge-in count, and the
-        pre-roll. The room's floor is kept: it describes the room, not the
-        utterance, and clearing it would throw away what a loud room taught
-        at the end of every utterance in it."""
-        self._speech, self._silent_blocks = [], 0
-        self._loud_echo_blocks = 0
-        self._pre_roll.clear()
 
 
 async def listen(
@@ -521,6 +521,20 @@ class _BlockHandler:
             return None
         return await self._to_utterance(finished, is_deaf)
 
+    async def flush(self, ended_at: float) -> Utterance | None:
+        """The utterance in progress, for a recording stopped mid-sentence."""
+        finished = self._cutter.flush(ended_at)
+        if finished is None:
+            return None
+        return await self._to_utterance(finished, is_deaf=False)
+
+    async def close(self) -> None:
+        """The microphone is closing: an utterance still in progress is
+        dropped, and so is a barge-in it reported, so what it paused
+        resumes."""
+        self._reports.abandon()
+        await self._streamer.abandon()
+
     async def _continue(
         self, captured_at: float, is_deaf: bool
     ) -> "tuple[list[Any], float, float] | None":
@@ -536,20 +550,6 @@ class _BlockHandler:
             # A reported barge-in is dropped with an utterance too short to keep.
             self._reports.update(cutter, is_deaf)
         return finished
-
-    async def flush(self, ended_at: float) -> Utterance | None:
-        """The utterance in progress, for a recording stopped mid-sentence."""
-        finished = self._cutter.flush(ended_at)
-        if finished is None:
-            return None
-        return await self._to_utterance(finished, is_deaf=False)
-
-    async def close(self) -> None:
-        """The microphone is closing: an utterance still in progress is
-        dropped, and so is a barge-in it reported, so what it paused
-        resumes."""
-        self._reports.abandon()
-        await self._streamer.abandon()
 
     async def _to_utterance(
         self, finished: "tuple[list[Any], float, float]", is_deaf: bool
@@ -613,11 +613,6 @@ class _BlockReports:
         self._state = state
 
 
-def _call(callback: Callable[[], None] | None) -> None:
-    if callback is not None:
-        callback()
-
-
 class _UtteranceStreamer:
     """Feeds the utterance in progress to a transcription stream, block by
     block, so its transcript is mostly done when it ends. A stream that
@@ -654,21 +649,6 @@ class _UtteranceStreamer:
         except Exception as exc:
             await self._give_up(exc)
 
-    async def _stream_blocks(self, blocks: list[Any], is_over_speech: bool) -> None:
-        if self._create_stream is None:
-            return
-        if self._stream is None:
-            self._stream = await self._create_stream()
-            if self._stream is None:
-                # Batch-only backend; do not request another stream.
-                self._create_stream = None
-                return
-        await self._feed(blocks)
-        if self._on_partial_over_zrb is not None:
-            self._on_partial_over_zrb(is_over_speech)
-        if self._on_partial is not None:
-            self._on_partial(self._stream.partial)
-
     def should_end(self, cutter: UtteranceCutter, config: DictationConfig) -> bool:
         """Whether the utterance sounds finished after a short pause."""
         min_silence = config.min_silence or 0
@@ -695,6 +675,21 @@ class _UtteranceStreamer:
         if stream is not None:
             await stream.close()
 
+    async def _stream_blocks(self, blocks: list[Any], is_over_speech: bool) -> None:
+        if self._create_stream is None:
+            return
+        if self._stream is None:
+            self._stream = await self._create_stream()
+            if self._stream is None:
+                # Batch-only backend; do not request another stream.
+                self._create_stream = None
+                return
+        await self._feed(blocks)
+        if self._on_partial_over_zrb is not None:
+            self._on_partial_over_zrb(is_over_speech)
+        if self._on_partial is not None:
+            self._on_partial(self._stream.partial)
+
     async def _give_up(self, exc: Exception) -> None:
         logger.warning(
             f"Streaming transcription failed ({exc}); utterances are "
@@ -710,12 +705,6 @@ class _UtteranceStreamer:
         new_blocks, self._fed = blocks[self._fed :], len(blocks)
         if new_blocks and self._stream is not None:
             await self._stream.feed(_to_pcm(self._np, new_blocks))
-
-
-def _get_mic_state(cutter: UtteranceCutter, is_deaf: bool) -> MicState:
-    if is_deaf:
-        return MicState.PAUSED
-    return MicState.HEARING if cutter.is_hearing else MicState.LISTENING
 
 
 class _Backlog:
@@ -759,28 +748,6 @@ class _Backlog:
             except asyncio.TimeoutError:
                 return None
         return self._blocks.popleft()
-
-
-def _to_utterance(
-    np: Any,
-    finished: "tuple[list[Any], float, float]",
-    is_barge_in: bool = False,
-    stream: "AnyTranscriptionStream | None" = None,
-    is_over_speech: bool = False,
-) -> Utterance:
-    speech, started_at, ended_at = finished
-    return Utterance(
-        _to_pcm(np, speech),
-        started_at,
-        ended_at,
-        is_barge_in,
-        stream,
-        is_over_speech or is_barge_in,
-    )
-
-
-def _to_pcm(np: Any, blocks: list[Any]) -> bytes:
-    return (np.concatenate(blocks, axis=0) * 32767).astype(np.int16).tobytes()
 
 
 def get_block_seconds(config: DictationConfig) -> float:
@@ -841,3 +808,36 @@ async def record(
     if not recorded:
         return b""
     return _to_pcm(np, recorded)
+
+
+def _call(callback: Callable[[], None] | None) -> None:
+    if callback is not None:
+        callback()
+
+
+def _get_mic_state(cutter: UtteranceCutter, is_deaf: bool) -> MicState:
+    if is_deaf:
+        return MicState.PAUSED
+    return MicState.HEARING if cutter.is_hearing else MicState.LISTENING
+
+
+def _to_utterance(
+    np: Any,
+    finished: "tuple[list[Any], float, float]",
+    is_barge_in: bool = False,
+    stream: "AnyTranscriptionStream | None" = None,
+    is_over_speech: bool = False,
+) -> Utterance:
+    speech, started_at, ended_at = finished
+    return Utterance(
+        _to_pcm(np, speech),
+        started_at,
+        ended_at,
+        is_barge_in,
+        stream,
+        is_over_speech or is_barge_in,
+    )
+
+
+def _to_pcm(np: Any, blocks: list[Any]) -> bytes:
+    return (np.concatenate(blocks, axis=0) * 32767).astype(np.int16).tobytes()

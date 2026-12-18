@@ -110,7 +110,7 @@ class PermissionPolicy:
         """
         args = args or {}
         for rule in self.rules:
-            if not _key_matches(rule.key, tool_name, capability):
+            if not _is_key_matching(rule.key, tool_name, capability):
                 continue
             if not rule.arg_pattern:
                 return rule.action
@@ -121,6 +121,39 @@ class PermissionPolicy:
                 _warn_unjudged_deny(tool_name, rule.arg_pattern, args)
                 return DENY
         return None
+
+
+# An unrecognized argument key still reads as a path when its name names one
+# (`unknownPath`, `filePathh`, a plugin's `sourcePath`) and its value is shaped
+# like a path. The key name is required: prose arguments (`purpose`,
+# `new_text`) contain slashes too, and treating those as paths would fail every
+# deny rule closed on an ordinary edit.
+_PATH_LIKE_KEY = re.compile(
+    r"path|file|dir|folder|root|src|source|dst|dest|target|worktree"
+)
+_PATH_LIKE_VALUE = re.compile(r"[\\/]|^[~.]")
+
+
+# What the ``permissions=`` task argument accepts; see ``resolve_policy``.
+PermissionPolicyInput = PermissionPolicy | str | Sequence[Rule | dict] | None
+
+
+def resolve_policy(raw: "PermissionPolicyInput") -> "PermissionPolicy | None":
+    """Build a policy from user config.
+
+    Accepts ``None``/empty (→ ``None``, nothing constrained), a ``PermissionPolicy``,
+    a shorthand ``"allow"``/``"ask"``/``"deny"``, a ``"key:action"`` list string
+    (e.g. ``"edit:deny,Shell:ask,*:allow"``), or a list of dicts/``Rule``s.
+    """
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, PermissionPolicy):
+        return raw
+    if isinstance(raw, str):
+        return _policy_from_str(raw)
+    if isinstance(raw, (list, tuple)):
+        return _policy_from_items(raw)
+    return None
 
 
 def _warn_unjudged_deny(tool_name: str, arg_pattern: str, args: dict) -> None:
@@ -137,24 +170,13 @@ def _warn_unjudged_deny(tool_name: str, arg_pattern: str, args: dict) -> None:
     )
 
 
-def _key_matches(key: str, tool_name: str, capability: Capability) -> bool:
+def _is_key_matching(key: str, tool_name: str, capability: Capability) -> bool:
     if key == "*":
         return True
     if key == tool_name:
         return True
     cap_value = getattr(capability, "value", capability)
     return key == cap_value
-
-
-# An unrecognized argument key still reads as a path when its name names one
-# (`unknownPath`, `filePathh`, a plugin's `sourcePath`) and its value is shaped
-# like a path. The key name is required: prose arguments (`purpose`,
-# `new_text`) contain slashes too, and treating those as paths would fail every
-# deny rule closed on an ordinary edit.
-_PATH_LIKE_KEY = re.compile(
-    r"path|file|dir|folder|root|src|source|dst|dest|target|worktree"
-)
-_PATH_LIKE_VALUE = re.compile(r"[\\/]|^[~.]")
 
 
 def _has_unrecognized_path_arg(args: dict) -> bool:
@@ -191,28 +213,6 @@ def _arg_matches(pattern: str, args: dict) -> tuple[bool, bool]:
     if _has_unrecognized_path_arg(args):
         return False, False
     return False, judged
-
-
-# What the ``permissions=`` task argument accepts; see ``resolve_policy``.
-PermissionPolicyInput = PermissionPolicy | str | Sequence[Rule | dict] | None
-
-
-def resolve_policy(raw: "PermissionPolicyInput") -> "PermissionPolicy | None":
-    """Build a policy from user config.
-
-    Accepts ``None``/empty (→ ``None``, nothing constrained), a ``PermissionPolicy``,
-    a shorthand ``"allow"``/``"ask"``/``"deny"``, a ``"key:action"`` list string
-    (e.g. ``"edit:deny,Shell:ask,*:allow"``), or a list of dicts/``Rule``s.
-    """
-    if raw is None or raw == "":
-        return None
-    if isinstance(raw, PermissionPolicy):
-        return raw
-    if isinstance(raw, str):
-        return _policy_from_str(raw)
-    if isinstance(raw, (list, tuple)):
-        return _policy_from_items(raw)
-    return None
 
 
 def _policy_from_str(raw: str) -> "PermissionPolicy | None":

@@ -144,7 +144,7 @@ class TodoManager:
                 todo_id = self._next_auto_id(i, existing_todos, used_ids)
             used_ids.add(todo_id)
             new_todos.append(
-                self._build_todo_entry(todo, todo_id, existing_todos, replace, now)
+                self._create_todo_entry(todo, todo_id, existing_todos, replace, now)
             )
 
         if not replace and existing:
@@ -228,7 +228,7 @@ class TodoManager:
         return str(candidate)
 
     @staticmethod
-    def _build_todo_entry(
+    def _create_todo_entry(
         todo: TodoInput,
         todo_id: str,
         existing: dict[str, TodoEntry] | None,
@@ -305,83 +305,12 @@ def todo_summary(todo_data: TodoDocument) -> str:
     return ", ".join(parts)
 
 
-def _todo_counts(todo_data: TodoDocument) -> str:
-    """The status counts, finished work first; a status with no todos is silent."""
-    parts = []
-    if todo_data["completed"]:
-        parts.append(f"✅ {todo_data['completed']} completed")
-    if todo_data["in_progress"]:
-        parts.append(f"🔄 {todo_data['in_progress']} in progress")
-    if todo_data["pending"]:
-        parts.append(f"☐ {todo_data['pending']} pending")
-    if todo_data.get("cancelled", 0):
-        parts.append(f"✗ {todo_data['cancelled']} cancelled")
-    return "  ".join(parts)
-
-
 def todo_entry_lines(todo_data: TodoDocument) -> list[str]:
     """One line per todo: its status icon, its id, and what it says."""
     return [
         f"  {_STATUS_ICONS.get(todo['status'], '  ')} [{todo['id']}] {todo['content']}"
         for todo in todo_data.get("todos", [])
     ]
-
-
-def _render_todo_progress(
-    todo_data: TodoDocument,
-    change_description: str = "",
-) -> str:
-    """Render the todo list for the UI, ending with a ``~DATA~`` JSON line
-    for the web frontend."""
-    lines = []
-    if change_description:
-        lines.append(change_description)
-        lines.append("")
-    if todo_data["total"] > 0:
-        lines.append(f"📋 Todo List ({todo_summary(todo_data)})")
-        lines.extend(todo_entry_lines(todo_data))
-    else:
-        lines.append("📋 Todo list is empty")
-    lines.append(_todo_data_line(todo_data))
-    return "\n".join(lines)
-
-
-def _todo_data_line(todo_data: TodoDocument) -> str:
-    """The `~DATA~` line the web frontend parses out of the same text."""
-    return (
-        f'~DATA~{{"total":{todo_data["total"]},'
-        f'"completed":{todo_data["completed"]},'
-        f'"in_progress":{todo_data["in_progress"]},'
-        f'"pending":{todo_data["pending"]}}}'
-    )
-
-
-def _broadcast_todo_progress(
-    todo_data: TodoDocument,
-    change_description: str = "",
-) -> None:
-    """Push the todo list, headed by ``change_description``, to the active UI."""
-    text = _render_todo_progress(todo_data, change_description)
-    ui = get_current_ui()
-    if ui is not None:
-        # Leading "\n  " matches other mid-turn status lines (`web.py::_notify`).
-        ui.append_to_output(f"\n  {text}", kind="todo_progress")
-
-
-def _unwritable(error: OSError) -> str:
-    """The list could not be persisted: say so, and keep it in memory.
-
-    A tool that raises takes the turn with it, and a home directory that cannot
-    be resolved or a file that cannot be written is not a reason to lose an
-    answer that was already composed. The cache still holds what the model
-    wrote, so the list stays readable for this session; nothing reached the
-    disk, and the model must not believe otherwise.
-    """
-    return (
-        f"[SYSTEM SUGGESTION]: the todo store could not be written ({error}). "
-        "Nothing was saved, and the list will be lost when this session ends. "
-        "Do not retry: report it to the user and carry on with the list you have."
-    )
 
 
 async def write_todos(
@@ -448,36 +377,6 @@ async def write_todos(
     return "\n".join(lines)
 
 
-def _validate_todo_keys(todos: list[dict[str, object]]) -> str | None:
-    """Return an error string if any todo has an unknown key, else None."""
-    for i, todo in enumerate(todos):
-        unknown = set(todo) - _VALID_TODO_KEYS
-        if not unknown:
-            continue
-        hints = []
-        for bad_key in sorted(unknown):
-            suggestion = _COMMON_MISTAKES.get(bad_key)
-            if suggestion:
-                hints.append(f"  - '{bad_key}' should be '{suggestion}'")
-            else:
-                hints.append(f"  - '{bad_key}' is not a recognized key")
-        lines = [
-            f"Error: Todo #{i + 1} contains invalid key(s):",
-            *hints,
-            "",
-            "Each todo is a dict with these keys:",
-            "  - content (str): description of the task",
-            "  - status  (str): pending | in_progress | completed | cancelled",
-            "  - id      (str, optional): unique identifier (auto-assigned if omitted)",
-            "",
-            "[SYSTEM SUGGESTION]: Use the exact keys above. Example:",
-            '  write_todos(todos=[{"content": "Fix login bug", "status": "pending"},',
-            '              {"content": "Add tests", "status": "pending"}])',
-        ]
-        return "\n".join(lines)
-    return None
-
-
 async def get_todos(
     session: Annotated[str, Field(description="Defaults to the current session.")] = "",
 ) -> str:
@@ -522,3 +421,104 @@ tag(get_todos, Capability.META)
 def create_plan_tools() -> list:
     """Return the planning tools (TodoWrite subsumes status changes and clearing)."""
     return [write_todos, get_todos]
+
+
+def _todo_counts(todo_data: TodoDocument) -> str:
+    """The status counts, finished work first; a status with no todos is silent."""
+    parts = []
+    if todo_data["completed"]:
+        parts.append(f"✅ {todo_data['completed']} completed")
+    if todo_data["in_progress"]:
+        parts.append(f"🔄 {todo_data['in_progress']} in progress")
+    if todo_data["pending"]:
+        parts.append(f"☐ {todo_data['pending']} pending")
+    if todo_data.get("cancelled", 0):
+        parts.append(f"✗ {todo_data['cancelled']} cancelled")
+    return "  ".join(parts)
+
+
+def _render_todo_progress(
+    todo_data: TodoDocument,
+    change_description: str = "",
+) -> str:
+    """Render the todo list for the UI, ending with a ``~DATA~`` JSON line
+    for the web frontend."""
+    lines = []
+    if change_description:
+        lines.append(change_description)
+        lines.append("")
+    if todo_data["total"] > 0:
+        lines.append(f"📋 Todo List ({todo_summary(todo_data)})")
+        lines.extend(todo_entry_lines(todo_data))
+    else:
+        lines.append("📋 Todo list is empty")
+    lines.append(_todo_data_line(todo_data))
+    return "\n".join(lines)
+
+
+def _todo_data_line(todo_data: TodoDocument) -> str:
+    """The `~DATA~` line the web frontend parses out of the same text."""
+    return (
+        f'~DATA~{{"total":{todo_data["total"]},'
+        f'"completed":{todo_data["completed"]},'
+        f'"in_progress":{todo_data["in_progress"]},'
+        f'"pending":{todo_data["pending"]}}}'
+    )
+
+
+def _broadcast_todo_progress(
+    todo_data: TodoDocument,
+    change_description: str = "",
+) -> None:
+    """Push the todo list, headed by ``change_description``, to the active UI."""
+    text = _render_todo_progress(todo_data, change_description)
+    ui = get_current_ui()
+    if ui is not None:
+        # Leading "\n  " matches other mid-turn status lines (`web.py::_notify`).
+        ui.append_to_output(f"\n  {text}", kind="todo_progress")
+
+
+def _unwritable(error: OSError) -> str:
+    """The list could not be persisted: say so, and keep it in memory.
+
+    A tool that raises takes the turn with it, and a home directory that cannot
+    be resolved or a file that cannot be written is not a reason to lose an
+    answer that was already composed. The cache still holds what the model
+    wrote, so the list stays readable for this session; nothing reached the
+    disk, and the model must not believe otherwise.
+    """
+    return (
+        f"[SYSTEM SUGGESTION]: the todo store could not be written ({error}). "
+        "Nothing was saved, and the list will be lost when this session ends. "
+        "Do not retry: report it to the user and carry on with the list you have."
+    )
+
+
+def _validate_todo_keys(todos: list[dict[str, object]]) -> str | None:
+    """Return an error string if any todo has an unknown key, else None."""
+    for i, todo in enumerate(todos):
+        unknown = set(todo) - _VALID_TODO_KEYS
+        if not unknown:
+            continue
+        hints = []
+        for bad_key in sorted(unknown):
+            suggestion = _COMMON_MISTAKES.get(bad_key)
+            if suggestion:
+                hints.append(f"  - '{bad_key}' should be '{suggestion}'")
+            else:
+                hints.append(f"  - '{bad_key}' is not a recognized key")
+        lines = [
+            f"Error: Todo #{i + 1} contains invalid key(s):",
+            *hints,
+            "",
+            "Each todo is a dict with these keys:",
+            "  - content (str): description of the task",
+            "  - status  (str): pending | in_progress | completed | cancelled",
+            "  - id      (str, optional): unique identifier (auto-assigned if omitted)",
+            "",
+            "[SYSTEM SUGGESTION]: Use the exact keys above. Example:",
+            '  write_todos(todos=[{"content": "Fix login bug", "status": "pending"},',
+            '              {"content": "Add tests", "status": "pending"}])',
+        ]
+        return "\n".join(lines)
+    return None

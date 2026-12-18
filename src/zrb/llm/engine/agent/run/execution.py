@@ -312,7 +312,7 @@ async def _stream_one_round(
     from pydantic_ai import AgentRunResultEvent, DeferredToolRequests
 
     send_history, unflatten_prefix = _prepare_send_history(agent, cursor.history)
-    handler = _build_event_stream_handler(
+    handler = _create_event_stream_handler(
         effective_ui,
         effective_event_handler,
         partial_run,
@@ -426,7 +426,7 @@ async def _stream_one_round(
         _set_active_run_context(effective_ui, None)
 
 
-def _build_event_stream_handler(
+def _create_event_stream_handler(
     effective_ui: AnyUI | None,
     effective_event_handler: StreamEventHandler | None,
     partial_run: PartialRunAccumulator,

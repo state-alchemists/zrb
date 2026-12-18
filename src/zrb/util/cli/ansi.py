@@ -42,14 +42,6 @@ def strip_trailing_padding(text: str) -> str:
     return "\n".join(_strip_line(line) for line in text.splitlines())
 
 
-def _strip_line(line: str) -> str:
-    match = _TRAILING_BLANK.search(line)
-    if not match:
-        return line
-    tail = _WHITESPACE.sub("", match.group(1))
-    return line[: match.start(1)] + tail
-
-
 #: Longest a stripped escape sequence gets. A longer tail that starts with
 #: `\x1b` is text, not a sequence a chunk boundary cut in half, so holding it
 #: back would only delay output.
@@ -67,11 +59,6 @@ _COMPLETE_ESCAPE = re.compile(
     r"|\x1B(?:\]|[PX^_])[^\a\x1B\n]*(?:\x1B\\|\a)"  # OSC, DCS, SOS, PM, APC
     r"|\x1B(?![\[\]PX^_])[ -/]*[0-~]"  # ESC, intermediates, final
 )
-
-
-def _is_cut_short(tail: str) -> bool:
-    """True when *tail*, starting at an `ESC`, ends before its sequence does."""
-    return _COMPLETE_ESCAPE.match(tail) is None
 
 
 class IncrementalAnsiStripper:
@@ -102,3 +89,16 @@ class IncrementalAnsiStripper:
         """Release the held tail, stripped as it stands; call at end of stream."""
         pending, self._pending = self._pending, ""
         return strip_ansi(pending)
+
+
+def _strip_line(line: str) -> str:
+    match = _TRAILING_BLANK.search(line)
+    if not match:
+        return line
+    tail = _WHITESPACE.sub("", match.group(1))
+    return line[: match.start(1)] + tail
+
+
+def _is_cut_short(tail: str) -> bool:
+    """True when *tail*, starting at an `ESC`, ends before its sequence does."""
+    return _COMPLETE_ESCAPE.match(tail) is None

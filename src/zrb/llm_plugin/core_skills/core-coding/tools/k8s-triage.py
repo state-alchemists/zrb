@@ -41,6 +41,55 @@ _DESCRIBE_KEYS = (
 )
 
 
+_NEXT_STEPS = (
+    "- OOMKilled / exit 137 -> raise memory limit OR capture a heap dump.\n"
+    "- exit 139 (SIGSEGV)   -> pull the core (kubectl cp) and run coredump-bt.py.\n"
+    "- CrashLoopBackOff      -> the PREVIOUS LOGS above hold the startup failure.\n"
+    "- Pending/Unschedulable -> read RECENT EVENTS for the scheduling reason.\n"
+    "- Shell into a crashing/distroless pod without changing it:\n"
+    "    kubectl debug -it <pod> -n <ns> --image=busybox:1.36 --target=<container>"
+)
+
+
+def main(argv):
+    if not argv:
+        print(
+            "usage: k8s-triage.py <pod | deploy/name | label=value> [namespace]",
+            file=sys.stderr,
+        )
+        return 2
+    if shutil.which("kubectl") is None:
+        print("error: kubectl not found on PATH", file=sys.stderr)
+        return 2
+
+    target = argv[0]
+    ns = argv[1] if len(argv) > 1 else "default"
+
+    _section("OVERVIEW (-o wide)")
+    _print_overview(ns, target)
+
+    _section("RECENT EVENTS (sorted by time)")
+    _, out, _ = _kubectl(ns, "get", "events", "--sort-by=.lastTimestamp")
+    print("\n".join(out.splitlines()[-30:]))
+
+    _section("LIVE RESOURCE USAGE (needs metrics-server)")
+    rc, out, _ = _kubectl(ns, "top", "pod", target.split("/")[-1])
+    print(out if rc == 0 else "(kubectl top unavailable)")
+
+    pods = _resolve_pods(ns, target)
+    if not pods:
+        print(
+            f"\n(no pods resolved for '{target}' in namespace '{ns}')", file=sys.stderr
+        )
+        return 0
+    for pod in pods:
+        _triage_pod(ns, pod)
+
+    _section("NEXT STEPS")
+    print(_NEXT_STEPS)
+    return 0
+
+
 def _kubectl(ns, *args):
     """Run `kubectl -n <ns> <args>`; return (returncode, stdout, stderr)."""
     try:
@@ -119,55 +168,6 @@ def _triage_pod(ns, pod):
     _section(f"CURRENT LOGS — {name} (tail 100)")
     rc, out, _ = _kubectl(ns, "logs", name, "--tail=100", "--all-containers")
     print(out if rc == 0 and out.strip() else "(no current logs)")
-
-
-_NEXT_STEPS = (
-    "- OOMKilled / exit 137 -> raise memory limit OR capture a heap dump.\n"
-    "- exit 139 (SIGSEGV)   -> pull the core (kubectl cp) and run coredump-bt.py.\n"
-    "- CrashLoopBackOff      -> the PREVIOUS LOGS above hold the startup failure.\n"
-    "- Pending/Unschedulable -> read RECENT EVENTS for the scheduling reason.\n"
-    "- Shell into a crashing/distroless pod without changing it:\n"
-    "    kubectl debug -it <pod> -n <ns> --image=busybox:1.36 --target=<container>"
-)
-
-
-def main(argv):
-    if not argv:
-        print(
-            "usage: k8s-triage.py <pod | deploy/name | label=value> [namespace]",
-            file=sys.stderr,
-        )
-        return 2
-    if shutil.which("kubectl") is None:
-        print("error: kubectl not found on PATH", file=sys.stderr)
-        return 2
-
-    target = argv[0]
-    ns = argv[1] if len(argv) > 1 else "default"
-
-    _section("OVERVIEW (-o wide)")
-    _print_overview(ns, target)
-
-    _section("RECENT EVENTS (sorted by time)")
-    _, out, _ = _kubectl(ns, "get", "events", "--sort-by=.lastTimestamp")
-    print("\n".join(out.splitlines()[-30:]))
-
-    _section("LIVE RESOURCE USAGE (needs metrics-server)")
-    rc, out, _ = _kubectl(ns, "top", "pod", target.split("/")[-1])
-    print(out if rc == 0 else "(kubectl top unavailable)")
-
-    pods = _resolve_pods(ns, target)
-    if not pods:
-        print(
-            f"\n(no pods resolved for '{target}' in namespace '{ns}')", file=sys.stderr
-        )
-        return 0
-    for pod in pods:
-        _triage_pod(ns, pod)
-
-    _section("NEXT STEPS")
-    print(_NEXT_STEPS)
-    return 0
 
 
 if __name__ == "__main__":

@@ -135,32 +135,6 @@ class LSPServerOperations:
         )
         await self._send_notification_raw(notif)
 
-    async def _ensure_open(self, file_path: str, *, wait_ready: float = 2.0) -> None:
-        """Sync ``file_path`` to the server before a query.
-
-        Most servers answer ``textDocument/*`` only for opened documents. On first
-        open, wait up to ``wait_ready`` seconds for a ``publishDiagnostics`` as a
-        proxy for the initial analysis finishing.
-        """
-        if not self.initialized or not self.writer:
-            return
-        uri = self.path_to_uri(file_path)
-        first_open = uri not in self._open_files
-        if first_open:
-            await self.did_open_text_document(file_path)
-            # did_open is a no-op when the file can't be read; nothing to wait on.
-            if uri not in self._open_files:
-                return
-        else:
-            await self.did_change_text_document(file_path)
-        if not first_open or wait_ready <= 0:
-            return
-        deadline = asyncio.get_event_loop().time() + wait_ready
-        while asyncio.get_event_loop().time() < deadline:
-            if uri in self._diagnostics:
-                return
-            await asyncio.sleep(0.05)
-
     async def get_diagnostics(
         self, file_path: str, *, wait_for_publish: float = 1.5
     ) -> list[dict] | None:
@@ -304,6 +278,32 @@ class LSPServerOperations:
             applied = self._apply_workspace_edit(workspace_edit)
             return {**workspace_edit, "applied": applied}
         return None
+
+    async def _ensure_open(self, file_path: str, *, wait_ready: float = 2.0) -> None:
+        """Sync ``file_path`` to the server before a query.
+
+        Most servers answer ``textDocument/*`` only for opened documents. On first
+        open, wait up to ``wait_ready`` seconds for a ``publishDiagnostics`` as a
+        proxy for the initial analysis finishing.
+        """
+        if not self.initialized or not self.writer:
+            return
+        uri = self.path_to_uri(file_path)
+        first_open = uri not in self._open_files
+        if first_open:
+            await self.did_open_text_document(file_path)
+            # did_open is a no-op when the file can't be read; nothing to wait on.
+            if uri not in self._open_files:
+                return
+        else:
+            await self.did_change_text_document(file_path)
+        if not first_open or wait_ready <= 0:
+            return
+        deadline = asyncio.get_event_loop().time() + wait_ready
+        while asyncio.get_event_loop().time() < deadline:
+            if uri in self._diagnostics:
+                return
+            await asyncio.sleep(0.05)
 
     def _apply_workspace_edit(self, workspace_edit: dict) -> bool:
         """Apply an LSP ``WorkspaceEdit`` to disk; True only if every file was written."""

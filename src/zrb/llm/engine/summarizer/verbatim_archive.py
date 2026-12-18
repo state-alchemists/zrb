@@ -48,7 +48,7 @@ __all__ = [
     "verbatim_archive_path",
 ]
 
-# Narrowed again after creation, in `_make_owner_only`: a umask that clears one
+# Narrowed again after creation, in `_set_owner_only`: a umask that clears one
 # of these bits would otherwise leave the archive readable by others.
 _ARCHIVE_FILE_MODE = 0o600
 
@@ -150,7 +150,7 @@ def _open_archive(path: str) -> "tuple[int, int]":
     try:
         size_before = os.fstat(descriptor).st_size
         if size_before == 0:
-            _make_owner_only(descriptor)
+            _set_owner_only(descriptor)
     except OSError:
         _close_quietly(descriptor)
         raise
@@ -181,7 +181,7 @@ def _ensure_archive_directory(directory: str) -> None:
         )
 
 
-def _make_owner_only(descriptor: int) -> None:
+def _set_owner_only(descriptor: int) -> None:
     """Narrow a file this call created to ``0600``, whatever the umask.
 
     Only for a file created here: a mode left on an existing archive — one

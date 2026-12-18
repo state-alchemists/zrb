@@ -138,6 +138,11 @@ def find_task_diagnostics(
     return diagnostics
 
 
+def format_diagnostic(diagnostic: TaskDiagnostic) -> str:
+    """One warning line, pointing at the source that has to change."""
+    return f"{diagnostic.origin}: {diagnostic.detail}"
+
+
 def _collisions(
     root: Group,
     builtin_ids: frozenset[int],
@@ -250,8 +255,3 @@ def _callback_tasks(task: AnyTask) -> Iterator[AnyTask]:
         wrapped = cast("AnyTask | None", getattr(callback, "task", None))
         if wrapped is not None:
             yield wrapped
-
-
-def format_diagnostic(diagnostic: TaskDiagnostic) -> str:
-    """One warning line, pointing at the source that has to change."""
-    return f"{diagnostic.origin}: {diagnostic.detail}"

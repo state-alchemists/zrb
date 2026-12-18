@@ -25,22 +25,6 @@ _PREFERENCE_SIGNAL_RE = re.compile(
 )
 
 
-def _has_call_to(turn_messages: Sequence[object], tool_names: frozenset[str]) -> bool:
-    """Whether *turn_messages* contains a call to any of *tool_names*."""
-    from zrb.llm.engine.agent.types import (  # lazy: zrb internal (heavy via transitive)
-        ModelResponse,
-        ToolCallPart,
-    )
-
-    for msg in turn_messages:
-        if not isinstance(msg, ModelResponse):
-            continue
-        for part in getattr(msg, "parts", []):
-            if isinstance(part, ToolCallPart) and part.tool_name in tool_names:
-                return True
-    return False
-
-
 def turn_wrote_files(
     turn_messages: Sequence["ModelMessage"],
     tool_names: frozenset[str] = FILE_MUTATING_TOOL_NAMES,
@@ -99,5 +83,21 @@ def turn_states_preference(turn_messages: Sequence[object]) -> bool:
                 continue
             content = part.content
             if isinstance(content, str) and _PREFERENCE_SIGNAL_RE.search(content):
+                return True
+    return False
+
+
+def _has_call_to(turn_messages: Sequence[object], tool_names: frozenset[str]) -> bool:
+    """Whether *turn_messages* contains a call to any of *tool_names*."""
+    from zrb.llm.engine.agent.types import (  # lazy: zrb internal (heavy via transitive)
+        ModelResponse,
+        ToolCallPart,
+    )
+
+    for msg in turn_messages:
+        if not isinstance(msg, ModelResponse):
+            continue
+        for part in getattr(msg, "parts", []):
+            if isinstance(part, ToolCallPart) and part.tool_name in tool_names:
                 return True
     return False

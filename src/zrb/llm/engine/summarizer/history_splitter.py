@@ -131,36 +131,6 @@ def split_history(
     return messages[:split_idx], messages[split_idx:]
 
 
-def _capped_budget(budget: float, tail_max_tokens: int | None) -> float:
-    """*budget* held under the absolute ceiling, when one is set and positive.
-
-    The ceiling applies to the retry budget too: a cap that a looser retry could
-    walk straight past would not be a cap, and the retry exists to keep *some*
-    tail, not a bigger one.
-    """
-    if tail_max_tokens is None or tail_max_tokens <= 0:
-        return budget
-    return min(budget, float(tail_max_tokens))
-
-
-def _clamp_tail_budget_ratio(ratio: float) -> float:
-    """*ratio* held inside the range a tail budget can mean.
-
-    See `MIN_TAIL_BUDGET_RATIO` and `MAX_TAIL_BUDGET_RATIO` for why the ends
-    are where they are. A NaN — an unparsable setting — keeps the shipped
-    default rather than producing a NaN budget that compares false against
-    every message.
-    """
-    if math.isnan(ratio):
-        return TAIL_BUDGET_RATIO
-    return max(MIN_TAIL_BUDGET_RATIO, min(MAX_TAIL_BUDGET_RATIO, ratio))
-
-
-def _retry_budget_ratio(tail_budget_ratio: float) -> float:
-    """The looser budget tried when nothing fits the configured one."""
-    return min(FALLBACK_BUDGET_RATIO, tail_budget_ratio * FALLBACK_BUDGET_MULTIPLIER)
-
-
 def tail_budgets(
     conversational_token_threshold: float,
     tail_budget_ratio: float | None = None,
@@ -230,6 +200,36 @@ def count_tail_tokens(limiter: LLMLimiter, messages: "list[ModelMessage]") -> in
     if type(limiter) is not LLMLimiter:
         return limiter.count_tokens(messages)
     return limiter.count_content_tokens(render_verbatim_messages(messages))
+
+
+def _capped_budget(budget: float, tail_max_tokens: int | None) -> float:
+    """*budget* held under the absolute ceiling, when one is set and positive.
+
+    The ceiling applies to the retry budget too: a cap that a looser retry could
+    walk straight past would not be a cap, and the retry exists to keep *some*
+    tail, not a bigger one.
+    """
+    if tail_max_tokens is None or tail_max_tokens <= 0:
+        return budget
+    return min(budget, float(tail_max_tokens))
+
+
+def _clamp_tail_budget_ratio(ratio: float) -> float:
+    """*ratio* held inside the range a tail budget can mean.
+
+    See `MIN_TAIL_BUDGET_RATIO` and `MAX_TAIL_BUDGET_RATIO` for why the ends
+    are where they are. A NaN — an unparsable setting — keeps the shipped
+    default rather than producing a NaN budget that compares false against
+    every message.
+    """
+    if math.isnan(ratio):
+        return TAIL_BUDGET_RATIO
+    return max(MIN_TAIL_BUDGET_RATIO, min(MAX_TAIL_BUDGET_RATIO, ratio))
+
+
+def _retry_budget_ratio(tail_budget_ratio: float) -> float:
+    """The looser budget tried when nothing fits the configured one."""
+    return min(FALLBACK_BUDGET_RATIO, tail_budget_ratio * FALLBACK_BUDGET_MULTIPLIER)
 
 
 def _earliest_split_within_budget(

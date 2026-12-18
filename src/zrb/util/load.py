@@ -73,23 +73,6 @@ def get_user_frames(
     return (outside[-1] if outside else raising), raising
 
 
-def _get_new_python_path(path_to_add: str) -> str:
-    current_python_path = os.environ.get("PYTHONPATH", "")
-    paths = current_python_path.split(os.pathsep) if current_python_path else []
-    if path_to_add not in paths:
-        return os.pathsep.join(paths + [path_to_add]) if paths else path_to_add
-    return current_python_path
-
-
-def _execute(run: Callable[[], object]) -> Exception | None:
-    """Run *run* and hand back whatever it raised, or None when it succeeded."""
-    try:
-        run()
-    except Exception as error:
-        return error
-    return None
-
-
 def load_module(name: str) -> ModuleType:
     return importlib.import_module(name)
 
@@ -170,6 +153,23 @@ def load_module_from_path(name: str, path: str) -> ModuleType | None:
     except Exception as e:
         _error_printer(f"Error loading module {name} from {path}: {e}")
         return None
+
+
+def _get_new_python_path(path_to_add: str) -> str:
+    current_python_path = os.environ.get("PYTHONPATH", "")
+    paths = current_python_path.split(os.pathsep) if current_python_path else []
+    if path_to_add not in paths:
+        return os.pathsep.join(paths + [path_to_add]) if paths else path_to_add
+    return current_python_path
+
+
+def _execute(run: Callable[[], object]) -> Exception | None:
+    """Run *run* and hand back whatever it raised, or None when it succeeded."""
+    try:
+        run()
+    except Exception as error:
+        return error
+    return None
 
 
 def _prepare_file(path: str) -> tuple[str, str]:

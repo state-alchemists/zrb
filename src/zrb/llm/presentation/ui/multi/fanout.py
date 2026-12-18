@@ -46,31 +46,6 @@ class MultiUIFanout(MultiUIState):
             "set_status_badge", lambda ui: ui.display.set_status_badge(key, text)
         )
 
-    def _fanout(self, name: str, call: Callable[[AnyUI], object]) -> None:
-        """Run `call` on every child, best-effort: a dead channel is not a dead
-        run. `name` labels the debug line when a child fails."""
-        for ui in self._uis:
-            try:
-                call(ui)
-            except Exception as e:
-                CFG.LOGGER.debug(f"Child UI {name} failed: {e}")
-
-    def _fanout_if_offered(self, method_name: str, /, *args) -> None:
-        """Call `method_name` on each child that offers it, best-effort.
-
-        Only for the hooks `AnyUI` leaves undeclared because a child without
-        them behaves differently, not merely less (`update_tool_prepare`,
-        `update_shell_output`, `finish_shell_output`).
-        """
-        for ui in self._uis:
-            fn = getattr(ui, method_name, None)
-            if not callable(fn):
-                continue
-            try:
-                fn(*args)
-            except Exception as e:
-                CFG.LOGGER.debug(f"Child UI {method_name} failed: {e}")
-
     def accumulate_usage(
         self, usage: "RunUsage", context_usage: "RequestUsage | None" = None
     ) -> None:
@@ -257,3 +232,28 @@ class MultiUIFanout(MultiUIState):
                 )
             except Exception as e:
                 CFG.LOGGER.debug(f"Child UI stream_to_parent failed: {e}")
+
+    def _fanout(self, name: str, call: Callable[[AnyUI], object]) -> None:
+        """Run `call` on every child, best-effort: a dead channel is not a dead
+        run. `name` labels the debug line when a child fails."""
+        for ui in self._uis:
+            try:
+                call(ui)
+            except Exception as e:
+                CFG.LOGGER.debug(f"Child UI {name} failed: {e}")
+
+    def _fanout_if_offered(self, method_name: str, /, *args) -> None:
+        """Call `method_name` on each child that offers it, best-effort.
+
+        Only for the hooks `AnyUI` leaves undeclared because a child without
+        them behaves differently, not merely less (`update_tool_prepare`,
+        `update_shell_output`, `finish_shell_output`).
+        """
+        for ui in self._uis:
+            fn = getattr(ui, method_name, None)
+            if not callable(fn):
+                continue
+            try:
+                fn(*args)
+            except Exception as e:
+                CFG.LOGGER.debug(f"Child UI {method_name} failed: {e}")

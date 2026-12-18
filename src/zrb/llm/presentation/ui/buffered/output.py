@@ -119,6 +119,10 @@ class BufferedOutputMixin:
             self._pending_flushes.add(task)
             task.add_done_callback(self._pending_flushes.discard)
 
+    async def send_buffered(self, text: str):
+        """Override this to send buffered content."""
+        raise NotImplementedError("BufferedOutputMixin requires send_buffered()")
+
     async def _flush_buffer(self):
         """Send buffered content to user."""
         if not self._buffer:
@@ -130,10 +134,6 @@ class BufferedOutputMixin:
 
             if content:
                 await self.send_buffered(content)
-
-    async def send_buffered(self, text: str):
-        """Override this to send buffered content."""
-        raise NotImplementedError("BufferedOutputMixin requires send_buffered()")
 
     async def _flush_loop(self):
         """Periodically flush buffer."""

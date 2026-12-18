@@ -120,6 +120,16 @@ class VoskDictationBackend(AnyDictationBackend):
             return ""
         return result.get("text", "")
 
+    async def create_stream(self) -> AnyTranscriptionStream:
+        model = await self._get_model()
+        # lazy: heavy third-party; after the model, which reports it missing
+        from vosk import KaldiRecognizer
+
+        recognizer = KaldiRecognizer(model, SAMPLE_RATE)
+        # vosk omits per-word `conf` from its payload unless asked for it.
+        recognizer.SetWords(True)
+        return VoskTranscriptionStream(recognizer, self._confidence)
+
     async def _recognize(self, audio: bytes) -> "dict[str, Any]":
         model = await self._get_model()
         # lazy: heavy third-party; after the model, which reports it missing
@@ -135,16 +145,6 @@ class VoskDictationBackend(AnyDictationBackend):
 
         # Decoding takes long enough to freeze the chat UI on the event loop.
         return await run_in_daemon(recognize, name="zrb-vosk-recognizer")
-
-    async def create_stream(self) -> AnyTranscriptionStream:
-        model = await self._get_model()
-        # lazy: heavy third-party; after the model, which reports it missing
-        from vosk import KaldiRecognizer
-
-        recognizer = KaldiRecognizer(model, SAMPLE_RATE)
-        # vosk omits per-word `conf` from its payload unless asked for it.
-        recognizer.SetWords(True)
-        return VoskTranscriptionStream(recognizer, self._confidence)
 
     async def _get_model(self) -> Any:
         if self._model is not None:
@@ -220,36 +220,6 @@ class VoskTranscriptionStream(AnyTranscriptionStream):
         else:
             partial = json.loads(self._recognizer.PartialResult())
             self._in_progress = partial.get("partial", "")
-
-
-def _word_confidences(payload: "dict[str, Any]") -> list[float]:
-    """The confidence vosk reported for each word it heard, 0-1 each; none when
-    it recognized no words at all."""
-    return [float(word.get("conf", 0.0) or 0.0) for word in payload.get("result") or []]
-
-
-def _is_heard_too_faintly(confidences: list[float], floor: float) -> bool:
-    """Whether the words heard average below *floor*: vosk scores what it makes
-    out of noise low, so a transcript can be there and still not be speech. No
-    words at all, or no floor, is never too faint."""
-    if floor <= 0 or not confidences:
-        return False
-    return sum(confidences) / len(confidences) < floor
-
-
-def _missing_vosk_message() -> str:
-    switch = f"{CFG.ENV_PREFIX}_LLM_DICTATION_BACKEND=openai|google"
-    if platform.system() == "Darwin":
-        return (
-            "vosk is not installed or not compatible with this macOS version.\n"
-            "  pip install vosk==0.3.44\n"
-            f"Or use a different dictation backend:\n  {switch}"
-        )
-    return (
-        "vosk is not installed.\n"
-        "  pip install vosk sounddevice numpy\n"
-        f"Or switch backends: {switch}"
-    )
 
 
 def get_vosk_model_dir(model_name: str) -> str | None:
@@ -375,6 +345,36 @@ async def download_vosk_model(
 
     logger.info("Vosk model downloaded to %s", target_dir)
     return target_dir
+
+
+def _word_confidences(payload: "dict[str, Any]") -> list[float]:
+    """The confidence vosk reported for each word it heard, 0-1 each; none when
+    it recognized no words at all."""
+    return [float(word.get("conf", 0.0) or 0.0) for word in payload.get("result") or []]
+
+
+def _is_heard_too_faintly(confidences: list[float], floor: float) -> bool:
+    """Whether the words heard average below *floor*: vosk scores what it makes
+    out of noise low, so a transcript can be there and still not be speech. No
+    words at all, or no floor, is never too faint."""
+    if floor <= 0 or not confidences:
+        return False
+    return sum(confidences) / len(confidences) < floor
+
+
+def _missing_vosk_message() -> str:
+    switch = f"{CFG.ENV_PREFIX}_LLM_DICTATION_BACKEND=openai|google"
+    if platform.system() == "Darwin":
+        return (
+            "vosk is not installed or not compatible with this macOS version.\n"
+            "  pip install vosk==0.3.44\n"
+            f"Or use a different dictation backend:\n  {switch}"
+        )
+    return (
+        "vosk is not installed.\n"
+        "  pip install vosk sounddevice numpy\n"
+        f"Or switch backends: {switch}"
+    )
 
 
 def _extract_model(

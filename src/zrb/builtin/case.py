@@ -14,30 +14,6 @@ from zrb.input.str_input import StrInput
 from zrb.task.make_task import make_task
 
 
-def _words(text: str) -> list[str]:
-    """Split arbitrary text into lowercase words across case/delimiter boundaries."""
-    # Insert a space at camelCase / PascalCase boundaries, then split on any
-    # run of non-alphanumeric characters.
-    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", text)
-    return [w.lower() for w in re.split(r"[^a-zA-Z0-9]+", spaced) if w]
-
-
-def _to_case(words: list[str], style: str) -> str:
-    if style == "snake":
-        return "_".join(words)
-    if style == "kebab":
-        return "-".join(words)
-    if style == "constant":
-        return "_".join(w.upper() for w in words)
-    if style == "camel":
-        return words[0] + "".join(w.capitalize() for w in words[1:]) if words else ""
-    if style == "pascal":
-        return "".join(w.capitalize() for w in words)
-    if style == "title":
-        return " ".join(w.capitalize() for w in words)
-    raise ValueError(f"Unknown case style: {style}")
-
-
 @make_task(
     name="convert-case",
     description="🔤 Convert text between snake/camel/pascal/kebab/constant/title case",
@@ -75,3 +51,27 @@ def slugify(ctx: AnyContext) -> str:
     result = "-".join(_words(ascii_text))
     ctx.print(result)
     return result
+
+
+def _words(text: str) -> list[str]:
+    """Split arbitrary text into lowercase words across case/delimiter boundaries."""
+    # Insert a space at camelCase / PascalCase boundaries, then split on any
+    # run of non-alphanumeric characters.
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", text)
+    return [w.lower() for w in re.split(r"[^a-zA-Z0-9]+", spaced) if w]
+
+
+def _to_case(words: list[str], style: str) -> str:
+    if style == "snake":
+        return "_".join(words)
+    if style == "kebab":
+        return "-".join(words)
+    if style == "constant":
+        return "_".join(w.upper() for w in words)
+    if style == "camel":
+        return words[0] + "".join(w.capitalize() for w in words[1:]) if words else ""
+    if style == "pascal":
+        return "".join(w.capitalize() for w in words)
+    if style == "title":
+        return " ".join(w.capitalize() for w in words)
+    raise ValueError(f"Unknown case style: {style}")

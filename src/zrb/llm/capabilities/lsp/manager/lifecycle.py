@@ -83,16 +83,6 @@ class LSPManagerLifecycle:
 
         return None
 
-    def _cache_project_root(self, file_path: str, root: str) -> str:
-        """Cache `file_path → root`, dropping the oldest entry at the bound."""
-        if len(self._project_roots) >= _MAX_PROJECT_ROOT_CACHE:
-            self._project_roots.pop(next(iter(self._project_roots)))
-        self._project_roots[file_path] = root
-        return root
-
-    def _get_server_key(self, language: str, root_path: str) -> str:
-        return f"{language}:{root_path}"
-
     async def get_server(
         self,
         file_path: str,
@@ -152,6 +142,16 @@ class LSPManagerLifecycle:
             except Exception:  # noqa: BLE001 - atexit backstop, must never raise
                 pass
         self._servers.clear()
+
+    def _cache_project_root(self, file_path: str, root: str) -> str:
+        """Cache `file_path → root`, dropping the oldest entry at the bound."""
+        if len(self._project_roots) >= _MAX_PROJECT_ROOT_CACHE:
+            self._project_roots.pop(next(iter(self._project_roots)))
+        self._project_roots[file_path] = root
+        return root
+
+    def _get_server_key(self, language: str, root_path: str) -> str:
+        return f"{language}:{root_path}"
 
 
 def _owning_directory(file_path: str) -> Path:

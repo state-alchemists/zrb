@@ -62,7 +62,7 @@ from zrb.llm.engine.summarizer.history_summarizer.history_assembly import (
     _without_prior_summaries,
 )
 from zrb.llm.engine.summarizer.history_summarizer.summary_fitting import (
-    _build_summary_parts,
+    _create_summary_parts,
     _FittedSummary,
     _render_summary_content,
 )
@@ -196,7 +196,7 @@ async def summarize_history(
         )
         _print_split(messages, to_summarize, to_keep, llm_limiter)
         archive_path = verbatim_archive_path(session, history_dir)
-        fitted = await _build_summary_parts(
+        fitted = await _create_summary_parts(
             fork,
             summarizer_agent,
             llm_limiter,
@@ -205,7 +205,7 @@ async def summarize_history(
             spent=spent,
         )
         if fitted is None:
-            # Nothing fits the cap; _build_summary_parts said so.
+            # Nothing fits the cap; _create_summary_parts said so.
             return messages
         if not fitted.model_text:
             zrb_print(
@@ -294,42 +294,6 @@ async def summarize_history(
         _record_compaction(spent, session_name, messages, started_at, compaction)
 
 
-def _configured_limits(
-    threshold: int | None, window: int | None, tail_ratio: float | None
-) -> "tuple[int, int, float]":
-    """The compaction's limits, each from its setting when the caller gave none."""
-    return (
-        (
-            CFG.LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD
-            if threshold is None
-            else threshold
-        ),
-        CFG.LLM_HISTORY_SUMMARIZATION_WINDOW if window is None else window,
-        CFG.LLM_HISTORY_TAIL_BUDGET_RATIO if tail_ratio is None else tail_ratio,
-    )
-
-
-def _fork_or_defer(
-    messages: "list[ModelMessage]",
-    verbatim_source: "list[ModelMessage] | None",
-    summarizer_agent: Any,
-    session: str,
-    force: bool,
-) -> "tuple[RequestSnapshot | None, bool]":
-    """The request to fork and whether to compact regardless of the limits.
-
-    No request to fork defers the compaction; a forced one is remembered. With
-    one, a forced compaction this session deferred earlier runs now.
-    """
-    fork = find_compaction_fork(
-        messages, verbatim_source, getattr(summarizer_agent, "model", None)
-    )
-    if fork is None:
-        _defer_compaction(session, force)
-        return None, force
-    return fork, _should_run_deferred_compaction(session) or force
-
-
 def find_compaction_fork(
     messages: "list[ModelMessage]",
     verbatim_source: "list[ModelMessage] | None",
@@ -375,6 +339,60 @@ def find_compaction_fork(
 _deferred_compactions: set[str] = set()
 
 
+def is_compaction_deferred(session: str) -> bool:
+    """Whether *session* has a forced compaction waiting for its next fork."""
+    return session in _deferred_compactions
+
+
+def warn_forced_compaction(command: str, messages: int) -> None:
+    """Say a person asked for this compaction, since no limit answers for it.
+
+    The trigger's fire line only speaks for a threshold or a window; a typed
+    `/compress` reaches the summarizer without either, and a compaction that
+    appears in the log with no reason would read as one the trigger decided.
+    *command* is one of the configured `/compress` commands, never free text.
+    """
+    CFG.LOGGER.warning(
+        "Compaction forced by %s: %d messages in the history", command, messages
+    )
+
+
+def _configured_limits(
+    threshold: int | None, window: int | None, tail_ratio: float | None
+) -> "tuple[int, int, float]":
+    """The compaction's limits, each from its setting when the caller gave none."""
+    return (
+        (
+            CFG.LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD
+            if threshold is None
+            else threshold
+        ),
+        CFG.LLM_HISTORY_SUMMARIZATION_WINDOW if window is None else window,
+        CFG.LLM_HISTORY_TAIL_BUDGET_RATIO if tail_ratio is None else tail_ratio,
+    )
+
+
+def _fork_or_defer(
+    messages: "list[ModelMessage]",
+    verbatim_source: "list[ModelMessage] | None",
+    summarizer_agent: Any,
+    session: str,
+    force: bool,
+) -> "tuple[RequestSnapshot | None, bool]":
+    """The request to fork and whether to compact regardless of the limits.
+
+    No request to fork defers the compaction; a forced one is remembered. With
+    one, a forced compaction this session deferred earlier runs now.
+    """
+    fork = find_compaction_fork(
+        messages, verbatim_source, getattr(summarizer_agent, "model", None)
+    )
+    if fork is None:
+        _defer_compaction(session, force)
+        return None, force
+    return fork, _should_run_deferred_compaction(session) or force
+
+
 def _defer_compaction(session: str, force: bool) -> None:
     """Remember a forced compaction that found nothing to fork, and say so."""
     if not force:
@@ -396,11 +414,6 @@ def _should_run_deferred_compaction(session: str) -> bool:
         return False
     _deferred_compactions.discard(session)
     return True
-
-
-def is_compaction_deferred(session: str) -> bool:
-    """Whether *session* has a forced compaction waiting for its next fork."""
-    return session in _deferred_compactions
 
 
 def _record_compaction(
@@ -438,19 +451,6 @@ def _record_compaction(
             compaction.reason,
             len(messages),
         )
-
-
-def warn_forced_compaction(command: str, messages: int) -> None:
-    """Say a person asked for this compaction, since no limit answers for it.
-
-    The trigger's fire line only speaks for a threshold or a window; a typed
-    `/compress` reaches the summarizer without either, and a compaction that
-    appears in the log with no reason would read as one the trigger decided.
-    *command* is one of the configured `/compress` commands, never free text.
-    """
-    CFG.LOGGER.warning(
-        "Compaction forced by %s: %d messages in the history", command, messages
-    )
 
 
 def _usage_session(

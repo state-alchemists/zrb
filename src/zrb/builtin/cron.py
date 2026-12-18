@@ -18,15 +18,6 @@ from zrb.util.cron import match_cron, validate_cron_expression
 _MAX_SCAN_MINUTES = 366 * 24 * 60 * 5
 
 
-def _validate_cron_expression(ctx: AnyContext, expression: str) -> None:
-    """Report a malformed cron expression to the user, then raise."""
-    try:
-        validate_cron_expression(expression)
-    except ValueError as e:
-        ctx.print_err(f"❌ {e}")
-        raise
-
-
 @make_task(
     name="parse-cron",
     description="📅 Validate a cron expression and show its next run times",
@@ -72,3 +63,12 @@ def parse_cron(ctx: AnyContext) -> str:
             f"{_MAX_SCAN_MINUTES // (24 * 60)} days)"
         )
     return "\n".join(runs)
+
+
+def _validate_cron_expression(ctx: AnyContext, expression: str) -> None:
+    """Report a malformed cron expression to the user, then raise."""
+    try:
+        validate_cron_expression(expression)
+    except ValueError as e:
+        ctx.print_err(f"❌ {e}")
+        raise

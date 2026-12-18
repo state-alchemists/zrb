@@ -38,12 +38,12 @@ class IntInput(BaseInput):
         default = html.escape(self.get_default_str(shared_ctx))
         return f'<input type="number" step="1" name="{name}" placeholder="{description}" value="{default}" />'  # noqa
 
+    def get_default_str(self, shared_ctx: AnySharedContext) -> str:
+        default_value = get_int_attr(shared_ctx, self._default_value)
+        return f"{default_value}"
+
     def _parse_str_value(self, str_value: str) -> int:
         return int(str_value)
 
     def _expected_value_description(self) -> str:
         return "an integer, e.g. 42"
-
-    def get_default_str(self, shared_ctx: AnySharedContext) -> str:
-        default_value = get_int_attr(shared_ctx, self._default_value)
-        return f"{default_value}"

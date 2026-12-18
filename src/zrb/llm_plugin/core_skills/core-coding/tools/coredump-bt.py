@@ -58,6 +58,21 @@ _READING = """
 """
 
 
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(_HELP, file=sys.stderr)
+        return 2
+    if argv[0] == "--systemd":
+        if len(argv) < 2:
+            print(_HELP, file=sys.stderr)
+            return 2
+        return _run_systemd(argv[1])
+    if len(argv) < 2:
+        print(_HELP, file=sys.stderr)
+        return 2
+    return _run_explicit(argv[0], argv[1])
+
+
 def _run(cmd):
     """Run a command with inherited stdout (stream gdb output); return rc."""
     try:
@@ -133,21 +148,6 @@ def _run_explicit(binary, core):
     rc = _run(["gdb", binary, core, *_GDB_BATCH])
     print(_READING)
     return rc
-
-
-def main(argv):
-    if not argv or argv[0] in ("-h", "--help"):
-        print(_HELP, file=sys.stderr)
-        return 2
-    if argv[0] == "--systemd":
-        if len(argv) < 2:
-            print(_HELP, file=sys.stderr)
-            return 2
-        return _run_systemd(argv[1])
-    if len(argv) < 2:
-        print(_HELP, file=sys.stderr)
-        return 2
-    return _run_explicit(argv[0], argv[1])
 
 
 if __name__ == "__main__":

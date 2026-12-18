@@ -55,35 +55,6 @@ def create_skill_replacements(
     }
 
 
-def _is_core_skill(skill: Skill) -> bool:
-    """A core skill is a built-in shipped under ``llm_plugin/core_skills/``."""
-    return "core_skills" in Path(skill.path).parts
-
-
-def _format_skill_list(skills: list[Skill]) -> str:
-    """Bullet the *skills*, capped by ``LLM_MAX_SKILLS_IN_CATALOG`` with a ``SearchSkill`` pointer."""
-    shown, hidden = cap_items(skills, CFG.LLM_MAX_SKILLS_IN_CATALOG)
-    lines = "\n".join(f"- **{s.name}** — {s.description}" for s in shown)
-    if hidden > 0:
-        lines += f"\n(+{hidden} more — use SearchSkill to find them)"
-    return lines
-
-
-def _format_active_skills(
-    skill_manager: SkillManager, active_skills: list[str] | None
-) -> str:
-    if not active_skills:
-        return ""
-    parts: list[str] = []
-    for name in active_skills:
-        skill = skill_manager.get_skill(name)
-        if not (skill and skill.model_invocable):
-            continue
-        content = skill_manager.get_skill_content(name) or skill.description
-        parts.append(create_markdown_section(name, content))
-    return create_markdown_section("Active Skills (Fully Loaded)", "\n\n".join(parts))
-
-
 def create_project_context_prompt():  # noqa: C901 -- closure-inflated factory; radon score <= 4
     def project_context(
         ctx: AnyContext,
@@ -182,6 +153,53 @@ _MIN_INLINE_BYTES = 512
 # unresolved keeps the pointer inlined, which costs a line and never loses the
 # only route.
 MAX_POINTER_DEPTH = 16
+
+
+def get_search_directories() -> list[Path]:
+    try:
+        home_str = str(Path.home())
+    except Exception:
+        home_str = ""
+    try:
+        cwd_str = str(Path.cwd())
+    except Exception:
+        cwd_str = ""
+    names, roots = split_config_dir_patterns(CFG.LLM_CONFIG_DIR_NAMES)
+    return [
+        Path(p)
+        for p in _get_search_directories_cached(
+            home_str, cwd_str, tuple(names), tuple(str(root) for root in roots)
+        )
+    ]
+
+
+def _is_core_skill(skill: Skill) -> bool:
+    """A core skill is a built-in shipped under ``llm_plugin/core_skills/``."""
+    return "core_skills" in Path(skill.path).parts
+
+
+def _format_skill_list(skills: list[Skill]) -> str:
+    """Bullet the *skills*, capped by ``LLM_MAX_SKILLS_IN_CATALOG`` with a ``SearchSkill`` pointer."""
+    shown, hidden = cap_items(skills, CFG.LLM_MAX_SKILLS_IN_CATALOG)
+    lines = "\n".join(f"- **{s.name}** — {s.description}" for s in shown)
+    if hidden > 0:
+        lines += f"\n(+{hidden} more — use SearchSkill to find them)"
+    return lines
+
+
+def _format_active_skills(
+    skill_manager: SkillManager, active_skills: list[str] | None
+) -> str:
+    if not active_skills:
+        return ""
+    parts: list[str] = []
+    for name in active_skills:
+        skill = skill_manager.get_skill(name)
+        if not (skill and skill.model_invocable):
+            continue
+        content = skill_manager.get_skill_content(name) or skill.description
+        parts.append(create_markdown_section(name, content))
+    return create_markdown_section("Active Skills (Fully Loaded)", "\n\n".join(parts))
 
 
 def _instruction_sources(search_dirs: list[Path]) -> list[Path]:
@@ -544,24 +562,6 @@ def _is_user_level_dir(directory: Path) -> bool:
     except Exception:
         return False
     return resolved == home or resolved in home_dirs or resolved in absolute_roots
-
-
-def get_search_directories() -> list[Path]:
-    try:
-        home_str = str(Path.home())
-    except Exception:
-        home_str = ""
-    try:
-        cwd_str = str(Path.cwd())
-    except Exception:
-        cwd_str = ""
-    names, roots = split_config_dir_patterns(CFG.LLM_CONFIG_DIR_NAMES)
-    return [
-        Path(p)
-        for p in _get_search_directories_cached(
-            home_str, cwd_str, tuple(names), tuple(str(root) for root in roots)
-        )
-    ]
 
 
 @lru_cache(maxsize=8)

@@ -284,6 +284,19 @@ class TTSPipeline:
         nothing but another failed render."""
         return bool(getattr(self._service, "is_usable", True))
 
+    def close(self) -> None:
+        """Stop the worker and loop without raising."""
+        worker, self._worker = self._worker, None
+        if worker is None:
+            return
+        try:
+            _call(self._loop, self._stop_worker(worker), _TIMEOUT_SECONDS)
+        except (RuntimeError, TimeoutError) as exc:
+            logger.warning(f"Stopping the Pipecat speech pipeline failed: {exc}")
+        finally:
+            self._recorder.record_stopped("the Pipecat speech pipeline was closed")
+            _stop_loop(self._loop, self._thread)
+
     def _service_stopped(self) -> SpeechServiceStopped:
         return SpeechServiceStopped(
             "the speech service can no longer make audio: it stopped after "
@@ -355,19 +368,6 @@ class TTSPipeline:
                 return
             self._speaking = None
         self._sentence_lock.release()
-
-    def close(self) -> None:
-        """Stop the worker and loop without raising."""
-        worker, self._worker = self._worker, None
-        if worker is None:
-            return
-        try:
-            _call(self._loop, self._stop_worker(worker), _TIMEOUT_SECONDS)
-        except (RuntimeError, TimeoutError) as exc:
-            logger.warning(f"Stopping the Pipecat speech pipeline failed: {exc}")
-        finally:
-            self._recorder.record_stopped("the Pipecat speech pipeline was closed")
-            _stop_loop(self._loop, self._thread)
 
     async def _stop_worker(self, worker: "PipelineWorker") -> None:
         """Cancel the worker and wait briefly for it to unwind."""

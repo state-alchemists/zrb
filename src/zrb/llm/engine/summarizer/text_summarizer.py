@@ -33,58 +33,6 @@ if TYPE_CHECKING:
     from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
 
 
-async def _run_agent_with_retry(
-    agent: Any, text: str, spent: "UsageTotals | None" = None
-) -> Any:
-    """Run ``agent.run(text)`` with retry for transient API errors (5xx, 429).
-
-    *spent* is the compaction's running total, folded into whenever a call
-    comes back: a summarizer call is not a turn, so nothing in the run loop
-    ever sees it, and the numbers would otherwise be spent and forgotten.
-    """
-    max_retries = CFG.LLM_API_MAX_RETRIES
-    max_wait = CFG.LLM_API_MAX_WAIT
-    last_error = None
-    for attempt in range(max_retries + 1):
-        try:
-            result = await agent.run(text)
-        except Exception as e:
-            last_error = e
-            if attempt < max_retries and is_retryable_error(e):
-                wait = get_retry_wait(e, attempt + 1, max_wait)
-                zrb_print(
-                    stylize_error(
-                        f"  Retrying summarization after {wait:.0f}s"
-                        f" (attempt {attempt + 1}/{max_retries})..."
-                    ),
-                    plain=True,
-                )
-                await asyncio.sleep(wait)
-                continue
-            raise
-        _add_spend(spent, result)
-        # The compaction's own line is a total, which says what replacing a
-        # history cost and not what it paid for. A chunk that resent a rewritten
-        # prefix is visible in the request rows and invisible in that total.
-        record_standalone_requests(
-            result, REASON_SUMMARIZER, component=COMPONENT_SUMMARIZER
-        )
-        return result
-    # Reached only when max_retries < 0, so last_error is None.
-    raise last_error or RuntimeError("Summarization failed without an error")
-
-
-def _add_spend(spent: "UsageTotals | None", result: object) -> None:
-    """Fold one call's numbers into the compaction's total, when one is kept."""
-    if spent is None:
-        return
-    usage = getattr(result, "usage", None)
-    if usage is None:
-        return
-    model_name = getattr(getattr(result, "response", None), "model_name", "")
-    spent.add(usage, model=model_name if isinstance(model_name, str) else "")
-
-
 async def summarize_text_plain(
     text: str,
     agent: Any,
@@ -163,6 +111,58 @@ async def summarize_long_text(
     if limiter.count_tokens(final_summary) > threshold:
         return limiter.truncate_text(final_summary, threshold)
     return final_summary
+
+
+async def _run_agent_with_retry(
+    agent: Any, text: str, spent: "UsageTotals | None" = None
+) -> Any:
+    """Run ``agent.run(text)`` with retry for transient API errors (5xx, 429).
+
+    *spent* is the compaction's running total, folded into whenever a call
+    comes back: a summarizer call is not a turn, so nothing in the run loop
+    ever sees it, and the numbers would otherwise be spent and forgotten.
+    """
+    max_retries = CFG.LLM_API_MAX_RETRIES
+    max_wait = CFG.LLM_API_MAX_WAIT
+    last_error = None
+    for attempt in range(max_retries + 1):
+        try:
+            result = await agent.run(text)
+        except Exception as e:
+            last_error = e
+            if attempt < max_retries and is_retryable_error(e):
+                wait = get_retry_wait(e, attempt + 1, max_wait)
+                zrb_print(
+                    stylize_error(
+                        f"  Retrying summarization after {wait:.0f}s"
+                        f" (attempt {attempt + 1}/{max_retries})..."
+                    ),
+                    plain=True,
+                )
+                await asyncio.sleep(wait)
+                continue
+            raise
+        _add_spend(spent, result)
+        # The compaction's own line is a total, which says what replacing a
+        # history cost and not what it paid for. A chunk that resent a rewritten
+        # prefix is visible in the request rows and invisible in that total.
+        record_standalone_requests(
+            result, REASON_SUMMARIZER, component=COMPONENT_SUMMARIZER
+        )
+        return result
+    # Reached only when max_retries < 0, so last_error is None.
+    raise last_error or RuntimeError("Summarization failed without an error")
+
+
+def _add_spend(spent: "UsageTotals | None", result: object) -> None:
+    """Fold one call's numbers into the compaction's total, when one is kept."""
+    if spent is None:
+        return
+    usage = getattr(result, "usage", None)
+    if usage is None:
+        return
+    model_name = getattr(getattr(result, "response", None), "model_name", "")
+    spent.add(usage, model=model_name if isinstance(model_name, str) else "")
 
 
 async def _summarize_chunks(

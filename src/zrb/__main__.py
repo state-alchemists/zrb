@@ -54,7 +54,72 @@ class FaintFormatter(logging.Formatter):
         return stylize_muted(log_msg)
 
 
-def _install_sigterm_handler() -> list[int]:
+def serve_cli():
+    _configure_logging()
+    stop_signals = _register_sigterm_handler()
+    try:
+        loaded_cleanly = True
+        loaded_sources: list[tuple[str, ModuleType]] = []
+        builtin_task_ids = get_builtin_task_ids()
+        # `cli` outlives `serve_cli`.
+        reset_task_replacements(cli)
+        for init_module in CFG.INIT_MODULES:
+            CFG.LOGGER.info(f"Loading {init_module}")
+            loaded_cleanly &= _load_or_warn(
+                f"init module {init_module}",
+                lambda m=init_module: load_module_with_result(m),
+                loaded_sources,
+            )
+        zrb_init_path_list = get_init_path_list()
+        for init_script in CFG.INIT_SCRIPTS:
+            abs_init_script = os.path.abspath(os.path.expanduser(init_script))
+            if abs_init_script not in zrb_init_path_list:
+                CFG.LOGGER.info(f"Loading {abs_init_script}")
+                loaded_cleanly &= _load_or_warn(
+                    f"init script {abs_init_script}",
+                    lambda p=abs_init_script: load_file_with_result(p),
+                    loaded_sources,
+                )
+        for zrb_init_path in zrb_init_path_list:
+            CFG.LOGGER.info(f"Loading {zrb_init_path}")
+            loaded_cleanly &= _load_or_warn(
+                f"{zrb_init_path}",
+                lambda p=zrb_init_path: load_file_with_result(p),
+                loaded_sources,
+            )
+        # Apply the configuration once more now that every source has loaded:
+        # a `zrb_init.py` that sets `LOGGING_LEVEL` or `LOGGING_FILE` must win
+        # over the defaults the first pass used for startup warnings.
+        _configure_logging()
+        # Checked after every source so one run reports every failure.
+        if not loaded_cleanly and CFG.INIT_STRICT:
+            print(
+                stylize_error(
+                    f"Aborting: an init source failed and {CFG.ENV_PREFIX}"
+                    "_INIT_STRICT is on."
+                ),
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        _warn_mistyped_env_keys()
+        _warn_task_diagnostics(loaded_sources, builtin_task_ids)
+        cli.run(sys.argv[1:])
+    except KeyboardInterrupt:
+        print(stylize_warning("\nStopped"), file=sys.stderr)
+        # 128 + signal number: the shell's convention for a signal exit.
+        sys.exit(128 + (stop_signals[-1] if stop_signals else signal.SIGINT))
+    except RuntimeError as e:
+        if f"{e}".lower() == "event loop is closed":
+            sys.exit(1)
+        _handle_uncaught(e)
+    except NodeNotFoundError as e:
+        print(stylize_error(f"{e}"), file=sys.stderr)
+        sys.exit(1)
+    except Exception as e:
+        _handle_uncaught(e)
+
+
+def _register_sigterm_handler() -> list[int]:
     """Treat SIGTERM like Ctrl+C, and return the list of stop signals received.
 
     The default SIGTERM action (`docker stop`, systemd, CI) would orphan
@@ -141,71 +206,6 @@ def _reset_log_handlers() -> None:
         CFG.LOGGER.removeHandler(handler)
         if isinstance(handler, logging.FileHandler):
             handler.close()
-
-
-def serve_cli():
-    _configure_logging()
-    stop_signals = _install_sigterm_handler()
-    try:
-        loaded_cleanly = True
-        loaded_sources: list[tuple[str, ModuleType]] = []
-        builtin_task_ids = get_builtin_task_ids()
-        # `cli` outlives `serve_cli`.
-        reset_task_replacements(cli)
-        for init_module in CFG.INIT_MODULES:
-            CFG.LOGGER.info(f"Loading {init_module}")
-            loaded_cleanly &= _load_or_warn(
-                f"init module {init_module}",
-                lambda m=init_module: load_module_with_result(m),
-                loaded_sources,
-            )
-        zrb_init_path_list = get_init_path_list()
-        for init_script in CFG.INIT_SCRIPTS:
-            abs_init_script = os.path.abspath(os.path.expanduser(init_script))
-            if abs_init_script not in zrb_init_path_list:
-                CFG.LOGGER.info(f"Loading {abs_init_script}")
-                loaded_cleanly &= _load_or_warn(
-                    f"init script {abs_init_script}",
-                    lambda p=abs_init_script: load_file_with_result(p),
-                    loaded_sources,
-                )
-        for zrb_init_path in zrb_init_path_list:
-            CFG.LOGGER.info(f"Loading {zrb_init_path}")
-            loaded_cleanly &= _load_or_warn(
-                f"{zrb_init_path}",
-                lambda p=zrb_init_path: load_file_with_result(p),
-                loaded_sources,
-            )
-        # Apply the configuration once more now that every source has loaded:
-        # a `zrb_init.py` that sets `LOGGING_LEVEL` or `LOGGING_FILE` must win
-        # over the defaults the first pass used for startup warnings.
-        _configure_logging()
-        # Checked after every source so one run reports every failure.
-        if not loaded_cleanly and CFG.INIT_STRICT:
-            print(
-                stylize_error(
-                    f"Aborting: an init source failed and {CFG.ENV_PREFIX}"
-                    "_INIT_STRICT is on."
-                ),
-                file=sys.stderr,
-            )
-            sys.exit(1)
-        _warn_mistyped_env_keys()
-        _warn_task_diagnostics(loaded_sources, builtin_task_ids)
-        cli.run(sys.argv[1:])
-    except KeyboardInterrupt:
-        print(stylize_warning("\nStopped"), file=sys.stderr)
-        # 128 + signal number: the shell's convention for a signal exit.
-        sys.exit(128 + (stop_signals[-1] if stop_signals else signal.SIGINT))
-    except RuntimeError as e:
-        if f"{e}".lower() == "event loop is closed":
-            sys.exit(1)
-        _handle_uncaught(e)
-    except NodeNotFoundError as e:
-        print(stylize_error(f"{e}"), file=sys.stderr)
-        sys.exit(1)
-    except Exception as e:
-        _handle_uncaught(e)
 
 
 def _warn_task_diagnostics(

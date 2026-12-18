@@ -101,6 +101,52 @@ _FILE_UNSAFE_LONG_OPTIONS = ("compile",)
 _UNIQ_VALUE_LONG_OPTIONS = ("skip-fields", "skip-chars", "check-chars")
 
 
+def is_safe_command(command: str) -> bool:
+    """Return True only when the command is known read-only with no dangerous metacharacters."""
+    stripped = command.strip()
+    for dangerous in _DANGEROUS_SUBSTRINGS:
+        if dangerous in stripped:
+            return False
+
+    lower = stripped.lower()
+    for prefix in _SAFE_PREFIXES:
+        if (
+            lower == prefix
+            or lower.startswith(prefix + " ")
+            or lower.startswith(prefix + "\t")
+        ):
+            return not _has_flag_that_runs_or_writes(stripped)
+
+    return False
+
+
+def bash_safe_command_policy() -> ToolPolicy:
+    """ToolPolicy auto-approving Shell calls whose command is on the read-only allowlist."""
+
+    async def _policy(
+        ui: "AnyAgentOutput",
+        call: "ToolCallPart",
+        next_handler: Callable[["AnyAgentOutput", "ToolCallPart"], Awaitable[Any]],
+    ) -> Any:
+        # lazy: zrb internal (heavy via transitive)
+        from zrb.llm.engine.agent.types import ToolApproved
+
+        args = shell_command_args(call)
+        if args is None:
+            return await next_handler(ui, call)
+
+        # A sandbox-escape request must always reach a human.
+        if is_sandbox_off(args):
+            return await next_handler(ui, call)
+
+        if is_safe_command(shell_command(args)):
+            return ToolApproved()
+
+        return await next_handler(ui, call)
+
+    return _policy
+
+
 def _is_unsafe_long_option(word: str, unsafe_names: tuple[str, ...]) -> bool:
     name = word[2:].split("=", 1)[0]
     return name != "" and any(unsafe.startswith(name) for unsafe in unsafe_names)
@@ -190,49 +236,3 @@ def _has_flag_that_runs_or_writes(command: str) -> bool:
     if name == "file":
         return _has_unsafe_option(args, _FILE_UNSAFE_LONG_OPTIONS, "C", "fFmeP")
     return _has_uniq_output_file(args)
-
-
-def is_safe_command(command: str) -> bool:
-    """Return True only when the command is known read-only with no dangerous metacharacters."""
-    stripped = command.strip()
-    for dangerous in _DANGEROUS_SUBSTRINGS:
-        if dangerous in stripped:
-            return False
-
-    lower = stripped.lower()
-    for prefix in _SAFE_PREFIXES:
-        if (
-            lower == prefix
-            or lower.startswith(prefix + " ")
-            or lower.startswith(prefix + "\t")
-        ):
-            return not _has_flag_that_runs_or_writes(stripped)
-
-    return False
-
-
-def bash_safe_command_policy() -> ToolPolicy:
-    """ToolPolicy auto-approving Shell calls whose command is on the read-only allowlist."""
-
-    async def _policy(
-        ui: "AnyAgentOutput",
-        call: "ToolCallPart",
-        next_handler: Callable[["AnyAgentOutput", "ToolCallPart"], Awaitable[Any]],
-    ) -> Any:
-        # lazy: zrb internal (heavy via transitive)
-        from zrb.llm.engine.agent.types import ToolApproved
-
-        args = shell_command_args(call)
-        if args is None:
-            return await next_handler(ui, call)
-
-        # A sandbox-escape request must always reach a human.
-        if is_sandbox_off(args):
-            return await next_handler(ui, call)
-
-        if is_safe_command(shell_command(args)):
-            return ToolApproved()
-
-        return await next_handler(ui, call)
-
-    return _policy

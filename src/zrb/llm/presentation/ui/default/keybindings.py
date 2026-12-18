@@ -71,19 +71,19 @@ class UIKeybindings:
 
         @app_keybindings.add("up", filter=active_choice)
         def _(event):
-            self._on_choice_cursor(event, -1)
+            self._handle_choice_cursor(event, -1)
 
         @app_keybindings.add("down", filter=active_choice)
         def _(event):
-            self._on_choice_cursor(event, 1)
+            self._handle_choice_cursor(event, 1)
 
         @app_keybindings.add("enter", filter=active_choice)
         def _(event):
-            self._on_choice_confirm(event)
+            self._handle_choice_confirm(event)
 
         @app_keybindings.add("space", filter=active_choice)
         def _(event):
-            self._on_choice_toggle(event)
+            self._handle_choice_toggle(event)
 
         # Paging walks the transcript whatever pane holds the focus. The output
         # pane binds the same keys for its own focus and the `/btw` panel pages
@@ -92,27 +92,27 @@ class UIKeybindings:
         # freeze the transcript the user wants to read.
         @app_keybindings.add("pageup")
         def _(event):
-            self._on_page_output(event, -1)
+            self._handle_page_output(event, -1)
 
         @app_keybindings.add("pagedown")
         def _(event):
-            self._on_page_output(event, 1)
+            self._handle_page_output(event, 1)
 
         # Ctrl+K toggles focus between panes; the panes bind no Tab/Shift+Tab
         # traversal (app/layout.py, app/keybinding.py), so Shift+Tab stays free
         # for mode cycling.
         @app_keybindings.add("c-k", filter=no_active_choice)
         def _(event):
-            self._on_toggle_focus(event)
+            self._handle_toggle_focus(event)
 
         @app_keybindings.add("c-c")
         @app_keybindings.add("escape", "c")
         def _(event):
-            self._on_copy_or_clear(event)
+            self._handle_copy_or_clear(event)
 
         @app_keybindings.add("c-d")
         def _(event):
-            self._on_exit_if_empty(event)
+            self._handle_exit_if_empty(event)
 
         @app_keybindings.add("c-v")
         @app_keybindings.add("escape", "v")
@@ -120,7 +120,7 @@ class UIKeybindings:
             # Capture clipboard synchronously: prompt_toolkit may recycle the
             # event object before the async handler runs.
             clipboard = event.app.clipboard
-            task = asyncio.create_task(self._on_clipboard_paste(clipboard))
+            task = asyncio.create_task(self._handle_clipboard_paste(clipboard))
             ui.background_tasks.add(task)
             task.add_done_callback(ui.background_tasks.discard)
 
@@ -128,11 +128,11 @@ class UIKeybindings:
         # file paths attaches the files instead of typing the paths.
         @app_keybindings.add(Keys.BracketedPaste)
         def _(event):
-            self._on_bracketed_paste(event)
+            self._handle_bracketed_paste(event)
 
         @app_keybindings.add("escape")
         def _(event):
-            self._on_escape(event)
+            self._handle_escape(event)
 
         # While the `/btw` panel holds the focus, a typed character starts a
         # message: the panel is a read-only answer view, so it forwards the text
@@ -142,7 +142,7 @@ class UIKeybindings:
         # reach it too.
         @app_keybindings.add(Keys.Any, filter=side_question_focused)
         def _(event):
-            self._on_side_question_typed(event)
+            self._handle_side_question_typed(event)
 
         @app_keybindings.add("left", filter=viewing_sub_agent)
         def _(event):
@@ -151,7 +151,7 @@ class UIKeybindings:
 
         @app_keybindings.add("enter", filter=no_active_choice)
         def _(event):
-            self._on_enter(event, llm_task)
+            self._handle_enter(event, llm_task)
 
         @app_keybindings.add("c-y")
         def _(event):
@@ -169,7 +169,7 @@ class UIKeybindings:
         # whatever else the terminal would do with it.
         @app_keybindings.add("c-x")
         def _(event):
-            self._on_delete_queued(event)
+            self._handle_delete_queued(event)
 
         # Ctrl+G sends the queued messages into the running turn instead of
         # waiting for it to end. An application binding outranks
@@ -181,48 +181,48 @@ class UIKeybindings:
             filter=no_active_choice & ~has_completions & ~has_selection,
         )
         def _(event):
-            self._on_send_queued_now(event)
+            self._handle_send_queued_now(event)
 
         if CFG.IS_TERMUX:
             # On Termux, Tab and Shift+Tab are indistinguishable (both byte 0x09),
             # so Shift+Tab never arrives — bind plain Tab to mode cycling there.
             @app_keybindings.add("tab", filter=no_active_choice & ~has_completions)
             def _(event):
-                self._on_cycle_mode(event)
+                self._handle_cycle_mode(event)
 
         else:
             # Shift+Tab cycles normal → accept-edits → plan. Gated so completion
             # menus and choice widgets keep their own back-tab navigation.
             @app_keybindings.add("s-tab", filter=no_active_choice & ~has_completions)
             def _(event):
-                self._on_cycle_mode(event)
+                self._handle_cycle_mode(event)
 
         @app_keybindings.add("c-j", filter=no_active_choice)  # Ctrl+J / Ctrl+Enter
         @app_keybindings.add("c-space", filter=no_active_choice)  # Ctrl+Space fallback
         def _(event):
             event.current_buffer.insert_text("\n")
 
-    def _on_choice_cursor(self, event: Any, delta: int) -> None:
+    def _handle_choice_cursor(self, event: Any, delta: int) -> None:
         self._ui.selection_part.move_choice_cursor(delta)
 
-    def _on_choice_confirm(self, event: Any) -> None:
+    def _handle_choice_confirm(self, event: Any) -> None:
         self._ui.selection_part.confirm_choice()
 
-    def _on_choice_toggle(self, event: Any) -> None:
+    def _handle_choice_toggle(self, event: Any) -> None:
         self._ui.selection_part.toggle_choice_current()
 
-    def _on_page_output(self, event: "KeyPressEvent", direction: int) -> None:
+    def _handle_page_output(self, event: "KeyPressEvent", direction: int) -> None:
         """PageUp/PageDown: move the transcript, not whichever pane has focus."""
         page_output(self._ui.output_field, event, direction, self._ui.output_follow)
 
-    def _on_toggle_focus(self, event: Any) -> None:
+    def _handle_toggle_focus(self, event: Any) -> None:
         ui = self._ui
         if event.app.layout.has_focus(ui.input_field):
             event.app.layout.focus(ui.output_field)
         else:
             event.app.layout.focus(ui.input_field)
 
-    def _on_copy_or_clear(self, event: Any) -> None:
+    def _handle_copy_or_clear(self, event: Any) -> None:
         """Ctrl+C / Esc,C — copy selection, clear the draft, or exit.
 
         The output buffer holds raw ANSI codes (e.g. muted tool-call
@@ -270,7 +270,7 @@ class UIKeybindings:
             )
         event.app.exit()
 
-    def _on_exit_if_empty(self, event: Any) -> None:
+    def _handle_exit_if_empty(self, event: Any) -> None:
         """Ctrl+D — exit when the input draft is empty."""
         ui = self._ui
         if ui.input_field.buffer.text != "":
@@ -281,7 +281,7 @@ class UIKeybindings:
             ui.cancel_current_turn("ctrl_d", flush=False)
         event.app.exit()
 
-    async def _on_clipboard_paste(self, clipboard: Any) -> None:
+    async def _handle_clipboard_paste(self, clipboard: Any) -> None:
         """Paste an image from the clipboard, or fall back to text."""
         # lazy: tests patch `zrb.util.clipboard.get_clipboard_image`
         # at the source path; hoisting would bind the name at
@@ -329,7 +329,7 @@ class UIKeybindings:
                 _get_app().layout.focus(ui.input_field)
                 ui.input_field.buffer.paste_clipboard_data(clipboard.get_data())
 
-    def _on_bracketed_paste(self, event: "KeyPressEvent") -> None:
+    def _handle_bracketed_paste(self, event: "KeyPressEvent") -> None:
         """Attach a paste of file paths; insert any other paste as text.
 
         iTerm2 answers Cmd+V on a clipboard image with "Save to Temp File and
@@ -376,7 +376,7 @@ class UIKeybindings:
             ui.pending_attachments.append(attachment)
             ui.append_to_output(stylize_muted(f"\n  📎 Attached: {name}\n"))
 
-    def _on_delete_queued(self, event: "KeyPressEvent") -> None:
+    def _handle_delete_queued(self, event: "KeyPressEvent") -> None:
         """Ctrl+X drops the queued message Up Arrow has recalled, if any.
 
         Only from the input field: with focus in the output pane a leftover
@@ -387,7 +387,7 @@ class UIKeybindings:
             return
         ui.handle_delete_queued(event)
 
-    def _on_send_queued_now(self, event: "KeyPressEvent") -> None:
+    def _handle_send_queued_now(self, event: "KeyPressEvent") -> None:
         """Ctrl+G sends the queued messages into the running turn, now.
 
         The draft is left alone: Ctrl+G is not a submit, so a command in the
@@ -398,11 +398,11 @@ class UIKeybindings:
         ui.append_to_output(stylize_muted(f"\n  ⏩ {describe_delivery(report)}\n"))
         ui.invalidate_ui()
 
-    def _on_side_question_typed(self, event: "KeyPressEvent") -> None:
+    def _handle_side_question_typed(self, event: "KeyPressEvent") -> None:
         """Send a character typed while the `/btw` panel has focus to the input."""
         self._ui.handle_side_question_typed_text(event.data)
 
-    def _on_escape(self, event: Any) -> None:
+    def _handle_escape(self, event: Any) -> None:
         ui = self._ui
         # The `/btw` panel is the topmost thing on screen: Esc closes it, and
         # only the next Esc reaches the turn or a pending prompt underneath.
@@ -421,7 +421,7 @@ class UIKeybindings:
             ui.cancel_current_turn("escape")
             ui.append_to_output("\n<Esc> Canceled")
 
-    def _on_enter(self, event: Any, llm_task: "AnyTask") -> None:
+    def _handle_enter(self, event: Any, llm_task: "AnyTask") -> None:
         ui = self._ui
         # Enter closes the `/btw` panel wherever the focus is, before the draft
         # can use the key. A prompt waiting for an answer is the exception: the
@@ -460,7 +460,7 @@ class UIKeybindings:
 
         self._handle_enter_dispatch(event, llm_task)
 
-    def _on_cycle_mode(self, event: Any) -> None:
+    def _handle_cycle_mode(self, event: Any) -> None:
         self._ui.cycle_mode()
 
     def _handle_multiline(self, event) -> bool:

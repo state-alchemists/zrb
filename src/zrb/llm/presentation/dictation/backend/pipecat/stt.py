@@ -36,16 +36,6 @@ _TRANSCRIBE_TIMEOUT_SECONDS = 120.0
 _CLOSE_TIMEOUT_SECONDS = 5.0
 
 
-def _iter_blocks(audio: bytes) -> Iterator[bytes]:
-    """*audio* split into `SEGMENT_BLOCK_BYTES` frames without padding.
-
-    The service adds its own trailing silence; padding would give it silence zrb
-    never captured (`trailing_silence_secs`).
-    """
-    for start in range(0, len(audio), SEGMENT_BLOCK_BYTES):
-        yield audio[start : start + SEGMENT_BLOCK_BYTES]
-
-
 class TranscriptionTimeout(RuntimeError):
     """A segment the service did not answer within the transcription timeout.
 
@@ -281,6 +271,22 @@ class STTPipeline:
                 await self._retire()
                 raise
 
+    async def close(self) -> None:
+        """Stop the pipeline without raising during session teardown.
+
+        A worker still running after `_CLOSE_TIMEOUT_SECONDS` is cancelled; its
+        exception is read so the loop does not report it as unretrieved."""
+        self._is_closed = True
+        await close_quietly(self._worker.cancel, "the Pipecat worker")
+        done, _ = await asyncio.wait({self._runner}, timeout=_CLOSE_TIMEOUT_SECONDS)
+        if not done:
+            done = await cancel_and_wait(
+                self._runner, "The Pipecat pipeline", _CLOSE_TIMEOUT_SECONDS
+            )
+        for task in done:
+            if not task.cancelled():
+                task.exception()
+
     async def _retire(self) -> None:
         """Stop a pipeline whose timed-out segment could answer the next one.
 
@@ -310,18 +316,12 @@ class STTPipeline:
             )
         await self._worker.queue_frame(VADUserStoppedSpeakingFrame())
 
-    async def close(self) -> None:
-        """Stop the pipeline without raising during session teardown.
 
-        A worker still running after `_CLOSE_TIMEOUT_SECONDS` is cancelled; its
-        exception is read so the loop does not report it as unretrieved."""
-        self._is_closed = True
-        await close_quietly(self._worker.cancel, "the Pipecat worker")
-        done, _ = await asyncio.wait({self._runner}, timeout=_CLOSE_TIMEOUT_SECONDS)
-        if not done:
-            done = await cancel_and_wait(
-                self._runner, "The Pipecat pipeline", _CLOSE_TIMEOUT_SECONDS
-            )
-        for task in done:
-            if not task.cancelled():
-                task.exception()
+def _iter_blocks(audio: bytes) -> Iterator[bytes]:
+    """*audio* split into `SEGMENT_BLOCK_BYTES` frames without padding.
+
+    The service adds its own trailing silence; padding would give it silence zrb
+    never captured (`trailing_silence_secs`).
+    """
+    for start in range(0, len(audio), SEGMENT_BLOCK_BYTES):
+        yield audio[start : start + SEGMENT_BLOCK_BYTES]

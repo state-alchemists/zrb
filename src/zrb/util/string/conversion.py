@@ -78,11 +78,6 @@ def to_snake_case(text: str | None) -> str:
     return "_".join([x.lower() for x in _to_space_separated(text).split(" ")])
 
 
-def _to_alphanum(text: str) -> str:
-    """Non-alphanumeric characters replaced by spaces."""
-    return NON_ALPHA_NUM.sub(" ", text)
-
-
 def to_human_case(text: str | None) -> str:
     text = str(text) if text is not None else ""
     return " ".join(
@@ -91,6 +86,24 @@ def to_human_case(text: str | None) -> str:
             for x in _to_space_separated(text).split(" ")
         ]
     )
+
+
+def to_string(value: Any) -> str:
+    """
+    Convert any value to a string, safely handling dictionaries and lists via JSON.
+    """
+    if isinstance(value, (dict, list)):
+
+        try:
+            return json.dumps(value, ensure_ascii=False)
+        except (TypeError, ValueError):
+            return str(value)
+    return str(value)
+
+
+def _to_alphanum(text: str) -> str:
+    """Non-alphanumeric characters replaced by spaces."""
+    return NON_ALPHA_NUM.sub(" ", text)
 
 
 def _to_space_separated(text: str) -> str:
@@ -120,16 +133,3 @@ def _to_space_separated(text: str) -> str:
         if new_part != "":
             new_parts.append(new_part)
     return " ".join(new_parts).strip(" ")
-
-
-def to_string(value: Any) -> str:
-    """
-    Convert any value to a string, safely handling dictionaries and lists via JSON.
-    """
-    if isinstance(value, (dict, list)):
-
-        try:
-            return json.dumps(value, ensure_ascii=False)
-        except (TypeError, ValueError):
-            return str(value)
-    return str(value)

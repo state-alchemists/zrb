@@ -46,8 +46,8 @@ def prune_expired_histories(history_dir: str, current: str, dirty: set[str]) -> 
     protected = {safe_segment(current), *map(safe_segment, dirty)}
     if not _is_pruning_conversations_complete(history_dir, cutoff, protected):
         return
-    _prune_orphan_backups(history_dir, cutoff, protected)
-    _prune_unreferenced_archives(history_dir, cutoff, protected)
+    _delete_orphan_backups(history_dir, cutoff, protected)
+    _delete_unreferenced_artifacts(history_dir, cutoff, protected)
 
 
 def _is_pruning_conversations_complete(
@@ -73,7 +73,9 @@ def _is_pruning_conversations_complete(
     return True
 
 
-def _prune_orphan_backups(history_dir: str, cutoff: float, protected: set[str]) -> None:
+def _delete_orphan_backups(
+    history_dir: str, cutoff: float, protected: set[str]
+) -> None:
     """Delete stale auto-named backup sets whose live transcript is gone.
 
     User-named sets and delegated transcripts are skipped; the newest backup
@@ -90,7 +92,7 @@ def _prune_orphan_backups(history_dir: str, cutoff: float, protected: set[str]) 
         shutil.rmtree(directory, ignore_errors=True)
 
 
-def _prune_unreferenced_archives(
+def _delete_unreferenced_artifacts(
     history_dir: str, cutoff: float, live_keys: set[str]
 ) -> None:
     """Delete old archives and tool-result directories that no transcript names.

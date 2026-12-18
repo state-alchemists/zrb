@@ -38,43 +38,6 @@ if TYPE_CHECKING:
     from zrb.llm.orchestration.task.chat.task import LLMChatTask
 
 
-def _ensure_private_dir(path: str) -> None:
-    """Create *path* 0700, refusing a symlink or a directory another user owns.
-
-    The upload root has a fixed name under the shared temp dir, so another
-    local user could pre-create it as a symlink. Mirrors
-    `llm/engine/agent/spill.py::_ensure_root`.
-    """
-    os.makedirs(path, mode=0o700, exist_ok=True)
-    info = os.lstat(path)
-    if not stat.S_ISDIR(info.st_mode) or os.path.islink(path):
-        raise PermissionError(f"Upload dir must be a directory, not a symlink: {path}")
-    if hasattr(os, "getuid") and info.st_uid != os.getuid():
-        raise PermissionError(f"Upload dir must be owned by the current user: {path}")
-    os.chmod(path, 0o700)
-
-
-def _upload_root() -> str:
-    """The directory every web chat upload is written under."""
-    return os.path.join(tempfile.gettempdir(), "zrb_web_chat_uploads")
-
-
-def _is_uploaded_attachment(path: str) -> bool:
-    """True when *path* resolves, symlinks followed, to a file inside the upload root.
-
-    The web endpoint takes attachment paths from the client, so it may only
-    accept files `save_uploaded_attachment` wrote: anything else would let a
-    client read any server file the process can see (images and PDFs) without
-    a tool approval.
-    """
-    root = os.path.realpath(_upload_root())
-    try:
-        resolved = os.path.realpath(path)
-    except ValueError:  # an embedded NUL byte
-        return False
-    return os.path.isfile(resolved) and Path(resolved).is_relative_to(root)
-
-
 def save_uploaded_attachment(session_id: str, filename: str, data: bytes) -> str:
     """Persist an uploaded attachment to a per-session temp dir, return its path.
 
@@ -99,36 +62,6 @@ def save_uploaded_attachment(session_id: str, filename: str, data: bytes) -> str
     entry = f"{uuid.uuid4().hex}{extension}"
     _write_into_dir(upload_dir, entry, data)
     return os.path.join(upload_dir, entry)
-
-
-def _write_into_dir(directory: str, entry: str, data: bytes) -> None:
-    """Write *data* to *entry* inside *directory*, resolving the name once.
-
-    Writing through a held directory descriptor closes the check-then-open
-    race where the directory is swapped for a symlink; `O_EXCL | O_NOFOLLOW`
-    refuses a planted entry. Windows lacks `dir_fd`/`O_NOFOLLOW` and falls
-    back to `O_EXCL` alone.
-    """
-    binary = getattr(os, "O_BINARY", 0)
-    if os.open not in os.supports_dir_fd or not hasattr(os, "O_NOFOLLOW"):
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | binary
-        fd = os.open(os.path.join(directory, entry), flags, 0o600)
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        return
-    dir_fd = os.open(directory, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY)
-    try:
-        info = os.fstat(dir_fd)
-        if hasattr(os, "getuid") and info.st_uid != os.getuid():
-            raise PermissionError(
-                f"Upload dir must be owned by the current user: {directory}"
-            )
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | binary
-        fd = os.open(entry, flags, 0o600, dir_fd=dir_fd)
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-    finally:
-        os.close(dir_fd)
 
 
 async def get_llm_chat_task(root_group: AnyGroup) -> "LLMChatTask | None":
@@ -169,6 +102,182 @@ async def resolve_llm_chat_task_for_session(
         f"Please ensure '{CFG.ROOT_GROUP_NAME} llm chat' is registered."
     )
     return llm_chat, not_found_msg
+
+
+def serve_chat_api(  # noqa: C901 -- closure-inflated factory; radon score <= 4
+    app: "FastAPI",
+    root_group: AnyGroup,
+    web_auth_config: WebAuthConfig,
+) -> None:
+    # lazy: heavy third-party
+    from fastapi import File, Request, UploadFile
+
+    session_manager = ChatSessionManager.get_instance_sync()
+
+    @app.get("/api/v1/chat/sessions")
+    async def list_chat_sessions(
+        request: Request,
+        page: int = 1,
+        limit: int | None = None,
+    ) -> "JSONResponse":
+        if (
+            forbidden := await _require_auth(web_auth_config, root_group, request)
+        ) is not None:
+            return forbidden
+        return await _handle_list_chat_sessions(session_manager, page, limit)
+
+    @app.post("/api/v1/chat/sessions")
+    async def create_chat_session(request: Request) -> "JSONResponse":
+        if (
+            forbidden := await _require_auth(web_auth_config, root_group, request)
+        ) is not None:
+            return forbidden
+        return await _handle_create_chat_session(session_manager, request)
+
+    @app.delete("/api/v1/chat/sessions/{session_id}")
+    async def delete_chat_session(
+        session_id: str,
+        request: Request,
+    ) -> "JSONResponse":
+        if (
+            forbidden := await _require_auth(web_auth_config, root_group, request)
+        ) is not None:
+            return forbidden
+        return await _handle_delete_chat_session(session_manager, session_id)
+
+    @app.get("/api/v1/chat/sessions/{session_id}/messages")
+    async def get_chat_messages(
+        session_id: str,
+        request: Request,
+    ) -> "JSONResponse":
+        if (
+            forbidden := await _require_auth(web_auth_config, root_group, request)
+        ) is not None:
+            return forbidden
+        return await _handle_get_chat_messages(session_manager, session_id)
+
+    @app.post("/api/v1/chat/sessions/{session_id}/attachments")
+    async def upload_chat_attachment(
+        session_id: str,
+        request: Request,
+        file: UploadFile = File(...),
+    ) -> "JSONResponse":
+        if (
+            forbidden := await _require_auth(web_auth_config, root_group, request)
+        ) is not None:
+            return forbidden
+        return await _handle_upload_chat_attachment(session_id, file)
+
+    @app.post("/api/v1/chat/sessions/{session_id}/messages")
+    async def post_chat_message(
+        session_id: str,
+        request: Request,
+    ) -> "JSONResponse":
+        if (
+            forbidden := await _require_auth(web_auth_config, root_group, request)
+        ) is not None:
+            return forbidden
+        return await _handle_post_chat_message(session_manager, session_id, request)
+
+    @app.get("/api/v1/chat/sessions/{session_id}/approval")
+    async def get_pending_approval(
+        session_id: str,
+        request: Request,
+    ) -> "JSONResponse":
+        if (
+            forbidden := await _require_auth(web_auth_config, root_group, request)
+        ) is not None:
+            return forbidden
+        return await _handle_get_pending_approval(session_manager, session_id)
+
+    @app.get("/api/v1/chat/sessions/{session_id}/streaming")
+    async def stream_chat(
+        session_id: str,
+        request: Request,
+    ) -> "SSEStreamResponse":
+        if (
+            forbidden := await _require_auth(web_auth_config, root_group, request)
+        ) is not None:
+            return forbidden  # pyright: ignore[reportReturnType]
+        return await _handle_stream_chat(session_manager, root_group, session_id)
+
+    @app.get("/api/v1/chat/sessions/{session_id}/status")
+    async def get_session_status(
+        session_id: str,
+        request: Request,
+    ) -> "JSONResponse":
+        if (
+            forbidden := await _require_auth(web_auth_config, root_group, request)
+        ) is not None:
+            return forbidden
+        return await _handle_get_session_status(session_manager, session_id)
+
+
+def _ensure_private_dir(path: str) -> None:
+    """Create *path* 0700, refusing a symlink or a directory another user owns.
+
+    The upload root has a fixed name under the shared temp dir, so another
+    local user could pre-create it as a symlink. Mirrors
+    `llm/engine/agent/spill.py::_ensure_root`.
+    """
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    info = os.lstat(path)
+    if not stat.S_ISDIR(info.st_mode) or os.path.islink(path):
+        raise PermissionError(f"Upload dir must be a directory, not a symlink: {path}")
+    if hasattr(os, "getuid") and info.st_uid != os.getuid():
+        raise PermissionError(f"Upload dir must be owned by the current user: {path}")
+    os.chmod(path, 0o700)
+
+
+def _upload_root() -> str:
+    """The directory every web chat upload is written under."""
+    return os.path.join(tempfile.gettempdir(), "zrb_web_chat_uploads")
+
+
+def _is_uploaded_attachment(path: str) -> bool:
+    """True when *path* resolves, symlinks followed, to a file inside the upload root.
+
+    The web endpoint takes attachment paths from the client, so it may only
+    accept files `save_uploaded_attachment` wrote: anything else would let a
+    client read any server file the process can see (images and PDFs) without
+    a tool approval.
+    """
+    root = os.path.realpath(_upload_root())
+    try:
+        resolved = os.path.realpath(path)
+    except ValueError:  # an embedded NUL byte
+        return False
+    return os.path.isfile(resolved) and Path(resolved).is_relative_to(root)
+
+
+def _write_into_dir(directory: str, entry: str, data: bytes) -> None:
+    """Write *data* to *entry* inside *directory*, resolving the name once.
+
+    Writing through a held directory descriptor closes the check-then-open
+    race where the directory is swapped for a symlink; `O_EXCL | O_NOFOLLOW`
+    refuses a planted entry. Windows lacks `dir_fd`/`O_NOFOLLOW` and falls
+    back to `O_EXCL` alone.
+    """
+    binary = getattr(os, "O_BINARY", 0)
+    if os.open not in os.supports_dir_fd or not hasattr(os, "O_NOFOLLOW"):
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | binary
+        fd = os.open(os.path.join(directory, entry), flags, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        return
+    dir_fd = os.open(directory, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY)
+    try:
+        info = os.fstat(dir_fd)
+        if hasattr(os, "getuid") and info.st_uid != os.getuid():
+            raise PermissionError(
+                f"Upload dir must be owned by the current user: {directory}"
+            )
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | binary
+        fd = os.open(entry, flags, 0o600, dir_fd=dir_fd)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+    finally:
+        os.close(dir_fd)
 
 
 async def _get_registered_chat_task(root_group: AnyGroup) -> "AnyTask | None":
@@ -525,112 +634,3 @@ async def _handle_get_session_status(
             "has_pending_approvals": session_manager.has_pending_approvals(session_id),
         }
     )
-
-
-def serve_chat_api(  # noqa: C901 -- closure-inflated factory; radon score <= 4
-    app: "FastAPI",
-    root_group: AnyGroup,
-    web_auth_config: WebAuthConfig,
-) -> None:
-    # lazy: heavy third-party
-    from fastapi import File, Request, UploadFile
-
-    session_manager = ChatSessionManager.get_instance_sync()
-
-    @app.get("/api/v1/chat/sessions")
-    async def list_chat_sessions(
-        request: Request,
-        page: int = 1,
-        limit: int | None = None,
-    ) -> "JSONResponse":
-        if (
-            forbidden := await _require_auth(web_auth_config, root_group, request)
-        ) is not None:
-            return forbidden
-        return await _handle_list_chat_sessions(session_manager, page, limit)
-
-    @app.post("/api/v1/chat/sessions")
-    async def create_chat_session(request: Request) -> "JSONResponse":
-        if (
-            forbidden := await _require_auth(web_auth_config, root_group, request)
-        ) is not None:
-            return forbidden
-        return await _handle_create_chat_session(session_manager, request)
-
-    @app.delete("/api/v1/chat/sessions/{session_id}")
-    async def delete_chat_session(
-        session_id: str,
-        request: Request,
-    ) -> "JSONResponse":
-        if (
-            forbidden := await _require_auth(web_auth_config, root_group, request)
-        ) is not None:
-            return forbidden
-        return await _handle_delete_chat_session(session_manager, session_id)
-
-    @app.get("/api/v1/chat/sessions/{session_id}/messages")
-    async def get_chat_messages(
-        session_id: str,
-        request: Request,
-    ) -> "JSONResponse":
-        if (
-            forbidden := await _require_auth(web_auth_config, root_group, request)
-        ) is not None:
-            return forbidden
-        return await _handle_get_chat_messages(session_manager, session_id)
-
-    @app.post("/api/v1/chat/sessions/{session_id}/attachments")
-    async def upload_chat_attachment(
-        session_id: str,
-        request: Request,
-        file: UploadFile = File(...),
-    ) -> "JSONResponse":
-        if (
-            forbidden := await _require_auth(web_auth_config, root_group, request)
-        ) is not None:
-            return forbidden
-        return await _handle_upload_chat_attachment(session_id, file)
-
-    @app.post("/api/v1/chat/sessions/{session_id}/messages")
-    async def post_chat_message(
-        session_id: str,
-        request: Request,
-    ) -> "JSONResponse":
-        if (
-            forbidden := await _require_auth(web_auth_config, root_group, request)
-        ) is not None:
-            return forbidden
-        return await _handle_post_chat_message(session_manager, session_id, request)
-
-    @app.get("/api/v1/chat/sessions/{session_id}/approval")
-    async def get_pending_approval(
-        session_id: str,
-        request: Request,
-    ) -> "JSONResponse":
-        if (
-            forbidden := await _require_auth(web_auth_config, root_group, request)
-        ) is not None:
-            return forbidden
-        return await _handle_get_pending_approval(session_manager, session_id)
-
-    @app.get("/api/v1/chat/sessions/{session_id}/streaming")
-    async def stream_chat(
-        session_id: str,
-        request: Request,
-    ) -> "SSEStreamResponse":
-        if (
-            forbidden := await _require_auth(web_auth_config, root_group, request)
-        ) is not None:
-            return forbidden  # pyright: ignore[reportReturnType]
-        return await _handle_stream_chat(session_manager, root_group, session_id)
-
-    @app.get("/api/v1/chat/sessions/{session_id}/status")
-    async def get_session_status(
-        session_id: str,
-        request: Request,
-    ) -> "JSONResponse":
-        if (
-            forbidden := await _require_auth(web_auth_config, root_group, request)
-        ) is not None:
-            return forbidden
-        return await _handle_get_session_status(session_manager, session_id)
