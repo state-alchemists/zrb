@@ -109,10 +109,16 @@ class ForkRequest(AbstractCapability[None]):
     an output tool; the fork answers in prose and leaves `tool_choice` on auto,
     because restricting it makes the provider adapter drop tools from the list
     and the cached prefix with them.
+
+    The turn's whole tool list is on the wire, so the side agent can call a tool
+    it does not hold. pydantic-ai refuses the call as an unknown tool before it
+    runs and asks again; *reminder* is added to that refusal, so the retry is
+    told again which tools it may use and what its one task is.
     """
 
-    def __init__(self, snapshot: RequestSnapshot) -> None:
+    def __init__(self, snapshot: RequestSnapshot, reminder: str = "") -> None:
         self._snapshot = snapshot
+        self._reminder = reminder
 
     async def prepare_model_request(
         self,
@@ -125,7 +131,7 @@ class ForkRequest(AbstractCapability[None]):
             messages=[
                 *snapshot.conversation,
                 *_answer_open_calls(snapshot),
-                *request_context.messages,
+                *_with_reminder(request_context.messages, self._reminder),
             ],
             model_settings=snapshot.model_settings,
             model_request_parameters=replace(
@@ -138,6 +144,42 @@ class ForkRequest(AbstractCapability[None]):
 # the turn the way the turn's own history records it.
 _OUTPUT_CALL_ANSWER = "Final result processed."
 _OPEN_CALL_ANSWER = "Not run: the turn ended before this call's result was read."
+
+
+def _with_reminder(messages: list[ModelMessage], reminder: str) -> list[ModelMessage]:
+    """*messages* with *reminder* after every refusal of an unknown tool.
+
+    Copies, never edits: the agent's own history keeps pydantic-ai's words.
+    """
+    if not reminder:
+        return messages
+    return [
+        (
+            replace(
+                message,
+                parts=[_reminded(part, reminder) for part in message.parts],
+            )
+            if isinstance(message, ModelRequest)
+            else message
+        )
+        for message in messages
+    ]
+
+
+def _reminded(part: object, reminder: str) -> object:
+    """*part* with *reminder* appended when it refuses an unknown tool.
+
+    pydantic-ai answers such a call with a retried tool return whose cause is
+    `unknown_tool`, before anything runs.
+    """
+    if (
+        isinstance(part, ToolReturnPart)
+        and part.retry is not None
+        and part.retry.cause == "unknown_tool"
+        and isinstance(part.content, str)
+    ):
+        return replace(part, content=f"{part.content} {reminder}")
+    return part
 
 
 def _answer_open_calls(snapshot: RequestSnapshot) -> list[ModelMessage]:
@@ -164,19 +206,31 @@ def _answer_open_calls(snapshot: RequestSnapshot) -> list[ModelMessage]:
 
 
 def describe_fork_mismatch(
-    snapshot: RequestSnapshot | None, model_name: str | None
+    snapshot: RequestSnapshot | None, model: str | Model | None
 ) -> str | None:
-    """Why *snapshot* cannot be forked for a side agent on *model_name*, or None.
+    """Why *snapshot* cannot be forked for a side agent on *model*, or None.
 
-    *model_name* None means the side agent has no model of its own and would
-    inherit the turn's. A cache belongs to one model, so a side agent configured
-    with another one gains nothing from forking and keeps its own request.
+    *model* None means the side agent has no model of its own and would inherit
+    the turn's. A cache belongs to one model, so a side agent configured with
+    another one gains nothing from forking and keeps its own request. A model
+    given by name is compared without its provider prefix (`ollama:qwen3` serves
+    `qwen3`); a name read wrong only costs the fork, never a wrong request.
     """
     if snapshot is None:
         return "no request was recorded for this turn"
-    if model_name and model_name != snapshot.model_name:
-        return f"the side agent runs on {model_name}, the turn on {snapshot.model_name}"
+    name = _served_name(model)
+    if name and name != snapshot.model_name:
+        return f"the side agent runs on {name}, the turn on {snapshot.model_name}"
     return None
+
+
+def _served_name(model: str | Model | None) -> str:
+    """The name the provider serves *model* under, or "" for no model."""
+    if model is None:
+        return ""
+    if isinstance(model, str):
+        return model.partition(":")[2] or model
+    return _unwrapped(model).model_name
 
 
 def _unwrapped(model: Model) -> Model:

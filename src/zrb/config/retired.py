@@ -5,6 +5,12 @@ replacement settings omit the environment prefix.
 """
 
 RETIRED_SETTINGS: dict[str, str] = {
+    # After 4.17.1: the finish judge forks the turn it judges, reading the conversation
+    # from the provider's cache, and a cache belongs to one model: the judge
+    # runs on the turn's model with the turn's settings.
+    "LLM_FINISH_NUDGE_MODEL": "nothing: the judge runs on the turn's model",
+    "LLM_HOOK_FINISH_NUDGE_MODEL": "nothing: the judge runs on the turn's model",
+    "LLM_HOOK_FINISH_NUDGE_THINKING": "nothing: the judge forks the turn's settings",
     # 4.0.0: the deprecated aliases are gone. Every row in this block was read
     # until this major, with one warning naming the new setting. A rename now
     # happens inside a major, and the old name is retired at the next one.
@@ -48,7 +54,7 @@ RETIRED_SETTINGS: dict[str, str] = {
     # reads the turn rather than a diff of it, so the per-turn snapshot and the
     # snapshot-only knob are gone, and one nudge per turn replaced the round cap.
     "LLM_SELF_REVIEW_ENABLED": "LLM_FINISH_NUDGE_ENABLED",
-    "LLM_SELF_REVIEW_MODEL": "LLM_FINISH_NUDGE_MODEL",
+    "LLM_SELF_REVIEW_MODEL": "nothing: the judge runs on the turn's model",
     "LLM_SELF_REVIEW_TIMEOUT": "LLM_FINISH_NUDGE_TIMEOUT",
     "LLM_SELF_REVIEW_MAX_TRACKED_TURNS": "LLM_FINISH_NUDGE_MAX_TRACKED_TURNS",
     "LLM_SELF_REVIEW_MAX_ROUNDS": "nothing: a turn is nudged once",

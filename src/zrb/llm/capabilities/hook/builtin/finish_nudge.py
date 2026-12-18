@@ -1,9 +1,10 @@
 """The built-in finish-nudge gate: a synchronous Stop hook, on by default.
 
-It asks the question an author is the worst judge of: did this turn finish the
-job? A fresh-context judge reads what the user asked, the answer given, and a
-digest of what the turn actually did, then answers `done`, `unfinished` or
-`not-mine`. `unfinished` blocks the Stop once, naming the missing step.
+It asks one question: did this turn finish the job? The judge continues the
+turn's last request on the turn's own model, so it reads the conversation from
+the provider's cache with every tool result whole, is told which message began
+the turn, and answers `done`, `unfinished` or `not-mine`. `unfinished` blocks
+the Stop once, naming the missing step.
 
 The decision is the judge's alone: a regex reads English only and matches only
 the shapes someone listed, while one judge reading the turn costs more and
@@ -15,9 +16,7 @@ import dataclasses
 import re
 import time
 from collections import OrderedDict
-from typing import TYPE_CHECKING, Literal
-
-from pydantic import BaseModel, field_validator
+from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.agent_hook_registry import get_agent_hook_builder
@@ -45,6 +44,7 @@ from zrb.llm.contracts.shared.prompt_text import get_prompt
 
 if TYPE_CHECKING:
     from zrb.llm.capabilities.hook.manager import HookManager
+    from zrb.llm.contracts.shared.request_fork import RequestSnapshot
     from zrb.llm.engine.agent.types import ToolCallPart
 
 _NAME = "finish-nudge"
@@ -58,42 +58,8 @@ _BLOCK_PREFIX = (
     "named below, then give your complete final answer again — it replaces the "
     "previous one."
 )
+#: The words `_verdict` reads off the judge's closing line.
 _VERDICTS = ("done", "unfinished", "not-mine")
-"""The words `_verdict` matches. Kept beside the schema below rather than read
-out of it: the reader is what a text answer goes through, and a hook that names
-no shape never builds the model at all."""
-
-
-class FinishVerdict(BaseModel):
-    """The judge's answer, shaped by the model call rather than read out of prose.
-
-    A judge answering in prose sometimes spends two thousand tokens on what it
-    saw and never says the word; asked for a shape, the same model answers in
-    one. The shape is the point: a reply that does not fit it is a failed call
-    the gate can see, not prose it has to guess at.
-    """
-
-    #: The words are written out because a schema has to be literal to be
-    #: generated; `test_the_shape_names_the_words_the_gate_reads` holds them to
-    #: `_VERDICTS`, so the reader and the schema cannot name different words.
-    verdict: Literal["done", "unfinished", "not-mine"]
-    """The three words above and no fourth: the gate is built on them, so a
-    fourth word would be one nothing downstream reads."""
-
-    detail: str = ""
-    """What is missing, or why the turn is not the gate's, in one sentence."""
-
-    @field_validator("verdict", mode="before")
-    @classmethod
-    def _as_the_word_asked_for(cls, value: object) -> object:
-        """`Unfinished.` and ` unfinished ` are the word the prompt asked for.
-
-        The text path already reads through emphasis and a trailing full stop,
-        so a model that answers in shape should not fail where prose passes.
-        """
-        if isinstance(value, str):
-            return value.strip().strip(".*`_ ").lower()
-        return value
 
 
 def register_finish_nudge_hook(manager: "HookManager") -> None:
@@ -302,32 +268,17 @@ def _goal_block_reason(goal: Goal) -> str:
     )
 
 
-def _shaped_report(result: HookResult) -> str:
-    """The judge's answer as the one line `_verdict` reads.
+def create_finish_nudge_hook_config(fork: "RequestSnapshot") -> AgentHookConfig:
+    """The judge's config: read-only tools, an auto-approved run, the turn forked.
 
-    A shaped answer is not prose, so it is written back as the line a text
-    answer would have been — the verdict, then the detail behind it. Everything
-    downstream reads one shape: `_verdict`, the block reason, and the tests.
+    The judge continues the turn's last request: it reads the conversation from
+    the provider's cache, under the turn's own tool list and model, and answers
+    its word in text, because an output tool would change that list.
     """
-    shape = result.modifications
-    verdict = shape.get("verdict") if isinstance(shape, dict) else None
-    if not isinstance(verdict, str) or not verdict:
-        return result.output or ""
-    detail = shape.get("detail")
-    detail_text = detail.strip() if isinstance(detail, str) else ""
-    return f"{verdict} — {detail_text}" if detail_text else verdict
-
-
-def create_finish_nudge_hook_config() -> AgentHookConfig:
-    """The judge's config: read-only tools, an auto-approved run, a shaped word."""
     return AgentHookConfig(
         system_prompt=get_prompt("finish_nudge"),
         tools=_JUDGE_TOOLS,
-        # The name is how a deployment reaches this judge's own model and
-        # thinking keys (`LLM_HOOK_FINISH_NUDGE_MODEL`, `..._THINKING`); the
-        # model below is what they fall back to.
         name=_NAME,
-        model=CFG.LLM_FINISH_NUDGE_MODEL or None,
         # A hook has no approval channel: a deferred `Read` would judge
         # nothing. Its tool list is fixed to three read-only tools above.
         auto_approve=True,
@@ -335,10 +286,7 @@ def create_finish_nudge_hook_config() -> AgentHookConfig:
         # its turn could write, so a `Read` that checks the claim lands and a
         # read of the machine behind it does not.
         read_paths=resolved_writable_roots(get_effective_sandbox_policy()),
-        # The verdict is one of three words, so it arrives as one: a reply that
-        # does not fit the shape is asked for again rather than read as prose
-        # nothing can parse.
-        output_type=FinishVerdict,
+        fork=fork,
     )
 
 
@@ -350,10 +298,11 @@ async def _judge(context: HookContext, payload: dict[str, object]) -> str | None
             "Finish-nudge skipped: zrb.llm.engine.agent was never imported in this process."
         )
         return None
+    fork = _turn_request_to_fork(payload)
     request = _create_request(payload)
-    if not request:
+    if fork is None or not request:
         return None
-    judge = builder(create_finish_nudge_hook_config(), _NAME)
+    judge = builder(create_finish_nudge_hook_config(fork), _NAME)
     deadline = time.monotonic() + CFG.LLM_FINISH_NUDGE_TIMEOUT
     try:
         result = await asyncio.wait_for(
@@ -369,41 +318,23 @@ async def _judge(context: HookContext, payload: dict[str, object]) -> str | None
     if not result.success:
         CFG.LOGGER.warning(f"Finish-nudge failed, not blocking: {result.output}")
         return None
-    return _shaped_report(result)
+    return result.output or ""
 
 
-def _final_text(turn: object) -> str:
-    """The turn's last assistant answer, or "" when it has none.
+def _turn_request_to_fork(payload: dict[str, object]) -> "RequestSnapshot | None":
+    """The turn's last request, or None when the turn recorded none.
 
-    Includes both text parts and a stored `final_result` call so preamble prose
-    beside an output call never masks the structured answer itself.
+    A turn that sent no request has no conversation to judge, so the gate
+    passes it.
     """
-    from zrb.llm.contracts.util.spoken_reply import (  # lazy: zrb internal (heavy via transitive)
-        OUTPUT_TOOL_NAME,
-        describe_output_call,
-    )
-    from zrb.llm.engine.agent.types import (  # lazy: zrb internal (heavy via transitive)
-        ModelResponse,
-        TextPart,
-        ToolCallPart,
-    )
+    # lazy: heavy third-party — the snapshot type loads pydantic-ai.
+    from zrb.llm.contracts.shared.request_fork import RequestSnapshot
 
-    if not isinstance(turn, (list, tuple)):
-        return ""
-    for message in reversed(turn):
-        if not isinstance(message, ModelResponse):
-            continue
-        texts: list[str] = []
-        for part in getattr(message, "parts", []):
-            if isinstance(part, TextPart) and isinstance(part.content, str):
-                texts.append(part.content)
-            elif (
-                isinstance(part, ToolCallPart)
-                and getattr(part, "tool_name", None) == OUTPUT_TOOL_NAME
-            ):
-                texts.append(describe_output_call(part.args, OUTPUT_TOOL_NAME))
-        return "\n".join(texts).strip()
-    return ""
+    snapshot = payload.get("last_request")
+    if not isinstance(snapshot, RequestSnapshot):
+        CFG.LOGGER.debug("Finish-nudge skipped: the turn recorded no request.")
+        return None
+    return snapshot
 
 
 # A user-prompt part the system wrote: zrb's own `[SYSTEM ...]` markers, and the
@@ -455,18 +386,30 @@ def _system_notes_beside_user_text(turn: object) -> str:
 
 
 def _create_request(payload: dict[str, object]) -> str:
-    """What the judge reads: the job, the answer, and what the turn did."""
-    turn = payload.get("turn")
-    asked = _last_user_text(turn)
+    """What the judge reads below the turn: where the job starts, and what
+    the conversation does not show.
+
+    The answer and the tool calls are already above it, whole, so they are not
+    repeated. The job is: a long conversation holds many asks, and the judge
+    must know which one the turn was answering.
+    """
+    asked = _last_user_text(payload.get("turn"))
     if not asked:
         return ""
-    answer = _final_text(turn) or str(payload.get("output") or "")
-    calls = _tool_digest(turn)
-    digest = "\n".join(calls) if calls else "No tool was called this turn."
     changed = _changed_paths(payload.get("changed_paths"))
+    return (
+        f"The turn to judge began with this message:\n\n{asked}\n\n"
+        f"{_notes_and_goal(payload)}"
+        f"Files written through the file tools: {changed or 'none'}"
+    )
+
+
+def _notes_and_goal(payload: dict[str, object]) -> str:
+    """The system notes beside the ask and the goal the turn is held to, as
+    sections ending in a blank line, or "" when there are neither."""
     goal = _open_goal_for_judge(payload)
     goal_section = f"The goal this turn is held to:\n\n{goal}\n\n" if goal else ""
-    notes = _system_notes_beside_user_text(turn)
+    notes = _system_notes_beside_user_text(payload.get("turn"))
     notes_section = (
         "A system note arrived in the same message. The user did not write it, "
         "and the job is what the user asked, not the note's errand:\n\n"
@@ -474,14 +417,7 @@ def _create_request(payload: dict[str, object]) -> str:
         if notes
         else ""
     )
-    return (
-        f"The user asked:\n\n{asked}\n\n"
-        f"{notes_section}"
-        f"{goal_section}"
-        f"The assistant's final answer:\n\n{answer}\n\n"
-        f"What the turn did ({len(calls)} tool calls):\n\n{digest}\n\n"
-        f"Files written through the file tools: {changed or 'none'}"
-    )
+    return f"{notes_section}{goal_section}"
 
 
 def _open_goal_for_judge(payload: dict[str, object]) -> str:
@@ -621,59 +557,6 @@ def _changed_paths(paths: object) -> str:
     if not isinstance(paths, (list, tuple)):
         return ""
     return ", ".join(path for path in paths if isinstance(path, str))
-
-
-def _tool_digest(turn: object) -> list[str]:
-    """One line per tool call in the turn, with its return when there is one."""
-    from zrb.llm.engine.agent.types import (  # lazy: zrb internal (heavy via transitive)
-        ModelRequest,
-        ModelResponse,
-        ToolCallPart,
-        ToolReturnPart,
-    )
-
-    if not isinstance(turn, (list, tuple)):
-        return []
-    lines: list[str] = []
-    positions: dict[str, int] = {}
-    for message in turn:
-        if isinstance(message, ModelResponse):
-            for part in getattr(message, "parts", []):
-                if isinstance(part, ToolCallPart):
-                    positions[part.tool_call_id or ""] = len(lines)
-                    lines.append(f"- {part.tool_name}({_args_hint(part)})")
-        elif isinstance(message, ModelRequest):
-            for part in getattr(message, "parts", []):
-                if not isinstance(part, ToolReturnPart):
-                    continue
-                position = positions.get(part.tool_call_id or "")
-                if position is not None:
-                    lines[position] += f" -> {_return_hint(part)}"
-    return lines
-
-
-def _args_hint(part: "ToolCallPart") -> str:
-    """The first few arguments of a call, short enough for one line."""
-    try:
-        args = part.args_as_dict()
-    except (ValueError, AttributeError):
-        return "?"
-    return ", ".join(
-        f"{name}={_short(value)}" for name, value in list(args.items())[:3]
-    )
-
-
-def _return_hint(part: object) -> str:
-    """What a call returned: its first line, marked when it failed."""
-    failed = str(getattr(part, "outcome", "")).lower() in ("failed", "failure")
-    text = _short(getattr(part, "content", ""), 120)
-    return f"error: {text}" if failed else text
-
-
-def _short(value: object, limit: int = 60) -> str:
-    """*value* on one line, cut to *limit* characters."""
-    text = " ".join(str(value).split())
-    return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
 #: A label a judge puts in front of its verdict. The prompt asks for the word

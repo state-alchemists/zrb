@@ -78,6 +78,7 @@ def create_agent_hook(config: AgentHookConfig, name: str = "") -> HookCallable:
             output_type=config.output_type,
             read_paths=config.read_paths,
             hook_name=name,
+            fork=config.fork,
         )
 
     return agent_hook

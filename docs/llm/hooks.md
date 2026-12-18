@@ -324,14 +324,12 @@ A hook file can still name its own cut, and it is the only way to reach a hook z
 
 ### The model and thinking a hook runs with
 
-Every built-in hook that builds an agent runs on a model chosen for the whole deployment — the small model, or for the finish judge `ZRB_LLM_FINISH_NUDGE_MODEL`, else the run's own — with the global `ZRB_LLM_THINKING`. A deployment can give one of them a model or a thinking level of its own, because the hooks differ in what they cost and in how they behave: the memory reviewer is a large share of a deployment's spend, and a cheaper model for it alone should not move every other small-model caller.
+Every built-in hook that builds an agent, apart from the finish judge, runs on a model chosen for the whole deployment — the small model, else the run's own — with the global `ZRB_LLM_THINKING`. The finish judge forks the turn, so it runs on the turn's model with the turn's settings and has no keys here. A deployment can give one of them a model or a thinking level of its own, because the hooks differ in what they cost and in how they behave: the memory reviewer is a large share of a deployment's spend, and a cheaper model for it alone should not move every other small-model caller.
 
 | Setting | What it moves |
 | --- | --- |
 | `ZRB_LLM_HOOK_MEMORY_REVIEWER_MODEL` | The reviewer's model, alone |
 | `ZRB_LLM_HOOK_MEMORY_REVIEWER_THINKING` | The reviewer's thinking, alone |
-| `ZRB_LLM_HOOK_FINISH_NUDGE_MODEL` | The finish judge's model, alone |
-| `ZRB_LLM_HOOK_FINISH_NUDGE_THINKING` | The finish judge's thinking, alone |
 | `ZRB_LLM_HOOK_MEMORY_WEEK_MODEL` | The week note's model, alone |
 | `ZRB_LLM_HOOK_MEMORY_WEEK_THINKING` | The week note's thinking, alone |
 | `ZRB_LLM_HOOK_MEMORY_REVIEWER_TIMEOUT` | Seconds the reviewer may run, default `90` |
@@ -340,7 +338,7 @@ Every built-in hook that builds an agent runs on a model chosen for the whole de
 A model key is a model string such as `ollama:mimo-v2.6-flash`; a thinking key is spelled like `ZRB_LLM_THINKING`. An empty or unset key means unset, and the hook falls back. The order, for each setting:
 
 1. The hook's own key.
-2. The value the hook's config carries: for a built-in's model that is the small model (or `ZRB_LLM_FINISH_NUDGE_MODEL` for the judge); for a hook file, the `model` and `thinking` fields above.
+2. The value the hook's config carries: for a built-in's model that is the small model; for a hook file, the `model` and `thinking` fields above.
 3. Nothing: the model is the current run's, else `ZRB_LLM_MODEL`, and thinking is whatever `ZRB_LLM_THINKING` says.
 
 The deployment's key beats the value the hook ships with, because a built-in's model is computed from other settings rather than chosen. The memory-event-log and memory-interrupt-log hooks call no model and have no keys, and neither does memory-recall. A hook file's own hook has no declared key either: it sets `model` and `thinking` in its file.
@@ -440,7 +438,7 @@ How an agent-type hook like this one is wired internally is traced in [LLM Chat 
 
 On by default; `ZRB_LLM_FINISH_NUDGE_ENABLED=off` turns it off. It asks the question the author of a turn is the worst judge of — did this turn finish the job? — because a turn that ends by announcing the work instead of doing it is the failure the prompt alone does not prevent.
 
-- **One judge, and no phrase list.** A fresh-context agent reads what the user asked, the answer given, one line per tool call — its first three arguments cut to 60 characters each, its return to 120 — and the paths the turn wrote through the file tools. It ends with `done`, `unfinished` or `not-mine`. It reads no phrases, so a turn written in Indonesian, Spanish or anything else is judged on the same question.
+- **One judge, and no phrase list.** The judge continues the turn's last request on the turn's model: the conversation, tool results whole, is read from the provider's cache, and below it the judge is told which message started the turn, the paths the turn wrote through the file tools, and its task. It may call only `Read`, `Grep` and `Glob`; the turn's other tools are on the wire for the cache's sake, and a call to one is refused before it runs, with a reminder of the three tools it may call and of its one task. Its reply ends with a line holding `done`, `unfinished` or `not-mine`. A turn that recorded no request is not judged. It reads no phrases, so a turn written in Indonesian, Spanish or anything else is judged on the same question.
 - **What each verdict does.** `unfinished` blocks the Stop once, and the finding becomes the agent's next prompt: take the named step, then give the complete final answer again. `done` and `not-mine` let the turn end — `not-mine` covers the question answered and the question asked, so a turn that was only ever going to wait on a person is never nudged.
 - **The block says whose voice it is.** Its text opens with `[SYSTEM FINISH-NUDGE]`, the same `[SYSTEM …]` family as a refused call's `[SYSTEM SUGGESTION]`, because it arrives as the turn's next *user* prompt. Both prompts that read it say a `[SYSTEM …]` message comes from the system: acted on, never reported, never filed as the user's words. The prefix authenticates nothing by itself, so both scope it to a message that *continues a turn already running* — the shape this gate produces, and not the shape a prompt typed into a new turn has.
 - **The goal it closed is still shown.** A turn that calls `UpdateGoal` ends the goal's hold and the judge runs; it reads that goal's objective and `done_when` from the turn's own call, so the verdict compares against the contract the answer claims to meet rather than the answer's account of it.
@@ -452,9 +450,6 @@ On by default; `ZRB_LLM_FINISH_NUDGE_ENABLED=off` turns it off. It asks the ques
 |---------|---------|--------|
 | `ZRB_LLM_FINISH_NUDGE_TIMEOUT` | `45` (seconds) | Bounds one judge run; on expiry the judge is cancelled, model request included, and the turn ends unjudged |
 | `ZRB_LLM_FINISH_NUDGE_MAX_TRACKED_TURNS` | `64` | Turns whose nudge is remembered at once; the oldest past it are dropped |
-| `ZRB_LLM_FINISH_NUDGE_MODEL` | empty | The judge's model (empty uses the run's own). A different model shares fewer of the author's blind spots |
-| `ZRB_LLM_HOOK_FINISH_NUDGE_MODEL` | empty | The judge's model, and it wins over `ZRB_LLM_FINISH_NUDGE_MODEL`; see [the model and thinking a hook runs with](#the-model-and-thinking-a-hook-runs-with) |
-| `ZRB_LLM_HOOK_FINISH_NUDGE_THINKING` | empty | The judge's thinking (empty uses `ZRB_LLM_THINKING`) |
 
 ---
 

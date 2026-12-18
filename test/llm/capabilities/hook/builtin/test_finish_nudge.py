@@ -16,7 +16,6 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
-from zrb.llm.capabilities.hook.builtin.finish_nudge import FinishVerdict
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.contracts.shared.ambient_state import set_current_tool_session
 from zrb.llm.contracts.shared.goal_store import goal_manager
@@ -58,7 +57,8 @@ def _wrote(path="a.py") -> list:
 async def test_a_finished_turn_is_left_alone_and_the_judge_reads_the_job(
     gate, stop, blocked
 ):
-    """The judge is handed the job, the answer and what the turn did."""
+    """The judge is told where the job began and what the turn wrote; the
+    answer and the calls it reads in the conversation it forks."""
     with gate(report="done") as (seen, _):
         manager = HookManager(search_dirs=[])
         turn = [_asked(), *_wrote(), _said("The parser is fixed.")]
@@ -67,8 +67,6 @@ async def test_a_finished_turn_is_left_alone_and_the_judge_reads_the_job(
     assert seen, "the judge ran"
     request = seen[0].event_data
     assert "Fix the parser and run its tests." in request
-    assert "The parser is fixed." in request
-    assert "Write(path=a.py)" in request
     assert "Files written through the file tools: a.py" in request
     assert blocked(results) == []
 
@@ -212,57 +210,6 @@ async def test_the_gate_is_registered_by_the_manager_only_while_it_is_on(
 
     assert blocked(off) == []
     assert len(blocked(on)) == 1
-
-
-@pytest.mark.asyncio
-async def test_preamble_text_beside_final_result_does_not_mask_the_call(
-    gate, stop, blocked
-):
-    """When a response carries preamble text alongside `final_result`, the judge
-    still receives the `final_result(...)` call rather than only the preamble."""
-    with gate(report="done") as (seen, _):
-        manager = HookManager(search_dirs=[])
-        turn = [
-            _asked("Check the build."),
-            ModelResponse(
-                parts=[
-                    TextPart(content="Wrapping up."),
-                    ToolCallPart(
-                        tool_name="final_result",
-                        args={
-                            "spoken": "All green.",
-                            "body": "12 passed.",
-                            "emotion": "happy",
-                        },
-                        tool_call_id="f1",
-                    ),
-                ]
-            ),
-            ModelRequest(
-                parts=[
-                    ToolReturnPart(
-                        tool_name="final_result",
-                        content="Final result processed.",
-                        tool_call_id="f1",
-                    )
-                ]
-            ),
-        ]
-        results = await stop(
-            manager,
-            turn=turn,
-            output='final_result({"spoken": "All green.", "body": "12 passed.", "emotion": "happy"})',
-            turn_id="t-voice",
-        )
-
-    assert seen, "the judge ran"
-    request = seen[0].event_data
-    assert "Wrapping up." in request
-    assert (
-        'final_result({"spoken": "All green.", "body": "12 passed.", "emotion": "happy"})'
-        in request
-    )
-    assert blocked(results) == []
 
 
 @pytest.mark.asyncio
@@ -442,15 +389,3 @@ async def test_a_labelled_verdict_still_blocks_the_turn(gate, stop, blocked):
     reasons = [result.reason for result in blocked(results)]
     assert len(reasons) == 1
     assert "the parser tests were never run" in reasons[0]
-
-
-@pytest.mark.asyncio
-async def test_the_judge_is_asked_for_a_shaped_verdict(gate, stop, blocked):
-    """The gate asks through a schema, so a reply that does not fit it is a
-    failed call the gate can see — not prose it has to guess at."""
-    configs: list = []
-    with gate(report="done", configs=configs) as (seen, _):
-        manager = HookManager(search_dirs=[])
-        await stop(manager, turn=[_asked(), _said("All green.")], turn_id="t1")
-
-    assert configs[0].output_type is FinishVerdict

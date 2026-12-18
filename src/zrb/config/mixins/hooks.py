@@ -161,12 +161,6 @@ class HooksMixin:
         parse_positive_int, doc=_PER_HOOK_TIMEOUT_DOC + "Default: 90."
     )
 
-    LLM_HOOK_FINISH_NUDGE_MODEL = EnvField(str, nullable=True, doc=_PER_HOOK_MODEL_DOC)
-
-    LLM_HOOK_FINISH_NUDGE_THINKING = EnvField(
-        parse_thinking_level, nullable=True, doc=_PER_HOOK_THINKING_DOC
-    )
-
     LLM_HOOK_MEMORY_WEEK_MODEL = EnvField(str, nullable=True, doc=_PER_HOOK_MODEL_DOC)
 
     LLM_HOOK_MEMORY_WEEK_THINKING = EnvField(

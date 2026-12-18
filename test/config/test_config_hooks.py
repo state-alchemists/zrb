@@ -5,7 +5,7 @@ import pytest
 
 from zrb.config.config import Config
 
-_HOOKS = ["MEMORY_REVIEWER", "FINISH_NUDGE", "MEMORY_WEEK"]
+_HOOKS = ["MEMORY_REVIEWER", "MEMORY_WEEK"]
 
 
 @pytest.mark.parametrize("hook", _HOOKS)
