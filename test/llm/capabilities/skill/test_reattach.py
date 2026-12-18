@@ -324,7 +324,9 @@ def test_a_history_without_skills_logs_nothing(caplog):
 
 
 @pytest.mark.asyncio
-async def test_compaction_keeps_the_skill_body_in_the_history(tmp_path, monkeypatch):
+async def test_compaction_keeps_the_skill_body_in_the_history(
+    tmp_path, monkeypatch, forked_summary
+):
     """End to end: the block is gone from the replaced messages, so the body
     has to come back by another route."""
     from unittest.mock import AsyncMock, MagicMock

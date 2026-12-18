@@ -23,6 +23,9 @@ Imported only where a request is recorded or forked: it loads pydantic-ai.
 
 from __future__ import annotations
 
+import threading
+from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from pydantic_ai import RunContext
@@ -46,6 +49,11 @@ class RequestSnapshot:
     `messages` are the request's messages after every history processor and
     request-only rewrite, so a fork resends exactly what the provider cached.
     `parameters` carry the instructions and the tool definitions.
+
+    `answers` are the results a history holds for calls the response made, when
+    the turn ran them and ended before sending them (a cancel, a failed next
+    request). `find_request_for` fills them in; a fork sends them after the
+    response, so the side agent reads what the tools returned.
     """
 
     model: Model
@@ -53,6 +61,7 @@ class RequestSnapshot:
     response: ModelResponse
     model_settings: ModelSettings | None
     parameters: ModelRequestParameters
+    answers: tuple[ToolReturnPart, ...] = ()
 
     @property
     def model_name(self) -> str:
@@ -186,10 +195,14 @@ def _answer_open_calls(snapshot: RequestSnapshot) -> list[ModelMessage]:
     """A request answering every tool call in *snapshot*'s response, if any.
 
     A turn in reply mode ends on an output tool call, and a failed turn may end
-    on any call: either leaves a call the side agent's prompt cannot follow.
+    on any call: either leaves a call the side agent's prompt cannot follow. A
+    call the history already answered gets that answer, as the tool returned
+    it; only a call nothing answered gets a stand-in, so no call is answered
+    twice.
     """
     output_names = {tool.name for tool in snapshot.parameters.output_tools}
-    answers = [
+    answered = {part.tool_call_id for part in snapshot.answers}
+    answers = [*snapshot.answers] + [
         ToolReturnPart(
             tool_name=part.tool_name,
             content=(
@@ -200,7 +213,7 @@ def _answer_open_calls(snapshot: RequestSnapshot) -> list[ModelMessage]:
             tool_call_id=part.tool_call_id,
         )
         for part in snapshot.response.parts
-        if isinstance(part, ToolCallPart)
+        if isinstance(part, ToolCallPart) and part.tool_call_id not in answered
     ]
     return [ModelRequest(parts=answers)] if answers else []
 
@@ -231,6 +244,69 @@ def _served_name(model: str | Model | None) -> str:
     if isinstance(model, str):
         return model.partition(":")[2] or model
     return _unwrapped(model).model_name
+
+
+# Enough for the conversations one process holds at once — a chat, its
+# sub-agents, a hook's own run — and small enough that what it keeps alive is a
+# handful of requests.
+_REMEMBERED_REQUESTS = 8
+_remembered: deque[RequestSnapshot] = deque(maxlen=_REMEMBERED_REQUESTS)
+_remembered_lock = threading.Lock()
+
+
+def remember_request(snapshot: RequestSnapshot) -> None:
+    """Keep *snapshot* for a side agent that runs after its turn has ended.
+
+    The summarizer compacts at the start of the next turn, when the turn that
+    sent the request is gone; it finds the request again by the history it
+    continues (`find_request_for`).
+    """
+    with _remembered_lock:
+        _remembered.append(snapshot)
+
+
+def find_request_for(messages: Sequence[ModelMessage]) -> RequestSnapshot | None:
+    """The remembered request whose conversation *messages* continue, or None.
+
+    Matched by value, not by session: a history whose leading messages equal a
+    request's messages and its response is that conversation, whoever holds it.
+    What may follow is only the results of calls the response made, each call
+    answered at most once; the snapshot returned carries them as `answers`. A
+    history with anything else after it has moved on, and the newest such
+    snapshot does not describe it.
+    """
+    with _remembered_lock:
+        candidates = list(reversed(_remembered))
+    for snapshot in candidates:
+        conversation = snapshot.conversation
+        if len(messages) < len(conversation):
+            continue
+        answers = _answers_to(snapshot.response, messages[len(conversation) :])
+        if answers is not None and list(messages[: len(conversation)]) == list(
+            conversation
+        ):
+            return replace(snapshot, answers=answers) if answers else snapshot
+    return None
+
+
+def _answers_to(
+    response: ModelResponse, rest: Sequence[ModelMessage]
+) -> tuple[ToolReturnPart, ...] | None:
+    """The tool results in *rest*, or None when *rest* is more than results to
+    *response*'s calls, one each."""
+    calls = {
+        part.tool_call_id for part in response.parts if isinstance(part, ToolCallPart)
+    }
+    answers: list[ToolReturnPart] = []
+    for message in rest:
+        if not isinstance(message, ModelRequest):
+            return None
+        for part in message.parts:
+            if not isinstance(part, ToolReturnPart) or part.tool_call_id not in calls:
+                return None
+            calls.discard(part.tool_call_id)
+            answers.append(part)
+    return tuple(answers)
 
 
 def _unwrapped(model: Model) -> Model:

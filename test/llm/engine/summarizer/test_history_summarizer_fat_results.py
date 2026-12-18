@@ -266,7 +266,7 @@ async def test_summarize_history_with_multiple_snapshots():
 
     with patch("zrb.llm.contracts.config.limiter.is_turn_start", return_value=True):
         with patch(
-            "zrb.llm.engine.summarizer.history_summarizer.summary_fitting.chunk_and_summarize",
+            "zrb.llm.engine.summarizer.history_summarizer.summary_fitting.write_forked_summary",
             return_value="<state_snapshot>1</state_snapshot> <state_snapshot>2</state_snapshot>",
         ):
             new_history = await summarize_history(
@@ -299,7 +299,7 @@ async def test_summarize_history_bakes_journal_index_into_summary():
     with (
         patch("zrb.llm.contracts.config.limiter.is_turn_start", return_value=True),
         patch(
-            "zrb.llm.engine.summarizer.history_summarizer.summary_fitting.chunk_and_summarize",
+            "zrb.llm.engine.summarizer.history_summarizer.summary_fitting.write_forked_summary",
             return_value="old conversation summary",
         ),
         patch(
@@ -331,7 +331,7 @@ async def test_summarize_history_without_journal_index_is_unaffected():
     with (
         patch("zrb.llm.contracts.config.limiter.is_turn_start", return_value=True),
         patch(
-            "zrb.llm.engine.summarizer.history_summarizer.summary_fitting.chunk_and_summarize",
+            "zrb.llm.engine.summarizer.history_summarizer.summary_fitting.write_forked_summary",
             return_value="old conversation summary",
         ),
         patch(

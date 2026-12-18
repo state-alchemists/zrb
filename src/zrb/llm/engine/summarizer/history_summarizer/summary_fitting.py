@@ -15,11 +15,8 @@ from zrb.llm.contracts.config.model_resolver import resolve_configured_small_mod
 from zrb.llm.contracts.shared.usage_log import (
     UsageTotals,
 )
-from zrb.llm.engine.summarizer.chunk_processor import (
-    chunk_and_summarize,
-    consolidate_summaries,
-)
 from zrb.llm.engine.summarizer.text_summarizer import (
+    summarize_by_fork,
     summarize_short_text,
     summarize_text_plain,
 )
@@ -32,6 +29,7 @@ from zrb.util.markdown import create_markdown_section
 if TYPE_CHECKING:
     from pydantic_ai import Agent
 
+    from zrb.llm.contracts.shared.request_fork import RequestSnapshot
     from zrb.llm.engine.agent.types import ModelMessage
 else:
     ModelMessage = Any
@@ -119,9 +117,15 @@ class _FittedSummary:
         )
 
 
+async def write_forked_summary(
+    fork: "RequestSnapshot", summarizer_agent: Any, spent: "UsageTotals | None"
+) -> str:
+    """The summary *fork* continues into, on the summarizer's model."""
+    return await summarize_by_fork(fork, summarizer_agent.model, spent)
+
+
 async def _build_summary_parts(
-    to_summarize: list[Any],
-    to_keep: list[Any],
+    fork: "RequestSnapshot",
     summarizer_agent: Any,
     llm_limiter: "LLMLimiter",
     conversational_token_threshold: int,
@@ -130,36 +134,17 @@ async def _build_summary_parts(
 ) -> "_FittedSummary | None":
     """Summarize the whole conversation, capping it and re-seeding the memory.
 
-    *to_summarize* is what gets replaced and *to_keep* is what stays verbatim,
-    but the model reads both: a snapshot written only from the replaced part
-    describes the conversation as it stood at the split, and its
-    `<where_we_are>`, `<now>` and `<next>` are the next agent's headline — so
-    they would ask for work the kept tail already finished.
+    The summary continues *fork*, the conversation's last request, so the model
+    reads the whole conversation, the kept tail included, from the provider's
+    cache with every tool result whole. Reading the tail matters: a snapshot
+    written only up to the split describes the conversation as it stood there,
+    and its `<where_we_are>`, `<now>` and `<next>` would ask for work the kept
+    tail already finished.
 
     Returns the parts the cap approved, or ``None`` when not even the framing
     fits the cap. An empty `model_text` means the model answered with nothing.
     """
-    summary_text = await chunk_and_summarize(
-        to_summarize + to_keep,
-        summarizer_agent,
-        llm_limiter,
-        conversational_token_threshold,
-        include_last_user_intent_instruction=True,
-        spent=spent,
-    )
-    has_multiple_snapshots = summary_text.count("<state_snapshot>") > 1
-    is_near_threshold = llm_limiter.count_tokens(summary_text) > (
-        conversational_token_threshold * 0.8
-    )
-    if is_near_threshold or has_multiple_snapshots:
-        summary_text = await consolidate_summaries(
-            summary_text,
-            summarizer_agent,
-            conversational_token_threshold,
-            has_multiple_snapshots,
-            limiter=llm_limiter,
-            spent=spent,
-        )
+    summary_text = await write_forked_summary(fork, summarizer_agent, spent)
     if not summary_text.strip():
         return _FittedSummary(model_text="", carried_block="", archive_note="")
     problem = _snapshot_problem(summary_text)

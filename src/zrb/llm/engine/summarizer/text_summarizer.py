@@ -7,7 +7,7 @@ the compaction's total and the request log. Building the agent is
 """
 
 import asyncio
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from zrb.config.config import CFG
 from zrb.context.any_context import zrb_print
@@ -21,7 +21,16 @@ from zrb.llm.engine.agent.run.error_classifier import (
     get_retry_wait,
     is_retryable_error,
 )
+from zrb.llm.engine.agent.summarizer import (
+    create_forked_summarizer_agent,
+    forked_summary_task,
+)
 from zrb.util.cli.style import stylize_error
+
+if TYPE_CHECKING:
+    from pydantic_ai.models import Model
+
+    from zrb.llm.contracts.shared.request_fork import RequestSnapshot
 
 
 async def _run_agent_with_retry(
@@ -95,6 +104,21 @@ async def summarize_text_plain(
     if text_tokens <= threshold:
         return await summarize_short_text(text, agent, limiter, threshold, spent)
     return await summarize_long_text(text, agent, limiter, threshold, spent=spent)
+
+
+async def summarize_by_fork(
+    snapshot: "RequestSnapshot",
+    model: "str | Model",
+    spent: "UsageTotals | None" = None,
+) -> str:
+    """One summary of the whole conversation, written by continuing its last request.
+
+    No chunks: the conversation is the request the model was last sent, so it
+    already fits the model's window, and the provider reads it from its cache.
+    """
+    agent = create_forked_summarizer_agent(snapshot, model)
+    result = await _run_agent_with_retry(agent, forked_summary_task(), spent)
+    return _as_text(getattr(result, "output", ""))
 
 
 async def summarize_short_text(
