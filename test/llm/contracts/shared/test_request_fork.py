@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+from dataclasses import replace
 
 import pytest
 from pydantic import BaseModel
@@ -217,6 +218,36 @@ async def test_a_fork_answers_a_call_the_failed_turn_left_open(
     assert answer["content"].startswith("Not run")
 
 
+@pytest.mark.asyncio
+async def test_a_call_the_history_answered_gets_that_answer_once(
+    openai_endpoint, tool_call_answer
+):
+    """A turn that ran its tool and ended before sending the result: the fork
+    sends what the tool returned, not a stand-in, and answers the call once."""
+    endpoint = openai_endpoint(
+        [tool_call_answer("read_file", {"path": "a.txt"}), 400, {"content": "ok"}]
+    )
+    recorder = RecordRequest()
+    with pytest.raises(Exception):
+        await _run_turn(endpoint, recorder)
+    ran = ToolReturnPart(
+        tool_name="read_file",
+        content="contents of a.txt",
+        tool_call_id="call_read_file",
+    )
+    snapshot = replace(recorder.snapshot, answers=(ran,))
+
+    fork = Agent(endpoint.model())
+    await fork.run("Judge the turn.", capabilities=[ForkRequest(snapshot)])
+
+    tool_messages = [
+        message
+        for message in endpoint.bodies[2]["messages"]
+        if message.get("tool_call_id") == "call_read_file" and message["role"] == "tool"
+    ]
+    assert [message["content"] for message in tool_messages] == ["contents of a.txt"]
+
+
 def _remembered_snapshot(text: str) -> RequestSnapshot:
     snapshot = RequestSnapshot(
         model=TestModel(),
@@ -240,9 +271,25 @@ def test_a_history_is_matched_to_the_request_that_sent_it():
     )
 
     assert find_request_for(snapshot.conversation) is snapshot
-    # Copies match too: a stored history is not the run's own objects.
-    assert find_request_for(copy.deepcopy([*snapshot.conversation, answered])) is (
-        snapshot
+    # Copies match too: a stored history is not the run's own objects. The
+    # history's own answer to the call travels with the match.
+    found = find_request_for(copy.deepcopy([*snapshot.conversation, answered]))
+    assert found is not None
+    assert found.conversation == snapshot.conversation
+    assert found.answers == tuple(answered.parts)
+
+
+def test_only_answers_to_the_responses_calls_one_each_continue_it():
+    snapshot = _remembered_snapshot("registry ask three")
+
+    def answer(call_id: str) -> ModelRequest:
+        return ModelRequest(
+            parts=[ToolReturnPart(tool_name="x", content="ok", tool_call_id=call_id)]
+        )
+
+    assert find_request_for([*snapshot.conversation, answer("other")]) is None
+    assert (
+        find_request_for([*snapshot.conversation, answer("c1"), answer("c1")]) is None
     )
 
 
