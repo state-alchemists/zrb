@@ -59,11 +59,6 @@ KNOWN_UNATTRIBUTED = {
         "its calls are folded into the compaction total that writes the line, so a "
         "second line here would count the same tokens twice"
     ),
-    "llm/orchestration/task/llm_task.py": (
-        "an LLMTask's rounds reach the engine without saying they are the task's; "
-        "for a chat that task *is* the conversation, so `main_agent` is the honest "
-        "name, and a headless `zrb llm please` is the one case that reads too wide"
-    ),
 }
 
 
