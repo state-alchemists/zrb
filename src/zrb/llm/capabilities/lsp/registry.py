@@ -103,7 +103,7 @@ class LSPServerConfigRegistry:
         ext = Path(file_path).suffix.lower()
         for config in self.all().values():
             if ext in config.file_extensions:
-                return config.language_ids[0]
+                return config.language_id_for(file_path)
         return None
 
 

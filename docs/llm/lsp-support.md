@@ -121,6 +121,7 @@ Registered servers behave exactly like built-ins:
 
 - **Auto-detection** — `detect_available_lsp_servers()` reports them when `command[0]` is on `PATH` (via `shutil.which`).
 - **File matching** — a file whose extension is in `file_extensions` resolves to this server.
+- **Language identifier** — a file is opened with its extension's standard identifier when the server lists it in `language_ids` (`.jsx` → `javascriptreact`, `.cpp` → `cpp`), otherwise with the first entry. A server reads a file as the language it was opened with, so `.jsx` opened as `typescript` reports every JSX tag as a syntax error.
 - **Selection / preference** — the name participates in `ZRB_LLM_LSP_PREFERRED_SERVERS` and per-call `preferred_servers` ordering.
 - **Override** — registering a name that already exists (e.g. `"pyright"`) replaces the built-in config for that name.
 
