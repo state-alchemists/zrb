@@ -39,58 +39,15 @@ class LSPManagerQuery:
                 extra_hint="[SYSTEM SUGGESTION]: Install an LSP server for this language.",
             )
 
-        # textDocument/definition at an occurrence works on every server;
-        # workspace/symbol does not (pyright needs indexing, pylsp lacks it).
-        try:
-            position = await self._lsp_manager.find_symbol_position(
-                file_path, symbol_name
-            )
-            if position:
-                line, character = position
-                locations = await server.goto_definition(file_path, line, character)
-                if locations:
-                    loc = locations[0]
-                    # Location uses uri/range; LocationLink uses target*.
-                    uri = loc.get("uri") or loc.get("targetUri", "")
-                    rng = loc.get("range") or loc.get("targetRange", {})
-                    return {
-                        "found": True,
-                        "symbol": symbol_name,
-                        "uri": uri,
-                        "path": uri_to_path(uri),
-                        "range": rng,
-                    }
-        except Exception as e:
-            CFG.LOGGER.debug(f"LSP definition query failed: {e}")
+        found = await self._find_definition_at_position(server, file_path, symbol_name)
+        if found is not None:
+            return found
 
-        try:
-            symbols = await server.workspace_symbols(symbol_name)
-            if symbols:
-                matched = []
-                for sym in symbols:
-                    if sym.get("name", "") != symbol_name:
-                        continue
-                    if symbol_kind:
-                        kind_name = SymbolKind.name_for_kind(sym.get("kind", 0))
-                        if symbol_kind.lower() in kind_name:
-                            matched.append(sym)
-                    else:
-                        matched.append(sym)
-
-                if matched:
-                    best = matched[0]
-                    location = best.get("location", {})
-                    return {
-                        "found": True,
-                        "symbol": best.get("name"),
-                        "kind": SymbolKind.name_for_kind(best.get("kind", 0)),
-                        "uri": location.get("uri", ""),
-                        "path": uri_to_path(location.get("uri", "")),
-                        "range": location.get("range", {}),
-                        "container": best.get("containerName", ""),
-                    }
-        except Exception as e:
-            CFG.LOGGER.debug(f"LSP symbol lookup failed: {e}")
+        found = await self._find_workspace_symbol_definition(
+            server, symbol_name, symbol_kind
+        )
+        if found is not None:
+            return found
 
         return {
             "found": False,
@@ -426,6 +383,67 @@ class LSPManagerQuery:
             CFG.LOGGER.debug(f"LSP symbol-position search failed: {e}")
 
         return None
+
+    async def _find_definition_at_position(
+        self, server, file_path: str, symbol_name: str
+    ) -> dict | None:
+        try:
+            position = await self._lsp_manager.find_symbol_position(
+                file_path, symbol_name
+            )
+            if not position:
+                return None
+            line, character = position
+            locations = await server.goto_definition(file_path, line, character)
+            if not locations:
+                return None
+            loc = locations[0]
+            uri = loc.get("uri") or loc.get("targetUri", "")
+            rng = loc.get("range") or loc.get("targetRange", {})
+            return {
+                "found": True,
+                "symbol": symbol_name,
+                "uri": uri,
+                "path": uri_to_path(uri),
+                "range": rng,
+            }
+        except Exception as e:
+            CFG.LOGGER.debug(f"LSP definition query failed: {e}")
+            return None
+
+    async def _find_workspace_symbol_definition(
+        self, server, symbol_name: str, symbol_kind: str | None
+    ) -> dict | None:
+        try:
+            symbols = await server.workspace_symbols(symbol_name)
+            if not symbols:
+                return None
+            matched = [
+                sym
+                for sym in symbols
+                if sym.get("name", "") == symbol_name
+                and (
+                    not symbol_kind
+                    or symbol_kind.lower()
+                    in SymbolKind.name_for_kind(sym.get("kind", 0))
+                )
+            ]
+            if not matched:
+                return None
+            best = matched[0]
+            location = best.get("location", {})
+            return {
+                "found": True,
+                "symbol": best.get("name"),
+                "kind": SymbolKind.name_for_kind(best.get("kind", 0)),
+                "uri": location.get("uri", ""),
+                "path": uri_to_path(location.get("uri", "")),
+                "range": location.get("range", {}),
+                "container": best.get("containerName", ""),
+            }
+        except Exception as e:
+            CFG.LOGGER.debug(f"LSP symbol lookup failed: {e}")
+            return None
 
 
 def _count_rename_edits(result: dict) -> tuple[int, list[str]]:

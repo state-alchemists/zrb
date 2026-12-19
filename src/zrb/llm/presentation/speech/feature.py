@@ -411,15 +411,9 @@ class SpeechSession:
         # this one goes on to say; this is the generation it is measured against.
         self._generation += 1
         if event_data.get("reason"):
-            if "reply" in self._events:
-                # Cancelled: stop the sentence playing too, not only the queue.
-                self.streamed_reply.reset()
-            # Whatever was being said belongs to the cancelled turn, and with
-            # only `progress` on that is a progress line, not a reply.
-            self.speaker.interrupt()
+            self._handle_cancelled_stop()
             return HookResult(success=True)
         if "reply" not in self._events:
-            # Nothing to say here: a queued progress line is already stale.
             return HookResult(success=True)
         structured = self._speak_structured_reply(
             event_data, shown_reply=context.last_assistant_message
@@ -427,29 +421,31 @@ class SpeechSession:
         if structured is not None:
             self._note_body_cut_line(event_data)
             return structured
-        reply = context.last_assistant_message
+        await self._speak_unstructured_reply(context.last_assistant_message, event_data)
+        return HookResult(success=True)
+
+    def _handle_cancelled_stop(self) -> None:
+        if "reply" in self._events:
+            self.streamed_reply.reset()
+        self.speaker.interrupt()
+
+    async def _speak_unstructured_reply(
+        self, reply: str | None, event_data: dict
+    ) -> None:
         if reply and self.speaker.is_enabled:
             self._note_reply(reply)
-            # A text answer whose body held no prose — a table, a fenced block —
-            # has no line for the run to cut, so it reaches this branch instead of
-            # the structured one. The notice is still about the call: the reply
-            # came back as text where the turn asked for it, whatever the shape
-            # of the text. Called after `_note_reply` because it owns the notice
-            # when the run marked the answer, and leaves `_wanting_block` alone so
-            # a reply nothing can read still gets its repair.
             self._note_body_cut_line(event_data)
         if self.is_streaming_reply:
             self.streamed_reply.flush()
             has_claimed_turn = self.streamed_reply.has_claimed_turn
             self.streamed_reply.reset()
             if has_claimed_turn:
-                return HookResult(success=True)
+                return
         if reply:
             if self._wanting_block:
                 await self._say_repaired(reply)
             else:
                 self.say_reply(reply)
-        return HookResult(success=True)
 
     async def handle_permission_request(self, context: HookContext) -> HookResult:
         """Speak the approval request, unless it is answered first."""

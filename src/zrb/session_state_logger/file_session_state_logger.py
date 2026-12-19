@@ -129,17 +129,7 @@ class FileSessionStateLogger(AnySessionStateLogger):
         if seconds <= 0 or not _should_prune_now(session_log_dir, interval):
             return
         cutoff = time.time() - seconds
-        timeline_dir = os.path.join(session_log_dir, "_timeline")
-        for dir_path, _, file_names in os.walk(timeline_dir, topdown=False):
-            for file_name in file_names:
-                log_path = os.path.join(session_log_dir, f"{file_name}.json")
-                if file_name != keep and _is_expired(log_path, cutoff):
-                    delete_file_quietly(os.path.join(dir_path, file_name))
-            if dir_path != timeline_dir:
-                try:
-                    os.rmdir(dir_path)  # only succeeds once it is empty
-                except OSError:
-                    pass
+        self._prune_timeline_entries(session_log_dir, keep, cutoff)
         try:
             entries = list(os.scandir(session_log_dir))
         except OSError:
@@ -152,6 +142,21 @@ class FileSessionStateLogger(AnySessionStateLogger):
                 and _is_expired(entry.path, cutoff)
             ):
                 delete_file_quietly(entry.path)
+
+    def _prune_timeline_entries(
+        self, session_log_dir: str, keep: str, cutoff: float
+    ) -> None:
+        timeline_dir = os.path.join(session_log_dir, "_timeline")
+        for dir_path, _, file_names in os.walk(timeline_dir, topdown=False):
+            for file_name in file_names:
+                log_path = os.path.join(session_log_dir, f"{file_name}.json")
+                if file_name != keep and _is_expired(log_path, cutoff):
+                    delete_file_quietly(os.path.join(dir_path, file_name))
+            if dir_path != timeline_dir:
+                try:
+                    os.rmdir(dir_path)
+                except OSError:
+                    pass
 
     def _get_prune_window(self) -> tuple[int, int]:
         """The retention and prune interval in seconds.

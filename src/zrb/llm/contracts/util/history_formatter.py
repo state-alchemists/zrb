@@ -336,56 +336,65 @@ def _format_request(
     policy: TranscriptPolicy | None = None,
 ) -> list[str]:
     """Format a ModelRequest message; tool returns render first."""
-    lines = []
+    lines: list[str] = []
     timestamp = format_timestamp(getattr(msg, "timestamp", None))
+    grouped = _group_request_parts(getattr(msg, "parts", []))
 
-    user_prompt_parts = []
-    tool_return_parts = []
-    system_prompt_parts = []
-    retry_parts = []
-
-    parts = getattr(msg, "parts", [])
-    for part in parts:
-        part_kind = getattr(part, "part_kind", None)
-        if part_kind == "user-prompt":
-            user_prompt_parts.append(part)
-        elif part_kind == "tool-return":
-            tool_return_parts.append(part)
-        elif part_kind == "system-prompt":
-            system_prompt_parts.append(part)
-        elif part_kind in ("retry-feedback", "retry-prompt"):
-            # `retry-prompt` is the deprecated `RetryPromptPart`; dispatch is on
-            # the part's own kind string, so history written before pydantic-ai
-            # 2.60 still renders without importing the deprecated class.
-            retry_parts.append(part)
-
-    for part in tool_return_parts:
+    for part in grouped["tool_return"]:
         lines.extend(_format_tool_return(part, pending_tool_calls, full, policy))
-
-    for part in user_prompt_parts:
+    for part in grouped["user_prompt"]:
         content = getattr(part, "content", "")
         ts_display = f"{timestamp} " if timestamp else ""
-        text = _render_user_content(content, full)
-        lines.append(f"💬 {ts_display}>> {text}")
+        lines.append(f"💬 {ts_display}>> {_render_user_content(content, full)}")
 
     indent_max = None if full else 50
+    for part in grouped["system_prompt"]:
+        lines.extend(
+            _format_labeled_part(
+                part, "📋 System Prompt:", "dynamic_ref", "Ref", indent_max
+            )
+        )
+    for part in grouped["retry"]:
+        lines.extend(
+            _format_labeled_part(
+                part, "🔄 Retry Prompt:", "tool_name", "Tool", indent_max
+            )
+        )
+    return lines
 
-    for part in system_prompt_parts:
-        content = getattr(part, "content", "")
-        dynamic_ref = getattr(part, "dynamic_ref", None)
-        lines.append("📋 System Prompt:")
-        if dynamic_ref:
-            lines.append(f"  Ref: {dynamic_ref}")
-        lines.extend(indent_lines(str(content), 2, max_lines=indent_max))
 
-    for part in retry_parts:
-        content = getattr(part, "content", "")
-        tool_name = getattr(part, "tool_name", None)
-        lines.append("🔄 Retry Prompt:")
-        if tool_name:
-            lines.append(f"  Tool: {tool_name}")
-        lines.extend(indent_lines(str(content), 2, max_lines=indent_max))
+def _group_request_parts(parts) -> dict[str, list]:
+    grouped: dict[str, list] = {
+        "user_prompt": [],
+        "tool_return": [],
+        "system_prompt": [],
+        "retry": [],
+    }
+    kind_to_bucket = {
+        "user-prompt": "user_prompt",
+        "tool-return": "tool_return",
+        "system-prompt": "system_prompt",
+        "retry-feedback": "retry",
+        "retry-prompt": "retry",
+    }
+    for part in parts:
+        part_kind = getattr(part, "part_kind", "")
+        bucket = kind_to_bucket.get(part_kind) if isinstance(part_kind, str) else None
+        if bucket is not None:
+            grouped[bucket].append(part)
+    return grouped
 
+
+def _format_labeled_part(
+    part, heading: str, meta_attr: str, meta_label: str, indent_max: int | None
+) -> list[str]:
+    lines = [heading]
+    meta_value = getattr(part, meta_attr, None)
+    if meta_value:
+        lines.append(f"  {meta_label}: {meta_value}")
+    lines.extend(
+        indent_lines(str(getattr(part, "content", "")), 2, max_lines=indent_max)
+    )
     return lines
 
 

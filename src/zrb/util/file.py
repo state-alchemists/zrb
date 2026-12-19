@@ -119,21 +119,25 @@ def walk_files(
             del dirs[:]
 
         dirs[:] = [
-            d
-            for d in dirs
-            if (include_hidden or not d.startswith("."))
-            and not matches_any_pattern(d, excluded_patterns)
+            d for d in dirs if _is_included_entry(d, include_hidden, excluded_patterns)
         ]
 
         for filename in files:
-            if (
-                include_hidden or not filename.startswith(".")
-            ) and not matches_any_pattern(filename, excluded_patterns):
-                full_path = os.path.join(root, filename)
-                rel_full_path = os.path.relpath(full_path, abs_path)
-                if not matches_any_pattern(rel_full_path, excluded_patterns):
-                    all_files.append(rel_full_path)
+            if not _is_included_entry(filename, include_hidden, excluded_patterns):
+                continue
+            full_path = os.path.join(root, filename)
+            rel_full_path = os.path.relpath(full_path, abs_path)
+            if not matches_any_pattern(rel_full_path, excluded_patterns):
+                all_files.append(rel_full_path)
     return sorted(all_files)
+
+
+def _is_included_entry(
+    name: str, include_hidden: bool, excluded_patterns: list[str]
+) -> bool:
+    return (include_hidden or not name.startswith(".")) and not matches_any_pattern(
+        name, excluded_patterns
+    )
 
 
 def matches_any_pattern(name: str, patterns: list[str]) -> bool:

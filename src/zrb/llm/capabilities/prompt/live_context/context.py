@@ -221,10 +221,22 @@ def _collect_worktree_lines(timeout: float) -> list[str]:
         return []
     if result.returncode != 0:
         return []
+    entries = _parse_worktree_porcelain(result.stdout)
+    if not entries:
+        return []
+    current = os.path.realpath(os.getcwd())
+    lines = ["- Worktrees:"]
+    for path, branch in entries:
+        marker = ", current" if os.path.realpath(path) == current else ""
+        lines.append(f"  - {branch} @ {path}{marker}")
+    return lines
+
+
+def _parse_worktree_porcelain(stdout: str) -> list[tuple[str, str]]:
     entries: list[tuple[str, str]] = []
     path = branch = ""
     prunable = False
-    for line in (*result.stdout.splitlines(), ""):
+    for line in (*stdout.splitlines(), ""):
         if line.startswith("worktree "):
             path = line.removeprefix("worktree ")
         elif line.startswith("branch "):
@@ -235,14 +247,7 @@ def _collect_worktree_lines(timeout: float) -> list[str]:
             if not prunable:
                 entries.append((path, branch or "(detached)"))
             path, branch, prunable = "", "", False
-    if not entries:
-        return []
-    current = os.path.realpath(os.getcwd())
-    lines = ["- Worktrees:"]
-    for path, branch in entries:
-        marker = ", current" if os.path.realpath(path) == current else ""
-        lines.append(f"  - {branch} @ {path}{marker}")
-    return lines
+    return entries
 
 
 def _collect_git_info(

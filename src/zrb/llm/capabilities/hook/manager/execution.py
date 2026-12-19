@@ -200,28 +200,10 @@ class HookManagerExecution:
     ) -> tuple[HookExecutionResult | None, bool]:
         """Run one hook and return `(result, stop)`."""
         config = self._registry.get_hook_config(hook)
+        if self._is_handled_in_background(hook, config, context):
+            return None, False
+
         timeout = config.timeout if config else None
-
-        # Async command and agent hooks are fire-and-forget on the persistent
-        # loop: awaiting them would stall the agent until the subprocess (and
-        # its children) or LLM call finishes. They cannot block or contribute
-        # additionalContext, so they record no result.
-        is_background_eligible = (
-            config is not None
-            and config.is_async
-            and config.type in (HookType.COMMAND, HookType.AGENT)
-        )
-        if is_background_eligible and config is not None:
-            # Match before spawning: a spawned-then-rejected agent hook would
-            # still extend `_effective_grace_seconds`'s drain for every other
-            # pending hook.
-            if not evaluate_matchers(config.matchers, context):
-                return None, False
-            if self._spawn_background_hook(hook, context):
-                return None, False
-            # No running loop (rare sync caller) — fall through to the
-            # executor so the hook still runs, just synchronously.
-
         name = config.name if config is not None else getattr(hook, "__name__", "hook")
         report_state(name, True)
         try:
@@ -235,25 +217,23 @@ class HookManagerExecution:
         finally:
             report_state(name, False)
 
-        # A block (exit code 2) halts the chain only for blockable events,
-        # matching Claude Code.
-        if result.blocked or result.exit_code == 2:
-            if event in BLOCKING_EVENTS:
-                logger.info(
-                    f"Hook blocked execution. Stopping further hooks for event {event}."
-                )
-                return result, True
-            logger.debug(
-                f"Hook returned a block for non-blocking event {event}; "
-                "ignoring block and continuing remaining hooks."
-            )
+        return result, _should_stop_hook_chain(event, result)
 
-        # continue=false stops processing for every event.
-        if not result.continue_execution:
-            logger.info(f"Hook requested stop of all processing for event {event}.")
-            return result, True
-
-        return result, False
+    def _is_handled_in_background(
+        self,
+        hook: HookCallable,
+        config: HookConfig | None,
+        context: HookContext,
+    ) -> bool:
+        if (
+            config is None
+            or not config.is_async
+            or config.type not in (HookType.COMMAND, HookType.AGENT)
+        ):
+            return False
+        if not evaluate_matchers(config.matchers, context):
+            return True
+        return self._spawn_background_hook(hook, context)
 
     def _report_hook_state(self, name: str, running: bool) -> None:
         """Tell the run's observer a hook started (*running*) or finished.
@@ -322,3 +302,20 @@ def _hook_modifications(exec_result: HookExecutionResult) -> dict[str, object]:
         modifications["hookSpecificOutput"] = exec_result.hook_specific_output
 
     return modifications
+
+
+def _should_stop_hook_chain(event: HookEvent, result: HookExecutionResult) -> bool:
+    if result.blocked or result.exit_code == 2:
+        if event in BLOCKING_EVENTS:
+            logger.info(
+                f"Hook blocked execution. Stopping further hooks for event {event}."
+            )
+            return True
+        logger.debug(
+            f"Hook returned a block for non-blocking event {event}; "
+            "ignoring block and continuing remaining hooks."
+        )
+    if not result.continue_execution:
+        logger.info(f"Hook requested stop of all processing for event {event}.")
+        return True
+    return False

@@ -27,7 +27,6 @@ def normalize_attachments(
     attachments: "Sequence[UserContent | None]",
     print_fn: Callable[[str], Any] = print,
 ) -> "list[UserContent]":
-
     # lazy: zrb internal (heavy via transitive)
     from zrb.llm.contracts.types import BinaryContent
 
@@ -36,54 +35,57 @@ def normalize_attachments(
         if item is None:
             continue
         if isinstance(item, str):
-            path = os.path.abspath(os.path.expanduser(item))
-            if not os.path.isfile(path):
-                print_fn(f"Attachment file not found: {path}")
-                continue
-            media_type = get_media_type(path)
-            if not media_type:
-                print_fn(f"Unknown media type for {path}")
-                continue
-            oversized_by = get_oversized_by(path)
-            if oversized_by is not None:
-                print_fn(
-                    f"Attachment too large, skipping: {path} "
-                    f"({oversized_by[0]} bytes, limit {oversized_by[1]} bytes)"
-                )
-                continue
-            try:
-                if media_type == "application/pdf":
-                    pdf_text = extract_pdf_text(path)
-                    # An empty string means the PDF has no extractable text
-                    # (an image-only scan). Appending it would drop the PDF
-                    # from the prompt, so fall through to attaching it binary.
-                    if pdf_text:
-                        final_attachments.append(pdf_text)
-                        continue
-                    print_fn("Failed to extract text from PDF — attaching as binary")
-                data = Path(path).read_bytes()
-                mismatch = sniff_mismatch(data, media_type)
-                if mismatch:
-                    print_fn(
-                        f"Attachment content doesn't look like {media_type}, "
-                        f"skipping: {path} ({mismatch})"
-                    )
-                    continue
-                if media_type.startswith("image/"):
-                    scaled = scale_image_bytes(data, media_type=media_type)
-                    if scaled.rejected is not None:
-                        print_fn(f"Image {scaled.rejected}, skipping: {path}")
-                        continue
-                    data = scaled.data
-                    media_type = scaled.media_type
-                final_attachments.append(
-                    BinaryContent(data=data, media_type=media_type)
-                )
-            except Exception as e:
-                print_fn(f"Failed to read attachment {path}: {e}")
+            normalized = _normalize_file_attachment(item, print_fn, BinaryContent)
+            if normalized is not None:
+                final_attachments.append(normalized)
         else:
             final_attachments.append(item)
     return final_attachments
+
+
+def _normalize_file_attachment(
+    item: str, print_fn: Callable[[str], object], binary_content_cls: type
+) -> "UserContent | None":
+    path = os.path.abspath(os.path.expanduser(item))
+    if not os.path.isfile(path):
+        print_fn(f"Attachment file not found: {path}")
+        return None
+    media_type = get_media_type(path)
+    if not media_type:
+        print_fn(f"Unknown media type for {path}")
+        return None
+    oversized_by = get_oversized_by(path)
+    if oversized_by is not None:
+        print_fn(
+            f"Attachment too large, skipping: {path} "
+            f"({oversized_by[0]} bytes, limit {oversized_by[1]} bytes)"
+        )
+        return None
+    try:
+        if media_type == "application/pdf":
+            pdf_text = extract_pdf_text(path)
+            if pdf_text:
+                return pdf_text
+            print_fn("Failed to extract text from PDF — attaching as binary")
+        data = Path(path).read_bytes()
+        mismatch = sniff_mismatch(data, media_type)
+        if mismatch:
+            print_fn(
+                f"Attachment content doesn't look like {media_type}, "
+                f"skipping: {path} ({mismatch})"
+            )
+            return None
+        if media_type.startswith("image/"):
+            scaled = scale_image_bytes(data, media_type=media_type)
+            if scaled.rejected is not None:
+                print_fn(f"Image {scaled.rejected}, skipping: {path}")
+                return None
+            data = scaled.data
+            media_type = scaled.media_type
+        return binary_content_cls(data=data, media_type=media_type)
+    except Exception as e:
+        print_fn(f"Failed to read attachment {path}: {e}")
+        return None
 
 
 def get_oversized_by(path: str) -> "tuple[int, int] | None":

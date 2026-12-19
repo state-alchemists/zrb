@@ -137,24 +137,9 @@ class HookResult:
     def to_claude_json(self) -> dict[str, object]:
         """Convert to Claude Code compatible JSON output."""
         result: dict[str, object] = {}
-
         if self.modifications:
             result.update(self.modifications)
-
-        # A PreToolUse decision arrives flat; Claude expects it nested.
-        if "permissionDecision" in result:
-            specific: dict[str, object] = {}
-            existing = result.get("hookSpecificOutput")
-            if isinstance(existing, dict):
-                specific.update(existing)
-            result["hookSpecificOutput"] = specific
-            specific["permissionDecision"] = result.pop("permissionDecision")
-            if "permissionDecisionReason" in result:
-                specific["permissionDecisionReason"] = result.pop(
-                    "permissionDecisionReason"
-                )
-            if "updatedInput" in result:
-                specific["updatedInput"] = result.pop("updatedInput")
+        _nest_permission_decision(result)
 
         result["success"] = self.success
         if self.output:
@@ -164,14 +149,25 @@ class HookResult:
 
         if not self.success and self.should_stop:
             result["decision"] = "block"
-            if "reason" not in result:
-                result["reason"] = self.output or "Blocked by hook"
-            if "exit_code" not in result:
-                result["exit_code"] = 2
-        elif "exit_code" not in result:
-            result["exit_code"] = 0
+            result.setdefault("reason", self.output or "Blocked by hook")
+            result.setdefault("exit_code", 2)
+        else:
+            result.setdefault("exit_code", 0)
 
         return result
+
+
+def _nest_permission_decision(result: dict[str, object]) -> None:
+    if "permissionDecision" not in result:
+        return
+    specific: dict[str, object] = {}
+    existing = result.get("hookSpecificOutput")
+    if isinstance(existing, dict):
+        specific.update(existing)
+    result["hookSpecificOutput"] = specific
+    for key in ("permissionDecision", "permissionDecisionReason", "updatedInput"):
+        if key in result:
+            specific[key] = result.pop(key)
 
 
 HookCallable = Callable[[HookContext], Awaitable[HookResult]]

@@ -269,10 +269,6 @@ def get_file_matches(
         return []
     notes = FileScanNotes() if notes is None else notes
 
-    def _truncate(s: str) -> str:
-        out, _ = truncate_text(s.rstrip(), _MAX_LINE_LENGTH, keep="head")
-        return out
-
     lines = _read_lines_within_limit(file_path)
     if lines is None:
         notes.grew = True
@@ -280,30 +276,17 @@ def get_file_matches(
     if any("\0" in line for line in lines):
         notes.binary = True
         return []
-    matches = []
+    matches: list[FileMatch] = []
     has_overflow = False
     for line_idx, line in enumerate(lines):
         if len(line) > MAX_REGEX_LINE_LENGTH:
             notes.windowed = True
-        if _has_match_in_line(pattern, line):
-            if len(matches) >= MAX_MATCHES_PER_FILE:
-                has_overflow = True
-                break
-            line_num = line_idx + 1
-            context_start = max(0, line_idx - context_lines)
-            context_end = min(len(lines), line_idx + context_lines + 1)
-
-            match_data = {
-                "line_number": line_num,
-                "line_content": _truncate(line),
-                "context_before": [
-                    _truncate(lines[j]) for j in range(context_start, line_idx)
-                ],
-                "context_after": [
-                    _truncate(lines[j]) for j in range(line_idx + 1, context_end)
-                ],
-            }
-            matches.append(match_data)
+        if not _has_match_in_line(pattern, line):
+            continue
+        if len(matches) >= MAX_MATCHES_PER_FILE:
+            has_overflow = True
+            break
+        matches.append(_build_file_match(lines, line_idx, context_lines))
 
     # Cap matches per file (head-keep) so one busy file can't dominate output.
     if has_overflow:
@@ -319,6 +302,26 @@ def get_file_matches(
             }
         )
     return matches
+
+
+def _truncate_match_line(text: str) -> str:
+    out, _ = truncate_text(text.rstrip(), _MAX_LINE_LENGTH, keep="head")
+    return out
+
+
+def _build_file_match(lines: list[str], line_idx: int, context_lines: int) -> FileMatch:
+    context_start = max(0, line_idx - context_lines)
+    context_end = min(len(lines), line_idx + context_lines + 1)
+    return {
+        "line_number": line_idx + 1,
+        "line_content": _truncate_match_line(lines[line_idx]),
+        "context_before": [
+            _truncate_match_line(lines[j]) for j in range(context_start, line_idx)
+        ],
+        "context_after": [
+            _truncate_match_line(lines[j]) for j in range(line_idx + 1, context_end)
+        ],
+    }
 
 
 def _has_match_in_line(pattern: re.Pattern, line: str) -> bool:

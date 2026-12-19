@@ -216,30 +216,15 @@ async def _maybe_compress_history(
             # Not worth it unless it frees at least 30% of the window.
             return messages
 
-        zrb_print(
-            stylize_warning(
-                (
-                    f"\n  History limits exceeded (tokens: {current_tokens}/{adjusted_threshold}, messages: {len(messages)}/{summary_window}). "
-                    "Compressing conversation..."
-                )
-            ),
-            plain=True,
-        )
-        # The same numbers go to the log, at WARNING because that is the level
-        # the file keeps: this is the only durable record of what the trigger
-        # saw. The usage log counts the summary call, which is chunked and so
-        # smaller than the history; the verbatim header counts only the messages
-        # the summary replaced. Neither can say which limit was reached.
-        CFG.LOGGER.warning(
-            "Compaction fired on the %s limit: %d tokens against %d allowed "
-            "(%d trigger less a %d system prompt), %d messages against a %d window",
-            _limit_reached(is_short_enough, is_within_tokens),
-            current_tokens,
-            adjusted_threshold,
-            conversational_token_threshold,
-            system_prompt_overhead,
-            len(messages),
-            summary_window,
+        reason = _limit_reached(is_short_enough, is_within_tokens)
+        _report_compaction_start(
+            reason=reason,
+            current_tokens=current_tokens,
+            adjusted_threshold=adjusted_threshold,
+            conversational_token_threshold=conversational_token_threshold,
+            system_prompt_overhead=system_prompt_overhead,
+            message_count=len(messages),
+            summary_window=summary_window,
         )
         result = await summarize_history(
             messages,
@@ -252,7 +237,7 @@ async def _maybe_compress_history(
             tail_budget_ratio=tail_budget_ratio,
             verbatim_source=verbatim_source,
             compaction=CompactionDetail(
-                reason=_limit_reached(is_short_enough, is_within_tokens),
+                reason=reason,
                 history_tokens=current_tokens,
                 allowed_tokens=adjusted_threshold,
                 prompt_tokens=system_prompt_overhead,
@@ -260,27 +245,13 @@ async def _maybe_compress_history(
                 window=summary_window,
             ),
         )
-        if result != messages:
-            new_tokens = limiter.count_tokens(result)
-            CFG.LOGGER.warning(
-                "Compaction finished: %d tokens left, from %d",
-                new_tokens,
-                current_tokens,
-            )
-            zrb_print(
-                stylize_warning(
-                    f"  Conversation compressed "
-                    f"({new_tokens}/{conversational_token_threshold})"
-                ),
-                plain=True,
-            )
-        else:
-            zrb_print(
-                stylize_warning(
-                    "  Conversation compression produced no change (API error or empty input)"
-                ),
-                plain=True,
-            )
+        _report_compaction_outcome(
+            result=result,
+            original_messages=messages,
+            limiter=limiter,
+            current_tokens=current_tokens,
+            conversational_token_threshold=conversational_token_threshold,
+        )
         return result
     except Exception as e:
         zrb_print(
@@ -288,6 +259,70 @@ async def _maybe_compress_history(
             plain=True,
         )
         return messages
+
+
+def _report_compaction_start(
+    *,
+    reason: str,
+    current_tokens: int,
+    adjusted_threshold: int,
+    conversational_token_threshold: int,
+    system_prompt_overhead: int,
+    message_count: int,
+    summary_window: int,
+) -> None:
+    zrb_print(
+        stylize_warning(
+            (
+                f"\n  History limits exceeded (tokens: {current_tokens}/{adjusted_threshold}, "
+                f"messages: {message_count}/{summary_window}). "
+                "Compressing conversation..."
+            )
+        ),
+        plain=True,
+    )
+    CFG.LOGGER.warning(
+        "Compaction fired on the %s limit: %d tokens against %d allowed "
+        "(%d trigger less a %d system prompt), %d messages against a %d window",
+        reason,
+        current_tokens,
+        adjusted_threshold,
+        conversational_token_threshold,
+        system_prompt_overhead,
+        message_count,
+        summary_window,
+    )
+
+
+def _report_compaction_outcome(
+    *,
+    result: "list[ModelMessage]",
+    original_messages: "list[ModelMessage]",
+    limiter: "LLMLimiter",
+    current_tokens: int,
+    conversational_token_threshold: int,
+) -> None:
+    if result != original_messages:
+        new_tokens = limiter.count_tokens(result)
+        CFG.LOGGER.warning(
+            "Compaction finished: %d tokens left, from %d",
+            new_tokens,
+            current_tokens,
+        )
+        zrb_print(
+            stylize_warning(
+                f"  Conversation compressed "
+                f"({new_tokens}/{conversational_token_threshold})"
+            ),
+            plain=True,
+        )
+    else:
+        zrb_print(
+            stylize_warning(
+                "  Conversation compression produced no change (API error or empty input)"
+            ),
+            plain=True,
+        )
 
 
 def _limit_reached(is_short_enough: bool, is_within_tokens: bool) -> str:

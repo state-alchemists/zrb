@@ -121,31 +121,50 @@ class PinnedProxy:
             await _send_error(client_writer, 400)
             return
         if method.upper() == "CONNECT":
-            host, port = _parse_authority(target)
-            remote = await self._open_target(host, port)
-            if remote is None:
-                await _send_error(client_writer, 502)
-                return
-            remote_reader, remote_writer = remote
-            try:
-                client_writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
-                await client_writer.drain()
-                if extra:
-                    remote_writer.write(extra)
-                    await remote_writer.drain()
-                await _tunnel(
-                    client_reader,
-                    client_writer,
-                    remote_reader,
-                    remote_writer,
-                    self._meter,
-                )
-            finally:
-                await _close_pair(remote_writer)
+            await self._serve_connect(client_reader, client_writer, target, extra)
             return
         if method.upper() not in _HTTP_METHODS:
             await _send_error(client_writer, 400)
             return
+        await self._serve_http(
+            client_reader, client_writer, method, target, version, lines[1:], extra
+        )
+
+    async def _serve_connect(
+        self,
+        client_reader: asyncio.StreamReader,
+        client_writer: asyncio.StreamWriter,
+        target: str,
+        extra: bytes,
+    ) -> None:
+        host, port = _parse_authority(target)
+        remote = await self._open_target(host, port)
+        if remote is None:
+            await _send_error(client_writer, 502)
+            return
+        remote_reader, remote_writer = remote
+        try:
+            client_writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+            await client_writer.drain()
+            if extra:
+                remote_writer.write(extra)
+                await remote_writer.drain()
+            await _tunnel(
+                client_reader, client_writer, remote_reader, remote_writer, self._meter
+            )
+        finally:
+            await _close_pair(remote_writer)
+
+    async def _serve_http(
+        self,
+        client_reader: asyncio.StreamReader,
+        client_writer: asyncio.StreamWriter,
+        method: str,
+        target: str,
+        version: str,
+        header_lines: list[str],
+        extra: bytes,
+    ) -> None:
         parsed = urlsplit(target)
         if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
             await _send_error(client_writer, 400)
@@ -160,17 +179,13 @@ class PinnedProxy:
             origin = parsed.path or "/"
             if parsed.query:
                 origin = f"{origin}?{parsed.query}"
-            forwarded = [f"{method} {origin} {version}"] + lines[1:]
+            forwarded = [f"{method} {origin} {version}", *header_lines]
             remote_writer.write(("\r\n".join(forwarded) + "\r\n\r\n").encode("latin-1"))
             if extra:
                 remote_writer.write(extra)
             await remote_writer.drain()
             await _tunnel(
-                client_reader,
-                client_writer,
-                remote_reader,
-                remote_writer,
-                self._meter,
+                client_reader, client_writer, remote_reader, remote_writer, self._meter
             )
         finally:
             await _close_pair(remote_writer)

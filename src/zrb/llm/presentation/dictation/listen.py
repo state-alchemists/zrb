@@ -151,32 +151,13 @@ async def listen(
                 overflow.say()
                 item = await backlog.get(timeout=block_seconds * 5)
                 if watcher is not None and watcher.has_changed():
-                    # A microphone plugged, unplugged or made default: closing
-                    # and opening follows the new devices, where hands-free
-                    # listening would otherwise carry on with the last one.
-                    # The check runs every turn of the loop — blocks arriving
-                    # as much as the quiet, where a change mid-speech would
-                    # otherwise never meet it.
-                    logger.warning("The audio devices changed; reopening it")
-                    await close_microphone(stream.close, "the old microphone")
-                    backlog.mark_gap()
-                    stream = await open_stream()
+                    stream = await _reopen_on_device_change(
+                        stream, backlog, open_stream
+                    )
                 if item is None:
-                    # PortAudio stops a stream on a host error (an ALSA xrun
-                    # or poll failure) and the callback is never called again.
-                    if not stream.active:
-                        logger.warning("The microphone stream died; reopening it")
-                        await close_microphone(stream.close, "the dead microphone")
-                        if is_echo_cancelled_stream(stream):
-                            # macOS stops voice processing on a route change;
-                            # reopening it could die the same way, over and
-                            # over, so the session carries on without it.
-                            logger.warning(_ECHO_CANCEL_DIED)
-                            open_stream = partial(open_stream, is_echo_cancelled=False)
-                        # Mark the gap first: the new stream can deliver blocks
-                        # while it is still opening off the event loop.
-                        backlog.mark_gap()
-                        stream = await open_stream()
+                    stream, open_stream = await _recover_dead_stream(
+                        stream, backlog, open_stream
+                    )
                     continue
                 utterance = await blocks.handle(item)
                 if utterance is not None:
@@ -191,6 +172,25 @@ async def listen(
                 yield utterance
     finally:
         await blocks.close()
+
+
+async def _reopen_on_device_change(stream, backlog, open_stream):
+    logger.warning("The audio devices changed; reopening it")
+    await close_microphone(stream.close, "the old microphone")
+    backlog.mark_gap()
+    return await open_stream()
+
+
+async def _recover_dead_stream(stream, backlog, open_stream):
+    if stream.active:
+        return stream, open_stream
+    logger.warning("The microphone stream died; reopening it")
+    await close_microphone(stream.close, "the dead microphone")
+    if is_echo_cancelled_stream(stream):
+        logger.warning(_ECHO_CANCEL_DIED)
+        open_stream = partial(open_stream, is_echo_cancelled=False)
+    backlog.mark_gap()
+    return await open_stream(), open_stream
 
 
 CreateStream = Callable[[], Awaitable["AnyTranscriptionStream | None"]]

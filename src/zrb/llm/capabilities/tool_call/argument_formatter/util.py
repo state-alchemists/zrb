@@ -16,6 +16,11 @@ from zrb.util.cli.terminal import get_terminal_size
 # is one of them renders exactly like its counterpart: removing three trailing
 # spaces reads as deleting a line and adding it back.
 _WHITESPACE_MARKS = {" ": "·", "\t": "→"}
+_HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+_LINE_NO_WIDTH = 4
+# Marker (1) + Space (1) + LineNo (4) + Space (2)
+_PREFIX_LEN = 1 + 1 + _LINE_NO_WIDTH + 2
+_MIN_CONTENT_WIDTH = 40
 
 
 def format_diff(
@@ -38,44 +43,20 @@ def format_diff(
             tofile=path,
         )
     )
-
     if not diff_lines:
         return ""
 
-    formatted_lines = []
-
+    content_width = _resolve_content_width(term_width)
+    formatted_lines: list[str] = []
     old_lineno = 0
     new_lineno = 0
 
-    hunk_re = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
-
-    ln_width = 4
-    # Marker (1) + Space (1) + LineNo (4) + Space (2)
-    prefix_len = 1 + 1 + ln_width + 2
-
-    if term_width is not None:
-        calculated_width = term_width - prefix_len - 10
-    else:
-        try:
-            # Not shutil.get_terminal_size(): the TUI redirects stdout/stderr
-            # fds to a capture pipe, so that only sees a pipe and falls back to
-            # 80. This helper falls through to stdin (fd 0, not redirected) and
-            # recovers the real width.
-            term_width = get_terminal_size().columns
-            calculated_width = term_width - prefix_len - 10
-        except Exception:
-            calculated_width = 80 - prefix_len - 10
-
-    min_content_width = 40
-    content_width = max(min_content_width, calculated_width)
-
     for line in diff_lines:
-        if line.startswith("---") or line.startswith("+++"):
+        if line.startswith(("---", "+++")):
             formatted_lines.append(line.rstrip("\n"))
             continue
-
         if line.startswith("@@"):
-            match = hunk_re.match(line)
+            match = _HUNK_RE.match(line)
             if match:
                 old_start = int(match.group(1))
                 new_start = int(match.group(3))
@@ -83,47 +64,10 @@ def format_diff(
                 new_lineno = new_start - 1
                 formatted_lines.append(f"@@ -{old_start} +{new_start} @@")
             continue
-
-        raw_line = _mark_invisible_whitespace(line[1:].rstrip("\n"))
-
-        marker = ""
-        lineno_str = ""
-
-        if line.startswith(" "):  # Context
-            old_lineno += 1
-            new_lineno += 1
-            marker = " "
-            lineno_str = str(new_lineno)
-
-        elif line.startswith("-"):  # Delete
-            old_lineno += 1
-            marker = "-"
-            lineno_str = str(old_lineno)
-
-        elif line.startswith("+"):  # Insert
-            new_lineno += 1
-            marker = "+"
-            lineno_str = str(new_lineno)
-
-        lineno_field = lineno_str.rjust(ln_width)
-        prefix = f"{marker} {lineno_field}  "
-
-        # Continuation lines keep the marker so the highlighter colors them.
-        continuation_prefix = marker + " " * (len(prefix) - 1)
-
-        wrapped_lines = textwrap.wrap(
-            raw_line,
-            width=content_width,
-            replace_whitespace=False,
-            drop_whitespace=False,
+        old_lineno, new_lineno, rendered = _format_diff_body_line(
+            line, old_lineno, new_lineno, content_width
         )
-
-        if not wrapped_lines:
-            formatted_lines.append(prefix.rstrip())
-        else:
-            formatted_lines.append(f"{prefix}{wrapped_lines[0]}")
-            for wrapped_line in wrapped_lines[1:]:
-                formatted_lines.append(f"{continuation_prefix}{wrapped_line}")
+        formatted_lines.extend(rendered)
 
     return "```diff\n" + "\n".join(formatted_lines) + "\n```"
 
@@ -136,6 +80,56 @@ def render_indented_markdown(markdown: str) -> str:
     """
     rendered = render_markdown(markdown, width=get_terminal_size().columns)
     return "\n".join(" " * 7 + line for line in rendered.splitlines())
+
+
+def _resolve_content_width(term_width: int | None) -> int:
+    if term_width is None:
+        try:
+            # Not shutil.get_terminal_size(): the TUI redirects stdout/stderr
+            # fds to a capture pipe, so that only sees a pipe and falls back to
+            # 80. This helper falls through to stdin (fd 0, not redirected) and
+            # recovers the real width.
+            term_width = get_terminal_size().columns
+        except Exception:
+            term_width = 80
+    return max(_MIN_CONTENT_WIDTH, term_width - _PREFIX_LEN - 10)
+
+
+def _format_diff_body_line(
+    line: str, old_lineno: int, new_lineno: int, content_width: int
+) -> tuple[int, int, list[str]]:
+    raw_line = _mark_invisible_whitespace(line[1:].rstrip("\n"))
+    marker = ""
+    lineno_str = ""
+
+    if line.startswith(" "):
+        old_lineno += 1
+        new_lineno += 1
+        marker = " "
+        lineno_str = str(new_lineno)
+    elif line.startswith("-"):
+        old_lineno += 1
+        marker = "-"
+        lineno_str = str(old_lineno)
+    elif line.startswith("+"):
+        new_lineno += 1
+        marker = "+"
+        lineno_str = str(new_lineno)
+
+    prefix = f"{marker} {lineno_str.rjust(_LINE_NO_WIDTH)}  "
+    # Continuation lines keep the marker so the highlighter colors them.
+    continuation_prefix = marker + " " * (len(prefix) - 1)
+    wrapped_lines = textwrap.wrap(
+        raw_line,
+        width=content_width,
+        replace_whitespace=False,
+        drop_whitespace=False,
+    )
+    if not wrapped_lines:
+        return old_lineno, new_lineno, [prefix.rstrip()]
+    rendered = [f"{prefix}{wrapped_lines[0]}"]
+    rendered.extend(f"{continuation_prefix}{part}" for part in wrapped_lines[1:])
+    return old_lineno, new_lineno, rendered
 
 
 def _mark_invisible_whitespace(line: str) -> str:
