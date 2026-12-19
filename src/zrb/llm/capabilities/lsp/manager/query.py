@@ -8,7 +8,11 @@ from typing import TYPE_CHECKING
 from zrb.config.config import CFG
 from zrb.llm.capabilities.lsp.no_server_error import no_server_error
 from zrb.llm.capabilities.lsp.protocol import SymbolKind
-from zrb.llm.capabilities.lsp.symbol_utils import format_document_symbols, uri_to_path
+from zrb.llm.capabilities.lsp.symbol_utils import (
+    collect_text_edits,
+    format_document_symbols,
+    uri_to_path,
+)
 
 if TYPE_CHECKING:
     from zrb.llm.capabilities.lsp.manager.manager import LSPManager
@@ -425,22 +429,10 @@ class LSPManagerQuery:
 
 
 def _count_rename_edits(result: dict) -> tuple[int, list[str]]:
-    """Total edits and affected paths across `changes` and `documentChanges`."""
-    total_edits = 0
-    files_affected: list[str] = []
-    for uri, edits in (result.get("changes") or {}).items():
-        if isinstance(edits, list):
-            total_edits += len(edits)
-            files_affected.append(uri_to_path(uri))
-    for doc_edit in result.get("documentChanges") or []:
-        if not isinstance(doc_edit, dict):
-            continue
-        edits = doc_edit.get("edits")
-        uri = (doc_edit.get("textDocument") or {}).get("uri")
-        if uri and isinstance(edits, list):
-            total_edits += len(edits)
-            files_affected.append(uri_to_path(uri))
-    return total_edits, files_affected
+    """Total edits and affected paths of a rename's WorkspaceEdit."""
+    edits_by_uri = collect_text_edits(result)
+    total_edits = sum(len(edits) for edits in edits_by_uri.values())
+    return total_edits, [uri_to_path(uri) for uri in edits_by_uri]
 
 
 def _rename_result(

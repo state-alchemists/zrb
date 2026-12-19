@@ -302,6 +302,7 @@ class TestLspManagerLifecycle:
             ):
                 server3 = await manager.get_server("test.py")
                 assert server3 == mock_server2
+            mock_server.stop.assert_awaited_once()  # the dead one is reaped
 
     @pytest.mark.asyncio
     async def test_get_server_no_config(self, manager):

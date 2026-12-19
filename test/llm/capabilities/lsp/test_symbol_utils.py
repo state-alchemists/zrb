@@ -1,6 +1,10 @@
 "Tests for llm/capabilities/lsp/manager/symbol_utils.py."
 
-from zrb.llm.capabilities.lsp.symbol_utils import format_document_symbols, uri_to_path
+from zrb.llm.capabilities.lsp.symbol_utils import (
+    collect_text_edits,
+    format_document_symbols,
+    uri_to_path,
+)
 
 
 def test_uri_to_path_strips_scheme():
@@ -87,3 +91,23 @@ def test_format_document_symbols_skips_non_dict_entries():
     syms = ["not a dict", None, {"name": "ok", "kind": 0}]
     out = format_document_symbols(syms)
     assert [s["name"] for s in out] == ["ok"]
+
+
+def test_collect_text_edits_prefers_document_changes_over_changes():
+    edit = {"newText": "b", "range": {}}
+    uri = "file:///mod.py"
+    result = collect_text_edits(
+        {
+            "documentChanges": [{"textDocument": {"uri": uri}, "edits": [edit]}],
+            "changes": {uri: [edit]},
+        }
+    )
+    assert result == {uri: [edit]}
+
+
+def test_collect_text_edits_falls_back_to_changes_when_document_changes_empty():
+    edit = {"newText": "b", "range": {}}
+    uri = "file:///mod.py"
+    assert collect_text_edits({"documentChanges": [], "changes": {uri: [edit]}}) == {
+        uri: [edit]
+    }

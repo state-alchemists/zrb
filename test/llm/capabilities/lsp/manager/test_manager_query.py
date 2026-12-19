@@ -162,3 +162,39 @@ async def test_rename_symbol_counts_document_changes(manager):
     assert result["success"] is True
     assert result["total_edits"] == 1
     assert result["files_affected"] == 1
+
+
+@pytest.mark.asyncio
+async def test_rename_symbol_does_not_double_count_when_both_fields_present(manager):
+    "Prefer documentChanges over changes so edits are not double-counted."
+    mock_server = AsyncMock()
+    edit = {"newText": "new", "range": {}}
+    mock_server.rename.return_value = {
+        "documentChanges": [
+            {"textDocument": {"uri": "file:///x/foo.py"}, "edits": [edit]}
+        ],
+        "changes": {"file:///x/foo.py": [edit]},
+    }
+    with (
+        patch.object(manager, "get_server", return_value=mock_server),
+        patch.object(manager, "find_symbol_position", return_value=(0, 0)),
+    ):
+        result = await manager.rename_symbol("old", "new", "file.py", dry_run=True)
+    assert result["total_edits"] == 1
+    assert result["files_affected"] == 1
+
+
+@pytest.mark.asyncio
+async def test_rename_symbol_falls_back_to_changes_when_document_changes_empty(manager):
+    mock_server = AsyncMock()
+    mock_server.rename.return_value = {
+        "documentChanges": [],
+        "changes": {"file:///x/foo.py": [{"newText": "new", "range": {}}]},
+    }
+    with (
+        patch.object(manager, "get_server", return_value=mock_server),
+        patch.object(manager, "find_symbol_position", return_value=(0, 0)),
+    ):
+        result = await manager.rename_symbol("old", "new", "file.py", dry_run=True)
+    assert result["total_edits"] == 1
+    assert result["files_affected"] == 1
