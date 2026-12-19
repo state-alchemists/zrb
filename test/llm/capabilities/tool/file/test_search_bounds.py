@@ -168,3 +168,32 @@ def test_a_searched_file_with_no_match_carries_no_skip_warning(tmp_path):
         result = search_files("needle", path=str(tmp_path))
 
     assert "not searched" not in str(result.get("warning", ""))
+
+
+def test_a_two_thousand_character_match_across_a_window_edge_is_found(tmp_path):
+    window = search_mod.MAX_REGEX_LINE_LENGTH
+    path = tmp_path / "wide.js"
+    path.write_text("a" * (window - 300) + "x" * 2000 + "b\n")
+
+    assert get_file_matches(str(path), re.compile("x{2000}"))
+
+
+def test_a_file_with_a_window_searched_line_says_so(tmp_path):
+    (tmp_path / "min.js").write_text(
+        "x" * (search_mod.MAX_REGEX_LINE_LENGTH + 5) + "\n"
+    )
+    (tmp_path / "short.txt").write_text("hello\n")
+
+    with _no_ripgrep():
+        result = search_files("needle", path=str(tmp_path))
+
+    assert "1 file(s) had lines over 16 KiB" in str(result["warning"])
+
+
+def test_ordinary_lines_carry_no_window_warning(tmp_path):
+    (tmp_path / "short.txt").write_text("hello\n")
+
+    with _no_ripgrep():
+        result = search_files("needle", path=str(tmp_path))
+
+    assert "KiB" not in str(result.get("warning", ""))

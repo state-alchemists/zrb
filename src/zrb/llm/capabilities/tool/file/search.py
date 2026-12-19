@@ -37,7 +37,7 @@ _BINARY_SNIFF_BYTES = 8192
 # run, while a head-only match would hide whatever follows it. Windows overlap
 # so a match that straddles two is still seen.
 MAX_REGEX_LINE_LENGTH = 16 * 1024
-_REGEX_WINDOW_OVERLAP = 1024
+_REGEX_WINDOW_OVERLAP = MAX_REGEX_LINE_LENGTH // 2
 _OUTPUT_FULL_WARNING = (
     "Stopped scanning: the matches found so far fill the output budget, so "
     "more files may match. Narrow the pattern, path or file_pattern."
@@ -160,6 +160,7 @@ class _SearchTally:
         self.file_match_count = 0
         self.skipped_count = 0
         self.unsearched_count = 0
+        self.windowed_file_count = 0
         self.denied_count = 0
         self._output_chars = 0
 
@@ -184,12 +185,16 @@ class _SearchTally:
                 # Not "searched, nothing found": the result says so.
                 self.unsearched_count += 1
                 return
+            windowed: list[int] = []
             matches = get_file_matches(
                 file_path,
                 self._pattern,
                 context_lines=self._context_lines,
                 prechecked=True,
+                windowed_lines=windowed,
             )
+            if windowed:
+                self.windowed_file_count += 1
         except Exception as e:
             self.skipped_count += 1
             CFG.LOGGER.debug(f"file_search: skipped unreadable file {file_path}: {e}")
@@ -213,6 +218,7 @@ def get_file_matches(
     pattern: re.Pattern,
     context_lines: int = 2,
     prechecked: bool = False,
+    windowed_lines: list[int] | None = None,
 ) -> list[FileMatch]:
     """Search for regex matches in a file with context.
 
@@ -220,6 +226,8 @@ def get_file_matches(
     have no matches to report and are skipped unread. Reading stops at the
     first match past `MAX_MATCHES_PER_FILE`. A caller that has already asked
     `_is_searchable_file` passes ``prechecked`` so the file is not sniffed twice.
+    A caller that passes ``windowed_lines`` is told which lines were longer than
+    `MAX_REGEX_LINE_LENGTH` and so searched a window at a time.
     """
     if not prechecked and not _is_searchable_file(file_path):
         return []
@@ -233,6 +241,8 @@ def get_file_matches(
     matches = []
     has_overflow = False
     for line_idx, line in enumerate(lines):
+        if windowed_lines is not None and len(line) > MAX_REGEX_LINE_LENGTH:
+            windowed_lines.append(line_idx + 1)
         if _has_match_in_line(pattern, line):
             if len(matches) >= MAX_MATCHES_PER_FILE:
                 has_overflow = True
@@ -274,9 +284,10 @@ def _has_match_in_line(pattern: re.Pattern, line: str) -> bool:
 
     A line within `MAX_REGEX_LINE_LENGTH` is searched whole. A longer one is
     searched in windows that overlap by `_REGEX_WINDOW_OVERLAP`, so the regex
-    never runs on more than one window and a match is found wherever it sits. A
-    match longer than the overlap that straddles two windows is the one case
-    this can miss. `pos` and `endpos` keep lookbehind and `^` honest; a match
+    never runs on more than one window and a match up to that long is found
+    wherever it sits. A longer match that straddles two windows is the one case
+    this can miss, which is the price of a regex engine that cannot be
+    interrupted; the result says when a line was searched this way. `pos` and `endpos` keep lookbehind and `^` honest; a match
     that ends exactly at a window's edge may be the edge's doing (`$`, `\\b`), so
     it is confirmed against the text just beyond.
     """
@@ -395,6 +406,7 @@ def _create_search_output(
         tally.skipped_count,
         denied_count=tally.denied_count,
         unsearched_count=tally.unsearched_count,
+        windowed_file_count=tally.windowed_file_count,
     )
     if warning:
         result["warning"] = warning
@@ -406,6 +418,7 @@ def _merge_skipped_warning(
     skipped_count: int,
     denied_count: int = 0,
     unsearched_count: int = 0,
+    windowed_file_count: int = 0,
 ) -> str | None:
     """Add a notice when unreadable or denied files make results incomplete."""
     if skipped_count > 0:
@@ -420,6 +433,15 @@ def _merge_skipped_warning(
             f"{unsearched_count} file(s) were not searched because they are binary, "
             f"over {MAX_SEARCH_FILE_BYTES // (1024 * 1024)} MB, or not regular "
             f"files; a match in them is not reported."
+        )
+        warning = f"{warning} {notice}" if warning else notice
+    if windowed_file_count > 0:
+        window_kib = MAX_REGEX_LINE_LENGTH // 1024
+        notice = (
+            f"{windowed_file_count} file(s) had lines over {window_kib} KiB, "
+            f"searched a window at a time; a match longer than "
+            f"{_REGEX_WINDOW_OVERLAP // 1024} KiB that crosses a window edge "
+            f"would not be reported."
         )
         warning = f"{warning} {notice}" if warning else notice
     if denied_count > 0:
