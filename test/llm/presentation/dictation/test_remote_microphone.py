@@ -412,7 +412,9 @@ def test_a_close_that_cannot_wake_the_read_leaves_the_response_to_the_reader():
         assert time.monotonic() - began < 2.5
         assert not microphone.active
         deadline = time.monotonic() + 10
-        while response.fp is not None and time.monotonic() < deadline:
+        while (
+            response.fp is not None or _reading_thread_is_alive()
+        ) and time.monotonic() < deadline:
             time.sleep(0.05)
         assert response.fp is None  # closed by the reader once its read ended
         assert not _reading_thread_is_alive()
