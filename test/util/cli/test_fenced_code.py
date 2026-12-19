@@ -59,3 +59,8 @@ def test_many_fences_that_never_close_are_scanned_in_linear_time():
     started = time.perf_counter()
     assert replace_fenced_blocks(text, _show) == text
     assert time.perf_counter() - started < 2
+
+
+def test_a_closing_line_that_mixes_fence_characters_closes_nothing():
+    for text in ("```mermaid\ngraph TD\nA --> B\n```~~~", "~~~\nq\n~~~```"):
+        assert replace_fenced_blocks(text, _show) == text

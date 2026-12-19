@@ -57,8 +57,10 @@ def _opening_fence(line: str) -> str | None:
 def _find_closing_line(lines: list[str], start: int, fence: str) -> int | None:
     for index in range(start, len(lines)):
         line = lines[index]
+        # A closing fence is the opener's own character, at least as long, then
+        # only spaces: a line that mixes backticks and tildes closes nothing.
         if line.startswith(fence) and not line[len(fence) :].rstrip(" \t").strip(
-            _FENCE_CHARS
+            fence[0]
         ):
             return index
     return None

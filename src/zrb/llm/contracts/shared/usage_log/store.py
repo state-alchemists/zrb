@@ -322,7 +322,8 @@ def read_month_file(
     """The records of one month file that *parse* accepts and *select* keeps.
 
     An unreadable file is empty and an unreadable line is skipped: a damaged log
-    costs the records it cannot parse, never the whole read.
+    costs the records it cannot parse, never the whole read, and a read that
+    fails part-way returns the records before the failure.
     """
     records: list[_Record] = []
     try:
@@ -333,7 +334,8 @@ def read_month_file(
                     continue
                 records.append(record)
     except OSError:
-        return []
+        # A file that fails mid-read keeps what was read before it did.
+        return records
     return records
 
 

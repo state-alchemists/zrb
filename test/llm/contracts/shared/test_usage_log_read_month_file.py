@@ -37,3 +37,17 @@ def test_reading_a_month_file_streams_lines_instead_of_loading_the_file(tmp_path
             select=lambda record: record == "keep",
         )
     assert records == ["keep", "keep"]
+
+
+def test_a_read_that_fails_part_way_keeps_the_records_before_the_failure(tmp_path):
+    path = tmp_path / "2026-12.jsonl"
+    path.write_text("one\ntwo\nthree\n", encoding="utf-8")
+    seen: list[str] = []
+
+    def parse(line: str):
+        seen.append(line.strip())
+        if len(seen) == 3:
+            raise OSError("disk went away")
+        return line.strip()
+
+    assert read_month_file(str(path), parse, lambda record: True) == ["one", "two"]
