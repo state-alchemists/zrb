@@ -31,8 +31,9 @@ class TestChatSessionManagerCleanup:
         manager = await ChatSessionManager.get_instance()
         before = agent_activity_registry.tracked_session_count()
         await manager.create_session(session_id="leak-test")
+        # Still running: a finished batch drops its own bucket, so only a live
+        # one is left for removal to clear.
         agent_activity_registry.start("agent-1", "researcher", session_id="leak-test")
-        agent_activity_registry.finish("agent-1", session_id="leak-test")
         assert agent_activity_registry.tracked_session_count() == before + 1
 
         await manager.remove_session("leak-test")
