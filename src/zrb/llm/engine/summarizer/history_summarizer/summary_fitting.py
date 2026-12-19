@@ -12,6 +12,7 @@ from zrb.context.any_context import zrb_print
 from zrb.llm.capabilities.prompt.live_context.context import render_carried_context
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
+from zrb.llm.contracts.shared.prompt_text import get_prompt
 from zrb.llm.contracts.shared.usage_log import (
     UsageTotals,
 )
@@ -70,7 +71,9 @@ fails when this tuple and its schema disagree, because a section the prompt
 asks for but nothing validates (or the reverse) is invisible drift.
 """
 _STANDALONE_BUDGET_RATIO = 0.9
-"""Share of the trigger a quoted history may fill, leaving room for the prompt."""
+"""Share of the trigger a quoted history may fill, before the prompt is taken off."""
+_STANDALONE_BUDGET_FLOOR = 1_000
+"""Smallest quoted history a call is sent, in tokens, on a tiny window."""
 _SUMMARY_SHORTEN_ATTEMPTS = 2
 _SUMMARY_CAP_FLOOR = 1_000
 """Smallest cap a configured ratio may produce, in tokens.
@@ -137,14 +140,22 @@ async def write_standalone_summary(
 ) -> str:
     """A summary of *messages* quoted as text, for a history nothing can fork.
 
-    The text is held to what the threshold allows, which the conversation's own
-    model has already been sent, so the call fits the window it runs in.
+    Each call is held to what the threshold allows less the summarizer's own
+    instructions, which the conversation's own model has already been sent, so
+    it fits the window it runs in.
     """
+    # The window holds the summarizer's own instructions beside the quoted text.
+    # zrb hands an agent its prompt as instructions, which the agent's own
+    # system-prompt parts do not report, so the summarizer prompt is counted too.
+    prompt_tokens = await _agent_prompt_tokens(summarizer_agent, limiter) or (
+        limiter.count_tokens(get_prompt("conversational_summarizer"))
+    )
+    budget = int(conversational_token_threshold * _STANDALONE_BUDGET_RATIO)
     return await summarize_by_reading(
         messages,
         summarizer_agent,
         limiter,
-        int(conversational_token_threshold * _STANDALONE_BUDGET_RATIO),
+        max(_STANDALONE_BUDGET_FLOOR, budget - prompt_tokens),
         spent,
     )
 

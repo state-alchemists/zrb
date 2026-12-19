@@ -309,3 +309,19 @@ def test_a_history_that_diverged_names_where(monkeypatch):
         request_snapshot, "_remembered", request_snapshot.deque(maxlen=8)
     )
     assert "no request is recorded" in request_snapshot.describe_history_divergence([])
+
+
+def test_a_history_that_diverged_says_where_and_counts_what_it_read():
+    from zrb.llm.contracts.shared import request_snapshot
+
+    snapshot = _remembered_snapshot("registry ask four")
+    edited = [
+        ModelRequest(parts=[UserPromptPart(content="rewritten since")]),
+        *snapshot.conversation[1:],
+    ]
+
+    said = request_snapshot.describe_history_divergence(edited)
+
+    assert "differs from this history (2 messages) at message 0" in said
+    assert "ModelRequest[user-prompt] against ModelRequest[user-prompt]" in said
+    assert "recorded requests (2 messages)" in said

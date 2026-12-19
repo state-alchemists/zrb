@@ -226,19 +226,20 @@ def describe_history_divergence(messages: Sequence[ModelMessage]) -> str:
     """
     with _remembered_lock:
         newest = _remembered[-1] if _remembered else None
+        recorded = len(_remembered)
     if newest is None:
         return "no request is recorded in this process"
     conversation = newest.conversation
     for index, (sent, held) in enumerate(zip(conversation, messages)):
         if sent != held:
             return (
-                f"the newest of {len(_remembered)} recorded requests "
+                f"the newest of {recorded} recorded requests "
                 f"({len(conversation)} messages) differs from this history "
                 f"({len(messages)} messages) at message {index}: "
                 f"{_kinds(sent)} against {_kinds(held)}"
             )
     return (
-        f"the newest of {len(_remembered)} recorded requests "
+        f"the newest of {recorded} recorded requests "
         f"({len(conversation)} messages) is not a prefix of this history "
         f"({len(messages)} messages), or it adds more than tool results"
     )

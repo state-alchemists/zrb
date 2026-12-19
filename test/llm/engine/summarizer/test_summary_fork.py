@@ -9,6 +9,7 @@ import pytest
 from pydantic_ai.messages import ModelRequest, UserPromptPart
 
 from zrb.config.config import CFG
+from zrb.llm.contracts.shared.prompt_text import get_prompt
 from zrb.llm.contracts.shared.request_snapshot import RecordRequest, remember_request
 from zrb.llm.engine.agent.common import create_agent
 from zrb.llm.engine.summarizer.history_summarizer import (
@@ -219,24 +220,93 @@ async def test_a_compress_with_nothing_to_fork_runs_at_once(openai_endpoint, sto
     assert "parser fixed" in str(result[0])
 
 
-def test_a_quoted_history_keeps_the_newest_messages_within_its_budget():
-    from zrb.llm.engine.summarizer.text_summarizer import _render_within
-
-    messages = [
-        ModelRequest(parts=[UserPromptPart(content=f"message {i} " + "x" * 400)])
-        for i in range(10)
-    ]
-
-    text = _render_within(messages, _Limiter(), budget=300)
-
-    assert "message 9 " in text
-    assert "message 0 " not in text
-    assert _Limiter().count_tokens(text) <= 300 + 20
+def _words(label: str, count: int) -> ModelRequest:
+    return ModelRequest(parts=[UserPromptPart(content=f"{label} " + "word " * count)])
 
 
-def test_a_quoted_history_always_keeps_its_newest_message():
-    from zrb.llm.engine.summarizer.text_summarizer import _render_within
+@pytest.mark.asyncio
+async def test_a_quoted_history_that_fits_goes_out_in_one_call(openai_endpoint):
+    from zrb.llm.engine.summarizer.text_summarizer import summarize_by_reading
 
-    huge = ModelRequest(parts=[UserPromptPart(content="y" * 40_000)])
+    endpoint = openai_endpoint([{"content": SNAPSHOT}])
 
-    assert "yyyy" in _render_within([huge], _Limiter(), budget=10)
+    summary = await summarize_by_reading(
+        [_words("first", 20), _words("second", 20)],
+        _summarizer(endpoint),
+        _Limiter(),
+        budget=1_000,
+    )
+
+    assert summary == SNAPSHOT
+    assert len(endpoint.bodies) == 1
+    ask = _quoted_history_ask(endpoint.bodies[0])
+    assert "first" in ask and "second" in ask
+
+
+@pytest.mark.asyncio
+async def test_a_longer_history_is_summarized_in_order_carrying_the_snapshot(
+    openai_endpoint,
+):
+    from zrb.llm.engine.summarizer.text_summarizer import summarize_by_reading
+
+    carried = "<state_snapshot>carried</state_snapshot>"
+    endpoint = openai_endpoint(
+        [{"content": carried}, {"content": carried}, {"content": SNAPSHOT}]
+    )
+    # 301 tokens a message: four fit a chunk at a 2,000 budget, so three chunks.
+    messages = [_words(f"part{i}", 240) for i in range(10)]
+
+    summary = await summarize_by_reading(
+        messages, _summarizer(endpoint), _Limiter(), budget=2_000
+    )
+
+    asks = [_quoted_history_ask(body) for body in endpoint.bodies]
+    assert summary == SNAPSHOT
+    assert len(asks) == 3
+    assert "part0" in asks[0] and "carried" not in asks[0]
+    assert "carried" in asks[1] and "part4" in asks[1] and "part0" not in asks[1]
+    assert "part9" in asks[2] and "part0" not in asks[2]
+    assert all(_Limiter().count_tokens(ask) <= 2_000 for ask in asks)
+
+
+@pytest.mark.asyncio
+async def test_one_message_past_the_budget_is_clipped_not_sent_whole(openai_endpoint):
+    from zrb.llm.engine.summarizer.text_summarizer import summarize_by_reading
+
+    endpoint = openai_endpoint([{"content": SNAPSHOT}])
+    huge = ModelRequest(
+        parts=[UserPromptPart(content="BEGIN " + "z" * 40_000 + " END")]
+    )
+
+    await summarize_by_reading([huge], _summarizer(endpoint), _Limiter(), budget=400)
+
+    ask = _quoted_history_ask(endpoint.bodies[0])
+    assert "BEGIN" in ask and "END" in ask and "tokens clipped" in ask
+    assert _Limiter().count_tokens(ask) <= 400
+
+
+@pytest.mark.asyncio
+async def test_the_summarizers_own_instructions_come_off_the_quoted_budget(
+    openai_endpoint, monkeypatch
+):
+    from zrb.llm.engine.summarizer.history_summarizer import summary_fitting
+
+    captured = {}
+
+    async def fake(messages, agent, limiter, budget, spent=None):
+        captured["budget"] = budget
+        return SNAPSHOT
+
+    monkeypatch.setattr(summary_fitting, "summarize_by_reading", fake)
+    agent = create_agent(
+        model=openai_endpoint([]).model(),
+        system_prompt="You summarize conversations.",
+        resolve_model=False,
+    )
+
+    await summary_fitting.write_standalone_summary(
+        [_words("only", 20)], agent, _Limiter(), 40_000, None
+    )
+
+    own = _Limiter().count_tokens(get_prompt("conversational_summarizer"))
+    assert captured["budget"] == 36_000 - own

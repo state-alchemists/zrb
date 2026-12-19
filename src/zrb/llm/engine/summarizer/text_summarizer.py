@@ -30,7 +30,7 @@ from zrb.llm.engine.agent.summarizer import (
     create_forked_summarizer_agent,
     forked_summary_task,
 )
-from zrb.util.cli.style import stylize_error
+from zrb.util.cli.style import stylize_error, stylize_warning
 
 if TYPE_CHECKING:
     from pydantic_ai import Agent
@@ -76,6 +76,19 @@ async def summarize_by_fork(
     return _as_text(getattr(result, "output", ""))
 
 
+#: Share of the budget one message may fill. A message past it is clipped, so
+#: that every chunk can hold at least a few of them beside the carried snapshot.
+_MESSAGE_BUDGET_RATIO = 0.25
+#: Share of the budget a chunk leaves for the snapshot carried from the one
+#: before it, which the summarizer's own cap keeps well under it.
+_CARRIED_BUDGET_RATIO = 0.25
+#: Most chunks one summary is written over; the oldest beyond it are left out.
+#: Unreachable in practice: a compaction runs at the trigger, which holds a
+#: handful of budgets, not eight.
+_MAX_READING_ROUNDS = 8
+_CLIP_MARKER = "[... {tokens} tokens clipped ...]"
+
+
 async def summarize_by_reading(
     messages: "Sequence[ModelMessage]",
     agent: "Agent[None, str]",
@@ -83,38 +96,80 @@ async def summarize_by_reading(
     budget: int,
     spent: "UsageTotals | None" = None,
 ) -> str:
-    """One summary of *messages* quoted as text, when no request can be forked.
+    """A summary of *messages* quoted as text, when no request can be forked.
 
     The conversation is sent as new text under the summarizer's own system prompt,
     so the provider reads none of it from a cache: this costs a full pass, which is
-    why the fork is tried first. It is one call, never chunks: each tool result is
-    clipped, and the oldest messages are left out until the text fits *budget*, so
-    a summary is always written. What the oldest messages said is not lost: a
-    summary they carried is itself a message, and the caller archives the rest.
+    why the fork is tried first. Each tool result is clipped, and so is any other
+    message past a quarter of *budget*, so no single message can overrun a request.
+
+    A history that fits *budget* goes out in one call. A longer one is summarized
+    in order: the first chunk becomes a snapshot, which leads the next chunk's
+    call, and so on, so each request fits the window and nothing is dropped. The
+    summarizer's prompt already treats an earlier snapshot as a merge source.
     """
-    text = _render_within(messages, limiter, budget)
-    result = await _run_agent_with_retry(
-        agent, f"Conversation history to summarize:\n\n{text}", spent
-    )
-    return _as_text(getattr(result, "output", ""))
+    chunks = _chunk_history(messages, limiter, budget)
+    if len(chunks) > 1:
+        zrb_print(
+            stylize_warning(
+                f"  The history is longer than one summary call takes; "
+                f"summarizing it in {len(chunks)} parts."
+            ),
+            plain=True,
+        )
+    snapshot = ""
+    for chunk in chunks:
+        text = f"{snapshot}\n\n{chunk}" if snapshot else chunk
+        result = await _run_agent_with_retry(
+            agent, f"Conversation history to summarize:\n\n{text}", spent
+        )
+        snapshot = _as_text(getattr(result, "output", ""))
+    return snapshot
 
 
-def _render_within(
+def _chunk_history(
     messages: "Sequence[ModelMessage]", limiter: "LLMLimiter", budget: int
-) -> str:
-    """The newest of *messages* as text, as many as fit in *budget* tokens."""
-    rendered = [
-        message_to_text(message, TAIL_TOOL_OUTPUT_LIMIT) for message in messages
+) -> list[str]:
+    """*messages* as text in order, in as few chunks as *budget* tokens allow.
+
+    One chunk when the whole history fits. Otherwise each chunk leaves room for
+    the snapshot carried into it.
+    """
+    message_cap = max(1, int(budget * _MESSAGE_BUDGET_RATIO))
+    pieces = [
+        _clip_middle(
+            message_to_text(message, TAIL_TOOL_OUTPUT_LIMIT), limiter, message_cap
+        )
+        for message in messages
     ]
-    kept: list[str] = []
+    costs = [limiter.count_tokens(piece) for piece in pieces]
+    if sum(costs) <= budget:
+        return ["\n".join(pieces)]
+    chunk_budget = max(1, int(budget * (1 - _CARRIED_BUDGET_RATIO)))
+    chunks: list[list[str]] = [[]]
     used = 0
-    for piece in reversed(rendered):
-        cost = limiter.count_tokens(piece)
-        if kept and used + cost > budget:
-            break
-        kept.append(piece)
+    for piece, cost in zip(pieces, costs):
+        if chunks[-1] and used + cost > chunk_budget:
+            chunks.append([])
+            used = 0
+        chunks[-1].append(piece)
         used += cost
-    return "\n".join(reversed(kept))
+    return ["\n".join(chunk) for chunk in chunks[-_MAX_READING_ROUNDS:]]
+
+
+def _clip_middle(text: str, limiter: "LLMLimiter", cap: int) -> str:
+    """*text* with its middle replaced by a marker when it is over *cap* tokens.
+
+    The start says what was asked and the end says where it stopped, so both are
+    kept. Tokens are mapped to characters by this text's own ratio, with a margin,
+    because the limiter can only truncate from the front.
+    """
+    tokens = limiter.count_tokens(text)
+    if tokens <= cap:
+        return text
+    marker = _CLIP_MARKER.format(tokens=tokens - cap)
+    keep = max(0, int(len(text) * cap / tokens * 0.9) - len(marker))
+    return f"{text[: keep // 2]}\n{marker}\n{text[len(text) - keep // 2 :]}"
 
 
 async def summarize_short_text(
