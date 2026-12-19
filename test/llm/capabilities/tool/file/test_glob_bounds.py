@@ -50,12 +50,13 @@ def test_two_directories_that_link_to_each_other_do_not_loop(tmp_path):
 
     result = glob_files("**/*.py", path=str(tmp_path))
 
+    files = [f.replace(os.sep, "/") for f in result["files"]]
     assert "warning" not in result
     # Each real file is found, once through each way in, and no path runs
     # through a link twice.
-    assert {"a/x.py", "b/y.py"} <= set(result["files"])
-    assert not [f for f in result["files"] if f.count("link") > 1]
-    assert len(result["files"]) <= 4
+    assert {"a/x.py", "b/y.py"} <= set(files)
+    assert not [f for f in files if f.count("link") > 1]
+    assert len(files) <= 4
 
 
 def test_a_link_to_a_directory_that_is_not_an_ancestor_is_still_followed(tmp_path):
@@ -65,7 +66,8 @@ def test_a_link_to_a_directory_that_is_not_an_ancestor_is_still_followed(tmp_pat
 
     result = glob_files("**/*.py", path=str(tmp_path))
 
-    assert "alias/z.py" in result["files"] and "real/z.py" in result["files"]
+    files = [f.replace(os.sep, "/") for f in result["files"]]
+    assert "alias/z.py" in files and "real/z.py" in files
 
 
 def test_a_leading_wildcard_keeps_the_walk_out_of_unrelated_directories(tmp_path):

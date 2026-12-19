@@ -4,6 +4,8 @@ import os
 import re
 from unittest.mock import patch
 
+import pytest
+
 from zrb.llm.capabilities.tool.file import search as search_mod
 from zrb.llm.capabilities.tool.file.search import (
     MAX_MATCHES_PER_FILE,
@@ -33,6 +35,7 @@ def test_an_oversized_file_is_skipped_unread(tmp_path):
         assert get_file_matches(str(big), re.compile("needle")) == []
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs named pipes")
 def test_a_fifo_is_skipped_instead_of_blocking(tmp_path):
     fifo = tmp_path / "pipe"
     os.mkfifo(fifo)
