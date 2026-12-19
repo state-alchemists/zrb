@@ -7,6 +7,7 @@ here. Finding files by name is `Glob`'s job, and reading a range of one is `Read
 
 import fnmatch
 import functools
+import io
 import json
 import os
 import re
@@ -196,8 +197,9 @@ class _SearchTally:
                 prechecked=True,
                 notes=notes,
             )
-            if notes.binary:
-                # A NUL past the sniffed head: the file was read, not searched.
+            if notes.binary or notes.grew:
+                # A NUL past the sniffed head, or a file that outgrew the limit
+                # after it was measured: it was read in part, not searched.
                 self.unsearched_count += 1
                 return
             if notes.windowed:
@@ -226,6 +228,22 @@ class FileScanNotes:
 
     windowed: bool = False
     binary: bool = False
+    grew: bool = False
+
+
+def _read_lines_within_limit(file_path: str) -> list[str] | None:
+    """The lines of *file_path*, or None if it is over `MAX_SEARCH_FILE_BYTES`.
+
+    Reads bytes, one past the limit, so a file that grew after it was measured is
+    noticed here instead of being read to its end; the lines are what
+    `open(..., "r")` would give (universal newlines).
+    """
+    with open(file_path, "rb") as f:
+        raw = f.read(MAX_SEARCH_FILE_BYTES + 1)
+    if len(raw) > MAX_SEARCH_FILE_BYTES:
+        return None
+    with io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8", errors="ignore") as text:
+        return text.readlines()
 
 
 def get_file_matches(
@@ -243,26 +261,29 @@ def get_file_matches(
     `_is_searchable_file` passes ``prechecked`` so the file is not sniffed twice.
     A caller that passes ``notes`` is told when a line was longer than
     `MAX_REGEX_LINE_LENGTH` and so searched a window at a time, and when a NUL
-    byte showed the file to be binary beyond the head the sniff looked at; such a
-    file yields no matches.
+    byte showed the file to be binary beyond the head the sniff looked at, or when
+    the file turned out to be over `MAX_SEARCH_FILE_BYTES` after all; such a file
+    yields no matches.
     """
     if not prechecked and not _is_searchable_file(file_path):
         return []
+    notes = FileScanNotes() if notes is None else notes
 
     def _truncate(s: str) -> str:
         out, _ = truncate_text(s.rstrip(), _MAX_LINE_LENGTH, keep="head")
         return out
 
-    with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-        lines = f.readlines()
+    lines = _read_lines_within_limit(file_path)
+    if lines is None:
+        notes.grew = True
+        return []
     if any("\0" in line for line in lines):
-        if notes is not None:
-            notes.binary = True
+        notes.binary = True
         return []
     matches = []
     has_overflow = False
     for line_idx, line in enumerate(lines):
-        if notes is not None and len(line) > MAX_REGEX_LINE_LENGTH:
+        if len(line) > MAX_REGEX_LINE_LENGTH:
             notes.windowed = True
         if _has_match_in_line(pattern, line):
             if len(matches) >= MAX_MATCHES_PER_FILE:

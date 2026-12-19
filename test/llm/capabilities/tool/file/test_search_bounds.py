@@ -259,3 +259,35 @@ def test_a_caret_inside_a_group_still_searches_the_whole_line_once(tmp_path):
 
     assert get_file_matches(str(path), counted) == []
     assert counted.searches == 1
+
+
+def test_a_file_that_grew_past_the_limit_after_the_check_is_skipped(tmp_path):
+    path = tmp_path / "log.txt"
+    path.write_text("needle\n" * 40)
+    notes = search_mod.FileScanNotes()
+
+    with patch.object(search_mod, "MAX_SEARCH_FILE_BYTES", 100):
+        matches = get_file_matches(
+            str(path), re.compile("needle"), prechecked=True, notes=notes
+        )
+
+    assert matches == [] and notes.grew
+
+
+def test_a_file_that_grew_is_counted_as_not_searched(tmp_path):
+    (tmp_path / "log.txt").write_text("needle\n" * 40)
+
+    with _no_ripgrep(), patch.object(search_mod, "MAX_SEARCH_FILE_BYTES", 100):
+        with patch.object(search_mod, "_is_searchable_file", return_value=True):
+            result = search_files("needle", path=str(tmp_path))
+
+    assert "1 file(s) were not searched" in str(result["warning"])
+
+
+def test_carriage_return_line_endings_still_split_lines(tmp_path):
+    path = tmp_path / "old_mac.txt"
+    path.write_bytes(b"alpha\rneedle\r\nomega\n")
+
+    matches = get_file_matches(str(path), re.compile("needle"))
+
+    assert [m["line_number"] for m in matches] == [2]
