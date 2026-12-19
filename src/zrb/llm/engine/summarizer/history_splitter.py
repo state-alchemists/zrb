@@ -12,7 +12,7 @@ from zrb.llm.contracts.config.limiter import LLMLimiter, is_turn_start
 from zrb.llm.contracts.shared.message_text import render_verbatim_messages
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import ModelMessage
+    from zrb.llm.contracts.types import ModelMessage
 
 TAIL_BUDGET_RATIO = 0.4
 """Share of the trigger threshold the kept tail may fill.

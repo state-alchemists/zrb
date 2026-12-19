@@ -19,7 +19,7 @@ from zrb.llm.contracts.util.tool_args import (
 )
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import (
+    from zrb.llm.contracts.types import (
         AgentRunResultEvent,
         AgentStreamEvent,
         PartDeltaEvent,
@@ -174,7 +174,7 @@ class StreamEventHandler:
 
     async def __call__(self, event: "AgentStreamEvent"):
         # lazy: zrb internal (heavy via transitive)
-        from zrb.llm.engine.agent.types import (
+        from zrb.llm.contracts.types import (
             AgentRunResultEvent,
             FinalResultEvent,
             PartDeltaEvent,
@@ -203,7 +203,7 @@ class StreamEventHandler:
 
     def handle_part_start(self, event: "PartStartEvent") -> bool:
         # lazy: zrb internal (heavy via transitive)
-        from zrb.llm.engine.agent.types import TextPart, ToolCallPart
+        from zrb.llm.contracts.types import TextPart, ToolCallPart
 
         # A model response opens with its thinking, its prose, or a tool call at
         # index zero — one index zero per response, so a part start there after
@@ -293,7 +293,7 @@ class StreamEventHandler:
 
     def handle_part_delta(self, event: "PartDeltaEvent"):
         # lazy: zrb internal (heavy via transitive)
-        from zrb.llm.engine.agent.types import (
+        from zrb.llm.contracts.types import (
             TextPartDelta,
             ThinkingPartDelta,
             ToolCallPartDelta,
@@ -538,7 +538,7 @@ class StreamEventHandler:
         arguments finish before its name arrives, which is the same response.
         """
         # lazy: zrb internal (heavy via transitive)
-        from zrb.llm.engine.agent.types import ToolCallPart
+        from zrb.llm.contracts.types import ToolCallPart
 
         if event.index != 0:
             return False

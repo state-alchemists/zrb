@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from zrb.llm.contracts.shared.input_source import InputProvenance
+    from zrb.llm.contracts.types import UserContent
     from zrb.llm.contracts.util.delivery_report import DeliveryReport
-    from zrb.llm.engine.agent.types import UserContent
 
 
 class AnyUIInput(ABC):

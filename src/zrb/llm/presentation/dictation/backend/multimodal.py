@@ -40,8 +40,8 @@ class MultimodalDictationBackend(AnyDictationBackend):
             COMPONENT_DICTATION,
             usage_component,
         )
+        from zrb.llm.contracts.types import BinaryContent
         from zrb.llm.engine.agent import create_agent, run_agent
-        from zrb.llm.engine.agent.types import BinaryContent
 
         agent = create_agent(
             model=self._get_model(),

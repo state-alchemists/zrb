@@ -19,7 +19,7 @@ from zrb.llm.contracts.shared.usage_log.constants import (
 from zrb.util.string.name import get_conversation_key
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import RunUsage
+    from zrb.llm.contracts.types import RunUsage
 
 
 def record_to_dict(record: "UsageRecord") -> dict[str, object]:

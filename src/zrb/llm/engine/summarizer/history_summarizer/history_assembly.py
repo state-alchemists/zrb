@@ -22,7 +22,7 @@ from zrb.util.markdown import create_markdown_section
 
 if TYPE_CHECKING:
 
-    from zrb.llm.engine.agent.types import ModelMessage
+    from zrb.llm.contracts.types import ModelMessage
 else:
     ModelMessage = Any
 
@@ -58,7 +58,7 @@ def _resolve_session_name(
 def _opening_text(message: object) -> str:
     """The text of the first real user prompt in a request, or ``""``."""
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import UserPromptPart
+    from zrb.llm.contracts.types import UserPromptPart
 
     for part in getattr(message, "parts", []):
         if isinstance(part, UserPromptPart):
@@ -214,7 +214,7 @@ def _create_verbatim_tail_model_request(text: str) -> "ModelMessage":
     split, not by a cap on the rendered text.
     """
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import ModelRequest, UserPromptPart
+    from zrb.llm.contracts.types import ModelRequest, UserPromptPart
 
     return ModelRequest(
         parts=[
@@ -245,7 +245,7 @@ def _without_orphaned_returns(to_keep: list[Any]) -> list[Any]:
 def _is_summary_part(part: Any) -> bool:
     """Whether *part* is a prior round's synthetic summary, matched by its header."""
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import UserPromptPart
+    from zrb.llm.contracts.types import UserPromptPart
 
     return (
         isinstance(part, UserPromptPart)
@@ -266,7 +266,7 @@ def _is_verbatim_tail_part(part: object, msg: object) -> bool:
     of that guess is extra text, and the cost of the other is their words gone.
     """
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import UserPromptPart
+    from zrb.llm.contracts.types import UserPromptPart
 
     if not (
         isinstance(part, UserPromptPart)
@@ -300,7 +300,7 @@ def _find_first_user_message(messages: "list[ModelMessage]") -> Any:
     re-derived right beside it.
     """
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import ModelRequest, UserPromptPart
+    from zrb.llm.contracts.types import ModelRequest, UserPromptPart
 
     for msg in messages:
         if not isinstance(msg, ModelRequest):
@@ -321,6 +321,6 @@ def _create_summary_model_request(summary_content: str) -> "ModelMessage":
     rebuilding it here would count it twice and change the text the cap approved.
     """
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import ModelRequest, UserPromptPart
+    from zrb.llm.contracts.types import ModelRequest, UserPromptPart
 
     return ModelRequest(parts=[UserPromptPart(content=summary_content)])

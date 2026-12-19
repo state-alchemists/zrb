@@ -33,7 +33,7 @@ from zrb.util.cli.style import stylize_error, stylize_warning
 
 if TYPE_CHECKING:
 
-    from zrb.llm.engine.agent.types import ModelMessage
+    from zrb.llm.contracts.types import ModelMessage
 else:
     ModelMessage = Any
 

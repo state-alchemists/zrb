@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import ModelMessage
+    from zrb.llm.contracts.types import ModelMessage
 
 from zrb.config.config import CFG
 from zrb.context.any_context import zrb_print
@@ -81,7 +81,7 @@ class FileHistoryManager(AnyHistoryManager):
         # lazy: heavy third-party
         from pydantic import ValidationError
 
-        from zrb.llm.engine.agent.types import ModelMessagesTypeAdapter
+        from zrb.llm.contracts.types import ModelMessagesTypeAdapter
 
         file_path, current_mtime = resolve_conversation_read_path(
             self._history_dir, conversation_name
@@ -141,7 +141,7 @@ class FileHistoryManager(AnyHistoryManager):
         # lazy: heavy third-party
         from pydantic import ValidationError
 
-        from zrb.llm.engine.agent.types import ModelMessagesTypeAdapter
+        from zrb.llm.contracts.types import ModelMessagesTypeAdapter
 
         conv_lock = self._get_save_lock(conversation_name)
         with conv_lock.lock:

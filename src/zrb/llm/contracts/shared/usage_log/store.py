@@ -37,7 +37,7 @@ from zrb.llm.contracts.shared.usage_log.model import (
 from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import RunUsage
+    from zrb.llm.contracts.types import RunUsage
 
 _Record = TypeVar("_Record")
 

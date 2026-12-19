@@ -264,7 +264,7 @@ def test_stopping_on_windows_also_cancels_the_read_pending_on_the_socket():
     windll = MagicMock()
 
     with (
-        patch("zrb.llm.presentation.speech.backend.utterance.sys.platform", "win32"),
+        patch("zrb.llm.contracts.util.teardown.sys.platform", "win32"),
         patch("ctypes.windll", windll, create=True),
     ):
         utterance.stop()

@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from zrb.attr.type import BoolAttr, StrAttr
     from zrb.context.any_context import AnyContext
     from zrb.llm.capabilities.prompt.manager import PromptManager
-    from zrb.llm.engine.agent.types import AbstractToolset, Model, Tool, ToolFuncEither
+    from zrb.llm.contracts.types import AbstractToolset, Model, Tool, ToolFuncEither
     from zrb.task.base.params import BaseTaskParams
 
     #: Builds tools for one run from the task context.

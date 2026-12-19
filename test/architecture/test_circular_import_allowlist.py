@@ -21,13 +21,7 @@ REPO_ROOT = Path(__file__).parents[2]
 SRC = REPO_ROOT / "src" / "zrb"
 
 # Relative path -> expected `# lazy: circular` count; additions need reasons.
-CIRCULAR_IMPORT_ALLOWLIST: dict[str, int] = {
-    # The page transport answers where this session's voice is, so the microphone,
-    # speaker and text box packages ask it — and the built-in transport it falls
-    # back to is built from those same three classes. Deferred at the one place
-    # that builds it, so the resolver is whole before anything that asks it loads.
-    "llm/presentation/page_transport.py": 1,
-}
+CIRCULAR_IMPORT_ALLOWLIST: dict[str, int] = {}
 
 
 def _circular_import_counts() -> dict[str, int]:

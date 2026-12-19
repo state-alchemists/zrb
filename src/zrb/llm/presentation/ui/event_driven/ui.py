@@ -20,7 +20,7 @@ from zrb.llm.presentation.ui.event_driven.input import QueueBasedInput
 from zrb.llm.presentation.ui.simple_ui_base import SimpleUI
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import UserContent
+    from zrb.llm.contracts.types import UserContent
     from zrb.llm.orchestration.task.llm_task import LLMTask
 
 

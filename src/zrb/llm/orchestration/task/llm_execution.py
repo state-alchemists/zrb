@@ -30,14 +30,14 @@ if TYPE_CHECKING:
     from zrb.llm.contracts.config.limiter import LLMLimiter
     from zrb.llm.contracts.config.model_resolver import ModelHook
     from zrb.llm.contracts.shared.stream_observer import StreamObserver
-    from zrb.llm.engine.agent.common import HistoryProcessor
-    from zrb.llm.engine.agent.run.runner import AnyToolConfirmation
-    from zrb.llm.engine.agent.types import (
+    from zrb.llm.contracts.types import (
         AbstractCapability,
         AbstractToolset,
         ModelMessage,
         UserContent,
     )
+    from zrb.llm.engine.agent.common import HistoryProcessor
+    from zrb.llm.engine.agent.run.runner import AnyToolConfirmation
     from zrb.llm.orchestration.task.llm_task import LLMTask
     from zrb.llm.presentation.ui.any_ui import AnyUI
 

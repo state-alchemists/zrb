@@ -20,11 +20,14 @@ import importlib.util
 import sys
 import threading
 import time
-from collections.abc import Callable
 from types import ModuleType
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
+from zrb.llm.contracts.util.audio_buffer import (  # noqa: F401
+    AudioCallback,
+    Rechunker,
+)
 
 if TYPE_CHECKING:
     import numpy
@@ -38,8 +41,6 @@ _FILTER_HALF_TAPS = 32
 _FILTER_CUTOFF = 0.9
 # How often `confirm_audio` looks for the first block.
 _CONFIRM_POLL_SECONDS = 0.05
-
-AudioCallback = Callable[["Samples", int, None, None], None]
 
 
 def get_unavailable_reason(device: str | None) -> str | None:
@@ -105,26 +106,6 @@ class Resampler:
         n = np.arange(-_FILTER_HALF_TAPS, _FILTER_HALF_TAPS + 1)
         taps = cutoff * np.sinc(cutoff * n) * np.hamming(len(n))
         return (taps / taps.sum()).astype(np.float32)
-
-
-class Rechunker:
-    """Audio of any block length handed on in blocks of exactly *blocksize*."""
-
-    def __init__(
-        self, np: ModuleType, blocksize: int, emit: Callable[[Samples], None]
-    ) -> None:
-        self._np = np
-        self._blocksize = blocksize
-        self._emit = emit
-        self._pending = np.zeros(0, dtype=np.float32)
-
-    def append(self, samples: Samples) -> None:
-        """Add *samples*; every whole block they complete is emitted."""
-        pending = self._np.concatenate((self._pending, samples))
-        whole = len(pending) // self._blocksize * self._blocksize
-        for start in range(0, whole, self._blocksize):
-            self._emit(pending[start : start + self._blocksize])
-        self._pending = pending[whole:]
 
 
 class EchoCancelledMicrophone:

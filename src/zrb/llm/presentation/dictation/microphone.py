@@ -23,6 +23,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any, Callable
 
 from zrb.config.config import CFG
+from zrb.llm.contracts.util.audio_buffer import import_numpy  # noqa: F401
 from zrb.llm.contracts.util.portaudio_exit import guard_portaudio_exit
 from zrb.llm.contracts.util.teardown import close_quietly
 from zrb.llm.presentation.dictation.config import DictationConfig
@@ -59,23 +60,6 @@ def import_audio() -> tuple[ModuleType, ModuleType]:
         ) from e
     guard_portaudio_exit(sd)
     return np, sd
-
-
-def import_numpy() -> ModuleType:
-    """numpy alone, or a `RuntimeError` saying how to install it.
-
-    The page's microphone is read off the network, so it needs no PortAudio:
-    nothing here opens a device to have.
-    """
-    try:
-        # lazy: numpy is a zrb[voice] extra
-        import numpy as np
-    except (ImportError, OSError) as e:
-        raise RuntimeError(
-            "The page's microphone needs numpy from the zrb[voice] extra "
-            f"({e}): pip install 'zrb[voice]'"
-        ) from e
-    return np
 
 
 def to_device(device: "str | int | None") -> "int | str | None":

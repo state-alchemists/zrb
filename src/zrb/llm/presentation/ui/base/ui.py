@@ -78,7 +78,7 @@ InputSource = InputProvenance | None
 if TYPE_CHECKING:
     from rich.theme import Theme
 
-    from zrb.llm.engine.agent.types import (
+    from zrb.llm.contracts.types import (
         Model,
         RequestUsage,
         RunUsage,
@@ -558,7 +558,6 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
     def get_help_text(self, width: int | None = None) -> str:
         return self._base_commands.get_help_text(width)
 
-    # conversation commands
     def handle_exit_command(self, text: str) -> bool:
         return self._conversation.handle_exit_command(text)
 
@@ -598,7 +597,6 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
     def apply_persona_for_session(self, name: str) -> None:
         self._conversation.apply_persona_for_session(name)
 
-    # model commands
     def toggle_yolo(self) -> None:
         self.models.toggle_yolo()
 
@@ -635,7 +633,6 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
     def handle_set_command(self, text: str):
         return self.models.handle_set_command(text)
 
-    # exec commands
     def handle_exec_command(self, text: str) -> bool:
         return self._exec.handle_exec_command(text)
 
@@ -699,8 +696,6 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
 
     def handle_custom_command(self, text: str) -> bool:
         return self._exec.handle_custom_command(text)
-
-    # BaseUISystemInfo delegators
 
     async def update_system_info(self) -> None:
         await self._base_system_info.update_system_info()
@@ -867,8 +862,6 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
     def judge_override(self, value: bool | None):
         self._judge_override = value
 
-    # REQUIRED METHODS - Must be implemented by subclasses
-
     def append_to_output(
         self,
         *values: object,
@@ -986,8 +979,6 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
             f"{self.__class__.__name__} must implement run_async()"
         )
 
-    # OPTIONAL METHODS - Can be overridden by subclasses
-
     def stream_to_parent(
         self,
         *values: object,
@@ -1074,10 +1065,6 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
     def output_field_width(self) -> int | None:
         """Output width, or None; subclasses override `_get_output_field_width`."""
         return self._get_output_field_width()
-
-    def _get_output_field_width(self) -> int | None:
-        """[OPTIONAL] Width in characters for wrapping, or None for none."""
-        return None
 
     async def process_messages_loop(self):
         """Process jobs from queue, ensuring only one job runs at a time."""
@@ -1186,3 +1173,7 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
     ) -> None:
         """Submit a user turn for every item *trigger_factory* yields."""
         await self._base_triggers.trigger_loop(trigger_factory)
+
+    def _get_output_field_width(self) -> int | None:
+        """[OPTIONAL] Width in characters for wrapping, or None for none."""
+        return None

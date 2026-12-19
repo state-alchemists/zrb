@@ -39,7 +39,7 @@ from zrb.util.contextvar_scope import scoped
 from zrb.util.exception import exception_summary
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import UserContent
+    from zrb.llm.contracts.types import UserContent
     from zrb.llm.orchestration.task.llm_task import LLMTask
     from zrb.llm.presentation.ui.base.ui import BaseUI
     from zrb.llm.presentation.ui.multi.multi_ui import MultiUI

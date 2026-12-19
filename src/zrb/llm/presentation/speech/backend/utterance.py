@@ -12,15 +12,14 @@ import logging
 import os
 import shlex
 import shutil
-import socket
 import subprocess
-import sys
 import tempfile
 import threading
 from collections.abc import Callable
 from typing import BinaryIO
 
 from zrb.config.config import CFG
+from zrb.llm.contracts.util.teardown import shut_down_socket
 
 logger = logging.getLogger(__name__)
 
@@ -191,29 +190,6 @@ class StreamedUtterance(Utterance):
 _PUMP_JOIN_SECONDS = 1.0
 
 
-def shut_down_socket(source: BinaryIO) -> None:
-    """End a read blocked on *source*'s socket, from another thread. Closing
-    the reader itself would wait for the read, which holds its lock; a source
-    not backed by a socket is left alone.
-
-    The socket is wrapped in place and detached, never closed, so the reader
-    keeps its descriptor. It is not duplicated: on Windows the number is a
-    socket handle, which `os.dup` rejects."""
-    try:
-        handle = source.fileno()
-        sock = socket.socket(fileno=handle)
-    except (OSError, ValueError):
-        return
-    try:
-        sock.shutdown(socket.SHUT_RDWR)
-    except OSError:
-        pass
-    finally:
-        sock.detach()
-    if sys.platform == "win32":
-        _cancel_pending_io(handle)
-
-
 def create_streamed_wav_utterance(source: BinaryIO, wav_player: str = "") -> Utterance:
     """An utterance playing the WAV read from *source* as it arrives, when a
     player on PATH reads standard input; else, or with a *wav_player* (which
@@ -240,18 +216,6 @@ def create_wav_utterance(wav_bytes: bytes, wav_player: str = "") -> Utterance:
         os.unlink(path)
         raise
     return Utterance(player + [path], temp_path=path)
-
-
-def _cancel_pending_io(handle: int) -> None:
-    """Abort a `recv` blocked on *handle*: unlike on POSIX, a shutdown does
-    not wake it on Windows, and closing the handle here would leave the
-    reader to close it again once the number may belong to another socket."""
-    # lazy: platform-only — `ctypes.windll` exists only on Windows, and
-    # loading ctypes costs import time the other platforms never use.
-    import ctypes
-
-    kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
-    kernel32.CancelIoEx(ctypes.c_void_p(handle), None)
 
 
 def _find_wav_player() -> list[str]:

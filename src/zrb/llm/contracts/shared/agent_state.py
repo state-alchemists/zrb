@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from zrb.llm.capabilities.hook.manager import HookManager
     from zrb.llm.capabilities.tool_call.handler import ToolCallHandler
     from zrb.llm.contracts.config.limiter import LLMLimiter
-    from zrb.llm.engine.agent.types import ToolApproved, ToolCallPart, ToolDenied
+    from zrb.llm.contracts.types import ToolApproved, ToolCallPart, ToolDenied
     from zrb.llm.presentation.ui.any_ui import AnyUI
 
     AnyToolConfirmation: TypeAlias = (

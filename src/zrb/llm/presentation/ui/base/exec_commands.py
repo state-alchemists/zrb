@@ -173,8 +173,8 @@ class BaseUIExecCommands:
         request = self._base_ui.begin_side_question(question)
         try:
             # lazy: heavy transitive (pydantic_ai) via zrb.llm.engine.agent
+            from zrb.llm.contracts.types import ModelRequest, SystemPromptPart
             from zrb.llm.engine.agent import create_agent
-            from zrb.llm.engine.agent.types import ModelRequest, SystemPromptPart
 
             # Strip SystemPromptParts so the main agent's system prompt doesn't
             # conflict with the btw agent's own.

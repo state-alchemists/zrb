@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import ModelRequest, ModelResponse
+    from zrb.llm.contracts.types import ModelRequest, ModelResponse
 else:
     ModelRequest = Any
     ModelResponse = Any
@@ -37,7 +37,7 @@ def message_to_text(msg: Any, tool_output_limit: int | None = None) -> str:
     `TAIL_TOOL_OUTPUT_LIMIT`).
     """
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import ModelRequest, ModelResponse
+    from zrb.llm.contracts.types import ModelRequest, ModelResponse
 
     if isinstance(msg, ModelRequest):
         return model_request_to_text(msg, tool_output_limit)
@@ -85,12 +85,12 @@ def model_request_to_text(
     msg: ModelRequest, tool_output_limit: int | None = None
 ) -> str:
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.contracts.util.history_formatter import format_multimodal_item
-    from zrb.llm.engine.agent.types import (
+    from zrb.llm.contracts.types import (
         SystemPromptPart,
         ToolReturnPart,
         UserPromptPart,
     )
+    from zrb.llm.contracts.util.history_formatter import format_multimodal_item
 
     parts = []
     label = _user_label(msg)
@@ -125,7 +125,7 @@ def model_response_to_text(
     msg: ModelResponse, tool_output_limit: int | None = None
 ) -> str:
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import (
+    from zrb.llm.contracts.types import (
         FilePart,
         TextPart,
         ToolCallPart,

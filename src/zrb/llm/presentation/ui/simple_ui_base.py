@@ -26,7 +26,7 @@ if TYPE_CHECKING:
         ResponseHandler,
         ToolPolicy,
     )
-    from zrb.llm.engine.agent.types import UserContent
+    from zrb.llm.contracts.types import UserContent
     from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand
     from zrb.llm.orchestration.task.llm_task import LLMTask
 

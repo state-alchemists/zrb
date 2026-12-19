@@ -24,7 +24,7 @@ from zrb.llm.presentation.ui.fallback.state_defaults import UIStateDefaultsMixin
 from zrb.util.cli.style import stylize_muted
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import RequestUsage, RunUsage
+    from zrb.llm.contracts.types import RequestUsage, RunUsage
     from zrb.llm.presentation.ui.any_ui import ChoiceSpec
 
 

@@ -292,7 +292,7 @@ class UIKeybindings:
         img_bytes = await get_clipboard_image()
         if img_bytes is not None:
             # lazy: zrb internal (heavy via transitive)
-            from zrb.llm.engine.agent.types import BinaryContent
+            from zrb.llm.contracts.types import BinaryContent
 
             scaled = scale_image_bytes(img_bytes, media_type="image/png")
             if scaled.rejected is not None:

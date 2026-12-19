@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.util.face_server import get_remote_url
+from zrb.llm.presentation.face_server_transport import FaceServerTransport
 
 if TYPE_CHECKING:
     from zrb.llm.presentation.any_page_transport import AnyPageTransport
@@ -69,7 +70,7 @@ def get_page_transport() -> "AnyPageTransport | None":
         _built_in, _built_in_url = None, None
         return None
     if _built_in is None or _built_in_url != url:
-        _built_in, _built_in_url = _create_face_server_transport(url), url
+        _built_in, _built_in_url = FaceServerTransport(url), url
     return _built_in
 
 
@@ -83,21 +84,6 @@ def is_page_voice_selected() -> bool:
     """
     transport = get_page_transport()
     return transport is not None and not transport.is_local
-
-
-def _create_face_server_transport(url: str) -> "AnyPageTransport":
-    """The built-in transport for *url*, imported where it is built.
-
-    The module that builds the three stream classes imports the microphone, the
-    speaker and the text box — and those packages are the ones that ask this
-    module where the voice is. Imported at module level, the two would be
-    half-built at once, whichever came first; imported here, this module is
-    whole before anything it asks for is read.
-    """
-    # lazy: circular — page_transport -> face_server_transport -> dictation/speech/typed -> page_transport
-    from zrb.llm.presentation.face_server_transport import FaceServerTransport
-
-    return FaceServerTransport(url)
 
 
 def _refuse_half_remote(transport: "AnyPageTransport") -> None:

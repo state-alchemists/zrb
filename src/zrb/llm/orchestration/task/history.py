@@ -18,8 +18,8 @@ if TYPE_CHECKING:
     from zrb.llm.capabilities.history_manager.any_history_manager import (
         AnyHistoryManager,
     )
+    from zrb.llm.contracts.types import ModelMessage, UserContent, UserPromptPart
     from zrb.llm.engine.agent.run.partial_run import PartialRunAccumulator
-    from zrb.llm.engine.agent.types import ModelMessage, UserContent, UserPromptPart
     from zrb.llm.orchestration.task.llm_task import LLMTask
 
 
@@ -85,7 +85,7 @@ class LLMTaskHistory:
         next attempt longer and guarantee the same failure.
         """
         # lazy: zrb internal (heavy via transitive)
-        from zrb.llm.engine.agent.types import ModelRequest, UserPromptPart
+        from zrb.llm.contracts.types import ModelRequest, UserPromptPart
 
         new_history = getattr(error, "zrb_history", None)
         if new_history is None:
@@ -121,7 +121,7 @@ class LLMTaskHistory:
         """
         try:
             # lazy: zrb internal (heavy via transitive)
-            from zrb.llm.engine.agent.types import (
+            from zrb.llm.contracts.types import (
                 ModelRequest,
                 ModelResponse,
                 TextPart,
@@ -170,7 +170,7 @@ class LLMTaskHistory:
 def _is_last_user_turn(user_message: str, message_history: list[ModelMessage]) -> bool:
     """Whether *user_message* is the latest non-"[SYSTEM]" user turn in history."""
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import ModelRequest, UserPromptPart
+    from zrb.llm.contracts.types import ModelRequest, UserPromptPart
 
     for msg in reversed(message_history):
         if not isinstance(msg, ModelRequest):

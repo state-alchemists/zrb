@@ -16,7 +16,7 @@ from zrb.llm.contracts.util.tool_args import (
 from zrb.util.truncate import truncate_display, truncate_head_tail
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import ModelMessage
+    from zrb.llm.contracts.types import ModelMessage
 
 _OUTCOME_ICONS = {"success": "✅", "retried": "🔄"}
 
@@ -222,7 +222,7 @@ def format_multimodal_item(item) -> str:
     if isinstance(item, str):
         return item
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import (
+    from zrb.llm.contracts.types import (
         AudioUrl,
         BinaryContent,
         DocumentUrl,

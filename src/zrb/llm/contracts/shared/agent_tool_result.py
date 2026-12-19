@@ -24,7 +24,7 @@ def tool_return(value: Any, **metadata: Any) -> Any:
     ``metadata`` is application-only (never sent to the model) and always a dict.
     """
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import ToolReturn
+    from zrb.llm.contracts.types import ToolReturn
 
     return ToolReturn(return_value=value, metadata=metadata)
 
@@ -32,7 +32,7 @@ def tool_return(value: Any, **metadata: Any) -> Any:
 def has_multimodal(value: Any) -> bool:
     """True when *value* is, or contains, multimodal content."""
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import is_multi_modal_content
+    from zrb.llm.contracts.types import is_multi_modal_content
 
     if is_multi_modal_content(value):
         return True

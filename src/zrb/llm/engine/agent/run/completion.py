@@ -49,11 +49,11 @@ from zrb.llm.engine.agent.run.turn_cursor import TurnCursor
 if TYPE_CHECKING:
 
     from zrb.llm.capabilities.approval.any_approval_channel import AnyApprovalChannel
+    from zrb.llm.contracts.types import RunUsage
     from zrb.llm.engine.agent.run.typing_aliases import (
         History,
         PrintFn,
     )
-    from zrb.llm.engine.agent.types import RunUsage
     from zrb.llm.presentation.ui.any_ui import AnyUI
 
     # What a run hands back: the model's output (typed by the agent's own

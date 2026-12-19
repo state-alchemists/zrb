@@ -11,9 +11,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from zrb.llm.capabilities.hook.execution.creator import (
-    _hook_sandbox_policy,
-    run_llm_hook,
+from zrb.llm.capabilities.hook.execution.creator import run_llm_hook
+from zrb.llm.capabilities.hook.execution.llm_runner import (
+    create_hook_sandbox_policy as _hook_sandbox_policy,
 )
 from zrb.llm.capabilities.permission.capability import Capability, tag
 from zrb.llm.capabilities.sandbox.state import (

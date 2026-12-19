@@ -39,7 +39,7 @@ from zrb.llm.presentation.ui.base.user_echo import (
 )
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import UserContent
+    from zrb.llm.contracts.types import UserContent
 
 
 EARLY_DELIVERY_GRACE_SECONDS = 1.0

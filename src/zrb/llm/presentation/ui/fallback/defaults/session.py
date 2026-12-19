@@ -12,7 +12,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import RequestUsage, RunUsage
+    from zrb.llm.contracts.types import RequestUsage, RunUsage
     from zrb.llm.presentation.ui.any_ui.session import AnyUISession
 
 

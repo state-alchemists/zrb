@@ -266,7 +266,7 @@ async def test_toolset_spills_oversized_when_enabled(monkeypatch, spill_store):
     wrapped_toolset = wrap_toolset(FunctionToolset(tools=[]))
     big = "z" * 5000
     with (
-        patch("zrb.llm.engine.agent.common.CFG") as mock_cfg,
+        patch("zrb.llm.engine.agent.tool_wrapper.CFG") as mock_cfg,
         patch(
             "pydantic_ai.toolsets.WrapperToolset.call_tool",
             new_callable=AsyncMock,
@@ -294,7 +294,7 @@ async def test_read_tool_result_does_not_spill_its_page(monkeypatch, spill_store
     wrapped_toolset = wrap_toolset(FunctionToolset(tools=[]))
     page = "alpha\nbeta"
     with (
-        patch("zrb.llm.engine.agent.common.CFG") as mock_cfg,
+        patch("zrb.llm.engine.agent.tool_wrapper.CFG") as mock_cfg,
         patch(
             "pydantic_ai.toolsets.WrapperToolset.call_tool",
             new_callable=AsyncMock,
