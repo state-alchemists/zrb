@@ -335,7 +335,7 @@ def _walk_tree(
             dirs[:] = []
         else:
             dirs[:] = _get_walkable_dirs(
-                root, dirs, abs_path, patterns_to_exclude, include_hidden
+                root, dirs, abs_path, walk_root, patterns_to_exclude, include_hidden
             )
         for filename in files:
             entries_seen += 1
@@ -366,6 +366,7 @@ def _get_walkable_dirs(
     root: str,
     dirs: list[str],
     abs_path: str,
+    walk_root: str,
     patterns_to_exclude: list[str],
     include_hidden: bool,
 ) -> list[str]:
@@ -379,7 +380,7 @@ def _get_walkable_dirs(
             os.path.relpath(dir_path, abs_path), patterns_to_exclude
         ):
             continue
-        if _is_symlink_loop(dir_path, root):
+        if _is_symlink_loop(dir_path, root, walk_root):
             continue
         walkable.append(d)
     return walkable
@@ -403,15 +404,36 @@ def _glob_timeout_warning() -> str:
     )
 
 
-def _is_symlink_loop(dir_path: str, parent: str) -> bool:
-    """Whether the symlink *dir_path* points back at *parent* or one of its ancestors."""
+def _is_symlink_loop(dir_path: str, root: str, walk_root: str) -> bool:
+    """Whether entering the symlink *dir_path* would come back to a directory the
+    walk is already inside.
+
+    The walk is inside every directory from *walk_root* down to *root*, and a
+    symlink along the way can lead off the real tree, so each of them is
+    compared by its real path. A target that is one of them, or that holds one,
+    closes a loop: entering it would reach that directory again. That catches
+    two links that point at each other (`a/link -> ../b`, `b/link -> ../a`),
+    which a comparison with the parent alone does not.
+    """
     if not os.path.islink(dir_path):
         return False
-    target = os.path.realpath(dir_path)
-    real_parent = os.path.realpath(parent)
-    return real_parent == target or real_parent.startswith(
-        target.rstrip(os.sep) + os.sep
+    target = os.path.realpath(dir_path).rstrip(os.sep)
+    return any(
+        entered == target or entered.startswith(target + os.sep)
+        for entered in _entered_real_paths(root, walk_root)
     )
+
+
+def _entered_real_paths(root: str, walk_root: str) -> list[str]:
+    """The real path of each directory from *walk_root* down to *root*."""
+    relative = os.path.relpath(root, walk_root)
+    prefix = walk_root
+    entered = [os.path.realpath(prefix)]
+    if relative != ".":
+        for part in relative.split(os.sep):
+            prefix = os.path.join(prefix, part)
+            entered.append(os.path.realpath(prefix))
+    return entered
 
 
 def _has_glob_wildcard(segment: str) -> bool:

@@ -37,6 +37,34 @@ def test_a_symlink_loop_terminates(tmp_path):
     assert result["files"] == [os.path.join("a", "one.py")]
 
 
+def test_two_directories_that_link_to_each_other_do_not_loop(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    (tmp_path / "a" / "x.py").write_text("x")
+    (tmp_path / "b" / "y.py").write_text("x")
+    (tmp_path / "a" / "link").symlink_to(tmp_path / "b", target_is_directory=True)
+    (tmp_path / "b" / "link").symlink_to(tmp_path / "a", target_is_directory=True)
+
+    result = glob_files("**/*.py", path=str(tmp_path))
+
+    assert "warning" not in result
+    # Each real file is found, once through each way in, and no path runs
+    # through a link twice.
+    assert {"a/x.py", "b/y.py"} <= set(result["files"])
+    assert not [f for f in result["files"] if f.count("link") > 1]
+    assert len(result["files"]) <= 4
+
+
+def test_a_link_to_a_directory_that_is_not_an_ancestor_is_still_followed(tmp_path):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "real" / "z.py").write_text("x")
+    (tmp_path / "alias").symlink_to(tmp_path / "real", target_is_directory=True)
+
+    result = glob_files("**/*.py", path=str(tmp_path))
+
+    assert "alias/z.py" in result["files"] and "real/z.py" in result["files"]
+
+
 def test_a_wildcard_free_depth_limit_keeps_the_walk_shallow(tmp_path):
     (tmp_path / "top.py").write_text("x")
     deep = tmp_path / "d1" / "d2"
