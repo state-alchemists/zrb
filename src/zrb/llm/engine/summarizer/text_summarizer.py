@@ -82,10 +82,6 @@ _MESSAGE_BUDGET_RATIO = 0.25
 #: Share of the budget a chunk leaves for the snapshot carried from the one
 #: before it, which the summarizer's own cap keeps well under it.
 _CARRIED_BUDGET_RATIO = 0.25
-#: Most chunks one summary is written over; the oldest beyond it are left out.
-#: Unreachable in practice: a compaction runs at the trigger, which holds a
-#: handful of budgets, not eight.
-_MAX_READING_ROUNDS = 8
 _CLIP_MARKER = "[... {tokens} tokens clipped ...]"
 
 
@@ -105,7 +101,8 @@ async def summarize_by_reading(
 
     A history that fits *budget* goes out in one call. A longer one is summarized
     in order: the first chunk becomes a snapshot, which leads the next chunk's
-    call, and so on, so each request fits the window and nothing is dropped. The
+    call, and so on, so each request fits the window and nothing is dropped, however
+    many chunks the history takes: the calls grow with the history, not past it. The
     summarizer's prompt already treats an earlier snapshot as a merge source.
     """
     chunks = _chunk_history(messages, limiter, budget)
@@ -154,7 +151,7 @@ def _chunk_history(
             used = 0
         chunks[-1].append(piece)
         used += cost
-    return ["\n".join(chunk) for chunk in chunks[-_MAX_READING_ROUNDS:]]
+    return ["\n".join(chunk) for chunk in chunks]
 
 
 def _clip_middle(text: str, limiter: "LLMLimiter", cap: int) -> str:

@@ -310,3 +310,36 @@ async def test_the_summarizers_own_instructions_come_off_the_quoted_budget(
 
     own = _Limiter().count_tokens(get_prompt("conversational_summarizer"))
     assert captured["budget"] == 36_000 - own
+
+
+@pytest.mark.asyncio
+async def test_a_history_over_eight_chunks_is_summarized_whole(openai_endpoint):
+    from zrb.llm.engine.summarizer.text_summarizer import summarize_by_reading
+
+    endpoint = openai_endpoint([{"content": SNAPSHOT}] * 10)
+    # 301 tokens a message, four to a chunk at a 2,000 budget: ten chunks.
+    messages = [_words(f"part{i:02d}", 240) for i in range(40)]
+
+    await summarize_by_reading(
+        messages, _summarizer(endpoint), _Limiter(), budget=2_000
+    )
+
+    asks = [_quoted_history_ask(body) for body in endpoint.bodies]
+    assert len(asks) == 10
+    assert "part00" in asks[0] and "part39" in asks[-1]
+    assert all("part%02d" % i in "".join(asks) for i in range(40))
+
+
+@pytest.mark.asyncio
+async def test_a_window_the_prompt_fills_sends_no_request(openai_endpoint):
+    from zrb.llm.engine.summarizer.history_summarizer import summary_fitting
+
+    endpoint = openai_endpoint([])
+    history = [_words("only", 20)]
+
+    with pytest.raises(ValueError, match="no request can be sent"):
+        await summary_fitting.write_standalone_summary(
+            history, _summarizer(endpoint), _Limiter(), 1_000, None
+        )
+
+    assert endpoint.bodies == []

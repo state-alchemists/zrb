@@ -72,8 +72,11 @@ asks for but nothing validates (or the reverse) is invisible drift.
 """
 _STANDALONE_BUDGET_RATIO = 0.9
 """Share of the trigger a quoted history may fill, before the prompt is taken off."""
-_STANDALONE_BUDGET_FLOOR = 1_000
-"""Smallest quoted history a call is sent, in tokens, on a tiny window."""
+_STANDALONE_BUDGET_MINIMUM = 200
+"""Fewest tokens of history a summary call is worth sending, after the prompt.
+
+Below it the window leaves no room to quote anything a summary could use, and
+sending more than the window holds would only be refused by the provider."""
 _SUMMARY_SHORTEN_ATTEMPTS = 2
 _SUMMARY_CAP_FLOOR = 1_000
 """Smallest cap a configured ratio may produce, in tokens.
@@ -142,7 +145,8 @@ async def write_standalone_summary(
 
     Each call is held to what the threshold allows less the summarizer's own
     instructions, which the conversation's own model has already been sent, so
-    it fits the window it runs in.
+    it fits the window it runs in. When that leaves no usable room it raises
+    rather than send a request the provider would refuse.
     """
     # The window holds the summarizer's own instructions beside the quoted text.
     # zrb hands an agent its prompt as instructions, which the agent's own
@@ -151,13 +155,15 @@ async def write_standalone_summary(
         limiter.count_tokens(get_prompt("conversational_summarizer"))
     )
     budget = int(conversational_token_threshold * _STANDALONE_BUDGET_RATIO)
-    return await summarize_by_reading(
-        messages,
-        summarizer_agent,
-        limiter,
-        max(_STANDALONE_BUDGET_FLOOR, budget - prompt_tokens),
-        spent,
-    )
+    room = budget - prompt_tokens
+    if room < _STANDALONE_BUDGET_MINIMUM:
+        raise ValueError(
+            f"the summarizer's prompt ({prompt_tokens} tokens) leaves {max(room, 0)} "
+            f"of the {budget} the window allows for the history, so no request "
+            "can be sent; raise the model's context window or the compaction "
+            "threshold"
+        )
+    return await summarize_by_reading(messages, summarizer_agent, limiter, room, spent)
 
 
 def summary_cap(conversational_token_threshold: int) -> int:
