@@ -365,3 +365,25 @@ async def test_a_window_the_prompt_fills_sends_no_request(openai_endpoint):
         )
 
     assert endpoint.bodies == []
+
+
+@pytest.mark.asyncio
+async def test_every_request_fits_the_budget_with_its_separators_counted(
+    openai_endpoint,
+):
+    from zrb.llm.engine.summarizer.text_summarizer import summarize_by_reading
+
+    # 100 tokens a message: with separators counted, nineteen fit a 2,000 budget
+    # where a sum of the parts alone would admit twenty.
+    messages = [
+        ModelRequest(parts=[UserPromptPart(content="w" * 390)]) for _ in range(60)
+    ]
+    endpoint = openai_endpoint([{"content": SNAPSHOT}] * 6)
+
+    await summarize_by_reading(
+        messages, _summarizer(endpoint), _Limiter(), budget=2_000
+    )
+
+    asks = [_quoted_history_ask(body) for body in endpoint.bodies]
+    assert len(asks) >= 3
+    assert all(_Limiter().count_tokens(ask) <= 2_000 for ask in asks)

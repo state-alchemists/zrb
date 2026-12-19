@@ -121,21 +121,34 @@ async def summarize_by_reading(
         )
     snapshot = ""
     index = 0
+    separator_tokens = max(1, limiter.count_tokens("\n"))
     while index < len(pieces):
         carried = _carried_snapshot(snapshot, limiter, budget)
         room = budget - prefix_tokens - limiter.count_tokens(carried)
-        chunk: list[str] = []
+        start = index
         used = 0
         # At least one message goes in, so every round makes progress; the
-        # per-message cap keeps that one inside the budget.
-        while index < len(pieces) and (not chunk or used + costs[index] <= room):
-            chunk.append(pieces[index])
-            used += costs[index]
+        # per-message cap keeps that one inside the budget. Each message after
+        # the first also pays for the newline that joins it.
+        while index < len(pieces) and (
+            index == start or used + separator_tokens + costs[index] <= room
+        ):
+            used += costs[index] + (separator_tokens if index > start else 0)
             index += 1
-        text = "\n".join([carried, *chunk]) if carried else "\n".join(chunk)
-        result = await _run_agent_with_retry(agent, _READING_PREFIX + text, spent)
+        text = _join_request(carried, pieces[start:index])
+        # The sums above are estimates: a tokenizer may count a joined text
+        # differently from its parts. The request as it will be sent decides.
+        while index - start > 1 and limiter.count_tokens(text) > budget:
+            index -= 1
+            text = _join_request(carried, pieces[start:index])
+        result = await _run_agent_with_retry(agent, text, spent)
         snapshot = _as_text(getattr(result, "output", ""))
     return snapshot
+
+
+def _join_request(carried: str, chunk: "Sequence[str]") -> str:
+    """The text one call sends: the prefix, the carried snapshot, the messages."""
+    return _READING_PREFIX + "\n".join([carried, *chunk] if carried else chunk)
 
 
 def _carried_snapshot(snapshot: str, limiter: "LLMLimiter", budget: int) -> str:
