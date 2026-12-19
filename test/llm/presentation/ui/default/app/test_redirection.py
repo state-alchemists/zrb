@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from zrb.llm.presentation.ui.default.app import redirection
 from zrb.llm.presentation.ui.default.app.redirection import GlobalStreamCapture
 
 
@@ -94,6 +95,50 @@ def test_global_stream_capture_buffer_output():
     assert "Test output 2" in buffered
 
     capture.stop()
+
+
+def test_the_buffered_output_is_bounded_and_keeps_the_newest(monkeypatch):
+    monkeypatch.setattr(redirection, "_MAX_BUFFER_BYTES", 100)
+    capture = GlobalStreamCapture()
+    capture.start()
+    try:
+        for index in range(50):
+            print(f"line {index:03d}")
+        print("x" * 500)  # a single piece past the bound keeps its tail
+        for index in range(50, 60):
+            print(f"line {index:03d}")
+        sys.stdout.flush()
+        time.sleep(0.2)
+
+        text = capture.get_buffered_output()
+    finally:
+        capture.stop()
+        capture.close()
+
+    assert len(text.encode()) <= 100
+    assert text.endswith("line 059\n")
+    assert "line 000" not in text
+
+
+def test_close_releases_the_duplicated_descriptors_once():
+    capture = GlobalStreamCapture()
+    fds = (capture.original_stdout_fd, capture.original_stderr_fd)
+
+    capture.close()
+    capture.close()  # idempotent: a second close must not close a reused number
+
+    for fd in fds:
+        with pytest.raises(OSError):
+            os.fstat(fd)
+
+
+def test_close_stops_a_running_capture_first():
+    capture = GlobalStreamCapture()
+    capture.start()
+
+    capture.close()
+
+    assert capture.capturing is False
 
 
 def test_global_stream_capture_pause_context_manager():

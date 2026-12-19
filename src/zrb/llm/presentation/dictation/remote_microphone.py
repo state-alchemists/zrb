@@ -26,6 +26,7 @@ from zrb.llm.contracts.util.face_server import (
     check_audio_format,
 )
 from zrb.llm.presentation.dictation.echo_cancel import AudioCallback, Rechunker
+from zrb.llm.presentation.speech.backend.utterance import shut_down_socket
 
 if TYPE_CHECKING:
     import numpy
@@ -84,6 +85,13 @@ class RemoteMicrophone:
         self._response: http.client.HTTPResponse | None = None
         self._thread: threading.Thread | None = None
         self._is_active = threading.Event()
+        # A response `close` could not wait to close: the reading thread, still in
+        # a read nothing woke, closes it when that read ends.
+        # Decided under a lock with whether the reader has finished, so a response
+        # is closed by exactly one of the two, never by neither.
+        self._abandoned: http.client.HTTPResponse | None = None
+        self._is_reader_finished = False
+        self._abandon_lock = threading.Lock()
         # Half a sample a read can leave over: nothing frames the body at a
         # sample boundary, so a sample may arrive split down the middle.
         self._pending = b""
@@ -108,6 +116,7 @@ class RemoteMicrophone:
             ) from e
         check_audio_format(self._response.headers, self._samplerate)
         self._is_active.set()
+        self._is_reader_finished = False
         self._thread = threading.Thread(
             target=self._read, name="zrb-remote-microphone", daemon=True
         )
@@ -118,17 +127,43 @@ class RemoteMicrophone:
         why closing it failed (it is closed all the same)."""
         self._is_active.clear()
         response, self._response = self._response, None
+        thread, self._thread = self._thread, None
+        # The read in flight holds the file object's lock, so closing first would wait
+        # for it -- up to the route's timeout. Shutting the socket down ends it at once.
+        if response is not None:
+            shut_down_socket(response)
+        if thread is not None:
+            thread.join(_CLOSE_JOIN_SECONDS)
+        if response is None:
+            return
+        if thread is not None and thread.is_alive():
+            # Where a shutdown cannot wake a read (a socket with a timeout on
+            # Windows), closing now would wait for it, up to the route's timeout.
+            with self._abandon_lock:
+                if not self._is_reader_finished:
+                    self._abandoned = response
+                    return
+        self._close_response(response)
+
+    def _close_response(self, response: http.client.HTTPResponse) -> None:
         try:
-            if response is not None:
-                response.close()
+            response.close()
         except OSError as e:
             raise RuntimeError(
                 f"Closing the page's microphone at {self._url} failed: {e}"
             ) from e
-        finally:
-            thread = self._thread
-            if thread is not None:
-                thread.join(_CLOSE_JOIN_SECONDS)
+
+    def _close_abandoned(self) -> None:
+        """Close the response `close` left to this thread, if it did."""
+        with self._abandon_lock:
+            self._is_reader_finished = True
+            response, self._abandoned = self._abandoned, None
+        if response is None:
+            return
+        try:
+            self._close_response(response)
+        except RuntimeError as e:
+            logger.warning(str(e))
 
     def _read(self) -> None:
         """Read the route to its end, handing blocks on as they arrive.
@@ -145,9 +180,11 @@ class RemoteMicrophone:
                     break
                 self._rechunker.append(self._to_samples(data))
         except (OSError, http.client.HTTPException, ValueError) as e:
-            logger.warning(f"The page's microphone stopped: {e}")
+            if self._is_active.is_set():  # a close is not a route that failed
+                logger.warning(f"The page's microphone stopped: {e}")
         finally:
             self._is_active.clear()
+            self._close_abandoned()
 
     def _read_once(self) -> bytes:
         """Whatever has arrived of the body, or ``b""`` at its end."""

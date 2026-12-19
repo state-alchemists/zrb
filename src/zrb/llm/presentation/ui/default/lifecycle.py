@@ -128,10 +128,13 @@ class UILifecycle:
             # history is flushed last, whatever happened.
             try:
                 try:
-                    ui.capture.stop()
-                    ui.capture.show_buffered_output()
+                    try:
+                        ui.capture.stop()
+                        ui.capture.show_buffered_output()
+                    finally:
+                        await self.cleanup_background_tasks()
                 finally:
-                    await self.cleanup_background_tasks()
+                    ui.capture.close()
             finally:
                 ui.previous_messages.close()
 

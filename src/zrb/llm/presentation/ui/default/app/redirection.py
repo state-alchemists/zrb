@@ -9,6 +9,7 @@ are `output.py`'s.
 import os
 import sys
 import threading
+from collections import deque
 from collections.abc import Iterable
 from contextlib import contextmanager
 from typing import TextIO
@@ -23,6 +24,10 @@ _CAPTURE_CLOSE_WAIT_SECONDS = 0.5
 # Read whole as they arrive, not line by line: a writer can flush a line and
 # keep its descriptor open, and that line has to leave the pipe anyway.
 _READ_CHUNK_SIZE = 65536
+
+# What the capture keeps for the snapshot shown at `stop()`: past this, the oldest
+# output is dropped, so a noisy process cannot grow memory over a long session.
+_MAX_BUFFER_BYTES = 2 * 1024 * 1024
 
 
 class _Handover:
@@ -55,8 +60,11 @@ class GlobalStreamCapture:
         self.thread: threading.Thread | None = None
         self.pipe_r = None
         self.pipe_w = None
-        self._buffer: list[bytes] = []
+        self._buffer: deque[bytes] = deque()
+        self._buffer_bytes = 0
         self._handover: _Handover | None = None
+        self._fd_lock = threading.Lock()
+        self._closed = False
 
     def start(self):
         if self.capturing:
@@ -146,7 +154,7 @@ class GlobalStreamCapture:
             try:
                 # CONOUT$ is safer than duping a redirected FD 1.
                 return open("CONOUT$", "w", encoding="utf-8", errors="replace")
-            except Exception:
+            except OSError:
                 # Fall through to the portable os.dup.
                 pass
         new_fd = os.dup(self.original_stdout_fd)
@@ -179,6 +187,20 @@ class GlobalStreamCapture:
             handover.lines.clear()
             self._write_to_terminal(data)
             handover.released = True
+
+    def close(self) -> None:
+        """Close the duplicated original stdout/stderr FDs (idempotent)."""
+        if self.capturing:
+            self.stop()
+        with self._fd_lock:
+            if self._closed:
+                return
+            self._closed = True
+            for fd in (self.original_stdout_fd, self.original_stderr_fd):
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
 
     def _reader(self, pipe_r, handover: _Handover):
         # Chunks, not lines: a flushed line must leave the pipe even when its
@@ -230,21 +252,37 @@ class GlobalStreamCapture:
         for piece in pieces:
             piece = piece.expandtabs(4)
             if not handover.enabled:
-                self._buffer.append(piece)
+                self._append_to_buffer(piece)
             elif not handover.released:
                 handover.lines.append(piece)
             else:
                 shown.append(piece)
         return shown
 
+    def _append_to_buffer(self, piece: bytes) -> None:
+        if len(piece) >= _MAX_BUFFER_BYTES:
+            self._buffer.clear()
+            trimmed = piece[-_MAX_BUFFER_BYTES:]
+            self._buffer.append(trimmed)
+            self._buffer_bytes = len(trimmed)
+            return
+        self._buffer.append(piece)
+        self._buffer_bytes += len(piece)
+        while self._buffer_bytes > _MAX_BUFFER_BYTES and self._buffer:
+            dropped = self._buffer.popleft()
+            self._buffer_bytes -= len(dropped)
+
     def _write_to_terminal(self, data: bytes) -> None:
         """Through the FD this capture was made against, not `sys.stdout`: after
         a later `start()`, that points at the new capture's pipe."""
-        while data:
-            try:
-                written = os.write(self.original_stdout_fd, data)
-            except OSError:
+        with self._fd_lock:
+            if self._closed:
                 return
-            if written <= 0:
-                return
-            data = data[written:]
+            while data:
+                try:
+                    written = os.write(self.original_stdout_fd, data)
+                except OSError:
+                    return
+                if written <= 0:
+                    return
+                data = data[written:]

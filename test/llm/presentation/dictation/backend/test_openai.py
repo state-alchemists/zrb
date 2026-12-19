@@ -147,3 +147,18 @@ async def test_transcribe_keeps_every_word_a_whisper_model_wrote():
     assert result == "test test test test"
     assert "response_format" not in client.audio.transcriptions.create.call_args.kwargs
     assert "response_format" not in client.audio.transcriptions.create.call_args.kwargs
+
+
+@pytest.mark.asyncio
+async def test_aclose_closes_the_client_and_the_next_call_builds_another():
+    fake_openai, client = _fake_openai()
+    client.close = AsyncMock()
+    backend = OpenAIDictationBackend(api_key="sk-explicit")
+    with patch.dict("sys.modules", {"openai": fake_openai}):
+        await backend.transcribe(b"a")
+        await backend.aclose()
+        await backend.aclose()  # nothing left to close
+        await backend.transcribe(b"b")
+
+    client.close.assert_awaited_once()
+    assert fake_openai.AsyncOpenAI.call_count == 2

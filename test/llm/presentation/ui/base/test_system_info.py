@@ -192,6 +192,25 @@ async def test_communicate_or_reap_terminates_child_on_cancellation():
 
 
 @pytest.mark.asyncio
+async def test_communicate_or_reap_reaps_a_child_that_ignores_terminate():
+    """A child that survives SIGTERM is killed, and waited for so no zombie is
+    left behind the cancellation."""
+    proc = await asyncio.create_subprocess_exec(
+        "sh",
+        "-c",
+        'trap "" TERM; while :; do sleep 1; done',
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    task = asyncio.ensure_future(communicate_or_reap(proc))
+    await asyncio.sleep(0.3)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert proc.returncode is not None
+
+
+@pytest.mark.asyncio
 async def test_communicate_or_reap_kills_child_when_terminate_fails():
     """If terminate fails during cancellation unwind, the child is still killed
     (and a failing kill is tolerated) so nothing is left running."""

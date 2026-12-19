@@ -10,11 +10,11 @@ class MockBufferedUI(BufferedOutputMixin):
     def __init__(self, flush_interval=0.1, max_buffer_size=10):
         super().__init__(flush_interval=flush_interval, max_buffer_size=max_buffer_size)
         self.sent = []
-        self._send_mock = AsyncMock()
+        self.send_mock = AsyncMock()
 
     async def send_buffered(self, text: str):
         self.sent.append(text)
-        await self._send_mock(text)
+        await self.send_mock(text)
 
 
 @pytest.mark.asyncio
@@ -128,3 +128,51 @@ async def test_send_buffered_not_implemented():
     # We can await stop_flush_loop which awaits the final flush task
     with pytest.raises(NotImplementedError):
         await ui.stop_flush_loop()
+
+
+class SlowBufferedUI(MockBufferedUI):
+    """A channel whose send waits for the test to let it finish."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.release = asyncio.Event()
+        self.started = asyncio.Event()
+
+    async def send_buffered(self, text: str):
+        self.started.set()
+        await self.release.wait()
+        await super().send_buffered(text)
+
+
+@pytest.mark.asyncio
+async def test_rapid_streaming_keeps_one_flush_in_flight_and_loses_nothing():
+    ui = SlowBufferedUI(max_buffer_size=5)
+
+    ui.buffer_output("123456")
+    await asyncio.wait_for(ui.started.wait(), 1)
+    in_flight = len(asyncio.all_tasks())
+    for chunk in ("aaaaaa", "bbbbbb", "cccccc"):
+        ui.buffer_output(chunk)
+
+    assert len(asyncio.all_tasks()) == in_flight  # not one more task per chunk
+
+    ui.release.set()
+    await asyncio.sleep(0.05)
+
+    assert "".join(ui.sent) == "123456aaaaaabbbbbbcccccc"
+    assert ui.buffer == []
+
+
+@pytest.mark.asyncio
+async def test_flush_loop_survives_a_failing_send():
+    ui = MockBufferedUI(flush_interval=0.01)
+    ui.send_mock.side_effect = [RuntimeError("transient"), None]
+    await ui.start_flush_loop()
+
+    ui.buffer_output("first")
+    await asyncio.sleep(0.05)
+    ui.buffer_output("second")
+    await asyncio.sleep(0.05)
+    await ui.stop_flush_loop()
+
+    assert ui.sent == ["first", "second"]

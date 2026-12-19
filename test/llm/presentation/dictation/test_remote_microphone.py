@@ -9,9 +9,12 @@ without it, nothing asks the network anything.
 """
 
 import asyncio
+import contextlib
 import email.message
+import socket
+import threading
 import time
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -61,6 +64,9 @@ class FakeResponse:
             return piece
         self._pieces[0] = piece[size:]
         return piece[:size]
+
+    def fileno(self):
+        raise ValueError("a fake response has no socket")
 
     def close(self):
         self.is_closed = True
@@ -326,3 +332,89 @@ def test_without_the_setting_the_local_microphone_opens_as_it_always_did(monkeyp
     assert captured["samplerate"] == SAMPLE_RATE
     assert captured["channels"] == 1
     assert asked == {}
+
+
+@contextlib.contextmanager
+def _microphone_on_a_quiet_route(timeout):
+    """A started `RemoteMicrophone` whose route sent its headers and then fell
+    silent, so the reading thread is blocked in `read1`."""
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    held = []
+
+    def serve():
+        conn, _ = server.accept()
+        held.append(conn)
+        conn.recv(4096)
+        conn.sendall(
+            b"HTTP/1.1 200 OK\r\nX-Sample-Rate: %d\r\nX-Sample-Width: 2\r\n"
+            b"X-Channels: 1\r\n\r\n" % SAMPLE_RATE
+        )
+
+    threading.Thread(target=serve, daemon=True).start()
+    microphone = RemoteMicrophone(
+        np,
+        lambda *_: None,
+        url=f"http://127.0.0.1:{server.getsockname()[1]}",
+        headers={},
+        samplerate=SAMPLE_RATE,
+        blocksize=4,
+        timeout=timeout,
+    )
+    opened = []
+    real_open = remote_microphone.open_audio_in
+
+    def record_open(*args):
+        opened.append(real_open(*args))
+        return opened[-1]
+
+    try:
+        with patch.object(remote_microphone, "open_audio_in", record_open):
+            microphone.start()
+        time.sleep(0.5)  # let the reading thread block in read1
+        yield microphone, opened
+    finally:
+        for conn in held:
+            conn.close()
+        server.close()
+
+
+def _reading_thread_is_alive():
+    return any(
+        t.name == "zrb-remote-microphone" and t.is_alive()
+        for t in threading.enumerate()
+    )
+
+
+def test_closing_does_not_wait_for_a_read_blocked_on_a_quiet_socket():
+    """A route gone quiet holds the reader's lock inside `read1`; closing the
+    response first would wait for it up to the route's timeout. Teardown takes a
+    moment, not the timeout."""
+    with _microphone_on_a_quiet_route(timeout=20) as (microphone, _):
+        began = time.monotonic()
+        microphone.close()
+
+        assert time.monotonic() - began < 3.0
+        assert not microphone.active
+
+
+def test_a_close_that_cannot_wake_the_read_leaves_the_response_to_the_reader():
+    """Where a shutdown cannot wake a read (a socket with a timeout, on Windows),
+    `close` must not wait for the read either: the reading thread closes the
+    response when its read ends."""
+    with _microphone_on_a_quiet_route(timeout=3) as (microphone, opened):
+        (response,) = opened
+        with patch.object(remote_microphone, "shut_down_socket"):
+            began = time.monotonic()
+            microphone.close()
+
+        assert time.monotonic() - began < 2.5
+        assert not microphone.active
+        deadline = time.monotonic() + 10
+        while (
+            response.fp is not None or _reading_thread_is_alive()
+        ) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert response.fp is None  # closed by the reader once its read ended
+        assert not _reading_thread_is_alive()

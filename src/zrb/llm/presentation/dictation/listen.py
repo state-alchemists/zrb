@@ -13,7 +13,6 @@ import logging
 import time
 from collections import deque
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import closing
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -525,7 +524,7 @@ async def record(
             is_echo_cancelled=is_echo_cancel_usable(config),
             blocksize=int(SAMPLE_RATE * get_block_seconds(config)),
         )
-    with closing(stream):
+    try:
         while should_record():
             try:
                 recorded.append(
@@ -533,6 +532,9 @@ async def record(
                 )
             except asyncio.TimeoutError:
                 continue
+    finally:
+        # Off the loop: stopping a stream can block it (see `close_microphone`).
+        await close_microphone(stream.close, "the microphone")
     if not recorded:
         return b""
     return to_pcm(np, recorded)

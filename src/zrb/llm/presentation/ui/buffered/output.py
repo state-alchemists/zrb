@@ -114,7 +114,9 @@ class BufferedOutputMixin:
         self._buffer.append(text)
 
         total_size = sum(len(s) for s in self._buffer)
-        if total_size > self._max_buffer_size:
+        if total_size > self._max_buffer_size and not any(
+            not pending.done() for pending in self._pending_flushes
+        ):
             task = asyncio.create_task(self._flush_buffer())
             self._pending_flushes.add(task)
             task.add_done_callback(self._pending_flushes.discard)
@@ -129,15 +131,19 @@ class BufferedOutputMixin:
             return
 
         async with self._flush_lock:
-            content = "".join(self._buffer).strip()
-            self._buffer = []
+            while self._buffer:
+                content = "".join(self._buffer).strip()
+                self._buffer = []
 
-            if content:
-                await self.send_buffered(content)
+                if content:
+                    await self.send_buffered(content)
 
     async def _flush_loop(self):
         """Periodically flush buffer."""
         while True:
             await asyncio.sleep(self._flush_interval)
             if self._buffer:
-                await self._flush_buffer()
+                try:
+                    await self._flush_buffer()
+                except Exception as e:
+                    CFG.LOGGER.debug(f"Periodic UI flush failed: {e}")

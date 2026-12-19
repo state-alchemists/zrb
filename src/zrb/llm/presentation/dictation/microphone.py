@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from functools import cache, partial
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Callable
@@ -258,8 +259,19 @@ async def _open_page_microphone(
         block_frames=blocksize or _page_block_frames(),
         callback=on_audio,
     )
+
+    handoff = _OpenHandoff()
+
+    def start_then_close_if_abandoned() -> None:
+        try:
+            microphone.start()
+        finally:
+            # A start that failed may have left a response open too.
+            if handoff.should_close_after_landing():
+                _close_in_place(microphone)
+
     try:
-        await run_in_daemon(microphone.start, name="zrb-page-microphone")
+        await run_in_daemon(start_then_close_if_abandoned, name="zrb-page-microphone")
     except Exception as e:
         await close_microphone(microphone.close, "the page's microphone")
         raise RuntimeError(
@@ -267,6 +279,10 @@ async def _open_page_microphone(
             f"server; nothing local stands in while a page transport is in use "
             f"or {CFG.ENV_PREFIX}_LLM_FACE_SERVER_URL is set."
         ) from e
+    except BaseException:
+        if handoff.should_close_after_abandoning():
+            await close_microphone(microphone.close, "the page's microphone")
+        raise
     return microphone
 
 
@@ -281,6 +297,40 @@ def _warn_once(message: str) -> None:
     """Log *message* the first time only; push-to-talk opens the microphone
     on every press."""
     logger.warning(message)
+
+
+class _OpenHandoff:
+    """Who closes a microphone whose open was cancelled: one party, once.
+
+    A cancelled open leaves `start` running on its thread, so closing at once
+    would race it and could not close what it has yet to open. Whichever of the
+    two comes second does the closing: the start thread when it lands after the
+    cancellation, the canceller when the start had already landed.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._has_landed = False
+        self._is_abandoned = False
+
+    def should_close_after_landing(self) -> bool:
+        """Note the start has ended. True if it was abandoned: it must close."""
+        with self._lock:
+            self._has_landed = True
+            return self._is_abandoned
+
+    def should_close_after_abandoning(self) -> bool:
+        """Note the open was cancelled. True if the start had ended: close now."""
+        with self._lock:
+            self._is_abandoned = True
+            return self._has_landed
+
+
+def _close_in_place(microphone: "AnyMicrophone") -> None:
+    try:
+        microphone.close()
+    except RuntimeError as close_error:
+        logger.warning(f"Closing the page's microphone failed: {close_error}")
 
 
 async def _start_echo_cancelled_microphone(
@@ -300,6 +350,9 @@ async def _start_echo_cancelled_microphone(
         except RuntimeError as close_error:
             logger.warning(f"{close_error}; opening the plain microphone anyway")
         return None
+    except BaseException:
+        await close_microphone(microphone.close, "the echo-cancelled microphone")
+        raise
     return microphone
 
 

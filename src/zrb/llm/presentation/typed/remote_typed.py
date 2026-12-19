@@ -108,6 +108,7 @@ class RemoteTyped:
             try:
                 response = open_typed_in(self._url, self._headers, self._timeout)
             except urllib.error.HTTPError as e:  # first: an HTTPError is an OSError too
+                e.close()  # it holds the answer's socket, which nothing else will let go
                 if e.code == 404:
                     self._give_up("this page has no text box")
                     return

@@ -12,6 +12,7 @@ import time
 import types
 import urllib.error
 import urllib.request
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -126,6 +127,15 @@ async def _first_lines(count, reader=None, timeout=3.0):
         return lines
 
     return await asyncio.wait_for(take(), timeout)
+
+
+def test_an_error_answer_is_closed_rather_than_left_holding_its_socket(monkeypatch):
+    refusal = _no_text_box()
+    refusal.close = MagicMock()
+    _serve_in_order(monkeypatch, refusal)
+
+    assert asyncio.run(_first_lines(1)) == []
+    refusal.close.assert_called_once()
 
 
 def test_a_line_typed_on_the_page_arrives_whole(monkeypatch):
