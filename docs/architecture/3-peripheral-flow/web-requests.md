@@ -54,7 +54,7 @@
 | A web chat message may attach only files the upload endpoint wrote (the path must resolve, symlinks followed, inside the upload directory) | A client names any server path and the agent reads it without a tool approval | `test/runner/chat/test_chat_api.py::test_post_message_rejects_a_path_outside_the_upload_dir` |
 | Web chat messages run with `interactive` off | Every message replays full history and fires session-end hooks | `test/runner/chat/test_chat_session_runner.py::test_run_chat_session_success` |
 | With two tool calls pending, an answer that names no call resolves the oldest | Parallel approvals return 400 until the request timeout | `test/runner/chat/test_http_chat.py::TestParallelApprovals::test_an_answer_without_a_call_id_resolves_the_oldest_of_two` |
-| A message posted while a tool waits on `ask_user` answers it | The tool blocks until the request timeout, behind the very turn that waits for it | `test/runner/chat/test_chat_api.py::test_post_message_answers_a_waiting_ask_user` |
+| A message posted while a tool waits on `ask_user` answers it | The tool blocks until the request timeout, behind the very turn that waits for it | `test/runner/chat/test_chat_api_message_answers.py::test_post_message_answers_a_waiting_ask_user` |
 | Removing, evicting or shutting down a session releases everything it owns, one isolated step at a time | Sessions, polling tasks, shells and uploads accumulate in a long-running server | `test/runner/chat/test_chat_session_manager_cleanup.py::TestSessionRetention` |
 
 ## Realization
