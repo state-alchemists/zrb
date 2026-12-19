@@ -209,6 +209,40 @@ async def test_the_context_is_charged_to_pacing_even_beside_a_usage_anchor():
 
 
 @pytest.mark.asyncio
+async def test_a_context_the_history_already_opens_with_is_not_charged_twice():
+    """An earlier turn persisted the context, so the fit has already measured it
+    and it is not added again: reserving its cost, or adding it to the request's
+    size, would count it twice."""
+    from pydantic_ai.messages import ModelRequest, UserPromptPart
+
+    def fit(history, new_message, reserved_tokens=0, model=None):
+        return list(history)
+
+    history = [
+        ModelRequest(parts=[SystemPromptPart(content=CONTEXT)]),
+        ModelRequest(parts=[UserPromptPart(content="earlier")]),
+    ]
+    limiter = _limiter(fit)
+    limiter.count_content_tokens.return_value = 100
+    agent = _agent_handed_a_history()
+    agent.model = TestModel(call_tools=[])
+    with (
+        patch("zrb.llm.engine.agent.run.round_meter.RoundMeterModel"),
+        patch("zrb.llm.engine.agent.run.paced_model.PacedModel") as paced,
+    ):
+        await _turn(agent, limiter, _answers_with_context(), history=history)
+
+    assert limiter.fit_context_window.call_count == 1, "no second fit around it"
+    assert paced.call_args.kwargs["estimated_tokens"] == 10 + 10
+    assert [
+        part.content
+        for message in agent.sent[0]
+        for part in message.parts
+        if isinstance(part, SystemPromptPart)
+    ] == [CONTEXT]
+
+
+@pytest.mark.asyncio
 async def test_a_context_too_large_to_send_is_dropped_and_said_out_loud():
     """Sending it is a provider error every turn; losing it silently is worse."""
 

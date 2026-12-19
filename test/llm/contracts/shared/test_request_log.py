@@ -412,6 +412,16 @@ def test_a_part_rewritten_in_place_is_fingerprinted_again():
     assert _fingerprint(message) != first
 
 
+def test_a_part_rewritten_in_place_to_the_same_length_is_fingerprinted_again():
+    part = UserPromptPart(content="Hi")
+    message = ModelRequest(parts=[part])
+    first = _fingerprint(message)
+
+    part.content = "Yo"
+
+    assert _fingerprint(message) != first
+
+
 def test_the_digest_cache_is_bounded_and_forgets_collected_messages(monkeypatch):
     _FINGERPRINT_CACHE.clear()
     monkeypatch.setattr(request_log, "_MAX_FINGERPRINT_CACHE", 3)

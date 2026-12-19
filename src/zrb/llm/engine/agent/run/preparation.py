@@ -267,6 +267,11 @@ def _fit_hook_context(
     cost is reserved while the history is trimmed, and it is prepended afterwards,
     where no trim can reach it.
     """
+    if _has_leading_system_context(prepared.history, context):
+        # Persisted by an earlier turn, so it is part of the history the fit already
+        # measured and `_prepend_system_context` would not add it again: reserving
+        # its cost here would count it twice.
+        return
     model = getattr(agent, "model", None)
     context_tokens = limiter.count_content_tokens(context)
     fitted = limiter.fit_context_window(

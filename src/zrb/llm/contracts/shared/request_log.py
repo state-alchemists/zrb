@@ -71,7 +71,7 @@ _DIGEST_CHARS = 12
 # LRU overflow.
 _MAX_FINGERPRINT_CACHE = 4096
 _FINGERPRINT_CACHE: OrderedDict[
-    int, tuple["weakref.ref[ModelMessage]", bytes, "tuple[tuple[str, int], ...]"]
+    int, tuple["weakref.ref[ModelMessage]", bytes, "tuple[tuple[str, int, int], ...]"]
 ] = OrderedDict()
 # Bookkeeping the provider never receives: part and call ids, timestamps, the
 # provider's own identifiers, and the metadata zrb hangs on a message. A retry
@@ -505,12 +505,15 @@ def _fingerprint(message: "ModelMessage") -> bytes:
 
     Each message's 32-byte digest is cached by weakref-verified identity and
     shape, so a turn of many rounds serializes each message once instead of the
-    whole prefix every round. The shape — each part's kind and content length —
-    is compared before the digest is reused, because a pydantic-ai message is
+    whole prefix every round. The shape — each part's kind and a key for its text
+    — is compared before the digest is reused, because a pydantic-ai message is
     mutable: a part rewritten in place under the same object is a different
-    prompt, and the log would otherwise file it under the old digest. A rewrite
-    that keeps every length the same still reads as unchanged; what that costs is
-    a stale digest in a log, never a wrong request.
+    prompt, and the log would otherwise file it under the old digest. A text's key
+    is its length and its hash, which Python computes once per string, so the
+    check stays a few attribute reads. A part whose content is not text, such as
+    a tool result's object, is keyed by identity: replacing it is seen, editing
+    it in place is not — which costs a stale digest in a log, never a wrong
+    request.
     """
     msg_id = id(message)
     shape = _message_shape(message)
@@ -534,23 +537,26 @@ def _fingerprint(message: "ModelMessage") -> bytes:
     return digest
 
 
-def _message_shape(message: "ModelMessage") -> tuple[tuple[str, int], ...]:
-    """What each part is and how long its content is, never the text itself.
+def _message_shape(
+    message: "ModelMessage",
+) -> tuple[tuple[str, int, int], ...]:
+    """What each part is and a key for its content, never the text itself.
 
     Compared before a cached digest is reused, so a part rewritten in place is
-    read as a changed prompt. Lengths rather than hashes keep the check to a few
-    attribute reads on a path that runs once per message per round.
+    read as a changed prompt.
     """
     return tuple(
-        (str(getattr(part, "part_kind", "?")), _content_chars(part))
+        (str(getattr(part, "part_kind", "?")), *_content_key(part))
         for part in message.parts
     )
 
 
-def _content_chars(part: object) -> int:
-    """How many characters a part's content holds, or -1 when it is not text."""
+def _content_key(part: object) -> tuple[int, int]:
+    """A part's content as (length, hash) when it is text, else (-1, identity)."""
     content = getattr(part, "content", None)
-    return len(content) if isinstance(content, str) else -1
+    if isinstance(content, str):
+        return len(content), hash(content)
+    return -1, id(content)
 
 
 def _evict_fingerprint(dead_ref: "weakref.ref[ModelMessage]", msg_id: int) -> None:
