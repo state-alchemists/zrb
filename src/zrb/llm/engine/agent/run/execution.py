@@ -96,7 +96,7 @@ from zrb.llm.engine.agent.run.turn_output import (
     _has_spoken_reply_output,
     _is_empty_turn_output,
     _prepare_send_history,
-    _restore_unflattened_history,
+    restore_unflattened_history,
 )
 
 
@@ -305,7 +305,7 @@ async def _stream_one_round(
             agent, cursor, handler, sandbox_deps, model, send_history=send_history
         )
         cursor.output = result.output
-        history = _restore_unflattened_history(result.all_messages(), unflatten_prefix)
+        history = restore_unflattened_history(result.all_messages(), unflatten_prefix)
         _apply_spoken_reply_output(cursor, agent)
         CFG.LOGGER.debug(f"Got result, result_output type: {type(cursor.output)}")
         cursor.run_history = sanitize_history(
@@ -455,9 +455,7 @@ def _create_event_stream_handler(
         async for event in events:
             partial_run.record_event(event)
             # Live reference for the crash/cancel fallback in `_execution_loop`.
-            partial_run.latest_history = _restore_unflattened_history(
-                ctx.messages, unflatten_prefix
-            )
+            partial_run.set_live_history(ctx.messages, unflatten_prefix)
             if effective_event_handler:
                 await effective_event_handler(event)
             if _is_checkpoint_boundary(ctx.messages, last_checkpoint_len):
@@ -470,7 +468,7 @@ def _create_event_stream_handler(
                     # Copy now: the source list keeps growing.
                     checkpoint_writer.submit(
                         list(
-                            _restore_unflattened_history(ctx.messages, unflatten_prefix)
+                            restore_unflattened_history(ctx.messages, unflatten_prefix)
                         )
                     )
 

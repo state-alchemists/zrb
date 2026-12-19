@@ -30,6 +30,8 @@ import hashlib
 import json
 import os
 import uuid
+import weakref
+from collections import OrderedDict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -63,6 +65,13 @@ _MONTH_FORMAT = "%Y-%m"
 # within a conversation as well as the whole digest would, and a reader can
 # compare two rows by eye.
 _DIGEST_CHARS = 12
+# Bounded per-message digest cache so repeated rounds in a long conversation
+# hash each message once instead of re-serializing the entire prefix every round.
+# Entries are weakref-guarded by object identity and evicted on GC or LRU overflow.
+_MAX_FINGERPRINT_CACHE = 4096
+_FINGERPRINT_CACHE: OrderedDict[int, tuple["weakref.ref[ModelMessage]", bytes]] = (
+    OrderedDict()
+)
 # Bookkeeping the provider never receives: part and call ids, timestamps, the
 # provider's own identifiers, and the metadata zrb hangs on a message. A retry
 # rebuilds most of these — a `UserPromptPart` is stamped when it is made — so a
@@ -492,14 +501,50 @@ def _fingerprint(message: "ModelMessage") -> bytes:
     request message and stamps a new `UserPromptPart`, so without the strip the
     same prompt would read as a changed one — the wrong answer to the question
     this digest exists to answer.
+
+    Each message's 32-byte digest is cached by weakref-verified identity, so a
+    turn of many rounds serializes each message once instead of the whole prefix
+    every round. A message is therefore read as immutable once fingerprinted;
+    zrb rewrites a prefix by building new messages, never by editing one.
     """
+    msg_id = id(message)
+    cached = _FINGERPRINT_CACHE.get(msg_id)
+    if cached is not None:
+        ref, digest = cached
+        if ref() is message:
+            _FINGERPRINT_CACHE.move_to_end(msg_id)
+            return digest
+    digest = _compute_fingerprint(message)
+    try:
+        ref = weakref.ref(
+            message, lambda dead_ref, mid=msg_id: _evict_fingerprint(dead_ref, mid)
+        )
+    except TypeError:
+        return digest
+    _FINGERPRINT_CACHE[msg_id] = (ref, digest)
+    _FINGERPRINT_CACHE.move_to_end(msg_id)
+    while len(_FINGERPRINT_CACHE) > _MAX_FINGERPRINT_CACHE:
+        _FINGERPRINT_CACHE.popitem(last=False)
+    return digest
+
+
+def _evict_fingerprint(dead_ref: "weakref.ref[ModelMessage]", msg_id: int) -> None:
+    """Remove a cached digest when its message is garbage-collected."""
+    entry = _FINGERPRINT_CACHE.get(msg_id)
+    if entry is not None and entry[0] is dead_ref:
+        _FINGERPRINT_CACHE.pop(msg_id, None)
+
+
+def _compute_fingerprint(message: "ModelMessage") -> bytes:
+    """Compute the deterministic 32-byte digest for one message."""
     # lazy: heavy third-party
     from pydantic_ai.messages import ModelMessagesTypeAdapter
 
     (raw,) = json.loads(ModelMessagesTypeAdapter.dump_json([message]))
-    return json.dumps(_without_unsent(raw), sort_keys=True, ensure_ascii=False).encode(
-        "utf-8"
-    )
+    canonical = json.dumps(
+        _without_unsent(raw), sort_keys=True, ensure_ascii=False
+    ).encode("utf-8")
+    return hashlib.sha256(canonical).digest()
 
 
 def _without_unsent(value: object) -> object:

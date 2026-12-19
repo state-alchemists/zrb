@@ -243,3 +243,24 @@ async def test_a_turn_with_no_hook_context_fits_once():
     await _turn(_agent_handed_a_history(), limiter, silent)
 
     assert limiter.fit_context_window.call_count == 1
+
+
+def test_hook_context_already_leading_the_history_is_not_prepended_again():
+    """A hook that answers every turn with the same context would otherwise stack
+    a copy on the saved history each turn."""
+    from pydantic_ai.messages import ModelRequest, SystemPromptPart, UserPromptPart
+
+    from zrb.llm.engine.agent.run.preparation import _prepend_system_context
+
+    history = [ModelRequest(parts=[UserPromptPart(content="hi")])]
+    once = _prepend_system_context(history, "NOTE")
+    twice = _prepend_system_context(once, "NOTE")
+
+    assert twice is once
+    assert [
+        part.content
+        for message in twice
+        for part in message.parts
+        if isinstance(part, SystemPromptPart)
+    ] == ["NOTE"]
+    assert len(_prepend_system_context(once, "OTHER")) == len(once) + 1

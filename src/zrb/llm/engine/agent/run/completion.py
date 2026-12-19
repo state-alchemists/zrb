@@ -168,7 +168,8 @@ async def _recover_from_stream_error(
         except Exception:
             CFG.LOGGER.debug("StopFailure hook raised", exc_info=True)
         raise stream_error
-    cursor.history = outcome.new_history or cursor.history
+    if outcome.new_history is not None:
+        cursor.history = outcome.new_history
     cursor.message = outcome.new_message
     if outcome.clear_results:
         cursor.results = None

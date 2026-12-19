@@ -392,8 +392,31 @@ def _round_meter_reserve(
     )
 
 
+def _has_leading_system_context(history: History, content: str) -> bool:
+    """Whether `history[0]` already holds a `SystemPromptPart` with *content*."""
+    if not history:
+        return False
+    # lazy: heavy third-party
+    from pydantic_ai.messages import ModelRequest, SystemPromptPart
+
+    first = history[0]
+    if not isinstance(first, ModelRequest):
+        return False
+    return any(
+        isinstance(part, SystemPromptPart) and part.content == content
+        for part in first.parts
+    )
+
+
 def _prepend_system_context(history: History, content: str) -> History:
-    """Return `history` with a system-prompt request carrying `content` in front."""
+    """Return `history` with a system-prompt request carrying `content` in front.
+
+    The history this returns is what the turn persists, so a hook that answers
+    with the same context every turn would stack a copy per turn; a context the
+    history already opens with is left as it is.
+    """
+    if _has_leading_system_context(history, content):
+        return history
     # lazy: heavy third-party
     from pydantic_ai.messages import ModelRequest, SystemPromptPart
 

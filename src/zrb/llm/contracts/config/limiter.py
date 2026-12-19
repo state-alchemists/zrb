@@ -510,7 +510,9 @@ class LLMLimiter:
         last_instruction = [-1] * (len(history) + 1)
         for index in range(len(history) - 1, -1, -1):
             last_instruction[index] = (
-                index if instruction_tokens[index] > 0 else last_instruction[index + 1]
+                last_instruction[index + 1]
+                if last_instruction[index + 1] >= 0
+                else (index if instruction_tokens[index] > 0 else -1)
             )
         return _HistoryTokenCosts(body_tokens, instruction_tokens, last_instruction)
 
