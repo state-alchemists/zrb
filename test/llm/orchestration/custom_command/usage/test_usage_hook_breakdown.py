@@ -128,10 +128,16 @@ def test_a_window_holding_only_hooks_still_says_which_one(usage_dir):
     assert "finish-nudge" in rendered
 
 
-def test_a_window_holding_one_hook_and_nothing_else_draws_no_section(usage_dir):
-    """One caller with one hook is a single row, which is nothing to learn."""
+def test_a_window_holding_one_named_hook_says_which_one(usage_dir):
+    """One hook and nothing else: the name is still the question being asked.
+
+    The component row pools one hook here, so it answers what the hooks cost
+    together without saying which hook it was — and that is the row a reader
+    came for. Unnamed, there is no name to draw and no row is added.
+    """
     _write_rounds(COMPONENT_HOOK, [(182_400, 6_100, 160_000)], hook="memory-reviewer")
 
     rendered = render_usage(list(read_records()), "label", registered_tools=[])
 
-    assert "Who spent it" not in rendered
+    assert "Who spent it" in rendered
+    assert "memory-reviewer" in rendered

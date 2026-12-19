@@ -354,8 +354,8 @@ def test_a_component_made_of_several_hooks_says_which_one_spent_it(usage_dir):
     assert {len(line) for line in [*hooks, component_row]} == {len(component_row)}
 
 
-def test_a_component_spent_by_one_hook_draws_no_split(usage_dir):
-    """One hook is no breakdown: a row repeating the component above it."""
+def test_a_component_spent_by_one_hook_names_it(usage_dir):
+    """One hook is still the answer to "which hook", so its name is drawn."""
     records = [
         _record(component=COMPONENT_MAIN),
         _record(component=COMPONENT_HOOK, hook="memory-week"),
@@ -364,7 +364,7 @@ def test_a_component_spent_by_one_hook_draws_no_split(usage_dir):
     out = render_usage(records, "label", registered_tools=[])
 
     assert "hook_agent" in out
-    assert "memory-week" not in out
+    assert "memory-week" in out
 
 
 def test_an_unnamed_line_sits_under_its_component_and_keeps_the_sum(usage_dir):
