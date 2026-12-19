@@ -188,6 +188,21 @@ class UsageRecord:
     # line carrying it sent anything different. Absent on auxiliary calls.
     budget: RoundBudget | None = None
 
+    def __post_init__(self) -> None:
+        """Count the cached part back in when a provider left it out of *input*.
+
+        `input_tokens` is the whole prompt here — the cache columns are a part of
+        it, not a subtraction from it (`cache_hit_ratio`). One adapter reports the
+        uncached remainder instead, so its lines read `input 4, cache write
+        68,704`, and every share taken from them goes negative. A prompt is at
+        least as large as the part of it that was cached, so a line below that is
+        read as the exclusive shape and repaired here: on the way in from a
+        provider, and on the way back out of a file written before this ran.
+        """
+        cached = self.cache_read_tokens + self.cache_write_tokens
+        if self.input_tokens < cached:
+            object.__setattr__(self, "input_tokens", self.input_tokens + cached)
+
     @property
     def cache_hit_ratio(self) -> float:
         """Fraction of input tokens served from the provider's prompt cache.
