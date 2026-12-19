@@ -9,8 +9,10 @@ import os
 import re
 
 from zrb.config.config import CFG
-from zrb.util.file import list_files, read_file
+from zrb.util.file import list_files, read_file, read_text_file
 from zrb.util.markdown import create_markdown_section
+
+_MAX_DIR_ENTRIES = 200
 
 
 def expand_prompt(prompt: str) -> str:
@@ -99,19 +101,49 @@ def process_path_reference(path_ref: str) -> tuple[str | None, str | None, bool]
     is_valid_ref = False
     if os.path.isfile(abs_path):
         try:
-            content = read_file(abs_path)
+            content = _read_reference_file(abs_path)
             header = f"File Content: `{path_ref}`"
             is_valid_ref = True
         except Exception as e:
             CFG.LOGGER.debug(f"Failed to read referenced file {abs_path}: {e}")
     elif os.path.isdir(abs_path):
         try:
-            file_list = list_files(abs_path, depth=2)
-            content = "\n".join(file_list)
-            if not content:
-                content = "(Empty directory)"
+            content = _list_reference_dir(abs_path)
             header = f"Directory Listing: `{path_ref}`"
             is_valid_ref = True
         except Exception as e:
             CFG.LOGGER.debug(f"Failed to list referenced dir {abs_path}: {e}")
     return header, content, is_valid_ref
+
+
+def _read_reference_file(abs_path: str) -> str:
+    """A referenced file's text, or a one-line note saying why it is not inlined.
+
+    A file over `LLM_MAX_ATTACHMENT_BYTES` and a file that is not UTF-8 text are
+    both left out: reading them whole, or base64-encoding them into the prompt,
+    would put megabytes of noise into the history on one `@path`.
+    """
+    limit = CFG.LLM_MAX_ATTACHMENT_BYTES
+    size = os.path.getsize(abs_path)
+    if 0 < limit < size:
+        return (
+            f"(Skipped: file is {size:,} bytes, over the {limit:,}-byte limit; "
+            "read it with the Read tool)"
+        )
+    if abs_path.lower().endswith(".pdf"):
+        return read_file(abs_path)
+    try:
+        return read_text_file(abs_path)
+    except UnicodeDecodeError:
+        return f"(Skipped: binary file, {size:,} bytes)"
+
+
+def _list_reference_dir(abs_path: str) -> str:
+    """A referenced directory's listing, capped at `_MAX_DIR_ENTRIES` entries."""
+    entries = list_files(abs_path, depth=2)
+    if not entries:
+        return "(Empty directory)"
+    if len(entries) > _MAX_DIR_ENTRIES:
+        omitted = len(entries) - _MAX_DIR_ENTRIES
+        entries = entries[:_MAX_DIR_ENTRIES] + [f"... ({omitted:,} more omitted)"]
+    return "\n".join(entries)

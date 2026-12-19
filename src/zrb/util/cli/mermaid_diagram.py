@@ -5,10 +5,9 @@ fits, because Rich would word-wrap the art and corrupt it. A fence that cannot
 be rendered is left as written.
 """
 
-import re
 from functools import lru_cache
 
-_FENCED_CODE = re.compile(r"^([`~]{3,})([^\n]*)\n(.*?)^\1[`~]*[ \t]*$", re.M | re.S)
+from zrb.util.cli.fenced_code import replace_fenced_blocks
 
 # Rich's Syntax(..., padding=1) -- used for a plain code fence -- costs
 # exactly 2 columns of the console width (1 each side) before it word-wraps a
@@ -39,23 +38,20 @@ def convert_mermaid_to_art(text: str, width: "int | None" = None) -> str:
 
     target_width = width - _FENCE_WIDTH_OVERHEAD if width else None
 
-    def _replace(match: re.Match) -> str:
-        info = (
-            match.group(2).strip().split()[0].lower() if match.group(2).strip() else ""
-        )
+    def _replace(raw: str, fence: str, info_line: str, body: str) -> str:
+        info = info_line.strip().split()[0].lower() if info_line.strip() else ""
         if info not in ("mermaid", "mmd"):
-            return match.group(0)
-        fence, body = match.group(1), match.group(3)
+            return raw
         try:
             art = _render_fit(render, body, target_width)
         except Exception:
-            return match.group(0)
+            return raw
         if not art.strip():
-            return match.group(0)
+            return raw
         return f"{fence}\n{art}\n{fence}"
 
     try:
-        return _FENCED_CODE.sub(_replace, text)
+        return replace_fenced_blocks(text, _replace)
     except Exception:
         return text
 

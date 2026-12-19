@@ -1,4 +1,5 @@
 import re
+import time
 
 from zrb.util.cli import ansi
 from zrb.util.cli.ansi import (
@@ -73,6 +74,28 @@ def test_strip_ansi_removes_lone_escape():
 
 def test_strip_trailing_padding_keeps_trailing_ansi_codes():
     assert strip_trailing_padding("hello   \033[0m   ") == "hello\033[0m"
+
+
+def test_strip_trailing_padding_keeps_every_trailing_code_in_order():
+    assert (
+        strip_trailing_padding("x \033[1m \033[31m  \033[0m ")
+        == "x\033[1m\033[31m\033[0m"
+    )
+    assert strip_trailing_padding("\033[0m   ") == "\033[0m"
+    assert strip_trailing_padding("   ") == ""
+    assert strip_trailing_padding("a\033[31mb  ") == "a\033[31mb"
+    assert strip_trailing_padding("a\033[1;m") == "a\033[1;m"
+    assert strip_trailing_padding("two\nlines  \n") == "two\nlines"
+
+
+def test_strip_trailing_padding_is_linear_on_a_long_run_of_blanks():
+    started = time.perf_counter()
+    assert strip_trailing_padding(" " * 50_000 + "x") == " " * 50_000 + "x"
+    assert strip_trailing_padding("x" + " " * 50_000) == "x"
+    assert strip_trailing_padding(("\033[0m " * 20_000) + "x") == (
+        "\033[0m " * 20_000 + "x"
+    )
+    assert time.perf_counter() - started < 2
 
 
 def test_incremental_stripper_strips_a_sequence_split_across_chunks():

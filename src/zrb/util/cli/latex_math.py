@@ -8,13 +8,16 @@ fence marked `latex` or `tex` is treated as a math block rather than as code.
 import re
 from functools import lru_cache
 
-_FENCED_CODE = re.compile(r"^([`~]{3,})([^\n]*)\n(.*?)^\1[`~]*[ \t]*$", re.M | re.S)
+from zrb.util.cli.fenced_code import replace_fenced_blocks
+
 _INLINE_CODE = re.compile(r"`[^`\n]*`")
 _BLOCK_MATH = re.compile(r"\$\$(.+?)\$\$", re.S)
 # Pandoc-style inline-math heuristic: content must not start/end with
 # whitespace (rules out "$5 and $10"), must be non-empty, and the closing `$`
-# must not be immediately followed by a digit.
-_INLINE_MATH = re.compile(r"(?<!\$)\$(?!\s)(.+?)(?<!\s)\$(?!\$)(?!\d)", re.S)
+# must not be immediately followed by a digit. The content holds no `$`, so each
+# opening `$` scans only as far as the next one: an unmatched run of `$` stays
+# linear instead of backtracking to the end of the text from every opener.
+_INLINE_MATH = re.compile(r"(?<!\$)\$(?!\s)([^$]+?)(?<!\s)\$(?!\$)(?!\d)")
 
 _PLACEHOLDER = "\x00{}\x00"
 _PLACEHOLDER_RE = re.compile(r"\x00(\d+)\x00")
@@ -119,26 +122,21 @@ def convert_math_to_unicode(
             protected.append(match.group(0))
             return _PLACEHOLDER.format(len(protected) - 1)
 
-        def _mask_fence(match: re.Match) -> str:
+        def _mask_fence(raw: str, _fence: str, info_line: str, body: str) -> str:
             """Mask an ordinary fence unchanged, but a ```latex/```tex fence
             is treated as a math block: rendered and inlined as flowing text
             on success, or left as the original (syntax-highlighted) fence
             when it can't be converted.
             """
-            info = (
-                match.group(2).strip().split()[0].lower()
-                if match.group(2).strip()
-                else ""
-            )
+            info = info_line.strip().split()[0].lower() if info_line.strip() else ""
             if info in ("latex", "tex"):
-                body = match.group(3)
                 rendered = _convert_span(body, body)
-                protected.append(rendered if rendered != body else match.group(0))
+                protected.append(rendered if rendered != body else raw)
             else:
-                protected.append(match.group(0))
+                protected.append(raw)
             return _PLACEHOLDER.format(len(protected) - 1)
 
-        masked = _FENCED_CODE.sub(_mask_fence, text)
+        masked = replace_fenced_blocks(text, _mask_fence)
         masked = _INLINE_CODE.sub(_mask, masked)
 
         masked = _BLOCK_MATH.sub(

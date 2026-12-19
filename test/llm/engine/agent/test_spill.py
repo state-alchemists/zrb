@@ -307,3 +307,76 @@ async def test_read_tool_result_does_not_spill_its_page(monkeypatch, spill_store
     assert isinstance(result, ToolReturn)
     assert result.return_value == page
     assert not result.metadata
+
+
+def test_read_tool_result_windows_match_a_whole_file_read(monkeypatch, spill_store):
+    _enable_spill(monkeypatch, on=True)
+    lines = [f"row {i}" for i in range(50)]
+    handle = spill_store.write("big", "\n".join(lines).encode())
+    out = read_tool_result(handle, offset=10, limit=3)
+    assert out.splitlines() == [
+        f"[handle {handle!r}: 50 matching line(s); showing 3]",
+        "row 10",
+        "row 11",
+        "row 12",
+    ]
+    out = read_tool_result(handle, offset=5, limit=3, from_end=True)
+    assert out.splitlines()[1:] == ["row 42", "row 43", "row 44"]
+    out = read_tool_result(handle, pattern="row 4", limit=100)
+    assert "11 matching line(s)" in out
+
+
+def test_read_tool_result_streams_a_local_file(monkeypatch, spill_store):
+    """A local spill is read line by line, not loaded whole into memory."""
+    _enable_spill(monkeypatch, on=True)
+    handle = spill_store.write("k", b"a\nb\nc")
+    monkeypatch.setattr(
+        LocalFileStore,
+        "read",
+        lambda self, handle: pytest.fail("whole-file read of a local spill"),
+    )
+    assert "b" in read_tool_result(handle, offset=1, limit=1)
+
+
+_SEPARATORS = [
+    "\n",
+    "\r",
+    "\r\n",
+    "\v",
+    "\f",
+    "\x1c",
+    "\x1d",
+    "\x1e",
+    "\x85",
+    "\u2028",
+    "\u2029",
+]
+
+
+def test_a_streamed_spill_splits_lines_exactly_as_splitlines_does():
+    import io
+    import random
+
+    from zrb.llm.engine.agent.spill import stream_lines
+
+    rng = random.Random(7)
+    for _ in range(300):
+        pieces = rng.choices(["a", "bc", "", *_SEPARATORS], k=rng.randint(0, 40))
+        text = "".join(pieces)
+        for block in (1, 2, 3, 7, 64):
+            assert list(stream_lines(io.StringIO(text, newline=""), block)) == (
+                text.splitlines()
+            ), (text, block)
+
+
+def test_records_separated_by_form_feeds_can_be_read_and_counted(tmp_path):
+    from zrb.llm.engine.agent.spill import LocalFileStore, read_slice
+
+    store = LocalFileStore(base_dir=tmp_path)
+    handle = store.write("k", "a\x0bb\x0cc\x1dd\u2028needle".encode())
+
+    shown = read_slice(store, handle, 0, 10, False, None)
+    found = read_slice(store, handle, 0, 10, False, "needle")
+
+    assert "5 matching line(s)" in shown
+    assert "1 matching line(s)" in found

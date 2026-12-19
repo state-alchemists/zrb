@@ -1,5 +1,7 @@
 """Tests for convert_math_to_unicode's LaTeX math conversion and fallbacks."""
 
+import time
+
 from zrb.util.cli.latex_math import convert_math_to_unicode
 
 
@@ -77,3 +79,19 @@ class TestConvertMathToUnicode:
     def test_non_latex_fenced_block_is_untouched(self):
         text = "```bash\necho $HOME\n```"
         assert convert_math_to_unicode(text) == text
+
+    def test_an_unmatched_run_of_dollar_signs_is_linear(self):
+        text = "$a " * 20_000
+        started = time.perf_counter()
+        assert convert_math_to_unicode(text) == text
+        assert time.perf_counter() - started < 2
+
+    def test_inline_math_cannot_swallow_a_dollar_sign(self):
+        out = convert_math_to_unicode(r"$a b $\alpha$ tail")
+        assert out == r"$a b α tail"
+
+    def test_a_long_run_of_unclosed_fences_is_linear(self):
+        text = "```a\n" * 20_000
+        started = time.perf_counter()
+        assert convert_math_to_unicode(text) == text
+        assert time.perf_counter() - started < 2

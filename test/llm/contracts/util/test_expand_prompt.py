@@ -3,6 +3,7 @@
 import os
 import tempfile
 
+from zrb.config.config import CFG
 from zrb.llm.contracts.util.prompt import (
     expand_prompt,
     get_path_references,
@@ -190,3 +191,30 @@ class TestProcessPathReference:
             assert is_valid is True
             assert "Directory Listing:" in header
             assert content == "(Empty directory)"
+
+
+class TestProcessPathReferenceBounds:
+    def test_a_file_over_the_attachment_limit_is_not_read(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(CFG, "LLM_MAX_ATTACHMENT_BYTES", 10)
+        big = tmp_path / "big.txt"
+        big.write_text("x" * 100)
+        header, content, is_valid = process_path_reference(str(big))
+        assert is_valid is True
+        assert "File Content:" in header
+        assert "Skipped" in content
+        assert "xxxx" not in content
+
+    def test_a_binary_file_is_skipped_not_base64_encoded(self, tmp_path):
+        blob = tmp_path / "blob.bin"
+        blob.write_bytes(b"\xff\xfe\x00\x80binary")
+        _, content, is_valid = process_path_reference(str(blob))
+        assert is_valid is True
+        assert content.startswith("(Skipped: binary file")
+
+    def test_a_large_directory_listing_is_capped(self, tmp_path):
+        for index in range(225):
+            (tmp_path / f"f{index}.txt").write_text("")
+        _, content, _ = process_path_reference(str(tmp_path))
+        lines = content.splitlines()
+        assert len(lines) == 201
+        assert lines[-1] == "... (25 more omitted)"

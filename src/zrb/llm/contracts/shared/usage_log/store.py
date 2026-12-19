@@ -322,19 +322,20 @@ def read_month_file(
     """The records of one month file that *parse* accepts and *select* keeps.
 
     An unreadable file is empty and an unreadable line is skipped: a damaged log
-    costs the records it cannot parse, never the whole read.
+    costs the records it cannot parse, never the whole read, and a read that
+    fails part-way returns the records before the failure.
     """
+    records: list[_Record] = []
     try:
         with open(path, encoding="utf-8") as handle:
-            lines = handle.readlines()
+            for line in handle:
+                record = parse(line)
+                if record is None or not select(record):
+                    continue
+                records.append(record)
     except OSError:
-        return []
-    records: list[_Record] = []
-    for line in lines:
-        record = parse(line)
-        if record is None or not select(record):
-            continue
-        records.append(record)
+        # A file that fails mid-read keeps what was read before it did.
+        return records
     return records
 
 
