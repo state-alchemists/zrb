@@ -22,27 +22,27 @@ from zrb.llm.presentation.dictation.microphone import (
 class _SlowPageMicrophone:
     """A page microphone whose `start` waits until the test lets it finish."""
 
-    def __init__(self):
+    def __init__(self, start_error=None):
         self.began = threading.Event()
         self.release = threading.Event()
         self.closed = threading.Event()
         self.closed_on: list[threading.Thread] = []
+        self._start_error = start_error
 
     def start(self):
         self.began.set()
         self.release.wait(5)
+        if self._start_error is not None:
+            raise self._start_error
 
     def close(self):
         self.closed_on.append(threading.current_thread())
         self.closed.set()
 
 
-@pytest.mark.asyncio
-async def test_a_cancelled_page_microphone_open_is_closed_once_it_lands():
-    page_microphone = _SlowPageMicrophone()
+async def _cancel_while_starting(page_microphone):
     transport = MagicMock()
     transport.open_microphone.return_value = page_microphone
-
     task = asyncio.create_task(_open_page_microphone(transport, lambda *_: None, 4))
     while not page_microphone.began.is_set():
         await asyncio.sleep(0.001)
@@ -50,17 +50,53 @@ async def test_a_cancelled_page_microphone_open_is_closed_once_it_lands():
     with pytest.raises(asyncio.CancelledError):
         await task
 
-    page_microphone.closed.clear()  # the close made at cancellation
-    page_microphone.closed_on.clear()
-    page_microphone.release.set()  # the start finishes on its thread
+
+async def _let_the_start_finish(page_microphone):
+    page_microphone.release.set()
     for _ in range(200):
         if page_microphone.closed.is_set():
             break
         await asyncio.sleep(0.01)
+    await asyncio.sleep(0.1)  # a second close, if one were coming, has landed
 
-    assert page_microphone.closed.is_set()
-    # Closing can block; the orphan's close is not made on the event loop.
+
+@pytest.mark.asyncio
+async def test_a_cancelled_page_microphone_open_is_closed_once_it_lands():
+    """Closing at the cancellation would race the start still running on its
+    thread, and the start's own close would make it twice: the one close is made
+    when the start has ended, off the event loop."""
+    page_microphone = _SlowPageMicrophone()
+
+    await _cancel_while_starting(page_microphone)
+    assert not page_microphone.closed.is_set(), "not before the start has ended"
+    await _let_the_start_finish(page_microphone)
+
+    assert len(page_microphone.closed_on) == 1
     assert page_microphone.closed_on[0] is not threading.main_thread()
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_open_whose_start_then_fails_is_closed_once():
+    """A start that fails may have left its response open: still closed, once."""
+    page_microphone = _SlowPageMicrophone(start_error=RuntimeError("no route"))
+
+    await _cancel_while_starting(page_microphone)
+    await _let_the_start_finish(page_microphone)
+
+    assert len(page_microphone.closed_on) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_failed_open_is_closed_once_and_raised():
+    page_microphone = _SlowPageMicrophone(start_error=RuntimeError("no route"))
+    page_microphone.release.set()
+    transport = MagicMock()
+    transport.open_microphone.return_value = page_microphone
+
+    with pytest.raises(RuntimeError, match="no route"):
+        await _open_page_microphone(transport, lambda *_: None, 4)
+
+    assert len(page_microphone.closed_on) == 1
 
 
 @pytest.mark.asyncio
