@@ -437,3 +437,20 @@ def test_fit_context_window_keeps_history_for_a_message_with_an_image():
     image = BinaryContent(data=b"\xab" * 400_000, media_type="image/png")
 
     assert limiter.fit_context_window(history, ["look", image]) == history
+
+
+def _asked(text: str, instructions: str | None) -> ModelRequest:
+    return ModelRequest(parts=[UserPromptPart(content=text)], instructions=instructions)
+
+
+def test_fit_context_window_does_not_bill_an_instruction_the_model_never_sees():
+    """An old turn's large instructions are replaced by the newest turn's small
+    ones, so they must not push history out of a window it fits in."""
+    limiter = LLMLimiter()
+    history = [
+        _asked("one", "A" * 4_000),
+        _asked("two", "b" * 40),
+    ]
+
+    with patch.object(limiter, "get_effective_context_window", return_value=400):
+        assert limiter.fit_context_window(history, "next") == history

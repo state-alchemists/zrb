@@ -30,6 +30,8 @@ import hashlib
 import json
 import os
 import uuid
+import weakref
+from collections import OrderedDict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -63,6 +65,14 @@ _MONTH_FORMAT = "%Y-%m"
 # within a conversation as well as the whole digest would, and a reader can
 # compare two rows by eye.
 _DIGEST_CHARS = 12
+# Bounded per-message digest cache so repeated rounds in a long conversation
+# hash each message once instead of re-serializing the entire prefix every round.
+# Entries are weakref-guarded by object identity and shape, and evicted on GC or
+# LRU overflow.
+_MAX_FINGERPRINT_CACHE = 4096
+_FINGERPRINT_CACHE: OrderedDict[
+    int, tuple["weakref.ref[ModelMessage]", bytes, "tuple[tuple[str, int, int], ...]"]
+] = OrderedDict()
 # Bookkeeping the provider never receives: part and call ids, timestamps, the
 # provider's own identifiers, and the metadata zrb hangs on a message. A retry
 # rebuilds most of these — a `UserPromptPart` is stamped when it is made — so a
@@ -492,14 +502,102 @@ def _fingerprint(message: "ModelMessage") -> bytes:
     request message and stamps a new `UserPromptPart`, so without the strip the
     same prompt would read as a changed one — the wrong answer to the question
     this digest exists to answer.
+
+    Each message's 32-byte digest is cached by weakref-verified identity and
+    shape, so a turn of many rounds serializes each message once instead of the
+    whole prefix every round. The shape — each part's kind and a key for its text
+    — is compared before the digest is reused, because a pydantic-ai message is
+    mutable: a part rewritten in place under the same object is a different
+    prompt, and the log would otherwise file it under the old digest. A text's key
+    is its length and its hash, which Python computes once per string, so the
+    check stays a few attribute reads; a tool call's arguments, which a
+    `PreToolUse` hook may replace in place, are keyed by their JSON. A part whose
+    content is some other object, such as a tool result's, is keyed by identity:
+    replacing it is seen, editing it in place is not — which costs a stale digest
+    in a log, never a wrong request.
     """
+    msg_id = id(message)
+    shape = _message_shape(message)
+    cached = _FINGERPRINT_CACHE.get(msg_id)
+    if cached is not None:
+        ref, digest, cached_shape = cached
+        if ref() is message and cached_shape == shape:
+            _FINGERPRINT_CACHE.move_to_end(msg_id)
+            return digest
+    digest = _compute_fingerprint(message)
+    try:
+        ref = weakref.ref(
+            message, lambda dead_ref, mid=msg_id: _evict_fingerprint(dead_ref, mid)
+        )
+    except TypeError:
+        return digest
+    _FINGERPRINT_CACHE[msg_id] = (ref, digest, shape)
+    _FINGERPRINT_CACHE.move_to_end(msg_id)
+    while len(_FINGERPRINT_CACHE) > _MAX_FINGERPRINT_CACHE:
+        _FINGERPRINT_CACHE.popitem(last=False)
+    return digest
+
+
+def _message_shape(
+    message: "ModelMessage",
+) -> tuple[tuple[str, int, int], ...]:
+    """What each part is and a key for its content, never the text itself.
+
+    Compared before a cached digest is reused, so a part rewritten in place is
+    read as a changed prompt. The request's instructions are keyed too, as is
+    a tool call's arguments, which a `PreToolUse` hook may replace in place.
+    """
+    head = ("instructions", *_value_key(getattr(message, "instructions", None)))
+    return (
+        head,
+        *(
+            (str(getattr(part, "part_kind", "?")), *_content_key(part))
+            for part in message.parts
+        ),
+    )
+
+
+def _content_key(part: object) -> tuple[int, int]:
+    """A part's content, or a tool call's arguments, as (length, hash)."""
+    content = getattr(part, "content", None)
+    if content is None:
+        content = getattr(part, "args", None)
+    return _value_key(content)
+
+
+def _value_key(value: object) -> tuple[int, int]:
+    """(length, hash) of a text or of an arguments dict's JSON; else (-1, identity).
+
+    A string's hash is computed once per string object, so an unchanged text
+    costs an attribute read. Arguments are serialized: they are small, and the
+    dict is the same object after an in-place edit. Any other object is keyed by
+    identity: replacing it is seen, editing it in place is not.
+    """
+    if isinstance(value, str):
+        return len(value), hash(value)
+    if isinstance(value, dict):
+        text = json.dumps(value, sort_keys=True, default=str)
+        return len(text), hash(text)
+    return -1, id(value)
+
+
+def _evict_fingerprint(dead_ref: "weakref.ref[ModelMessage]", msg_id: int) -> None:
+    """Remove a cached digest when its message is garbage-collected."""
+    entry = _FINGERPRINT_CACHE.get(msg_id)
+    if entry is not None and entry[0] is dead_ref:
+        _FINGERPRINT_CACHE.pop(msg_id, None)
+
+
+def _compute_fingerprint(message: "ModelMessage") -> bytes:
+    """Compute the deterministic 32-byte digest for one message."""
     # lazy: heavy third-party
     from pydantic_ai.messages import ModelMessagesTypeAdapter
 
     (raw,) = json.loads(ModelMessagesTypeAdapter.dump_json([message]))
-    return json.dumps(_without_unsent(raw), sort_keys=True, ensure_ascii=False).encode(
-        "utf-8"
-    )
+    canonical = json.dumps(
+        _without_unsent(raw), sort_keys=True, ensure_ascii=False
+    ).encode("utf-8")
+    return hashlib.sha256(canonical).digest()
 
 
 def _without_unsent(value: object) -> object:

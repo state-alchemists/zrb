@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from zrb.llm.engine.agent.run.turn_output import restore_unflattened_history
 from zrb.util.truncate import truncate_display
 
 if TYPE_CHECKING:
@@ -44,8 +45,34 @@ class PartialRunAccumulator:
     # though `agent.run()` hasn't returned yet. Read by the outer exception/
     # cancellation handlers in `_execution_loop` as a fresher fallback than the
     # last completed `agent.run()` call's `run_history`. `None` until the first
-    # event of a run arrives.
-    latest_history: History | None = None
+    # event of a run arrives. Stored raw alongside `unflatten_prefix` so
+    # streaming deltas never copy the history list; unflattening happens lazily
+    # only when `latest_history` is read.
+    _live_messages: History | None = field(default=None, init=False, repr=False)
+    _unflatten_prefix: tuple[History, int] | None = field(
+        default=None, init=False, repr=False
+    )
+
+    @property
+    def latest_history(self) -> History | None:
+        """Latest history observed during the run, restoring any flattened prefix."""
+        if self._live_messages is None:
+            return None
+        return restore_unflattened_history(self._live_messages, self._unflatten_prefix)
+
+    @latest_history.setter
+    def latest_history(self, value: History | None) -> None:
+        self._live_messages = value
+        self._unflatten_prefix = None
+
+    def set_live_history(
+        self,
+        messages: History | None,
+        unflatten_prefix: tuple[History, int] | None = None,
+    ) -> None:
+        """Store the live `ctx.messages` reference without copying per event."""
+        self._live_messages = messages
+        self._unflatten_prefix = unflatten_prefix
 
     def record_event(self, event: UIEvent) -> None:
         """Record one event from the run's stream.

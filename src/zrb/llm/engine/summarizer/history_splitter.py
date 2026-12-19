@@ -254,6 +254,8 @@ def _earliest_split_within_budget(
         start = earliest
     first_fit = None
     for split_idx in range(start, len(messages)):
+        if first_fit is not None and not is_turn_start(messages[split_idx]):
+            continue
         tail_tokens = count_tail_tokens(limiter, messages[split_idx:])
         if tail_tokens > budget:
             continue

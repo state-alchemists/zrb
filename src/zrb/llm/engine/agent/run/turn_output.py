@@ -31,6 +31,17 @@ if TYPE_CHECKING:
     AgentRunOutput = tuple[Any, History]
 
 
+def restore_unflattened_history(
+    messages: History,
+    unflatten_prefix: tuple[History, int] | None,
+) -> History:
+    """Re-attach the unflattened prefix ahead of messages produced by a text run."""
+    if unflatten_prefix is None or not isinstance(messages, list):
+        return messages
+    stored_prefix, flattened_len = unflatten_prefix
+    return [*stored_prefix, *messages[flattened_len:]]
+
+
 def _output_type_members(agent: "Agent[None, Any]") -> tuple[object, ...]:
     """The concrete member types declared on *agent*'s `output_type`."""
     output_type = getattr(agent, "output_type", None)
@@ -86,17 +97,6 @@ def _prepare_send_history(
     if flattened == history:
         return history, None
     return flattened, (list(history), len(flattened))
-
-
-def _restore_unflattened_history(
-    messages: History,
-    unflatten_prefix: tuple[History, int] | None,
-) -> History:
-    """Re-attach the unflattened prefix ahead of messages produced by a text run."""
-    if unflatten_prefix is None or not isinstance(messages, list):
-        return messages
-    stored_prefix, flattened_len = unflatten_prefix
-    return [*stored_prefix, *messages[flattened_len:]]
 
 
 def _prepare_opening_turn(

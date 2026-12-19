@@ -77,7 +77,7 @@ Five `CFG`/env knobs control the subsystem as a whole, independent of each hook'
 
 | Event | When it fires / what it can do | Can Block? |
 |-------|-------------------------------|------------|
-| `SessionStart` | Chat session begins. `source` is `startup` (fresh history) or `resume` (continued). Can inject `additionalContext` | No |
+| `SessionStart` | Chat session begins. `source` is `startup` (fresh history) or `resume` (continued). Can inject `additionalContext`, which joins the saved history, so the same context is not added again while it already opens that history | No |
 | `SessionEnd` | **Terminal** — fires once when the chat session ends (`/exit`, EOF, Ctrl+C), not per turn; use `Stop` for per-turn work. Matches on `source` (always `other`); `event_data.reason` is `exit` | No |
 | `UserPromptSubmit` | Before the LLM processes text. Matches on the `prompt` field. Can inject `additionalContext`; can halt the turn (`continue: false`) | **Yes** |
 | `PreCommand` | Before a UI command runs (chat TUI). A block cancels the command; can rewrite its argument via `command_args` | **Yes** |

@@ -346,3 +346,38 @@ def test_build_summary_after_tool_and_interruption():
     assert "search" in summary
     assert "foo.py" in summary
     assert "Review the work already done" in summary
+
+
+def test_live_history_is_held_by_reference_and_read_fresh():
+    """The stream handler stores this on every delta, so it must not copy: the
+    history is read once, when a crash or cancel needs it."""
+    acc = PartialRunAccumulator()
+    live = ["a", "b"]
+
+    acc.set_live_history(live)
+    live.append("c")
+
+    assert acc.latest_history == ["a", "b", "c"]
+
+
+def test_live_history_restores_the_unflattened_prefix_when_read():
+    """A text-only run flattened the prefix it was sent; reading puts it back
+    ahead of what the run has produced since."""
+    acc = PartialRunAccumulator()
+    stored_prefix = ["old-1", "old-2", "old-3"]
+    live = ["flat-1", "new-1"]  # one flattened message, then the run's own
+
+    acc.set_live_history(live, (stored_prefix, 1))
+    live.append("new-2")
+
+    assert acc.latest_history == [*stored_prefix, "new-1", "new-2"]
+
+
+def test_latest_history_is_none_until_a_run_reports_and_can_be_assigned():
+    acc = PartialRunAccumulator()
+    assert acc.latest_history is None
+
+    acc.set_live_history(["x"], (["p"], 1))
+    acc.latest_history = ["assigned"]
+
+    assert acc.latest_history == ["assigned"]

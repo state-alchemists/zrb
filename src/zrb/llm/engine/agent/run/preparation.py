@@ -267,6 +267,11 @@ def _fit_hook_context(
     cost is reserved while the history is trimmed, and it is prepended afterwards,
     where no trim can reach it.
     """
+    if _has_leading_system_context(prepared.history, context):
+        # Persisted by an earlier turn, so it is part of the history the fit already
+        # measured and `_prepend_system_context` would not add it again: reserving
+        # its cost here would count it twice.
+        return
     model = getattr(agent, "model", None)
     context_tokens = limiter.count_content_tokens(context)
     fitted = limiter.fit_context_window(
@@ -392,8 +397,31 @@ def _round_meter_reserve(
     )
 
 
+def _has_leading_system_context(history: History, content: str) -> bool:
+    """Whether `history[0]` already holds a `SystemPromptPart` with *content*."""
+    if not history:
+        return False
+    # lazy: heavy third-party
+    from pydantic_ai.messages import ModelRequest, SystemPromptPart
+
+    first = history[0]
+    if not isinstance(first, ModelRequest):
+        return False
+    return any(
+        isinstance(part, SystemPromptPart) and part.content == content
+        for part in first.parts
+    )
+
+
 def _prepend_system_context(history: History, content: str) -> History:
-    """Return `history` with a system-prompt request carrying `content` in front."""
+    """Return `history` with a system-prompt request carrying `content` in front.
+
+    The history this returns is what the turn persists, so a hook that answers
+    with the same context every turn would stack a copy per turn; a context the
+    history already opens with is left as it is.
+    """
+    if _has_leading_system_context(history, content):
+        return history
     # lazy: heavy third-party
     from pydantic_ai.messages import ModelRequest, SystemPromptPart
 

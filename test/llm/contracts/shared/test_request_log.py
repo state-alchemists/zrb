@@ -25,11 +25,14 @@ from pydantic_ai.usage import RequestUsage, RunUsage
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.config.limiter import LLMLimiter
+from zrb.llm.contracts.shared import request_log
 from zrb.llm.contracts.shared.request_log import (
+    _FINGERPRINT_CACHE,
     REASON_FOLLOW_UP,
     REASON_OPENING,
     REASON_RETRY,
     RequestRecord,
+    _fingerprint,
     read_requests,
     record_requests,
     record_round_requests,
@@ -354,3 +357,107 @@ def _fake_run_from(result):
         return seen[0] if seen else None
 
     return fake_run
+
+
+def test_a_history_message_is_serialized_once_however_many_rounds_follow(
+    usage_dir, monkeypatch
+):
+    """The prefix of every round is the same messages, so a long turn must not
+    pay to serialize them again each round."""
+    from pydantic_ai.messages import ModelMessagesTypeAdapter
+
+    dumped: list[int] = []
+    real = ModelMessagesTypeAdapter.dump_json
+
+    def spy(messages, *args, **kwargs):
+        dumped.append(len(messages))
+        return real(messages, *args, **kwargs)
+
+    monkeypatch.setattr(ModelMessagesTypeAdapter, "dump_json", spy)
+    _FINGERPRINT_CACHE.clear()
+    history = _round()
+    cursor = TurnCursor(history=history)
+
+    for _ in range(5):
+        record_round_requests(cursor, [], REASON_FOLLOW_UP)  # nothing new to file
+        record_round_requests(cursor, history[-2:], REASON_FOLLOW_UP)
+
+    # Each of the four messages was serialized exactly once across all rounds.
+    assert sum(dumped) == len(history)
+
+
+def test_a_cached_digest_matches_a_fresh_one_and_follows_a_new_object(usage_dir):
+    """The cache is an identity shortcut, never a different answer: the same
+    words in a rebuilt message hash alike, and a different message does not."""
+    message = ModelRequest(parts=[UserPromptPart(content="Hi")])
+    first = _fingerprint(message)
+    assert _fingerprint(message) == first
+
+    rebuilt = ModelRequest(parts=[UserPromptPart(content="Hi")])
+    assert _fingerprint(rebuilt) == first
+    other = ModelRequest(parts=[UserPromptPart(content="Hello")])
+    assert _fingerprint(other) != first
+
+
+def test_a_part_rewritten_in_place_is_fingerprinted_again():
+    """A pydantic-ai message is mutable: the same object can say something else,
+    so a cached digest is reused only while the message still looks the same."""
+    part = UserPromptPart(content="Hi")
+    message = ModelRequest(parts=[part])
+    first = _fingerprint(message)
+
+    assert _fingerprint(message) == first
+    part.content = "Hello, and a good deal more than that"
+
+    assert _fingerprint(message) != first
+
+
+def test_a_part_rewritten_in_place_to_the_same_length_is_fingerprinted_again():
+    part = UserPromptPart(content="Hi")
+    message = ModelRequest(parts=[part])
+    first = _fingerprint(message)
+
+    part.content = "Yo"
+
+    assert _fingerprint(message) != first
+
+
+def test_a_tool_call_whose_arguments_a_hook_replaced_in_place_is_fingerprinted_again():
+    """`PreToolUse` `updatedInput` clears and refills the call's argument dict."""
+    from pydantic_ai.messages import ModelResponse, ToolCallPart
+
+    call = ToolCallPart(tool_name="write", args={"path": "a.txt"}, tool_call_id="1")
+    message = ModelResponse(parts=[call])
+    first = _fingerprint(message)
+
+    assert _fingerprint(message) == first
+    call.args.clear()
+    call.args.update({"path": "b.txt"})
+
+    assert _fingerprint(message) != first
+
+
+def test_a_request_whose_instructions_changed_in_place_is_fingerprinted_again():
+    message = ModelRequest(
+        parts=[UserPromptPart(content="Hi")], instructions="be brief"
+    )
+    first = _fingerprint(message)
+
+    message.instructions = "be terse"
+
+    assert _fingerprint(message) != first
+
+
+def test_the_digest_cache_is_bounded_and_forgets_collected_messages(monkeypatch):
+    _FINGERPRINT_CACHE.clear()
+    monkeypatch.setattr(request_log, "_MAX_FINGERPRINT_CACHE", 3)
+    kept = [ModelRequest(parts=[UserPromptPart(content=str(i))]) for i in range(5)]
+    for message in kept:
+        _fingerprint(message)
+    assert len(_FINGERPRINT_CACHE) == 3
+
+    _FINGERPRINT_CACHE.clear()
+    gone = ModelRequest(parts=[UserPromptPart(content="gone")])
+    _fingerprint(gone)
+    del gone  # reference counting frees it at once
+    assert not _FINGERPRINT_CACHE

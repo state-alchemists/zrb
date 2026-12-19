@@ -101,6 +101,7 @@ _HOOK_BADGE_KEY_PREFIX = "hook:"
 from zrb.llm.engine.agent.run.execution import _execution_loop
 from zrb.llm.engine.agent.run.preparation import (
     _apply_multimodal_fallback,
+    _has_leading_system_context,
     _paced_model,
     _prepare_history,
 )
@@ -309,6 +310,26 @@ def _bind_run_context(
     stack.callback(exit_agent_mode_scope, mode_token, mode_parent)
 
 
+def _with_session_context(message_history: History, context: str) -> History:
+    """`message_history` opened with the SessionStart hook's *context*.
+
+    Not in place: `message_history` is the history manager's cached list. The
+    turn saves the history with this context in it and SessionStart fires every
+    turn, so a context the history already opens with is not added again.
+    """
+    if _has_leading_system_context(message_history, context):
+        return message_history
+    # lazy: heavy third-party
+    from pydantic_ai.messages import ModelRequest, SystemPromptPart
+
+    context_part = SystemPromptPart(content=context)
+    if message_history and isinstance(message_history[0], ModelRequest):
+        first = message_history[0]
+        new_first = replace(first, parts=[context_part, *first.parts])
+        return [new_first, *message_history[1:]]
+    return [ModelRequest(parts=[context_part]), *message_history]
+
+
 async def _run_startup_hooks(
     message: str | None,
     message_history: History,
@@ -331,18 +352,7 @@ async def _run_startup_hooks(
         CFG.LOGGER.debug(
             f"SESSION_START hook provided additionalContext: {session_start_context[:100]}..."
         )
-        # lazy: heavy third-party
-        from pydantic_ai.messages import ModelRequest, SystemPromptPart
-
-        context_part = SystemPromptPart(content=session_start_context)
-        if message_history and isinstance(message_history[0], ModelRequest):
-            # Not in place: message_history is the history manager's cached
-            # list, so mutating it would re-inject the context every turn.
-            first = message_history[0]
-            new_first = replace(first, parts=[context_part, *first.parts])
-            message_history = [new_first, *message_history[1:]]
-        else:
-            message_history = [ModelRequest(parts=[context_part])] + message_history
+        message_history = _with_session_context(message_history, session_start_context)
 
     user_prompt_results = await effective_hook_manager.execute_hooks(
         HookEvent.USER_PROMPT_SUBMIT,

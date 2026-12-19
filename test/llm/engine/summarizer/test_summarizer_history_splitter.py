@@ -286,7 +286,9 @@ def test_a_subclass_limiter_keeps_the_linear_scan():
     """A counting subclass is walked candidate by candidate, not bisected.
 
     Its counts are not monotone, so the shortcut's precondition does not hold —
-    and the answer is index 3, the one every-candidate-in-order finds.
+    and the answer is index 3, the one every-candidate-in-order finds. Every
+    candidate up to that first fit is counted; past it only a turn start could
+    still be chosen, and this history has none, so nothing more is counted.
     """
     messages = _spiky_history()
     limiter = _SpikyLimiter()
@@ -297,7 +299,8 @@ def test_a_subclass_limiter_keeps_the_linear_scan():
     to_summarize, to_keep = split_history(messages, 0, limiter, threshold)
 
     assert (len(to_summarize), len(to_keep)) == (3, 5)
-    assert counter.total == len(messages)
+    # The whole history once, then candidates 1, 2 and 3.
+    assert counter.total == 4
 
 
 def test_tiktoken_keeps_the_linear_scan(monkeypatch):
