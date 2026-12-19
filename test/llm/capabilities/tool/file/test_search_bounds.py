@@ -197,3 +197,13 @@ def test_ordinary_lines_carry_no_window_warning(tmp_path):
         result = search_files("needle", path=str(tmp_path))
 
     assert "KiB" not in str(result.get("warning", ""))
+
+
+def test_a_nul_byte_past_the_sniffed_head_marks_the_file_binary(tmp_path):
+    (tmp_path / "late.bin").write_bytes(b"A" * 8192 + b"\0needle\n")
+
+    with _no_ripgrep():
+        result = search_files("needle", path=str(tmp_path))
+
+    assert "1 file(s) were not searched" in str(result["warning"])
+    assert not result.get("results")

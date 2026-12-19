@@ -13,6 +13,7 @@ import shutil
 import stat
 import subprocess
 import time
+from dataclasses import dataclass
 from typing import Annotated, TypedDict
 
 from pydantic import Field
@@ -30,7 +31,8 @@ from zrb.util.truncate import truncate_items, truncate_text
 _MAX_LINE_LENGTH = 1000
 # A file larger than this is skipped (Read caps a file at the same size).
 MAX_SEARCH_FILE_BYTES = 10 * 1024 * 1024
-# Leading bytes inspected for a NUL, which marks a binary file.
+# Leading bytes inspected for a NUL, which marks a binary file; a NUL further in
+# is found when the file is read.
 _BINARY_SNIFF_BYTES = 8192
 # A longer line is matched a window at a time: Python's backtracking regex
 # engine has no timeout, so one minified line matched whole could dominate the
@@ -185,15 +187,19 @@ class _SearchTally:
                 # Not "searched, nothing found": the result says so.
                 self.unsearched_count += 1
                 return
-            windowed: list[int] = []
+            notes = FileScanNotes()
             matches = get_file_matches(
                 file_path,
                 self._pattern,
                 context_lines=self._context_lines,
                 prechecked=True,
-                windowed_lines=windowed,
+                notes=notes,
             )
-            if windowed:
+            if notes.binary:
+                # A NUL past the sniffed head: the file was read, not searched.
+                self.unsearched_count += 1
+                return
+            if notes.windowed:
                 self.windowed_file_count += 1
         except Exception as e:
             self.skipped_count += 1
@@ -213,12 +219,20 @@ class _SearchTally:
         self._output_chars += len(json.dumps(entry, default=str))
 
 
+@dataclass
+class FileScanNotes:
+    """What a file's scan found out about the file beyond its matches."""
+
+    windowed: bool = False
+    binary: bool = False
+
+
 def get_file_matches(
     file_path: str,
     pattern: re.Pattern,
     context_lines: int = 2,
     prechecked: bool = False,
-    windowed_lines: list[int] | None = None,
+    notes: "FileScanNotes | None" = None,
 ) -> list[FileMatch]:
     """Search for regex matches in a file with context.
 
@@ -226,8 +240,10 @@ def get_file_matches(
     have no matches to report and are skipped unread. Reading stops at the
     first match past `MAX_MATCHES_PER_FILE`. A caller that has already asked
     `_is_searchable_file` passes ``prechecked`` so the file is not sniffed twice.
-    A caller that passes ``windowed_lines`` is told which lines were longer than
-    `MAX_REGEX_LINE_LENGTH` and so searched a window at a time.
+    A caller that passes ``notes`` is told when a line was longer than
+    `MAX_REGEX_LINE_LENGTH` and so searched a window at a time, and when a NUL
+    byte showed the file to be binary beyond the head the sniff looked at; such a
+    file yields no matches.
     """
     if not prechecked and not _is_searchable_file(file_path):
         return []
@@ -238,11 +254,15 @@ def get_file_matches(
 
     with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
         lines = f.readlines()
+    if any("\0" in line for line in lines):
+        if notes is not None:
+            notes.binary = True
+        return []
     matches = []
     has_overflow = False
     for line_idx, line in enumerate(lines):
-        if windowed_lines is not None and len(line) > MAX_REGEX_LINE_LENGTH:
-            windowed_lines.append(line_idx + 1)
+        if notes is not None and len(line) > MAX_REGEX_LINE_LENGTH:
+            notes.windowed = True
         if _has_match_in_line(pattern, line):
             if len(matches) >= MAX_MATCHES_PER_FILE:
                 has_overflow = True
