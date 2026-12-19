@@ -258,8 +258,20 @@ async def _open_page_microphone(
         block_frames=blocksize or _page_block_frames(),
         callback=on_audio,
     )
+
+    def close_orphan(_: object) -> None:
+        # A cancelled open still finishes on its thread: whatever it opened is closed.
+        try:
+            microphone.close()
+        except RuntimeError as close_error:
+            logger.warning(f"Closing the page's microphone failed: {close_error}")
+
     try:
-        await run_in_daemon(microphone.start, name="zrb-page-microphone")
+        await run_in_daemon(
+            microphone.start,
+            name="zrb-page-microphone",
+            on_orphan=close_orphan,
+        )
     except Exception as e:
         await close_microphone(microphone.close, "the page's microphone")
         raise RuntimeError(
@@ -267,6 +279,9 @@ async def _open_page_microphone(
             f"server; nothing local stands in while a page transport is in use "
             f"or {CFG.ENV_PREFIX}_LLM_FACE_SERVER_URL is set."
         ) from e
+    except BaseException:
+        await close_microphone(microphone.close, "the page's microphone")
+        raise
     return microphone
 
 
@@ -300,6 +315,14 @@ async def _start_echo_cancelled_microphone(
         except RuntimeError as close_error:
             logger.warning(f"{close_error}; opening the plain microphone anyway")
         return None
+    except BaseException:
+        try:
+            microphone.close()
+        except RuntimeError as close_error:
+            logger.warning(
+                f"Closing the echo-cancelled microphone failed: {close_error}"
+            )
+        raise
     return microphone
 
 

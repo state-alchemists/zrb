@@ -10,6 +10,8 @@ without it, nothing asks the network anything.
 
 import asyncio
 import email.message
+import socket
+import threading
 import time
 from unittest.mock import MagicMock
 
@@ -61,6 +63,9 @@ class FakeResponse:
             return piece
         self._pieces[0] = piece[size:]
         return piece[:size]
+
+    def fileno(self):
+        raise ValueError("a fake response has no socket")
 
     def close(self):
         self.is_closed = True
@@ -326,3 +331,50 @@ def test_without_the_setting_the_local_microphone_opens_as_it_always_did(monkeyp
     assert captured["samplerate"] == SAMPLE_RATE
     assert captured["channels"] == 1
     assert asked == {}
+
+
+def test_closing_does_not_wait_for_a_read_blocked_on_a_quiet_socket():
+    """A route gone quiet holds the reader's lock inside `read1`; closing the
+    response first would wait for it up to the route's timeout. The socket is
+    shut down first, so teardown takes a moment, not the timeout."""
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    held = []
+
+    def serve():
+        conn, _ = server.accept()
+        held.append(conn)
+        conn.recv(4096)
+        conn.sendall(
+            b"HTTP/1.1 200 OK\r\nX-Sample-Rate: %d\r\nX-Sample-Width: 2\r\n"
+            b"X-Channels: 1\r\n\r\n" % SAMPLE_RATE
+        )
+
+    threading.Thread(target=serve, daemon=True).start()
+    microphone = RemoteMicrophone(
+        np,
+        lambda *_: None,
+        url=f"http://127.0.0.1:{server.getsockname()[1]}",
+        headers={},
+        samplerate=SAMPLE_RATE,
+        blocksize=4,
+        timeout=20,
+    )
+    try:
+        microphone.start()
+        time.sleep(0.2)  # let the reading thread block in read1
+
+        began = time.monotonic()
+        microphone.close()
+
+        assert time.monotonic() - began < 3.0
+        assert not any(
+            t.name == "zrb-remote-microphone" and t.is_alive()
+            for t in threading.enumerate()
+        )
+        assert not microphone.active
+    finally:
+        for conn in held:
+            conn.close()
+        server.close()

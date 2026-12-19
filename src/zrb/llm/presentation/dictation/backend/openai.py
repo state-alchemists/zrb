@@ -74,6 +74,13 @@ class OpenAIDictationBackend(AnyDictationBackend):
             segment.text.strip() for segment in segments if _is_speech(segment)
         ).strip()
 
+    async def aclose(self) -> None:
+        """Close the HTTP client, so its connection pool does not outlive the
+        session; the next transcription builds a new one."""
+        client, self._client = self._client, None
+        if client is not None:
+            await client.close()
+
     def _get_client(self):
         if self._client is not None:
             return self._client

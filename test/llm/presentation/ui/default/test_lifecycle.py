@@ -232,6 +232,7 @@ async def test_run_async():
     ui.application.run_async.assert_called_once()
     ui.capture.stop.assert_called_once()
     ui.capture.show_buffered_output.assert_called_once()
+    ui.capture.close.assert_called_once()
     ui.previous_messages.close.assert_called_once()
 
 
@@ -246,6 +247,7 @@ async def test_teardown_cleans_up_even_when_the_capture_teardown_fails():
         await ui.run_async()
 
     ui.drain_hook_tasks.assert_called_once()
+    ui.capture.close.assert_called_once()
     ui.previous_messages.close.assert_called_once()
 
 

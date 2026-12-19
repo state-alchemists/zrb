@@ -127,6 +127,39 @@ async def test_record_returns_captured_blocks_as_int16_pcm():
 
 
 @pytest.mark.asyncio
+async def test_record_closes_the_stream_off_the_event_loop():
+    """A stream's close can block; on the loop it would freeze the UI."""
+    closed_on = []
+    loop_thread = threading.get_ident()
+    stream = MagicMock()
+    stream.close.side_effect = lambda: closed_on.append(threading.get_ident())
+    fake_sd = MagicMock()
+    fake_sd.InputStream.return_value = stream
+
+    with patch.dict("sys.modules", {"sounddevice": fake_sd}):
+        await record(_holds_for(1))
+
+    assert len(closed_on) == 1
+    assert closed_on[0] != loop_thread
+
+
+@pytest.mark.asyncio
+async def test_record_closes_the_stream_when_it_is_cancelled():
+    stream = MagicMock()
+    fake_sd = MagicMock()
+    fake_sd.InputStream.return_value = stream
+
+    with patch.dict("sys.modules", {"sounddevice": fake_sd}):
+        task = asyncio.create_task(record(lambda: True))
+        await asyncio.sleep(0.2)  # the stream opens on a thread
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    stream.close.assert_called_once()
+
+
+@pytest.mark.asyncio
 async def test_record_returns_empty_bytes_when_nothing_recorded():
     with patch.dict("sys.modules", {"sounddevice": _fake_sounddevice({})}):
         assert await record(lambda: False) == b""

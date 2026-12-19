@@ -31,6 +31,12 @@ async def communicate_or_reap(proc) -> tuple[bytes, bytes]:
                 except OSError:
                     # Already gone, or the kill was refused.
                     pass
+                else:
+                    # A killed child is a zombie until it is waited for.
+                    try:
+                        await asyncio.wait_for(proc.wait(), timeout=1.0)
+                    except (asyncio.TimeoutError, asyncio.CancelledError):
+                        pass
         raise
 
 
