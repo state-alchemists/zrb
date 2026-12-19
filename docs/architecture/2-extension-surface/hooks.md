@@ -102,7 +102,7 @@ sequenceDiagram
 
 1. **Load.** If `HOOKS_ENABLED` is off, `execute_hooks` returns an empty list and never scans. Otherwise the first call runs the built-in factories (the four modules registering the six shipped hooks — `memory-reviewer`, `memory-event-log`, `memory-interrupt-log`, `memory-week`, `memory-recall`, `finish-nudge` — plus skill frontmatter) and loads every search directory.
 2. **Select.** The manager builds a `HookContext`, takes global hooks plus this event's hooks, and sorts them by `priority`, highest first. A hook with no config counts as 0.
-3. **Run.** Each hook first checks its matchers. A command hook gets the event as JSON on stdin and as size-capped `CLAUDE_*` variables; exit 0 is success, exit 2 is a block, anything else is a failure. A timeout kills the whole process tree.
+3. **Run.** Each hook first checks its matchers. A command hook gets the event as JSON on stdin and as size-capped `CLAUDE_*` variables; exit 0 is success, exit 2 is a block, anything else is a failure. At most 1 MiB of each of stdout and stderr is kept (the rest is drained and dropped) and invalid UTF-8 is replaced, so a noisy hook cannot exhaust memory or turn a block into a pass. A timeout kills the whole process tree.
 4. **Stop or continue.** A block stops the chain only for events in `BLOCKING_EVENTS`; `continue: false` stops it for any event.
 5. **Apply.** The manager only returns results. The caller decides what they mean: `SafeToolsetWrapper` denies, asks or rewrites the call; `run_agent` ends or extends the turn; `apply_turn_end_extension` re-runs the agent when a `Stop` hook blocks.
 
@@ -110,7 +110,7 @@ sequenceDiagram
 
 | Case | Where it is decided | What is different |
 | --- | --- | --- |
-| `async: true` command or agent hook | `HookManager.execute_hooks` | Matched, then started in the background on the main loop. Concurrency and backlog are capped; extra hooks are dropped |
+| `async: true` command or agent hook | `HookManager.execute_hooks` | Matched, then started in the background on the main loop. Concurrency and backlog are capped; extra hooks are dropped. A hook that outlives its `timeout` (`ZRB_HOOKS_TIMEOUT` when it has none) is cancelled and frees its slot |
 | Agent-type hook with no builder installed | `get_agent_hook_builder` returns `None` | Logs a warning and returns a failed result; only reachable in an isolated test |
 | A hook declared in a skill's frontmatter | `src/zrb/llm/capabilities/hook/skill_frontmatter.py` | Kept in a process-wide record and replayed onto every manager, including fresh per-run ones and after `reload` |
 | A run started inside another run | `resolve_context_dependencies` in `src/zrb/llm/engine/agent/run/setup.py` | Inherits the parent run's manager, so a sub-agent's tools see the parent's hooks |

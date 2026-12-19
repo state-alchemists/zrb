@@ -31,7 +31,10 @@ class HookManagerBackground:
 
     # Host-class contract: state owned by `HookManager`.
     if TYPE_CHECKING:
+        from zrb.llm.capabilities.hook.execution.executor import ThreadPoolHookExecutor
+
         _registry: HookRegistry
+        _executor: ThreadPoolHookExecutor
         _background_tasks: set[asyncio.Task]
         _background_task_hook: dict[asyncio.Task, HookCallable]
         _bg_semaphore: asyncio.Semaphore | None
@@ -97,14 +100,31 @@ class HookManagerBackground:
     async def _run_background_hook(
         self, hook: HookCallable, context: HookContext
     ) -> None:
-        """Run a fire-and-forget hook under the concurrency semaphore."""
+        """Run a fire-and-forget hook under the concurrency semaphore and timeout."""
         if self._bg_semaphore is None:
             # Safe to create here: this runs on the running loop, with no await
             # between the check and the assignment.
             self._bg_semaphore = asyncio.Semaphore(_MAX_CONCURRENT_BG_HOOKS)
+        cfg = self._registry.get_hook_config(hook)
+        timeout = (
+            cfg.timeout
+            if (cfg is not None and cfg.timeout is not None)
+            else self._executor.default_timeout
+        )
         async with self._bg_semaphore:
             try:
-                await hook(context)
+                await asyncio.wait_for(hook(context), timeout=timeout)
+            except TimeoutError:
+                name = (
+                    cfg.name
+                    if cfg is not None
+                    else getattr(hook, "__name__", str(hook))
+                )
+                logger.warning(
+                    "Background hook '%s' timed out after %ss",
+                    name,
+                    timeout,
+                )
             except asyncio.CancelledError:
                 pass
             except Exception:

@@ -123,6 +123,11 @@ async def terminate_on_cancel(
         _signal_process_group(group, "SIGTERM")
         await _wait_for_tree_exit(cmd_process, group, cleanup_seconds)
         _signal_process_group(group, "SIGKILL")
+    if cmd_process.returncode is None:
+        try:
+            await asyncio.wait_for(wait_for_exit(cmd_process), timeout=cleanup_seconds)
+        except TimeoutError:
+            pass
 
 
 async def wait_for_exit(process: asyncio.subprocess.Process) -> int:
@@ -211,14 +216,24 @@ def kill_pid(pid: int, print_method: Callable[..., None] | None = None):
     actual_print_method = print_method if print_method is not None else print
     try:
         parent = psutil.Process(pid)
-        children = parent.children(recursive=True)
-        for child in children:
-            actual_print_method(f"Killing child process {child.pid}")
-            child.kill()
-        actual_print_method(f"Killing process {pid}")
-        parent.kill()
     except psutil.NoSuchProcess:
         actual_print_method(f"Process with pid: {pid} already terminated")
+        return
+    try:
+        children = parent.children(recursive=True)
+    except (psutil.NoSuchProcess, psutil.AccessDenied):
+        children = []
+    for child in children:
+        actual_print_method(f"Killing child process {child.pid}")
+        try:
+            child.kill()
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            pass
+    actual_print_method(f"Killing process {pid}")
+    try:
+        parent.kill()
+    except (psutil.NoSuchProcess, psutil.AccessDenied):
+        pass
 
 
 def _get_command_stdin(is_interactive: bool) -> int | TextIO:

@@ -51,6 +51,7 @@ async def get_clipboard_image() -> bytes | None:
 # MIME types to try with wl-paste, in preference order.
 # Windows clipboard images are often BMP/DIB, not PNG.
 _WAYLAND_IMAGE_TYPES = ("image/png", "image/bmp", "image/jpeg", "image/tiff")
+_CLIPBOARD_SUBPROCESS_TIMEOUT = 10.0
 
 
 # Clipboard writing
@@ -169,7 +170,9 @@ async def _macos_osascript() -> bytes | None:
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL,
         )
-        await proc.communicate()
+        result = await _communicate_with_timeout(proc)
+        if result is None:
+            return None
         with open(tmp, "rb") as fh:
             data = fh.read()
     except OSError:
@@ -253,12 +256,48 @@ async def _run(cmd: list[str]) -> bytes | None:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
         )
-        stdout, _ = await proc.communicate()
+        result = await _communicate_with_timeout(proc)
+        if result is None:
+            return None
+        stdout, _ = result
         if proc.returncode == 0 and stdout:
             return stdout
         return None
     except FileNotFoundError:
         return None
+
+
+async def _communicate_with_timeout(
+    proc: "asyncio.subprocess.Process",
+    timeout: float = _CLIPBOARD_SUBPROCESS_TIMEOUT,
+) -> tuple[bytes, bytes] | None:
+    """Await ``proc.communicate()`` up to *timeout*, cleaning up on timeout/cancel."""
+    try:
+        return await asyncio.wait_for(proc.communicate(), timeout=timeout)
+    except TimeoutError:
+        await _kill_and_reap(proc)
+        return None
+    except asyncio.CancelledError:
+        await _kill_and_reap(proc)
+        raise
+
+
+async def _kill_and_reap(proc: "asyncio.subprocess.Process") -> None:
+    """Kill *proc* if still alive, reap it briefly, and close its transport."""
+    try:
+        try:
+            if proc.returncode is None:
+                proc.kill()
+        except ProcessLookupError:
+            pass
+        try:
+            await asyncio.wait_for(proc.wait(), timeout=1.0)
+        except (TimeoutError, OSError):
+            pass
+    finally:
+        transport = getattr(proc, "_transport", None)
+        if transport is not None:
+            transport.close()
 
 
 def _write_osc52(text: str) -> None:
