@@ -16,6 +16,7 @@ This page is the practical companion to [Voice and Camera](voice-camera.md): it 
 - [Program audio rendering](#program-audio-rendering)
 - [Attach voice to your own chat task](#attach-voice-to-your-own-chat-task)
 - [Use any Pipecat STT or TTS service](#use-any-pipecat-stt-or-tts-service)
+- [Custom page transport](#custom-page-transport)
 - [Choosing the right extension point](#choosing-the-right-extension-point)
 
 ## A local conversation
@@ -406,6 +407,33 @@ A streaming service — Deepgram, AssemblyAI's and ElevenLabs' realtime ones, Ca
 
 A service that is not built on Pipecat at all is a different extension point: implement [`AnySpeechBackend`](#program-audio-rendering) for speech or `AnyDictationBackend` for dictation.
 
+## Custom page transport
+
+`ZRB_LLM_FACE_SERVER_URL` targets the built-in face-server page protocol. To connect a page with custom routes or audio framing, implement `zrb.llm.presentation.any_page_transport.AnyPageTransport` and register it from `zrb_init.py` with `use_page_transport()`:
+
+```python
+from zrb.llm.presentation.page_transport import use_page_transport
+
+
+class Radio:
+    is_local = False
+
+    def open_microphone(self, sample_rate, block_frames, callback):
+        return my_websocket_microphone(sample_rate, block_frames, callback)
+
+    def open_speaker(self, sample_rate, block_frames, read):
+        return my_websocket_speaker(sample_rate, block_frames, read)
+
+    def open_typed(self):
+        return my_websocket_text_box()  # or None, for a page with no text box
+
+
+use_page_transport(Radio())
+```
+
+- `is_local = False` tells zrb the audio belongs to a remote page so it will not also open a local microphone or speaker. Registering an `is_local = True` transport while `ZRB_LLM_FACE_SERVER_URL` is set is refused rather than running half-remote.
+- `open_microphone` and `open_speaker` return unstarted streams that the session starts and closes; `open_typed` returns a reader whose `lines()` yields whole messages, or `None` when the page has no text box. A registered transport takes precedence over `ZRB_LLM_FACE_SERVER_URL`.
+
 ## Choosing the right extension point
 
 | If you want to… | Use… |
@@ -419,6 +447,7 @@ A service that is not built on Pipecat at all is a different extension point: im
 | Make a stop word act while you are still speaking | `vosk`; every other backend transcribes the finished utterance first |
 | Change the voice, rate, style, or playback behavior | `SpeechConfig` |
 | Send text to a different TTS service | A [registered Pipecat TTS service](#use-any-pipecat-stt-or-tts-service), or `AnySpeechBackend` for one outside Pipecat |
+| Connect a custom remote page for audio and typed input | [`AnyPageTransport` + `use_page_transport()`](#custom-page-transport) |
 | Add a new spoken command or a voice-specific action | A custom command or trigger on `LLMChatTask` |
 | Rewrite every final response immediately before TTS | Currently use the prompt/backend boundaries; there is no general public speech-text transformation hook |
 

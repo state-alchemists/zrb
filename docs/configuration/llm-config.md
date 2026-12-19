@@ -15,3 +15,7 @@ Zrb talks to LLMs through `pydantic-ai`, so OpenAI, Anthropic, Google Vertex, Ol
 | [LLM Chat TUI](llm-tui.md) | [TUI Debugging](llm-tui.md#tui-debugging), [Slash Command Aliases](llm-tui.md#slash-command-aliases), [TUI Color Styles](llm-tui.md#tui-color-styles) |
 | [LLM Timeouts & Limits](llm-limits.md) | [Timeout Configuration](llm-limits.md#timeout-configuration), [Interval & Delay Configuration](llm-limits.md#interval--delay-configuration), [Size & Limit Configuration](llm-limits.md#size--limit-configuration) |
 | [LLM Voice and Camera](llm-voice-camera.md) | [Voice and Camera](llm-voice-camera.md#voice-and-camera) |
+
+---
+
+🔖 [Documentation Home](../README.md) > [Configuration](./) > LLM Configuration

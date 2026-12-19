@@ -467,6 +467,10 @@ Both parts are ordinary classes with no `__init__` and no state of their own bey
 The rule the split enforces, by test: **every abstract member of a role has an inert default here, except the five a host must write** — `append_to_output`, `stream_to_parent`, `ask_user`, `run_interactive_command` and `ask_user_choice`. Add a twelfth member to `AnyUIInput` without a default and `test_every_role_member_has_an_inert_default_unless_the_host_must_write_it` fails with its name, instead of the first UI that keeps no state raising `AttributeError` at the moment it is asked.
 
 
+### Example: WebSocketUI
+
+A `BaseUI` subclass gives full control over message transport and lifecycle. Here is a minimal WebSocket backend:
+
 ```python
 import asyncio
 import json
@@ -540,8 +544,6 @@ async def handle_connection(websocket):
         ctx=...,  # Your context
         llm_task=llm_chat,
         history_manager=...,  # Your history manager
-        # In zrb 3.x, per-field kwargs like `yolo_xcom_key`/`assistant_name`
-        # were folded into a single `ui_config` object.
         ui_config=UIConfig(yolo_xcom_key="yolo", assistant_name="AI"),
     )
     await ui.run_async()

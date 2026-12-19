@@ -57,7 +57,9 @@ Two details of that picture are easy to miss. The recent tail is rendered back i
 | `ZRB_LLM_HISTORY_TAIL_MAX_TOKENS` | Absolute ceiling on the verbatim tail, in tokens, applied on top of the ratio: whichever is smaller wins, including on the retry that fires when the newest message alone overflows. `0` leaves the ratio in charge | `12000` |
 | `ZRB_LLM_SUMMARY_MAX_TOKEN_RATIO` | Share of the summarization threshold one summary may fill; a summary over it is shortened before it replaces the history. `0` disables the cap | `0.05` |
 
-A tool result over `ZRB_LLM_MESSAGE_SUMMARIZATION_TOKEN_THRESHOLD` keeps the first 75% and the last 12.5% of what the marker leaves, with `[... N tokens pruned ...]` where the middle was. The marker, the pointer and the separators are paid for out of the threshold, so the replacement never exceeds it; the effective budget is at least 64 tokens and at least the measured size of the marker and the pointer, so a path is never truncated to fit — a long `LLM_HISTORY_DIR` therefore raises the floor. The replacement's first line names the output's size and the absolute path of its verbatim copy, under `<LLM_HISTORY_DIR>/verbatim/<conversation>.tool-results/`. That directory is collected when no transcript names it any more — with or without a verbatim archive, since a result can be pruned long before its conversation ever compacts — so nothing pruned outlives the history that pointed at it, and a result that could not be saved says so instead of naming a path that does not exist. The budget is its own knob: it does not scale with the compaction trigger, so a result is pruned long before the conversation reaches the point of being summarized.
+A tool result over `ZRB_LLM_MESSAGE_SUMMARIZATION_TOKEN_THRESHOLD` keeps the first 75% and last 12.5% of the remaining budget, inserting `[... N tokens pruned ...]` in the middle. The threshold covers the marker, pointer, and separators (with a floor of at least 64 tokens and the measured marker/pointer size so paths are never truncated).
+
+The replacement's first line reports the original size and the verbatim copy path under `<LLM_HISTORY_DIR>/verbatim/<conversation>.tool-results/` (or states if saving failed). That directory is pruned once no transcript references it, and the threshold stays fixed rather than scaling with the compaction trigger so large results shrink well before full compaction.
 
 Compaction has two halves, and each is bounded differently. The summary is bounded by `ZRB_LLM_SUMMARY_MAX_TOKEN_RATIO`; the kept tail by `ZRB_LLM_HISTORY_TAIL_BUDGET_RATIO`, held under `ZRB_LLM_HISTORY_TAIL_MAX_TOKENS`, whichever of the two is smaller. The ratio on its own would allow 80,000 tokens of tail on the default 200,000-token trigger — nearly half of it, re-read on every later turn — which is what the ceiling is there to prevent: at its default 12,000 the ceiling is what binds, not the ratio. The summary's share on the same trigger is 10,000.
 
@@ -81,7 +83,9 @@ A directory written before these permissions existed is narrowed **once**, on fi
 
 ### The summary itself
 
-The summary reaches the next model as a fenced block that names itself: it opens with `# SYSTEM: Automated Context Restoration`, says in as many words that it is derived data rather than the user speaking, and closes with an explicit end marker. Both are load bearing, because role alternation merges the summary into the same user turn as the real user messages that follow it, and without them the reader cannot tell the automation from the user. Its size is bounded by `ZRB_LLM_SUMMARY_MAX_TOKEN_RATIO`, a share of the trigger threshold rather than a fixed count, so the bound follows the model's window: 0.05 is 10,000 tokens on the 200,000-token default trigger, with a 1,000-token floor below that. The bound is measured on the block as it will be inserted — zrb's own framing, the snapshot, the memory block and the archive pointer. A block over it is shortened at most twice and then cut, losing whole sections from the least durable end first and keeping the closing tag; a summary that arrived without the schema is bounded on the same rule rather than dropped, since an over-budget history fails the request where a bulky summary only costs tokens. If the framing and notes fill the cap on their own, the snapshot is dropped and the warning names the setting to raise. A summary that comes back empty leaves the history untouched instead.
+The summary reaches the next model as a fenced block opening with `# SYSTEM: Automated Context Restoration`, explicitly marked as derived data rather than user text and closed with an end marker (needed because role alternation merges it into the next user turn).
+
+Its total rendered size — framing, snapshot, memory block, and archive pointer — is bounded by `ZRB_LLM_SUMMARY_MAX_TOKEN_RATIO` (default `0.05`, or 10,000 tokens on the 200,000-token trigger, with a 1,000-token floor). An oversized block is shortened up to twice and then cut from its least durable sections while keeping the closing tag; if framing alone fills the cap, the snapshot is dropped with a warning naming the setting to raise, and an empty summary leaves history unchanged.
 
 ### Other oversized content
 
@@ -216,3 +220,7 @@ task = LLMChatTask(
 | `/rewind <sha>` | Restore by full or partial SHA |
 
 Restoring rewinds **both** files and conversation history, so the AI's context matches the restored files.
+
+---
+
+🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Context

@@ -13,9 +13,8 @@ All three tier names are mapped to CFG.LLM_MODEL by the renderer, so you only
 need one real model configured. The tier names appear in `/model`
 autocomplete; the UI info bar shows the rendered (real) model.
 
-The renderer and getter are registered directly on `llm_chat` (they are
-task-scoped properties in zrb 3.x — the old process-wide `llm_config`
-singleton is gone).
+The renderer and getter are registered directly on `llm_chat` (task-scoped
+properties on `LLMChatTask`).
 
 Usage:
     cd examples/model-tiering
@@ -102,7 +101,7 @@ tracker = ModelTierTracker()
 llm_chat.custom_model_names = CUSTOM_MODEL_NAMES  # shown in /model autocomplete
 
 # =============================================================================
-# Register the getter and renderer on llm_chat. These are task-scoped in 3.x:
+# Register the getter and renderer on llm_chat. These are task-scoped:
 # they affect this chat task only, not every agent zrb creates (sub-agents,
 # the summarizer, tool-internal agents resolve CFG.LLM_* directly).
 # =============================================================================

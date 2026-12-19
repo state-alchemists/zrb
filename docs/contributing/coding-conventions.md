@@ -28,7 +28,7 @@ Before writing, read the module you are changing, the test that exercises it, an
 `zrb.__all__`, the public members of every exported class, and every `__init__` parameter zrb itself defines are the public API. `test/test_public_api_contract.py` pins all three against `test/public_api_snapshot.json`.
 
 - **Prefer additive.** A new optional keyword, a new `Any*` implementation or a new registry entry does not break a caller; renaming, reordering or removing an exported name does.
-- **A necessary break is announced and deliberate.** Say it in the PR body and the changelog, then regenerate the snapshot in the same diff:
+- **A necessary break is announced and deliberate.** Say it in the PR body (the release commit writes the changelog from merged PRs), then regenerate the snapshot in the same diff:
 
 ```bash
 UPDATE_API_SNAPSHOT=1 pytest test/test_public_api_contract.py
@@ -100,7 +100,7 @@ Default to a module-level import. An in-function import must justify itself with
 4. **Test patch seam** — tests patch at the source path and rely on the patch taking effect inside a consumer; hoisting binds the name at consumer-load time and bypasses the mock. Tag: `# lazy: tests patch <path>; hoisting bypasses the mock`.
 5. **Platform-only module** — the module does not exist on every supported platform (`msvcrt`, `fcntl`, `termios`). Tag the platform and what the others would pay.
 
-Two more rules that keep startup cheap: an annotation-only name goes behind `if TYPE_CHECKING:` (`test/architecture/test_typing_only_names_are_not_evaluated.py`), and a rarely used tool sets `defer_loading=True` in `zrb/llm/orchestration/common_tools.py` so the model sees its name without paying for its schema. Measure before deciding a module should be lazy: `python -X importtime -c "import zrb" 2>importtime.log`, and read the **self** column, not the cumulative one.
+Two more rules that keep startup cheap: an annotation-only name goes behind `if TYPE_CHECKING:` (`test/architecture/test_typing_only_names_are_not_evaluated.py`), and rarely used tools set `defer_loading=True` in `src/zrb/llm/engine/agent/tool_seed.py` (and `src/zrb/builtin/llm/chat.py`) so the model sees their names without paying for their schemas. Measure before deciding a module should be lazy: `python -X importtime -c "import zrb" 2>importtime.log`, and read the **self** column, not the cumulative one.
 
 `flake8 src/zrb --select=F` fails on an unused or duplicate import. `# noqa: F401` belongs only on an import that exists as a test-patch attribute on the module itself; verify the patch targets working code before keeping it.
 
@@ -114,7 +114,7 @@ Two more rules that keep startup cheap: an annotation-only name goes behind `if 
 
 ## Code in the small
 
-- **Aim for under ~30 lines per function** and put a helper below its caller. This is a target for new code, not an invariant: `test/architecture/test_complexity_ratchet.py` pins mccabe and radon at 14, and a function inflated by a nested handler may carry `# noqa: C901` with a one-line reason (it must have a nested `def` and a radon score ≤ 4).
+- **Aim for under ~30 lines per function** and put a helper below its caller. This is a target for new code, not an invariant: `test/architecture/test_complexity_ratchet.py` pins mccabe and radon at 13, and a function inflated by a nested handler may carry `# noqa: C901` with a one-line reason (it must have a nested `def` and a radon score ≤ 4).
 - **Never cross a `_` name on another object.** Add the public accessor instead; this holds in tests too (`test/architecture/test_private_test_access_ratchet.py`). On a class users subclass, store an owner-only part as `self._base_<aspect>` so a subclass's own attribute cannot silently overwrite it.
 - **Error handling.** An error the *model* must recover from carries `[SYSTEM SUGGESTION]` with the next action (ADR-0054); an error the *user* must fix names the setting, the bad value and the accepted values; no bare `Exception`, and no constant message under 40 characters (R10).
 - **Cancellation is not an error.** Catch `(asyncio.CancelledError, KeyboardInterrupt, GeneratorExit)` separately, clean up, and re-raise ([Architecture, Philosophy & Conventions](architecture.md#handling-asynchronous-cancellation)).

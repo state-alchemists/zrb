@@ -50,7 +50,7 @@ Customize the tokens that trigger built-in UI commands. Each value is a **comma-
 | `ZRB_LLM_UI_COMMAND_SET_MODEL` | Switch the model mid-session | `/model` |
 | `ZRB_LLM_UI_COMMAND_SUMMARIZE` | Compact the conversation history | `/compress, /compact` |
 | `ZRB_LLM_UI_COMMAND_TODO` | Show this session's checklist in the panel above the input: the counts and one line per item, read from the same store the mid-turn block is drawn from, so a list that has scrolled out of the transcript can be read again | `/todo` |
-| `ZRB_LLM_UI_COMMAND_USAGE` | `<cmd> [session\|today\|week\|all]` — show what the session, the day or the week consumed: tokens, prompt-cache hits and cost where the model is priced, then a **Who spent it** section (one row per component when more than one spent tokens — the conversation, the summarizer, the shell judge, a hook's agent, the auto-namer, the speech repair, a sub-agent), a **Where the input went** section (the round that opened a turn: the system prompt's tokens, the fitted history's, and your own message, beside the provider's own input for that same request), a Compaction section (what replacing the history with a summary cost, kept out of the turn rows, with the reason each recent compaction fired), a Tools section and a Memory section (the store's core occupancy, facts and diary days, and this window's memory reads and writes). One extra line appears when a turn starts on a large history left idle long enough for the provider's prompt cache to lapse — what resuming costs in fresh tokens against what a new session costs (see [`ZRB_LLM_UI_USAGE_RESUME_GAP_SECONDS`](llm-limits.md#usage-resume-line)) | `/usage` |
+| `ZRB_LLM_UI_COMMAND_USAGE` | `<cmd> [session\|today\|week\|all]` — show token spend, prompt-cache hits, cost (when priced), component breakdown (**Who spent it**), turn-input breakdown (**Where the input went**), compaction costs/reasons, tool stats, and memory stats; adds a cache-lapse resume cost line after idle gaps (see [`ZRB_LLM_UI_USAGE_RESUME_GAP_SECONDS`](llm-limits.md#usage-resume-line)) | `/usage` |
 | `ZRB_LLM_UI_COMMAND_VOLUME` | `<cmd> 15` sets the speech volume to fifteen percent, `<cmd> +++` raises it three steps and `<cmd> --` lowers it two; bare `<cmd>` reports the level | `/volume` |
 | `ZRB_LLM_UI_COMMAND_YOLO_TOGGLE` | Toggle auto-approval of tool calls | `/yolo` |
 
@@ -182,3 +182,7 @@ zrb llm chat       # start a new session with the light theme
 ```
 
 To make your own, copy one and adjust the `ZRB_LLM_UI_STYLE_*` values; they apply from the next `zrb llm chat` session.
+
+---
+
+🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > TUI

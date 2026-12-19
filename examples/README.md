@@ -51,4 +51,4 @@ Each folder is a self-contained `zrb_init.py` you can copy into your own project
 
 ---
 
-Looking for the API reference behind any of these? See the [Documentation Directory](../README.md#️-documentation-directory) in the main README.
+Looking for the API reference behind any of these? See the [Documentation Directory](../README.md#-documentation-directory) in the main README.

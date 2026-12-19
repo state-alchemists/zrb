@@ -308,7 +308,7 @@ class TelegramApproval(AnyApprovalChannel):
             ]
         )
 
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         future = loop.create_future()
         self._pending[context.tool_call_id] = future
         self._pending_context[context.tool_call_id] = context
@@ -324,8 +324,8 @@ class TelegramApproval(AnyApprovalChannel):
         try:
             return await future
         except asyncio.CancelledError:
-            if context.tool_call_id in self._pending:
-                del self._pending[context.tool_call_id]
+            self._pending.pop(context.tool_call_id, None)
+            self._pending_context.pop(context.tool_call_id, None)
             raise
 
     async def notify(
@@ -353,12 +353,14 @@ class TelegramApproval(AnyApprovalChannel):
             if action == "yes":
                 if tool_call_id in instance._pending:
                     future = instance._pending.pop(tool_call_id)
+                    instance._pending_context.pop(tool_call_id, None)
                     future.set_result(ApprovalResult(approved=True))
                 await query.edit_message_text("✅ Approved")
 
             elif action == "no":
                 if tool_call_id in instance._pending:
                     future = instance._pending.pop(tool_call_id)
+                    instance._pending_context.pop(tool_call_id, None)
                     future.set_result(
                         ApprovalResult(approved=False, message="User denied")
                     )
@@ -396,7 +398,8 @@ class TelegramApproval(AnyApprovalChannel):
             tool_call_id = self._waiting_for_edit_tool_call_id
             self._waiting_for_edit_tool_call_id = None
             if tool_call_id in self._pending:
-                future = self._pending[tool_call_id]
+                future = self._pending.pop(tool_call_id)
+                self._pending_context.pop(tool_call_id, None)
                 new_args = self._parse_edited_content(text)
                 if new_args is not None:
                     future.set_result(
@@ -413,11 +416,15 @@ class TelegramApproval(AnyApprovalChannel):
 
         content = content.strip()
         try:
-            return json.loads(content)
+            parsed = json.loads(content)
+            if isinstance(parsed, dict):
+                return parsed
         except json.JSONDecodeError:
             pass
         try:
-            return yaml.safe_load(content)
+            parsed = yaml.safe_load(content)
+            if isinstance(parsed, dict):
+                return parsed
         except yaml.YAMLError:
             pass
         return None

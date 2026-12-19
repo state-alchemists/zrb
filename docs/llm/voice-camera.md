@@ -181,7 +181,12 @@ A line above the status bar shows what the microphone is doing, while hands-free
 
 Push-to-talk shows `🔴 recording…` and `📝 transcribing…` the same way.
 
-The default transcriber is vosk, which runs offline and downloads its model on first use, but mangles technical terms. It is also the only one that transcribes while you speak. Three more run offline through Pipecat, each needing the package it ships in ([the installs](#your-own-backend)): `ZRB_LLM_DICTATION_BACKEND=whisper` runs Faster-Whisper, multilingual and the heaviest of the three, sized with `ZRB_LLM_DICTATION_STT_MODEL` (`tiny`, `base`, `small`, `medium`, `large-v3`); `moonshine` is the lightest and the only one with no GPU path at all; `funasr` is strongest on Chinese. `ZRB_LLM_DICTATION_BACKEND=sensevoice` runs the same SenseVoice model on sherpa-onnx instead of PyTorch, which is many times faster on a CPU (`pip install sherpa-onnx huggingface_hub`). Its model, too, downloads once and is read from the local cache afterwards. While a transcriber or the emotion model loads, the chat shows a 🎤 loading line, then `✅ <name> ready` once it is loaded, or `❗ <name> failed to load` with the reason. With an OpenAI key, `ZRB_LLM_DICTATION_BACKEND=openai` and `ZRB_LLM_DICTATION_OPENAI_MODEL=gpt-4o-transcribe` are far more accurate. [`examples/voice-interaction`](../../examples/voice-interaction/README.md) compares the backends on one clip.
+Available transcribers (each downloads its model once and reads from local cache afterward, showing `✅ <name> ready` or `❗ <name> failed to load`):
+
+- **`vosk` (default, offline):** Transcribes live while you speak, but mangles technical terms.
+- **Local Pipecat services (offline, see [installs below](#your-own-backend)):** `whisper` (Faster-Whisper, multilingual, sized via `ZRB_LLM_DICTATION_STT_MODEL`: `tiny`, `base`, `small`, `medium`, `large-v3`), `moonshine` (lightest, CPU-only), and `funasr` (strongest on Chinese).
+- **`sensevoice` (offline CPU):** Runs SenseVoice on sherpa-onnx (`pip install sherpa-onnx huggingface_hub`), much faster on CPU than PyTorch.
+- **`openai` (cloud):** With an OpenAI key, `ZRB_LLM_DICTATION_BACKEND=openai` and `ZRB_LLM_DICTATION_OPENAI_MODEL=gpt-4o-transcribe` are far more accurate. [`examples/voice-interaction`](../../examples/voice-interaction/README.md) compares the backends on one clip.
 
 ## Speech
 
@@ -268,63 +273,10 @@ Each feature takes a backend name or an object implementing its interface:
 |---|---|---|
 | Camera | `zrb.llm.presentation.camera.AnyCameraBackend` — `async capture(device) -> bytes \| None` | `auto`, `termux`, `ffmpeg`, `remote` |
 | Screenshot | `zrb.llm.presentation.screenshot.AnyScreenshotBackend` — `async capture(display) -> bytes \| None` (PNG or JPEG) | `auto`, `pillow`, `screencapture`, `powershell`, `powershell.exe`, `grim`, `gnome-screenshot`, `spectacle`, `scrot`, `import` |
-| Dictation | `zrb.llm.presentation.dictation.AnyDictationBackend` — `async transcribe(audio) -> str`; optionally `async create_stream() -> AnyTranscriptionStream \| None` to transcribe while the user speaks | `vosk`, `openai`, `google`, `multimodal`, `sensevoice`, and the local Pipecat services `whisper`, `moonshine`, `funasr` |
-| Speech | `zrb.llm.presentation.speech.AnySpeechBackend` — `create_utterance(text) -> Utterance` (an `Utterance` subclass overriding `play` calls `report_started()` once sound starts, for whoever asked to be told with `set_on_start`); optionally `create_audio(text) -> SpeechAudio \| None` so zrb plays it itself (and can pause it while you talk) | `auto`, `termux`, `say`, `espeak-ng`, `openai`, `gemini`, and the local Pipecat services `kokoro`, `piper`, `pocket` |
+| Dictation | `zrb.llm.presentation.dictation.AnyDictationBackend` — `async transcribe(audio) -> str`; optionally `async create_stream() -> AnyTranscriptionStream \| None` | `vosk`, `openai`, `google`, `multimodal`, `sensevoice`, and the local Pipecat services `whisper`, `moonshine`, `funasr` |
+| Speech | `zrb.llm.presentation.speech.AnySpeechBackend` — `create_utterance(text) -> Utterance`; optionally `create_audio(text) -> SpeechAudio \| None` | `auto`, `termux`, `say`, `espeak-ng`, `openai`, `gemini`, and the local Pipecat services `kokoro`, `piper`, `pocket` |
 
-A speech backend that talks to a local TTS server and plays the WAV it returns:
-
-```python
-import json
-import urllib.request
-
-from zrb.builtin.llm.chat import llm_chat
-from zrb.llm.presentation.speech import AnySpeechBackend, SpeechConfig, enable_speech
-from zrb.llm.presentation.speech.backend import create_wav_utterance
-
-
-class LocalTTS(AnySpeechBackend):
-    def create_utterance(self, text):
-        request = urllib.request.Request(
-            "http://localhost:5002/api/tts",
-            data=json.dumps({"text": text}).encode(),
-            headers={"Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(request, timeout=10) as response:
-            return create_wav_utterance(response.read())
-
-
-enable_speech(llm_chat, SpeechConfig(backend=LocalTTS(), enabled=True))
-```
-
-`llm_chat` already called `enable_speech` with the default config; calling it again replaces that call, so there is still one `/speech` per session and the earlier session's speaker is closed. The same holds for `enable_camera`, `enable_screenshot` and `enable_dictation`.
-
-**A page of your own.** `ZRB_LLM_FACE_SERVER_URL` names the one page zrb already speaks to; a page whose routes or payload are not that one is registered from `zrb_init.py` instead:
-
-```python
-from zrb.llm.presentation.page_transport import use_page_transport
-
-
-class Radio:
-    is_local = False
-
-    def open_microphone(self, sample_rate, block_frames, callback):
-        return my_websocket_microphone(sample_rate, block_frames, callback)
-
-    def open_speaker(self, sample_rate, block_frames, read):
-        return my_websocket_speaker(sample_rate, block_frames, read)
-
-    def open_typed(self):
-        return my_websocket_text_box()  # or None, for a page with no text box
-
-
-use_page_transport(Radio())
-```
-
-`is_local` says whether the audio is this machine's. `False` — a page across the room — is the case the setting exists for: nothing here opens a device or a player program beside it, because either would say the sentence twice. `open_microphone` and `open_speaker` answer streams that are not started yet, and the session starts and closes them; `open_typed` answers a reader whose `lines()` yields whole messages, or `None` where the page has no box. A text box needs no voice, so a page with a keyboard and no microphone is usable.
-
-A registered transport wins over the setting, and one that says `is_local` while `ZRB_LLM_FACE_SERVER_URL` is set is refused rather than half-remote: the voice here, the camera and the text box on the page. The payload and the routes are not settings — a per-route `*_PATH` or a `"mp3, 24k, chunked"` would need a mini-language and a case for every combination. What the built-in page refuses, it keeps refusing: a microphone sending anything but 16-bit mono at the expected rate is reported rather than heard at the wrong speed, and a transport of your own reads its own bytes. The interface is `zrb.llm.presentation.any_page_transport.AnyPageTransport`.
-
-If your backend fails, the local engine (`termux`, `say` or `espeak-ng`) speaks instead. zrb-extras adds a pyttsx3 backend. Audio passed to `transcribe` is 16 kHz mono 16-bit PCM; `zrb.llm.presentation.dictation.backend.wav.pcm16_to_wav_bytes` wraps it for an API that wants a file.
+If a custom speech backend fails, zrb falls back to the local engine (`termux`, `say`, or `espeak-ng`). Audio passed to `transcribe` is 16 kHz mono 16-bit PCM (`zrb.llm.presentation.dictation.backend.wav.pcm16_to_wav_bytes` wraps it as WAV).
 
 **The local Pipecat services.** `whisper`, `moonshine`, `funasr`, `kokoro`, `piper` and `pocket` run their model on your machine. The `zrb[voice]` extra brings Pipecat itself but none of their model packages, and each is a Pipecat extra of its own:
 
@@ -337,46 +289,12 @@ If your backend fails, the local engine (`termux`, `say` or `espeak-ng`) speaks 
 | `piper` | `ZRB_LLM_SPEECH_BACKEND` | `pip install 'pipecat-ai[piper]'` |
 | `pocket` | `ZRB_LLM_SPEECH_BACKEND` | `pip install 'pipecat-ai[pocket-tts]'`, and PyTorch |
 
-Each model downloads once on first use and runs offline afterwards. `piper` carries wheels for Linux on glibc 2.17 and newer, both macOS architectures, and Windows; `moonshine` has no x86-64 macOS wheel; and none of the six ships a native-Termux wheel, so Termux keeps `vosk` for dictation and `termux`/`say`/`espeak-ng` for speech. `kokoro` cannot be installed on Python 3.14 at all — `kokoro-onnx`, the package it runs on, declares `requires_python <3.14` — so name `piper` or `pocket` there.
+Each model downloads once on first use and runs offline afterwards. `piper` carries wheels for Linux on glibc 2.17 and newer, both macOS architectures, and Windows; `moonshine` has no x86-64 macOS wheel; and none of the six ships a native-Termux wheel, so Termux keeps `vosk` for dictation and `termux`/`say`/`espeak-ng` for speech. `kokoro` cannot be installed on Python 3.14 at all (`kokoro-onnx` declares `requires_python <3.14`), so use `piper` or `pocket` there.
 
-**A service of your own.** A name can also resolve to a service you register, which is how a vendor SDK goes in without zrb choosing anything for you. A registration replaces a Pipecat built-in of the same name without giving up the built-ins beside it (names zrb implements itself, such as `openai` or `vosk`, cannot be replaced this way), from `zrb_init.py`:
-
-```python
-from zrb import tts_manager
-from zrb.llm.presentation.voice.spec import TTSServiceSpec
-
-tts_manager.register(
-    "my-voice",
-    TTSServiceSpec(
-        name="my-voice",
-        provider="my_voice_sdk",
-        factory=lambda config: MyTTSService(api_key="...", voice=config.voice),
-    ),
-)
-```
-
-then `ZRB_LLM_SPEECH_BACKEND=my-voice`. `provider` is the package the service imports, and is what tells zrb whether it can be built here. `stt_manager` and the two registries behind the managers come from `zrb.llm.presentation.voice`. [Programming the Voice → Use any Pipecat STT or TTS service](programming-the-voice.md#use-any-pipecat-stt-or-tts-service) has a worked cloud example and what a service must do to work here.
+**Extending in Python.** For worked Python examples — implementing `AnySpeechBackend`, registering custom Pipecat STT/TTS services (`stt_manager`/`tts_manager`), plugging in a custom page transport (`AnyPageTransport` / `use_page_transport`), or attaching voice and camera features to your own `LLMChatTask` — see **[Programming the Voice](programming-the-voice.md)**.
 
 ## On your own chat task
 
-A custom `LLMChatTask` gets none of these until it asks:
-
-```python
-from zrb import LLMChatTask
-from zrb.llm.presentation.camera import enable_camera
-from zrb.llm.presentation.dictation import DictationConfig, enable_dictation
-from zrb.llm.presentation.screenshot import ScreenshotConfig, enable_screenshot
-from zrb.llm.presentation.speech import enable_speech
-
-chat = LLMChatTask(name="assistant")
-enable_camera(chat)
-enable_screenshot(chat, ScreenshotConfig(tool_enabled=True))
-enable_dictation(chat, DictationConfig(mode="hands_free", wake_words=["hey zed"]))
-enable_speech(chat)
-```
-
-`enable_speech` also works on an `LLMTask`, which has no commands: it speaks the task's final reply.
-
-The features are built only from `LLMChatTask`'s public extension points — `append_custom_command`, `append_trigger`, `append_hook_factory`, `append_stream_observer` — so the same shapes are open to your own features. A stream observer is called with every event a run streams, text deltas included, after the UI. [LLMChatTask → Triggers & Custom Commands](../task-types/llmchat-task.md#triggers--custom-commands) describes them.
+A custom `LLMChatTask` gets none of these features until it calls `enable_camera`, `enable_screenshot`, `enable_dictation`, or `enable_speech` (`enable_speech` also works on `LLMTask` to speak its final reply). See [Programming the Voice → Attach voice to your own chat task](programming-the-voice.md#attach-voice-to-your-own-chat-task) for a full example, and [LLMChatTask → Triggers & Custom Commands](../task-types/llmchat-task.md#triggers--custom-commands) for the underlying extension points (`append_custom_command`, `append_trigger`, `append_hook_factory`, `append_stream_observer`).
 
 🔖 [Documentation Home](../README.md) > [LLM](./) > Voice and Camera

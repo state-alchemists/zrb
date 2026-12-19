@@ -37,7 +37,7 @@ zrb_theme_high_contrast() {
 
   # --- Choice widget (AskUserQuestion panel) ---
   export ZRB_LLM_UI_STYLE_CHOICE_BG="#000000"
-  export ZRB_LLM_UI_STYLE_CHOICE_SELECTED_BG="#ffffff"
+  export ZRB_LLM_UI_STYLE_CHOICE_SELECTED_BG="#0055aa"
 
   # --- Mode badge (Shift+Tab cycle indicator) ---
   export ZRB_LLM_UI_STYLE_MODE_NORMAL="fg:ansigreen bold"
@@ -55,6 +55,8 @@ zrb_theme_high_contrast() {
 }
 
 # Auto-apply if sourced (not just for function definition)
-if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
+if [[ -n "${ZSH_EVAL_CONTEXT:-}" ]]; then
+  [[ "${ZSH_EVAL_CONTEXT}" == *:file ]] && zrb_theme_high_contrast
+elif [[ "${BASH_SOURCE[0]:-}" != "${0}" ]]; then
   zrb_theme_high_contrast
 fi
