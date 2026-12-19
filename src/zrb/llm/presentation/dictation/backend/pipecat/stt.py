@@ -120,7 +120,7 @@ def answer_every_segment(service: "STTService") -> None:
     Segmented services emit no frame without text, so callers would wait for the
     timeout. `MetricsFrame`, system frames and `VADUserStoppedSpeakingFrame` are
     not transcript boundaries; wrapping the service's transcription completion
-    avoids treating them as empty answers (ADR-0095).
+    avoids treating them as empty answers (ADR-0084).
     """
     # lazy: heavy third-party — pipecat is the `voice` extra.
     from pipecat.frames.frames import TranscriptionFrame
@@ -169,7 +169,7 @@ class STTPipeline:
 
     `transcribe` pushes audio between `VADUserStartedSpeakingFrame` and
     `VADUserStoppedSpeakingFrame`, then waits for `TranscriptionFrame`. zrb emits
-    those boundaries because `UtteranceCutter` already cut the audio (ADR-0095).
+    those boundaries because `UtteranceCutter` already cut the audio (ADR-0084).
     No input transport is used: its separate audio task could let the stop frame
     overtake the segment, while the worker queue preserves one ordering path.
     """

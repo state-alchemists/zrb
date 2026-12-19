@@ -3,7 +3,7 @@
 A non-loopback bind that is not actually secured is refused before the app is
 built, for either of two distinct risks: auth off (unauthenticated exposure), or
 auth on with credentials anyone who read the docs already has. There is
-deliberately no override flag — ADR-0080 records why.
+deliberately no override flag — ADR-0026 records why.
 
 `start_server` in `runner/cli.py` is the only caller; this module holds the
 policy, so where an insecure bind is refused has an answer other than a CLI

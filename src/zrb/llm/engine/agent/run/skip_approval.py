@@ -63,7 +63,7 @@ def create_skip_approval_decision(
 ) -> Callable[..., bool]:
     """Build the predicate deciding whether a tool call skips approval.
 
-    A hard ask never skips approval (ADR-0058, ADR-0113). The policy decides
+    A hard ask never skips approval (ADR-0064, ADR-0058). The policy decides
     next, and *fallback* answers only when neither did; it receives the
     arguments only when its signature accepts them. A route without a name →
     capability map passes *capability_of* instead.

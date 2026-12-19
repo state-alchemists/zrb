@@ -12,8 +12,8 @@ does not exist, which is worse than no pointer at all.
 A markdown link is the same promise in a different notation — the reader
 clicks it — so a link's target is checked too. That covers the ADR links every
 architecture principle ends with, which the shape guard can only recognize by
-their spelling: `(../../adr/adr-0038.md)` is the right shape whether or not
-`adr-0038.md` exists, and this is what tells the two apart.
+their spelling: `(../../adr/adr-0041.md)` is the right shape whether or not
+`adr-0041.md` exists, and this is what tells the two apart.
 
 A target must also stay inside the checkout. A link that climbs out of it —
 `../../../../etc/passwd`, or a path that leaves only through a symlink — names a
@@ -306,7 +306,7 @@ def test_a_link_that_leaves_the_checkout_is_drift(tmp_path):
     outside.write_text("not ours\n", encoding="utf-8")
     assert not _inside_repo(_target_path(doc, str(outside)))
     # And an ordinary relative link still resolves inside the checkout.
-    assert _inside_repo(_target_path(doc, "../adr/adr-0038.md"))
+    assert _inside_repo(_target_path(doc, "../adr/adr-0041.md"))
 
 
 def test_a_link_title_is_not_read_as_part_of_the_path():
@@ -328,7 +328,7 @@ def test_a_link_written_in_angle_brackets_is_still_checked():
     to be resolved like any other.
     """
     assert _link_targets_in("[x](<missing page.md>)") == ["missing page.md"]
-    assert _link_targets_in("[x](<../adr/adr-0038.md>)") == ["../adr/adr-0038.md"]
+    assert _link_targets_in("[x](<../adr/adr-0041.md>)") == ["../adr/adr-0041.md"]
 
 
 def test_a_link_under_any_scheme_is_not_read_as_a_repository_path():
@@ -349,7 +349,7 @@ def test_a_link_under_any_scheme_is_not_read_as_a_repository_path():
         "MAILTO:a@b.c",
     ):
         assert _link_targets_in(f"[x]({target})") == []
-    assert _link_targets_in("[x](../adr/adr-0038.md)") == ["../adr/adr-0038.md"]
+    assert _link_targets_in("[x](../adr/adr-0041.md)") == ["../adr/adr-0041.md"]
     assert _link_targets_in(r"[x](C:\page.md)") == [r"C:\page.md"]
 
 

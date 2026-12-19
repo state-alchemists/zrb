@@ -1,4 +1,4 @@
-"""Sub-agent session titles (ADR-0097)."""
+"""Sub-agent session titles (ADR-0045)."""
 
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch

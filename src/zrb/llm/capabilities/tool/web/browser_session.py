@@ -317,7 +317,7 @@ def set_browser_session(session: BrowserSession | None) -> None:
 
     The seam a test drives a fake browser through, and the seam a person with a
     session of their own can install: the session object is the whole public
-    contract, so a fake connector needs no browser to exercise it (ADR-0031).
+    contract, so a fake connector needs no browser to exercise it (ADR-0035).
     """
     global _SESSION
     _SESSION = session

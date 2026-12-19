@@ -1,4 +1,4 @@
-"""Where the shell judge sits, and what its two knobs actually grant (ADR-0111)."""
+"""Where the shell judge sits, and what its two knobs actually grant (ADR-0062)."""
 
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch

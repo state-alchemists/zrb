@@ -104,7 +104,7 @@ class AnyUIInput(ABC):
 
         A word spoken before that moment is not an answer to that prompt, so a
         "yes" said to nothing never approves a tool call that showed up while
-        the words were still being recorded (ADR-0069)."""
+        the words were still being recorded (ADR-0082)."""
 
     @abstractmethod
     def is_prompt_answered_since(self, asked_at: float) -> bool:

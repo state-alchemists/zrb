@@ -462,7 +462,7 @@ def _create_event_stream_handler(
                 last_checkpoint_len = len(ctx.messages)
                 # A structurally complete history: the moment a message held in
                 # the queue can join this turn and be read by its next request
-                # (ADR-0071).
+                # (ADR-0076).
                 _deliver_queued_messages(effective_ui)
                 if checkpoint_writer is not None:
                     # Copy now: the source list keeps growing.

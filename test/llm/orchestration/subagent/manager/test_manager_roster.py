@@ -251,7 +251,7 @@ def test_sub_agent_manager_reload():
     assert manager.get_agent_definition("test") == agent_def
 
     # Reload refreshes the discovered layer only; a manual registration
-    # survives (ADR-0082 Part 1: discovery *plus* code).
+    # survives (ADR-0071 Part 1: discovery *plus* code).
     with patch.object(manager, "_scan_and_load"):
         manager.reload()
     assert manager.get_agent_definition("test") == agent_def

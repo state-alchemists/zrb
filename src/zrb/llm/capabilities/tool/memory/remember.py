@@ -196,7 +196,7 @@ def _remember_description() -> str:
     A description is text a model reads, and a number typed into it has to be
     maintained twice: a page length is a setting, not a constant. It is read here
     rather than at import because `zrb_init.py` loads after the modules do
-    (R3, ADR-0082).
+    (R3, ADR-0071).
     """
     return (
         f"{remember.__doc__ or ''}\n\n"

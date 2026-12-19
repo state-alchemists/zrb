@@ -30,15 +30,15 @@ History is what lets a conversation continue: the next turn, a resumed session, 
 
 ### Principles
 
-1. **The summary is part of the history, not beside it.** Compaction replaces the old part of the list with one restoration message, keeps the opening user goal word for word and the recent tail as a rendered-to-text copy (not resent as separate structured messages), and that new list is what gets saved. The next turn loads it like any other history. → [ADR-0038](../../adr/adr-0038.md)
+1. **The summary is part of the history, not beside it.** Compaction replaces the old part of the list with one restoration message, keeps the opening user goal word for word and the recent tail as a rendered-to-text copy (not resent as separate structured messages), and that new list is what gets saved. The next turn loads it like any other history. → [ADR-0041](../../adr/adr-0041.md)
 
-2. **Shrink the cheapest thing first, and fail open.** First, an oversized tool result is summarized on its own. Only when the whole conversation is still over the threshold is the old part condensed into a state snapshot. If summarizing fails, the history goes through unchanged rather than failing the turn. → [ADR-0038](../../adr/adr-0038.md)
+2. **Shrink the cheapest thing first, and fail open.** First, an oversized tool result is summarized on its own. Only when the whole conversation is still over the threshold is the old part condensed into a state snapshot. If summarizing fails, the history goes through unchanged rather than failing the turn. → [ADR-0041](../../adr/adr-0041.md)
 
-3. **Compact once per turn, before the first model call.** Between the rounds of one turn the list is carried forward as it is. Compacting again mid-turn could drop the message that holds an approved tool call. → [ADR-0037](../../adr/adr-0037.md)
+3. **Compact once per turn, before the first model call.** Between the rounds of one turn the list is carried forward as it is. Compacting again mid-turn could drop the message that holds an approved tool call. → [ADR-0040](../../adr/adr-0040.md)
 
-4. **Repair at the provider boundary, in a fixed order.** Right before each model call, and again on each result, the list passes one repair pipeline: fill empty content, drop orphaned tool calls, merge same-role neighbours. The order is data, not a sequence of statements, so reordering it is a visible edit. → [ADR-0037](../../adr/adr-0037.md)
+4. **Repair at the provider boundary, in a fixed order.** Right before each model call, and again on each result, the list passes one repair pipeline: fill empty content, drop orphaned tool calls, merge same-role neighbours. The order is data, not a sequence of statements, so reordering it is a visible edit. → [ADR-0040](../../adr/adr-0040.md)
 
-5. **Re-seed what compaction would lose.** The memory block is injected on a session's first turn, and every summary carries it again, so it survives compaction without any per-turn detection. → [ADR-0039](../../adr/adr-0039.md)
+5. **Re-seed what compaction would lose.** The memory block is injected on a session's first turn, and every summary carries it again, so it survives compaction without any per-turn detection. → [ADR-0042](../../adr/adr-0042.md)
 
 ### Invariants
 
@@ -114,7 +114,7 @@ sequenceDiagram
 4. returns the restoration message, then the first real user message, then the kept tail rendered as text, then any still-unresolved tool call kept in native message form (orphaned tool results dropped from that native tail, same-role neighbours merged);
 5. appends the replaced messages, word for word, to the verbatim archive, one markdown file per conversation under `<LLM_HISTORY_DIR>/verbatim/`. If that write fails, the summary is rebuilt without the pointer. The tail messages that step 4's render clipped join that section, message by message: the clip keeps 2,000 characters of a result, half from each end, and a result under `LLM_MESSAGE_SUMMARIZATION_TOKEN_THRESHOLD` was never pruned to a spill file, so the archive is the only copy of its middle. Tail messages the render reproduced faithfully stay out.
 
-The cut in step 1 is chosen by budget, not by count ([ADR-0038](../../adr/adr-0038.md)):
+The cut in step 1 is chosen by budget, not by count ([ADR-0041](../../adr/adr-0041.md)):
 
 - The tail may fill `LLM_HISTORY_TAIL_BUDGET_RATIO` of the trigger threshold, and never more than `LLM_HISTORY_TAIL_MAX_TOKENS`.
 - The cut lands on a turn boundary when one still keeps half of that budget.

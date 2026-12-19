@@ -41,7 +41,7 @@ _SHELL_FENCES = {
 
 # `run_shell_command`'s defaults. A call that departs from one shows it:
 # approval is the safety gate for the call, so a non-default cwd, a custom
-# timeout or an unsandboxed run must not be invisible (ADR-0055).
+# timeout or an unsandboxed run must not be invisible (ADR-0062).
 _DEFAULT_TIMEOUT = 120
 _DEFAULT_MAX_CHARS = -1
 

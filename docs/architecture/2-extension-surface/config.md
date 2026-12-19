@@ -33,11 +33,11 @@ Config is every setting zrb reads that is not part of a task: the model, the web
 
 1. **One singleton, read flat.** Settings are grouped into small domain mixins, but every caller writes `CFG.NAME` without knowing which mixin owns it. A setting can move between mixins without touching a single caller. → [ADR-0021](../../adr/adr-0021.md)
 
-2. **One descriptor per setting, and the environment is the only store.** Each setting is a single `EnvField` line that knows how to read, cast and write it. Writing a value sets the environment variable, so no second copy can disagree with another reader. Nothing else is read either: no config file and no `.env`, which is a task's job, so global config never depends on the working directory. → [ADR-0021](../../adr/adr-0021.md), [ADR-0021](../../adr/adr-0021.md)
+2. **One descriptor per setting, and the environment is the only store.** Each setting is a single `EnvField` line that knows how to read, cast and write it. Writing a value sets the environment variable, so no second copy can disagree with another reader. Nothing else is read either: no config file and no `.env`, which is a task's job, so global config never depends on the working directory. → [ADR-0021](../../adr/adr-0021.md)
 
 3. **Resolve on every read, in one fixed order.** The environment variable or an alias wins; then a computed default; then the mixin's static `DEFAULT_<NAME>`. Nothing is cached, so a later assignment or theme switch is visible to the next reader. → [ADR-0021](../../adr/adr-0021.md)
 
-4. **Read where the value is used, never at import.** `zrb_init.py` runs after zrb's modules are imported, so a value captured at import time ignores the user's assignment. Code reads `CFG` inside the function that needs it, and optional chat features take their config when a session starts. → [ADR-0082](../../adr/adr-0082.md), [ADR-0090](../../adr/adr-0090.md)
+4. **Read where the value is used, never at import.** `zrb_init.py` runs after zrb's modules are imported, so a value captured at import time ignores the user's assignment. Code reads `CFG` inside the function that needs it, and optional chat features take their config when a session starts. → [ADR-0071](../../adr/adr-0071.md), [ADR-0073](../../adr/adr-0073.md)
 
 5. **A released name never breaks silently.** A renamed setting keeps reading its old key while writing only the new one. A removed setting is listed as retired, and zrb names it at startup along with any near-miss typo of a real setting. → [ADR-0023](../../adr/adr-0023.md)
 

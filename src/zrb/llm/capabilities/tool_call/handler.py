@@ -183,7 +183,7 @@ class ToolCallHandler:
 
         The shell judge's verdict gets the next line, drawn the same way and for
         the same reason: it is decided in ``agent/run/deferred_calls.py``, which
-        reaches this method only through ``tool_call_id`` (ADR-0111).
+        reaches this method only through ``tool_call_id`` (ADR-0062).
         """
         args = parse_tool_args_value(call.args)
         display_args = without_purpose(args) if args is not None else call.args

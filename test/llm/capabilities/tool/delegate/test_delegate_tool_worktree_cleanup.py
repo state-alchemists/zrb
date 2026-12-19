@@ -95,7 +95,7 @@ async def test_isolate_worktree_cleanup_failure_reported_not_raised(
 async def test_isolate_worktree_cleans_up_even_when_subagent_errors(
     mock_sub_agent_manager,
 ):
-    """Cleanup must survive a crashed/erroring sub-agent (ADR-0061)."""
+    """Cleanup must survive a crashed/erroring sub-agent (ADR-0066)."""
     mock_sub_agent_manager.create_agent.return_value = MagicMock()
     tool = create_delegate_to_agent_tool(mock_sub_agent_manager)
 

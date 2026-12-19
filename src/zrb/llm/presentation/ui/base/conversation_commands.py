@@ -121,7 +121,7 @@ class BaseUIConversationCommands:
 
     def restore_subagent_sessions(self, name: str) -> int:
         """Re-register the sub-agent transcripts saved under conversation *name*
-        as idle live sessions (ADR-0097); returns how many were added."""
+        as idle live sessions (ADR-0045); returns how many were added."""
         if parse_delegated_session(name) is not None:
             return 0
         # lazy: heavy transitive (pydantic_ai) via SubAgentManager.

@@ -1,6 +1,6 @@
 """Offline dictation with SenseVoice on sherpa-onnx, fast on a CPU. The model
 is downloaded from Hugging Face on first use. Its own emotion tag is left
-unread; the tone comes from `EmotionDetector` instead (ADR-0099)."""
+unread; the tone comes from `EmotionDetector` instead (ADR-0086)."""
 
 from __future__ import annotations
 

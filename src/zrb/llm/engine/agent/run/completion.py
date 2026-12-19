@@ -351,7 +351,7 @@ async def _finish_turn(
             "turn_id": cursor.turn_id,
             # The turn's last request and its answer, for a judge or reviewer to
             # fork from the provider's cache instead of rereading the turn as
-            # text (ADR-0116). `None` when no request was answered.
+            # text (ADR-0042). `None` when no request was answered.
             "last_request": cursor.last_request,
             "turn_started_at": cursor.started_at.isoformat(),
             # Read here, where the turn ends, rather than by whoever reads the payload:

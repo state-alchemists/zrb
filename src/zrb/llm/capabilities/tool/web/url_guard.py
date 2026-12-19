@@ -79,7 +79,7 @@ async def resolve_proxy_addresses(host: str, port: int) -> list[str]:
 
     Public because it is the proxy's seam: the resolver a `PinnedProxy` is
     constructed with, and therefore the one place a test can drive a lookup
-    without launching a browser (ADR-0031).
+    without launching a browser (ADR-0035).
     """
     lookup = (
         _get_host_addresses

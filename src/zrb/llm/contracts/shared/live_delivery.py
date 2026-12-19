@@ -1,7 +1,7 @@
 """Delivering a message into a run that is already executing.
 
 A queued message is normally handed to the running turn at the message loop's
-next checkpoint (ADR-0071). A human who wants it in now — `Ctrl+G`, or a
+next checkpoint (ADR-0076). A human who wants it in now — `Ctrl+G`, or a
 message typed for a live sub-agent — reaches the run's own `enqueue` instead,
 and this is the one place that decides whether the injection landed or the
 caller has to queue normally.

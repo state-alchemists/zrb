@@ -194,7 +194,7 @@ def _steer_entries(
     where the entry leaves the queue, so the echo a caller redraws afterwards
     says what the model read rather than what was still waiting.
 
-    An `/exec` job is not steerable (ADR-0071) and is an ordering barrier: it
+    An `/exec` job is not steerable (ADR-0076) and is an ordering barrier: it
     stops the drain rather than being skipped. The queue is FIFO and the
     message loop drains it head-first, so steering a message past an `/exec`
     job would run that message before a command the user queued first — and a

@@ -62,7 +62,7 @@ class TriggerReply:
     `Enter` and then `Ctrl+G` do from the keyboard. A trigger that speaks for
     the user sets it: there is no key to press behind a spoken message, and
     leaving it queued would make speech wait for a turn the user cannot see
-    end (ADR-0069).
+    end (ADR-0082).
 
     Only a trigger that speaks for the user (dictation) should yield one: a
     scheduled or remote source must not be able to approve a tool call.

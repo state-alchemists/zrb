@@ -1,4 +1,4 @@
-"""A local speech service builds its model under the shared load slot (ADR-0102).
+"""A local speech service builds its model under the shared load slot (ADR-0085).
 
 Two heavy models peaking at once is what a small machine's OOM killer picks the
 chat for; one after another is survivable.

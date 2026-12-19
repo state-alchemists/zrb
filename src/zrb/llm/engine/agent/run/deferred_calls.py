@@ -334,7 +334,7 @@ async def _apply_tool_policies(
     """Priority 1: tool policies, from a `ToolCallHandler` or a UI method bound to one.
 
     An approval here speaks for an ordinary call. A write to the MCP loader's
-    config is a hard ASK (ADR-0113), so that approval is dropped and the cascade
+    config is a hard ASK (ADR-0058), so that approval is dropped and the cascade
     below asks a human; a denial still stands, because refusing is always safe.
     Without this, an approval would write the config with nobody asked.
     """
@@ -456,7 +456,7 @@ def _approve_via_yolo(
     """Priority 3: YOLO auto-approval; never overrides a policy or hook ASK.
 
     Nor a request to leave the sandbox: the escape hatch is never auto-approved
-    (ADR-0058). The arguments are needed here for that one question — a `Shell`
+    (ADR-0064). The arguments are needed here for that one question — a `Shell`
     call carrying `dangerously_skip_sandbox` is a human's decision however
     ordinary the command looks.
     """
@@ -481,7 +481,7 @@ def _is_mcp_config_write(call: "ToolCallPart") -> bool:
     workspace: they may well mean to edit it, and only they can say. The
     predicate is shared, because the skip decision asks it *before* a call is
     deferred and this asks it after — a guard on only one of the two paths lets
-    the other approve the write first (ADR-0113).
+    the other approve the write first (ADR-0058).
     """
     args = parse_tool_args(call)
     return isinstance(args, dict) and is_mcp_config_write(call.tool_name, args)

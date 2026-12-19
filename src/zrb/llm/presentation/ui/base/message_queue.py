@@ -6,7 +6,7 @@ running turn as soon as that turn reaches a safe checkpoint (the start of its
 next model request), so an instruction given mid-turn is read without waiting
 for the turn to end; an entry the user is editing, and one younger than
 `EARLY_DELIVERY_GRACE_SECONDS`, is left until the next checkpoint so Up Arrow
-can still catch it (ADR-0071). `Ctrl+G` (`send_queued_messages_now`)
+can still catch it (ADR-0076). `Ctrl+G` (`send_queued_messages_now`)
 skips both waits, for a user who wants the words in now.
 
 Entries are mutable and `run` reads `entry.text` at execution time, so

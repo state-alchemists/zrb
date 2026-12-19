@@ -4,10 +4,10 @@ Dictation runs `EmotionDetector` beside the transcriber, on the same audio, so
 it hears the tone whichever backend writes the words, and a streamed one too.
 The tone reaches the turn as metadata (`InputProvenance.tone`), never as text
 in the user's words. Why emotion2vec+ and not the transcriber's own tag:
-ADR-0099.
+ADR-0086.
 
 The model is loaded on a thread of its own, without holding up the microphone
-(ADR-0102): a tone heard a couple of turns later is worth more than a
+(ADR-0085): a tone heard a couple of turns later is worth more than a
 microphone that opens twenty seconds late. An utterance spoken while it loads
 carries no tone.
 """
@@ -48,7 +48,7 @@ class EmotionDetector:
     with at least *min_score*; ``None`` takes the default of each.
 
     With *out_of_process*, the model loads in a child process of its own, where
-    its load spike cannot cost the chat its life (ADR-0102); without it, the
+    its load spike cannot cost the chat its life (ADR-0085); without it, the
     model loads in this process.
     """
 
@@ -91,7 +91,7 @@ class EmotionDetector:
         A session schedules the load and opens the microphone without waiting
         for either, so the first utterance can arrive before the loading thread
         exists. Without this mark, that utterance takes the load lock first and
-        waits out the whole model load — the wait ADR-0102 keeps off the
+        waits out the whole model load — the wait ADR-0085 keeps off the
         microphone."""
         with self._state:
             if not self._is_closed:
@@ -162,7 +162,7 @@ class EmotionDetector:
 
     def _get_classify(self) -> Classify | None:
         """Return the loaded classifier without blocking on a background load
-        or dead-worker restart (ADR-0102)."""
+        or dead-worker restart (ADR-0085)."""
         if self._has_restarted_dead_child() or self._is_preparing:
             return None
         return self._load()
