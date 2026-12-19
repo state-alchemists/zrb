@@ -313,3 +313,77 @@ class TestDefaultsThroughDispatch:
 
         assert match is not None
         assert cmd.get_prompt(match[1]) == "deploy to production"
+
+
+def _skill_command(prompt, *names):
+    "A command as a skill makes one: arguments named for the index they stand in."
+    return CustomCommand(command="/skill", prompt=prompt, args=list(names))
+
+
+class TestIndexedPlaceholders:
+    "`$ARGUMENTS[N]`, `${ARGUMENTS[N]}` and `$N` read the argument at index N."
+
+    def test_bracket_form_reads_the_indexed_argument_not_all_arguments(self):
+        cmd = _skill_command("first=$ARGUMENTS[0] second=$ARGUMENTS[1]", "arg0", "arg1")
+
+        prompt = cmd.get_prompt({"arg0": "alpha", "arg1": "beta"})
+
+        assert prompt == "first=alpha second=beta"
+
+    def test_braced_bracket_form_is_expanded(self):
+        cmd = _skill_command("go ${ARGUMENTS[0]} now", "arg0")
+
+        assert cmd.get_prompt({"arg0": "alpha"}) == "go alpha now"
+
+    def test_out_of_order_references_do_not_swap(self):
+        # The skill names `$2` before `$1`, so it declares arg2 then arg1.
+        cmd = _skill_command("$2 then $1", "arg2", "arg1")
+
+        assert cmd.get_prompt({"arg2": "B", "arg1": "A"}) == "B then A"
+
+    def test_zero_based_shorthand_is_the_argument_at_that_index(self):
+        cmd = _skill_command("$0 and $1", "arg0", "arg1")
+
+        assert cmd.get_prompt({"arg0": "A", "arg1": "B"}) == "A and B"
+
+    def test_an_index_nobody_gave_is_blank(self):
+        cmd = _skill_command("[$ARGUMENTS[1]]", "arg0")
+
+        assert cmd.get_prompt({"arg0": "A"}) == "[]"
+
+    def test_declared_positional_arguments_still_count_from_one(self):
+        cmd = CustomCommand("/c", "$1 / $2", args=["file", "output"])
+
+        assert cmd.get_prompt({"file": "in", "output": "out"}) == "in / out"
+
+
+class TestExpansionIsASinglePass:
+    "What a user typed is text; only the prompt's own placeholders expand."
+
+    def test_a_value_holding_a_placeholder_is_not_expanded_again(self):
+        cmd = CustomCommand("/c", "run $first then $second", args=["first", "second"])
+
+        prompt = cmd.get_prompt({"first": "$second", "second": "two"})
+
+        assert prompt == "run $second then two"
+
+    def test_a_value_holding_a_default_form_is_not_expanded(self):
+        cmd = CustomCommand("/c", "say $text", args=["text"])
+
+        assert cmd.get_prompt({"text": "${x:-boom}"}) == "say ${x:-boom}"
+
+    def test_an_unknown_braced_name_is_left_for_the_model(self):
+        # `${HOME}` in a shell example is not one of this command's arguments.
+        cmd = CustomCommand("/c", "echo ${HOME} $file", args=["file"])
+
+        assert cmd.get_prompt({"file": "f.txt"}) == "echo ${HOME} f.txt"
+
+    def test_a_declared_argument_the_user_left_out_is_blank(self):
+        cmd = CustomCommand("/c", "a=${a} b=${b}", args=["a", "b"])
+
+        assert cmd.get_prompt({"a": "x"}) == "a=x b="
+
+    def test_an_empty_default_is_honoured(self):
+        cmd = CustomCommand("/c", "[${a:-}]", args=["a"])
+
+        assert cmd.get_prompt({"a": ""}) == "[]"

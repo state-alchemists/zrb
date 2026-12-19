@@ -169,6 +169,8 @@ def register_memory_reviewer_hook(manager: "HookManager") -> None:
         manager, create_interrupt_log_hook_config(), create_interrupt_log_hook
     )
     if CFG.LLM_MEMORY_REVIEWER_ENABLED:
+        if _NAME in manager.registry.get_configs():
+            return
         manager.register_hook_config(
             create_memory_reviewer_hook_config(), source="builtin"
         )

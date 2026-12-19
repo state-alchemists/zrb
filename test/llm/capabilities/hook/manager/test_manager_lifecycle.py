@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -380,6 +381,21 @@ class TestHookManagerFormats:
         manager.scan(search_dirs=[str(tmp_path)])
         results = await manager.execute_hooks(HookEvent.SESSION_START, {})
         assert any("py" in r.message for r in results)
+
+    def test_rescanning_a_python_hook_file_does_not_pile_up_modules(
+        self, manager, tmp_path
+    ):
+        (tmp_path / "again.hook.py").write_text("def register(manager):\n    pass\n")
+
+        def loaded_hook_modules():
+            return {name for name in sys.modules if name.startswith("zrb_hook_")}
+
+        manager.scan(search_dirs=[str(tmp_path)])
+        after_first = loaded_hook_modules()
+        for _ in range(3):
+            manager.scan(search_dirs=[str(tmp_path)])
+
+        assert loaded_hook_modules() == after_first
 
     def test_load_python_hook_error_handling(self, manager, tmp_path):
         f = tmp_path / "bad.hook.py"

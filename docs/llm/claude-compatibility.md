@@ -112,6 +112,8 @@ When the skill is activated (via `/my-deploy-skill` or `ActivateSkill`), the LLM
 
 The `ActivateSkill` tool also returns the skill directory path and companion file listing alongside the skill content.
 
+The walk is bounded so a skill directory that is really a checkout stays cheap: it descends five levels, skips hidden directories and the directories a skill scan skips (`node_modules`, `venv`, `__pycache__`, ...), does not follow symlinked directories, and lists at most 200 files.
+
 ---
 
 ## 3. Agents and Subagents (AGENT.md)

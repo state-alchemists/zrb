@@ -27,6 +27,7 @@ from zrb.llm.contracts.shared.ambient_state import (
     get_session_ownership_key,
 )
 from zrb.llm.contracts.shared.feature_config import close_feature_sessions
+from zrb.llm.orchestration.subagent.live_session import live_subagent_session_registry
 from zrb.util.async_thread import run_in_daemon
 
 if TYPE_CHECKING:
@@ -160,6 +161,7 @@ async def _shutdown_language_servers() -> None:
 
 async def _cancel_background_work() -> None:
     """Kill the background shells and delegation sub-agents this quit owns."""
+    session_key = get_session_ownership_key(get_current_tool_session())
     try:
         # Every shell this process started, not one session's: a background
         # shell carries the web session that started it and "" for an
@@ -171,9 +173,10 @@ async def _cancel_background_work() -> None:
     try:
         # This session's own handles only: the registry is process-wide, and
         # another chat session's delegation must outlive this one's exit.
-        get_background_registry().cancel_all(
-            get_session_ownership_key(get_current_tool_session())
-        )
+        get_background_registry().cancel_all(session_key)
+        # A live sub-agent's continuations are tasks of their own: cancel them,
+        # or they keep running turns for a session that is gone.
+        live_subagent_session_registry.clear(session_key)
     except Exception as e:
         CFG.LOGGER.debug(f"Background-delegation teardown at session end failed: {e}")
 

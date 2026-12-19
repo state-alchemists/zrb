@@ -293,9 +293,16 @@ class LiveSubAgentSessionRegistry:
         """Clear one session's entries, or every session's when *session_id*
         is omitted (e.g. process-lifetime teardown)."""
         if session_id is None:
+            for bucket in self._sessions.values():
+                for entry in bucket.values():
+                    self._cancel_entry_for_clear(entry)
             self._sessions.clear()
         else:
-            self._sessions.pop(session_id, None)
+            bucket = self._sessions.get(session_id)
+            if bucket is not None:
+                for entry in bucket.values():
+                    self._cancel_entry_for_clear(entry)
+                self._sessions.pop(session_id, None)
 
     def tracked_session_count(self) -> int:
         """How many distinct session_ids this registry currently holds a
@@ -304,6 +311,14 @@ class LiveSubAgentSessionRegistry:
         since `active()` alone cannot distinguish "no bucket" from "an empty
         bucket"."""
         return len(self._sessions)
+
+    def _cancel_entry_for_clear(self, entry: LiveSubAgentSession) -> None:
+        entry.pending_queue.clear()
+        task = entry.active_task
+        entry.active_task = None
+        if task is not None and not task.done():
+            task.cancel()
+        entry.state = "idle"
 
     def _start_continuation(self, entry: LiveSubAgentSession) -> None:
         """Claim *entry* for a continuation and spawn it.

@@ -80,10 +80,11 @@ class AgentActivityRegistry:
         if bucket is None:
             return
         bucket.pop(agent_id, None)
-        # Restart numbering once this session's batch fully drains, so its
-        # next fan-out begins at #1 instead of an ever-growing count.
+        # Drop the session's bucket and counter once its batch fully drains, so
+        # finished sessions do not accumulate and the next fan-out starts at #1.
         if not bucket:
-            self._counters[session_id] = 0
+            self._agents.pop(session_id, None)
+            self._counters.pop(session_id, None)
 
     def active(self, session_id: str = "") -> list[AgentActivity]:
         return list(self._agents.get(session_id, {}).values())

@@ -63,6 +63,8 @@ def register_finish_nudge_hook(manager: "HookManager") -> None:
     """Hook factory: register the gate on *manager* when it is switched on."""
     if not CFG.LLM_FINISH_NUDGE_ENABLED:
         return
+    if _NAME in manager.registry.get_configs():
+        return
     config = HookConfig(
         name=_NAME,
         events=[HookEvent.STOP],
@@ -74,6 +76,7 @@ def register_finish_nudge_hook(manager: "HookManager") -> None:
         # timeout sits past it so a slow judge reads as timed out, not failed.
         timeout=CFG.LLM_FINISH_NUDGE_TIMEOUT + _EXECUTOR_GRACE_SECONDS,
     )
+    manager.registry.record_config(_NAME, config)
     manager.add_hook(create_finish_nudge_hook(), [HookEvent.STOP], config)
 
 

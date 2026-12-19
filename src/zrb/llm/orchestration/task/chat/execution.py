@@ -19,6 +19,7 @@ from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.capabilities.sandbox import coerce_sandbox
 from zrb.llm.capabilities.tool_call.batch_nudge import create_batch_nudge_processor
 from zrb.llm.capabilities.tool_call.handler import ToolCallHandler
+from zrb.llm.contracts.shared.agent_state import get_current_ui
 from zrb.llm.contracts.shared.factory_resolver import resolve_factory_items
 from zrb.llm.contracts.shared.feature_config import STRUCTURED_REPLY_GETTER
 from zrb.llm.contracts.util.attachment import get_attachments
@@ -149,6 +150,7 @@ class ChatExecution:
 
         llm_task_core = self._create_llm_task_core(
             ctx,
+            initial_conversation_name,
             ui_commands["summarize"],
             history_manager,
             interactive,
@@ -227,6 +229,7 @@ class ChatExecution:
     def _create_llm_task_core(
         self,
         ctx: AnyContext,
+        initial_conversation_name: str,
         summarize_commands: list[str],
         history_manager: AnyHistoryManager,
         interactive: bool,
@@ -292,9 +295,11 @@ class ChatExecution:
         archive_manager = resolved.history.history_manager
         llm_task.append_history_processor(
             create_summarizer_history_processor(
-                # Resolved per request, not captured here: `/save` can rename
-                # the conversation while this task is still running.
-                session_name=lambda: llm_task.get_conversation_name(ctx),
+                # Resolved per request, not captured here: `/save` or `/load`
+                # renames the conversation while this task is still running.
+                session_name=lambda: _get_compaction_session_name(
+                    initial_conversation_name
+                ),
                 # Beside the history files this manager writes, not a fixed dir.
                 history_dir=(
                     archive_manager.storage_dir if archive_manager is not None else None
@@ -387,6 +392,18 @@ class ChatExecution:
 
     def _get_initial_conversation_name(self, ctx: AnyContext) -> str:
         return resolve_conversation_name(ctx, self._llm_chat_task.conversation_name)
+
+
+def _get_compaction_session_name(initial_conversation_name: str) -> str:
+    """The conversation a compaction archives under, as the run's UI names it now.
+
+    Without a UI (a headless run) it is the name this run started with, never a
+    fresh random one: a new name per compaction would scatter one conversation's
+    archives across directories no `/load` can find.
+    """
+    ui = get_current_ui()
+    name = ui.session.conversation_session_name if ui is not None else ""
+    return name or initial_conversation_name
 
 
 def _chat_tool_surface(
