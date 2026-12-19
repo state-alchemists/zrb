@@ -8,6 +8,7 @@ connector is the constructor argument, so nothing reaches into a private name.
 import asyncio
 import sys
 import threading
+import time
 import types
 
 import pytest
@@ -184,6 +185,62 @@ def test_a_timed_out_action_is_cancelled_and_the_browser_is_closed(opened):
     assert browser_session.run_page_action(noop, timeout_seconds=5) == {"ok": True}
     assert len(opened) == 2, "the next action reused the browser it timed out on"
     browser_session.close()
+
+
+def test_a_launch_that_outlives_the_budget_releases_what_it_started():
+    """Closing while the browser is still launching must let the launch clean up."""
+    launching = threading.Event()
+    released = threading.Event()
+
+    async def open_page() -> BrowserPageHandle:
+        # Stands in for `open_browser_page`: a launch owns a driver and a
+        # browser, and gives them back only when its task is cancelled.
+        launching.set()
+        try:
+            await asyncio.sleep(30)
+        except BaseException:
+            released.set()
+            raise
+        raise AssertionError("unreachable")
+
+    async def noop(page):
+        return {}
+
+    browser_session = BrowserSession(open_page=open_page)
+    with pytest.raises(TimeoutError):
+        browser_session.run_page_action(noop, timeout_seconds=0.2)
+
+    assert launching.wait(5), "the launch never started"
+    assert released.is_set(), "the launch was abandoned with its browser running"
+
+
+def test_the_event_loop_is_closed_once_the_session_closes(opened):
+    """A closed session must not leave its loop's file descriptors behind."""
+    loops: list[asyncio.AbstractEventLoop] = []
+
+    async def open_page() -> BrowserPageHandle:
+        loops.append(asyncio.get_running_loop())
+        page = FakePage()
+        opened.append(page)
+
+        async def close_browser() -> None:
+            return None
+
+        return BrowserPageHandle(page, close_browser)
+
+    async def noop(page):
+        return {}
+
+    browser_session = BrowserSession(open_page=open_page)
+    browser_session.run_page_action(noop, timeout_seconds=5)
+    browser_session.close()
+
+    (loop,) = loops
+    for _ in range(100):
+        if loop.is_closed():
+            break
+        time.sleep(0.05)
+    assert loop.is_closed()
 
 
 def test_close_lets_go_once_and_a_later_action_opens_again(opened):

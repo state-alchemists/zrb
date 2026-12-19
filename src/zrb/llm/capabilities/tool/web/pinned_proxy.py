@@ -30,13 +30,39 @@ class PinnedProxy:
 
     *resolve* receives ``(host, port)`` and returns the addresses the proxy may
     connect to, in preference order. An empty list refuses the target.
+
+    *max_download_bytes* bounds what the browser can receive through this proxy,
+    across every tunnel, while it is received: a tunnel that would pass the
+    budget is cut instead of delivering the rest, so a response with no usable
+    ``Content-Length`` (chunked, or lying) cannot fill the browser's memory
+    before anything checks its size. ``None`` leaves the proxy unbounded.
     """
 
-    def __init__(self, resolve: ResolveTarget) -> None:
+    def __init__(
+        self, resolve: ResolveTarget, max_download_bytes: int | None = None
+    ) -> None:
         self._resolve = resolve
+        self._download_budget = max_download_bytes
+        # What each tunnel asks before it delivers a chunk; None is no budget.
+        self._meter: Callable[[int], bool] | None = (
+            self._can_deliver if max_download_bytes is not None else None
+        )
+        self._downloaded = 0
+        self.download_limit_exceeded = False
         self._server: asyncio.AbstractServer | None = None
         self._port = 0
         self._tasks: set[asyncio.Task] = set()
+
+    def _can_deliver(self, nbytes: int) -> bool:
+        """Count *nbytes* for the browser; False once that passes the budget."""
+        self._downloaded += nbytes
+        if (
+            self._download_budget is not None
+            and self._downloaded > self._download_budget
+        ):
+            self.download_limit_exceeded = True
+            return False
+        return True
 
     @property
     def port(self) -> int:
@@ -108,7 +134,11 @@ class PinnedProxy:
                     remote_writer.write(extra)
                     await remote_writer.drain()
                 await _tunnel(
-                    client_reader, client_writer, remote_reader, remote_writer
+                    client_reader,
+                    client_writer,
+                    remote_reader,
+                    remote_writer,
+                    self._meter,
                 )
             finally:
                 await _close_pair(remote_writer)
@@ -135,7 +165,13 @@ class PinnedProxy:
             if extra:
                 remote_writer.write(extra)
             await remote_writer.drain()
-            await _tunnel(client_reader, client_writer, remote_reader, remote_writer)
+            await _tunnel(
+                client_reader,
+                client_writer,
+                remote_reader,
+                remote_writer,
+                self._meter,
+            )
         finally:
             await _close_pair(remote_writer)
 
@@ -183,21 +219,31 @@ async def _tunnel(
     client_writer: asyncio.StreamWriter,
     remote_reader: asyncio.StreamReader,
     remote_writer: asyncio.StreamWriter,
+    on_download: Callable[[int], bool] | None = None,
 ) -> None:
     await asyncio.gather(
         _pipe(client_reader, remote_writer),
-        _pipe(remote_reader, client_writer),
+        _pipe(remote_reader, client_writer, on_download),
     )
 
 
 async def _pipe(
-    source: asyncio.StreamReader, destination: asyncio.StreamWriter
+    source: asyncio.StreamReader,
+    destination: asyncio.StreamWriter,
+    meter: Callable[[int], bool] | None = None,
 ) -> None:
+    """Copy *source* to *destination*; with a *meter*, stop and hang up the
+    moment it refuses a chunk, so the rest is never delivered. The meter is asked
+    before the write, and the chunk that would cross the budget is the one it
+    refuses, so *destination* never receives more than the budget."""
     try:
         while True:
             data = await source.read(_CHUNK_SIZE)
             if not data:
                 break
+            if meter is not None and not meter(len(data)):
+                destination.close()
+                return
             destination.write(data)
             await destination.drain()
     except (ConnectionError, OSError):

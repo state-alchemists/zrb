@@ -108,3 +108,61 @@ async def test_an_empty_resolution_is_refused():
         if writer is not None:
             writer.close()
         await proxy.close()
+
+
+async def _download_through(proxy: PinnedProxy, size: int) -> int:
+    """Bytes a client receives through *proxy* from a server that sends *size*."""
+
+    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        await reader.read(1)
+        writer.write(b"x" * size)
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    proxy_port = await proxy.start()
+    writer = None
+    try:
+        reader, writer = await asyncio.open_connection("127.0.0.1", proxy_port)
+        writer.write(
+            f"CONNECT example.test:{port} HTTP/1.1\r\nHost: example.test\r\n\r\n".encode()
+        )
+        await writer.drain()
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(b"go")
+        await writer.drain()
+        received = 0
+        while chunk := await asyncio.wait_for(reader.read(65536), timeout=5):
+            received += len(chunk)
+        return received
+    finally:
+        if writer is not None:
+            writer.close()
+        await proxy.close()
+        server.close()
+        await server.wait_closed()
+
+
+@pytest.mark.asyncio
+async def test_a_download_past_the_budget_is_cut_while_it_arrives():
+    async def resolve(host: str, port: int) -> list[str]:
+        return ["127.0.0.1"]
+
+    proxy = PinnedProxy(resolve, max_download_bytes=200_000)
+
+    received = await _download_through(proxy, 5_000_000)
+
+    assert received <= 200_000
+    assert proxy.download_limit_exceeded
+
+
+@pytest.mark.asyncio
+async def test_a_proxy_without_a_budget_delivers_everything():
+    async def resolve(host: str, port: int) -> list[str]:
+        return ["127.0.0.1"]
+
+    proxy = PinnedProxy(resolve)
+
+    assert await _download_through(proxy, 1_000_000) == 1_000_000
+    assert not proxy.download_limit_exceeded

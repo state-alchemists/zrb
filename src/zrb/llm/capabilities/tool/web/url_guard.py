@@ -1,7 +1,9 @@
 """SSRF URL guard, DNS validation, IP-pinned HTTP transport, and browser request guards."""
 
+import io
 import ipaddress
 import socket
+import time
 from urllib.parse import urljoin, urlsplit
 
 import requests
@@ -18,6 +20,11 @@ _WEB_FETCH_SCHEMES = frozenset({"http", "https"})
 
 # A longer chain is a loop or a redirect farm, not a page worth loading.
 _MAX_WEB_REDIRECTS = 5
+
+# One cap on every fetched body (plain HTTP, PDF, browser page) so a single huge
+# download cannot exhaust memory or hold the worker thread.
+MAX_WEB_RESPONSE_BYTES = 10 * 1024 * 1024
+_STREAM_CHUNK_BYTES = 64 * 1024
 
 
 class UnsafeWebUrlError(ValueError):
@@ -121,15 +128,19 @@ def get_pinned_web_page_response(url: str, user_agent: str) -> requests.Response
     """
     current_url = url
     redirects = 0
+    deadline = time.monotonic() + CFG.LLM_WEB_HTTP_TIMEOUT / 1000
     session = requests.Session()
     try:
         while True:
             addresses = resolve_validated_addresses(current_url)
             response = _get_pinned_response(session, current_url, user_agent, addresses)
             if not response.is_redirect:
+                _read_bounded_body(response, deadline)
                 return response
             redirects += 1
-            current_url = _get_next_redirect_url(current_url, response, redirects)
+            next_url = _get_next_redirect_url(current_url, response, redirects)
+            response.close()
+            current_url = next_url
     finally:
         session.close()
 
@@ -146,6 +157,7 @@ def get_web_page_response(url: str, user_agent: str) -> requests.Response:
     inspect headers.
     """
     refuse_unsafe_web_url(url)
+    deadline = time.monotonic() + CFG.LLM_WEB_HTTP_TIMEOUT / 1000
     with requests.Session() as session:
         current_url = url
         redirects = 0
@@ -155,11 +167,15 @@ def get_web_page_response(url: str, user_agent: str) -> requests.Response:
                 headers={"User-Agent": user_agent},
                 timeout=CFG.LLM_WEB_HTTP_TIMEOUT / 1000,
                 allow_redirects=False,
+                stream=True,
             )
             if not response.is_redirect:
+                _read_bounded_body(response, deadline)
                 return response
             redirects += 1
-            current_url = _get_next_redirect_url(current_url, response, redirects)
+            next_url = _get_next_redirect_url(current_url, response, redirects)
+            response.close()
+            current_url = next_url
             refuse_unsafe_web_url(current_url)
 
 
@@ -230,6 +246,7 @@ def _get_pinned_response(
                 headers={"User-Agent": user_agent, "Host": _get_host_header(url)},
                 timeout=CFG.LLM_WEB_HTTP_TIMEOUT / 1000,
                 allow_redirects=False,
+                stream=True,
             )
         except requests.exceptions.ConnectionError as e:
             last_error = e
@@ -238,6 +255,42 @@ def _get_pinned_response(
     raise UnsafeWebUrlError(
         f"Refusing to open {url}: it has no validated address to connect to."
     )
+
+
+def refuse_oversized_web_body(declared_size: int | str | None) -> None:
+    """Raise `ValueError` when a declared body size exceeds the shared cap."""
+    try:
+        size = int(declared_size)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return
+    if size > MAX_WEB_RESPONSE_BYTES:
+        raise ValueError(
+            f"Response body exceeds the {MAX_WEB_RESPONSE_BYTES} byte limit "
+            f"({size} bytes)."
+        )
+
+
+def _read_bounded_body(response: requests.Response, deadline: float) -> None:
+    """Read a streamed *response* body into memory within the byte cap and *deadline*.
+
+    The body is left on `response.raw`, so callers read `response.content` as
+    before. The cap counts decoded bytes, which also stops a small compressed
+    bomb. The connection closes whether the read finishes or fails.
+    """
+    try:
+        refuse_oversized_web_body(response.headers.get("Content-Length"))
+        body = bytearray()
+        for chunk in response.raw.stream(_STREAM_CHUNK_BYTES, decode_content=True):
+            if time.monotonic() > deadline:
+                raise requests.exceptions.Timeout(
+                    "Timed out reading the response body within "
+                    f"{CFG.ENV_PREFIX}_LLM_WEB_HTTP_TIMEOUT."
+                )
+            body.extend(chunk)
+            refuse_oversized_web_body(len(body))
+    finally:
+        response.close()
+    response.raw = io.BytesIO(bytes(body))
 
 
 def _get_next_redirect_url(

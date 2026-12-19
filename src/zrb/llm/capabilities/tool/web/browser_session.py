@@ -166,10 +166,16 @@ class BrowserSession:
             self._launch_lock = None
             self._action_lock = None
             thread, self._thread = self._thread, None
-        if loop is not None and handle is not None and loop.is_running():
-            self._join_close(loop, handle)
         if loop is not None and loop.is_running():
-            loop.call_soon_threadsafe(loop.stop)
+            if handle is not None:
+                self._join_close(loop, handle)
+            self._drain_loop_tasks(loop)
+            with self._loop_lock:
+                late_handle, self._handle = self._handle, None
+            if late_handle is not None:
+                self._join_close(loop, late_handle)
+            if loop.is_running():
+                loop.call_soon_threadsafe(loop.stop)
         if thread is not None:
             thread.join(_CLOSE_TIMEOUT_SECONDS)
 
@@ -241,6 +247,16 @@ class BrowserSession:
             # `TimeoutError` is an OSError. A browser already gone, and one that
             # did not close in time, both leave exit to the daemon thread.
             CFG.LOGGER.debug("Browser session did not close cleanly", exc_info=True)
+
+    def _drain_loop_tasks(self, loop: asyncio.AbstractEventLoop) -> None:
+        """Cancel and drain remaining tasks on *loop* within the close budget."""
+        try:
+            future = asyncio.run_coroutine_threadsafe(_cancel_and_drain_tasks(), loop)
+            future.result(_CLOSE_TIMEOUT_SECONDS)
+        except (OSError, RuntimeError):
+            CFG.LOGGER.debug(
+                "In-flight browser tasks did not drain cleanly", exc_info=True
+            )
 
     def _close_after_timeout(self) -> None:
         """Drop a browser whose action outlived its budget, without masking it."""
@@ -353,13 +369,29 @@ def _start_loop_thread() -> tuple[asyncio.AbstractEventLoop, threading.Thread]:
     def _serve() -> None:
         asyncio.set_event_loop(loop)
         loop.call_soon(ready.set)
-        loop.run_forever()
+        try:
+            loop.run_forever()
+        finally:
+            loop.close()
 
     # Daemon: a browser that never answers must not hold the process open.
     thread = threading.Thread(target=_serve, name="zrb-browser", daemon=True)
     thread.start()
     ready.wait(_LOCAL_PROCESSING_TIMEOUT_SECONDS)
     return loop, thread
+
+
+async def _cancel_and_drain_tasks() -> None:
+    """Cancel every pending task on the current loop (except self) and await them."""
+    current = asyncio.current_task()
+    pending = [
+        task for task in asyncio.all_tasks() if task is not current and not task.done()
+    ]
+    if not pending:
+        return
+    for task in pending:
+        task.cancel()
+    await asyncio.gather(*pending, return_exceptions=True)
 
 
 async def _launch_browser_page(playwright: "Playwright") -> BrowserPageHandle:
