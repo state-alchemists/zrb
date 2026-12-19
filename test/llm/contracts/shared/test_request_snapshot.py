@@ -199,6 +199,37 @@ async def test_a_fork_answers_the_output_call_a_turn_ends_on(
 
 
 @pytest.mark.asyncio
+async def test_a_fork_on_a_reply_turn_keeps_the_turns_tools(
+    openai_endpoint, tool_call_answer
+):
+    """A cache is read on the tool definitions as well as the messages.
+
+    A turn that answers through an output tool ends on a call to it, and the
+    fork allows a text answer. If that changes the tool list, the fork pays for
+    a conversation the provider already holds.
+    """
+    endpoint = openai_endpoint(
+        [tool_call_answer("final_result", {"reply": "hello"}), {"content": "done"}]
+    )
+    recorder = RecordRequest()
+    agent = Agent(endpoint.model(), instructions=SYSTEM, output_type=Reply)
+    await agent.run("Say hello", capabilities=[recorder])
+    turn_last = endpoint.bodies[0]
+
+    fork = Agent(endpoint.model())
+    await fork.run("Judge the turn.", capabilities=[ForkRequest(recorder.snapshot)])
+    forked = endpoint.bodies[1]
+
+    def names(body: dict) -> list[str]:
+        return [tool.get("function", {}).get("name") for tool in body.get("tools", [])]
+
+    assert names(forked) == names(
+        turn_last
+    ), f"turn tools {names(turn_last)} against fork tools {names(forked)}"
+    assert forked.get("tool_choice", "auto") == turn_last.get("tool_choice", "auto")
+
+
+@pytest.mark.asyncio
 async def test_a_fork_answers_a_call_the_failed_turn_left_open(
     openai_endpoint, tool_call_answer
 ):
