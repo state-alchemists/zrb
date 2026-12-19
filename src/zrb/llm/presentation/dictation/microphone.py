@@ -23,6 +23,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any, Callable
 
 from zrb.config.config import CFG
+from zrb.llm.contracts.util.audio_buffer import import_numpy  # noqa: F401
 from zrb.llm.contracts.util.portaudio_exit import guard_portaudio_exit
 from zrb.llm.contracts.util.teardown import close_quietly
 from zrb.llm.presentation.dictation.config import DictationConfig
@@ -59,23 +60,6 @@ def import_audio() -> tuple[ModuleType, ModuleType]:
         ) from e
     guard_portaudio_exit(sd)
     return np, sd
-
-
-def import_numpy() -> ModuleType:
-    """numpy alone, or a `RuntimeError` saying how to install it.
-
-    The page's microphone is read off the network, so it needs no PortAudio:
-    nothing here opens a device to have.
-    """
-    try:
-        # lazy: numpy is a zrb[voice] extra
-        import numpy as np
-    except (ImportError, OSError) as e:
-        raise RuntimeError(
-            "The page's microphone needs numpy from the zrb[voice] extra "
-            f"({e}): pip install 'zrb[voice]'"
-        ) from e
-    return np
 
 
 def to_device(device: "str | int | None") -> "int | str | None":
@@ -195,42 +179,17 @@ async def _open_local_microphone(
             return microphone
     device = to_device(device)
 
-    def start():
-        try:
-            stream = sd.InputStream(
-                samplerate=SAMPLE_RATE,
-                channels=1,
-                dtype="float32",
-                callback=on_audio,
-                device=device,
-                **options,
-            )
-        except Exception as e:
-            raise RuntimeError(
-                f"Cannot open microphone: {e}. Check permissions and that no "
-                "other app is using the mic."
-            ) from e
-        try:
-            stream.start()
-        except Exception as e:
-            raise _NotStarted(stream.close, e) from e
-        return stream
-
-    def start_or_not_started():
-        # Return the failure instead of raising it, so one that lands after
-        # cancellation still reaches `on_orphan` and gets closed.
-        try:
-            return start()
-        except _NotStarted as e:
-            return e
-
     attempt = 0
     while True:
         attempt += 1
-        # Open off the event loop: opening can stall for seconds (see WSL2
-        # above), and Ctrl+C cannot cancel a blocked loop.
         opened = await run_in_daemon(
-            start_or_not_started, name="zrb-microphone", on_orphan=lambda s: s.close()
+            _try_start_portaudio_stream,
+            sd,
+            on_audio,
+            device,
+            options,
+            name="zrb-microphone",
+            on_orphan=lambda s: s.close(),
         )
         if not isinstance(opened, _NotStarted):
             return opened
@@ -241,6 +200,33 @@ async def _open_local_microphone(
             ) from opened
         logger.warning(f"Starting the microphone failed ({opened.cause}); trying again")
         await asyncio.sleep(_OPEN_RETRY_SECONDS)
+
+
+def _try_start_portaudio_stream(
+    sd: ModuleType,
+    on_audio: Callable[..., None],
+    device: "str | int | None",
+    options: dict[str, object],
+) -> "AnyMicrophone | _NotStarted":
+    try:
+        stream = sd.InputStream(
+            samplerate=SAMPLE_RATE,
+            channels=1,
+            dtype="float32",
+            callback=on_audio,
+            device=device,
+            **options,
+        )
+    except Exception as e:
+        raise RuntimeError(
+            f"Cannot open microphone: {e}. Check permissions and that no "
+            "other app is using the mic."
+        ) from e
+    try:
+        stream.start()
+    except Exception as e:
+        return _NotStarted(stream.close, e)
+    return stream
 
 
 async def _open_page_microphone(

@@ -128,31 +128,12 @@ class TodoManager:
     ) -> TodoDocument:
         """Write todos for a session and return the list with metadata."""
         now = datetime.now().isoformat()
-
         existing = self.get_todos(session_name) if not replace else None
         existing_todos = (
             {t["id"]: t for t in existing.get("todos", [])} if existing else {}
         )
 
-        new_todos: list[TodoEntry] = []
-        used_ids: set[str] = set()
-        for i, todo in enumerate(todos):
-            todo_id = todo.get("id") or ""
-            # Matching `existing` targets that todo for update; matching
-            # `used_ids` would duplicate an id claimed earlier in this call.
-            if not todo_id or todo_id in used_ids:
-                todo_id = self._next_auto_id(i, existing_todos, used_ids)
-            used_ids.add(todo_id)
-            new_todos.append(
-                self._create_todo_entry(todo, todo_id, existing_todos, replace, now)
-            )
-
-        if not replace and existing:
-            seen = {t["id"] for t in new_todos}
-            for tid, t in existing_todos.items():
-                if tid not in seen:
-                    new_todos.append(t)
-
+        new_todos = self._merge_todo_entries(todos, existing_todos, replace, now)
         new_todos.sort(key=self._sort_key)
 
         stats = self._compute_stats(new_todos)
@@ -206,6 +187,28 @@ class TodoManager:
         todo_file.parent.mkdir(parents=True, exist_ok=True)
         with open(todo_file, "w", encoding="utf-8") as f:
             json.dump(self._todos[session_name], f, indent=2)
+
+    def _merge_todo_entries(
+        self,
+        todos: list[TodoInput],
+        existing_todos: dict[str, TodoEntry],
+        replace: bool,
+        now: str,
+    ) -> list[TodoEntry]:
+        new_todos: list[TodoEntry] = []
+        used_ids: set[str] = set()
+        for i, todo in enumerate(todos):
+            todo_id = todo.get("id") or ""
+            if not todo_id or todo_id in used_ids:
+                todo_id = self._next_auto_id(i, existing_todos, used_ids)
+            used_ids.add(todo_id)
+            new_todos.append(
+                self._create_todo_entry(todo, todo_id, existing_todos, replace, now)
+            )
+        if not replace and existing_todos:
+            seen = {t["id"] for t in new_todos}
+            new_todos.extend(t for tid, t in existing_todos.items() if tid not in seen)
+        return new_todos
 
     @staticmethod
     def _compute_stats(new_todos: list[TodoEntry]) -> TodoStats:

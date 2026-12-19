@@ -79,7 +79,7 @@ async def resolve_proxy_addresses(host: str, port: int) -> list[str]:
 
     Public because it is the proxy's seam: the resolver a `PinnedProxy` is
     constructed with, and therefore the one place a test can drive a lookup
-    without launching a browser (ADR-0031).
+    without launching a browser (ADR-0035).
     """
     lookup = (
         _get_host_addresses
@@ -179,6 +179,19 @@ def get_web_page_response(url: str, user_agent: str) -> requests.Response:
             refuse_unsafe_web_url(current_url)
 
 
+def refuse_oversized_web_body(declared_size: int | str | None) -> None:
+    """Raise `ValueError` when a declared body size exceeds the shared cap."""
+    try:
+        size = int(declared_size)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return
+    if size > MAX_WEB_RESPONSE_BYTES:
+        raise ValueError(
+            f"Response body exceeds the {MAX_WEB_RESPONSE_BYTES} byte limit "
+            f"({size} bytes)."
+        )
+
+
 class _PinnedAddressAdapter(HTTPAdapter):
     """Connect to one validated address, keeping the URL's host identity.
 
@@ -255,19 +268,6 @@ def _get_pinned_response(
     raise UnsafeWebUrlError(
         f"Refusing to open {url}: it has no validated address to connect to."
     )
-
-
-def refuse_oversized_web_body(declared_size: int | str | None) -> None:
-    """Raise `ValueError` when a declared body size exceeds the shared cap."""
-    try:
-        size = int(declared_size)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return
-    if size > MAX_WEB_RESPONSE_BYTES:
-        raise ValueError(
-            f"Response body exceeds the {MAX_WEB_RESPONSE_BYTES} byte limit "
-            f"({size} bytes)."
-        )
 
 
 def _read_bounded_body(response: requests.Response, deadline: float) -> None:

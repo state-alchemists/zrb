@@ -11,7 +11,7 @@ from zrb.config.env_field import (
     path_list,
     path_list_join,
 )
-from zrb.config.mixins.llm_core import parse_thinking_level
+from zrb.config.mixins.llm.core import parse_thinking_level
 from zrb.util.string.conversion import to_boolean
 
 # The per-hook cuts repeat one sentence each. Written once, so six keys cannot

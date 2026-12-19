@@ -11,6 +11,7 @@ This page covers the end-user surface: the interactive TUI and embedding `LLMTas
 ## Table of Contents
 
 - [Interactive Chat](#interactive-chat-zrb-llm-chat)
+  - [CLI Flags](#cli-flags)
   - [TUI Commands](#tui-commands)
   - [Recalling Previous Messages](#recalling-previous-messages)
   - [Queued Messages](#queued-messages)
@@ -34,7 +35,28 @@ The primary way to interact with the AI assistant is through the terminal user i
 zrb llm chat "Can you help me refactor the user authentication service?"
 ```
 
-This launches a full-screen chat application where you can have a conversation with the assistant.
+This launches a full-screen chat application where you can have a conversation with the assistant. You can also pipe a prompt over stdin (`echo "explain this" | zrb llm chat`); without a TTY, `--interactive` defaults to `false` and zrb prints the answer and exits.
+
+### CLI Flags
+
+Every flag below overrides the matching `ZRB_LLM_*` environment setting for this run only; leaving a flag empty keeps your configured default.
+
+| Flag | Values / Default | Purpose |
+|------|------------------|---------|
+| `--message` | string (or positional / stdin) | Initial prompt to send on startup |
+| `--model` | provider:model string | Override `ZRB_LLM_MODEL` for this session |
+| `--session` | session name | Resume or name a saved conversation (like `/load`) |
+| `--yolo` | `true`/`false`, or comma-separated tool names (e.g. `Write,Edit`) | Auto-approve all tools or a selected subset |
+| `--attach` | comma-separated file paths | Attach images, PDFs, audio, or other files to the initial message |
+| `--interactive` | `true`/`false` (default: `true` on a TTY) | Run the interactive TUI or a single non-interactive turn |
+| `--sandbox` | `true`/`false` | Enable or disable filesystem [sandbox](./sandbox.md) containment |
+| `--voice` | `off` \| `speak` \| `turns` \| `conversation` | Apply a [voice preset](voice-camera.md) for speech and dictation |
+| `--volume` | `0`–`200` | Override speech playback volume percentage (`ZRB_LLM_SPEECH_VOLUME`) |
+| `--thinking` | `minimal` \| `low` \| `medium` \| `high` \| `xhigh` \| `true` \| `false` | Override model reasoning effort (`ZRB_LLM_THINKING`) |
+| `--profile` | `minimal` \| `standard` \| `capable` \| `auto` | Override the system prompt profile (`ZRB_LLM_PROFILE`) |
+| `--memory` | `true`/`false` | Enable or disable persistent [memory](../technical-specs/llm-memory.md) (`ZRB_LLM_MEMORY_ENABLED`) |
+| `--finish-nudge` | `true`/`false` | Enable or disable the turn-completion judge (`ZRB_LLM_FINISH_NUDGE_ENABLED`) |
+| `--judge` | `on` \| `off` \| `auto-approve` | Control the [shell command judge](../configuration/llm-tools.md#shell-command-judge) (`auto-approve` also auto-approves `safe` verdicts) |
 
 ### TUI Commands
 
@@ -113,7 +135,16 @@ The echoed `💬` line stays in the transcript above, so the whole of a queued m
  ⏩ sent 2 queued message(s) into this turn (1 still waiting)
 ```
 
-The queued messages are handed to the live turn when there is one, so the model reads them at its next request. While an approval or a question is waiting for you the queue waits with it (`⏩ waiting for your answer, so the queue runs after it`) — the turn is blocked on your answer, so it does not matter that a turn is still running. Without a live turn to hand them to, a running turn is interrupted and the queue runs as its own turn right after (`⏩ interrupted the turn, so the queue runs next`); and with nothing queued the key does nothing (`⏩ nothing was queued`). If the turn ends partway through — the run finished between two messages — the ones already sent stay sent and the rest wait, which the line names: `⏩ sent 1 queued message(s), then the run ended (1 still waiting)` when no turn is left, or `⏩ sent 1 queued message(s), then the run ended — interrupted the turn so the rest run next` when a turn was still running and got interrupted for the remainder. A queued `/exec` job is never handed to the model, and it holds the queue's order: only the messages *before* it are sent, so a follow-up like "report the command's result" cannot jump ahead of the command it refers to. With an `/exec` job at the head nothing is sent and the turn is interrupted instead, so the queue runs first to last. `Ctrl+G` is not a submit: what you are typing stays in the input box for you to edit or send with `Enter`.
+The queued messages are handed to the live turn when there is one, so the model reads them at its next request.
+
+When a turn cannot accept them directly, `Ctrl+G` handles each edge case explicitly:
+
+- **Waiting on your answer:** While an approval or question prompt is open, the queue waits with it (`⏩ waiting for your answer, so the queue runs after it`).
+- **No live turn to hand off to:** A running turn is interrupted and the queue runs as its own turn right after (`⏩ interrupted the turn, so the queue runs next`). With nothing queued, the key prints `⏩ nothing was queued`.
+- **Turn ends partway through:** Messages already sent stay sent and the rest wait (`⏩ sent 1 queued message(s), then the run ended (1 still waiting)`, or `… — interrupted the turn so the rest run next` when a remaining turn was interrupted).
+- **Queued `/exec` jobs:** An `/exec` job is never handed to the model and preserves order — only messages *before* it are sent. If an `/exec` job sits at the head, nothing is sent and the turn is interrupted so the queue runs first to last.
+
+`Ctrl+G` is not a submit: what you are typing stays in the input box for you to edit or send with `Enter`.
 
 A delivered message leaves the panel, and its echo line changes marker from `⏳` to `⏩` in every transcript, so what the model actually read stays on screen while what is still waiting stays in the list.
 

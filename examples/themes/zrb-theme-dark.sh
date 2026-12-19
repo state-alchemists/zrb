@@ -54,6 +54,8 @@ zrb_theme_dark() {
 }
 
 # Auto-apply if sourced (not just for function definition)
-if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
+if [[ -n "${ZSH_EVAL_CONTEXT:-}" ]]; then
+  [[ "${ZSH_EVAL_CONTEXT}" == *:file ]] && zrb_theme_dark
+elif [[ "${BASH_SOURCE[0]:-}" != "${0}" ]]; then
   zrb_theme_dark
 fi

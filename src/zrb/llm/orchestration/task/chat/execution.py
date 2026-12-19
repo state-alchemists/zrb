@@ -55,14 +55,14 @@ if TYPE_CHECKING:
         AnyHistoryManager,
     )
     from zrb.llm.capabilities.sandbox import SandboxPolicy
-    from zrb.llm.engine.agent import AnyToolConfirmation
-    from zrb.llm.engine.agent.types import (
+    from zrb.llm.contracts.types import (
         AbstractCapability,
         AbstractToolset,
         Model,
         Tool,
         ToolFuncEither,
     )
+    from zrb.llm.engine.agent import AnyToolConfirmation
     from zrb.llm.orchestration.task.chat.task import LLMChatTask
     from zrb.llm.orchestration.task.history_config import HistoryConfig
     from zrb.llm.presentation.ui.any_ui import AnyUI

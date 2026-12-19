@@ -157,7 +157,7 @@ def _singularize(plural: str) -> str:
 
 # TODO(follow-up): web_auth_config is a genuine hybrid — real user-list
 # storage plus auth callbacks, not a thin CFG.WEB_AUTH_* wrapper — so folding
-# it into CFG is out of scope here (R12, ADR-0082). Exempted
+# it into CFG is out of scope here (R12, ADR-0071). Exempted
 # until that follow-up lands.
 _R12_EXEMPT = {"web_auth_config"}
 
@@ -173,7 +173,7 @@ def test_there_is_exactly_one_configuration_object():
     ]
     assert not offenders, (
         f"{offenders} are exported alongside CFG. Scalars live on CFG "
-        "(ADR-0021/0022); components live in registries or slots (ADR-0082). R12."
+        "(ADR-0021/0022); components live in registries or slots (ADR-0071). R12."
     )
 
 
@@ -203,9 +203,9 @@ MANAGER_ROSTER_API = ("registry", "reload", "scan", "search_dirs")
 
 
 def test_managers_expose_the_same_roster_api():
-    """A manager is a roster resolver. Five families, one shape (ADR-0082).
+    """A manager is a roster resolver. Five families, one shape (ADR-0071).
 
-    `PromptManager` is deliberately excluded — ADR-0082 Part 1 states it is a
+    `PromptManager` is deliberately excluded — ADR-0071 Part 1 states it is a
     resolved per-task view, not a roster owner. Do not "fix" that by adding
     it here.
     """
@@ -216,4 +216,4 @@ def test_managers_expose_the_same_roster_api():
     ):
         manager = _load(path)
         missing = [n for n in MANAGER_ROSTER_API if not hasattr(manager, n)]
-        assert not missing, f"{path} is missing {missing} (R6/R7, ADR-0082)"
+        assert not missing, f"{path} is missing {missing} (R6/R7, ADR-0071)"

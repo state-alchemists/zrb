@@ -9,12 +9,12 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _clear_git_cache():
-    "Clear the lru_cache on check_git_dir before each test."
-    from zrb.llm.contracts.util.git import check_git_dir
+    "Clear the lru_cache on is_git_dir before each test."
+    from zrb.llm.contracts.util.git import is_git_dir
 
-    check_git_dir.cache_clear()
+    is_git_dir.cache_clear()
     yield
-    check_git_dir.cache_clear()
+    is_git_dir.cache_clear()
 
 
 class TestIsInsideGitDir:

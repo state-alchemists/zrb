@@ -50,10 +50,9 @@ NOT_PACKAGE_CODE = ("llm_plugin/",)
 # Packages with no test directory of their own. The list may only shrink —
 # every line it loses is a package whose tests moved in beside it — and the last
 # test fails on a line that was fixed or that no longer names a package. Most are page modules exercised through the route
-# tests beside them; `config/mixins` is covered by `test/config/`'s setters.
+# tests beside them.
 KNOWN_UNMIRRORED = {
     "builtin/setup/latex",
-    "config/mixins",
     "runner/web_route/chat_page",
     "runner/web_route/error_page",
     "runner/web_route/home_page",

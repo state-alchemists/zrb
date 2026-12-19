@@ -57,12 +57,19 @@ Usage:
         -d '{"message": {"path": "/new/path/file.txt"}}'
 """
 
+from __future__ import annotations
+
 import asyncio
 import json
 import os
 from typing import Any
 
-from aiohttp import web
+try:
+    from aiohttp import web
+
+    _HAS_AIOHTTP = True
+except ImportError:
+    _HAS_AIOHTTP = False
 
 from zrb.builtin.llm.chat import llm_chat
 from zrb.llm.capabilities.approval import (
@@ -72,7 +79,7 @@ from zrb.llm.capabilities.approval import (
 )
 from zrb.llm.contracts.shared.input_source import InputProvenance
 from zrb.llm.contracts.util.history_formatter import format_history_as_text
-from zrb.llm.presentation.ui import EventDrivenUI
+from zrb.llm.presentation.ui import EventDrivenUI, create_ui_factory
 from zrb.util.cli.style import remove_style
 
 SSE_HOST = os.environ.get("SSE_HOST", "localhost")
@@ -278,12 +285,11 @@ class SSEServer:
             messages = history_manager.load(session_name)
 
             if output_format == "json":
-                messages_data = []
-                for msg in messages:
-                    if hasattr(msg, "model_dump"):
-                        messages_data.append(msg.model_dump())
-                    else:
-                        messages_data.append(str(msg))
+                from pydantic_ai.messages import ModelMessagesTypeAdapter
+
+                messages_data = ModelMessagesTypeAdapter.dump_python(
+                    messages, mode="json"
+                )
 
                 return web.json_response(
                     {
@@ -629,27 +635,17 @@ class SSEUI(EventDrivenUI):
 # Integration with zrb llm chat - SSE + CLI Dual Mode
 # =============================================================================
 
-server = SSEServer.get()
-sse_approval = SSEApproval(server)
-server.set_approval_channel(sse_approval)
+if _HAS_AIOHTTP:
+    server = SSEServer.get()
+    sse_approval = SSEApproval(server)
+    server.set_approval_channel(sse_approval)
 
-# create_ui_factory wires the 8 standard factory kwargs to the UI for us —
-# no hand-rolled factory boilerplate.
-from zrb.llm.presentation.ui import create_ui_factory
+    # create_ui_factory wires the 8 standard factory kwargs to the UI for us —
+    # no hand-rolled factory boilerplate.
+    # Add SSE UI alongside default terminal UI (dual mode)
+    llm_chat.append_ui_factory(create_ui_factory(SSEUI, server=server))
 
-# Add SSE UI alongside default terminal UI (dual mode)
-llm_chat.append_ui_factory(create_ui_factory(SSEUI, server=server))
-
-# Add approval channels:
-# - SSE first (gets priority in race conditions)
-# - Terminal second (fallback for CLI users)
-llm_chat.append_approval_channel(sse_approval)
-
-print("🌐 SSE + CLI dual mode enabled")
-print("   Both terminal and SSE receive all messages.")
-print("   Use terminal or POST /chat to send messages.")
-print("")
-print("Tool Approval:")
-print("  y/yes  - Approve tool call")
-print("  n/no   - Deny tool call")
-print("  e/edit - Edit tool args (then send JSON/YAML)")
+    # Add approval channels:
+    # - SSE first (gets priority in race conditions)
+    # - Terminal second (fallback for CLI users)
+    llm_chat.append_approval_channel(sse_approval)

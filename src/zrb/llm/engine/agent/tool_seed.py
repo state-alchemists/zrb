@@ -68,7 +68,7 @@ def seed_default_tools() -> ToolSeed:
     from zrb.llm.capabilities.tool.plan import get_todos, write_todos
     from zrb.llm.capabilities.tool.shell import run_shell_command
     from zrb.llm.capabilities.tool.web import open_web_page, search_internet
-    from zrb.llm.engine.agent.types import Tool
+    from zrb.llm.contracts.types import Tool
 
     # Only when a language server is on $PATH (no server is started).
     lsp_tools = create_lsp_tools() if detect_available_lsp_servers() else []
@@ -145,8 +145,8 @@ def seed_tool_factories() -> tuple[list, list]:
         create_list_zrb_task_tool,
         create_run_zrb_task_tool,
     )
+    from zrb.llm.contracts.types import Tool
     from zrb.llm.engine.agent.spill import read_tool_result
-    from zrb.llm.engine.agent.types import Tool
 
     factories: list["Callable[[AnyContext], Any]"] = [
         # Plan-mode and AskUserQuestion need a human: interactive sessions only.

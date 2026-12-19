@@ -288,6 +288,29 @@ def stream_lines(stream: TextIO, block: int = _STREAM_BLOCK_CHARS) -> Iterator[s
         yield from carry.splitlines()
 
 
+def read_tool_result(
+    handle: str,
+    offset: int = 0,
+    limit: int = 200,
+    from_end: bool = False,
+    pattern: str | None = None,
+) -> str:
+    """Read a slice of a spilled (overflowed) tool result.
+
+    Args:
+        handle: The handle from the "[Tool output too large ... stored to handle ...]"
+            marker on a spilled tool result.
+        offset: Number of matching lines to skip from the start (or the end when
+            ``from_end``). Must be >= 0.
+        limit: Maximum number of lines to return (>= 1; clamped to a built-in cap).
+        from_end: Count ``offset``/``limit`` from the end of the result.
+        pattern: Optional literal substring; only lines containing it are returned.
+    """
+    if _default_store_access_error(check_read) is not None:
+        return "[Blocked by sandbox policy: the spilled result is not readable.]"
+    return read_slice(default_spill_store, handle, offset, limit, from_end, pattern)
+
+
 def _is_terminated(part: str) -> bool:
     """Whether *part*, one item of ``splitlines(keepends=True)``, was terminated."""
     return len(part.splitlines()[0]) != len(part)
@@ -318,29 +341,6 @@ def _slice_lines(
     if from_end:
         result = result[: max(0, len(result) - offset)]
     return result, total
-
-
-def read_tool_result(
-    handle: str,
-    offset: int = 0,
-    limit: int = 200,
-    from_end: bool = False,
-    pattern: str | None = None,
-) -> str:
-    """Read a slice of a spilled (overflowed) tool result.
-
-    Args:
-        handle: The handle from the "[Tool output too large ... stored to handle ...]"
-            marker on a spilled tool result.
-        offset: Number of matching lines to skip from the start (or the end when
-            ``from_end``). Must be >= 0.
-        limit: Maximum number of lines to return (>= 1; clamped to a built-in cap).
-        from_end: Count ``offset``/``limit`` from the end of the result.
-        pattern: Optional literal substring; only lines containing it are returned.
-    """
-    if _default_store_access_error(check_read) is not None:
-        return "[Blocked by sandbox policy: the spilled result is not readable.]"
-    return read_slice(default_spill_store, handle, offset, limit, from_end, pattern)
 
 
 def _default_store_access_error(

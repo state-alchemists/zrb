@@ -18,24 +18,11 @@ builds a pydantic-ai task no other command should pay for."""
 import typing
 
 import zrb.builtin.llm.deferred  # noqa: F401 — registers `llm chat` without importing it
-from zrb.builtin.base64 import decode_base64, encode_base64, validate_base64
-from zrb.builtin.case import convert_case, slugify
-from zrb.builtin.changelog import generate_changelog
 from zrb.builtin.config import explain_config
-from zrb.builtin.cron import parse_cron
-from zrb.builtin.datetime import epoch_to_iso, iso_to_epoch, now
-from zrb.builtin.git import (
-    get_git_diff,
-    git_commit,
-    git_pull,
-    git_push,
-    prune_local_branches,
-)
-from zrb.builtin.git_subtree import git_add_subtree, git_pull_subtree, git_push_subtree
-from zrb.builtin.hash import hash_file, hash_hmac, hash_text
-from zrb.builtin.hex import decode_hex, dump_hex, encode_hex
-from zrb.builtin.http import generate_curl, http_request
-from zrb.builtin.json import (
+from zrb.builtin.encoding.base64 import decode_base64, encode_base64, validate_base64
+from zrb.builtin.encoding.hash import hash_file, hash_hmac, hash_text
+from zrb.builtin.encoding.hex import decode_hex, dump_hex, encode_hex
+from zrb.builtin.encoding.json import (
     format_json,
     get_json,
     json_to_yaml,
@@ -43,20 +30,48 @@ from zrb.builtin.json import (
     validate_json,
     yaml_to_json,
 )
-from zrb.builtin.jwt import decode_jwt, encode_jwt, validate_jwt
-from zrb.builtin.llm.please import please
-from zrb.builtin.llm.system_prompt import system_prompt
-from zrb.builtin.md5 import hash_md5, sum_md5, validate_md5
-from zrb.builtin.memory import migrate_notes
-from zrb.builtin.number import convert_base
-from zrb.builtin.python import format_python_code
-from zrb.builtin.random import (
+from zrb.builtin.encoding.jwt import decode_jwt, encode_jwt, validate_jwt
+from zrb.builtin.encoding.md5 import hash_md5, sum_md5, validate_md5
+from zrb.builtin.encoding.number import convert_base
+from zrb.builtin.encoding.url import decode_url, encode_url, parse_url
+from zrb.builtin.generate.case import convert_case, slugify
+from zrb.builtin.generate.random import (
     generate_password,
     generate_string,
     generate_token,
     shuffle_values,
     throw_dice,
 )
+from zrb.builtin.generate.ulid import generate_ulid, validate_ulid
+from zrb.builtin.generate.uuid import (
+    generate_uuid_v1,
+    generate_uuid_v3,
+    generate_uuid_v4,
+    generate_uuid_v5,
+    validate_uuid,
+    validate_uuid_v1,
+    validate_uuid_v3,
+    validate_uuid_v4,
+    validate_uuid_v5,
+)
+from zrb.builtin.git.changelog import generate_changelog
+from zrb.builtin.git.commands import (
+    get_git_diff,
+    git_commit,
+    git_pull,
+    git_push,
+    prune_local_branches,
+)
+from zrb.builtin.git.subtree import (
+    git_add_subtree,
+    git_pull_subtree,
+    git_push_subtree,
+)
+from zrb.builtin.http import generate_curl, http_request
+from zrb.builtin.llm.please import please
+from zrb.builtin.llm.system_prompt import system_prompt
+from zrb.builtin.memory import migrate_notes
+from zrb.builtin.python import format_python_code
 from zrb.builtin.remote import remote_check, remote_run
 from zrb.builtin.searxng.start import start_searxng
 from zrb.builtin.setup.asdf.asdf import setup_asdf
@@ -69,6 +84,8 @@ from zrb.builtin.shell.autocomplete.fish import make_fish_autocomplete
 from zrb.builtin.shell.autocomplete.powershell import make_powershell_autocomplete
 from zrb.builtin.shell.autocomplete.subcmd import get_shell_subcommands
 from zrb.builtin.shell.autocomplete.zsh import make_zsh_autocomplete
+from zrb.builtin.time.cron import parse_cron
+from zrb.builtin.time.datetime import epoch_to_iso, iso_to_epoch, now
 from zrb.builtin.todo import (
     add_todo,
     archive_todo,
@@ -77,19 +94,6 @@ from zrb.builtin.todo import (
     list_todo,
     log_todo,
     show_todo,
-)
-from zrb.builtin.ulid import generate_ulid, validate_ulid
-from zrb.builtin.url import decode_url, encode_url, parse_url
-from zrb.builtin.uuid import (
-    generate_uuid_v1,
-    generate_uuid_v3,
-    generate_uuid_v4,
-    generate_uuid_v5,
-    validate_uuid,
-    validate_uuid_v1,
-    validate_uuid_v3,
-    validate_uuid_v4,
-    validate_uuid_v5,
 )
 
 if typing.TYPE_CHECKING:

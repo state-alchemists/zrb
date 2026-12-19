@@ -15,7 +15,7 @@ from zrb.llm.presentation.ui.fallback.echo_broadcast import broadcast_echo
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from zrb.llm.engine.agent.types import ModelMessage
+    from zrb.llm.contracts.types import ModelMessage
     from zrb.llm.presentation.ui.any_ui import AnyUI
     from zrb.llm.presentation.ui.any_ui.display import AnyUIDisplay
     from zrb.llm.presentation.ui.base.message_queue import QueuedMessage

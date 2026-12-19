@@ -116,12 +116,7 @@ def get_out_of_scope_paths(
     recreate it."""
     scope = _Scope(workdir, ignore_dirs, exclude_paths)
     out = {path for path in paths if scope.is_excluded(path)}
-    bases = sorted(repositories, key=len, reverse=True)
-    owned: dict[str, list[str]] = {}
-    for path in paths:
-        base = next((b for b in bases if _is_under(path, b)), None)
-        if path not in out and base is not None:
-            owned.setdefault(base, []).append(path[len(base) + 1 :] if base else path)
+    owned = _group_paths_by_repository(paths, out, repositories)
     for base, rels in owned.items():
         result = run_git_command(
             # Without `--no-index`: a tracked path is never reported.
@@ -166,6 +161,20 @@ def get_fork_point(repository: str, deadline: float | None = None) -> str | None
         deadline,
     )
     return start if cloned_from.strip() else None
+
+
+def _group_paths_by_repository(
+    paths: list[str], excluded: set[str], repositories: list[str]
+) -> dict[str, list[str]]:
+    bases = sorted(repositories, key=len, reverse=True)
+    owned: dict[str, list[str]] = {}
+    for path in paths:
+        if path in excluded:
+            continue
+        base = next((b for b in bases if _is_under(path, b)), None)
+        if base is not None:
+            owned.setdefault(base, []).append(path[len(base) + 1 :] if base else path)
+    return owned
 
 
 def _is_linked_worktree(repository: str, deadline: float | None) -> bool:

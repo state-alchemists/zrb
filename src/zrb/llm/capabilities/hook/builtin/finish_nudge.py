@@ -42,7 +42,7 @@ from zrb.llm.contracts.shared.prompt_text import get_prompt
 if TYPE_CHECKING:
     from zrb.llm.capabilities.hook.manager import HookManager
     from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
-    from zrb.llm.engine.agent.types import ToolCallPart
+    from zrb.llm.contracts.types import ToolCallPart
 
 _NAME = "finish-nudge"
 #: Slack for the executor's own timeout past the hook's deadline.
@@ -245,7 +245,7 @@ def _is_goal_only_turn(payload: dict[str, object]) -> bool:
 def _turn_tool_names(turn: object) -> set[str]:
     """The names of the tools the turn called."""
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import ModelResponse, ToolCallPart
+    from zrb.llm.contracts.types import ModelResponse, ToolCallPart
 
     if not isinstance(turn, (list, tuple)):
         return set()
@@ -340,7 +340,7 @@ def _last_request_texts(turn: object) -> tuple[list[str], list[str]]:
     two read as one ask, and the judge held the answer to the nudge's errand
     when the user had said something else.
     """
-    from zrb.llm.engine.agent.types import (  # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.contracts.types import (  # lazy: zrb internal (heavy via transitive)
         ModelRequest,
         UserPromptPart,
     )
@@ -485,7 +485,7 @@ def _update_goal_statuses(turn: list | tuple) -> dict[str, str]:
     `resume` is not collected: it reopens a contract rather than closing one.
     """
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import ModelResponse, ToolCallPart
+    from zrb.llm.contracts.types import ModelResponse, ToolCallPart
 
     asked: dict[str, str] = {}
     for message in turn:
@@ -505,7 +505,7 @@ def _update_goal_statuses(turn: list | tuple) -> dict[str, str]:
 def _answer_to(turn: list | tuple, call_id: str) -> object | None:
     """The `ToolReturnPart` answering ``call_id``, or ``None``."""
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import ModelRequest, ToolReturnPart
+    from zrb.llm.contracts.types import ModelRequest, ToolReturnPart
 
     for message in turn:
         if not isinstance(message, ModelRequest):

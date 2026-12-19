@@ -70,7 +70,7 @@ async def capture_photo() -> list[str]:
     `mkstemp` also creates the file atomically with 0600 and an unguessable
     name, which a fixed path under the shared temp directory cannot do.
 
-    ponytail: the frames are left for the OS temp reaper — the example has no
+    Note: the frames are left for the OS temp reaper — the example has no
     hook for "this turn consumed its attachment". Delete each one from a
     post-turn callback if you adapt this into something long-running.
     """

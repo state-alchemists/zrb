@@ -33,7 +33,8 @@ _ATTRIBUTES = re.compile(r"record_agent_usage\(|usage_component\(")
 _ROWS = re.compile(r"record_standalone_requests\(|record_round_requests\(")
 # The modules that define the writers rather than call them.
 _WRITER_MODULES = {
-    "llm/contracts/shared/request_log.py",
+    "llm/contracts/shared/request_log/model.py",
+    "llm/contracts/shared/request_log/store.py",
     "llm/contracts/shared/usage_log/context.py",
     "llm/contracts/shared/usage_log/store.py",
 }
@@ -140,7 +141,7 @@ def test_every_reason_names_a_call_site():
     used.
     """
     sources = [path.read_text(encoding="utf-8") for path in SRC.rglob("*.py")]
-    definitions = (SRC / "llm/contracts/shared/request_log.py").read_text(
+    definitions = (SRC / "llm/contracts/shared/request_log/model.py").read_text(
         encoding="utf-8"
     )
     unused = [

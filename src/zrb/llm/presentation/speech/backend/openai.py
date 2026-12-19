@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import BinaryIO
 
 from zrb.config.config import CFG
+from zrb.llm.contracts.util.teardown import shut_down_socket
 from zrb.llm.presentation.speech.backend.any_speech_backend import AnySpeechBackend
 from zrb.llm.presentation.speech.backend.audio import (
     SpeechAudio,
@@ -20,7 +21,6 @@ from zrb.llm.presentation.speech.backend.http import get_required_env, open_post
 from zrb.llm.presentation.speech.backend.utterance import (
     Utterance,
     create_streamed_wav_utterance,
-    shut_down_socket,
 )
 
 

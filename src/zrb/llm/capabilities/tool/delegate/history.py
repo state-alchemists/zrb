@@ -12,7 +12,7 @@ from zrb.llm.contracts.util.subagent_session_naming import (
 )
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import ModelMessage
+    from zrb.llm.contracts.types import ModelMessage
 
 
 def persist_subagent_history(conversation_name: str, history: list[object]) -> None:

@@ -35,7 +35,7 @@
 
 2. **Values are deferred until a run resolves them.** A parameter is a literal, a callable taking the context, or a `Tpl` template rendered against the context. A plain string is always a literal, so braces in a shell command never surprise anyone. → [ADR-0005](../../adr/adr-0005.md)
 
-3. **Inputs and envs are typed objects, inherited upstream-first.** Each input type owns its prompting, parsing, default and web rendering. Inheritance is one walk over the graph that visits each task once, and a task's own envs always override what it inherits, whatever the graph's shape. → [ADR-0009](../../adr/adr-0009.md), [ADR-0009](../../adr/adr-0009.md)
+3. **Inputs and envs are typed objects, inherited upstream-first.** Each input type owns its prompting, parsing, default and web rendering. Inheritance is one walk over the graph that visits each task once, and a task's own envs always override what it inherits, whatever the graph's shape. → [ADR-0009](../../adr/adr-0009.md)
 
 4. **One lifecycle, many task types.** `BaseTask` owns dependencies, retries and readiness; each task type supplies only how its action runs. → [ADR-0007](../../adr/adr-0007.md)
 

@@ -26,26 +26,22 @@ from zrb.llm.capabilities.prompt.manager import PromptManager
 from zrb.llm.capabilities.sandbox import SandboxInput
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.config.limiter import llm_limiter as default_llm_limiter
-from zrb.llm.contracts.config.model_resolver import require_model_hook
-from zrb.llm.contracts.shared.stream_observer import StreamObserver
 from zrb.llm.engine.agent import AnyToolConfirmation, create_agent, run_agent
 from zrb.llm.engine.summarizer import summarize_history
 from zrb.llm.orchestration.task.building import LLMTaskBuilding
 from zrb.llm.orchestration.task.history import LLMTaskHistory
-from zrb.llm.orchestration.task.history_config import HistoryConfig
 from zrb.llm.orchestration.task.llm_execution import (
     LLMExecutionConfig,
     execute_llm_task_turn,
 )
 from zrb.llm.orchestration.task.shared_getters import set_default_retry_if
+from zrb.llm.orchestration.task.surface_mixin import LLMTaskSurfaceMixin
 from zrb.task.base.base_task import BaseTask
 from zrb.task.base.params import BaseTaskParams
 
 if TYPE_CHECKING:
     from zrb.llm.capabilities.approval.any_approval_channel import AnyApprovalChannel
-    from zrb.llm.engine.agent.common import HistoryProcessor
-    from zrb.llm.engine.agent.run.partial_run import PartialRunAccumulator
-    from zrb.llm.engine.agent.types import (
+    from zrb.llm.contracts.types import (
         AbstractCapability,
         AbstractToolset,
         Model,
@@ -55,11 +51,13 @@ if TYPE_CHECKING:
         ToolFuncEither,
         UserContent,
     )
+    from zrb.llm.engine.agent.common import HistoryProcessor
+    from zrb.llm.engine.agent.run.partial_run import PartialRunAccumulator
     from zrb.llm.orchestration.task.shared_getters import ModelAttr, ToolFactory
     from zrb.llm.presentation.ui.any_ui import AnyUI
 
 
-class LLMTask(BaseTask):
+class LLMTask(LLMTaskSurfaceMixin, BaseTask):
 
     #: A direct answer for a task built without the speech getter.
     has_structured_speech_reply: bool = False
@@ -206,31 +204,31 @@ class LLMTask(BaseTask):
             default_hook_manager if hook_manager is None else hook_manager
         )
         self._active_skills = active_skills
-        self._tools = tools or []
-        self._toolsets = toolsets or []
-        self._tool_factories = tool_factories or []
-        self._toolset_factories = toolset_factories or []
+        self._init_llm_surface(
+            owner_name=self.name,
+            tools=tools,
+            toolsets=toolsets,
+            tool_factories=tool_factories,
+            toolset_factories=toolset_factories,
+            history_processors=history_processors,
+            uis=[ui] if ui is not None else [],
+            tool_confirmation=tool_confirmation,
+            permissions=permissions,
+            sandbox=sandbox,
+            custom_model_names=custom_model_names,
+            conversation_name=conversation_name,
+            history_manager=history_manager,
+            model_getter=model_getter,
+            model_renderer=model_renderer,
+        )
         self._message = message
         self._attachment = attachment
-        self._history_processors = history_processors or []
-        self._stream_observers: list[StreamObserver] = []
         self._capabilities = capabilities or []
         self._model = model
         self._model_settings = model_settings
-        self._model_getter = model_getter
-        self._model_renderer = model_renderer
-        self._custom_model_names = custom_model_names
-        self._conversation_name = conversation_name
-        self._history_manager = history_manager
-        self._tool_confirmation = tool_confirmation
-        self._uis: list[AnyUI] = []
-        if ui is not None:
-            self._uis.append(ui)
         self._yolo = yolo
         self._ui_factories: list[Callable[..., AnyUI]] = []
         self._dynamic_yolo = dynamic_yolo
-        self._permissions = permissions
-        self._sandbox = sandbox
         self._approval_channel = approval_channel
         self._summarize_commands = summarize_commands or []
         self._building = LLMTaskBuilding(self)
@@ -252,22 +250,12 @@ class LLMTask(BaseTask):
         """Replace the `PromptManager` composing this task's system prompt."""
         self._prompt_manager = value
 
-    @property
-    def tools(self) -> "list[Tool | ToolFuncEither]":
-        """Tools this task's agent may call (excluding factory-resolved ones)."""
-        return self._tools
-
-    @tools.setter
+    @LLMTaskSurfaceMixin.tools.setter
     def tools(self, value: "list[Tool | ToolFuncEither]") -> None:
         """Replace the tool list wholesale."""
         self._tools = value
 
-    @property
-    def toolsets(self) -> "list[AbstractToolset[None]]":
-        """Pydantic-ai toolsets this task's agent may call."""
-        return self._toolsets
-
-    @toolsets.setter
+    @LLMTaskSurfaceMixin.toolsets.setter
     def toolsets(self, value: "list[AbstractToolset[None]]") -> None:
         """Replace the toolset list wholesale (see `tools` setter)."""
         self._toolsets = value
@@ -284,12 +272,7 @@ class LLMTask(BaseTask):
         """Return a copy of every currently attached UI."""
         return self._building.get_uis()
 
-    @property
-    def tool_confirmation(self) -> AnyToolConfirmation:
-        """Policy deciding which tool calls need the user to approve them."""
-        return self._tool_confirmation
-
-    @tool_confirmation.setter
+    @LLMTaskSurfaceMixin.tool_confirmation.setter
     def tool_confirmation(self, value: AnyToolConfirmation) -> None:
         self._tool_confirmation = value
 
@@ -311,36 +294,9 @@ class LLMTask(BaseTask):
     def history_manager(self, value: AnyHistoryManager | None) -> None:
         self._history_manager = value
 
-    @property
-    def permissions(self) -> PermissionPolicyInput:
-        """Policy bounding which files and commands the agent's tools may touch."""
-        return self._permissions
-
-    @permissions.setter
-    def permissions(self, value: PermissionPolicyInput) -> None:
-        self._permissions = value
-
-    @property
-    def sandbox(self) -> "SandboxInput | BoolAttr":
-        """Whether, and how, tool calls run inside a sandbox."""
-        return self._sandbox
-
-    @sandbox.setter
-    def sandbox(self, value: "SandboxInput | BoolAttr") -> None:
-        self._sandbox = value
-
     def append_hook_factory(self, *factory: Callable[[HookManager], None]) -> None:
         """Register one or more hook factories on this task's hook manager."""
         self._building.append_hook_factory(*factory)
-
-    @property
-    def custom_model_names(self) -> "StrListAttr | None":
-        """Extra model names offered by the model picker, beyond the detected ones."""
-        return self._custom_model_names
-
-    @custom_model_names.setter
-    def custom_model_names(self, value: "StrListAttr | None") -> None:
-        self._custom_model_names = value
 
     def append_toolset(self, *toolset: "AbstractToolset") -> None:
         """Add pydantic-ai toolsets whose tools the agent may call."""
@@ -376,12 +332,7 @@ class LLMTask(BaseTask):
     def hook_manager(self, value: HookManager) -> None:
         self._hook_manager = value
 
-    @property
-    def uis(self) -> "list[AnyUI]":
-        """Every currently attached UI (mutable in place, e.g. `append_ui`)."""
-        return self._uis
-
-    @uis.setter
+    @LLMTaskSurfaceMixin.uis.setter
     def uis(self, value: "list[AnyUI]") -> None:
         self._uis = value
 
@@ -394,58 +345,19 @@ class LLMTask(BaseTask):
     def prompt_manager_attr(self, value: "PromptManager | None") -> None:
         self._prompt_manager = value
 
-    @property
-    def tool_factories(self) -> "list[ToolFactory]":
-        """Factories building tools per run, from the task context."""
-        return self._tool_factories
-
-    @tool_factories.setter
+    @LLMTaskSurfaceMixin.tool_factories.setter
     def tool_factories(self, value: "list[ToolFactory]") -> None:
         self._tool_factories = value
 
-    @property
-    def toolset_factories(
-        self,
-    ) -> "list[Callable[[AnyContext], AbstractToolset[None]]]":
-        """Factories building toolsets per run, from the task context."""
-        return self._toolset_factories
-
-    @toolset_factories.setter
+    @LLMTaskSurfaceMixin.toolset_factories.setter
     def toolset_factories(
         self, value: "list[Callable[[AnyContext], AbstractToolset[None]]]"
     ) -> None:
         self._toolset_factories = value
 
-    @property
-    def history_processors(self) -> "list[HistoryProcessor]":
-        """Processors rewriting conversation history before each request."""
-        return self._history_processors
-
-    @history_processors.setter
+    @LLMTaskSurfaceMixin.history_processors.setter
     def history_processors(self, value: "list[HistoryProcessor]") -> None:
         self._history_processors = value
-
-    @property
-    def stream_observers(self) -> "list[StreamObserver]":
-        """Callables seeing every event the run streams."""
-        return self._stream_observers
-
-    def append_stream_observer(self, *observer: "StreamObserver") -> None:
-        """Add observers after those already registered."""
-        self._stream_observers += list(observer)
-
-    def prepend_stream_observer(self, *observer: "StreamObserver") -> None:
-        """Add observers before those already registered."""
-        self._stream_observers[0:0] = observer
-
-    def set_stream_observers(self, observers: "list[StreamObserver]") -> None:
-        """Replace the stream observers with a copy of *observers*."""
-        self._stream_observers = list(observers)
-
-    def remove_stream_observer(self, observer: "StreamObserver") -> None:
-        """Drop *observer*. A no-op if it is not registered."""
-        if observer in self._stream_observers:
-            self._stream_observers.remove(observer)
 
     @property
     def model_attr(self) -> "ModelAttr":
@@ -506,14 +418,6 @@ class LLMTask(BaseTask):
         """The raw conversation-name attribute, unrendered."""
         return self._conversation_name
 
-    @property
-    def history_config(self) -> HistoryConfig:
-        """The history knobs as a `HistoryConfig`, recomputed on each read."""
-        return HistoryConfig(
-            history_manager=self._history_manager,
-            conversation_name=self._conversation_name,
-        )
-
     def get_history_manager(self, ctx: AnyContext) -> AnyHistoryManager:
         """The configured history manager, or a default file-backed one."""
         return self._history.get_history_manager(ctx)
@@ -571,34 +475,6 @@ class LLMTask(BaseTask):
     def post_process_output(self, output: object) -> object:
         """Strip terminal styling from a string result; pass anything else through."""
         return self._history.post_process_output(output)
-
-    @property
-    def model_getter(
-        self,
-    ) -> "Callable[[str | Model | None], str | Model | None] | None":
-        """Callable mapping the base model to the active one; runs before `model_renderer`."""
-        return self._model_getter
-
-    @model_getter.setter
-    def model_getter(
-        self, value: "Callable[[str | Model | None], str | Model | None] | None"
-    ) -> None:
-        """Replace the model-getter hook, or None to remove it."""
-        self._model_getter = require_model_hook(value, f"{self.name}.model_getter")
-
-    @property
-    def model_renderer(
-        self,
-    ) -> "Callable[[str | Model | None], str | Model | None] | None":
-        """Callable mapping the active model to the final one; runs after `model_getter`."""
-        return self._model_renderer
-
-    @model_renderer.setter
-    def model_renderer(
-        self, value: "Callable[[str | Model | None], str | Model | None] | None"
-    ) -> None:
-        """Replace the model-renderer hook, or None to remove it."""
-        self._model_renderer = require_model_hook(value, f"{self.name}.model_renderer")
 
     @property
     def llm_limiter(self) -> LLMLimiter:

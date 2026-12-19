@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from zrb.llm.capabilities.history_manager.any_history_manager import (
         AnyHistoryManager,
     )
-    from zrb.llm.engine.agent.types import ModelMessage
+    from zrb.llm.contracts.types import ModelMessage
 
 
 def copy_conversation(

@@ -49,11 +49,7 @@ class SubAgentManagerSearch:
                 for name in names:
                     self._add_agents_from_root(project_dir / name, search_dirs)
 
-        for plugin_path_str in CFG.LLM_PLUGIN_DIRS:
-            plugin_path = Path(plugin_path_str)
-            if plugin_path.exists() and plugin_path.is_dir():
-                for plugin_dir in scan_plugin_dirs(plugin_path):
-                    _append_if_dir(plugin_dir / "agents", search_dirs)
+        self._add_configured_plugin_dirs(search_dirs)
 
         for root_str in CFG.LLM_BASE_SEARCH_DIRS:
             self._add_agents_from_root(Path(root_str), search_dirs)
@@ -63,6 +59,13 @@ class SubAgentManagerSearch:
 
         search_dirs.append(Path(root_dir))
         return search_dirs
+
+    def _add_configured_plugin_dirs(self, search_dirs: list[str | Path]) -> None:
+        for plugin_path_str in CFG.LLM_PLUGIN_DIRS:
+            plugin_path = Path(plugin_path_str)
+            if plugin_path.exists() and plugin_path.is_dir():
+                for plugin_dir in scan_plugin_dirs(plugin_path):
+                    _append_if_dir(plugin_dir / "agents", search_dirs)
 
     def _add_agents_from_root(self, root: Path, search_dirs: list[str | Path]) -> None:
         """Append ``root/agents`` and any ``root/plugins/*/agents`` to *search_dirs*."""

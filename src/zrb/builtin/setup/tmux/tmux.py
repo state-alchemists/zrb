@@ -10,8 +10,8 @@ from zrb.builtin.group import setup_group
 from zrb.builtin.setup.common_input import package_manager_input, use_sudo_input
 from zrb.builtin.setup.config_file_helper import append_config_block_if_missing
 from zrb.builtin.setup.tmux.tmux_helper import (
-    check_inexist_tpm_dir,
     get_install_tmux_cmd,
+    is_tpm_dir_missing,
 )
 from zrb.context.any_context import AnyContext
 from zrb.input.str_input import StrInput
@@ -30,11 +30,11 @@ install_tmux = CmdTask(
 install_tpm = CmdTask(
     name="install-tpm",
     cmd="git clone https://github.com/tmux-plugins/tpm ~/.tmux/plugins/tpm",
-    # check_inexist_tpm_dir is typed (AnyContext) -> bool; the BoolAttr slot
+    # is_tpm_dir_missing is typed (AnyContext) -> bool; the BoolAttr slot
     # accepts (AnyContext | AnySharedContext) -> bool | None. AnyContext is the
     # narrower subclass, so the contravariant param trips pyright. Safe at run
     # time — the task layer always passes an AnyContext.
-    execute_condition=check_inexist_tpm_dir,
+    execute_condition=is_tpm_dir_missing,
 )
 
 

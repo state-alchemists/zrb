@@ -402,6 +402,40 @@ def _timeout_suggestion(
     )
 
 
+_OUTPUT_SUGGESTIONS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (
+        ("permission denied",),
+        "[SYSTEM SUGGESTION]: Permission denied. Look for a user-level "
+        "fix first: install to the user's prefix, use a non-privileged "
+        "port or path, or check the file's owner and group. Reaching for "
+        "sudo is a last resort, and only if it is actually available.",
+    ),
+    (
+        ("address already in use", "eaddrinuse"),
+        "[SYSTEM SUGGESTION]: A port is already in use. "
+        "Find the holder with 'lsof -i :<port>' or 'ss -tlnp | grep <port>' "
+        "before killing or choosing a different port.",
+    ),
+    (
+        ("command not found",),
+        "[SYSTEM SUGGESTION]: Command not found. "
+        "Check that the tool is installed and on PATH. "
+        "If using a virtualenv or nvm/pyenv, verify it is activated.",
+    ),
+    (
+        ("no module named", "modulenotfounderror"),
+        "[SYSTEM SUGGESTION]: Python module not found. "
+        "Verify the virtualenv is activated and run 'pip install <package>' if missing.",
+    ),
+    (
+        ("econnrefused", "connection refused"),
+        "[SYSTEM SUGGESTION]: Connection refused. "
+        "The target service may not be running. "
+        "Check with 'ps aux | grep <service>' or 'docker ps' before retrying.",
+    ),
+)
+
+
 def _suggest_next_step(
     command: str,
     stdout_str: str,
@@ -413,53 +447,23 @@ def _suggest_next_step(
     background_available: bool = True,
 ) -> str:
     """Map a recognizable failure shape to the next action worth taking."""
-    suggestion = ""
-    combined_output = (stdout_str + stderr_str).lower()
     if timed_out:
-        suggestion = _timeout_suggestion(
+        return _timeout_suggestion(
             timeout, flooded, total_chars, background_available=background_available
         )
-    elif "lock" in combined_output and (
-        "apt" in command or "brew" in command or "dpkg" in command
+    combined_output = (stdout_str + stderr_str).lower()
+    if "lock" in combined_output and any(
+        tool in command for tool in ("apt", "brew", "dpkg")
     ):
-        suggestion = (
+        return (
             "[SYSTEM SUGGESTION]: A package manager lock was detected. "
             "Another installation process might be running. "
             "Do NOT force kill it immediately. Wait a moment and check running processes."
         )
-    elif "permission denied" in combined_output:
-        suggestion = (
-            "[SYSTEM SUGGESTION]: Permission denied. Look for a user-level "
-            "fix first: install to the user's prefix, use a non-privileged "
-            "port or path, or check the file's owner and group. Reaching for "
-            "sudo is a last resort, and only if it is actually available."
-        )
-    elif "address already in use" in combined_output or "eaddrinuse" in combined_output:
-        suggestion = (
-            "[SYSTEM SUGGESTION]: A port is already in use. "
-            "Find the holder with 'lsof -i :<port>' or 'ss -tlnp | grep <port>' "
-            "before killing or choosing a different port."
-        )
-    elif "command not found" in combined_output:
-        suggestion = (
-            "[SYSTEM SUGGESTION]: Command not found. "
-            "Check that the tool is installed and on PATH. "
-            "If using a virtualenv or nvm/pyenv, verify it is activated."
-        )
-    elif (
-        "no module named" in combined_output or "modulenotfounderror" in combined_output
-    ):
-        suggestion = (
-            "[SYSTEM SUGGESTION]: Python module not found. "
-            "Verify the virtualenv is activated and run 'pip install <package>' if missing."
-        )
-    elif "econnrefused" in combined_output or "connection refused" in combined_output:
-        suggestion = (
-            "[SYSTEM SUGGESTION]: Connection refused. "
-            "The target service may not be running. "
-            "Check with 'ps aux | grep <service>' or 'docker ps' before retrying."
-        )
-    return suggestion
+    for markers, message in _OUTPUT_SUGGESTIONS:
+        if any(marker in combined_output for marker in markers):
+            return message
+    return ""
 
 
 def _dump_full_output(

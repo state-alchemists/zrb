@@ -224,7 +224,7 @@ class Session(AnySession):
         self._coros = [
             existing_coro
             for existing_coro in self._coros
-            if not self._reap_finished_coro(existing_coro)
+            if not self._has_reaped_finished_coro(existing_coro)
         ]
 
     async def wait_deferred(self):
@@ -248,7 +248,7 @@ class Session(AnySession):
             yield from t.fallbacks
             yield from t.upstreams
 
-        def _enter(t: AnyTask) -> bool:
+        def _is_task_entered(t: AnyTask) -> bool:
             if id(t) in done:
                 return False
             if id(t) in path:
@@ -259,7 +259,7 @@ class Session(AnySession):
             path.add(id(t))
             return True
 
-        if not _enter(task):
+        if not _is_task_entered(task):
             return
         stack = [(task, iter(_children(task)))]
         while stack:
@@ -278,7 +278,7 @@ class Session(AnySession):
                 path.discard(id(parent))
                 stack.pop()
                 continue
-            if not _enter(child):
+            if not _is_task_entered(child):
                 continue
             stack.append((child, iter(_children(child))))
 
@@ -409,7 +409,7 @@ class Session(AnySession):
         """Normalize a coro-or-task into a scheduled Task."""
         return coro if isinstance(coro, asyncio.Task) else asyncio.create_task(coro)
 
-    def _reap_finished_coro(self, coro: asyncio.Task[Any]) -> bool:
+    def _has_reaped_finished_coro(self, coro: asyncio.Task[Any]) -> bool:
         """Return True when *coro* is done, logging its exception if any.
 
         Reading the exception avoids "Task exception was never retrieved".

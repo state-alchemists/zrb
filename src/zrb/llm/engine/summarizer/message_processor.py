@@ -27,7 +27,7 @@ from zrb.util.cli.style import stylize_warning
 
 if TYPE_CHECKING:
     from zrb.llm.contracts.config.limiter import LLMLimiter
-    from zrb.llm.engine.agent.types import ModelMessage
+    from zrb.llm.contracts.types import ModelMessage
 else:
     ModelMessage = Any
 
@@ -57,7 +57,7 @@ async def process_message_for_summarization(
     pass them.
     """
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import ModelRequest, ToolReturnPart
+    from zrb.llm.contracts.types import ModelRequest, ToolReturnPart
 
     if not isinstance(msg, ModelRequest):
         return msg
@@ -102,7 +102,7 @@ async def process_tool_return_part(
     the tool and the next reader, and the paraphrase is what drifts.
     """
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import ToolApproved, ToolDenied
+    from zrb.llm.contracts.types import ToolApproved, ToolDenied
 
     original_content = getattr(part, "content", None)
     if original_content is None:

@@ -6,7 +6,7 @@ running turn as soon as that turn reaches a safe checkpoint (the start of its
 next model request), so an instruction given mid-turn is read without waiting
 for the turn to end; an entry the user is editing, and one younger than
 `EARLY_DELIVERY_GRACE_SECONDS`, is left until the next checkpoint so Up Arrow
-can still catch it (ADR-0071). `Ctrl+G` (`send_queued_messages_now`)
+can still catch it (ADR-0076). `Ctrl+G` (`send_queued_messages_now`)
 skips both waits, for a user who wants the words in now.
 
 Entries are mutable and `run` reads `entry.text` at execution time, so
@@ -39,7 +39,7 @@ from zrb.llm.presentation.ui.base.user_echo import (
 )
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import UserContent
+    from zrb.llm.contracts.types import UserContent
 
 
 EARLY_DELIVERY_GRACE_SECONDS = 1.0

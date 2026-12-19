@@ -31,15 +31,15 @@ A sub-agent is a second agent the main agent hands a piece of work to: a researc
 
 ### Principles
 
-1. **A delegation is a tight brief to a fresh mind.** The parent sends a structured envelope: deliverable, non-goals, task, context, and a self-check before returning. The child starts with an empty history and returns one result. Fan-out is a parameter of the same tool, not a separate one. → [ADR-0061](../../adr/adr-0061.md)
+1. **A delegation is a tight brief to a fresh mind.** The parent sends a structured envelope: deliverable, non-goals, task, context, and a self-check before returning. The child starts with an empty history and returns one result. Fan-out is a parameter of the same tool, not a separate one. → [ADR-0066](../../adr/adr-0066.md)
 
-2. **A child never exceeds its parent, even later.** While the parent's run is active, the child inherits its permission policy, sandbox, approval channel and hooks through the ambient context. A follow-up that runs after the parent's run is over uses the authority captured when the delegation started, never whatever is ambient at that later moment. → [ADR-0062](../../adr/adr-0062.md)
+2. **A child never exceeds its parent, even later.** While the parent's run is active, the child inherits its permission policy, sandbox, approval channel and hooks through the ambient context. A follow-up that runs after the parent's run is over uses the authority captured when the delegation started, never whatever is ambient at that later moment. → [ADR-0067](../../adr/adr-0067.md)
 
-3. **Concurrent children share one screen through a buffer.** Each child writes to its own buffered view, and its approval requests queue behind the parent UI's current prompt. Output appears at flush, approval and completion points rather than strictly live. → [ADR-0063](../../adr/adr-0063.md)
+3. **Concurrent children share one screen through a buffer.** Each child writes to its own buffered view, and its approval requests queue behind the parent UI's current prompt. Output appears at flush, approval and completion points rather than strictly live. → [ADR-0067](../../adr/adr-0067.md)
 
-4. **A child's file observations are its own.** Each delegation runs under its own run scope, so a read the parent or a sibling made never counts as this child having read the file before overwriting it. → [ADR-0077](../../adr/adr-0077.md)
+4. **A child's file observations are its own.** Each delegation runs under its own run scope, so a read the parent or a sibling made never counts as this child having read the file before overwriting it. → [ADR-0059](../../adr/adr-0059.md)
 
-5. **Every finished delegation leaves a transcript.** The child's history is saved under a derived name, apart from main conversations and pruned by count. It can be listed and resumed as that sub-agent, not as the main agent. → [ADR-0076](../../adr/adr-0076.md)
+5. **Every finished delegation leaves a transcript.** The child's history is saved under a derived name, apart from main conversations and pruned by count. It can be listed and resumed as that sub-agent, not as the main agent. → [ADR-0068](../../adr/adr-0068.md)
 
 ### Invariants
 
@@ -128,9 +128,9 @@ sequenceDiagram
     end
 ```
 
-**Agents messaging each other.** The same registry carries agent-originated messages (ADR-0096). `SendMessageToSubagent` steers into a running child or continues an idle one; `SendMessageToParent` submits to the parent UI's queue, where the running turn takes ready entries at its next model-request checkpoint (ADR-0071). Each message starts with a header naming its sender. A child's message reaches the parent mid-run only with background delegation; under synchronous `DelegateToAgent` the parent is blocked, so it arrives in the parent's next turn.
+**Agents messaging each other.** The same registry carries agent-originated messages (ADR-0068). `SendMessageToSubagent` steers into a running child or continues an idle one; `SendMessageToParent` submits to the parent UI's queue, where the running turn takes ready entries at its next model-request checkpoint (ADR-0076). Each message starts with a header naming its sender. A child's message reaches the parent mid-run only with background delegation; under synchronous `DelegateToAgent` the parent is blocked, so it arrives in the parent's next turn.
 
-**After a restart.** `/load <conversation>` re-registers that conversation's saved child transcripts as idle sessions (ADR-0097). They carry no `AuthoritySnapshot`, so a continuation runs under the permissions in force when it starts. Restore resolves agents through the default `sub_agent_manager`, so a transcript from a delegation made with a custom `SubAgentManager` is not restored. A restored session shows its agent name and no topic title. Transcripts are named after the conversation's key (its generated name without the topic added by auto-naming), so renaming a conversation does not move them.
+**After a restart.** `/load <conversation>` re-registers that conversation's saved child transcripts as idle sessions (ADR-0045). They carry no `AuthoritySnapshot`, so a continuation runs under the permissions in force when it starts. Restore resolves agents through the default `sub_agent_manager`, so a transcript from a delegation made with a custom `SubAgentManager` is not restored. A restored session shows its agent name and no topic title. Transcripts are named after the conversation's key (its generated name without the topic added by auto-naming), so renaming a conversation does not move them.
 
 ### Variations
 

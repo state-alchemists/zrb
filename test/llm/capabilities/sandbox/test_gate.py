@@ -238,7 +238,7 @@ async def test_gate_blocks_escape_when_disallowed(tmp_path):
 
 @pytest.mark.asyncio
 async def test_gate_checks_exit_worktree_path(tmp_path, outside_root):
-    """ExitWorktree's `worktree_path` arg is write-checked (ADR-0058)."""
+    """ExitWorktree's `worktree_path` arg is write-checked (ADR-0064)."""
     from zrb.llm.engine.agent.common import create_safe_wrapper
 
     def exit_worktree(worktree_path: str = "", keep_branch: bool = False):
@@ -342,7 +342,7 @@ async def test_gate_move_checks_src_and_dst(tmp_path, outside_root):
     assert allowed.return_value == "moved"
 
 
-# --- gate via explicit ctx.deps (ADR-0062) -----------------------------------
+# --- gate via explicit ctx.deps (ADR-0067) -----------------------------------
 
 
 class _SessionUI:

@@ -62,7 +62,7 @@ class BaseTaskExecution:
             if not session.is_allowed_to_run(task):
                 ctx.log_info("Not allowed to run")
                 return
-            if not self.check_execute_condition(session):
+            if not self.should_execute_task(session):
                 ctx.log_info("Marked as skipped (condition false)")
                 session.get_task_status(task).mark_as_skipped()
                 # Explicit successors are skipped, never run, exactly as the
@@ -75,7 +75,7 @@ class BaseTaskExecution:
         finally:
             current_ctx.reset(token)
 
-    def check_execute_condition(self, session: AnySession) -> bool:
+    def should_execute_task(self, session: AnySession) -> bool:
         """Evaluate the task's execute_condition."""
         task = self._task
         return get_bool_attr(task.get_ctx(session), task.execute_condition, True)

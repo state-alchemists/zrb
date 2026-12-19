@@ -41,7 +41,7 @@ from zrb.llm.engine.agent import tool_seed  # noqa: F401
 
 if TYPE_CHECKING:
     from zrb.context.any_context import AnyContext
-    from zrb.llm.engine.agent.types import Tool
+    from zrb.llm.contracts.types import Tool
 
 
 @runtime_checkable

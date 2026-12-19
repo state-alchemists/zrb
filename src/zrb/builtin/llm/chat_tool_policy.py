@@ -30,7 +30,7 @@ def is_path_inside_active_worktree(args: dict[str, object]) -> bool:
     path = args.get("path")
     if not worktree or not isinstance(path, str) or not path:
         return False
-    return path_inside_parent(path, worktree)
+    return is_path_inside_parent(path, worktree)
 
 
 def approve_if_path_inside_notes_dir(args: dict[str, Any]) -> bool:
@@ -49,7 +49,7 @@ def is_path_inside_notes_outside_memory(args: dict[str, object]) -> bool:
     if not approve_if_path_inside_notes_dir(args):
         return False
     path = args.get("path")
-    return path is None or not path_inside_parent(str(path), CFG.LLM_MEMORY_DIR)
+    return path is None or not is_path_inside_parent(str(path), CFG.LLM_MEMORY_DIR)
 
 
 def approve_if_mv_inside_notes_dir(args: dict[str, Any]) -> bool:
@@ -59,19 +59,19 @@ def approve_if_mv_inside_notes_dir(args: dict[str, Any]) -> bool:
     if src is None or dst is None:
         return False
     ends = (str(src), str(dst))
-    if not all(path_inside_parent(end, CFG.LLM_NOTES_DIR) for end in ends):
+    if not all(is_path_inside_parent(end, CFG.LLM_NOTES_DIR) for end in ends):
         return False
-    return not any(path_inside_parent(end, CFG.LLM_MEMORY_DIR) for end in ends)
+    return not any(is_path_inside_parent(end, CFG.LLM_MEMORY_DIR) for end in ends)
 
 
 def approve_if_path_inside_parent(args: dict[str, Any], parent_path: str) -> bool:
     path = args.get("path")
     if path is not None:
-        return path_inside_parent(str(path), parent_path)
+        return is_path_inside_parent(str(path), parent_path)
     return True
 
 
-def path_inside_parent(path: str, parent_path: str) -> bool:
+def is_path_inside_parent(path: str, parent_path: str) -> bool:
     """Whether *path* is *parent_path* or sits below it, symlinks resolved.
 
     Resolved, because otherwise the answer is about the string: a symlink in the
@@ -90,10 +90,10 @@ def path_inside_parent(path: str, parent_path: str) -> bool:
         return False
 
 
-def path_inside_any_parent(path: str, parent_paths: list[str]) -> bool:
+def is_path_inside_any_parent(path: str, parent_paths: list[str]) -> bool:
     """Check if *path* is inside any of the given *parent_paths*."""
     for parent in parent_paths:
-        if path_inside_parent(path, parent):
+        if is_path_inside_parent(path, parent):
             return True
     return False
 
@@ -110,10 +110,10 @@ def approve_if_path_inside_skill_or_plugin_dir(args: dict[str, Any]) -> bool:
     abs_path = os.path.abspath(os.path.expanduser(str(path)))
     # Resolved skill search directories (builtin + home + project + extras)
     for search_dir in skill_manager.search_dirs:
-        if path_inside_parent(abs_path, str(search_dir)):
+        if is_path_inside_parent(abs_path, str(search_dir)):
             return True
     # Explicit plugin directories (both env-var and programmatically set)
-    if path_inside_any_parent(abs_path, list(CFG.LLM_PLUGIN_DIRS)):
+    if is_path_inside_any_parent(abs_path, list(CFG.LLM_PLUGIN_DIRS)):
         return True
     return False
 

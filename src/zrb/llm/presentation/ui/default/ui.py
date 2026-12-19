@@ -65,7 +65,7 @@ if TYPE_CHECKING:
     from prompt_toolkit.widgets import TextArea
     from rich.theme import Theme
 
-    from zrb.llm.engine.agent.types import Model, UserContent
+    from zrb.llm.contracts.types import Model, UserContent
     from zrb.llm.orchestration.task.llm_task import LLMTask
     from zrb.llm.presentation.ui.base.message_queue import QueuedMessage
     from zrb.task.any_task import AnyTask
@@ -638,8 +638,6 @@ class UI(BaseUI, AnyUIDisplay):
 
     def begin_choice(self, spec: Any) -> None:
         self._selection.begin_choice(spec)
-
-    # --- `/btw`: the side-question panel -------------------------------------
 
     @property
     def is_side_question_active(self) -> bool:

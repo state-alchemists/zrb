@@ -150,3 +150,7 @@ The table above compares architecture, not results, and "which agent is better a
 - Next: [Programming the Agent](programming-the-agent.md) — tools, hooks, dynamic prompts
 - Related: [Claude Code Compatibility](claude-compatibility.md) — reusing your existing assets
 - Related: [Programming the Prompt](programming-the-prompt.md) — overriding the system prompt section by section
+
+---
+
+🔖 [Documentation Home](../README.md) > [LLM](./) > Harness Comparison

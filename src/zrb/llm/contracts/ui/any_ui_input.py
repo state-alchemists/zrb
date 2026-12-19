@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from zrb.llm.contracts.shared.input_source import InputProvenance
+    from zrb.llm.contracts.types import UserContent
     from zrb.llm.contracts.util.delivery_report import DeliveryReport
-    from zrb.llm.engine.agent.types import UserContent
 
 
 class AnyUIInput(ABC):
@@ -104,7 +104,7 @@ class AnyUIInput(ABC):
 
         A word spoken before that moment is not an answer to that prompt, so a
         "yes" said to nothing never approves a tool call that showed up while
-        the words were still being recorded (ADR-0069)."""
+        the words were still being recorded (ADR-0082)."""
 
     @abstractmethod
     def is_prompt_answered_since(self, asked_at: float) -> bool:

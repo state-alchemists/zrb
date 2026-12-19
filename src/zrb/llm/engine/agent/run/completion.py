@@ -9,7 +9,10 @@ from typing import TYPE_CHECKING, Any
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
-from zrb.llm.capabilities.hook.turn_evidence import turn_changed_paths, turn_wrote_files
+from zrb.llm.capabilities.hook.turn_evidence import (
+    has_turn_written_files,
+    turn_changed_paths,
+)
 from zrb.llm.contracts.shared.agent_state import (
     AnyToolConfirmation,
     current_answer_presenter,
@@ -49,11 +52,11 @@ from zrb.llm.engine.agent.run.turn_cursor import TurnCursor
 if TYPE_CHECKING:
 
     from zrb.llm.capabilities.approval.any_approval_channel import AnyApprovalChannel
+    from zrb.llm.contracts.types import RunUsage
     from zrb.llm.engine.agent.run.typing_aliases import (
         History,
         PrintFn,
     )
-    from zrb.llm.engine.agent.types import RunUsage
     from zrb.llm.presentation.ui.any_ui import AnyUI
 
     # What a run hands back: the model's output (typed by the agent's own
@@ -196,7 +199,7 @@ def _commit_executed_deferred_results(
     cursor.results = None
 
 
-async def _resolve_deferred_requests(
+async def _has_resolved_deferred_requests(
     cursor: TurnCursor,
     effective_tool_confirmation: AnyToolConfirmation,
     effective_ui: AnyUI | None,
@@ -322,7 +325,7 @@ async def _finish_turn(
     hook runs one more turn. Manual interrupts never reach here (the TUI fires
     its own Stop). Returns `(output, history)`, or `None` for another round.
     """
-    wrote_files = turn_wrote_files(cursor.accumulated)
+    wrote_files = has_turn_written_files(cursor.accumulated)
     # Before the hooks, not after: they run inside the run, so the caller's
     # append happens only once every one of them has finished. A Stop judge
     # reading the turn for forty seconds otherwise holds the answer off the
@@ -348,7 +351,7 @@ async def _finish_turn(
             "turn_id": cursor.turn_id,
             # The turn's last request and its answer, for a judge or reviewer to
             # fork from the provider's cache instead of rereading the turn as
-            # text (ADR-0116). `None` when no request was answered.
+            # text (ADR-0042). `None` when no request was answered.
             "last_request": cursor.last_request,
             "turn_started_at": cursor.started_at.isoformat(),
             # Read here, where the turn ends, rather than by whoever reads the payload:

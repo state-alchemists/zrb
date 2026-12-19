@@ -28,9 +28,9 @@ import subprocess
 import sys
 import tempfile
 import uuid
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
-from typing import Any, NamedTuple
+from typing import NamedTuple
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.snapshot.command import (
@@ -39,6 +39,18 @@ from zrb.llm.capabilities.snapshot.command import (
     get_git_output,
     run_git_binary,
     run_git_command,
+)
+from zrb.llm.capabilities.snapshot.git_plumbing import (
+    has_valid_head,
+    is_repository,
+    parse_index_entries,
+    parse_tree_entries,
+    parse_tree_paths,
+    plain_path,
+    remove_if_present,
+    remove_read_only,
+    write_if_changed,
+    write_lf_file,
 )
 from zrb.llm.capabilities.snapshot.listing import (
     DEFAULT_IGNORE_DIRS,
@@ -187,11 +199,11 @@ class SnapshotStore:
             return
         try:
             if sys.version_info >= (3, 12):
-                shutil.rmtree(self._git_dir, onexc=_remove_read_only)
+                shutil.rmtree(self._git_dir, onexc=remove_read_only)
             else:
                 shutil.rmtree(
                     self._git_dir,
-                    onerror=lambda fn, path, info: _remove_read_only(fn, path, info[1]),
+                    onerror=lambda fn, path, info: remove_read_only(fn, path, info[1]),
                 )
         except OSError:
             pass  # whatever is left is reported below
@@ -216,7 +228,7 @@ class SnapshotStore:
         # Only when it differs, and by rename: another process's snapshot may be
         # hashing under these rules right now, and an attributes file seen
         # empty mid-rewrite would let the project's filters (git-lfs) in.
-        _write_if_changed(os.path.join(info, "attributes"), _BYTE_EXACT_ATTRIBUTES)
+        write_if_changed(os.path.join(info, "attributes"), _BYTE_EXACT_ATTRIBUTES)
         self._initialized = True
 
     def snapshot(self, deadline: float | None = None) -> Snapshot:
@@ -256,7 +268,7 @@ class SnapshotStore:
         with self._operation_index(from_cache=True) as index:
             listing, unreadable = self._index_directory(index, deadline)
             before = self.git(["write-tree"], index=index, deadline=deadline).strip()
-            current = _index_entries(
+            current = parse_index_entries(
                 self.git(["ls-files", "--stage", "-z"], index=index, deadline=deadline)
             )
             plan = plan_restore(
@@ -348,10 +360,10 @@ class SnapshotStore:
             ["diff", "--name-only", "-z", "--no-renames", fork], where, deadline
         )
         changed_paths = {path for path in changed.split("\0") if path}
-        forked = _tree_entries(
+        forked = parse_tree_entries(
             get_git_output(["ls-tree", "-r", "-z", fork], where, deadline)
         )
-        current = _tree_entries(
+        current = parse_tree_entries(
             self.git(
                 ["ls-tree", "-r", "-z", after.tree, "--", repository],
                 deadline=deadline,
@@ -433,16 +445,16 @@ class SnapshotStore:
         os.makedirs(self._git_dir, mode=0o700, exist_ok=True)
         if is_repository(self._git_dir):
             return
-        if not _has_head(self._git_dir):
+        if not has_valid_head(self._git_dir):
             # `git init` leaves a HEAD it finds in place, so a half-written one
             # has to go before git can write a whole one.
-            _remove_if_present(os.path.join(self._git_dir, "HEAD"))
+            remove_if_present(os.path.join(self._git_dir, "HEAD"))
         get_git_output(["init", "-q", "--bare", self._git_dir], None, deadline)
         if not is_repository(self._git_dir):
             raise SnapshotError(f"git init left {self._git_dir} unusable")
 
     def _list_tree(self, treeish: str, deadline: float | None) -> list[str]:
-        return _tree_paths(
+        return parse_tree_paths(
             self.git(["ls-tree", "-r", "-z", "--name-only", treeish], deadline=deadline)
         )
 
@@ -549,7 +561,7 @@ class SnapshotStore:
                     logger.debug(f"Could not update the snapshot index cache: {e}")
         finally:
             for leftover in (index, f"{index}.lock"):
-                _remove_if_present(leftover)
+                remove_if_present(leftover)
 
     def _index_directory(
         self, index: str, deadline: float | None
@@ -681,7 +693,7 @@ class SnapshotStore:
             if path not in known:
                 known.append(path)
         os.makedirs(os.path.dirname(alternates), exist_ok=True)
-        _write(alternates, "".join(f"{path}\n" for path in known))
+        write_lf_file(alternates, "".join(f"{path}\n" for path in known))
 
     def _edit_tree(
         self,
@@ -711,122 +723,14 @@ class SnapshotStore:
             return self.git(["write-tree"], index=index, deadline=deadline).strip()
 
 
-def is_repository(git_dir: str) -> bool:
-    """Whether git would accept *git_dir* as a repository: the pieces its own
-    `is_git_directory()` insists on — a HEAD that names a branch or an object,
-    and the `objects` and `refs` directories. A directory holding only some of
-    them is one a killed setup left behind."""
-    return (
-        _has_head(git_dir)
-        and os.path.isdir(os.path.join(git_dir, "objects"))
-        and os.path.isdir(os.path.join(git_dir, "refs"))
-    )
-
-
-def plain_path(path: str) -> str:
-    """*path* without the Windows verbatim prefix, which names the same file as
-    the plain path but is a different string.
-
-    `realpath` returns the prefixed form for a directory that does not exist
-    yet, in one branch of its own — when the path appears between two of its
-    calls, which is what processes racing to create one store do. Two
-    spellings of one store are two lock files, two `--git-dir`s, and a process
-    that names the store differently from the rest. Git takes either form;
-    sharing a lock and a name needs one."""
-    if path.startswith(_VERBATIM_UNC_PREFIX):
-        return "\\\\" + path[len(_VERBATIM_UNC_PREFIX) :]
-    if path.startswith(_VERBATIM_PREFIX):
-        return path[len(_VERBATIM_PREFIX) :]
-    return path
-
-
-def _tree_entries(listing: str) -> dict[str, tuple[str, str]]:
-    """`ls-tree -r -z` output as `{path: (mode, sha)}`."""
-    entries: dict[str, tuple[str, str]] = {}
-    for line in listing.split("\0"):
-        meta, _, path = line.partition("\t")
-        if path:
-            mode, _, sha = meta.split(" ")
-            entries[path] = (mode, sha)
-    return entries
-
-
-def _tree_paths(listing: str) -> list[str]:
-    """`ls-tree -r -z --name-only` output as a list of paths."""
-    return [path for path in listing.split("\0") if path]
-
-
-def _index_entries(listing: str) -> dict[str, tuple[str, str]]:
-    """`ls-files --stage -z` output as `{path: (mode, sha)}`."""
-    entries: dict[str, tuple[str, str]] = {}
-    for line in listing.split("\0"):
-        meta, _, path = line.partition("\t")
-        if path:
-            mode, sha, _ = meta.split(" ")
-            entries[path] = (mode, sha)
-    return entries
-
-
-def _remove_read_only(fn: Callable[[str], Any], path: str, exc: Any) -> None:
-    """`rmtree` error handler: a path already gone — another cleanup won the
-    race — is done; a refused removal is retried once the path is writable;
-    what still fails is left in place for `delete` to report."""
-    if isinstance(exc, FileNotFoundError):
-        return
-    try:
-        os.chmod(path, stat.S_IWRITE)
-        fn(path)
-    except OSError:
-        pass
-
-
-def _remove_if_present(path: str) -> None:
-    try:
-        os.remove(path)
-    except FileNotFoundError:
-        pass  # never made, or removed already: gone either way
-
-
-def _has_head(git_dir: str) -> bool:
-    """Whether git would read *git_dir*'s HEAD: the branch it names, or the
-    object it points at — and not the empty or half-written file a killed
-    `git init` leaves behind."""
-    try:
-        with open(os.path.join(git_dir, "HEAD"), encoding="utf-8") as f:
-            head = f.readline().strip()
-    except (OSError, UnicodeDecodeError):
-        return False
-    if head.startswith(_HEAD_PREFIX):
-        return head[len(_HEAD_PREFIX) :].strip().startswith("refs/")
-    return len(head) in _OBJECT_ID_LENGTHS and all(c in _HEX for c in head)
-
-
-def _write(path: str, content: str) -> None:
-    # LF on Windows too: git reads an `alternates` line ending in `\r` as a
-    # path that does not exist.
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(content)
-
-
-def _write_if_changed(path: str, content: str) -> None:
-    """Give *path* *content*, atomically, unless it already has it."""
-    try:
-        with open(path, encoding="utf-8", newline="") as f:
-            if f.read() == content:
-                return
-    except OSError:
-        pass  # missing or unreadable: written below
-    temporary = f"{path}.{uuid.uuid4().hex}"
-    _write(temporary, content)
-    os.replace(temporary, path)
-
-
 def _read_from(store: SnapshotStore, other_git_dir: str) -> None:
     """Make *store* read *other_git_dir*'s objects, and start from a copy of
     its stat cache (with its timestamp: see `SnapshotStore._operation_index`)."""
     alternates = os.path.join(store.git_dir, "objects", "info", "alternates")
     os.makedirs(os.path.dirname(alternates), exist_ok=True)
-    _write(alternates, os.path.join(os.path.realpath(other_git_dir), "objects") + "\n")
+    write_lf_file(
+        alternates, os.path.join(os.path.realpath(other_git_dir), "objects") + "\n"
+    )
     other_index = os.path.join(other_git_dir, "index")
     if os.path.exists(other_index):
         shutil.copy2(other_index, store.index)

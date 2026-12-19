@@ -86,10 +86,10 @@ if TYPE_CHECKING:
 
 from zrb.llm.engine.agent.run.completion import (
     _finish_turn,
+    _has_resolved_deferred_requests,
     _record_run_usage,
     _recover_from_stream_error,
     _resolve_crash_history,
-    _resolve_deferred_requests,
     _retry_empty_completion,
 )
 from zrb.llm.engine.agent.run.turn_output import (
@@ -221,7 +221,7 @@ async def _execution_loop(
                 continue
 
             if isinstance(cursor.output, DeferredToolRequests):
-                if not await _resolve_deferred_requests(
+                if not await _has_resolved_deferred_requests(
                     cursor,
                     effective_tool_confirmation,
                     effective_ui,
@@ -462,7 +462,7 @@ def _create_event_stream_handler(
                 last_checkpoint_len = len(ctx.messages)
                 # A structurally complete history: the moment a message held in
                 # the queue can join this turn and be read by its next request
-                # (ADR-0071).
+                # (ADR-0076).
                 _deliver_queued_messages(effective_ui)
                 if checkpoint_writer is not None:
                     # Copy now: the source list keeps growing.

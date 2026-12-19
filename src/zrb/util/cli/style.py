@@ -277,7 +277,7 @@ _STYLE_NAME_MAP: dict[str, int] = {
 
 
 def stylize_muted(text: str) -> str:
-    cfg = _cfg()
+    cfg = _get_style_config()
     return stylize(
         text,
         color=_resolve_color(cfg.CLI_COLOR_MUTED),
@@ -294,7 +294,7 @@ def stylize_log(text: str) -> str:
 
 
 def stylize_warning(text: str) -> str:
-    cfg = _cfg()
+    cfg = _get_style_config()
     return stylize(
         text,
         color=_resolve_color(cfg.CLI_COLOR_WARNING),
@@ -303,7 +303,7 @@ def stylize_warning(text: str) -> str:
 
 
 def stylize_error(text: str) -> str:
-    cfg = _cfg()
+    cfg = _get_style_config()
     return stylize(
         text,
         color=_resolve_color(cfg.CLI_COLOR_ERROR),
@@ -312,7 +312,7 @@ def stylize_error(text: str) -> str:
 
 
 def stylize_success(text: str) -> str:
-    cfg = _cfg()
+    cfg = _get_style_config()
     return stylize(
         text,
         color=_resolve_color(cfg.CLI_COLOR_SUCCESS),
@@ -321,7 +321,7 @@ def stylize_success(text: str) -> str:
 
 
 def stylize_highlight(text: str) -> str:
-    cfg = _cfg()
+    cfg = _get_style_config()
     return stylize(
         text,
         color=_resolve_color(cfg.CLI_COLOR_HIGHLIGHT),
@@ -330,7 +330,7 @@ def stylize_highlight(text: str) -> str:
 
 
 def stylize_info(text: str) -> str:
-    cfg = _cfg()
+    cfg = _get_style_config()
     return stylize(
         text,
         color=_resolve_color(cfg.CLI_COLOR_INFO),
@@ -339,17 +339,17 @@ def stylize_info(text: str) -> str:
 
 
 def stylize_todo_project(text: str) -> str:
-    cfg = _cfg()
+    cfg = _get_style_config()
     return stylize(text, color=_resolve_color(cfg.CLI_COLOR_TODO_PROJECT))
 
 
 def stylize_todo_context(text: str) -> str:
-    cfg = _cfg()
+    cfg = _get_style_config()
     return stylize(text, color=_resolve_color(cfg.CLI_COLOR_TODO_CONTEXT))
 
 
 def stylize_todo_keyval(text: str) -> str:
-    cfg = _cfg()
+    cfg = _get_style_config()
     return stylize(text, color=_resolve_color(cfg.CLI_COLOR_TODO_KEYVAL))
 
 
@@ -368,7 +368,7 @@ def _resolve_style(name: str) -> int | None:
     return _STYLE_NAME_MAP.get(name.lower().strip()) if name else None
 
 
-def _cfg() -> "Config":
+def _get_style_config() -> "Config":
     # lazy: zrb internal (heavy via transitive — CFG composes 15 mixins)
     from zrb.config.config import CFG
 

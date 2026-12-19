@@ -295,7 +295,7 @@ async def test_interactive_exit_plan_mode_still_prompts():
 async def test_edited_approval_records_override_note_for_execution():
     """An approval channel that edits a call's args registers the change so
     `SafeToolsetWrapper.call_tool` can tell the model what actually ran
-    (override_registry, see docs/adr/adr-0078.md)."""
+    (override_registry, see docs/adr/adr-0065.md)."""
     from zrb.llm.capabilities.tool_call.override_registry import pop_override_note
 
     ui = MagicMock(spec=AnyUI)

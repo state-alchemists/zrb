@@ -33,15 +33,9 @@ if TYPE_CHECKING:
     from pydantic_ai import Agent
 
     from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
-    from zrb.llm.engine.agent.types import ModelMessage
+    from zrb.llm.contracts.types import ModelMessage
 else:
     ModelMessage = Any
-
-# Mirrors LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD's own default ratio
-# and its two-bound shape (`config/mixins/llm_content.py`'s
-# get_max_token_threshold(ratio, max_token_per_minute, max_token_per_request)):
-# the rate-limit budget caps the trigger, with the model's real context window
-# standing in for the model-blind request cap. The configured default adds a
 
 _MEMORY_OMITTED_NOTE = (
     "The memory block was left out of this summary to stay under the cap. Its "
@@ -273,61 +267,13 @@ async def _create_summary_parts(
     )
     if not summary_text.strip():
         return _FittedSummary(model_text="", carried_block="", archive_note="")
-    problem = _snapshot_problem(summary_text)
-    if problem:
-        # One ask, not a loop: a model handed the whole history and asked for a
-        # `<state_snapshot>` has already answered once without one, and the
-        # second read costs the same as the first. A reply that is malformed
-        # again is kept as it is — the summary below is still the only copy of
-        # what the messages said, and a history left over the budget fails the
-        # next request outright, which is worse than a thin snapshot.
-        #
-        # The second ask is an improvement, not a repair: a call that fails must
-        # leave the summary already in hand, exactly as it would have been before
-        # the retry existed. Losing the whole compaction to a second ask would
-        # make this guard worse than the fault it guards. `gather` returns the
-        # failure instead of raising it, so the recovery is a value rather than a
-        # broad `except Exception` — which ADR-0017 rules out and the swallowed
-        # excepts ratchet counts.
-        (rewritten,) = await asyncio.gather(
-            _rewrite_malformed_snapshot(
-                summary_text,
-                problem,
-                summarizer_agent,
-                llm_limiter,
-                conversational_token_threshold,
-                spent,
-            ),
-            return_exceptions=True,
-        )
-        if isinstance(rewritten, BaseException):
-            zrb_print(
-                stylize_error(
-                    f"  Snapshot rewrite failed, keeping the reply: {rewritten}"
-                ),
-                plain=True,
-            )
-            rewritten = ""
-        if rewritten and not _snapshot_problem(rewritten):
-            summary_text = rewritten
-            problem = ""
-    if problem:
-        # The caller archives the replaced messages, and that write can fail, so
-        # nothing here promises the archive holds them.
-        zrb_print(
-            stylize_warning(
-                f"  Warning: summary is not a usable <state_snapshot> — {problem}; "
-                "keeping it. The messages it replaces reach the verbatim archive "
-                "only if that write succeeds."
-            ),
-            plain=True,
-        )
-    # The block is measured and capped as it will be inserted: the framing zrb
-    # writes, the memory block and the archive pointer all count against the
-    # same cap, or the turn it lands in can run past it. The memory yields first,
-    # so the snapshot is not shrunk to make room for text zrb can leave out. The
-    # pointer's room is reserved here because the write that decides it happens
-    # only after the cap has approved the block.
+    summary_text = await _ensure_usable_snapshot(
+        summary_text,
+        summarizer_agent,
+        llm_limiter,
+        conversational_token_threshold,
+        spent,
+    )
     cap = summary_cap(conversational_token_threshold)
     carried_block = render_carried_context() or ""
     archive_note = render_archive_pointer(archive_path) if archive_path else ""
@@ -346,9 +292,6 @@ async def _create_summary_parts(
     )
     block = _render_summary_content(summary_text, carried_block, archive_note)
     if cap > 0 and llm_limiter.count_tokens(block) > cap:
-        # Nothing optional is left to drop, so the framing alone is over the cap.
-        # Replacing the history with a turn that breaks the cap would be the
-        # failure the cap exists to prevent, so the history stays as it is.
         zrb_print(
             stylize_warning(
                 f"  Warning: no summary block fits the {cap}-token cap, so the "
@@ -361,6 +304,46 @@ async def _create_summary_parts(
     return _FittedSummary(
         model_text=summary_text, carried_block=carried_block, archive_note=archive_note
     )
+
+
+async def _ensure_usable_snapshot(
+    summary_text: str,
+    summarizer_agent: "Agent[None, str]",
+    llm_limiter: "LLMLimiter",
+    conversational_token_threshold: int,
+    spent: "UsageTotals | None",
+) -> str:
+    problem = _snapshot_problem(summary_text)
+    if not problem:
+        return summary_text
+    (rewritten,) = await asyncio.gather(
+        _rewrite_malformed_snapshot(
+            summary_text,
+            problem,
+            summarizer_agent,
+            llm_limiter,
+            conversational_token_threshold,
+            spent,
+        ),
+        return_exceptions=True,
+    )
+    if isinstance(rewritten, BaseException):
+        zrb_print(
+            stylize_error(f"  Snapshot rewrite failed, keeping the reply: {rewritten}"),
+            plain=True,
+        )
+        rewritten = ""
+    if rewritten and not _snapshot_problem(rewritten):
+        return rewritten
+    zrb_print(
+        stylize_warning(
+            f"  Warning: summary is not a usable <state_snapshot> — {problem}; "
+            "keeping it. The messages it replaces reach the verbatim archive "
+            "only if that write succeeds."
+        ),
+        plain=True,
+    )
+    return summary_text
 
 
 def _fit_note_blocks(

@@ -150,7 +150,7 @@ class TestLLMTaskExecution:
 
         A bare task that only hands its callback over registers no capability
         map, so a deferred `Edit` is looked up as UNKNOWN and the later
-        `*:allow` answers for a write the user had gated (ADR-0113).
+        `*:allow` answers for a write the user had gated (ADR-0058).
         """
 
         def decision(tool_def=None, args=None):
@@ -404,7 +404,7 @@ class TestLLMTaskExecution:
 
 @pytest.mark.parametrize("task_class", [LLMTask, LLMChatTask])
 def test_stream_observer_surface_matches_and_copies_the_given_list(task_class):
-    """Both tasks expose the same stream-observer surface (ADR-0092), and
+    """Both tasks expose the same stream-observer surface (ADR-0073), and
     neither keeps a reference to the list `set_stream_observers` is handed."""
     task = task_class(name="t")
     first, second = MagicMock(), MagicMock()

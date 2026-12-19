@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from pydantic_ai.models import Model
 
     from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
-    from zrb.llm.engine.agent.types import ModelMessage
+    from zrb.llm.contracts.types import ModelMessage
 
 
 async def summarize_text_plain(
@@ -146,6 +146,50 @@ async def summarize_by_reading(
     return snapshot
 
 
+async def summarize_short_text(
+    text: str,
+    agent: Any,
+    limiter: LLMLimiter,
+    threshold: int,
+    spent: "UsageTotals | None" = None,
+) -> str:
+    try:
+        result = await _run_agent_with_retry(agent, text, spent)
+        summary = _as_text(getattr(result, "output", ""))
+        if limiter.count_tokens(summary) > threshold:
+            summary = limiter.truncate_text(summary, threshold)
+        return summary
+    except Exception as e:
+        zrb_print(stylize_error(f"  Error during summarization: {e}"), plain=True)
+        raise
+
+
+async def summarize_long_text(
+    text: str,
+    agent: Any,
+    limiter: LLMLimiter,
+    threshold: int,
+    depth: int = 0,
+    spent: "UsageTotals | None" = None,
+) -> str:
+    if depth > 5:
+        return limiter.truncate_text(text, threshold)
+    # Use 70% of threshold for chunks to leave room for consolidation
+    chunk_limit = max(1, int(threshold * 0.7))
+    summaries = await _summarize_chunks(text, agent, limiter, chunk_limit, spent)
+    if not summaries:
+        return "[No summary generated]"
+    if len(summaries) == 1:
+        final_summary = summaries[0]
+    else:
+        final_summary = await _consolidate(
+            summaries, text, agent, limiter, threshold, depth, spent
+        )
+    if limiter.count_tokens(final_summary) > threshold:
+        return limiter.truncate_text(final_summary, threshold)
+    return final_summary
+
+
 def _join_request(carried: str, chunk: "Sequence[str]") -> str:
     """The text one call sends: the prefix, the carried snapshot, the messages."""
     return _READING_PREFIX + "\n".join([carried, *chunk] if carried else chunk)
@@ -190,50 +234,6 @@ def _clip_middle(text: str, limiter: "LLMLimiter", cap: int) -> str:
     marker = _CLIP_MARKER.format(tokens=tokens - cap)
     keep = max(0, int(len(text) * cap / tokens * 0.9) - len(marker))
     return f"{text[: keep // 2]}\n{marker}\n{text[len(text) - keep // 2 :]}"
-
-
-async def summarize_short_text(
-    text: str,
-    agent: Any,
-    limiter: LLMLimiter,
-    threshold: int,
-    spent: "UsageTotals | None" = None,
-) -> str:
-    try:
-        result = await _run_agent_with_retry(agent, text, spent)
-        summary = _as_text(getattr(result, "output", ""))
-        if limiter.count_tokens(summary) > threshold:
-            summary = limiter.truncate_text(summary, threshold)
-        return summary
-    except Exception as e:
-        zrb_print(stylize_error(f"  Error during summarization: {e}"), plain=True)
-        raise
-
-
-async def summarize_long_text(
-    text: str,
-    agent: Any,
-    limiter: LLMLimiter,
-    threshold: int,
-    depth: int = 0,
-    spent: "UsageTotals | None" = None,
-) -> str:
-    if depth > 5:
-        return limiter.truncate_text(text, threshold)
-    # Use 70% of threshold for chunks to leave room for consolidation
-    chunk_limit = max(1, int(threshold * 0.7))
-    summaries = await _summarize_chunks(text, agent, limiter, chunk_limit, spent)
-    if not summaries:
-        return "[No summary generated]"
-    if len(summaries) == 1:
-        final_summary = summaries[0]
-    else:
-        final_summary = await _consolidate(
-            summaries, text, agent, limiter, threshold, depth, spent
-        )
-    if limiter.count_tokens(final_summary) > threshold:
-        return limiter.truncate_text(final_summary, threshold)
-    return final_summary
 
 
 async def _run_agent_with_retry(

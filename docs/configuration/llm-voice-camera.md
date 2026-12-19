@@ -132,7 +132,10 @@ The same reply is on screen while it is being read, so it can be answered before
 
 Older sessions and transcripts still hold `<spoken>…</spoken>` blocks. The screen reads them on replay, and a reply that arrived that way is still spoken from its block; new replies do not write the marker.
 
-While speech is on, the agent answers with three fields — `spoken`, the line for the ear; `body`, everything for the screen; and `emotion`, the voice's tone (`happy`, `sad`, `angry`, `surprised`, `relaxed` or `neutral`). A model that answers in plain prose instead is not rejected: the text is taken as the `body`, not generated again, and its opening is read in place of a `spoken` line. That is only possible where the shape cannot be asked for — the Ollama cloud tier, which accepts a forced tool call and ignores it — or where the model's own profile says a call cannot be forced; everywhere else the shape stands alone, because text in the answer spec would stop the request asking for it. The reply is drawn as the spoken line in a blockquote, a rule, then `body`, so a transcript keeps what was heard as well as what was shown. A forgotten close cannot happen because there is no marker and the detail is a separate field. The price is timing: the answer's line lives in the call's arguments, so it is said once the turn ends rather than as the model writes it — a sentence at a time then, so the caption moves with the voice — while the prose the model writes while it works ("Let me check the tests first.") is still heard before the call it introduces: it is held until that call proves the run kept it, so a draft the turn rejected is never read aloud once per retry. An empty `spoken` is silence, and only `body` is drawn. With speech off the agent keeps the ordinary text answer.
+While speech is on, the agent answers with three structured fields — `spoken` (for the ear), `body` (for the screen), and `emotion` (`happy`, `sad`, `angry`, `surprised`, `relaxed`, or `neutral`). On screen, `spoken` renders in a blockquote above a horizontal rule and `body`; an empty `spoken` stays silent and renders only `body`.
+
+- **Plain-prose fallback:** Where a structured output tool call cannot be forced (such as the Ollama cloud tier or a model profile that disallows forced calls), plain prose is accepted as `body` without re-generating and its opening is spoken instead.
+- **Timing:** Because `spoken` lives inside the final structured call's arguments, the final answer is spoken sentence-by-sentence once the turn finishes. Working prose spoken before a tool call ("Let me check the tests first.") is still heard once that call confirms the run kept it, preventing rejected drafts from repeating on retry. With speech off, the agent uses ordinary text replies.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
@@ -269,3 +272,7 @@ From a shell, the two phrase tables are JSON:
 ```bash
 export ZRB_LLM_SPEECH_PROGRESS_PHRASES='{"Read": "Membaca berkas.", "Shell": "Menjalankan perintah.", "*": "Memakai {tool}."}'
 ```
+
+---
+
+🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Voice and Camera

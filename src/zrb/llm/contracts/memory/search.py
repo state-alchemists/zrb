@@ -88,7 +88,7 @@ class Hit:
         return f"{name} — {self.claim}  [{self.path}]{suffix}"
 
 
-def is_about_the_subject(query: str, hit: Hit) -> bool:
+def is_matching_subject(query: str, hit: Hit) -> bool:
     """Whether *hit* names the subject in its id, claim or tags — not in its body.
 
     A body match says the subject is mentioned somewhere in the evidence, which
@@ -217,7 +217,7 @@ def _fact_score(
 ) -> int:
     """How well *fact* answers *wanted*, by where each word was found.
 
-    A word is matched whole, the same rule `is_about_the_subject` applies: a
+    A word is matched whole, the same rule `is_matching_subject` applies: a
     substring test would read `all` out of `small` and `Alloy`, so one common
     fragment would score every claim that contained it and bury the claim that is
     actually about the subject.

@@ -32,8 +32,8 @@ from zrb.util.contextvar_scope import scoped
 
 if TYPE_CHECKING:
     from zrb.llm.contracts.config.limiter import LLMLimiter
+    from zrb.llm.contracts.types import ModelMessage
     from zrb.llm.engine.agent.run.authority_snapshot import AuthoritySnapshot
-    from zrb.llm.engine.agent.types import ModelMessage
     from zrb.llm.presentation.ui.any_ui import AnyUI
 
 # The five settings a captured delegation carries, and the argument each one

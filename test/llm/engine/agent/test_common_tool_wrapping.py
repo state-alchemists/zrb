@@ -164,7 +164,7 @@ async def test_apply_tool_result_limit_survives_none_metadata():
             new_callable=AsyncMock,
             return_value=raw,
         ),
-        patch("zrb.llm.engine.agent.common.CFG") as mock_cfg,
+        patch("zrb.llm.engine.agent.tool_wrapper.CFG") as mock_cfg,
     ):
         mock_cfg.LLM_MAX_TOOL_RESULT_CHARS = 100
         res = await wrapped_ts.call_tool("external_tool", {}, None, None)
@@ -191,7 +191,7 @@ async def test_call_tool_skips_backstop_for_untouched_self_framed_result():
             new_callable=AsyncMock,
             return_value=self_framed,
         ),
-        patch("zrb.llm.engine.agent.common.CFG") as mock_cfg,
+        patch("zrb.llm.engine.agent.tool_wrapper.CFG") as mock_cfg,
     ):
         mock_cfg.LLM_MAX_TOOL_RESULT_CHARS = 10
         res = await wrapped_ts.call_tool("Read", {}, None, None)
@@ -227,7 +227,7 @@ async def test_call_tool_backstop_still_applies_to_hook_rewritten_output():
             new_callable=AsyncMock,
             return_value=self_framed,
         ),
-        patch("zrb.llm.engine.agent.common.CFG") as mock_cfg,
+        patch("zrb.llm.engine.agent.tool_wrapper.CFG") as mock_cfg,
     ):
         mock_cfg.LLM_MAX_TOOL_RESULT_CHARS = 100
         res = await wrapped_ts.call_tool("t", {}, None, None)

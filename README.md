@@ -20,11 +20,11 @@ The other half is why Zrb exists. A skill can *tell* an agent to run the tests b
   - [3. And sometimes you just want the one command](#3-and-sometimes-you-just-want-the-one-command)
   - [4. A fuller example: let the agent draw your codebase](#4-a-fuller-example-let-the-agent-draw-your-codebase)
 - [🔥 Why Zrb?](#-why-zrb)
-- [🖥️ Try the Web UI](#️-try-the-web-ui)
+- [💻 Try the Web UI](#-try-the-web-ui)
 - [🧩 Program Your AI Agent](#-program-your-ai-agent)
-- [⚙️ Installation & Configuration](#️-installation--configuration)
+- [🔧 Installation & Configuration](#-installation--configuration)
 - [🤝 CI/CD Integration](#-cicd-integration)
-- [🗺️ Documentation Directory](#️-documentation-directory)
+- [📚 Documentation Directory](#-documentation-directory)
 - [🎥 Demo Video](#-demo-video)
 - [💖 Support Zrb](#-support-zrb)
 - [🎉 Fun Fact](#-fun-fact)
@@ -198,7 +198,7 @@ Zrb asks for the directory and diagram name; press **Enter** to accept the defau
 
 ---
 
-## 🖥️ Try the Web UI
+## 💻 Try the Web UI
 
 ```bash
 zrb server start
@@ -256,7 +256,7 @@ fetch_ticket >> triage_with_llm >> route_to_team
 
 ---
 
-## ⚙️ Installation & Configuration
+## 🔧 Installation & Configuration
 
 -   **[Installation Guide](docs/installation/installation.md)**: `pip`, the `install.sh` script, Docker images, and Android (Termux/Proot).
 -   **[Environment Variables & Overrides](docs/configuration/env-vars.md)**: every general environment variable.
@@ -271,7 +271,7 @@ See the [CI/CD Integration Guide](docs/advanced-topics/ci-cd.md) for examples wi
 
 ---
 
-## 🗺️ Documentation Directory
+## 📚 Documentation Directory
 
 **[📚 The full documentation index](docs/README.md)** lists every page, grouped by what you came to do.
 

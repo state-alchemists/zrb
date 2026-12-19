@@ -78,3 +78,7 @@ All interval and delay values are in **milliseconds**.
 | `ZRB_LLM_UI_USAGE_RESUME_HISTORY_TOKENS` | How large the history must be, in tokens, for the line to appear. Below it, picking the thread back up costs little more than opening a new session. `0` or negative turns the line off. | `100000` |
 
 The estimate is an upper bound: it charges the whole history, so a provider still holding part of the prefix cached makes resuming cheaper than the line says.
+
+---
+
+🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Limits

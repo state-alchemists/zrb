@@ -4,7 +4,7 @@ A reply arrives twice: as text and read aloud. The text can be read and
 answered in seconds while the voice is still on its first paragraph, so a
 submission means the voice is describing a turn the user has already moved
 past. It is cut rather than allowed to finish — the same hush a barge-in does
-from the microphone, reached from the keyboard too (ADR-0091, revised).
+from the microphone, reached from the keyboard too (ADR-0083, revised).
 """
 
 from unittest.mock import MagicMock, patch

@@ -48,8 +48,8 @@ def test_a_term_matches_a_word_and_not_a_slice_of_one():
         updated="2026-11-03T10:00:00",
         score=1,
     )
-    assert search.is_about_the_subject("where is the api", wanted)
-    assert not search.is_about_the_subject("api", unrelated)
+    assert search.is_matching_subject("where is the api", wanted)
+    assert not search.is_matching_subject("api", unrelated)
 
 
 def test_the_ranker_matches_a_word_and_not_a_slice_of_one(store_dir):

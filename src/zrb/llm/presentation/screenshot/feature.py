@@ -27,7 +27,7 @@ from zrb.util.cli.style import stylize_error, stylize_muted
 
 if TYPE_CHECKING:
     from zrb.context.any_context import AnyContext
-    from zrb.llm.engine.agent.types import BinaryContent, ToolFuncEither
+    from zrb.llm.contracts.types import BinaryContent, ToolFuncEither
     from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand
     from zrb.llm.orchestration.task.chat.task import LLMChatTask
     from zrb.llm.presentation.ui.base.ui import BaseUI
@@ -173,8 +173,8 @@ async def capture_screenshot(
 ) -> "BinaryContent | None":
     """A screenshot of *display*, scaled for a model, or ``None`` when the
     capture failed or the image is too large to decode safely."""
-    # lazy: heavy transitive (pydantic_ai) via zrb.llm.engine.agent.types
-    from zrb.llm.engine.agent.types import BinaryContent
+    # lazy: heavy transitive (pydantic_ai) via zrb.llm.contracts.types
+    from zrb.llm.contracts.types import BinaryContent
 
     image_bytes = await backend.capture(display)
     if image_bytes is None:

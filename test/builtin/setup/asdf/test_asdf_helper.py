@@ -7,8 +7,8 @@ from unittest.mock import MagicMock, patch
 from zrb.builtin.setup.asdf.asdf_helper import (
     append_asdf_ps_config,
     append_asdf_sh_config,
-    check_inexist_asdf_dir,
     get_install_prerequisites_cmd,
+    is_asdf_dir_missing,
 )
 
 
@@ -73,7 +73,7 @@ def test_check_inexist_asdf_dir_exists():
     with patch.dict(os.environ, {"HOME": "/tmp"}):
         with patch("os.path.isdir", return_value=True):
             ctx = MagicMock()
-            result = check_inexist_asdf_dir(ctx)
+            result = is_asdf_dir_missing(ctx)
             assert result is False
 
 
@@ -82,7 +82,7 @@ def test_check_inexist_asdf_dir_not_exists():
     with patch.dict(os.environ, {"HOME": "/tmp"}):
         with patch("os.path.isdir", return_value=False):
             ctx = MagicMock()
-            result = check_inexist_asdf_dir(ctx)
+            result = is_asdf_dir_missing(ctx)
             assert result is True
 
 

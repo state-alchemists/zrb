@@ -31,13 +31,13 @@ A skill is a markdown (or Python) file of domain method the agent loads only whe
 
 ### Principles
 
-1. **Skills and agents are discovered from directories.** Home, project, plugin and built-in directories are scanned at run time, using Claude Code's layout, so one library serves both tools. A skill registered in code survives every rescan and wins a name collision with one found on disk. → [ADR-0048](../../adr/adr-0048.md)
+1. **Skills and agents are discovered from directories.** Home, project, plugin and built-in directories are scanned at run time, using Claude Code's layout, so one library serves both tools. A skill registered in code survives every rescan and wins a name collision with one found on disk. → [ADR-0051](../../adr/adr-0051.md)
 
-2. **The catalogue comes from the live scan, and is capped.** The prompt lists the skills the scan found, up to a configured limit; the rest stay reachable through `SearchSkill`. Activation returns the skill's body, its directory and its companion files, only when the model asks. → [ADR-0049](../../adr/adr-0049.md)
+2. **The catalogue comes from the live scan, and is capped.** The prompt lists the skills the scan found, up to a configured limit; the rest stay reachable through `SearchSkill`. Activation returns the skill's body, its directory and its companion files, only when the model asks. → [ADR-0051](../../adr/adr-0051.md)
 
-3. **Core is separate from optional.** The built-in plugin is split into core skills, which always load, and utility skills and agents, which a deployment may switch off. The switches never affect user, project or plugin content. → [ADR-0048](../../adr/adr-0048.md)
+3. **Core is separate from optional.** The built-in plugin is split into core skills, which always load, and utility skills and agents, which a deployment may switch off. The switches never affect user, project or plugin content. → [ADR-0051](../../adr/adr-0051.md)
 
-4. **A command is always offered; an unavailable one explains itself.** Every slash command appears in help and completion, and a command that cannot run in this environment says why instead of disappearing. → [ADR-0083](../../adr/adr-0083.md)
+4. **A command is always offered; an unavailable one explains itself.** Every slash command appears in help and completion, and a command that cannot run in this environment says why instead of disappearing. → [ADR-0079](../../adr/adr-0079.md)
 
 ### Invariants
 

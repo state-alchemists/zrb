@@ -8,7 +8,7 @@ tests exist — the failure they catch leaves no trace in either direction.
 
 The naming and numbering tests below exist for a third failure, and they were
 written because it happened: `0120-llm-layered-architecture.md` took a number
-`adr-0104.md` had held for eight days, and broke the `adr-NNNN.md` name no
+`adr-0060.md` had held for eight days, and broke the `adr-NNNN.md` name no
 record had broken before. Every guard passed. The link pattern in
 `test_architecture_docs.py` requires `adr-\d{4}\.md`, so the one file outside
 the shape was the one file it never read; this module asked only whether each

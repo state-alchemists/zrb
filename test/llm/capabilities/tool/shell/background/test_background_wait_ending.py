@@ -14,9 +14,11 @@ import pytest_asyncio
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.shell.background import get_shell_background_registry
-from zrb.llm.capabilities.tool.shell.background.registry import (
-    _BackgroundProcess,
-    _ending_words,
+from zrb.llm.capabilities.tool.shell.background.models import (
+    BackgroundProcess as _BackgroundProcess,
+)
+from zrb.llm.capabilities.tool.shell.background.models import (
+    format_ending_words as _ending_words,
 )
 from zrb.llm.contracts.shared.agent_state import current_ui
 

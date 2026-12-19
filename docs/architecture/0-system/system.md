@@ -39,7 +39,7 @@ Zrb runs tasks you write in Python, from a terminal or from a browser, and one o
 
 4. **Ambient state travels in context variables.** The current task context, UI, permission policy and the like are set once and read where needed, instead of being threaded through every signature. A sub-agent inherits them for free. → [ADR-0004](../../adr/adr-0004.md)
 
-5. **Heavy dependencies load only when used.** The agent framework, the web framework and other extras are imported lazily, and every deferred import states why. → [ADR-0030](../../adr/adr-0030.md)
+5. **Heavy dependencies load only when used.** The agent framework, the web framework and other extras are imported lazily, and every deferred import states why. → [ADR-0031](../../adr/adr-0031.md)
 
 ### Invariants
 

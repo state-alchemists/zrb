@@ -61,17 +61,12 @@ def test_a_contract_is_scored_where_it_lives():
     assert _layer("presentation/ui/any_ui/__init__.py") == 4
     assert _layer("engine/agent/any_agent.py") == 2
     assert _layer("orchestration/subagent/any_sub_agent_manager.py") == 3
-    # The one exemption left: the framework's own types, handed around by name.
-    assert _layer("engine/agent/types.py") == 0
+    assert _layer("contracts/types.py") == 0
+    assert _layer("engine/agent/types.py") == 2
 
 
 def test_a_contract_exemption_names_a_path_the_tree_has():
-    """An exemption that outlives its path fails here rather than silently.
-
-    `engine/agent/types.py` scores L0 wherever the run loop hands it around. An
-    exemption naming a path the tree no longer has would exempt nothing, and the
-    module it meant would be judged as the upward edge it only looks like.
-    """
+    """Any exemption that outlives its path fails here rather than silently."""
     for path in sorted(_CONTRACT_PATHS):
         assert (LLM / path).exists(), path
 

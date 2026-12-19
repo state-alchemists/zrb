@@ -1,7 +1,7 @@
 """`AnyUIMessageSink` is the capability the parent-message path needs, and only that.
 
 A delegated sub-agent reports to the agent that started it through the parent
-UI's input side (ADR-0096). The check that decides whether a parent exists is
+UI's input side (ADR-0068). The check that decides whether a parent exists is
 structural, so a protocol is what lets `subagent/` name the capability instead
 of the UI above it; a second member would widen that path for every sender, so
 the surface is pinned here.

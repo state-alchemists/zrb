@@ -24,7 +24,7 @@ import os
 from datetime import datetime
 
 from zrb.config.config import CFG
-from zrb.llm.contracts.memory import paths, render, store
+from zrb.llm.contracts.memory import delta, paths, render, store
 from zrb.llm.contracts.memory.model import Fact
 from zrb.llm.contracts.shared.ambient_state import get_session_ownership_key
 from zrb.util.owner_only import makedirs_owner_only, write_text_owner_only
@@ -115,7 +115,7 @@ def render_memory_delta() -> str | None:
         facts = store.load_facts(include_retired=True)
     except OSError:
         return None
-    plan = render.plan_delta(facts, known, shown, today_entry, diary)
+    plan = delta.plan_delta(facts, known, shown, today_entry, diary)
     if not plan.text:
         # Today's entry may still have advanced; keep the baseline current so it
         # is not re-emitted on the next turn.
@@ -135,7 +135,7 @@ def render_memory_delta() -> str | None:
     return plan.text
 
 
-def claims_in_the_core() -> frozenset[str]:
+def get_core_claims() -> frozenset[str]:
     """The claim ids this turn's core carries — or would carry, once rendered.
 
     The block is written after the hooks run, so a conversation's first turn has

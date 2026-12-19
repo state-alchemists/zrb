@@ -10,7 +10,7 @@ from zrb.llm.capabilities.tool.shell.command.process import failed_pipe_stage_no
 from zrb.util.todo.duration import format_duration
 
 if TYPE_CHECKING:
-    from zrb.llm.capabilities.tool.shell.background.registry import _BackgroundProcess
+    from zrb.llm.capabilities.tool.shell.background.models import BackgroundProcess
 
 
 #: Characters of a finished process's output a live-context line quotes. The
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 _ANNOUNCE_TAIL_CHARS = 400
 
 
-def _status_line(bp: "_BackgroundProcess") -> str:
+def _status_line(bp: "BackgroundProcess") -> str:
     """What the status row carries: how long it has been running, or its exit code.
 
     A running process says how long it has run, because the next `wait` has to
@@ -38,7 +38,7 @@ def _status_line(bp: "_BackgroundProcess") -> str:
     )
 
 
-def _output_lines(bp: "_BackgroundProcess", full: bool) -> list[str]:
+def _output_lines(bp: "BackgroundProcess", full: bool) -> list[str]:
     """What the handle has to show: the whole retained window, or what is new.
 
     A full read is a view of what the handle still retains, not news: the
@@ -71,7 +71,7 @@ def _output_lines(bp: "_BackgroundProcess", full: bool) -> list[str]:
     ]
 
 
-def _output_tail(bp: "_BackgroundProcess") -> str:
+def _output_tail(bp: "BackgroundProcess") -> str:
     """The end of what *bp* wrote, flattened so one announcement stays one line.
 
     Each stream is flattened before they are joined: a stdout holding only a
@@ -136,7 +136,7 @@ def _read_since(capture: StreamCapture, shown: int) -> "tuple[str, int]":
     return text[max(shown - held_from, 0) :], capture.total_chars
 
 
-def _nothing_new_line(bp: "_BackgroundProcess", first_read: bool) -> str:
+def _nothing_new_line(bp: "BackgroundProcess", first_read: bool) -> str:
     """What a read with nothing since the last one says, and where `full` is.
 
     A first read on a fresh handle that has printed nothing yet is not "nothing
@@ -153,6 +153,6 @@ def _nothing_new_line(bp: "_BackgroundProcess", first_read: bool) -> str:
     )
 
 
-def _retained(bp: "_BackgroundProcess") -> str:
+def _retained(bp: "BackgroundProcess") -> str:
     """What the handle still holds, both streams, for a count or a full read."""
     return f"{bp.stdout_cap.text}{bp.stderr_cap.text}"

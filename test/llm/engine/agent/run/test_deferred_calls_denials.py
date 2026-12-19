@@ -71,7 +71,7 @@ async def test_process_deferred_requests_always_auto_approve_bypasses_handler():
 
     AskUserQuestion *is* the user interaction; a separate approval prompt is
     redundant. The cascade must approve it before any tool-policy check or CLI
-    fallback, in every path. See ADR-0055.
+    fallback, in every path. See ADR-0062.
     """
     from zrb.llm.capabilities.tool_call.always_approve import (
         register_always_auto_approve,
@@ -133,7 +133,7 @@ def test_rebuild_for_denials_with_denials():
 def test_rebuild_for_denials_discards_overrides_for_cleared_calls():
     """A call that was edited-and-approved but shares a batch with a denied
     call must not leak in override_registry once its whole batch is cleared
-    (see docs/adr/adr-0078.md and override_registry.remove_override)."""
+    (see docs/adr/adr-0065.md and override_registry.remove_override)."""
     from zrb.llm.capabilities.tool_call.override_registry import (
         pop_override_note,
         record_override,
@@ -191,7 +191,7 @@ async def test_process_deferred_requests_denied_removes_from_calls():
 async def test_noninteractive_exit_plan_mode_is_auto_approved():
     """Non-interactive + hard-ASK on ExitPlanMode auto-approves instead of
     blocking on a stdin prompt no one can answer. The plan gate is a no-op
-    without a user to read the plan. See ADR-0055."""
+    without a user to read the plan. See ADR-0062."""
     ui = MagicMock(spec=AnyUI)
     hook_manager = MagicMock(spec=HookManager)
     hook_manager.execute_hooks = AsyncMock(return_value=[])
@@ -235,7 +235,7 @@ async def test_noninteractive_exit_plan_mode_is_auto_approved():
 async def test_noninteractive_other_ask_tool_is_denied():
     """Non-interactive + hard-ASK on a non-plan tool denies rather than running
     it unattended (preserving the hard-ASK safety design) or blocking forever.
-    See ADR-0055."""
+    See ADR-0062."""
     ui = MagicMock(spec=AnyUI)
     hook_manager = MagicMock(spec=HookManager)
     hook_manager.execute_hooks = AsyncMock(return_value=[])

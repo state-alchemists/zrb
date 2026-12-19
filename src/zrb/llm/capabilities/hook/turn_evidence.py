@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import ModelMessage
+    from zrb.llm.contracts.types import ModelMessage
 
 # Not imported from `llm.tool`, which transitively loads `pydantic_ai`.
 FILE_MUTATING_TOOL_NAMES = frozenset({"Write", "Edit", "RM", "MV"})
@@ -25,7 +25,7 @@ _PREFERENCE_SIGNAL_RE = re.compile(
 )
 
 
-def turn_wrote_files(
+def has_turn_written_files(
     turn_messages: Sequence["ModelMessage"],
     tool_names: frozenset[str] = FILE_MUTATING_TOOL_NAMES,
 ) -> bool:
@@ -45,7 +45,7 @@ def turn_changed_paths(
     """Paths named by file-mutating tool calls, deduplicated in first-seen order.
 
     Files changed through a shell command are not seen."""
-    from zrb.llm.engine.agent.types import (  # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.contracts.types import (  # lazy: zrb internal (heavy via transitive)
         ModelResponse,
         ToolCallPart,
     )
@@ -70,7 +70,7 @@ def turn_changed_paths(
 
 def turn_states_preference(turn_messages: Sequence[object]) -> bool:
     """Whether a user prompt in *turn_messages* reads like a standing preference."""
-    from zrb.llm.engine.agent.types import (  # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.contracts.types import (  # lazy: zrb internal (heavy via transitive)
         ModelRequest,
         UserPromptPart,
     )
@@ -89,7 +89,7 @@ def turn_states_preference(turn_messages: Sequence[object]) -> bool:
 
 def _has_call_to(turn_messages: Sequence[object], tool_names: frozenset[str]) -> bool:
     """Whether *turn_messages* contains a call to any of *tool_names*."""
-    from zrb.llm.engine.agent.types import (  # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.contracts.types import (  # lazy: zrb internal (heavy via transitive)
         ModelResponse,
         ToolCallPart,
     )

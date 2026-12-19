@@ -47,7 +47,7 @@ def install_file_log_handler(logger: logging.Logger | None = None) -> None:
         return
     terminal_level = target.level
     target.addHandler(handler)
-    _let_the_file_see_more(target, terminal_level)
+    _lower_root_log_level(target, terminal_level)
 
 
 def has_file_log_handler(logger: logging.Logger | None = None) -> bool:
@@ -56,7 +56,7 @@ def has_file_log_handler(logger: logging.Logger | None = None) -> bool:
     return _file_handler(target) is not None
 
 
-def _let_the_file_see_more(logger: logging.Logger, terminal_level: int) -> None:
+def _lower_root_log_level(logger: logging.Logger, terminal_level: int) -> None:
     """Let a file keep records the screen is not showing.
 
     A logger drops a record before any handler receives it, so a file level

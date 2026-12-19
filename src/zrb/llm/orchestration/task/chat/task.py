@@ -28,9 +28,7 @@ from zrb.llm.capabilities.tool_call import (
     write_file_formatter,
 )
 from zrb.llm.contracts.config.limiter import LLMLimiter
-from zrb.llm.contracts.config.model_resolver import require_model_hook
 from zrb.llm.contracts.config.ui_config import UIConfig
-from zrb.llm.contracts.shared.stream_observer import StreamObserver
 from zrb.llm.engine.agent import AnyToolConfirmation
 from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand
 from zrb.llm.orchestration.task.chat.execution import ChatExecution
@@ -39,8 +37,8 @@ from zrb.llm.orchestration.task.chat.teardown import (
     release_chat_resources,
     settle_background_hooks,
 )
-from zrb.llm.orchestration.task.history_config import HistoryConfig
 from zrb.llm.orchestration.task.shared_getters import set_default_retry_if
+from zrb.llm.orchestration.task.surface_mixin import LLMTaskSurfaceMixin, remove_first
 from zrb.task.base.base_task import BaseTask
 from zrb.task.base.params import BaseTaskParams
 
@@ -50,8 +48,7 @@ if TYPE_CHECKING:
     from zrb.llm.capabilities.approval.any_approval_channel import AnyApprovalChannel
     from zrb.llm.capabilities.permission import PermissionPolicyInput
     from zrb.llm.capabilities.sandbox import SandboxInput
-    from zrb.llm.engine.agent.common import HistoryProcessor
-    from zrb.llm.engine.agent.types import (
+    from zrb.llm.contracts.types import (
         AbstractCapability,
         AbstractToolset,
         Model,
@@ -60,6 +57,7 @@ if TYPE_CHECKING:
         ToolFuncEither,
         UserContent,
     )
+    from zrb.llm.engine.agent.common import HistoryProcessor
     from zrb.llm.orchestration.task.chat.running import (
         InteractiveSessionRunArgs,
         SessionRunArgs,
@@ -74,15 +72,7 @@ CapabilityFactory = Callable[
 ]
 
 
-def _remove_first(items: list, item: object) -> None:
-    """Drop the first entry of *items* equal or identical to *item*; no-op if absent."""
-    for index, existing in enumerate(items):
-        if existing is item or existing == item:
-            del items[index]
-            return
-
-
-class LLMChatTask(BaseTask):
+class LLMChatTask(LLMTaskSurfaceMixin, BaseTask):
 
     def __init__(
         self,
@@ -261,30 +251,38 @@ class LLMChatTask(BaseTask):
         self._prompt_manager = prompt_manager
         self._system_prompt = system_prompt
         self._active_skills = active_skills
-        self._init_tool_surface(tools, toolsets, tool_factories, toolset_factories)
+        self._init_llm_surface(
+            owner_name=self.name,
+            tools=tools,
+            toolsets=toolsets,
+            tool_factories=tool_factories,
+            toolset_factories=toolset_factories,
+            history_processors=history_processors,
+            uis=[ui] if ui is not None else [],
+            tool_confirmation=tool_confirmation,
+            permissions=permissions,
+            sandbox=sandbox,
+            custom_model_names=custom_model_names,
+            conversation_name=conversation_name,
+            history_manager=history_manager,
+            model_getter=model_getter,
+            model_renderer=model_renderer,
+        )
+        self._hook_factories: list[Callable[[HookManager], None]] = []
         self._hook_manager = hook_manager
         # Set per execution in _create_llm_task_core; the interactive teardown
         # fires the terminal SESSION_END on it.
         self._active_hook_manager: HookManager | None = None
         self._message = message
         self._attachment = attachment
-        self._history_processors = history_processors or []
         self._capabilities = capabilities or []
         self._capability_factories: list[CapabilityFactory] = []
         self._model = model
         self._model_settings = model_settings
-        self._model_getter = model_getter
-        self._model_renderer = model_renderer
-        self._custom_model_names = custom_model_names
-        self._conversation_name = conversation_name
-        self._history_manager = history_manager
-        self._tool_confirmation = tool_confirmation
         # Set by a host that needs a run's own settings applied first; see the
         # `before_session` property.
         self._before_session: Callable[[AnyContext], None] | None = None
-        self._init_ui_surface(ui, ui_factory, approval_channel)
-        self._permissions = permissions
-        self._sandbox = sandbox
+        self._init_ui_surface(ui_factory, approval_channel)
         self._yolo = yolo
         self._ui_config = ui_config
         self._init_command_surface(
@@ -301,49 +299,6 @@ class LLMChatTask(BaseTask):
         self._interactive = interactive
         self._running = ChatRunning(self)
         self._execution = ChatExecution(self)
-
-    def _init_tool_surface(
-        self, tools, toolsets, tool_factories, toolset_factories
-    ) -> None:
-        """Seed the per-run tool collections, each defaulting to empty."""
-        self._tools = tools or []
-        self._toolsets = toolsets or []
-        self._tool_factories = tool_factories or []
-        self._toolset_factories = toolset_factories or []
-        self._hook_factories: list[Callable[[HookManager], None]] = []
-        self._stream_observers: list[StreamObserver] = []
-
-    def _init_ui_surface(self, ui, ui_factory, approval_channel) -> None:
-        """Seed the UI, UI-factory and approval-channel lists from the single-value params."""
-        self._uis: list["AnyUI"] = [ui] if ui is not None else []
-        self._ui_factories: list[Callable[..., "AnyUI"]] = (
-            [ui_factory] if ui_factory is not None else []
-        )
-        self._approval_channels: list["AnyApprovalChannel"] = (
-            [approval_channel] if approval_channel is not None else []
-        )
-
-    def _init_command_surface(
-        self,
-        custom_commands,
-        triggers,
-        response_handlers,
-        tool_policies,
-        argument_formatters,
-    ) -> None:
-        """Seed the command, trigger and tool-call interception collections.
-
-        The built-in argument formatters always run after the caller's.
-        """
-        self._custom_commands = custom_commands or []
-        self._triggers = triggers or []
-        self._response_handlers = response_handlers or []
-        self._tool_policies = tool_policies or []
-        self._argument_formatters = (argument_formatters or []) + [
-            replace_in_file_formatter,
-            shell_formatter,
-            write_file_formatter,
-        ]
 
     @property
     def prompt_manager(self) -> PromptManager:
@@ -373,7 +328,7 @@ class LLMChatTask(BaseTask):
 
     def remove_ui(self, ui: "AnyUI") -> None:
         """Detach *ui*. A no-op if it is not attached."""
-        _remove_first(self._uis, ui)
+        remove_first(self._uis, ui)
 
     def append_ui_factory(self, factory: "Callable[..., AnyUI]") -> None:
         """Append a factory building a UI once the run's context is known."""
@@ -385,16 +340,7 @@ class LLMChatTask(BaseTask):
 
     def remove_ui_factory(self, factory: "Callable[..., AnyUI]") -> None:
         """Drop *factory*. A no-op if it is not registered."""
-        _remove_first(self._ui_factories, factory)
-
-    @property
-    def custom_model_names(self) -> StrListAttr | None:
-        """Extra model names offered by the `/model` picker, beyond detected ones."""
-        return self._custom_model_names
-
-    @custom_model_names.setter
-    def custom_model_names(self, value: StrListAttr | None) -> None:
-        self._custom_model_names = value
+        remove_first(self._ui_factories, factory)
 
     def append_approval_channel(self, channel: "AnyApprovalChannel") -> None:
         """Append an approval channel to the list."""
@@ -406,7 +352,7 @@ class LLMChatTask(BaseTask):
 
     def remove_approval_channel(self, channel: "AnyApprovalChannel") -> None:
         """Drop *channel*. A no-op if it is not registered."""
-        _remove_first(self._approval_channels, channel)
+        remove_first(self._approval_channels, channel)
 
     def append_toolset(self, *toolset: "AbstractToolset[None]") -> None:
         """Add pydantic-ai toolsets whose tools the agent may call."""
@@ -422,7 +368,7 @@ class LLMChatTask(BaseTask):
 
     def remove_toolset(self, toolset: "AbstractToolset[None]") -> None:
         """Drop *toolset*. A no-op if it is not registered."""
-        _remove_first(self._toolsets, toolset)
+        remove_first(self._toolsets, toolset)
 
     def append_toolset_factory(
         self, *factory: "Callable[[AnyContext], AbstractToolset[None]]"
@@ -446,7 +392,7 @@ class LLMChatTask(BaseTask):
         self, factory: "Callable[[AnyContext], AbstractToolset[None]]"
     ) -> None:
         """Drop *factory*. A no-op if it is not registered."""
-        _remove_first(self._toolset_factories, factory)
+        remove_first(self._toolset_factories, factory)
 
     def append_tool(self, *tool: "Tool | ToolFuncEither") -> None:
         """Add tools the agent may call."""
@@ -462,7 +408,7 @@ class LLMChatTask(BaseTask):
 
     def remove_tool(self, tool: "Tool | ToolFuncEither") -> None:
         """Drop *tool*. A no-op if it is not registered."""
-        _remove_first(self._tools, tool)
+        remove_first(self._tools, tool)
 
     def append_tool_factory(
         self,
@@ -490,7 +436,7 @@ class LLMChatTask(BaseTask):
         factory: "Callable[[AnyContext], Tool | ToolFuncEither | list[Tool | ToolFuncEither]]",
     ) -> None:
         """Drop *factory*. A no-op if it is not registered."""
-        _remove_first(self._tool_factories, factory)
+        remove_first(self._tool_factories, factory)
 
     def append_hook_factory(self, *factory: Callable[[HookManager], None]) -> None:
         """Add factories registering hooks on this task's hook manager."""
@@ -508,7 +454,7 @@ class LLMChatTask(BaseTask):
 
     def remove_hook_factory(self, factory: Callable[[HookManager], None]) -> None:
         """Drop *factory*. A no-op if it is not registered."""
-        _remove_first(self._hook_factories, factory)
+        remove_first(self._hook_factories, factory)
 
     def append_history_processor(self, *processor: "HistoryProcessor") -> None:
         """Add processors that rewrite conversation history before each request."""
@@ -524,23 +470,7 @@ class LLMChatTask(BaseTask):
 
     def remove_history_processor(self, processor: "HistoryProcessor") -> None:
         """Drop *processor*. A no-op if it is not registered."""
-        _remove_first(self._history_processors, processor)
-
-    def append_stream_observer(self, *observer: StreamObserver) -> None:
-        """Add observers seeing every event a run streams."""
-        self._stream_observers += list(observer)
-
-    def prepend_stream_observer(self, *observer: StreamObserver) -> None:
-        """Add observers before those already registered."""
-        self._stream_observers[0:0] = observer
-
-    def set_stream_observers(self, observers: list[StreamObserver]) -> None:
-        """Replace the stream observers with a copy of *observers*."""
-        self._stream_observers = list(observers)
-
-    def remove_stream_observer(self, observer: StreamObserver) -> None:
-        """Drop *observer*. A no-op if it is not registered."""
-        _remove_first(self._stream_observers, observer)
+        remove_first(self._history_processors, processor)
 
     def append_response_handler(self, *handler: ResponseHandler) -> None:
         """Add handlers after those already registered."""
@@ -556,7 +486,7 @@ class LLMChatTask(BaseTask):
 
     def remove_response_handler(self, handler: ResponseHandler) -> None:
         """Drop *handler*. A no-op if it is not registered."""
-        _remove_first(self._response_handlers, handler)
+        remove_first(self._response_handlers, handler)
 
     def append_tool_policy(self, *policy: ToolPolicy) -> None:
         """Add policies after those already registered."""
@@ -572,7 +502,7 @@ class LLMChatTask(BaseTask):
 
     def remove_tool_policy(self, policy: ToolPolicy) -> None:
         """Drop *policy*. A no-op if it is not registered."""
-        _remove_first(self._tool_policies, policy)
+        remove_first(self._tool_policies, policy)
 
     def append_argument_formatter(self, *formatter: ArgumentFormatter) -> None:
         """Add formatters after those already registered."""
@@ -588,7 +518,7 @@ class LLMChatTask(BaseTask):
 
     def remove_argument_formatter(self, formatter: ArgumentFormatter) -> None:
         """Drop *formatter*. A no-op if it is not registered."""
-        _remove_first(self._argument_formatters, formatter)
+        remove_first(self._argument_formatters, formatter)
 
     def append_trigger(self, *trigger: Callable[[], AsyncIterable[object]]) -> None:
         """Add sources that feed messages into the chat loop unprompted."""
@@ -604,7 +534,7 @@ class LLMChatTask(BaseTask):
 
     def remove_trigger(self, trigger: Callable[[], AsyncIterable[object]]) -> None:
         """Drop *trigger*. A no-op if it is not registered."""
-        _remove_first(self._triggers, trigger)
+        remove_first(self._triggers, trigger)
 
     def append_custom_command(
         self,
@@ -638,35 +568,7 @@ class LLMChatTask(BaseTask):
         ),
     ) -> None:
         """Drop *custom_command*. A no-op if it is not registered."""
-        _remove_first(self._custom_commands, custom_command)
-
-    @property
-    def model_getter(
-        self,
-    ) -> "Callable[[str | Model | None], str | Model | None] | None":
-        """Callable mapping the base model to the active one; runs before `model_renderer`."""
-        return self._model_getter
-
-    @model_getter.setter
-    def model_getter(
-        self, value: "Callable[[str | Model | None], str | Model | None] | None"
-    ) -> None:
-        """Replace the model-getter hook, or None to remove it."""
-        self._model_getter = require_model_hook(value, f"{self.name}.model_getter")
-
-    @property
-    def model_renderer(
-        self,
-    ) -> "Callable[[str | Model | None], str | Model | None] | None":
-        """Callable mapping the active model to the final one; runs after `model_getter`."""
-        return self._model_renderer
-
-    @model_renderer.setter
-    def model_renderer(
-        self, value: "Callable[[str | Model | None], str | Model | None] | None"
-    ) -> None:
-        """Replace the model-renderer hook, or None to remove it."""
-        self._model_renderer = require_model_hook(value, f"{self.name}.model_renderer")
+        remove_first(self._custom_commands, custom_command)
 
     @property
     def llm_limiter(self) -> "LLMLimiter | None":
@@ -684,26 +586,6 @@ class LLMChatTask(BaseTask):
         self._llm_limiter = value
 
     @property
-    def permissions(self) -> "PermissionPolicyInput":
-        """Policy bounding which files and commands the agent's tools may touch."""
-        return self._permissions
-
-    @permissions.setter
-    def permissions(self, value: "PermissionPolicyInput") -> None:
-        """Replace the permission policy (unguarded: the input is a union of shapes)."""
-        self._permissions = value
-
-    @property
-    def sandbox(self) -> "SandboxInput | BoolAttr":
-        """Whether, and how, tool calls run inside a sandbox."""
-        return self._sandbox
-
-    @sandbox.setter
-    def sandbox(self, value: "SandboxInput | BoolAttr") -> None:
-        """Replace the sandbox configuration (unguarded: the input is a union)."""
-        self._sandbox = value
-
-    @property
     def history_manager(self) -> AnyHistoryManager | None:
         """The history manager, or None for the default file-backed store."""
         return self._history_manager
@@ -718,14 +600,6 @@ class LLMChatTask(BaseTask):
                 f"zrb.llm.capabilities.history_manager.any_history_manager.AnyHistoryManager."
             )
         self._history_manager = value
-
-    @property
-    def history_config(self) -> HistoryConfig:
-        """The history knobs as a `HistoryConfig`, recomputed on each read."""
-        return HistoryConfig(
-            history_manager=self._history_manager,
-            conversation_name=self._conversation_name,
-        )
 
     @property
     def ui_factories(self) -> "list[Callable[..., AnyUI]]":
@@ -756,11 +630,6 @@ class LLMChatTask(BaseTask):
     def include_default_ui(self, value: bool) -> None:
         """Set whether the default UI should be included."""
         self._include_default_ui = value
-
-    @property
-    def uis(self) -> "list[AnyUI]":
-        """The UI protocol(s) attached so far."""
-        return self._uis
 
     @property
     def hook_manager(self) -> "HookManager | None":
@@ -875,7 +744,7 @@ class LLMChatTask(BaseTask):
 
     def remove_capability_factory(self, factory: "CapabilityFactory") -> None:
         """Drop *factory*. A no-op if it is not registered."""
-        _remove_first(self._capability_factories, factory)
+        remove_first(self._capability_factories, factory)
 
     @property
     def conversation_name(self) -> "StrAttr | None":
@@ -923,48 +792,9 @@ class LLMChatTask(BaseTask):
         self._markdown_theme = value
 
     @property
-    def tool_confirmation(self) -> AnyToolConfirmation:
-        """Policy deciding which tool calls need approval."""
-        return self._tool_confirmation
-
-    @property
-    def tools(self) -> "list[Tool | ToolFuncEither]":
-        """Tools registered directly (not via a factory)."""
-        return self._tools
-
-    @property
-    def toolsets(self) -> "list[AbstractToolset[None]]":
-        """Toolsets registered directly (not via a factory)."""
-        return self._toolsets
-
-    @property
-    def tool_factories(
-        self,
-    ) -> "list[Callable[[AnyContext], Tool | ToolFuncEither | list[Tool | ToolFuncEither]]]":
-        """Factories building tools per run, from the task context."""
-        return self._tool_factories
-
-    @property
-    def toolset_factories(
-        self,
-    ) -> "list[Callable[[AnyContext], AbstractToolset[None]]]":
-        """Factories building toolsets per run, from the task context."""
-        return self._toolset_factories
-
-    @property
     def hook_factories(self) -> list[Callable[[HookManager], None]]:
         """Factories registering hooks on the run's `HookManager`."""
         return self._hook_factories
-
-    @property
-    def history_processors(self) -> "list[HistoryProcessor]":
-        """Processors rewriting conversation history before each request."""
-        return self._history_processors
-
-    @property
-    def stream_observers(self) -> list[StreamObserver]:
-        """Callables seeing every event a run streams."""
-        return self._stream_observers
 
     @property
     def response_handlers(self) -> list[ResponseHandler]:
@@ -1015,11 +845,6 @@ class LLMChatTask(BaseTask):
         """Compose the full system prompt for this run."""
         return self._execution.get_system_prompt(ctx)
 
-    async def _exec_action(self, ctx: AnyContext) -> object:
-        if self._before_session is not None:
-            self._before_session(ctx)
-        return await self._execution.exec_action(ctx)
-
     async def teardown_interactive_resources(self) -> None:
         """Release process-global resources when an interactive chat ends."""
         await release_chat_resources(self)
@@ -1045,3 +870,39 @@ class LLMChatTask(BaseTask):
     ) -> str:
         """Get the conversation name from the UI, or the initial name."""
         return self._execution.get_ui_conversation_name(ui, initial_conversation_name)
+
+    async def _exec_action(self, ctx: AnyContext) -> object:
+        if self._before_session is not None:
+            self._before_session(ctx)
+        return await self._execution.exec_action(ctx)
+
+    def _init_ui_surface(self, ui_factory, approval_channel) -> None:
+        """Seed the UI-factory and approval-channel lists from the single-value params."""
+        self._ui_factories: list[Callable[..., "AnyUI"]] = (
+            [ui_factory] if ui_factory is not None else []
+        )
+        self._approval_channels: list["AnyApprovalChannel"] = (
+            [approval_channel] if approval_channel is not None else []
+        )
+
+    def _init_command_surface(
+        self,
+        custom_commands,
+        triggers,
+        response_handlers,
+        tool_policies,
+        argument_formatters,
+    ) -> None:
+        """Seed the command, trigger and tool-call interception collections.
+
+        The built-in argument formatters always run after the caller's.
+        """
+        self._custom_commands = custom_commands or []
+        self._triggers = triggers or []
+        self._response_handlers = response_handlers or []
+        self._tool_policies = tool_policies or []
+        self._argument_formatters = (argument_formatters or []) + [
+            replace_in_file_formatter,
+            shell_formatter,
+            write_file_formatter,
+        ]

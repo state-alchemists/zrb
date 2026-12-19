@@ -121,7 +121,7 @@ class TrackedSpans:
         self.open_block = None
         if block is None:
             return False
-        return self._splice_collapsed_span(block.start, block.end, collapsed, full)
+        return self._has_spliced_collapsed_span(block.start, block.end, collapsed, full)
 
     def settle_block(self, rendered: str) -> tuple[int, int] | None:
         """Replace the block opened by `mark_block_start` with `rendered`.
@@ -205,7 +205,7 @@ class TrackedSpans:
         span = self._shell_output_spans.pop(key, None)
         if span is None:
             return False
-        return self._splice_collapsed_span(*span, collapsed, full)
+        return self._has_spliced_collapsed_span(*span, collapsed, full)
 
     def toggle_at(self, offset: int) -> bool:
         """Expand/collapse the last collapsible block at-or-before `offset`.
@@ -229,7 +229,7 @@ class TrackedSpans:
         target[1] = target[0] + len(new_text)
         return True
 
-    def _splice_collapsed_span(
+    def _has_spliced_collapsed_span(
         self, start: int, end: int, collapsed: str, full: str
     ) -> bool:
         """Splice `collapsed` over `[start, end)` and register the span as

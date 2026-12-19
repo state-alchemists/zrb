@@ -243,7 +243,7 @@ def test_openai_key_is_still_inherited_when_the_target_is_openai(resolver, monke
 def test_a_bare_model_name_over_a_custom_url_still_inherits_openai_key(
     resolver, monkeypatch
 ):
-    "No prefix means the OpenAI backend by definition (ADR-0034), so the"
+    "No prefix means the OpenAI backend by definition (ADR-0037), so the"
     monkeypatch.setenv("OPENAI_API_KEY", "sk-my-real-openai-secret")
 
     model = resolver.resolve("some-local-model", base_url="https://gw.example/v1")

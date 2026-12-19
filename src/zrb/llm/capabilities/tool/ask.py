@@ -169,33 +169,34 @@ def _resolve_answer(q: dict[str, object], raw: str) -> str:
     if not raw:
         return "(no answer)"
     options = cast("list[ChoiceOption]", q["options"])
-    multi = bool(q.get("multi_select"))
     labels = [get_option_label(option, i) for i, option in enumerate(options)]
-    # The UI may already have resolved the answer to a label, and a label can
-    # itself be a number: re-indexing "1" would turn the option "1" into "10".
     if raw in labels:
         return raw
-
-    def pick(token: str) -> str | None:
-        token = token.strip()
-        if token in labels:
-            return token
-        if not token.isdigit():
-            return None
-        i = int(token) - 1
-        if 0 <= i < len(labels):
-            return labels[i]
-        return None
-
-    if multi:
-        parts = [p for p in raw.split(",") if p.strip()]
-        labels = [pick(p) for p in parts]
-        resolved = [lbl for lbl in labels if lbl is not None]
-        if resolved and len(resolved) == len(labels):
-            return ", ".join(resolved)
-        return raw
-    picked = pick(raw)
+    if q.get("multi_select"):
+        return _resolve_multi_answer(raw, labels)
+    picked = _pick_option_label(raw, labels)
     return picked if picked is not None else raw
+
+
+def _resolve_multi_answer(raw: str, labels: list[str]) -> str:
+    parts = [p for p in raw.split(",") if p.strip()]
+    picked_labels = [_pick_option_label(p, labels) for p in parts]
+    resolved = [lbl for lbl in picked_labels if lbl is not None]
+    if resolved and len(resolved) == len(picked_labels):
+        return ", ".join(resolved)
+    return raw
+
+
+def _pick_option_label(token: str, labels: list[str]) -> str | None:
+    token = token.strip()
+    if token in labels:
+        return token
+    if not token.isdigit():
+        return None
+    index = int(token) - 1
+    if 0 <= index < len(labels):
+        return labels[index]
+    return None
 
 
 ask_user_question.__name__ = "AskUserQuestion"

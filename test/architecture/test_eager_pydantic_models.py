@@ -128,7 +128,7 @@ def test_importing_zrb_declares_no_pydantic_model():
         "Module(s) declare a pydantic model inside `import zrb`'s closure: "
         f"{sorted(declaring)}. That loads pydantic's schema machinery for every "
         "run. Keep the module out of the closure with a deferred import (see "
-        "`config/web_auth_config.py::_user_cls`) rather than changing the model."
+        "`config/web_auth_config.py::_get_user_class`) rather than changing the model."
     )
 
 

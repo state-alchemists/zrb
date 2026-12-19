@@ -2,7 +2,7 @@
 
 `repository_root` names the repository, the same answer from any worktree of it, while
 `checkout_root` names the tree the caller stands in — what a path is relative to.
-`check_git_dir` and `is_inside_git_dir` answer only whether a work tree is there at all.
+`is_git_dir` and `is_inside_git_dir` answer only whether a work tree is there at all.
 Every probe times out at `CFG.LLM_GIT_CMD_TIMEOUT`.
 """
 
@@ -14,7 +14,7 @@ from zrb.config.config import CFG
 
 
 @lru_cache(maxsize=8)
-def check_git_dir(cwd: str) -> bool:
+def is_git_dir(cwd: str) -> bool:
     """Cached probe. Raises ``TimeoutExpired`` rather than answering False.
 
     A timeout is transient; ``lru_cache`` does not memoize a raised exception,
@@ -39,7 +39,7 @@ def check_git_dir(cwd: str) -> bool:
 
 def is_inside_git_dir() -> bool:
     try:
-        return check_git_dir(os.getcwd())
+        return is_git_dir(os.getcwd())
     except subprocess.TimeoutExpired:
         return False
 
