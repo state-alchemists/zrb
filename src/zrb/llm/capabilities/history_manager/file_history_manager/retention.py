@@ -3,6 +3,7 @@
 import os
 import shutil
 import time
+from collections.abc import Collection
 
 from zrb.config.config import CFG
 from zrb.context.any_context import zrb_print
@@ -29,8 +30,13 @@ from zrb.llm.contracts.util.subagent_session_naming import (
 from zrb.util.string.name import has_random_name_prefix, safe_segment
 from zrb.util.todo.duration import parse_duration
 
+_REFERENCE_SCAN_CHUNK_CHARS = 65536
+_REFERENCE_SCAN_OVERLAP_CHARS = 512
 
-def prune_expired_histories(history_dir: str, current: str, dirty: set[str]) -> None:
+
+def prune_expired_histories(
+    history_dir: str, current: str, dirty: Collection[str]
+) -> None:
     """Prune expired auto-named root histories; never fail the triggering save."""
     try:
         retention = parse_duration(
@@ -195,13 +201,26 @@ def _collect_references_in_directory(directory: str) -> tuple[set[str], set[str]
         try:
             if not entry.is_file():
                 continue
-            with open(entry.path, encoding="utf-8", errors="ignore") as stream:
-                content = stream.read()
-                archives.update(archive_names_in(content))
-                tool_results.update(tool_results_names_in(content))
+            _scan_file_references(entry.path, archives, tool_results)
         except OSError:
             continue
     return archives, tool_results
+
+
+def _scan_file_references(
+    path: str, archives: set[str], tool_results: set[str]
+) -> None:
+    """Stream *path* in overlapping chunks to collect archive and tool-result pointers."""
+    tail = ""
+    with open(path, encoding="utf-8", errors="ignore") as stream:
+        while True:
+            chunk = stream.read(_REFERENCE_SCAN_CHUNK_CHARS)
+            if not chunk:
+                break
+            window = tail + chunk
+            archives.update(archive_names_in(window))
+            tool_results.update(tool_results_names_in(window))
+            tail = window[-_REFERENCE_SCAN_OVERLAP_CHARS:]
 
 
 def _is_prunable_auto_named(name: str, protected: set[str]) -> bool:

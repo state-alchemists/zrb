@@ -102,7 +102,9 @@ sequenceDiagram
     T->>M: update, then save
 ```
 
-**Loading.** `load` serves the cache while the file's modification time is unchanged, or while the entry has unsaved updates. Otherwise it reads the file, cleans broken parts, and validates it. A missing or empty file gives an empty list; an unreadable or invalid one gives an empty list with a warning, so a bad file never blocks a turn.
+**Loading.** `load` serves the cache while the file's modification time is unchanged, or while the entry has unsaved updates. Otherwise it reads the file, cleans broken parts (a tool result with no content becomes `null`, so the call it answers keeps its result), and validates it. A missing or empty file gives an empty list; an unreadable or invalid one gives an empty list with a warning, so a bad file never blocks a turn.
+
+**Concurrent use.** A save runs in a worker thread while the loop keeps updating, and the web runner drives many sessions through one manager. One lock guards the cache, the modification times and the dirty set; saves of one conversation take turns, and a save clears the dirty flag only when the history it wrote is still the cached one, so an update that landed mid-save stays dirty and is written next.
 
 **Compacting.** The processor runs inside `run_agent`, between the `PreCompact` and `PostCompact` hooks, and counts the system prompt against the threshold. Tier one runs on every turn. Tier two runs only when the list is over the message window or the token threshold. When only the message count is over, it is skipped if summarizing would free too small a share of the token budget to be worth a model call. `summarize_history` then:
 

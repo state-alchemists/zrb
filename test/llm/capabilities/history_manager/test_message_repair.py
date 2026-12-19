@@ -111,3 +111,31 @@ def test_a_user_prompt_holding_something_else_is_flattened_to_text():
 
 def test_a_scalar_is_returned_as_it_came():
     assert sanitize_history(42) == 42
+
+
+def test_empty_and_none_tool_return_parts_are_repaired_and_preserved():
+    data = [
+        {
+            "kind": "request",
+            "parts": [
+                {
+                    "part_kind": "tool-return",
+                    "tool_name": "run_shell",
+                    "tool_call_id": "call-1",
+                    "content": "",
+                },
+                {
+                    "part_kind": "tool-return",
+                    "tool_name": "run_shell",
+                    "tool_call_id": "call-2",
+                    "content": None,
+                },
+            ],
+        }
+    ]
+
+    repaired = sanitize_history(data)
+
+    assert len(repaired) == 1
+    assert [p["content"] for p in repaired[0]["parts"]] == ["null", "null"]
+    assert [p["tool_call_id"] for p in repaired[0]["parts"]] == ["call-1", "call-2"]

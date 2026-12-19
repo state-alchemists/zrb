@@ -370,3 +370,156 @@ def test_windows_persistent_replace_permission_error_fails_and_cleans_tmp(
     assert manager.is_dirty("locked")
     assert not (tmp_path / "locked.json").exists()
     assert not [name for name in os.listdir(tmp_path) if name.endswith(".tmp")]
+
+
+def test_concurrent_update_during_save_keeps_conversation_dirty(tmp_path, monkeypatch):
+    """A newer update() landing while save() is writing must not have its dirty
+    flag cleared by the older save finishing."""
+    manager = FileHistoryManager(str(tmp_path))
+    v1 = [ModelRequest(parts=[UserPromptPart(content="v1")])]
+    v2 = [ModelRequest(parts=[UserPromptPart(content="v2")])]
+    manager.update("race", v1)
+
+    writing = threading.Event()
+    updated = threading.Event()
+    real_dump = storage_module.json.dump
+
+    def slow_dump(data, stream, **kwargs):
+        writing.set()
+        assert updated.wait(timeout=5)
+        return real_dump(data, stream, **kwargs)
+
+    monkeypatch.setattr(storage_module.json, "dump", slow_dump)
+
+    def updater():
+        assert writing.wait(timeout=5)
+        manager.update("race", v2)
+        updated.set()
+
+    thread = threading.Thread(target=updater)
+    thread.start()
+    manager.save("race", write_backup=False)
+    thread.join(timeout=5)
+
+    assert manager.is_dirty("race")
+    assert manager.load("race") is v2
+
+
+def test_concurrent_saves_never_leave_an_older_snapshot_on_disk(tmp_path, monkeypatch):
+    """A save of the newer snapshot must not be overtaken by a slower save of
+    the older one: saves of one conversation are serialized."""
+    manager = FileHistoryManager(str(tmp_path))
+    v1 = [ModelRequest(parts=[UserPromptPart(content="v1")])]
+    v2 = [ModelRequest(parts=[UserPromptPart(content="v2")])]
+    manager.update("race", v1)
+
+    first_writing = threading.Event()
+    release_first = threading.Event()
+    calls = 0
+    real_dump = storage_module.json.dump
+
+    def slow_first_dump(data, stream, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            first_writing.set()
+            assert release_first.wait(timeout=5)
+        return real_dump(data, stream, **kwargs)
+
+    monkeypatch.setattr(storage_module.json, "dump", slow_first_dump)
+
+    first = threading.Thread(target=manager.save, args=("race", False))
+    first.start()
+    assert first_writing.wait(timeout=5)
+    manager.update("race", v2)
+    second = threading.Thread(target=manager.save, args=("race", False))
+    second.start()
+    time.sleep(0.2)  # let the second save reach the first one's lock (or race past it)
+    release_first.set()
+    first.join(timeout=5)
+    second.join(timeout=5)
+
+    on_disk = FileHistoryManager(str(tmp_path)).load("race")
+    assert on_disk[0].parts[0].content == "v2"
+    assert not manager.is_dirty("race")
+
+
+def test_prune_receives_immutable_frozenset_snapshot(tmp_path, monkeypatch):
+    """Retention pruning receives an immutable frozenset of dirty names so
+    concurrent updates cannot mutate the set during iteration."""
+    seen: list[object] = []
+
+    def fake_prune(history_dir, current, dirty):
+        seen.append(dirty)
+
+    monkeypatch.setattr(manager_module, "prune_expired_histories", fake_prune)
+    manager = FileHistoryManager(str(tmp_path))
+    manager.update("other", [ModelRequest(parts=[UserPromptPart(content="o")])])
+    manager.update("curr", [ModelRequest(parts=[UserPromptPart(content="c")])])
+    manager.save("curr", write_backup=False)
+
+    assert len(seen) == 1
+    assert isinstance(seen[0], frozenset)
+    assert "other" in seen[0]
+
+
+def _write_backup_within(seconds, *args):
+    """Run write_conversation_backup in a thread so a spin cannot hang the suite."""
+    from zrb.llm.capabilities.history_manager.file_history_manager.backup import (
+        write_conversation_backup,
+    )
+
+    result: list[object] = []
+    thread = threading.Thread(
+        target=lambda: result.append(write_conversation_backup(*args)), daemon=True
+    )
+    thread.start()
+    thread.join(timeout=seconds)
+    assert not thread.is_alive(), "backup publishing never finished"
+    return result[0]
+
+
+@pytest.mark.skipif(
+    os.name != "posix" or not hasattr(os, "O_DIRECTORY"),
+    reason="descriptor-based backup writer is POSIX only",
+)
+def test_backups_past_the_counter_range_in_one_second_still_get_unique_names(tmp_path):
+    from datetime import datetime
+
+    ts = datetime(2026, 1, 1, 10, 0, 0, 123456)
+    directory = tmp_path / "backups" / "busy"
+    directory.mkdir(parents=True, mode=0o700)
+    stem = "2026-01-01-10-00-00"
+    taken = [f"{stem}.json", *(f"{stem}-{n}.json" for n in range(1, 1001))]
+    for name in taken:
+        (directory / name).write_text("{}")
+
+    names = [_write_backup_within(10, str(tmp_path), "busy", ts, {}) for _ in range(3)]
+
+    assert None not in names
+    assert len(set(names)) == 3
+    assert len(os.listdir(directory)) == len(taken) + 3
+
+
+@pytest.mark.skipif(
+    os.name != "posix" or not hasattr(os, "O_DIRECTORY"),
+    reason="descriptor-based backup writer is POSIX only",
+)
+def test_a_backup_that_can_never_be_published_gives_up_and_cleans_up(
+    tmp_path, monkeypatch
+):
+    from datetime import datetime
+
+    from zrb.llm.capabilities.history_manager.file_history_manager import backup
+
+    def always_exists(*args, **kwargs):
+        raise FileExistsError("collision")
+
+    monkeypatch.setattr(backup.os, "link", always_exists)
+
+    result = _write_backup_within(
+        10, str(tmp_path), "stuck", datetime(2026, 1, 1, 10, 0, 0), {}
+    )
+
+    assert result is None
+    assert os.listdir(tmp_path / "backups" / "stuck") == []

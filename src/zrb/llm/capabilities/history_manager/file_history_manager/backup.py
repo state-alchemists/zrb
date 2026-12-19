@@ -17,6 +17,8 @@ from zrb.llm.capabilities.history_manager.file_history_manager.storage import (
 from zrb.util.owner_only import DIR_MODE, FILE_MODE
 from zrb.util.string.name import safe_segment
 
+_MAX_PUBLISH_ATTEMPTS = 100
+
 
 def write_conversation_backup(
     history_dir: str, conversation_name: str, timestamp: datetime, data: object
@@ -146,7 +148,7 @@ def _write_backup_at_fd(
 
 def _publish_backup_file(directory_fd: int, tmp_name: str, timestamp: datetime) -> str:
     """Publish *tmp_name* under an unused timestamped filename in *directory_fd*."""
-    while True:
+    for _ in range(_MAX_PUBLISH_ATTEMPTS):
         name = _get_backup_file_name(
             timestamp,
             lambda candidate: _has_directory_entry(directory_fd, candidate),
@@ -175,6 +177,7 @@ def _publish_backup_file(directory_fd: int, tmp_name: str, timestamp: datetime) 
                 dst_dir_fd=directory_fd,
             )
             return name
+    raise OSError("could not publish a unique history backup file")
 
 
 def _open_owned_directory(parent_fd: int, name: str) -> int:
@@ -244,7 +247,7 @@ def _get_backup_file_name(timestamp: datetime, exists: Callable[[str], bool]) ->
         candidate = f"{ts_str}-{counter}.json"
         if not exists(candidate):
             return candidate
-    return f"{ts_str}-{timestamp.strftime('%f')}.json"
+    return f"{ts_str}-{timestamp.strftime('%f')}-{os.urandom(4).hex()}.json"
 
 
 def _has_directory_entry(directory_fd: int, name: str) -> bool:

@@ -16,6 +16,7 @@ refuse the whole history over it.
 
 from typing import Any
 
+from zrb.llm.contracts.shared.message import TOOL_RETURN_NULL_PLACEHOLDER
 from zrb.util.string.conversion import to_string
 
 #: Every part whose content is prose: whatever arrives is coerced to a string.
@@ -152,8 +153,10 @@ def _clean_text_like_part(part_kind: str, data: dict[str, Any]) -> dict[str, Any
 
 def _clean_tool_return_part(data: dict[str, Any]) -> dict[str, Any]:
     content = data.get("content")
-    if content is None:
-        content = ""
+    # An empty return is a real result (a silent tool): the placeholder keeps the
+    # part, and so the call it answers, from being dropped as empty.
+    if content is None or content == "":
+        content = TOOL_RETURN_NULL_PLACEHOLDER
     res = {**data, "part_kind": "tool-return", "content": content}
     if not res.get("tool_name"):
         res["tool_name"] = "unknown"
