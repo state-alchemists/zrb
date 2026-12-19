@@ -231,3 +231,39 @@ async def test_a_repeated_teardown_does_not_fire_session_end_twice():
     await task.teardown_interactive_resources()
 
     assert fired == ["SessionEnd"]
+
+
+@pytest.mark.asyncio
+async def test_interactive_teardown_cancels_live_subagent_continuations():
+    """A quit must not leave a sub-agent running turns for a session that is gone."""
+    from zrb.llm.contracts.shared.ambient_state import (
+        get_current_tool_session,
+        get_session_ownership_key,
+    )
+    from zrb.llm.orchestration.subagent.live_session import (
+        live_subagent_session_registry,
+    )
+
+    session_key = get_session_ownership_key(get_current_tool_session())
+    entry = live_subagent_session_registry.add_session(
+        session_key, "agent-x", "researcher", MagicMock(), MagicMock()
+    )
+    other = live_subagent_session_registry.add_session(
+        "another-chat-session", "agent-y", "researcher", MagicMock(), MagicMock()
+    )
+    entry.active_task = asyncio.ensure_future(asyncio.sleep(60))
+    other.active_task = asyncio.ensure_future(asyncio.sleep(60))
+    try:
+        task = LLMChatTask(name="teardown-task-live-subagent")
+
+        await task.teardown_interactive_resources()
+        await asyncio.sleep(0)
+
+        assert live_subagent_session_registry.get(session_key, "agent-x") is None
+        # Another chat session's sub-agents outlive this one's exit.
+        assert not other.active_task.cancelled()
+        assert live_subagent_session_registry.get("another-chat-session", "agent-y")
+    finally:
+        other.active_task.cancel()
+        entry.active_task and entry.active_task.cancel()
+        live_subagent_session_registry.clear()

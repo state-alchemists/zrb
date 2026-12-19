@@ -337,3 +337,32 @@ def test_a_rename_writes_the_target_when_the_source_file_is_gone(manager):
     moved = manager.get_goal("named")
     assert moved is not None
     assert moved["objective"] == "Ship it"
+
+
+def test_the_goal_cache_is_bounded_and_evicted_goals_reload_from_disk(
+    manager, monkeypatch
+):
+    monkeypatch.setattr("zrb.llm.contracts.shared.goal_store.MAX_CACHED_GOALS", 3)
+    for index in range(5):
+        manager.create_goal(f"s{index}", f"objective {index}", "done", 4)
+
+    assert len(manager.goals) == 3
+    assert "s0" not in manager.goals  # the oldest went first
+
+    reloaded = manager.get_goal("s0")
+
+    assert reloaded is not None
+    assert reloaded["objective"] == "objective 0"
+    assert len(manager.goals) == 3
+    assert "s0" in manager.goals  # reloaded goals are cached again
+
+
+def test_reading_a_goal_keeps_it_cached_over_older_ones(manager, monkeypatch):
+    monkeypatch.setattr("zrb.llm.contracts.shared.goal_store.MAX_CACHED_GOALS", 2)
+    manager.create_goal("old", "o", "d", 4)
+    manager.create_goal("mid", "m", "d", 4)
+    manager.get_goal("old")  # touched: now newer than "mid"
+
+    manager.create_goal("new", "n", "d", 4)
+
+    assert set(manager.goals) == {"old", "new"}

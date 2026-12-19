@@ -16,6 +16,9 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
+from zrb.config.config import CFG
+from zrb.llm.capabilities.hook.builtin.finish_nudge import register_finish_nudge_hook
+from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.contracts.shared.ambient_state import set_current_tool_session
 from zrb.llm.contracts.shared.goal_store import goal_manager
@@ -389,3 +392,13 @@ async def test_a_labelled_verdict_still_blocks_the_turn(gate, stop, blocked):
     reasons = [result.reason for result in blocked(results)]
     assert len(reasons) == 1
     assert "the parser tests were never run" in reasons[0]
+
+
+def test_registering_the_gate_twice_on_one_manager_registers_it_once(monkeypatch):
+    monkeypatch.setattr(CFG, "LLM_FINISH_NUDGE_ENABLED", True, raising=False)
+    manager = HookManager(search_dirs=[])
+
+    register_finish_nudge_hook(manager)
+    register_finish_nudge_hook(manager)  # a re-scan runs every factory again
+
+    assert len(manager.registry.get_hooks(HookEvent.STOP)) == 1

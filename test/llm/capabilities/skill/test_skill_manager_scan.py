@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -254,6 +255,24 @@ skill = Skill(name="py-skill", path=__file__, description="py desc")
 
     skills = skill_manager.scan(search_dirs=[tmp_path])
     assert any(s.name == "py-skill" for s in skills)
+
+
+def test_rescanning_a_python_skill_does_not_pile_up_modules(skill_manager, tmp_path):
+    (tmp_path / "again.skill.py").write_text("""
+from zrb.llm.capabilities.skill.manager import Skill
+skill = Skill(name="again", path=__file__, description="d")
+""")
+
+    def loaded_skill_modules():
+        return {name for name in sys.modules if name.startswith("zrb_skill_")}
+
+    skill_manager.scan(search_dirs=[tmp_path])
+    after_first = loaded_skill_modules()
+    for _ in range(3):
+        skills = skill_manager.scan(search_dirs=[tmp_path])
+
+    assert any(s.name == "again" for s in skills)
+    assert loaded_skill_modules() == after_first
 
 
 def test_skill_manager_scan_python_factory(skill_manager, tmp_path):

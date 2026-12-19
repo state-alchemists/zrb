@@ -12,7 +12,10 @@ from zrb.llm.capabilities.tool.delegate.git_probe import (
 )
 from zrb.llm.capabilities.tool.delegate.runner import AgentTaskResult
 from zrb.llm.capabilities.tool.delegate.worktree import enter_worktree, exit_worktree
-from zrb.llm.contracts.shared.ambient_state import get_active_worktree
+from zrb.llm.contracts.shared.ambient_state import (
+    get_active_worktree,
+    set_active_worktree,
+)
 from zrb.util.string.name import get_random_name
 
 
@@ -22,8 +25,20 @@ async def enter_task_worktree(agent_name: str) -> tuple[str, str, str]:
     branch_name = (
         f"delegate-{agent_name}-{get_random_name(separator='-', add_random_digit=True)}"
     )
-    enter_msg = await enter_worktree(branch_name=branch_name)
-    return base_sha, get_active_worktree(), enter_msg
+    # The child inherits the parent's active worktree; blank it so a failed
+    # enter reports "" instead of the parent's path, which the caller would run
+    # in and then delete.
+    parent_worktree = get_active_worktree()
+    set_active_worktree("")
+    try:
+        enter_msg = await enter_worktree(branch_name=branch_name)
+    except BaseException:
+        set_active_worktree(parent_worktree)
+        raise
+    worktree_path = get_active_worktree()
+    if not worktree_path:
+        set_active_worktree(parent_worktree)
+    return base_sha, worktree_path, enter_msg
 
 
 async def settle_task_worktree(

@@ -16,6 +16,7 @@ from zrb.llm.capabilities.hook.skill_frontmatter import (
     register_skill_frontmatter_hooks,
 )
 from zrb.llm.capabilities.skill.manager import SkillManager
+from zrb.llm.capabilities.skill.registry import SkillRegistry
 
 _SKILL_FLAT_SHAPE = """---
 name: hooked
@@ -51,7 +52,19 @@ def _write_skill(skill_dir: Path, content: str) -> None:
 
 
 def _scan(skill_dir: Path, canonical: HookManager) -> None:
-    "Scan *skill_dir*, with the process-wide manager the scan registers into"
+    "Scan *skill_dir* as the process's own skill manager, registering into *canonical*"
+    process_registry = SkillRegistry()
+    with (
+        patch("zrb.llm.capabilities.skill.manager.hook_manager", canonical),
+        patch("zrb.llm.capabilities.skill.manager.skill_registry", process_registry),
+    ):
+        SkillManager(root_dir=str(skill_dir), registry=process_registry).scan(
+            search_dirs=[skill_dir]
+        )
+
+
+def _scan_isolated(skill_dir: Path, canonical: HookManager) -> None:
+    "Scan *skill_dir* with a manager over a registry of its own"
     with patch("zrb.llm.capabilities.skill.manager.hook_manager", canonical):
         SkillManager(root_dir=str(skill_dir)).scan(search_dirs=[skill_dir])
 
@@ -176,6 +189,23 @@ def test_scan_drops_hooks_of_a_skill_that_disappeared(tmp_path):
     _scan(skill_dir, canonical)
     assert "skill-flat-hook" not in _stop_hook_names(canonical)
     assert get_skill_hook_configs() == []
+
+
+def test_an_isolated_managers_scan_keeps_the_process_skill_hooks(tmp_path):
+    "A manager over a registry of its own is not the process's skill list."
+    canonical = HookManager(search_dirs=[])
+    process_dir, side_dir = tmp_path / "process", tmp_path / "side"
+    _write_skill(
+        process_dir,
+        _SKILL_FLAT_SHAPE.format(name="skill-flat-hook", marker=tmp_path / "m"),
+    )
+    _write_skill(side_dir, _SKILL_WITHOUT_HOOKS)
+    _scan(process_dir, canonical)
+
+    _scan_isolated(side_dir, canonical)
+
+    assert "skill-flat-hook" in _stop_hook_names(canonical)
+    assert len(get_skill_hook_configs()) == 1
 
 
 def test_a_config_already_on_the_registry_is_not_registered_twice(tmp_path):

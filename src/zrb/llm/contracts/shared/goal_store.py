@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from collections import OrderedDict
 from datetime import datetime
 from html import escape
 from pathlib import Path
@@ -43,6 +44,9 @@ MAX_GOAL_ROUNDS = 8
 # two distinct sessions cannot land on one file by accident, and the name stays
 # short enough to read.
 _GOAL_FILE_DIGEST_SIZE = 12
+
+# Bound in-memory session cache; evicted sessions reload seamlessly from disk.
+MAX_CACHED_GOALS = 256
 
 _GOAL_STATUSES: tuple[GoalStatus, ...] = ("open", "complete", "blocked")
 
@@ -85,13 +89,13 @@ class GoalManager:
     """Singleton holding one goal per session, persisted to disk."""
 
     _instance: GoalManager | None = None
-    _goals: dict[str, Goal]  # session_name -> goal
+    _goals: OrderedDict[str, Goal]  # session_name -> goal (LRU-bounded)
     _goal_dir: Path | None
 
     def __new__(cls) -> GoalManager:
         if cls._instance is None:
             cls._instance = super().__new__(cls)
-            cls._instance._goals = {}
+            cls._instance._goals = OrderedDict()
             # Resolved on first use, not here: this module is imported on a chat
             # module's import path, and an import must not touch the filesystem
             # or fail when the home directory cannot be determined.
@@ -123,7 +127,8 @@ class GoalManager:
 
     @goals.setter
     def goals(self, value: dict[str, Goal]) -> None:
-        self._goals = value
+        self._goals = OrderedDict(value)
+        self._evict_overflow()
 
     def get_goal(self, session_name: str) -> Goal | None:
         """Get a session's goal (loading from disk if uncached), or None.
@@ -133,6 +138,7 @@ class GoalManager:
         """
         session_name = normalize_goal_session(session_name)
         if session_name in self._goals:
+            self._goals.move_to_end(session_name)
             return self._goals[session_name]
         try:
             goal_file = self.get_goal_file(session_name)
@@ -153,7 +159,7 @@ class GoalManager:
                 plain=True,
             )
             return None
-        self._goals[session_name] = goal
+        self._cache_goal(session_name, goal)
         return goal
 
     def get_open_goal(self, session_name: str) -> Goal | None:
@@ -201,7 +207,7 @@ class GoalManager:
         target_name = normalize_goal_session(target)
         copied = _copy_goal(goal)
         _write_goal(self.get_goal_file(target_name), copied)
-        self._goals[target_name] = copied
+        self._cache_goal(target_name, copied)
         return copied
 
     def rename_session(self, source: str, target: str) -> Goal | None:
@@ -234,7 +240,7 @@ class GoalManager:
             # The goal is only in memory — the file was removed while this
             # process held it — so there is nothing to move, only to write.
             _write_goal(target_file, goal)
-        self._goals[target_name] = goal
+        self._cache_goal(target_name, goal)
         self._goals.pop(source_name, None)
         return goal
 
@@ -265,7 +271,7 @@ class GoalManager:
             "updated_at": now,
         }
         _write_goal(self.get_goal_file(session_name), goal)
-        self._goals[session_name] = goal
+        self._cache_goal(session_name, goal)
         return goal
 
     def update_goal(
@@ -305,7 +311,7 @@ class GoalManager:
                 updated_at=datetime.now().isoformat(),
             )
         _write_goal(self.get_goal_file(session_name), updated)
-        self._goals[session_name] = updated
+        self._cache_goal(session_name, updated)
         return updated
 
     def increment_rounds(self, session_name: str, turn_id: str = "") -> Goal | None:
@@ -333,7 +339,7 @@ class GoalManager:
                 f"Warning: Failed to save goal for {session_name}: {e}", plain=True
             )
             return None
-        self._goals[session_name] = updated
+        self._cache_goal(session_name, updated)
         return updated
 
     def set_turn(self, session_name: str, turn_id: str) -> Goal | None:
@@ -360,8 +366,17 @@ class GoalManager:
                 f"Warning: Failed to save goal for {session_name}: {e}", plain=True
             )
             return None
-        self._goals[session_name] = updated
+        self._cache_goal(session_name, updated)
         return updated
+
+    def _cache_goal(self, session_name: str, goal: Goal) -> None:
+        self._goals[session_name] = goal
+        self._goals.move_to_end(session_name)
+        self._evict_overflow()
+
+    def _evict_overflow(self) -> None:
+        while len(self._goals) > MAX_CACHED_GOALS:
+            self._goals.popitem(last=False)
 
 
 goal_manager = GoalManager()

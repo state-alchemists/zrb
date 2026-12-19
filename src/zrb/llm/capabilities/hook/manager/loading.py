@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import uuid
@@ -145,7 +146,10 @@ class HookManagerLoading:
 
     def _load_hooks_from_python(self, file_path: Path) -> None:
         try:
-            module_name = f"zrb_hook_{uuid.uuid4().hex}"
+            # Named for the file, so a re-scan replaces the module it loaded
+            # last time instead of leaving one more in `sys.modules`.
+            digest = hashlib.sha256(str(file_path.resolve()).encode()).hexdigest()[:16]
+            module_name = f"zrb_hook_{digest}"
             module = load_module_from_path(module_name, str(file_path))
             if not module:
                 return

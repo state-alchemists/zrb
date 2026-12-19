@@ -183,3 +183,17 @@ def test_clear_without_session_id_clears_every_session():
 
     assert reg.active(session_id="s1") == []
     assert reg.active(session_id="s2") == []
+
+
+def test_a_drained_session_leaves_no_bucket_behind():
+    reg = AgentActivityRegistry()
+    reg.start("id1", "researcher", session_id="web-1")
+    reg.finish("id1", session_id="web-1")
+    assert reg.tracked_session_count() == 0
+
+
+def test_numbering_restarts_after_a_session_drains():
+    reg = AgentActivityRegistry()
+    reg.start("id1", "researcher", session_id="s")
+    reg.finish("id1", session_id="s")
+    assert reg.start("id2", "researcher", session_id="s") == 1

@@ -6,8 +6,8 @@ module into a `Skill`. Manual registrations survive a scan. The collection they 
 is `skill.registry`; how a skill is rendered into a prompt is `prompt.claude`'s job.
 """
 
+import hashlib
 import os
-import uuid
 import weakref
 from collections.abc import Callable
 from pathlib import Path
@@ -194,12 +194,19 @@ class SkillManager:
         target_search_dirs = (
             search_dirs if search_dirs is not None else self.search_dirs
         )
-        # Bound the pass so hooks of skills this scan did not find are dropped.
-        start_skill_scan()
-        # Later directories override earlier ones on a name collision.
-        for search_dir in target_search_dirs:
-            self._scan_dir(Path(search_dir), max_depth=self._max_depth)
-        finish_skill_scan()
+        # Only the manager over the process's registry may say which skills
+        # exist: bounding the pass drops the hooks of every skill it did not
+        # find, so an isolated manager's scan would wipe the process's hooks.
+        owns_hooks = self._registry is skill_registry
+        if owns_hooks:
+            start_skill_scan()
+        try:
+            # Later directories override earlier ones on a name collision.
+            for search_dir in target_search_dirs:
+                self._scan_dir(Path(search_dir), max_depth=self._max_depth)
+        finally:
+            if owns_hooks:
+                finish_skill_scan()
         self._registry.set_discovered(list(self._scan_results.values()))
         self._scanned = True
         return self.get_skills()
@@ -425,7 +432,10 @@ class SkillManager:
 
     def _load_skill_from_python(self, full_path: str):
         try:
-            module_name = f"zrb_skill_{uuid.uuid4().hex}"
+            # Named for the file, so a re-scan replaces the module it loaded
+            # last time instead of leaving one more in `sys.modules`.
+            digest = hashlib.sha256(str(Path(full_path).resolve()).encode())
+            module_name = f"zrb_skill_{digest.hexdigest()[:16]}"
             module = load_module_from_path(module_name, full_path)
             if not module:
                 return

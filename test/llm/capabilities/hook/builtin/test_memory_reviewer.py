@@ -21,6 +21,7 @@ from zrb.llm.capabilities.hook.builtin.memory_reviewer import (
 from zrb.llm.capabilities.hook.contracts.interface import HookContext
 from zrb.llm.capabilities.hook.contracts.types import HookEvent, HookType
 from zrb.llm.capabilities.hook.execution.matcher import evaluate_matchers
+from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.contracts.memory import paths, store
 
 
@@ -338,6 +339,22 @@ def test_a_log_hook_already_registered_is_not_registered_again(monkeypatch):
     assert [
         call.args[0].name for call in manager.register_hook_config.call_args_list
     ] == ["memory-reviewer"]
+
+
+def test_the_reviewer_is_not_registered_twice_on_one_manager(monkeypatch, store_dir):
+    """A re-scan runs every factory again on a registry it did not clear."""
+    monkeypatch.setattr(CFG, "LLM_MEMORY_ENABLED", True, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_REVIEWER_ENABLED", True, raising=False)
+    manager = HookManager(search_dirs=[])
+
+    register_memory_reviewer_hook(manager)
+    register_memory_reviewer_hook(manager)
+
+    names = [
+        manager.registry.get_hook_config(hook).name
+        for hook in manager.registry.get_hooks(HookEvent.STOP)
+    ]
+    assert names.count("memory-reviewer") == 1
 
 
 def test_the_log_hooks_are_added_with_their_own_callables(monkeypatch):

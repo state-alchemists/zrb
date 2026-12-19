@@ -405,3 +405,42 @@ async def test_cancel_stops_a_running_continuation(
 
     assert entry.active_task is None
     assert entry.state == "idle"
+
+
+@pytest.mark.asyncio
+async def test_clear_cancels_a_running_continuation_and_drops_its_queue(
+    registry, buffered_ui, sub_agent_manager
+):
+    entry = registry.add_session(
+        "sess1", "a", "researcher", sub_agent_manager, buffered_ui
+    )
+    running = asyncio.ensure_future(asyncio.sleep(60))
+    entry.active_task = running
+    entry.pending_queue.append("later")
+
+    registry.clear(session_id="sess1")
+    with pytest.raises(asyncio.CancelledError):
+        await running
+
+    assert running.cancelled()
+    assert entry.pending_queue == []
+    assert entry.active_task is None
+    assert entry.state == "idle"
+
+
+@pytest.mark.asyncio
+async def test_clear_all_cancels_every_sessions_continuation(
+    registry, buffered_ui, sub_agent_manager
+):
+    tasks = []
+    for session_id, agent_id in (("sess1", "a"), ("sess2", "b")):
+        entry = registry.add_session(
+            session_id, agent_id, "researcher", sub_agent_manager, buffered_ui
+        )
+        entry.active_task = asyncio.ensure_future(asyncio.sleep(60))
+        tasks.append(entry.active_task)
+
+    registry.clear()
+    await asyncio.gather(*tasks, return_exceptions=True)
+
+    assert all(task.cancelled() for task in tasks)

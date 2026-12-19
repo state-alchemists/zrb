@@ -55,6 +55,54 @@ class TestDiscoverCompanionFiles:
         assert result == []
 
 
+class TestDiscoverCompanionFilesBounds:
+    "A skill directory must not cost an unbounded walk."
+
+    def _skill(self, tmp_path):
+        skill_file = tmp_path / "SKILL.md"
+        skill_file.write_text("# Test")
+        return skill_file
+
+    def test_skips_vcs_dependency_and_hidden_directories(self, tmp_path):
+        skill_file = self._skill(tmp_path)
+        (tmp_path / "scripts").mkdir()
+        (tmp_path / "scripts" / "run.sh").write_text("run")
+        for ignored in (".git", "node_modules", ".venv", "__pycache__"):
+            (tmp_path / ignored).mkdir()
+            (tmp_path / ignored / "junk.txt").write_text("junk")
+
+        assert discover_companion_files(str(skill_file)) == ["scripts/run.sh"]
+
+    def test_stops_at_the_depth_limit(self, tmp_path):
+        skill_file = self._skill(tmp_path)
+        deep = tmp_path.joinpath(*"abcdefgh")
+        deep.mkdir(parents=True)
+        (deep / "too_deep.txt").write_text("x")
+        shallow = tmp_path / "a" / "b"
+        (shallow / "ok.txt").write_text("x")
+
+        assert discover_companion_files(str(skill_file)) == ["a/b/ok.txt"]
+
+    def test_caps_the_number_of_files(self, tmp_path):
+        skill_file = self._skill(tmp_path)
+        for index in range(250):
+            (tmp_path / f"f{index:03}.txt").write_text("x")
+
+        assert len(discover_companion_files(str(skill_file))) == 200
+
+    def test_does_not_follow_a_symlinked_directory(self, tmp_path):
+        skill_dir = tmp_path / "skill"
+        skill_dir.mkdir()
+        skill_file = skill_dir / "SKILL.md"
+        skill_file.write_text("# Test")
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "secret.txt").write_text("x")
+        (skill_dir / "link").symlink_to(outside, target_is_directory=True)
+
+        assert discover_companion_files(str(skill_file)) == []
+
+
 class TestFormatCompanionFileLines:
     "Tests for format_companion_file_lines."
 
