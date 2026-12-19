@@ -174,3 +174,36 @@ async def test_an_oversized_browser_page_is_refused(browser_path):
 
     fallback.assert_called_once()
     assert "exceeds" in result["error"]
+
+
+@pytest.mark.asyncio
+async def test_the_browser_loads_through_a_proxy_with_a_download_budget(browser_path):
+    """The size check after `goto` cannot stop a chunked body: the proxy the
+    browser goes through must cut it while it arrives."""
+    from zrb.llm.capabilities.tool.web import open_page
+
+    built: dict[str, object] = {}
+
+    class _Spy:
+        download_limit_exceeded = True
+
+        def __init__(self, resolve, max_download_bytes=None):
+            built["budget"] = max_download_bytes
+
+        async def start(self):
+            raise OSError("stop here")
+
+        async def close(self):
+            pass
+
+    with (
+        patch.object(open_page, "PinnedProxy", _Spy),
+        patch.object(
+            open_page, "get_page_fallback", side_effect=ValueError("bounded read")
+        ) as fallback,
+    ):
+        await open_web_page("https://example.com", summarize=False)
+
+    # The cut browser fetch falls back to the bounded plain-HTTP read.
+    fallback.assert_called_once()
+    assert built["budget"] == MAX_WEB_RESPONSE_BYTES * open_page.BROWSER_BUDGET_FACTOR

@@ -156,6 +156,7 @@ class _SearchTally:
         self.match_count = 0
         self.file_match_count = 0
         self.skipped_count = 0
+        self.unsearched_count = 0
         self.denied_count = 0
         self._output_chars = 0
 
@@ -176,8 +177,15 @@ class _SearchTally:
             self.denied_count += 1
             return
         try:
+            if not _is_searchable_file(file_path):
+                # Not "searched, nothing found": the result says so.
+                self.unsearched_count += 1
+                return
             matches = get_file_matches(
-                file_path, self._pattern, context_lines=self._context_lines
+                file_path,
+                self._pattern,
+                context_lines=self._context_lines,
+                prechecked=True,
             )
         except Exception as e:
             self.skipped_count += 1
@@ -201,14 +209,16 @@ def get_file_matches(
     file_path: str,
     pattern: re.Pattern,
     context_lines: int = 2,
+    prechecked: bool = False,
 ) -> list[FileMatch]:
     """Search for regex matches in a file with context.
 
     Directories, devices, binary files and files over `MAX_SEARCH_FILE_BYTES`
     have no matches to report and are skipped unread. Reading stops at the
-    first match past `MAX_MATCHES_PER_FILE`.
+    first match past `MAX_MATCHES_PER_FILE`. A caller that has already asked
+    `_is_searchable_file` passes ``prechecked`` so the file is not sniffed twice.
     """
-    if not _is_searchable_file(file_path):
+    if not prechecked and not _is_searchable_file(file_path):
         return []
 
     def _truncate(s: str) -> str:
@@ -352,7 +362,10 @@ def _create_search_output(
     if truncation_notice:
         result["truncation_notice"] = truncation_notice
     warning = _merge_skipped_warning(
-        warning, tally.skipped_count, denied_count=tally.denied_count
+        warning,
+        tally.skipped_count,
+        denied_count=tally.denied_count,
+        unsearched_count=tally.unsearched_count,
     )
     if warning:
         result["warning"] = warning
@@ -360,7 +373,10 @@ def _create_search_output(
 
 
 def _merge_skipped_warning(
-    warning: str | None, skipped_count: int, denied_count: int = 0
+    warning: str | None,
+    skipped_count: int,
+    denied_count: int = 0,
+    unsearched_count: int = 0,
 ) -> str | None:
     """Add a notice when unreadable or denied files make results incomplete."""
     if skipped_count > 0:
@@ -368,6 +384,13 @@ def _merge_skipped_warning(
             f"{skipped_count} file(s) were skipped because they could not be read "
             f"(permission denied, encoding error, or removed mid-scan); "
             f"results may be incomplete."
+        )
+        warning = f"{warning} {notice}" if warning else notice
+    if unsearched_count > 0:
+        notice = (
+            f"{unsearched_count} file(s) were not searched because they are binary, "
+            f"over {MAX_SEARCH_FILE_BYTES // (1024 * 1024)} MB, or not regular "
+            f"files; a match in them is not reported."
         )
         warning = f"{warning} {notice}" if warning else notice
     if denied_count > 0:

@@ -100,3 +100,31 @@ def test_ripgrep_scan_honours_the_timeout(tmp_path):
         result = search_files("needle", path=str(tmp_path), timeout=5.0)
 
     assert "timed out" in str(result["warning"])
+
+
+def test_a_skipped_binary_file_is_not_reported_as_no_match(tmp_path):
+    (tmp_path / "blob.bin").write_bytes(b"needle\0\x01 needle")
+
+    with _no_ripgrep():
+        result = search_files("needle", path=str(tmp_path))
+
+    assert "1 file(s) were not searched" in str(result["warning"])
+    assert "a match in them is not reported" in str(result["warning"])
+
+
+def test_a_skipped_oversized_file_is_not_reported_as_no_match(tmp_path):
+    (tmp_path / "big.txt").write_text("needle\n")
+
+    with _no_ripgrep(), patch.object(search_mod, "MAX_SEARCH_FILE_BYTES", 3):
+        result = search_files("needle", path=str(tmp_path))
+
+    assert "1 file(s) were not searched" in str(result["warning"])
+
+
+def test_a_searched_file_with_no_match_carries_no_skip_warning(tmp_path):
+    (tmp_path / "note.txt").write_text("nothing here\n")
+
+    with _no_ripgrep():
+        result = search_files("needle", path=str(tmp_path))
+
+    assert "not searched" not in str(result.get("warning", ""))

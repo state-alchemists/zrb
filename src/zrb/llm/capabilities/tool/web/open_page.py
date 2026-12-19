@@ -21,6 +21,7 @@ from zrb.llm.capabilities.tool.web.runtime import (
 )
 from zrb.llm.capabilities.tool.web.search.http_errors import BROWSER_USER_AGENT
 from zrb.llm.capabilities.tool.web.url_guard import (
+    MAX_WEB_RESPONSE_BYTES,
     UnsafeWebUrlError,
     get_pinned_web_page_response,
     get_web_page_response,
@@ -36,6 +37,10 @@ from zrb.llm.contracts.shared.agent_runner import create_agent, run_agent
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 from zrb.llm.contracts.shared.usage_log import COMPONENT_WEB_FETCH, usage_component
 from zrb.util.truncate import truncate_text
+
+# A browser load is the document plus its scripts, styles and images, so its
+# budget is a few bodies, not one.
+BROWSER_BUDGET_FACTOR = 4
 
 
 @requires_purpose
@@ -197,7 +202,13 @@ async def _get_page_via_browser(url: str, user_agent: str) -> tuple:
     # lazy: heavy third-party
     from playwright.async_api import async_playwright
 
-    proxy = PinnedProxy(resolve_proxy_addresses)
+    # The page, its scripts and its images all come through this proxy; a fetch
+    # that pulls in more than this is cut while it downloads, and falls back to
+    # the bounded plain-HTTP read.
+    proxy = PinnedProxy(
+        resolve_proxy_addresses,
+        max_download_bytes=MAX_WEB_RESPONSE_BYTES * BROWSER_BUDGET_FACTOR,
+    )
     browser = None
     try:
         port = await proxy.start()
@@ -234,6 +245,13 @@ async def _get_page_via_browser(url: str, user_agent: str) -> tuple:
                 url,
             )
             return content, _cap_links(links), False
+    except Exception:
+        if proxy.download_limit_exceeded:
+            raise ValueError(
+                "The page pulled in more than the browser download budget of "
+                f"{MAX_WEB_RESPONSE_BYTES * BROWSER_BUDGET_FACTOR} bytes."
+            ) from None
+        raise
     finally:
         if browser is not None:
             await browser.close()
