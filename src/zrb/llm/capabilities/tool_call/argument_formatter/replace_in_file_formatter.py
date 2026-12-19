@@ -8,10 +8,16 @@ import asyncio
 import os
 from typing import TYPE_CHECKING
 
+from zrb.config.config import CFG
 from zrb.llm.capabilities.tool_call.argument_formatter.util import (
     format_diff,
     render_indented_markdown,
 )
+from zrb.llm.capabilities.tool_call.file_peek import (
+    MAX_PEEK_FILE_BYTES,
+    is_peek_blocked,
+)
+from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
 from zrb.llm.contracts.util.tool_args import parse_tool_args
 
 if TYPE_CHECKING:
@@ -44,13 +50,19 @@ async def replace_in_file_formatter(
         # Blocking IO/CPU; inline it would freeze the TUI event loop.
         return await asyncio.to_thread(_format_replace, path, old_text, new_text, count)
 
-    except Exception:
+    except Exception as e:
+        CFG.LOGGER.debug(f"Failed to format Edit diff: {e}")
         return None
 
 
 def _format_replace(path, old_text, new_text, count) -> str | None:
-    abs_path = os.path.abspath(os.path.expanduser(path))
-    if not os.path.exists(abs_path):
+    abs_path = resolve_worktree_path(str(path))
+    if is_peek_blocked(abs_path, write=True):
+        # A diff would show the very file the sandbox gate is about to refuse.
+        return None
+    if not os.path.isfile(abs_path):
+        return None
+    if os.path.getsize(abs_path) > MAX_PEEK_FILE_BYTES:
         return None
 
     with open(abs_path, "r", encoding="utf-8") as f:

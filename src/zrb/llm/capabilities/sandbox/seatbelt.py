@@ -4,7 +4,7 @@
 so the spawned PID is still the shell's.
 
 SBPL is last-match-wins, so rules go broad → specific: allow all, deny writes,
-re-allow writable roots, deny reads of credential dirs.
+re-allow writable roots, deny reads and writes of credential dirs.
 
 A sandboxed process cannot exec set[ug]id binaries (``/bin/ps``, ``sudo``);
 the shell tool's PID tracking falls back to ``pgrep``.
@@ -51,7 +51,7 @@ def create_sbpl(policy: SandboxPolicy) -> str:
         lines.append(f"  (literal {sbpl_quote(dev)})")
     lines.append('  (subpath "/dev/fd"))')
     if deny_read:
-        lines.append("(deny file-read* file-read-metadata")
+        lines.append("(deny file-read* file-read-metadata file-write*")
         for root in deny_read:
             lines.append(f"  (subpath {sbpl_quote(root)})")
         lines[-1] += ")"

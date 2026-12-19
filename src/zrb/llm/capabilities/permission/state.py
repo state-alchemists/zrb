@@ -9,7 +9,11 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from zrb.llm.capabilities.permission.policy import PLAN_MODE_POLICY, PermissionPolicy
+from zrb.llm.capabilities.permission.policy import (
+    PLAN_MODE_POLICY,
+    PermissionPolicy,
+    StrictestPermissionPolicy,
+)
 from zrb.util.contextvar_scope import scoped
 
 
@@ -80,7 +84,11 @@ def exit_agent_mode_scope(token: "Any", parent_state: AgentModeState) -> None:
 
 
 def get_effective_policy() -> "PermissionPolicy | None":
-    """``PLAN_MODE_POLICY`` in plan mode, else the explicit policy (or ``None``)."""
-    if current_agent_mode.get().mode == AgentMode.PLAN:
+    """The explicit policy (or ``None``); in plan mode, the stricter of it and
+    ``PLAN_MODE_POLICY``, so entering plan mode never lifts an explicit rule."""
+    explicit = current_permission_policy.get()
+    if current_agent_mode.get().mode != AgentMode.PLAN:
+        return explicit
+    if explicit is None:
         return PLAN_MODE_POLICY
-    return current_permission_policy.get()
+    return StrictestPermissionPolicy(policies=(PLAN_MODE_POLICY, explicit))

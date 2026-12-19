@@ -25,11 +25,13 @@ from zrb.llm.capabilities.tool.code.constants import (
     LSP_SUPPORTED_EXTENSIONS,
 )
 from zrb.llm.capabilities.tool.file import DEFAULT_EXCLUDED_PATTERNS
+from zrb.llm.capabilities.tool.file.observation import MAX_TEXT_FILE_BYTES
 from zrb.llm.capabilities.tool.git_visible import git_visible_files
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
 from zrb.llm.contracts.config.limiter import get_run_llm_limiter
 from zrb.llm.contracts.config.model_resolver import resolve_configured_model
 from zrb.llm.contracts.shared.agent_runner import create_agent, run_agent
+from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 from zrb.llm.contracts.shared.usage_log import COMPONENT_ANALYZE_CODE, usage_component
 from zrb.util.file import matches_any_pattern
@@ -119,7 +121,7 @@ async def analyze_code(
     evidence: open those ranges with Read before you change code or report a
     finding on the strength of it.
     """
-    abs_path = os.path.abspath(os.path.expanduser(path))
+    abs_path = resolve_worktree_path(path)
     if not os.path.exists(abs_path):
         return (
             f"Error: Path not found: {path}. "
@@ -178,23 +180,38 @@ async def analyze_code(
     if len(extracted_infos) == 1:
         return extracted_infos[0]
 
-    summarization_token_threshold = CFG.LLM_REPO_ANALYSIS_SUMMARIZATION_TOKEN_THRESHOLD
-    summarized_infos = extracted_infos
+    return await _summarize_to_one(
+        extracted_infos,
+        query,
+        CFG.LLM_REPO_ANALYSIS_SUMMARIZATION_TOKEN_THRESHOLD,
+    )
 
-    while len(summarized_infos) > 1:
-        zrb_print(f"\n  📝 Summarization ({len(summarized_infos)} chunks)", plain=True)
-        summarized_infos = await _summarize_info(
-            extracted_infos=summarized_infos,
-            query=query,
-            token_limit=summarization_token_threshold,
+
+async def _summarize_to_one(infos: list[str], query: str, token_limit: int) -> str:
+    """Fold *infos* into one answer, a pass at a time."""
+    while len(infos) > 1:
+        zrb_print(f"\n  📝 Summarization ({len(infos)} chunks)", plain=True)
+        next_infos = await _summarize_info(
+            extracted_infos=infos, query=query, token_limit=token_limit
         )
-
-    return summarized_infos[0]
+        if len(next_infos) >= len(infos):
+            # `_summarize_info` pairs chunks, so this is a count it cannot reach
+            # unless token counts disagree. Another pass would bill the same
+            # work again for the same count, forever.
+            return "\n\n".join(next_infos)
+        infos = next_infos
+    return infos[0]
 
 
 # Same shape as `tool/file/read.py`: six columns, then a tab. The extractor
 # cites these numbers as `path:start-end`, which the main agent opens with Read.
 _LINE_NUMBER_FORMAT = "{:>6}\t"
+
+# What closes a chunk cut to fit the summarizer's budget.
+_TRUNCATED = "\n...[TRUNCATED]"
+
+# Files whose LSP symbols are requested at once.
+LSP_CONCURRENCY = 8
 
 
 def get_file_metadatas(
@@ -343,6 +360,11 @@ def _collect_matching_files(
                     rel_path, include_patterns, exclude_patterns, visible
                 ):
                     continue
+                if not _is_loadable_size(file_path):
+                    CFG.LOGGER.debug(
+                        f"analyze_code: skipped non-regular or oversized file: {file_path}"
+                    )
+                    continue
                 if not is_read_allowed(file_path, get_effective_sandbox_policy()):
                     # The gate judged the directory this call was given; a
                     # deny-read root under it — or a symlink into one — must not
@@ -355,6 +377,13 @@ def _collect_matching_files(
             except Exception as e:
                 zrb_print(f"Error reading file {file_path}: {e}", plain=True)
     return matches
+
+
+def _is_loadable_size(file_path: str) -> bool:
+    """Whether *file_path* is a regular file small enough to read whole."""
+    return (
+        os.path.isfile(file_path) and os.path.getsize(file_path) <= MAX_TEXT_FILE_BYTES
+    )
 
 
 def _read_content(file_path: str) -> str:
@@ -406,7 +435,16 @@ async def _get_file_metadatas_with_lsp(
 
     if lsp_tasks:
         zrb_print(f"  🔍 LSP analysis ({len(lsp_tasks)} files)", plain=True)
-        lsp_results = await asyncio.gather(*lsp_tasks, return_exceptions=True)
+        # A request per file at once would flood the language servers.
+        gate = asyncio.Semaphore(LSP_CONCURRENCY)
+
+        async def _bounded(task):
+            async with gate:
+                return await task
+
+        lsp_results = await asyncio.gather(
+            *(_bounded(task) for task in lsp_tasks), return_exceptions=True
+        )
 
         for rel_path, lsp_result in zip(file_paths, lsp_results):
             if isinstance(lsp_result, dict) and lsp_result.get("lsp_symbols"):
@@ -475,8 +513,17 @@ async def _summarize_info(
     summarized_infos = []
     content_buffer = ""
     base_overhead = 100
+    # Half the room, less the truncation marker and the joining newline: any two
+    # chunks then fit one buffer, so a pass at least halves the chunk count and
+    # the loop in `analyze_code` ends. Without it, chunks over half the limit
+    # never pair up and every pass returns as many chunks as it was given.
+    chunk_budget = max(
+        (token_limit - base_overhead) // 2 - limiter.count_tokens(_TRUNCATED) - 2, 1
+    )
 
     for info in extracted_infos:
+        if limiter.count_tokens(info) > chunk_budget:
+            info = limiter.truncate_text(info, chunk_budget) + _TRUNCATED
         if limiter.count_tokens(content_buffer + info) + base_overhead > token_limit:
             if content_buffer:
                 await run_repo_agent(

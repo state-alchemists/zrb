@@ -29,7 +29,7 @@ This ensures that the agent can read files, search the internet, and analyze cod
 
 ## How it Works
 
-Plan Mode is an ambient state propagated via `ContextVars`. When active, `get_effective_policy()` returns the hardcoded `PLAN_MODE_POLICY`, overriding any task-level or global policy.
+Plan Mode is an ambient state propagated via `ContextVars`. When active, `get_effective_policy()` returns the stricter of the hardcoded `PLAN_MODE_POLICY` and any task-level or global policy (`DENY` over `ASK` over `ALLOW`, via `StrictestPermissionPolicy`). Entering Plan Mode therefore narrows an agent and never widens it: a `network:deny`, `WebFetch:deny` or `Read(*.env*):deny` rule you set still holds.
 
 ---
 

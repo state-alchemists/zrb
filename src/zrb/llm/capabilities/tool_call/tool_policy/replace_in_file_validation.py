@@ -4,10 +4,16 @@ An `old_text` that matches only fuzzily is let through, because the tool accepts
 Applying the edit, and refusing a result that will not parse, belong to the `Edit` tool.
 """
 
+import asyncio
 import os
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
+from zrb.llm.capabilities.tool_call.file_peek import (
+    MAX_PEEK_FILE_BYTES,
+    is_peek_blocked,
+)
+from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
 from zrb.llm.contracts.util.tool_args import parse_tool_args
 from zrb.util.string.fuzzy_match import find_fuzzy_match
 
@@ -46,26 +52,50 @@ async def replace_in_file_validation_policy(
             "new_text must differ."
         )
 
-    abs_path = os.path.abspath(os.path.expanduser(path))
+    abs_path = resolve_worktree_path(str(path))
+    if is_peek_blocked(abs_path, write=True):
+        # Not ours to judge: answering "old_text not found" would tell the model
+        # whether a guess occurs in a file the sandbox gate is about to refuse.
+        return await next_handler(ui, call)
 
+    denial = await asyncio.to_thread(
+        _validate_replace_target, str(path), abs_path, str(old_text)
+    )
+    if denial is not None:
+        return ToolDenied(denial)
+
+    return await next_handler(ui, call)
+
+
+def _validate_replace_target(path: str, abs_path: str, old_text: str) -> str | None:
+    """Validate that *abs_path* is an editable file containing *old_text*."""
     if not os.path.exists(abs_path):
-        return ToolDenied(
+        return (
             f"File not found: {path} (resolved to {abs_path}). "
             "[SYSTEM SUGGESTION]: a relative path resolves against the current "
             "directory, not the project root. Use LS to confirm the path."
         )
 
+    if not os.path.isfile(abs_path):
+        return f"Error reading file {path}: not a regular file."
+
     # Accept fuzzy matches too, as the Edit tool does.
     try:
+        file_size = os.path.getsize(abs_path)
+        if file_size > MAX_PEEK_FILE_BYTES:
+            return (
+                f"Error reading file {path}: file size ({file_size} bytes) exceeds "
+                f"the {MAX_PEEK_FILE_BYTES} byte limit."
+            )
         with open(abs_path, "r", encoding="utf-8") as f:
             content = f.read()
         if old_text not in content and find_fuzzy_match(content, old_text) is None:
-            return ToolDenied(
+            return (
                 f"Old text not found in {path}. Please read the file first. "
                 "[SYSTEM SUGGESTION]: Read the file to get its exact current "
                 "content, then retry with old_text copied from that content."
             )
     except Exception as e:
-        return ToolDenied(f"Error reading file {path}: {e}")
+        return f"Error reading file {path}: {e}"
 
-    return await next_handler(ui, call)
+    return None

@@ -13,6 +13,12 @@ from typing import Any
 
 from zrb.llm.contracts.util.tool_args import truncate_tool_args_values
 
+# Process-global, so a call that is approved but never executed (a turn cancelled
+# mid-batch, a retry that drops its results) leaves its entry behind. The cap
+# bounds those strays: the oldest entry goes first, and losing one only costs
+# the model its "your arguments were edited" note.
+MAX_PENDING_OVERRIDES = 256
+
 _pending: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
 
 
@@ -23,6 +29,8 @@ def record_override(
 ) -> None:
     """Remember that `tool_call_id` will execute with edited arguments."""
     _pending[tool_call_id] = (original_args, override_args)
+    while len(_pending) > MAX_PENDING_OVERRIDES:
+        del _pending[next(iter(_pending))]
 
 
 def remove_override(tool_call_id: str) -> None:

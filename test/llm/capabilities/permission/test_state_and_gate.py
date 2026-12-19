@@ -127,14 +127,57 @@ def test_in_run_mode_switch_propagates_to_caller():
         set_current_agent_mode(AgentMode.BUILD)
 
 
-def test_plan_mode_overrides_explicit_policy():
+def test_plan_mode_without_explicit_policy_returns_plan_mode_policy():
     from zrb.llm.capabilities.permission import PLAN_MODE_POLICY
 
-    policy = PermissionPolicy((Rule("*", "allow"),))
-    t1 = current_permission_policy.set(policy)
-    t2 = current_agent_mode.set(AgentModeState(mode=AgentMode.PLAN))
+    t = current_agent_mode.set(AgentModeState(mode=AgentMode.PLAN))
     try:
         assert get_effective_policy() is PLAN_MODE_POLICY
+    finally:
+        current_agent_mode.reset(t)
+
+
+def test_plan_mode_composes_with_explicit_policy_strictest_wins():
+    from zrb.llm.capabilities.permission import ALLOW, ASK, DENY
+
+    explicit = PermissionPolicy(
+        (
+            Rule(Capability.NETWORK.value, DENY),
+            Rule("Read", ASK, "*.env"),
+            Rule("ExitPlanMode", ALLOW),
+            Rule("*", ALLOW),
+        )
+    )
+    t1 = current_permission_policy.set(explicit)
+    t2 = current_agent_mode.set(AgentModeState(mode=AgentMode.PLAN))
+    try:
+        effective = get_effective_policy()
+        assert isinstance(effective, PermissionPolicy)
+        # Plan mode still denies writes even when explicit policy allows `*`.
+        assert effective.decide("Edit", Capability.EDIT, {}) == DENY
+        # Explicit deny on network is NOT bypassed by entering plan mode.
+        assert effective.decide("WebFetch", Capability.NETWORK, {}) == DENY
+        # Explicit ask on sensitive read is NOT downgraded to allow by plan mode.
+        assert effective.decide("Read", Capability.READ, {"path": "app.env"}) == ASK
+        # Normal reads allowed by both stay allowed.
+        assert effective.decide("Read", Capability.READ, {"path": "main.py"}) == ALLOW
+        # Plan mode's ASK on ExitPlanMode is not downgraded by explicit allow.
+        assert effective.decide("ExitPlanMode", Capability.META, {}) == ASK
+    finally:
+        current_agent_mode.reset(t2)
+        current_permission_policy.reset(t1)
+
+
+def test_plan_mode_explicit_deny_overrides_plan_mode_ask():
+    from zrb.llm.capabilities.permission import DENY
+
+    explicit = PermissionPolicy((Rule("ExitPlanMode", DENY), Rule("*", "allow")))
+    t1 = current_permission_policy.set(explicit)
+    t2 = current_agent_mode.set(AgentModeState(mode=AgentMode.PLAN))
+    try:
+        effective = get_effective_policy()
+        assert effective is not None
+        assert effective.decide("ExitPlanMode", Capability.META, {}) == DENY
     finally:
         current_agent_mode.reset(t2)
         current_permission_policy.reset(t1)

@@ -9,6 +9,8 @@ import os
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
+from zrb.llm.capabilities.tool_call.file_peek import is_peek_blocked
+from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
 from zrb.llm.contracts.util.tool_args import parse_tool_args
 
 if TYPE_CHECKING:
@@ -34,7 +36,10 @@ async def read_file_validation_policy(
 
     path = args.get("path")
     if path:
-        abs_path = os.path.abspath(os.path.expanduser(str(path)))
+        abs_path = resolve_worktree_path(str(path))
+        if is_peek_blocked(abs_path):
+            # "File not found" vs. a pass would tell whether a protected path exists.
+            return await next_handler(ui, call)
         if not os.path.exists(abs_path):
             return ToolDenied(
                 f"File not found: {path} (resolved to {abs_path}). "

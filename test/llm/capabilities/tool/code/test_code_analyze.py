@@ -430,3 +430,56 @@ async def test_analyze_code_skips_a_denied_file_on_the_lsp_fallback(tmp_path, ls
     assert asked_paths  # main.py is still analyzed
     assert not any("secrets" in path for path in asked_paths)
     assert "TOP_SECRET_KEY" not in repr(lsp_env["run"].call_args_list)
+
+
+@pytest.mark.asyncio
+async def test_analyze_code_skips_oversized_and_non_regular_files(tmp_path):
+    from zrb.llm.capabilities.tool.code import analysis
+
+    d = tmp_path / "repo"
+    d.mkdir()
+    (d / "small.py").write_text("x = 1")
+    (d / "huge.py").write_text("y = 2")
+    (d / "link_dir.py").mkdir()
+
+    real_getsize = analysis.os.path.getsize
+    with patch.object(
+        analysis.os.path,
+        "getsize",
+        side_effect=lambda p: (
+            analysis.MAX_TEXT_FILE_BYTES + 1
+            if p.endswith("huge.py")
+            else real_getsize(p)
+        ),
+    ):
+        metadatas = analysis.get_file_metadatas(str(d), ["py"], None, [])
+
+    assert [m["path"] for m in metadatas] == ["small.py"]
+
+
+@pytest.mark.asyncio
+async def test_analyze_code_resolves_a_relative_path_inside_the_active_worktree(
+    tmp_path,
+):
+    from zrb.llm.contracts.shared.ambient_state import active_worktree
+
+    wt = tmp_path / "wt"
+    (wt / "pkg").mkdir(parents=True)
+    (wt / "pkg" / "mod.py").write_text("def f(): pass")
+
+    token = active_worktree.set(str(wt))
+    try:
+        with (
+            patch(
+                "zrb.llm.capabilities.tool.code.analysis.extract_info",
+                new_callable=AsyncMock,
+                return_value=["only"],
+            ) as extract,
+        ):
+            res = await analyze_code("pkg", "query", use_lsp=False)
+    finally:
+        active_worktree.reset(token)
+
+    assert res == "only"
+    paths = [m["path"] for m in extract.call_args.kwargs["file_metadatas"]]
+    assert paths == ["mod.py"]

@@ -6,9 +6,11 @@ programs that `git status` and `git diff` will run.
 """
 
 import shlex
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
+from zrb.cmd.command import resolve_shell
+from zrb.config.helper import get_shell_name
 from zrb.llm.capabilities.tool_call.handler import ToolPolicy
 from zrb.llm.capabilities.tool_call.shell_call import (
     is_sandbox_off,
@@ -21,9 +23,12 @@ if TYPE_CHECKING:
     from zrb.llm.engine.agent.types import ToolCallPart
 
 # Plain-substring check, so even quoted occurrences require approval. "&"
-# covers "&&"; "\n"/"\r" catch multi-command payloads; "<(" is process
-# substitution, which runs its command just as "$(" does.
-_DANGEROUS_SUBSTRINGS = (">", "|", ";", "&", "`", "$(", "<(", "\n", "\r")
+# covers "&&"; "\n"/"\r" catch multi-command payloads; "<(" and "=(" (zsh) are
+# process substitution, which runs its command just as "$(" does.
+_DANGEROUS_SUBSTRINGS = (">", "|", ";", "&", "`", "$(", "<(", "=(", "\n", "\r")
+
+# Shells whose `-c` evaluates POSIX shell syntax that `is_safe_command` vets.
+_POSIX_SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ash", "ksh", "mksh"})
 
 # Read-only prefixes, matched case-insensitively and followed by end, space or tab.
 #
@@ -139,12 +144,28 @@ def bash_safe_command_policy() -> ToolPolicy:
         if is_sandbox_off(args):
             return await next_handler(ui, call)
 
+        # The allowlist vets POSIX shell syntax only; non-POSIX shells or
+        # language runtimes (pwsh, cmd, node, python, etc.) must fall through.
+        if not _is_posix_shell(args):
+            return await next_handler(ui, call)
+
         if is_safe_command(shell_command(args)):
             return ToolApproved()
 
         return await next_handler(ui, call)
 
     return _policy
+
+
+def _is_posix_shell(args: Mapping[str, object]) -> bool:
+    """Whether *args*'s resolved shell uses the POSIX `-c` command flag."""
+    raw_shell = args.get("shell", "")
+    if raw_shell is None:
+        raw_shell = ""
+    if not isinstance(raw_shell, str):
+        return False
+    resolved_shell, shell_flag = resolve_shell(raw_shell)
+    return shell_flag == "-c" and get_shell_name(resolved_shell) in _POSIX_SHELLS
 
 
 def _is_unsafe_long_option(word: str, unsafe_names: tuple[str, ...]) -> bool:

@@ -102,10 +102,12 @@ class TestIsSafeCommand:
             "grep x <(cmd)",
             "head -n 1 <( cmd )",
             "echo <(cmd)",
+            "cat =(touch /tmp/marker)",
+            "echo =(cmd)",
         ],
     )
     def test_unsafe_command_with_process_substitution(self, command):
-        """`<(cmd)` runs cmd, so an allowlisted prefix must not hide it."""
+        """`<(cmd)` and zsh's `=(cmd)` run cmd, so an allowlisted prefix must not hide it."""
         assert is_safe_command(command) is False
 
     def test_input_redirection_from_a_file_stays_safe(self):
@@ -389,5 +391,53 @@ class TestFlagsThatRunProgramsOrWriteFiles:
 
         result = await policy(MagicMock(), call, next_handler)
 
+        assert result == "prompted"
+        assert next_handler.called is True
+
+
+class TestShellRuntimeSelection:
+    """The allowlist vets POSIX shell syntax, so it only speaks for POSIX shells."""
+
+    @staticmethod
+    async def _run(args: dict):
+        call = MagicMock()
+        call.tool_name = "Shell"
+        call.args = args
+        next_handler = AsyncMock(return_value="prompted")
+        result = await bash_safe_command_policy()(MagicMock(), call, next_handler)
+        return result, next_handler
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("shell", ["bash", "sh", "zsh", "/bin/bash"])
+    async def test_posix_shell_keeps_auto_approving(self, shell):
+        from pydantic_ai import ToolApproved
+
+        result, next_handler = await self._run({"command": "ls -la", "shell": shell})
+
+        assert isinstance(result, ToolApproved)
+        assert next_handler.called is False
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("shell", ["ruby", "php", "node", "python3", "pwsh", "cmd"])
+    async def test_non_posix_runtime_goes_to_the_prompt(self, shell):
+        # `ls -la` is a harmless string to a POSIX shell, but ruby or php would
+        # read the same text as code.
+        result, next_handler = await self._run({"command": "ls -la", "shell": shell})
+
+        assert result == "prompted"
+        assert next_handler.called is True
+
+    @pytest.mark.asyncio
+    async def test_unset_shell_follows_the_configured_shell(self, monkeypatch):
+        from pydantic_ai import ToolApproved
+
+        from zrb.config.config import CFG
+
+        monkeypatch.setattr(CFG, "SHELL", "bash")
+        result, _ = await self._run({"command": "ls -la"})
+        assert isinstance(result, ToolApproved)
+
+        monkeypatch.setattr(CFG, "SHELL", "pwsh")
+        result, next_handler = await self._run({"command": "ls -la"})
         assert result == "prompted"
         assert next_handler.called is True
