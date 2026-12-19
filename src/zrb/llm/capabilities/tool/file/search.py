@@ -32,9 +32,12 @@ _MAX_LINE_LENGTH = 1000
 MAX_SEARCH_FILE_BYTES = 10 * 1024 * 1024
 # Leading bytes inspected for a NUL, which marks a binary file.
 _BINARY_SNIFF_BYTES = 8192
-# Longer lines are matched on their head only: Python's backtracking regex
-# engine has no timeout, and one minified line would otherwise dominate the run.
+# A longer line is matched a window at a time: Python's backtracking regex
+# engine has no timeout, so one minified line matched whole could dominate the
+# run, while a head-only match would hide whatever follows it. Windows overlap
+# so a match that straddles two is still seen.
 MAX_REGEX_LINE_LENGTH = 16 * 1024
+_REGEX_WINDOW_OVERLAP = 1024
 _OUTPUT_FULL_WARNING = (
     "Stopped scanning: the matches found so far fill the output budget, so "
     "more files may match. Narrow the pattern, path or file_pattern."
@@ -230,7 +233,7 @@ def get_file_matches(
     matches = []
     has_overflow = False
     for line_idx, line in enumerate(lines):
-        if pattern.search(line[:MAX_REGEX_LINE_LENGTH]):
+        if _has_match_in_line(pattern, line):
             if len(matches) >= MAX_MATCHES_PER_FILE:
                 has_overflow = True
                 break
@@ -264,6 +267,32 @@ def get_file_matches(
             }
         )
     return matches
+
+
+def _has_match_in_line(pattern: re.Pattern, line: str) -> bool:
+    """Whether *pattern* matches somewhere in *line*, at bounded cost per search.
+
+    A line within `MAX_REGEX_LINE_LENGTH` is searched whole. A longer one is
+    searched in windows that overlap by `_REGEX_WINDOW_OVERLAP`, so the regex
+    never runs on more than one window and a match is found wherever it sits. A
+    match longer than the overlap that straddles two windows is the one case
+    this can miss. `pos` and `endpos` keep lookbehind and `^` honest; a match
+    that ends exactly at a window's edge may be the edge's doing (`$`, `\\b`), so
+    it is confirmed against the text just beyond.
+    """
+    if len(line) <= MAX_REGEX_LINE_LENGTH:
+        return pattern.search(line) is not None
+    for start in range(0, len(line), MAX_REGEX_LINE_LENGTH):
+        end = min(len(line), start + MAX_REGEX_LINE_LENGTH + _REGEX_WINDOW_OVERLAP)
+        found = pattern.search(line, start, end)
+        if found is None:
+            continue
+        if found.end() < end or end == len(line):
+            return True
+        beyond = min(len(line), end + _REGEX_WINDOW_OVERLAP)
+        if pattern.search(line, found.start(), beyond) is not None:
+            return True
+    return False
 
 
 def _is_searchable_file(file_path: str) -> bool:

@@ -51,11 +51,51 @@ def test_matching_stops_at_the_per_file_cap(tmp_path):
     assert "TRUNCATED" in matches[-1]["line_content"]
 
 
-def test_a_very_long_line_is_matched_on_its_head_only(tmp_path):
+def test_a_match_far_into_a_very_long_line_is_found(tmp_path):
     minified = tmp_path / "min.js"
-    minified.write_text("x" * (search_mod.MAX_REGEX_LINE_LENGTH + 10) + "needle\n")
+    minified.write_text("x" * (search_mod.MAX_REGEX_LINE_LENGTH * 3 + 10) + "needle\n")
 
-    assert get_file_matches(str(minified), re.compile("needle")) == []
+    matches = get_file_matches(str(minified), re.compile("needle"))
+
+    assert [m["line_number"] for m in matches] == [1]
+
+
+def test_a_match_across_a_window_edge_of_a_long_line_is_found(tmp_path):
+    window = search_mod.MAX_REGEX_LINE_LENGTH
+    line = "x" * (window - 3) + "needle" + "y" * (window * 2)
+    path = tmp_path / "edge.js"
+    path.write_text(line + "\n")
+
+    assert get_file_matches(str(path), re.compile("needle"))
+
+
+def test_an_end_anchor_only_matches_at_the_real_end_of_a_long_line(tmp_path):
+    window = search_mod.MAX_REGEX_LINE_LENGTH
+    inner = tmp_path / "inner.js"
+    inner.write_text("x" * (window - 6) + "needle" + "y" * (window * 3) + "\n")
+    final = tmp_path / "final.js"
+    final.write_text("y" * (window * 3) + "needle\n")
+
+    assert get_file_matches(str(inner), re.compile("needle$")) == []
+    assert get_file_matches(str(final), re.compile("needle$"))
+
+
+def test_long_line_matching_agrees_with_a_whole_line_search(tmp_path):
+    import random
+
+    rng = random.Random(3)
+    window = search_mod.MAX_REGEX_LINE_LENGTH
+    pattern = re.compile(r"ab+c")
+    for _ in range(40):
+        length = rng.randint(window // 2, window * 4)
+        chars = ["x"] * length
+        for _ in range(rng.randint(0, 3)):
+            at = rng.randint(0, length - 4)
+            chars[at : at + 3] = list("abc")
+        line = "".join(chars)
+        path = tmp_path / "line.txt"
+        path.write_text(line + "\n")
+        assert bool(get_file_matches(str(path), pattern)) == bool(pattern.search(line))
 
 
 def test_ripgrep_results_stop_when_the_output_budget_is_full(tmp_path):
