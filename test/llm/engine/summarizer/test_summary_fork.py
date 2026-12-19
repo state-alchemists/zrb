@@ -250,10 +250,8 @@ async def test_a_longer_history_is_summarized_in_order_carrying_the_snapshot(
     from zrb.llm.engine.summarizer.text_summarizer import summarize_by_reading
 
     carried = "<state_snapshot>carried</state_snapshot>"
-    endpoint = openai_endpoint(
-        [{"content": carried}, {"content": carried}, {"content": SNAPSHOT}]
-    )
-    # 301 tokens a message: four fit a chunk at a 2,000 budget, so three chunks.
+    endpoint = openai_endpoint([{"content": carried}, {"content": SNAPSHOT}])
+    # 301 tokens a message: six fit a call at a 2,000 budget, so two calls.
     messages = [_words(f"part{i}", 240) for i in range(10)]
 
     summary = await summarize_by_reading(
@@ -262,11 +260,35 @@ async def test_a_longer_history_is_summarized_in_order_carrying_the_snapshot(
 
     asks = [_quoted_history_ask(body) for body in endpoint.bodies]
     assert summary == SNAPSHOT
-    assert len(asks) == 3
+    assert len(asks) == 2
     assert "part0" in asks[0] and "carried" not in asks[0]
-    assert "carried" in asks[1] and "part4" in asks[1] and "part0" not in asks[1]
-    assert "part9" in asks[2] and "part0" not in asks[2]
+    assert "carried" in asks[1] and "part6" in asks[1] and "part0" not in asks[1]
+    assert "part9" in asks[1]
     assert all(_Limiter().count_tokens(ask) <= 2_000 for ask in asks)
+
+
+@pytest.mark.asyncio
+async def test_a_snapshot_longer_than_its_share_is_cut_so_no_call_overruns(
+    openai_endpoint,
+):
+    from zrb.llm.engine.summarizer.text_summarizer import summarize_by_reading
+
+    bloated = (
+        "<state_snapshot>" + "keep " * 1_500 + "</state_snapshot>"
+    )  # ~1,900 tokens
+    endpoint = openai_endpoint(
+        [{"content": bloated}, {"content": bloated}, {"content": SNAPSHOT}]
+    )
+    messages = [_words(f"part{i}", 240) for i in range(14)]
+
+    await summarize_by_reading(
+        messages, _summarizer(endpoint), _Limiter(), budget=2_000
+    )
+
+    asks = [_quoted_history_ask(body) for body in endpoint.bodies]
+    assert len(asks) == 3
+    assert all(_Limiter().count_tokens(ask) <= 2_000 for ask in asks)
+    assert "part13" in asks[-1]
 
 
 @pytest.mark.asyncio
@@ -316,8 +338,8 @@ async def test_the_summarizers_own_instructions_come_off_the_quoted_budget(
 async def test_a_history_over_eight_chunks_is_summarized_whole(openai_endpoint):
     from zrb.llm.engine.summarizer.text_summarizer import summarize_by_reading
 
-    endpoint = openai_endpoint([{"content": SNAPSHOT}] * 10)
-    # 301 tokens a message, four to a chunk at a 2,000 budget: ten chunks.
+    endpoint = openai_endpoint([{"content": SNAPSHOT}] * 7)
+    # 301 tokens a message, six to a call at a 2,000 budget: seven calls.
     messages = [_words(f"part{i:02d}", 240) for i in range(40)]
 
     await summarize_by_reading(
@@ -325,7 +347,7 @@ async def test_a_history_over_eight_chunks_is_summarized_whole(openai_endpoint):
     )
 
     asks = [_quoted_history_ask(body) for body in endpoint.bodies]
-    assert len(asks) == 10
+    assert len(asks) == 7
     assert "part00" in asks[0] and "part39" in asks[-1]
     assert all("part%02d" % i in "".join(asks) for i in range(40))
 

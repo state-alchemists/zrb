@@ -77,11 +77,13 @@ async def summarize_by_fork(
 
 
 #: Share of the budget one message may fill. A message past it is clipped, so
-#: that every chunk can hold at least a few of them beside the carried snapshot.
+#: that every call holds at least a few of them beside the carried snapshot.
 _MESSAGE_BUDGET_RATIO = 0.25
-#: Share of the budget a chunk leaves for the snapshot carried from the one
-#: before it, which the summarizer's own cap keeps well under it.
-_CARRIED_BUDGET_RATIO = 0.25
+#: Share of the budget the snapshot carried into the next call may fill. The
+#: summarizer's own cap keeps a snapshot far under it; this holds when it does
+#: not, so a call is never larger than the budget.
+_CARRIED_BUDGET_RATIO = 0.5
+_READING_PREFIX = "Conversation history to summarize:\n\n"
 _CLIP_MARKER = "[... {tokens} tokens clipped ...]"
 
 
@@ -100,58 +102,66 @@ async def summarize_by_reading(
     message past a quarter of *budget*, so no single message can overrun a request.
 
     A history that fits *budget* goes out in one call. A longer one is summarized
-    in order: the first chunk becomes a snapshot, which leads the next chunk's
-    call, and so on, so each request fits the window and nothing is dropped, however
-    many chunks the history takes: the calls grow with the history, not past it. The
-    summarizer's prompt already treats an earlier snapshot as a merge source.
+    in order: the first messages that fit become a snapshot, which leads the next
+    call, and so on, so each request fits the window and nothing is dropped,
+    however many calls the history takes. A call holds the snapshot actually
+    carried (cut to half of *budget* when it runs longer) and as many messages as
+    fit beside it, so *budget* bounds every request, not just the first.
     """
-    chunks = _chunk_history(messages, limiter, budget)
-    if len(chunks) > 1:
+    pieces = _clipped_pieces(messages, limiter, budget)
+    prefix_tokens = limiter.count_tokens(_READING_PREFIX)
+    costs = [limiter.count_tokens(piece) for piece in pieces]
+    if sum(costs) + prefix_tokens > budget:
         zrb_print(
             stylize_warning(
-                f"  The history is longer than one summary call takes; "
-                f"summarizing it in {len(chunks)} parts."
+                "  The history is longer than one summary call takes; "
+                "summarizing it in parts."
             ),
             plain=True,
         )
     snapshot = ""
-    for chunk in chunks:
-        text = f"{snapshot}\n\n{chunk}" if snapshot else chunk
-        result = await _run_agent_with_retry(
-            agent, f"Conversation history to summarize:\n\n{text}", spent
-        )
+    index = 0
+    while index < len(pieces):
+        carried = _carried_snapshot(snapshot, limiter, budget)
+        room = budget - prefix_tokens - limiter.count_tokens(carried)
+        chunk: list[str] = []
+        used = 0
+        # At least one message goes in, so every round makes progress; the
+        # per-message cap keeps that one inside the budget.
+        while index < len(pieces) and (not chunk or used + costs[index] <= room):
+            chunk.append(pieces[index])
+            used += costs[index]
+            index += 1
+        text = "\n".join([carried, *chunk]) if carried else "\n".join(chunk)
+        result = await _run_agent_with_retry(agent, _READING_PREFIX + text, spent)
         snapshot = _as_text(getattr(result, "output", ""))
     return snapshot
 
 
-def _chunk_history(
+def _carried_snapshot(snapshot: str, limiter: "LLMLimiter", budget: int) -> str:
+    """*snapshot* as it leads the next call: whole, or cut to its share of *budget*.
+
+    A snapshot opens with where things stand and what comes next, so the cut
+    keeps those and loses the sections that close it.
+    """
+    cap = max(1, int(budget * _CARRIED_BUDGET_RATIO))
+    if limiter.count_tokens(snapshot) <= cap:
+        return snapshot
+    return limiter.truncate_text(snapshot, cap)
+
+
+def _clipped_pieces(
     messages: "Sequence[ModelMessage]", limiter: "LLMLimiter", budget: int
 ) -> list[str]:
-    """*messages* as text in order, in as few chunks as *budget* tokens allow.
-
-    One chunk when the whole history fits. Otherwise each chunk leaves room for
-    the snapshot carried into it.
-    """
+    """Each of *messages* as text, a tool result clipped and a long message cut
+    to its share of *budget*."""
     message_cap = max(1, int(budget * _MESSAGE_BUDGET_RATIO))
-    pieces = [
+    return [
         _clip_middle(
             message_to_text(message, TAIL_TOOL_OUTPUT_LIMIT), limiter, message_cap
         )
         for message in messages
     ]
-    costs = [limiter.count_tokens(piece) for piece in pieces]
-    if sum(costs) <= budget:
-        return ["\n".join(pieces)]
-    chunk_budget = max(1, int(budget * (1 - _CARRIED_BUDGET_RATIO)))
-    chunks: list[list[str]] = [[]]
-    used = 0
-    for piece, cost in zip(pieces, costs):
-        if chunks[-1] and used + cost > chunk_budget:
-            chunks.append([])
-            used = 0
-        chunks[-1].append(piece)
-        used += cost
-    return ["\n".join(chunk) for chunk in chunks]
 
 
 def _clip_middle(text: str, limiter: "LLMLimiter", cap: int) -> str:
