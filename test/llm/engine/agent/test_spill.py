@@ -336,3 +336,47 @@ def test_read_tool_result_streams_a_local_file(monkeypatch, spill_store):
         lambda self, handle: pytest.fail("whole-file read of a local spill"),
     )
     assert "b" in read_tool_result(handle, offset=1, limit=1)
+
+
+_SEPARATORS = [
+    "\n",
+    "\r",
+    "\r\n",
+    "\v",
+    "\f",
+    "\x1c",
+    "\x1d",
+    "\x1e",
+    "\x85",
+    "\u2028",
+    "\u2029",
+]
+
+
+def test_a_streamed_spill_splits_lines_exactly_as_splitlines_does():
+    import io
+    import random
+
+    from zrb.llm.engine.agent.spill import stream_lines
+
+    rng = random.Random(7)
+    for _ in range(300):
+        pieces = rng.choices(["a", "bc", "", *_SEPARATORS], k=rng.randint(0, 40))
+        text = "".join(pieces)
+        for block in (1, 2, 3, 7, 64):
+            assert list(stream_lines(io.StringIO(text, newline=""), block)) == (
+                text.splitlines()
+            ), (text, block)
+
+
+def test_records_separated_by_form_feeds_can_be_read_and_counted(tmp_path):
+    from zrb.llm.engine.agent.spill import LocalFileStore, read_slice
+
+    store = LocalFileStore(base_dir=tmp_path)
+    handle = store.write("k", "a\x0bb\x0cc\x1dd\u2028needle".encode())
+
+    shown = read_slice(store, handle, 0, 10, False, None)
+    found = read_slice(store, handle, 0, 10, False, "needle")
+
+    assert "5 matching line(s)" in shown
+    assert "1 matching line(s)" in found
