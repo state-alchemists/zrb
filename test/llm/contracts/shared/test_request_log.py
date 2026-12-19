@@ -399,6 +399,19 @@ def test_a_cached_digest_matches_a_fresh_one_and_follows_a_new_object(usage_dir)
     assert _fingerprint(other) != first
 
 
+def test_a_part_rewritten_in_place_is_fingerprinted_again():
+    """A pydantic-ai message is mutable: the same object can say something else,
+    so a cached digest is reused only while the message still looks the same."""
+    part = UserPromptPart(content="Hi")
+    message = ModelRequest(parts=[part])
+    first = _fingerprint(message)
+
+    assert _fingerprint(message) == first
+    part.content = "Hello, and a good deal more than that"
+
+    assert _fingerprint(message) != first
+
+
 def test_the_digest_cache_is_bounded_and_forgets_collected_messages(monkeypatch):
     _FINGERPRINT_CACHE.clear()
     monkeypatch.setattr(request_log, "_MAX_FINGERPRINT_CACHE", 3)

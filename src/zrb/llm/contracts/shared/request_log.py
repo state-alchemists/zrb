@@ -67,11 +67,12 @@ _MONTH_FORMAT = "%Y-%m"
 _DIGEST_CHARS = 12
 # Bounded per-message digest cache so repeated rounds in a long conversation
 # hash each message once instead of re-serializing the entire prefix every round.
-# Entries are weakref-guarded by object identity and evicted on GC or LRU overflow.
+# Entries are weakref-guarded by object identity and shape, and evicted on GC or
+# LRU overflow.
 _MAX_FINGERPRINT_CACHE = 4096
-_FINGERPRINT_CACHE: OrderedDict[int, tuple["weakref.ref[ModelMessage]", bytes]] = (
-    OrderedDict()
-)
+_FINGERPRINT_CACHE: OrderedDict[
+    int, tuple["weakref.ref[ModelMessage]", bytes, "tuple[tuple[str, int], ...]"]
+] = OrderedDict()
 # Bookkeeping the provider never receives: part and call ids, timestamps, the
 # provider's own identifiers, and the metadata zrb hangs on a message. A retry
 # rebuilds most of these — a `UserPromptPart` is stamped when it is made — so a
@@ -502,16 +503,21 @@ def _fingerprint(message: "ModelMessage") -> bytes:
     same prompt would read as a changed one — the wrong answer to the question
     this digest exists to answer.
 
-    Each message's 32-byte digest is cached by weakref-verified identity, so a
-    turn of many rounds serializes each message once instead of the whole prefix
-    every round. A message is therefore read as immutable once fingerprinted;
-    zrb rewrites a prefix by building new messages, never by editing one.
+    Each message's 32-byte digest is cached by weakref-verified identity and
+    shape, so a turn of many rounds serializes each message once instead of the
+    whole prefix every round. The shape — each part's kind and content length —
+    is compared before the digest is reused, because a pydantic-ai message is
+    mutable: a part rewritten in place under the same object is a different
+    prompt, and the log would otherwise file it under the old digest. A rewrite
+    that keeps every length the same still reads as unchanged; what that costs is
+    a stale digest in a log, never a wrong request.
     """
     msg_id = id(message)
+    shape = _message_shape(message)
     cached = _FINGERPRINT_CACHE.get(msg_id)
     if cached is not None:
-        ref, digest = cached
-        if ref() is message:
+        ref, digest, cached_shape = cached
+        if ref() is message and cached_shape == shape:
             _FINGERPRINT_CACHE.move_to_end(msg_id)
             return digest
     digest = _compute_fingerprint(message)
@@ -521,11 +527,30 @@ def _fingerprint(message: "ModelMessage") -> bytes:
         )
     except TypeError:
         return digest
-    _FINGERPRINT_CACHE[msg_id] = (ref, digest)
+    _FINGERPRINT_CACHE[msg_id] = (ref, digest, shape)
     _FINGERPRINT_CACHE.move_to_end(msg_id)
     while len(_FINGERPRINT_CACHE) > _MAX_FINGERPRINT_CACHE:
         _FINGERPRINT_CACHE.popitem(last=False)
     return digest
+
+
+def _message_shape(message: "ModelMessage") -> tuple[tuple[str, int], ...]:
+    """What each part is and how long its content is, never the text itself.
+
+    Compared before a cached digest is reused, so a part rewritten in place is
+    read as a changed prompt. Lengths rather than hashes keep the check to a few
+    attribute reads on a path that runs once per message per round.
+    """
+    return tuple(
+        (str(getattr(part, "part_kind", "?")), _content_chars(part))
+        for part in message.parts
+    )
+
+
+def _content_chars(part: object) -> int:
+    """How many characters a part's content holds, or -1 when it is not text."""
+    content = getattr(part, "content", None)
+    return len(content) if isinstance(content, str) else -1
 
 
 def _evict_fingerprint(dead_ref: "weakref.ref[ModelMessage]", msg_id: int) -> None:
