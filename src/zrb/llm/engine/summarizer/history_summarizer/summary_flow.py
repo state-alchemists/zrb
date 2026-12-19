@@ -147,12 +147,12 @@ async def summarize_history(
     cost. A caller that does not know passes nothing, and the record carries
     nothing.
 
-    The summary continues the conversation's last request, so it is written only
-    when a request recorded in this process sent exactly this history, on the
-    summarizer's model. Otherwise — a session loaded from disk, a history edited
-    since, a `/model` switch — the compaction waits: the history goes out as it
-    is, that request is recorded, and the next compaction forks it. A forced one
-    that waits is remembered, and runs at the next compaction that can fork.
+    The summary continues the conversation's last request when a request
+    recorded in this process sent exactly this history, on the summarizer's
+    model: the provider reads the conversation from its cache. When none did — a
+    session loaded from disk, a history rewritten since, a `/model` switch — the
+    conversation is quoted as text and summarized in one call at full price. A
+    compaction always writes its summary; it never waits for a better turn.
     """
     # The compaction's own charge, written once it is over: the calls happen at
     # the leaves of this call tree and nothing else in a run ever sees them.
@@ -167,11 +167,9 @@ async def summarize_history(
         )
         summarizer_agent = agent or create_conversational_summarizer_agent()
         session = _resolve_session_name(session_name, messages)
-        fork, force = _fork_or_defer(
-            messages, verbatim_source, summarizer_agent, session, force
+        fork = find_compaction_fork(
+            messages, verbatim_source, getattr(summarizer_agent, "model", None)
         )
-        if fork is None:
-            return messages
         to_summarize, to_keep = split_history(
             messages,
             summary_window,
@@ -198,6 +196,7 @@ async def summarize_history(
         archive_path = verbatim_archive_path(session, history_dir)
         fitted = await _create_summary_parts(
             fork,
+            messages,
             summarizer_agent,
             llm_limiter,
             conversational_token_threshold,
@@ -325,6 +324,7 @@ def find_compaction_fork(
     # module imported at CLI start should not pay for.
     from zrb.llm.contracts.shared.request_snapshot import (
         describe_fork_mismatch,
+        describe_history_divergence,
         find_request_for,
     )
 
@@ -333,24 +333,20 @@ def find_compaction_fork(
         snapshot = find_request_for(messages)
     if snapshot is None:
         CFG.LOGGER.warning(
-            "Compaction waits a turn: no request recorded in this process sent "
-            "this history."
+            "Compaction cannot fork a request, so the summary is written from "
+            "the quoted history: %s.",
+            describe_history_divergence(verbatim_source or messages),
         )
         return None
     mismatch = describe_fork_mismatch(snapshot, model)
     if mismatch is not None:
-        CFG.LOGGER.warning(f"Compaction waits a turn: {mismatch}.")
+        CFG.LOGGER.warning(
+            "Compaction cannot fork a request, so the summary is written from "
+            "the quoted history: %s.",
+            mismatch,
+        )
         return None
     return snapshot
-
-
-#: Sessions whose forced compaction is waiting for a request it can fork.
-_deferred_compactions: set[str] = set()
-
-
-def is_compaction_deferred(session: str) -> bool:
-    """Whether *session* has a forced compaction waiting for its next fork."""
-    return session in _deferred_compactions
 
 
 def warn_forced_compaction(command: str, messages: int) -> None:
@@ -379,50 +375,6 @@ def _configured_limits(
         CFG.LLM_HISTORY_SUMMARIZATION_WINDOW if window is None else window,
         CFG.LLM_HISTORY_TAIL_BUDGET_RATIO if tail_ratio is None else tail_ratio,
     )
-
-
-def _fork_or_defer(
-    messages: "list[ModelMessage]",
-    verbatim_source: "list[ModelMessage] | None",
-    summarizer_agent: Any,
-    session: str,
-    force: bool,
-) -> "tuple[RequestSnapshot | None, bool]":
-    """The request to fork and whether to compact regardless of the limits.
-
-    No request to fork defers the compaction; a forced one is remembered. With
-    one, a forced compaction this session deferred earlier runs now.
-    """
-    fork = find_compaction_fork(
-        messages, verbatim_source, getattr(summarizer_agent, "model", None)
-    )
-    if fork is None:
-        _defer_compaction(session, force)
-        return None, force
-    return fork, _should_run_deferred_compaction(session) or force
-
-
-def _defer_compaction(session: str, force: bool) -> None:
-    """Remember a forced compaction that found nothing to fork, and say so."""
-    if not force:
-        return
-    _deferred_compactions.add(session)
-    zrb_print(
-        stylize_warning(
-            "  Nothing in this history was sent to the model in this process yet, "
-            "so there is no request to summarize from. Compacting once your next "
-            "message has sent it."
-        ),
-        plain=True,
-    )
-
-
-def _should_run_deferred_compaction(session: str) -> bool:
-    """Whether *session* has a forced compaction waiting, clearing it."""
-    if session not in _deferred_compactions:
-        return False
-    _deferred_compactions.discard(session)
-    return True
 
 
 def _record_compaction(

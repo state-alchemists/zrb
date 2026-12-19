@@ -12,11 +12,14 @@ from zrb.context.any_context import zrb_print
 from zrb.llm.capabilities.prompt.live_context.context import render_carried_context
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
+from zrb.llm.contracts.shared.prompt_text import get_prompt
 from zrb.llm.contracts.shared.usage_log import (
     UsageTotals,
 )
+from zrb.llm.engine.agent.run.error_classifier import is_retryable_error
 from zrb.llm.engine.summarizer.text_summarizer import (
     summarize_by_fork,
+    summarize_by_reading,
     summarize_short_text,
     summarize_text_plain,
 )
@@ -67,6 +70,13 @@ _SUMMARY_SECTIONS = (
 fails when this tuple and its schema disagree, because a section the prompt
 asks for but nothing validates (or the reverse) is invisible drift.
 """
+_STANDALONE_BUDGET_RATIO = 0.9
+"""Share of the trigger a quoted history may fill, before the prompt is taken off."""
+_STANDALONE_BUDGET_MINIMUM = 200
+"""Fewest tokens of history a summary call is worth sending, after the prompt.
+
+Below it the window leaves no room to quote anything a summary could use, and
+sending more than the window holds would only be refused by the provider."""
 _SUMMARY_SHORTEN_ATTEMPTS = 2
 _SUMMARY_CAP_FLOOR = 1_000
 """Smallest cap a configured ratio may produce, in tokens.
@@ -124,6 +134,38 @@ async def write_forked_summary(
     return await summarize_by_fork(fork, summarizer_agent.model, spent)
 
 
+async def write_standalone_summary(
+    messages: "list[ModelMessage]",
+    summarizer_agent: "Agent[None, str]",
+    limiter: "LLMLimiter",
+    conversational_token_threshold: int,
+    spent: "UsageTotals | None",
+) -> str:
+    """A summary of *messages* quoted as text, for a history nothing can fork.
+
+    Each call is held to what the threshold allows less the summarizer's own
+    instructions, which the conversation's own model has already been sent, so
+    it fits the window it runs in. When that leaves no usable room it raises
+    rather than send a request the provider would refuse.
+    """
+    # The window holds the summarizer's own instructions beside the quoted text.
+    # zrb hands an agent its prompt as instructions, which the agent's own
+    # system-prompt parts do not report, so the summarizer prompt is counted too.
+    prompt_tokens = await _agent_prompt_tokens(summarizer_agent, limiter) or (
+        limiter.count_tokens(get_prompt("conversational_summarizer"))
+    )
+    budget = int(conversational_token_threshold * _STANDALONE_BUDGET_RATIO)
+    room = budget - prompt_tokens
+    if room < _STANDALONE_BUDGET_MINIMUM:
+        raise ValueError(
+            f"the summarizer's prompt ({prompt_tokens} tokens) leaves {max(room, 0)} "
+            f"of the {budget} the window allows for the history, so no request "
+            "can be sent; raise the model's context window or the compaction "
+            "threshold"
+        )
+    return await summarize_by_reading(messages, summarizer_agent, limiter, room, spent)
+
+
 def summary_cap(conversational_token_threshold: int) -> int:
     """The token cap for one summary, from `LLM_SUMMARY_MAX_TOKEN_RATIO`.
 
@@ -149,8 +191,56 @@ def summary_timestamp() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
+async def _write_summary(
+    fork: "RequestSnapshot | None",
+    messages: "list[ModelMessage]",
+    summarizer_agent: "Agent[None, str]",
+    llm_limiter: "LLMLimiter",
+    conversational_token_threshold: int,
+    spent: "UsageTotals | None",
+) -> str:
+    """The summary's text: the fork's when there is one, else the quoted history's."""
+    if fork is None:
+        return await write_standalone_summary(
+            messages,
+            summarizer_agent,
+            llm_limiter,
+            conversational_token_threshold,
+            spent,
+        )
+    # A fork the provider refuses (a request it can no longer take, a tool
+    # list it rejects) costs the summary nothing: the quoted history still
+    # writes it. An outage is not that — the quoted call would meet the same
+    # one — so it is raised for the caller to leave the history. `gather`
+    # returns the failure as a value, which keeps this off the broad-except
+    # ratchet (ADR-0017).
+    (forked,) = await asyncio.gather(
+        write_forked_summary(fork, summarizer_agent, spent),
+        return_exceptions=True,
+    )
+    if isinstance(forked, BaseException):
+        if not isinstance(forked, Exception) or is_retryable_error(forked):
+            raise forked
+        zrb_print(
+            stylize_warning(
+                f"  The forked summary failed ({forked}); "
+                "summarizing the quoted history instead."
+            ),
+            plain=True,
+        )
+        return await write_standalone_summary(
+            messages,
+            summarizer_agent,
+            llm_limiter,
+            conversational_token_threshold,
+            spent,
+        )
+    return forked
+
+
 async def _create_summary_parts(
-    fork: "RequestSnapshot",
+    fork: "RequestSnapshot | None",
+    messages: "list[ModelMessage]",
     summarizer_agent: Any,
     llm_limiter: "LLMLimiter",
     conversational_token_threshold: int,
@@ -166,10 +256,21 @@ async def _create_summary_parts(
     and its `<where_we_are>`, `<now>` and `<next>` would ask for work the kept
     tail already finished.
 
+    With no *fork* the conversation is quoted as text instead and summarized in
+    one call at full price: a compaction that cannot continue a request still
+    writes its summary.
+
     Returns the parts the cap approved, or ``None`` when not even the framing
     fits the cap. An empty `model_text` means the model answered with nothing.
     """
-    summary_text = await write_forked_summary(fork, summarizer_agent, spent)
+    summary_text = await _write_summary(
+        fork,
+        messages,
+        summarizer_agent,
+        llm_limiter,
+        conversational_token_threshold,
+        spent,
+    )
     if not summary_text.strip():
         return _FittedSummary(model_text="", carried_block="", archive_note="")
     problem = _snapshot_problem(summary_text)

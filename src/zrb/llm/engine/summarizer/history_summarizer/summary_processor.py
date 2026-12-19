@@ -26,7 +26,6 @@ from zrb.llm.engine.summarizer.history_summarizer.history_assembly import (
     _resolve_session_name,
 )
 from zrb.llm.engine.summarizer.history_summarizer.summary_flow import (
-    is_compaction_deferred,
     summarize_history,
     summarize_messages,
 )
@@ -200,21 +199,6 @@ async def _maybe_compress_history(
         current_tokens = limiter.count_tokens(messages)
         is_short_enough = len(messages) <= summary_window
         is_within_tokens = current_tokens <= adjusted_threshold
-        if is_compaction_deferred(_resolve_session_name(session_name, messages)):
-            # A `/compress` that had nothing to fork; summarize_history runs it
-            # once this history's request has been recorded.
-            return await summarize_history(
-                messages,
-                agent=agent,
-                summary_window=summary_window,
-                limiter=limiter,
-                conversational_token_threshold=adjusted_threshold,
-                session_name=session_name,
-                history_dir=history_dir,
-                tail_budget_ratio=tail_budget_ratio,
-                verbatim_source=verbatim_source,
-                compaction=CompactionDetail.forced(len(messages)),
-            )
         if is_short_enough and is_within_tokens:
             return messages
         to_summarize, _ = split_history(

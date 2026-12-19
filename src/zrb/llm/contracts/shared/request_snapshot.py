@@ -217,6 +217,43 @@ def find_request_for(messages: Sequence[ModelMessage]) -> RequestSnapshot | None
     return None
 
 
+def describe_history_divergence(messages: Sequence[ModelMessage]) -> str:
+    """Why no remembered request matched *messages*, for the log.
+
+    Names the newest remembered request and the first message where the history
+    stops equalling it, so a request that was recorded but rewritten since says
+    where, instead of reading like one that never existed.
+    """
+    with _remembered_lock:
+        newest = _remembered[-1] if _remembered else None
+        recorded = len(_remembered)
+    if newest is None:
+        return "no request is recorded in this process"
+    conversation = newest.conversation
+    for index, (sent, held) in enumerate(zip(conversation, messages)):
+        if sent != held:
+            return (
+                f"the newest of {recorded} recorded requests "
+                f"({len(conversation)} messages) differs from this history "
+                f"({len(messages)} messages) at message {index}: "
+                f"{_kinds(sent)} against {_kinds(held)}"
+            )
+    return (
+        f"the newest of {recorded} recorded requests "
+        f"({len(conversation)} messages) is not a prefix of this history "
+        f"({len(messages)} messages), or it adds more than tool results"
+    )
+
+
+def _kinds(message: ModelMessage) -> str:
+    return (
+        type(message).__name__
+        + "["
+        + ",".join(getattr(part, "part_kind", "?") for part in message.parts)
+        + "]"
+    )
+
+
 def _with_reminder(messages: list[ModelMessage], reminder: str) -> list[ModelMessage]:
     """*messages* with *reminder* after every refusal of an unknown tool.
 

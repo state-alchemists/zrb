@@ -7,11 +7,16 @@ the compaction's total and the request log. Building the agent is
 """
 
 import asyncio
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from zrb.config.config import CFG
 from zrb.context.any_context import zrb_print
 from zrb.llm.contracts.config.limiter import LLMLimiter
+from zrb.llm.contracts.shared.message_text import (
+    TAIL_TOOL_OUTPUT_LIMIT,
+    message_to_text,
+)
 from zrb.llm.contracts.shared.request_log import (
     REASON_SUMMARIZER,
     record_standalone_requests,
@@ -25,12 +30,14 @@ from zrb.llm.engine.agent.summarizer import (
     create_forked_summarizer_agent,
     forked_summary_task,
 )
-from zrb.util.cli.style import stylize_error
+from zrb.util.cli.style import stylize_error, stylize_warning
 
 if TYPE_CHECKING:
+    from pydantic_ai import Agent
     from pydantic_ai.models import Model
 
     from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
+    from zrb.llm.engine.agent.types import ModelMessage
 
 
 async def summarize_text_plain(
@@ -67,6 +74,122 @@ async def summarize_by_fork(
     agent = create_forked_summarizer_agent(snapshot, model)
     result = await _run_agent_with_retry(agent, forked_summary_task(), spent)
     return _as_text(getattr(result, "output", ""))
+
+
+#: Share of the budget one message may fill. A message past it is clipped, so
+#: that every call holds at least a few of them beside the carried snapshot.
+_MESSAGE_BUDGET_RATIO = 0.25
+#: Share of the budget the snapshot carried into the next call may fill. The
+#: summarizer's own cap keeps a snapshot far under it; this holds when it does
+#: not, so a call is never larger than the budget.
+_CARRIED_BUDGET_RATIO = 0.5
+_READING_PREFIX = "Conversation history to summarize:\n\n"
+_CLIP_MARKER = "[... {tokens} tokens clipped ...]"
+
+
+async def summarize_by_reading(
+    messages: "Sequence[ModelMessage]",
+    agent: "Agent[None, str]",
+    limiter: "LLMLimiter",
+    budget: int,
+    spent: "UsageTotals | None" = None,
+) -> str:
+    """A summary of *messages* quoted as text, when no request can be forked.
+
+    The conversation is sent as new text under the summarizer's own system prompt,
+    so the provider reads none of it from a cache: this costs a full pass, which is
+    why the fork is tried first. Each tool result is clipped, and so is any other
+    message past a quarter of *budget*, so no single message can overrun a request.
+
+    A history that fits *budget* goes out in one call. A longer one is summarized
+    in order: the first messages that fit become a snapshot, which leads the next
+    call, and so on, so each request fits the window and nothing is dropped,
+    however many calls the history takes. A call holds the snapshot actually
+    carried (cut to half of *budget* when it runs longer) and as many messages as
+    fit beside it, so *budget* bounds every request, not just the first.
+    """
+    pieces = _clipped_pieces(messages, limiter, budget)
+    prefix_tokens = limiter.count_tokens(_READING_PREFIX)
+    costs = [limiter.count_tokens(piece) for piece in pieces]
+    if sum(costs) + prefix_tokens > budget:
+        zrb_print(
+            stylize_warning(
+                "  The history is longer than one summary call takes; "
+                "summarizing it in parts."
+            ),
+            plain=True,
+        )
+    snapshot = ""
+    index = 0
+    separator_tokens = max(1, limiter.count_tokens("\n"))
+    while index < len(pieces):
+        carried = _carried_snapshot(snapshot, limiter, budget)
+        room = budget - prefix_tokens - limiter.count_tokens(carried)
+        start = index
+        used = 0
+        # At least one message goes in, so every round makes progress; the
+        # per-message cap keeps that one inside the budget. Each message after
+        # the first also pays for the newline that joins it.
+        while index < len(pieces) and (
+            index == start or used + separator_tokens + costs[index] <= room
+        ):
+            used += costs[index] + (separator_tokens if index > start else 0)
+            index += 1
+        text = _join_request(carried, pieces[start:index])
+        # The sums above are estimates: a tokenizer may count a joined text
+        # differently from its parts. The request as it will be sent decides.
+        while index - start > 1 and limiter.count_tokens(text) > budget:
+            index -= 1
+            text = _join_request(carried, pieces[start:index])
+        result = await _run_agent_with_retry(agent, text, spent)
+        snapshot = _as_text(getattr(result, "output", ""))
+    return snapshot
+
+
+def _join_request(carried: str, chunk: "Sequence[str]") -> str:
+    """The text one call sends: the prefix, the carried snapshot, the messages."""
+    return _READING_PREFIX + "\n".join([carried, *chunk] if carried else chunk)
+
+
+def _carried_snapshot(snapshot: str, limiter: "LLMLimiter", budget: int) -> str:
+    """*snapshot* as it leads the next call: whole, or cut to its share of *budget*.
+
+    A snapshot opens with where things stand and what comes next, so the cut
+    keeps those and loses the sections that close it.
+    """
+    cap = max(1, int(budget * _CARRIED_BUDGET_RATIO))
+    if limiter.count_tokens(snapshot) <= cap:
+        return snapshot
+    return limiter.truncate_text(snapshot, cap)
+
+
+def _clipped_pieces(
+    messages: "Sequence[ModelMessage]", limiter: "LLMLimiter", budget: int
+) -> list[str]:
+    """Each of *messages* as text, a tool result clipped and a long message cut
+    to its share of *budget*."""
+    message_cap = max(1, int(budget * _MESSAGE_BUDGET_RATIO))
+    return [
+        _clip_middle(
+            message_to_text(message, TAIL_TOOL_OUTPUT_LIMIT), limiter, message_cap
+        )
+        for message in messages
+    ]
+
+
+def _clip_middle(text: str, limiter: "LLMLimiter", cap: int) -> str:
+    """*text* with its middle replaced by a marker when it is over *cap* tokens.
+
+    The start says what was asked and the end says where it stopped, so both are
+    kept. Tokens are mapped to characters by this text's own ratio, with a margin,
+    because the limiter can only truncate from the front.
+    """
+    tokens = limiter.count_tokens(text)
+    if tokens <= cap:
+        return text
+    marker = _CLIP_MARKER.format(tokens=tokens - cap)
+    keep = max(0, int(len(text) * cap / tokens * 0.9) - len(marker))
+    return f"{text[: keep // 2]}\n{marker}\n{text[len(text) - keep // 2 :]}"
 
 
 async def summarize_short_text(
