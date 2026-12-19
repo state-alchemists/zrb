@@ -205,19 +205,24 @@ def _component_section(records: list[UsageRecord]) -> list[str]:
 
 
 def _hook_rows(runs: list[UsageRecord], total_input: int) -> list[str]:
-    """The hooks behind one component, when it is more than one of them.
+    """The hooks behind one component, named under it.
 
     `hook_agent` is every AGENT-type hook at once — the reviewer, the judge, the
-    week note, the recall — so its own row says what they cost together. Each
-    hook's line carries its registered name (`UsageRecord.hook`) and gets its
-    own row here. One group is no split at all — a component spent by a single
-    hook, or by none that named itself — and draws nothing.
+    week note, the recall — so its own row says what they cost together, and
+    this answers which of them spent it. Each hook's line carries its registered
+    name (`UsageRecord.hook`). A single named hook is drawn too: the component
+    row above it pools one hook, and the reader's question is still its name. A
+    single group that named nobody draws nothing — `(unnamed)` adds no fact to
+    the row it repeats.
     """
     grouped: dict[str, list[UsageRecord]] = {}
     for record in runs:
         grouped.setdefault(record.hook or _UNNAMED_HOOK, []).append(record)
     if len(grouped) < 2:
-        return []
+        hook, hook_runs = next(iter(grouped.items()))
+        return (
+            [] if hook == _UNNAMED_HOOK else [_hook_row(hook, hook_runs, total_input)]
+        )
     ordered = sorted(grouped.items(), key=lambda item: -_total(item[1], _INPUT))
     return [_hook_row(hook, hook_runs, total_input) for hook, hook_runs in ordered]
 
