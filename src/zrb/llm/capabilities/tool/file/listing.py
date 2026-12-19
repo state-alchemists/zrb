@@ -335,7 +335,13 @@ def _walk_tree(
             dirs[:] = []
         else:
             dirs[:] = _get_walkable_dirs(
-                root, dirs, abs_path, walk_root, patterns_to_exclude, include_hidden
+                root,
+                dirs,
+                abs_path,
+                walk_root,
+                patterns_to_exclude,
+                include_hidden,
+                (walk_parts, tail_parts),
             )
         for filename in files:
             entries_seen += 1
@@ -369,8 +375,17 @@ def _get_walkable_dirs(
     walk_root: str,
     patterns_to_exclude: list[str],
     include_hidden: bool,
+    pattern_position: tuple[tuple[str, ...], tuple[str, ...]],
 ) -> list[str]:
-    """The subdirectories of *root* worth entering: not hidden, excluded or a loop."""
+    """The subdirectories of *root* worth entering: not hidden, excluded, a loop,
+    or one the pattern can never match under.
+
+    *pattern_position* is ``(walk_parts, tail_parts)``: where *root* sits below
+    the walk root, and the pattern's segments. A directory the pattern's leading
+    segments rule out (`s*` against `aaa`) is not entered, so an unrelated tree
+    cannot use up the walk's limits before the match is reached.
+    """
+    walk_parts, tail_parts = pattern_position
     walkable: list[str] = []
     for d in dirs:
         dir_path = os.path.join(root, d)
@@ -379,6 +394,8 @@ def _get_walkable_dirs(
         if matches_any_pattern(d, patterns_to_exclude) or matches_any_pattern(
             os.path.relpath(dir_path, abs_path), patterns_to_exclude
         ):
+            continue
+        if not _can_hold_match((*walk_parts, d), tail_parts):
             continue
         if _is_symlink_loop(dir_path, root, walk_root):
             continue
@@ -453,6 +470,21 @@ def _collapse_doublestars(parts: list[str]) -> tuple[str, ...]:
 
 def _is_glob_match(path_parts: tuple[str, ...], pat_parts: tuple[str, ...]) -> bool:
     """Match *path_parts* against *pat_parts* with `**` spanning 0+ segments."""
+    return _glob_states(path_parts, pat_parts)[-1]
+
+
+def _can_hold_match(dir_parts: tuple[str, ...], pat_parts: tuple[str, ...]) -> bool:
+    """Whether a file under the directory *dir_parts* could match *pat_parts*.
+
+    True while the directory's parts match a leading part of the pattern with
+    something still left to match (the file's own name), or once a `**` is in
+    play.
+    """
+    return any(_glob_states(dir_parts, pat_parts)[:-1])
+
+
+def _glob_states(path_parts: tuple[str, ...], pat_parts: tuple[str, ...]) -> list[bool]:
+    """For each prefix length of *pat_parts*, whether *path_parts* matches it."""
     n = len(path_parts)
     m = len(pat_parts)
     dp = [False] * (m + 1)
@@ -470,7 +502,7 @@ def _is_glob_match(path_parts: tuple[str, ...], pat_parts: tuple[str, ...]) -> b
             elif dp[j - 1] and fnmatch.fnmatch(part, pat):
                 next_dp[j] = True
         dp = next_dp
-    return dp[m]
+    return dp
 
 
 tag(list_files, Capability.READ)

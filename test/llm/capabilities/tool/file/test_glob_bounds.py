@@ -65,6 +65,62 @@ def test_a_link_to_a_directory_that_is_not_an_ancestor_is_still_followed(tmp_pat
     assert "alias/z.py" in result["files"] and "real/z.py" in result["files"]
 
 
+def test_a_leading_wildcard_keeps_the_walk_out_of_unrelated_directories(tmp_path):
+    unrelated = tmp_path / "aaa"
+    unrelated.mkdir()
+    (unrelated / "foo.py").write_text("x")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "foo.py").write_text("x")
+    visited: list[str] = []
+    real_walk = os.walk
+
+    def spy_walk(*args, **kwargs):
+        for root, dirs, files in real_walk(*args, **kwargs):
+            visited.append(os.path.basename(root))
+            yield root, dirs, files
+
+    with patch.object(listing_mod.os, "walk", spy_walk):
+        result = glob_files("s*/foo.py", path=str(tmp_path))
+
+    assert result["files"] == [os.path.join("src", "foo.py")]
+    assert "aaa" not in visited
+
+
+def test_the_entry_limit_of_an_unrelated_directory_does_not_hide_the_match(tmp_path):
+    crowded = tmp_path / "aaa"
+    crowded.mkdir()
+    for i in range(20):
+        (crowded / f"f{i}.txt").write_text("x")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "foo.py").write_text("x")
+
+    with patch.object(listing_mod, "MAX_GLOB_ENTRIES", 5):
+        result = glob_files("s*/foo.py", path=str(tmp_path))
+
+    assert result["files"] == [os.path.join("src", "foo.py")]
+    assert "warning" not in result
+
+
+def test_a_double_star_pattern_still_walks_every_directory(tmp_path):
+    (tmp_path / "aaa" / "deep").mkdir(parents=True)
+    (tmp_path / "aaa" / "deep" / "foo.py").write_text("x")
+
+    result = glob_files("**/foo.py", path=str(tmp_path))
+
+    assert result["files"] == [os.path.join("aaa", "deep", "foo.py")]
+
+
+def test_a_pattern_segment_with_a_literal_prefix_is_followed_into_it(tmp_path):
+    (tmp_path / "pkg" / "sub").mkdir(parents=True)
+    (tmp_path / "pkg" / "sub" / "m.py").write_text("x")
+    (tmp_path / "other").mkdir()
+    (tmp_path / "other" / "m.py").write_text("x")
+
+    result = glob_files("pkg/*/m.py", path=str(tmp_path))
+
+    assert result["files"] == [os.path.join("pkg", "sub", "m.py")]
+
+
 def test_a_wildcard_free_depth_limit_keeps_the_walk_shallow(tmp_path):
     (tmp_path / "top.py").write_text("x")
     deep = tmp_path / "d1" / "d2"
