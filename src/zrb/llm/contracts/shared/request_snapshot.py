@@ -41,6 +41,9 @@ from pydantic_ai.models import Model, ModelRequestContext, ModelRequestParameter
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
 
+from zrb.config.config import CFG
+from zrb.llm.contracts.shared.request_log import prompt_digest
+
 
 @dataclass(frozen=True)
 class RequestSnapshot:
@@ -54,6 +57,11 @@ class RequestSnapshot:
     the turn ran them and ended before sending them (a cancel, a failed next
     request). `find_request_for` fills them in; a fork sends them after the
     response, so the side agent reads what the tools returned.
+
+    `shapes` is what each message held when it was recorded, as part kinds and
+    content lengths rather than text: a fork compares it with the messages it is
+    about to send, so a history rewritten in place after the record names the
+    message it changed instead of paying for an unexplained cache miss.
     """
 
     model: Model
@@ -62,6 +70,7 @@ class RequestSnapshot:
     model_settings: ModelSettings | None
     parameters: ModelRequestParameters
     answers: tuple[ToolReturnPart, ...] = ()
+    shapes: tuple[tuple[tuple[str, int], ...], ...] = ()
 
     @property
     def model_name(self) -> str:
@@ -91,9 +100,11 @@ class RecordRequest(AbstractCapability[None]):
         request_context: ModelRequestContext,
         response: ModelResponse,
     ) -> ModelResponse:
+        messages = tuple(request_context.messages)
         self.snapshot = RequestSnapshot(
             model=_unwrapped(request_context.model),
-            messages=tuple(request_context.messages),
+            messages=messages,
+            shapes=_shapes_of(messages),
             response=response,
             model_settings=request_context.model_settings,
             parameters=request_context.model_request_parameters,
@@ -123,6 +134,12 @@ class ForkRequest(AbstractCapability[None]):
     it does not hold. pydantic-ai refuses the call as an unknown tool before it
     runs and asks again; *reminder* is added to that refusal, so the retry is
     told again which tools it may use and what its one task is.
+
+    Each attempt logs one line: the request's shape, the digest the turn's own
+    row in `request-YYYY-MM.jsonl` would carry, and whether the recorded
+    messages changed since they were recorded. A cache miss is then read from
+    the line — the fork sent the turn's request, or it did not — instead of
+    guessed from the bill.
     """
 
     def __init__(self, snapshot: RequestSnapshot, reminder: str = "") -> None:
@@ -135,17 +152,18 @@ class ForkRequest(AbstractCapability[None]):
         request_context: ModelRequestContext,
     ) -> ModelRequestContext:
         snapshot = self._snapshot
+        messages = [
+            *snapshot.conversation,
+            *_answer_open_calls(snapshot),
+            *_with_reminder(request_context.messages, self._reminder),
+        ]
+        parameters = replace(snapshot.parameters, allow_text_output=True)
+        CFG.LOGGER.info(_describe_fork(snapshot, messages, parameters))
         return replace(
             request_context,
-            messages=[
-                *snapshot.conversation,
-                *_answer_open_calls(snapshot),
-                *_with_reminder(request_context.messages, self._reminder),
-            ],
+            messages=messages,
             model_settings=snapshot.model_settings,
-            model_request_parameters=replace(
-                snapshot.parameters, allow_text_output=True
-            ),
+            model_request_parameters=parameters,
         )
 
 
@@ -252,6 +270,84 @@ def _kinds(message: ModelMessage) -> str:
         + ",".join(getattr(part, "part_kind", "?") for part in message.parts)
         + "]"
     )
+
+
+def _describe_fork(
+    snapshot: RequestSnapshot,
+    messages: Sequence[ModelMessage],
+    parameters: ModelRequestParameters,
+) -> str:
+    """The one line a fork writes, so a cache miss is read where it happened.
+
+    It carries the digest `prompt_hash` gives the turn's own messages, which
+    joins the line to `request-YYYY-MM.jsonl`: equal digests mean the fork sent
+    what the turn sent, and the miss belongs to the provider. Beside it sit the
+    shapes the provider prices — instructions, tools, whether a text answer is
+    allowed — and whether the recorded request still looks as it did when it was
+    recorded.
+    """
+    recorded = len(snapshot.conversation)
+    line = (
+        f"Fork: {len(messages)} messages ({recorded} recorded, "
+        f"{len(messages) - recorded} the side agent's), "
+        f"turn digest {prompt_digest(snapshot.messages)}, "
+        f"instructions {_instructions_shape(parameters)}, "
+        f"function tools {len(parameters.function_tools)}, "
+        f"output tools {len(parameters.output_tools)}, "
+        f"text answer {'allowed' if parameters.allow_text_output else 'refused'}"
+    )
+    return f"{line}{_divergence_of(snapshot)}"
+
+
+def _divergence_of(snapshot: RequestSnapshot) -> str:
+    """Where the recorded request changed since it was recorded, for the log."""
+    if not snapshot.shapes:
+        return "; the recorded shape was not kept"
+    current = _shapes_of(snapshot.messages)
+    if current == snapshot.shapes:
+        return "; the recorded request is unchanged"
+    for index, (was, now) in enumerate(zip(snapshot.shapes, current)):
+        if was != now:
+            return (
+                f"; the recorded request changed at message {index}: "
+                f"{_shape_text(was)} became {_shape_text(now)}"
+            )
+    return (
+        f"; the recorded request changed from {len(snapshot.shapes)} messages "
+        f"to {len(current)}"
+    )
+
+
+def _shapes_of(
+    messages: Sequence[ModelMessage],
+) -> tuple[tuple[tuple[str, int], ...], ...]:
+    """Each message's parts and their content lengths, never their text."""
+    return tuple(
+        tuple(
+            (str(getattr(part, "part_kind", "?")), _content_length(part))
+            for part in message.parts
+        )
+        for message in messages
+    )
+
+
+def _content_length(part: object) -> int:
+    """How many characters a part's content holds, or -1 when it is not text."""
+    content = getattr(part, "content", None)
+    return len(content) if isinstance(content, str) else -1
+
+
+def _shape_text(shape: tuple[tuple[str, int], ...]) -> str:
+    """A message's shape as one readable token, for the log line."""
+    parts = (kind if length < 0 else f"{kind}:{length}" for kind, length in shape)
+    return "[" + ", ".join(parts) + "]"
+
+
+def _instructions_shape(parameters: ModelRequestParameters) -> str:
+    """The instructions' size, as the parts and characters the provider prices."""
+    parts = parameters.instruction_parts or ()
+    chars = sum(max(0, _content_length(part)) for part in parts)
+    return f"{len(parts)} part(s) of {chars} chars"
 
 
 def _with_reminder(messages: list[ModelMessage], reminder: str) -> list[ModelMessage]:

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 from dataclasses import replace
 
 import pytest
@@ -24,6 +25,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.models.test import TestModel
 
+from zrb.llm.contracts.shared.request_log import prompt_digest
 from zrb.llm.contracts.shared.request_snapshot import (
     ForkRequest,
     RecordRequest,
@@ -397,3 +399,68 @@ def test_a_history_that_diverged_says_where_and_counts_what_it_read():
     assert "differs from this history (2 messages) at message 0" in said
     assert "ModelRequest[user-prompt] against ModelRequest[user-prompt]" in said
     assert "recorded requests (2 messages)" in said
+
+
+def _fork_lines(caplog) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.getMessage().startswith("Fork:")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_fork_says_its_request_is_the_turns_and_carries_its_digest(
+    openai_endpoint, tool_call_answer, caplog
+):
+    """The line joins `request-YYYY-MM.jsonl`: equal digests, the same messages."""
+    endpoint = openai_endpoint(
+        [
+            tool_call_answer("read_file", {"path": "a.txt"}),
+            {"content": "a.txt says hello"},
+            {"content": "nothing to remember"},
+        ]
+    )
+    recorder = await _run_turn(endpoint)
+    fork = Agent(endpoint.model(), tools=[remember])
+
+    with caplog.at_level(logging.INFO):
+        await fork.run(
+            "Review the last turn.", capabilities=[ForkRequest(recorder.snapshot)]
+        )
+
+    line = _fork_lines(caplog)[-1]
+    assert "the recorded request is unchanged" in line
+    assert f"turn digest {prompt_digest(recorder.snapshot.messages)}" in line
+    assert "function tools 3" in line
+
+
+@pytest.mark.asyncio
+async def test_the_forks_line_names_the_message_a_rewrite_changed(
+    openai_endpoint, tool_call_answer, caplog
+):
+    """A prefix pays for a request the provider cannot match; say which message."""
+    endpoint = openai_endpoint(
+        [
+            tool_call_answer("read_file", {"path": "a.txt"}),
+            {"content": "a.txt says hello"},
+            {"content": "nothing to remember"},
+        ]
+    )
+    recorder = await _run_turn(endpoint)
+    for message in recorder.snapshot.messages:
+        for index, part in enumerate(message.parts):
+            if isinstance(part, ToolReturnPart) and isinstance(part.content, str):
+                message.parts[index] = replace(
+                    part, content="pruned: kept 12 of 900 tokens"
+                )
+    fork = Agent(endpoint.model(), tools=[remember])
+
+    with caplog.at_level(logging.INFO):
+        await fork.run(
+            "Review the last turn.", capabilities=[ForkRequest(recorder.snapshot)]
+        )
+
+    line = _fork_lines(caplog)[-1]
+    assert "the recorded request changed at message" in line
+    assert "tool-return:" in line

@@ -365,6 +365,21 @@ def read_requests(
     return rows
 
 
+def prompt_digest(messages: Iterable["ModelMessage"]) -> str:
+    """The digest a request that sent *messages* files as `prompt_hash`.
+
+    The fold is the round writer's own (`_requests_sent`), so a caller outside
+    the turn loop — a fork, which sends a recorded request again — writes a
+    digest that can be compared with the rows of `request-YYYY-MM.jsonl`: equal
+    digests mean both sent the same messages in the same order, and a cache
+    miss is then the provider's rather than the request's.
+    """
+    hasher = hashlib.sha256()
+    for message in messages:
+        hasher.update(_fingerprint(message))
+    return hasher.hexdigest()[:_DIGEST_CHARS]
+
+
 def counts_of_request(usage: object) -> dict[str, int]:
     """The five token fields of one request's usage, as plain integers."""
     return {
