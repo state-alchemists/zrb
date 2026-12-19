@@ -85,6 +85,9 @@ class RemoteMicrophone:
         self._response: http.client.HTTPResponse | None = None
         self._thread: threading.Thread | None = None
         self._is_active = threading.Event()
+        # A response `close` could not wait to close: the reading thread, still in
+        # a read nothing woke, closes it when that read ends.
+        self._abandoned: http.client.HTTPResponse | None = None
         # Half a sample a read can leave over: nothing frames the body at a
         # sample boundary, so a sample may arrive split down the middle.
         self._pending = b""
@@ -128,12 +131,31 @@ class RemoteMicrophone:
             thread.join(_CLOSE_JOIN_SECONDS)
         if response is None:
             return
+        if thread is not None and thread.is_alive():
+            # Where a shutdown cannot wake a read (a socket with a timeout on
+            # Windows), closing now would wait for it, up to the route's timeout.
+            self._abandoned = response
+            if thread.is_alive():
+                return
+        self._close_response(response)
+
+    def _close_response(self, response: http.client.HTTPResponse) -> None:
         try:
             response.close()
         except OSError as e:
             raise RuntimeError(
                 f"Closing the page's microphone at {self._url} failed: {e}"
             ) from e
+
+    def _close_abandoned(self) -> None:
+        """Close the response `close` left to this thread, if it did."""
+        response, self._abandoned = self._abandoned, None
+        if response is None:
+            return
+        try:
+            self._close_response(response)
+        except RuntimeError as e:
+            logger.warning(str(e))
 
     def _read(self) -> None:
         """Read the route to its end, handing blocks on as they arrive.
@@ -154,6 +176,7 @@ class RemoteMicrophone:
                 logger.warning(f"The page's microphone stopped: {e}")
         finally:
             self._is_active.clear()
+            self._close_abandoned()
 
     def _read_once(self) -> bytes:
         """Whatever has arrived of the body, or ``b""`` at its end."""
