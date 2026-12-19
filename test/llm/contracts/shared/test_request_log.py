@@ -422,6 +422,32 @@ def test_a_part_rewritten_in_place_to_the_same_length_is_fingerprinted_again():
     assert _fingerprint(message) != first
 
 
+def test_a_tool_call_whose_arguments_a_hook_replaced_in_place_is_fingerprinted_again():
+    """`PreToolUse` `updatedInput` clears and refills the call's argument dict."""
+    from pydantic_ai.messages import ModelResponse, ToolCallPart
+
+    call = ToolCallPart(tool_name="write", args={"path": "a.txt"}, tool_call_id="1")
+    message = ModelResponse(parts=[call])
+    first = _fingerprint(message)
+
+    assert _fingerprint(message) == first
+    call.args.clear()
+    call.args.update({"path": "b.txt"})
+
+    assert _fingerprint(message) != first
+
+
+def test_a_request_whose_instructions_changed_in_place_is_fingerprinted_again():
+    message = ModelRequest(
+        parts=[UserPromptPart(content="Hi")], instructions="be brief"
+    )
+    first = _fingerprint(message)
+
+    message.instructions = "be terse"
+
+    assert _fingerprint(message) != first
+
+
 def test_the_digest_cache_is_bounded_and_forgets_collected_messages(monkeypatch):
     _FINGERPRINT_CACHE.clear()
     monkeypatch.setattr(request_log, "_MAX_FINGERPRINT_CACHE", 3)

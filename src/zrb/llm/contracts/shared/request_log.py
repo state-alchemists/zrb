@@ -510,10 +510,11 @@ def _fingerprint(message: "ModelMessage") -> bytes:
     mutable: a part rewritten in place under the same object is a different
     prompt, and the log would otherwise file it under the old digest. A text's key
     is its length and its hash, which Python computes once per string, so the
-    check stays a few attribute reads. A part whose content is not text, such as
-    a tool result's object, is keyed by identity: replacing it is seen, editing
-    it in place is not — which costs a stale digest in a log, never a wrong
-    request.
+    check stays a few attribute reads; a tool call's arguments, which a
+    `PreToolUse` hook may replace in place, are keyed by their JSON. A part whose
+    content is some other object, such as a tool result's, is keyed by identity:
+    replacing it is seen, editing it in place is not — which costs a stale digest
+    in a log, never a wrong request.
     """
     msg_id = id(message)
     shape = _message_shape(message)
@@ -543,20 +544,41 @@ def _message_shape(
     """What each part is and a key for its content, never the text itself.
 
     Compared before a cached digest is reused, so a part rewritten in place is
-    read as a changed prompt.
+    read as a changed prompt. The request's instructions are keyed too, as is
+    a tool call's arguments, which a `PreToolUse` hook may replace in place.
     """
-    return tuple(
-        (str(getattr(part, "part_kind", "?")), *_content_key(part))
-        for part in message.parts
+    head = ("instructions", *_value_key(getattr(message, "instructions", None)))
+    return (
+        head,
+        *(
+            (str(getattr(part, "part_kind", "?")), *_content_key(part))
+            for part in message.parts
+        ),
     )
 
 
 def _content_key(part: object) -> tuple[int, int]:
-    """A part's content as (length, hash) when it is text, else (-1, identity)."""
+    """A part's content, or a tool call's arguments, as (length, hash)."""
     content = getattr(part, "content", None)
-    if isinstance(content, str):
-        return len(content), hash(content)
-    return -1, id(content)
+    if content is None:
+        content = getattr(part, "args", None)
+    return _value_key(content)
+
+
+def _value_key(value: object) -> tuple[int, int]:
+    """(length, hash) of a text or of an arguments dict's JSON; else (-1, identity).
+
+    A string's hash is computed once per string object, so an unchanged text
+    costs an attribute read. Arguments are serialized: they are small, and the
+    dict is the same object after an in-place edit. Any other object is keyed by
+    identity: replacing it is seen, editing it in place is not.
+    """
+    if isinstance(value, str):
+        return len(value), hash(value)
+    if isinstance(value, dict):
+        text = json.dumps(value, sort_keys=True, default=str)
+        return len(text), hash(text)
+    return -1, id(value)
 
 
 def _evict_fingerprint(dead_ref: "weakref.ref[ModelMessage]", msg_id: int) -> None:
