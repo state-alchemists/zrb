@@ -26,12 +26,14 @@ class _SlowPageMicrophone:
         self.began = threading.Event()
         self.release = threading.Event()
         self.closed = threading.Event()
+        self.closed_on: list[threading.Thread] = []
 
     def start(self):
         self.began.set()
         self.release.wait(5)
 
     def close(self):
+        self.closed_on.append(threading.current_thread())
         self.closed.set()
 
 
@@ -49,6 +51,7 @@ async def test_a_cancelled_page_microphone_open_is_closed_once_it_lands():
         await task
 
     page_microphone.closed.clear()  # the close made at cancellation
+    page_microphone.closed_on.clear()
     page_microphone.release.set()  # the start finishes on its thread
     for _ in range(200):
         if page_microphone.closed.is_set():
@@ -56,6 +59,8 @@ async def test_a_cancelled_page_microphone_open_is_closed_once_it_lands():
         await asyncio.sleep(0.01)
 
     assert page_microphone.closed.is_set()
+    # Closing can block; the orphan's close is not made on the event loop.
+    assert page_microphone.closed_on[0] is not threading.main_thread()
 
 
 @pytest.mark.asyncio

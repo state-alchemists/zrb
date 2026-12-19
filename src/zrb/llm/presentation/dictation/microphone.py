@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from functools import cache, partial
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Callable
@@ -259,12 +260,19 @@ async def _open_page_microphone(
         callback=on_audio,
     )
 
-    def close_orphan(_: object) -> None:
-        # A cancelled open still finishes on its thread: whatever it opened is closed.
+    def close_quietly_here() -> None:
         try:
             microphone.close()
         except RuntimeError as close_error:
             logger.warning(f"Closing the page's microphone failed: {close_error}")
+
+    def close_orphan(_: object) -> None:
+        # A cancelled open still finishes on its thread: whatever it opened is
+        # closed. This is called on the event loop, or on the open's own thread
+        # once the loop is gone, and closing can block: so it gets a thread.
+        threading.Thread(
+            target=close_quietly_here, name="zrb-microphone-close", daemon=True
+        ).start()
 
     try:
         await run_in_daemon(
