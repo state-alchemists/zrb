@@ -307,3 +307,32 @@ async def test_read_tool_result_does_not_spill_its_page(monkeypatch, spill_store
     assert isinstance(result, ToolReturn)
     assert result.return_value == page
     assert not result.metadata
+
+
+def test_read_tool_result_windows_match_a_whole_file_read(monkeypatch, spill_store):
+    _enable_spill(monkeypatch, on=True)
+    lines = [f"row {i}" for i in range(50)]
+    handle = spill_store.write("big", "\n".join(lines).encode())
+    out = read_tool_result(handle, offset=10, limit=3)
+    assert out.splitlines() == [
+        f"[handle {handle!r}: 50 matching line(s); showing 3]",
+        "row 10",
+        "row 11",
+        "row 12",
+    ]
+    out = read_tool_result(handle, offset=5, limit=3, from_end=True)
+    assert out.splitlines()[1:] == ["row 42", "row 43", "row 44"]
+    out = read_tool_result(handle, pattern="row 4", limit=100)
+    assert "11 matching line(s)" in out
+
+
+def test_read_tool_result_streams_a_local_file(monkeypatch, spill_store):
+    """A local spill is read line by line, not loaded whole into memory."""
+    _enable_spill(monkeypatch, on=True)
+    handle = spill_store.write("k", b"a\nb\nc")
+    monkeypatch.setattr(
+        LocalFileStore,
+        "read",
+        lambda self, handle: pytest.fail("whole-file read of a local spill"),
+    )
+    assert "b" in read_tool_result(handle, offset=1, limit=1)

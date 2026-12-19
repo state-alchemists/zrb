@@ -1,5 +1,7 @@
 """Tests for convert_mermaid_to_art's diagram rendering and fallbacks."""
 
+import time
+
 from zrb.util.cli.mermaid_diagram import convert_mermaid_to_art
 
 
@@ -57,3 +59,13 @@ class TestConvertMermaidToArt:
         # console width), rendering still succeeds at the default size.
         text = "```mermaid\ngraph TD\n    A --> B\n```"
         assert convert_mermaid_to_art(text, width=None) == convert_mermaid_to_art(text)
+
+    def test_a_long_run_of_unclosed_fences_is_linear(self):
+        text = "```mermaid\n" * 20_000
+        started = time.perf_counter()
+        assert convert_mermaid_to_art(text) == text
+        assert time.perf_counter() - started < 2
+
+    def test_an_unclosed_mermaid_fence_is_left_as_written(self):
+        text = "```mermaid\ngraph TD\n    A --> B\n"
+        assert convert_mermaid_to_art(text) == text

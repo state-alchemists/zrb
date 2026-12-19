@@ -21,9 +21,10 @@ import os
 import stat
 import tempfile
 import uuid
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, TextIO, runtime_checkable
 
 from zrb.llm.capabilities.permission import Capability, tag
 from zrb.llm.capabilities.sandbox import (
@@ -35,7 +36,7 @@ from zrb.llm.contracts.shared.agent_tool_result import has_multimodal
 from zrb.util.string.conversion import to_safe_filename
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
     from typing import TypeGuard
 
     from zrb.llm.capabilities.sandbox.policy import SandboxPolicy
@@ -82,12 +83,19 @@ class LocalFileStore:
         return key
 
     def read(self, handle: str) -> bytes:
+        return self._resolve(handle).read_bytes()
+
+    def open_text(self, handle: str) -> TextIO:
+        """Open a stored payload for line-by-line UTF-8 reading."""
+        return open(self._resolve(handle), encoding="utf-8", errors="replace")
+
+    def _resolve(self, handle: str) -> Path:
         self._ensure_root()
         target = self._path(handle).resolve()
         root = self._root.resolve()
         if not target.is_relative_to(root):
             raise PermissionError(f"Handle {handle!r} resolves outside the spill root.")
-        return target.read_bytes()
+        return target
 
     def _path(self, key: str) -> Path:
         segments = [to_safe_filename(part) for part in key.split("/") if part]
@@ -220,7 +228,24 @@ def read_slice(
         return "[ReadToolResult: `offset` must be >= 0 and `limit` must be >= 1.]"
     limit = min(limit, _MAX_READ_LINES)
     try:
-        data = store.read(handle)
+        if isinstance(store, LocalFileStore):
+            # Stream: a large spill is filtered line by line, never held whole.
+            with store.open_text(handle) as stream:
+                window, total = _slice_lines(
+                    (line.rstrip("\r\n") for line in stream),
+                    offset,
+                    limit,
+                    from_end,
+                    pattern,
+                )
+        else:
+            window, total = _slice_lines(
+                store.read(handle).decode("utf-8", errors="replace").splitlines(),
+                offset,
+                limit,
+                from_end,
+                pattern,
+            )
     except OSError:
         # Return, not raise: a wrong handle (or a result no longer stored) must
         # not consume a tool retry. The store's error is not echoed: it can
@@ -230,15 +255,6 @@ def read_slice(
             "string from a '[Tool output too large ... stored to handle ...]' "
             "marker; if the result is no longer available, re-run the original tool.]"
         )
-    lines = data.decode("utf-8", errors="replace").splitlines()
-    if pattern is not None:
-        lines = [line for line in lines if pattern in line]
-    total = len(lines)
-    if from_end:
-        end = max(0, total - offset)
-        window = lines[max(0, end - limit) : end]
-    else:
-        window = lines[offset : offset + limit]
     body = "\n".join(window)
     capped = ""
     if len(body) > _MAX_READ_CHARS:
@@ -246,6 +262,33 @@ def read_slice(
         capped = ", output capped"
     header = f"[handle {handle!r}: {total:,} matching line(s); showing {len(window)}{capped}]"
     return f"{header}\n{body}" if body else header
+
+
+def _slice_lines(
+    lines: Iterable[str],
+    offset: int,
+    limit: int,
+    from_end: bool,
+    pattern: str | None,
+) -> tuple[list[str], int]:
+    """The requested window of the matching *lines* and how many matched.
+
+    Only the window is kept (a bounded deque when counting from the end), so
+    memory does not grow with the payload.
+    """
+    keep = offset + limit if from_end else limit
+    window: deque[str] = deque(maxlen=keep)
+    total = 0
+    for line in lines:
+        if pattern is not None and pattern not in line:
+            continue
+        if from_end or offset <= total < offset + limit:
+            window.append(line)
+        total += 1
+    result = list(window)
+    if from_end:
+        result = result[: max(0, len(result) - offset)]
+    return result, total
 
 
 def read_tool_result(

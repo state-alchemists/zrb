@@ -8,8 +8,6 @@ Emitting styling at all is `style`'s.
 
 import re
 
-_TRAILING_BLANK = re.compile(r"((?:\s|\x1b\[[0-9;]*m)+)$")
-_WHITESPACE = re.compile(r"\s+")
 # The escape families that alter the screen or the glyphs, plus a lone ESC. A
 # string sequence ends at ST or BEL, and one that never ends stops at the
 # newline instead of swallowing the text after it.
@@ -92,11 +90,38 @@ class IncrementalAnsiStripper:
 
 
 def _strip_line(line: str) -> str:
-    match = _TRAILING_BLANK.search(line)
-    if not match:
+    """*line* without its trailing blanks, keeping any style codes among them.
+
+    Scans from the right, one character at a time: a regex for "a run of blanks
+    and style codes at the end" is retried from every blank and is quadratic on a
+    long run of blanks.
+    """
+    end = len(line)
+    kept_codes: list[str] = []
+    while end > 0:
+        if line[end - 1].isspace():
+            end -= 1
+            continue
+        code_start = _style_code_start(line, end)
+        if code_start is None:
+            break
+        kept_codes.append(line[code_start:end])
+        end = code_start
+    if end == len(line):
         return line
-    tail = _WHITESPACE.sub("", match.group(1))
-    return line[: match.start(1)] + tail
+    return line[:end] + "".join(reversed(kept_codes))
+
+
+def _style_code_start(line: str, end: int) -> int | None:
+    """Where the `ESC [ params m` code that ends at *end* starts, or `None`."""
+    if line[end - 1] != "m":
+        return None
+    start = end - 2
+    while start >= 0 and ("0" <= line[start] <= "9" or line[start] == ";"):
+        start -= 1
+    if start >= 1 and line[start] == "[" and line[start - 1] == "\x1b":
+        return start - 1
+    return None
 
 
 def _is_cut_short(tail: str) -> bool:

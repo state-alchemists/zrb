@@ -324,17 +324,16 @@ def read_month_file(
     An unreadable file is empty and an unreadable line is skipped: a damaged log
     costs the records it cannot parse, never the whole read.
     """
+    records: list[_Record] = []
     try:
         with open(path, encoding="utf-8") as handle:
-            lines = handle.readlines()
+            for line in handle:
+                record = parse(line)
+                if record is None or not select(record):
+                    continue
+                records.append(record)
     except OSError:
         return []
-    records: list[_Record] = []
-    for line in lines:
-        record = parse(line)
-        if record is None or not select(record):
-            continue
-        records.append(record)
     return records
 
 
