@@ -323,3 +323,63 @@ def test_an_archive_goes_but_a_referenced_tool_result_directory_stays(
     assert not os.path.exists(archive)
     assert os.path.isdir(directory)
     assert os.path.exists(os.path.join(directory, "call-1.txt"))
+
+
+def test_streaming_reference_scan_finds_pointers_wherever_they_fall(
+    history_dir, retention
+):
+    """The pruner reads a transcript in pieces; a pointer cut by the end of a
+    piece is still found, whatever its offset, so neither the archive nor the
+    tool-results directory is pruned."""
+    archive_ptr = _pointer_to(history_dir, "boundary-archive")
+    tool_ptr = _pointer_to_tool_results(history_dir, "boundary-tools")
+    # Offsets sweep across the 64 KiB read size the scanner uses.
+    for pad in range(65536 - 120, 65536 + 5, 7):
+        archive = _archive(history_dir, "boundary-archive")
+        tool_dir = _tool_results(history_dir, "boundary-tools")
+        payload = f'["{"a" * pad}", {archive_ptr}, "{"b" * pad}", {tool_ptr}]'
+        _history(history_dir, "large-session", payload)
+
+        _save(FileHistoryManager(str(history_dir)), "fresh-session")
+
+        assert os.path.exists(archive), pad
+        assert os.path.isdir(tool_dir), pad
+
+
+def test_reference_scan_never_reads_a_history_file_whole(
+    history_dir, retention, monkeypatch
+):
+    """Every read of a history file is bounded, so a large transcript never
+    sits in memory whole while the pruner looks for archive pointers."""
+    from zrb.llm.capabilities.history_manager.file_history_manager import (
+        retention as retention_module,
+    )
+
+    sizes: list[int] = []
+    real_open = open
+
+    class _Recording:
+        def __init__(self, stream):
+            self._stream = stream
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self._stream.close()
+
+        def read(self, size=-1):
+            sizes.append(size)
+            return self._stream.read(size)
+
+    def recording_open(path, *args, **kwargs):
+        return _Recording(real_open(path, *args, **kwargs))
+
+    _archive(history_dir, "orphan")
+    _history(history_dir, "large-session", "x" * (3 * 65536))
+    monkeypatch.setattr(retention_module, "open", recording_open, raising=False)
+
+    _save(FileHistoryManager(str(history_dir)), "fresh-session")
+
+    assert sizes
+    assert all(size > 0 for size in sizes)

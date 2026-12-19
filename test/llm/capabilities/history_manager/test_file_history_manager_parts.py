@@ -413,3 +413,32 @@ def test_load_tool_return_uses_default_tool_name(temp_history_dir):
         json.dump(data, f)
     result = manager.load("tool_return_no_name")
     assert len(result) == 2
+
+
+def test_empty_tool_return_round_trips_through_save_and_load(temp_history_dir):
+    from pydantic_ai.messages import (
+        ModelMessage,
+        ModelRequest,
+        ModelResponse,
+        ToolReturnPart,
+    )
+
+    manager = FileHistoryManager(temp_history_dir)
+    messages: list[ModelMessage] = [
+        ModelResponse(
+            parts=[
+                ToolCallPart(tool_name="Bash", args={"cmd": "true"}, tool_call_id="c1")
+            ]
+        ),
+        ModelRequest(
+            parts=[ToolReturnPart(tool_name="Bash", content="", tool_call_id="c1")]
+        ),
+    ]
+    manager.update("empty-tool-return", messages)
+    manager.save("empty-tool-return", write_backup=False)
+
+    reloaded = FileHistoryManager(temp_history_dir).load("empty-tool-return")
+    assert len(reloaded) == 2
+    assert isinstance(reloaded[1].parts[0], ToolReturnPart)
+    assert reloaded[1].parts[0].content == "null"
+    assert reloaded[1].parts[0].tool_call_id == "c1"

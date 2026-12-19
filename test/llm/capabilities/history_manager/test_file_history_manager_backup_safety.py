@@ -370,3 +370,65 @@ def test_windows_persistent_replace_permission_error_fails_and_cleans_tmp(
     assert manager.is_dirty("locked")
     assert not (tmp_path / "locked.json").exists()
     assert not [name for name in os.listdir(tmp_path) if name.endswith(".tmp")]
+
+
+def _write_backup_within(seconds, *args):
+    """Run write_conversation_backup in a thread so a spin cannot hang the suite."""
+    from zrb.llm.capabilities.history_manager.file_history_manager.backup import (
+        write_conversation_backup,
+    )
+
+    result: list[object] = []
+    thread = threading.Thread(
+        target=lambda: result.append(write_conversation_backup(*args)), daemon=True
+    )
+    thread.start()
+    thread.join(timeout=seconds)
+    assert not thread.is_alive(), "backup publishing never finished"
+    return result[0]
+
+
+@pytest.mark.skipif(
+    os.name != "posix" or not hasattr(os, "O_DIRECTORY"),
+    reason="descriptor-based backup writer is POSIX only",
+)
+def test_backups_past_the_counter_range_in_one_second_still_get_unique_names(tmp_path):
+    from datetime import datetime
+
+    ts = datetime(2026, 1, 1, 10, 0, 0, 123456)
+    directory = tmp_path / "backups" / "busy"
+    directory.mkdir(parents=True, mode=0o700)
+    stem = "2026-01-01-10-00-00"
+    taken = [f"{stem}.json", *(f"{stem}-{n}.json" for n in range(1, 1001))]
+    for name in taken:
+        (directory / name).write_text("{}")
+
+    names = [_write_backup_within(10, str(tmp_path), "busy", ts, {}) for _ in range(3)]
+
+    assert None not in names
+    assert len(set(names)) == 3
+    assert len(os.listdir(directory)) == len(taken) + 3
+
+
+@pytest.mark.skipif(
+    os.name != "posix" or not hasattr(os, "O_DIRECTORY"),
+    reason="descriptor-based backup writer is POSIX only",
+)
+def test_a_backup_that_can_never_be_published_gives_up_and_cleans_up(
+    tmp_path, monkeypatch
+):
+    from datetime import datetime
+
+    from zrb.llm.capabilities.history_manager.file_history_manager import backup
+
+    def always_exists(*args, **kwargs):
+        raise FileExistsError("collision")
+
+    monkeypatch.setattr(backup.os, "link", always_exists)
+
+    result = _write_backup_within(
+        10, str(tmp_path), "stuck", datetime(2026, 1, 1, 10, 0, 0), {}
+    )
+
+    assert result is None
+    assert os.listdir(tmp_path / "backups" / "stuck") == []
