@@ -283,7 +283,7 @@ class TestFormatDiagnostic:
 
 
 class TestALazyStandIn:
-    """An init script may hold the stand-in instead of the task (ADR-0108)."""
+    """An init script may hold the stand-in instead of the task (ADR-0031)."""
 
     @staticmethod
     def _stand_in(name: str) -> LazyTask:

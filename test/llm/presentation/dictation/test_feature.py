@@ -115,7 +115,7 @@ async def _trigger_replies(session: DictationSession, count: int) -> list[Trigge
 
 @pytest.mark.asyncio
 async def test_push_to_talk_submits_through_the_typing_path(monkeypatch):
-    """Push-to-talk is another way of typing (ADR-0069): the words are
+    """Push-to-talk is another way of typing (ADR-0082): the words are
     submitted the way typed ones are, so they queue as they do — the fact that
     they were spoken changes nothing about delivery."""
     heard = _fake_listen(monkeypatch, ("run the tests", 0.0, 1.0))
@@ -164,7 +164,7 @@ async def test_push_to_talk_answers_a_prompt_that_was_already_waiting(monkeypatc
 @pytest.mark.asyncio
 async def test_words_said_before_a_prompt_appeared_do_not_answer_it(monkeypatch):
     """A prompt that showed up while the words were transcribed is not
-    something those words can approve (ADR-0069)."""
+    something those words can approve (ADR-0082)."""
     _fake_listen(monkeypatch, ("yes", 0.0, 1.0))
     session = _session(commands=["/voice"])
     ui = FakeUI()

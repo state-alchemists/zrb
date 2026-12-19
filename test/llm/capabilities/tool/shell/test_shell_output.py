@@ -149,10 +149,13 @@ async def _cancel_mock_background(monkeypatch) -> None:
     """
     # lazy: only the backgrounded-timeout tests need the registry
     from zrb.llm.capabilities.tool.shell.background import (
+        models as shell_background_models,
+    )
+    from zrb.llm.capabilities.tool.shell.background import (
         registry as shell_background_registry,
     )
 
-    monkeypatch.setattr(shell_background_registry, "terminate_process", AsyncMock())
+    monkeypatch.setattr(shell_background_models, "terminate_process", AsyncMock())
     await shell_background_registry.get_shell_background_registry().cancel_all()
 
 

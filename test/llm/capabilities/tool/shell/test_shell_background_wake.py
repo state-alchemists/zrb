@@ -273,7 +273,7 @@ async def test_a_process_that_exits_as_its_deadline_fires_is_reported_once(
         for _ in range(5):
             await asyncio.sleep(0)
 
-    monkeypatch.setattr(module, "_stop_process", stop_after_the_exit_was_heard)
+    monkeypatch.setattr(module, "stop_process", stop_after_the_exit_was_heard)
     monkeypatch.setattr(CFG, "LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS", 1)
     registry = get_shell_background_registry()
     process = await asyncio.create_subprocess_exec(

@@ -134,32 +134,23 @@ class BaseTaskLifecycle:
         try:
             while not session.is_terminated:
                 session.state_logger.write(session.as_state_log())
-                if wakeup is None:
-                    await asyncio.sleep(0.1)
-                else:
-                    try:
-                        async with asyncio.timeout(0.1):
-                            await wakeup.wait()
-                    except TimeoutError:
-                        pass
+                await _wait_state_log_interval(wakeup)
             session.state_logger.write(session.as_state_log())
         except (asyncio.CancelledError, KeyboardInterrupt):
             try:
                 session.state_logger.write(session.as_state_log())
             except (asyncio.CancelledError, KeyboardInterrupt):
-                pass  # Give up if interrupted again
-            try:
-                ctx = task.get_ctx(session)
-                ctx.log_debug("Session state logger cancelled.")
-            except Exception as log_exc:
-                # The output stream may already be closing at shutdown.
-                CFG.LOGGER.debug(f"Session state logger cleanup failed: {log_exc}")
+                pass
+            _safe_log_session_state(
+                task, session, is_error=False, message="Session state logger cancelled."
+            )
         except Exception as e:
-            try:
-                ctx = task.get_ctx(session)
-                ctx.log_error(f"Error in session state logger: {e}")
-            except Exception as log_exc:
-                CFG.LOGGER.debug(f"Session state logger cleanup failed: {log_exc}")
+            _safe_log_session_state(
+                task,
+                session,
+                is_error=True,
+                message=f"Error in session state logger: {e}",
+            )
 
     async def _terminate_and_cancel(
         self, session: AnySession, main_task_coro: "asyncio.Task"
@@ -194,6 +185,30 @@ class BaseTaskLifecycle:
 
 # Grace period a cancelled leftover task gets before the run reports it.
 _CLEANUP_GRACE_PERIOD = 1.0
+
+
+async def _wait_state_log_interval(wakeup: asyncio.Event | None) -> None:
+    if wakeup is None:
+        await asyncio.sleep(0.1)
+        return
+    try:
+        async with asyncio.timeout(0.1):
+            await wakeup.wait()
+    except TimeoutError:
+        pass
+
+
+def _safe_log_session_state(
+    task: "BaseTask", session: AnySession, *, is_error: bool, message: str
+) -> None:
+    try:
+        ctx = task.get_ctx(session)
+        if is_error:
+            ctx.log_error(message)
+        else:
+            ctx.log_debug(message)
+    except Exception as log_exc:
+        CFG.LOGGER.debug(f"Session state logger cleanup failed: {log_exc}")
 
 
 async def _await_cancelled(pending: list["asyncio.Task"], ctx: AnyContext) -> None:

@@ -140,26 +140,16 @@ def _collect_zrb_hook_paths(root: Path) -> list[str | Path]:
 def _get_plugin_hook_dirs() -> list[str | Path]:
     """Default plugin (llm_plugin) and user plugin hook directories."""
     paths: list[str | Path] = []
-
-    default_plugin_path = BUILTIN_PLUGIN_DIR
-    if default_plugin_path.exists() and default_plugin_path.is_dir():
-        hooks_path = default_plugin_path / "hooks"
-        if hooks_path.exists() and hooks_path.is_dir():
+    plugin_roots = [BUILTIN_PLUGIN_DIR, *(Path(p) for p in CFG.LLM_PLUGIN_DIRS)]
+    for plugin_path in plugin_roots:
+        if not plugin_path.is_dir():
+            continue
+        hooks_path = plugin_path / "hooks"
+        if hooks_path.is_dir():
             paths.append(hooks_path)
-        hooks_file = default_plugin_path / "hooks.json"
-        if hooks_file.exists() and hooks_file.is_file():
+        hooks_file = plugin_path / "hooks.json"
+        if hooks_file.is_file():
             paths.append(hooks_file)
-
-    for plugin_path_str in CFG.LLM_PLUGIN_DIRS:
-        plugin_path = Path(plugin_path_str)
-        if plugin_path.exists() and plugin_path.is_dir():
-            hooks_path = plugin_path / "hooks"
-            if hooks_path.exists() and hooks_path.is_dir():
-                paths.append(hooks_path)
-            hooks_file = plugin_path / "hooks.json"
-            if hooks_file.exists() and hooks_file.is_file():
-                paths.append(hooks_file)
-
     return paths
 
 

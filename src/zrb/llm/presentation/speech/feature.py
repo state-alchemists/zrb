@@ -30,12 +30,12 @@ from zrb.llm.contracts.util.spoken import split_spoken
 from zrb.llm.orchestration.custom_command.action_command import ActionCommand
 from zrb.llm.presentation.speech.chunker import SpeechChunker
 from zrb.llm.presentation.speech.config import SpeechConfig
-from zrb.llm.presentation.speech.player import IsStale, Speaker, is_speaking
-from zrb.llm.presentation.speech.progress import (
-    ProgressNarrator,
-    SpeechClock,
-    describe_purpose,
+from zrb.llm.presentation.speech.narration import (  # noqa: F401
+    describe_tool_call,
+    is_answered_since,
 )
+from zrb.llm.presentation.speech.player import IsStale, Speaker, is_speaking
+from zrb.llm.presentation.speech.progress import ProgressNarrator, SpeechClock
 from zrb.llm.presentation.speech.repair import (
     SpeechRepairer,
     SpeechRepairError,
@@ -44,10 +44,13 @@ from zrb.llm.presentation.speech.repair import (
 from zrb.llm.presentation.speech.streamed_reply import StreamedReply
 from zrb.llm.presentation.speech.text import (
     clean_for_speech,
-    fill_template,
-    match_tool_phrase,
     needs_spoken_block,
     without_blockquotes,
+)
+from zrb.llm.presentation.speech.volume import (
+    format_volume_reply,
+    parse_volume_delta,
+    parse_volume_level,
 )
 
 if TYPE_CHECKING:
@@ -55,7 +58,6 @@ if TYPE_CHECKING:
     from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand
     from zrb.llm.orchestration.task.chat.task import LLMChatTask
     from zrb.llm.orchestration.task.llm_task import LLMTask
-    from zrb.llm.presentation.ui.any_ui import AnyUI
     from zrb.llm.presentation.ui.base.ui import BaseUI
 
 logger = logging.getLogger(__name__)
@@ -63,8 +65,6 @@ logger = logging.getLogger(__name__)
 _QUESTION_NOTIFICATIONS = ("elicitation_dialog",)
 # The names the `LLM_HOOKS` allowlist knows speech's hooks by.
 _HOOK_NAMES = ("handle_stop", "handle_permission_request", "handle_notification")
-# What one `+` or `-` moves the speech volume by, in percentage points.
-_VOLUME_STEP_PERCENT = 10
 # What the model is told the turn after it gave the ear no line. It states the
 # omission and the rule, and nothing about what was heard: a reply can be
 # repaired, cut by a barge-in or muted between being written and being
@@ -326,8 +326,8 @@ class SpeechSession:
         any other, so `-` at 0 stays there rather than wrapping.
         """
         argument = (kwargs.get("level") or "").strip()
-        level = _volume_level(argument)
-        delta = _volume_delta(argument)
+        level = parse_volume_level(argument)
+        delta = parse_volume_delta(argument)
         if argument and level is None and delta is None:
             return (
                 "  Give a level as a number (`15` for fifteen percent), or a run "
@@ -337,7 +337,7 @@ class SpeechSession:
             self.speaker.set_volume(level)
         elif delta is not None:
             self.speaker.set_volume(self.speaker.volume + delta)
-        return _volume_reply(self.speaker)
+        return format_volume_reply(self.speaker)
 
     def toggle(self, kwargs: dict[str, str], ui: "BaseUI | None") -> str:
         self.speaker.is_enabled = not self.speaker.is_enabled
@@ -411,15 +411,9 @@ class SpeechSession:
         # this one goes on to say; this is the generation it is measured against.
         self._generation += 1
         if event_data.get("reason"):
-            if "reply" in self._events:
-                # Cancelled: stop the sentence playing too, not only the queue.
-                self.streamed_reply.reset()
-            # Whatever was being said belongs to the cancelled turn, and with
-            # only `progress` on that is a progress line, not a reply.
-            self.speaker.interrupt()
+            self._handle_cancelled_stop()
             return HookResult(success=True)
         if "reply" not in self._events:
-            # Nothing to say here: a queued progress line is already stale.
             return HookResult(success=True)
         structured = self._speak_structured_reply(
             event_data, shown_reply=context.last_assistant_message
@@ -427,28 +421,7 @@ class SpeechSession:
         if structured is not None:
             self._note_body_cut_line(event_data)
             return structured
-        reply = context.last_assistant_message
-        if reply and self.speaker.is_enabled:
-            self._note_reply(reply)
-            # A text answer whose body held no prose — a table, a fenced block —
-            # has no line for the run to cut, so it reaches this branch instead of
-            # the structured one. The notice is still about the call: the reply
-            # came back as text where the turn asked for it, whatever the shape
-            # of the text. Called after `_note_reply` because it owns the notice
-            # when the run marked the answer, and leaves `_wanting_block` alone so
-            # a reply nothing can read still gets its repair.
-            self._note_body_cut_line(event_data)
-        if self.is_streaming_reply:
-            self.streamed_reply.flush()
-            has_claimed_turn = self.streamed_reply.has_claimed_turn
-            self.streamed_reply.reset()
-            if has_claimed_turn:
-                return HookResult(success=True)
-        if reply:
-            if self._wanting_block:
-                await self._say_repaired(reply)
-            else:
-                self.say_reply(reply)
+        await self._speak_unstructured_reply(context.last_assistant_message, event_data)
         return HookResult(success=True)
 
     async def handle_permission_request(self, context: HookContext) -> HookResult:
@@ -509,6 +482,29 @@ class SpeechSession:
             without_blockquotes(reply) if spoken is None else spoken
         )
         self._say(text, voice=self._get_voice(get_current_reply_emotion()))
+
+    def _handle_cancelled_stop(self) -> None:
+        if "reply" in self._events:
+            self.streamed_reply.reset()
+        self.speaker.interrupt()
+
+    async def _speak_unstructured_reply(
+        self, reply: str | None, event_data: dict
+    ) -> None:
+        if reply and self.speaker.is_enabled:
+            self._note_reply(reply)
+            self._note_body_cut_line(event_data)
+        if self.is_streaming_reply:
+            self.streamed_reply.flush()
+            has_claimed_turn = self.streamed_reply.has_claimed_turn
+            self.streamed_reply.reset()
+            if has_claimed_turn:
+                return
+        if reply:
+            if self._wanting_block:
+                await self._say_repaired(reply)
+            else:
+                self.say_reply(reply)
 
     def _say(self, text: str, is_stale: IsStale = None, voice: str = "") -> None:
         # Through `self.speaker` at call time, so a speaker replaced later is
@@ -708,90 +704,6 @@ class SpeechSession:
             )
 
 
-def is_answered_since(ui: "AnyUI | None", asked_at: float) -> Callable[[], bool]:
-    """Whether a prompt *ui* showed at or after *asked_at* has been answered.
-    The hook fires just before its prompt appears, so an older prompt
-    answered meanwhile does not count; no UI, or one that cannot say when its
-    prompts appeared, never reads as answered.
-    """
-
-    def is_answered() -> bool:
-        return ui is not None and ui.input.is_prompt_answered_since(asked_at)
-
-    return is_answered
-
-
-def describe_tool_call(
-    tool: str | None,
-    args: dict[str, Any] | str | None,
-    message: str | None = None,
-    target_keys: list[str] | None = None,
-    target_max_chars: int | None = None,
-    actions: dict[str, str] | None = None,
-) -> str:
-    """A spoken approval request, from *message* with ``{action}`` (the
-    first of *actions* whose pattern matches *tool*, else the tool's name)
-    and ``{target}`` (the call's own ``purpose`` when it gives one, else the
-    first of *target_keys* among *args*, cut to *target_max_chars*). *args* is
-    the call's arguments, which a hook holds either as a dict or as the JSON
-    string a provider streamed. A template, not a model call: the user is
-    waiting on it. Each left ``None`` is read from `CFG.LLM_SPEECH_APPROVAL_*`."""
-    if message is None:
-        message = CFG.LLM_SPEECH_APPROVAL_MESSAGE
-    if target_keys is None:
-        target_keys = CFG.LLM_SPEECH_APPROVAL_TARGET_KEYS
-    if target_max_chars is None:
-        target_max_chars = CFG.LLM_SPEECH_APPROVAL_TARGET_MAX_CHARS
-    if actions is None:
-        actions = CFG.LLM_SPEECH_APPROVAL_ACTIONS
-    action = match_tool_phrase(tool, actions)
-    if action is None:
-        action = tool or ""
-    target = _spoken_target(args, target_keys, target_max_chars)
-    return fill_template(message, action=action, target=target)
-
-
-def _volume_delta(argument: str) -> int | None:
-    """The percentage points *argument* asks for, or ``None`` if it asks nothing.
-
-    `+++` is three steps up and `--` two down: the count is the amount. Mixed
-    signs (`+-`) ask for opposite things at once, so they are read as a typo
-    rather than as a request.
-    """
-    if not argument:
-        return None
-    sign = argument[0]
-    if sign not in "+-" or argument != sign * len(argument):
-        return None
-    step = _VOLUME_STEP_PERCENT * len(argument)
-    return step if sign == "+" else -step
-
-
-def _volume_level(argument: str) -> int | None:
-    """The level *argument* names outright, or ``None`` when it names none.
-
-    `15` and `15%` both ask for fifteen percent. Digits are read only when they
-    are the whole argument: `-15` is neither a bare number nor a run of signs, so
-    it is refused rather than read as a level named from below.
-    """
-    text = argument.strip().removesuffix("%").strip()
-    if not text.isdecimal():
-        return None
-    return int(text)
-
-
-def _volume_reply(speaker: "Speaker") -> str:
-    """The level, and where it cannot apply, why.
-
-    A player program plays at its own volume: zrb never sees those samples, so
-    reporting a level without saying so would promise something the next
-    sentence does not do.
-    """
-    if speaker.is_playing_in_process:
-        return f"🔊 Volume {speaker.volume}%"
-    return f"🔊 Volume {speaker.volume}% (a player program keeps its own volume)"
-
-
 def _for_each_session(
     session_key: str | None, act: Callable[["SpeechSession"], None]
 ) -> None:
@@ -801,28 +713,3 @@ def _for_each_session(
             act(session)
         except Exception as exc:
             logger.warning(f"Speech control failed: {exc}")
-
-
-def _spoken_target(
-    args: dict[str, object] | str | None, target_keys: list[str], max_chars: int
-) -> str:
-    """``{target}``'s value: a space and what the call is for, cut to
-    *max_chars* — the call's own ``purpose`` when it gives one, else the first
-    of *target_keys* its arguments hold. Empty for a call that names neither,
-    and for a template that leaves the target out altogether (``max_chars`` of
-    ``0``), which the purpose does not override."""
-    if max_chars <= 0:
-        return ""
-    value = describe_purpose(args)
-    if value is None:
-        # Arguments a provider streamed as unparseable JSON stay a string, and
-        # name no key to read a target from.
-        arguments = args if isinstance(args, dict) else {}
-        for key in target_keys:
-            candidate = arguments.get(key)
-            if isinstance(candidate, str) and candidate.strip():
-                value = candidate.strip()
-                break
-    if not value:
-        return ""
-    return " " + value[:max_chars]

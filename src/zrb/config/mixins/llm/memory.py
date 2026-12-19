@@ -1,0 +1,185 @@
+"""LLM notes and persistent memory store settings."""
+
+from __future__ import annotations
+
+import os
+from typing import TYPE_CHECKING
+
+from zrb.config.env_field import EnvField, on_off
+from zrb.util.string.conversion import to_boolean
+
+
+def _notes_dir_default(cfg) -> str:
+    """`LLM_NOTES_DIR`: the configured value, else `~/.<root>/llm-notes`."""
+    if cfg.DEFAULT_LLM_NOTES_DIR:
+        return cfg.DEFAULT_LLM_NOTES_DIR
+    return os.path.expanduser(os.path.join("~", f".{cfg.ROOT_GROUP_NAME}", "llm-notes"))
+
+
+def _memory_dir_default(cfg) -> str:
+    """`LLM_MEMORY_DIR`: the configured value, else the versioned store in the notes."""
+    if cfg.DEFAULT_LLM_MEMORY_DIR:
+        return cfg.DEFAULT_LLM_MEMORY_DIR
+    return os.path.join(cfg.LLM_NOTES_DIR, "memory-v1")
+
+
+class LLMMemoryMixin:
+    if TYPE_CHECKING:
+        ROOT_GROUP_NAME: str  # FoundationMixin
+
+    def __init__(self) -> None:
+        self.DEFAULT_LLM_NOTES_DIR: str = ""
+        self.DEFAULT_LLM_MEMORY_ENABLED: str = "on"
+        self.DEFAULT_LLM_MEMORY_DIR: str = ""
+        self.DEFAULT_LLM_MEMORY_CORE_MAX_CHARS: str = "4000"
+        self.DEFAULT_LLM_MEMORY_DIARY_MAX_CHARS: str = "12000"
+        self.DEFAULT_LLM_MEMORY_DIARY_COMPACT_AT: str = "10000"
+        self.DEFAULT_LLM_MEMORY_HANDOVER_MAX_CHARS: str = "700"
+        self.DEFAULT_LLM_MEMORY_RECENT_MAX_CHARS: str = "1600"
+        self.DEFAULT_LLM_MEMORY_RECENT_LOG_LINES: str = "4"
+        self.DEFAULT_LLM_MEMORY_REVIEWER_ENABLED: str = "on"
+        self.DEFAULT_LLM_MEMORY_GIT_ENABLED: str = "on"
+        self.DEFAULT_LLM_MEMORY_LOG_RETENTION_DAYS: str = "0"
+        self.DEFAULT_LLM_MEMORY_LOCK_TIMEOUT: str = "30"
+        super().__init__()
+
+    LLM_MEMORY_ENABLED = EnvField(
+        to_boolean,
+        serialize=on_off,
+        doc=(
+            "Master switch for the memory system. Off unregisters SearchMemory, "
+            "Remember and Forget, suppresses the <memory> injection and the "
+            "background reviewer, and leaves the store untouched on disk: a "
+            "session with it off neither reads nor writes a memory. It is the "
+            "privacy switch, not a choice between stores — the journal it "
+            "replaced is gone."
+        ),
+    )
+
+    LLM_NOTES_DIR = EnvField(
+        str,
+        default_factory=_notes_dir_default,
+        doc=(
+            "The notes directory: the memory store lives inside it as "
+            "`memory-v1`, and it is what `zrb memory migrate` reads. One "
+            "directory to back up, and the notes the store was converted from "
+            "stay beside it. `.version` at its root records that the conversion "
+            "ran."
+        ),
+    )
+
+    LLM_MEMORY_DIR = EnvField(
+        str,
+        default_factory=_memory_dir_default,
+        doc=(
+            "The memory store: core.md, facts/, diary/, log/ and a git "
+            "repository. It sits inside `LLM_NOTES_DIR` under a version segment "
+            "because two zrb installs share this machine, and an older install "
+            "must not read a newer format as its own. Unconverted notes in the "
+            "notes directory are read into the store on first use, once."
+        ),
+    )
+
+    LLM_MEMORY_CORE_MAX_CHARS = EnvField(
+        int,
+        doc=(
+            "Characters of `core.md` — the pinned claims and open loops injected "
+            "on a conversation's first turn. The cap is enforced by refusal, not "
+            "by truncation: a pin that does not fit fails and names the deficit, "
+            "so the decision to forget happens in that turn. 0 means no pins fit "
+            "and the core is never written."
+        ),
+    )
+
+    LLM_MEMORY_DIARY_MAX_CHARS = EnvField(
+        int,
+        doc=(
+            "Characters of one diary entry's body. A day grows as it goes on and "
+            "`Remember(body_mode='a')` appends to it, so this is the length of a "
+            "page rather than a budget for the conversation: a body is never "
+            "injected, so raising it costs nothing until someone reads the day. A "
+            "write is refused above it, and the refusal names the whole it would "
+            "become."
+        ),
+    )
+
+    LLM_MEMORY_DIARY_COMPACT_AT = EnvField(
+        int,
+        doc=(
+            "Characters at which a diary page is compacted rather than grown: a "
+            "paragraph that would carry the day past it is refused, and so is a "
+            "rewrite that lands at or past it. Without a threshold the day only "
+            "ever rewrites to its own ceiling, compacting every turn and freeing "
+            "nothing, so the writer that arrives next is the one refused. Clamped "
+            "to `LLM_MEMORY_DIARY_MAX_CHARS`: set at or above the cap it leaves "
+            "only the cap."
+        ),
+    )
+
+    LLM_MEMORY_HANDOVER_MAX_CHARS = EnvField(
+        int,
+        doc=(
+            "Characters of a diary entry's handover: the state of play for the "
+            "next session, replaced rather than appended. It is read back on a "
+            "conversation's first turn, inside the `## Recent` cap, so this one is "
+            "a context budget as well as a page."
+        ),
+    )
+
+    LLM_MEMORY_RECENT_MAX_CHARS = EnvField(
+        int,
+        doc=(
+            "Characters of the `## Recent` block injected beside the core: the "
+            "newest handover, today's diary claim, and the last few log lines. "
+            "Whole lines only — half a fact is worse than none."
+        ),
+    )
+
+    LLM_MEMORY_RECENT_LOG_LINES = EnvField(
+        int,
+        doc=(
+            "Log lines `## Recent` carries beside the handover and today's "
+            "claim, today's first and yesterday's when today is short. 0 drops "
+            "them: the block still carries the handover."
+        ),
+    )
+
+    LLM_MEMORY_REVIEWER_ENABLED = EnvField(
+        to_boolean,
+        serialize=on_off,
+        doc=(
+            "The background reviewer that reads each completed turn and writes "
+            "what is durable. Its normal answer is 'nothing', so it costs one "
+            "small-model call on a turn that recorded nothing. Off leaves "
+            "writing entirely to the agent's own Remember calls."
+        ),
+    )
+
+    LLM_MEMORY_GIT_ENABLED = EnvField(
+        to_boolean,
+        serialize=on_off,
+        doc=(
+            "Commit every memory write, so git is the audit log and the undo "
+            "button. A commit failing never fails the write."
+        ),
+    )
+
+    LLM_MEMORY_LOG_RETENTION_DAYS = EnvField(
+        int,
+        doc=(
+            "Days of `log/` kept. 0 — the default — keeps every log day: the "
+            "diary is never pruned, and neither is the log unless someone asks. "
+            "A positive value deletes a day's log once it is older than that, "
+            "which is the one destructive operation the memory has."
+        ),
+    )
+
+    LLM_MEMORY_LOCK_TIMEOUT = EnvField(
+        float,
+        doc=(
+            "Seconds a memory write waits for another writer before failing. "
+            "The lock is taken before the file is read, so two writers on one "
+            "subject cannot each read the old claim and drop each other's "
+            "revision."
+        ),
+    )

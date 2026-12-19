@@ -159,3 +159,7 @@ Each `.wav` is a short clip spoken in that emotion, which `pocket` clones, tone 
 zrb config explain               # every setting, its value, and whether it was set or defaulted
 zrb config explain llm_model     # one setting in full, with its default
 ```
+
+---
+
+🔖 [Documentation Home](../README.md) > [LLM](./) > Recipes

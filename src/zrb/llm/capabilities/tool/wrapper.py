@@ -14,33 +14,6 @@ P = ParamSpec("P")
 T = TypeVar("T")
 
 
-def _get_hint(
-    error_hint: str | Callable[..., str] | None,
-    args: tuple[object, ...],
-    kwargs: dict[str, object],
-) -> str:
-    if error_hint is None:
-        return ""
-    if callable(error_hint):
-        try:
-            hint = error_hint(*args, **kwargs)
-        except Exception:  # noqa: BLE001
-            hint = ""
-        return hint
-    return error_hint
-
-
-def _format_error(func_name: str, exc: Exception, hint: str) -> str:
-    error_msg = str(exc).strip()
-    if not error_msg:
-        error_msg = f"{type(exc).__name__}"
-
-    formatted = f"Error in {func_name}: {error_msg}"
-    if hint:
-        formatted += f" [SYSTEM SUGGESTION]: {hint}"
-    return formatted
-
-
 @overload
 def tool_safe_async(
     func: Callable[P, T],
@@ -79,3 +52,30 @@ def tool_safe_async(
     if func is not None:
         return decorator(func)
     return decorator
+
+
+def _get_hint(
+    error_hint: str | Callable[..., str] | None,
+    args: tuple[object, ...],
+    kwargs: dict[str, object],
+) -> str:
+    if error_hint is None:
+        return ""
+    if callable(error_hint):
+        try:
+            hint = error_hint(*args, **kwargs)
+        except Exception:  # noqa: BLE001
+            hint = ""
+        return hint
+    return error_hint
+
+
+def _format_error(func_name: str, exc: Exception, hint: str) -> str:
+    error_msg = str(exc).strip()
+    if not error_msg:
+        error_msg = f"{type(exc).__name__}"
+
+    formatted = f"Error in {func_name}: {error_msg}"
+    if hint:
+        formatted += f" [SYSTEM SUGGESTION]: {hint}"
+    return formatted

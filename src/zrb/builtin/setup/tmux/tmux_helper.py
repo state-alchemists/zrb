@@ -9,7 +9,7 @@ from zrb.builtin.setup.common_input import get_install_packages_cmd
 from zrb.context.any_context import AnyContext
 
 
-def check_inexist_tpm_dir(_: AnyContext) -> bool:
+def is_tpm_dir_missing(_: AnyContext) -> bool:
     tpm_dir = os.path.expanduser(os.path.join("~", ".tmux", "plugins", "tpm"))
     return not os.path.isdir(tpm_dir)
 

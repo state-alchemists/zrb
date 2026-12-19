@@ -58,7 +58,7 @@ See the [LLM docs index](llm/README.md) for every page about `zrb llm chat`, `LL
 - [CI/CD Integration](advanced-topics/ci-cd.md)
 - [Logging](advanced-topics/logging.md)
 - [Testing Zrb Tasks](advanced-topics/testing-tasks.md)
-- [Upgrading Guide](advanced-topics/upgrading-guide.md)
+- [Upgrading Guide](advanced-topics/upgrading-guide.md) (4.x; pre-4.0 releases in [Upgrading History](advanced-topics/upgrading-history.md))
 
 ## VI. For Contributors
 

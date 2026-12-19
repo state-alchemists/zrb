@@ -1,6 +1,6 @@
 """Delegate tool registration on the built-in chat task follows the profile.
 
-``minimal`` is the one profile that drops delegation (ADR-0046): the roster
+``minimal`` is the one profile that drops delegation (ADR-0050): the roster
 schema and fan-out machinery never reach a ~3B model. Drive the public tool
 factory against the environment and assert on what it produces.
 """

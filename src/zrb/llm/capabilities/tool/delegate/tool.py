@@ -114,41 +114,15 @@ def create_delegate_to_agent_tool(
         ] = [],  # noqa: B006
         purpose: Purpose = "",
     ) -> str:
-        if tasks:
-            if background:
-                return _launch_background_batch(tasks, sub_agent_manager)
-            return await run_parallel_delegations(tasks, sub_agent_manager)
-        missing = _find_missing_single_task_args(agent_name, deliverable, task)
-        if missing:
-            return (
-                f"Error: missing required args: {missing}. "
-                "[SYSTEM SUGGESTION]: provide agent_name, deliverable, and task "
-                "(non_goals defaults to []), or pass tasks=[...] to fan out."
-            )
-        if background:
-            if not sub_agent_manager.get_agent_definition(agent_name):
-                return agent_not_found_message(agent_name, sub_agent_manager)
-            return _launch_background_single(
-                agent_name,
-                deliverable,
-                non_goals,
-                task,
-                additional_context,
-                sub_agent_manager,
-            )
-        parent_ui = resolve_ui(get_current_ui())
-        buffered_ui = BufferedUI(
-            parent_ui,
-            session_id=get_session_ownership_key(get_current_tool_session()),
-        )
-        return await run_single_delegation(
+        return await _execute_delegation(
+            sub_agent_manager=sub_agent_manager,
             agent_name=agent_name,
             deliverable=deliverable,
-            non_goals=non_goals,
             task=task,
+            non_goals=non_goals,
             additional_context=additional_context,
-            sub_agent_manager=sub_agent_manager,
-            buffered_ui=buffered_ui,
+            background=background,
+            tasks=tasks,
         )
 
     setattr(delegate_to_agent, "zrb_is_delegate_tool", True)
@@ -156,6 +130,55 @@ def create_delegate_to_agent_tool(
     delegate_to_agent.__doc__ = _format_delegate_tool_doc(agent_doc_section)
     tag(delegate_to_agent, Capability.DELEGATE)
     return delegate_to_agent
+
+
+async def _execute_delegation(
+    *,
+    sub_agent_manager: SubAgentManagerAPI,
+    agent_name: str,
+    deliverable: str,
+    task: str,
+    non_goals: list[str],
+    additional_context: str,
+    background: bool,
+    tasks: list[dict[str, object]],
+) -> str:
+    if tasks:
+        if background:
+            return _launch_background_batch(tasks, sub_agent_manager)
+        return await run_parallel_delegations(tasks, sub_agent_manager)
+    missing = _find_missing_single_task_args(agent_name, deliverable, task)
+    if missing:
+        return (
+            f"Error: missing required args: {missing}. "
+            "[SYSTEM SUGGESTION]: provide agent_name, deliverable, and task "
+            "(non_goals defaults to []), or pass tasks=[...] to fan out."
+        )
+    if background:
+        if not sub_agent_manager.get_agent_definition(agent_name):
+            return agent_not_found_message(agent_name, sub_agent_manager)
+        return _launch_background_single(
+            agent_name,
+            deliverable,
+            non_goals,
+            task,
+            additional_context,
+            sub_agent_manager,
+        )
+    parent_ui = resolve_ui(get_current_ui())
+    buffered_ui = BufferedUI(
+        parent_ui,
+        session_id=get_session_ownership_key(get_current_tool_session()),
+    )
+    return await run_single_delegation(
+        agent_name=agent_name,
+        deliverable=deliverable,
+        non_goals=non_goals,
+        task=task,
+        additional_context=additional_context,
+        sub_agent_manager=sub_agent_manager,
+        buffered_ui=buffered_ui,
+    )
 
 
 def _find_missing_single_task_args(

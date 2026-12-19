@@ -1,4 +1,4 @@
-"""The sub-agent's side of ADR-0096: a tool to message the main agent.
+"""The sub-agent's side of ADR-0068: a tool to message the main agent.
 
 Lives in the sub-agent package, beside the registry it reads, so
 `building.py` can attach it without a cycle through `zrb.llm.capabilities.tool`. The main

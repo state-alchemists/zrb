@@ -172,13 +172,30 @@ async def run_shell_command(
             "instead, or ask the user to adjust the sandbox configuration."
         )
 
+    return await _run_foreground_command(
+        command=command,
+        cwd=cwd,
+        argv=argv,
+        sandbox_note=sandbox_note,
+        max_chars=max_chars,
+        timeout=timeout,
+        allow_adopt=not private_pid_namespace,
+        temp_pid_file=temp_pid_file,
+    )
+
+
+async def _run_foreground_command(
+    *,
+    command: str,
+    cwd: str,
+    argv: list[str],
+    sandbox_note: str | None,
+    max_chars: int,
+    timeout: int,
+    allow_adopt: bool,
+    temp_pid_file: "str | None",
+) -> str:
     process = None
-    # A command inside bwrap's PID namespace cannot outlive the sandbox, and
-    # its PIDs are namespace-local, so it is killed at the timeout instead of
-    # being adopted by the background registry.
-    allow_adopt = not private_pid_namespace
-    # Set when a timeout moved the command to the background instead of
-    # killing it; the pipe then belongs to the registry, not to this call.
     handle: "str | None" = None
     try:
         process = await start_process(argv, cwd)
@@ -236,9 +253,6 @@ async def run_shell_command(
         )
         return present_result(result, sandbox_note, handle, timeout, moved)
     except asyncio.CancelledError:
-        # Kill + reap while the loop is alive, else the orphan logs "Loop ...
-        # that handles pid N is closed" on exit. BaseException: a re-cancel
-        # landing on the reap must not skip the kill.
         cleanup_temp_file(temp_pid_file)
         try:
             await kill_if_still_running(process)
@@ -254,8 +268,6 @@ async def run_shell_command(
             "referenced files or programs exist, then retry."
         )
     finally:
-        # An adopted process's pipes belong to the background registry now;
-        # closing them here would kill the output the caller can still poll.
         if handle is None:
             close_transport_if_started(process)
 

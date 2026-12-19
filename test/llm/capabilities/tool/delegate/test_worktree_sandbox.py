@@ -54,7 +54,7 @@ def create_mock_process(returncode=0, stdout=b"", stderr=b""):
 
 @pytest.mark.asyncio
 async def test_enter_worktree_routes_git_calls_through_sandbox(mock_subprocess):
-    """worktree git subprocesses go through the OS-level sandbox `Shell` uses (ADR-0058)."""
+    """worktree git subprocesses go through the OS-level sandbox `Shell` uses (ADR-0064)."""
     with tempfile.TemporaryDirectory() as tmpdir:
         mock_subprocess.side_effect = [
             create_mock_process(returncode=0, stdout=tmpdir.encode()),

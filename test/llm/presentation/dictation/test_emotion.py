@@ -152,7 +152,7 @@ async def test_a_model_that_cannot_load_ends_its_loading_line_with_a_failure(
     assert await _sources(session, 1) == [("hello", _heard())]
     assert "Loading the emotion model…" in caplog.text
     # The load runs beside the microphone, so the failure line lands a moment
-    # after the turn it does not hold up (ADR-0102).
+    # after the turn it does not hold up (ADR-0085).
     assert await _wait_until(lambda: "❗ emotion model failed to load" in caplog.text)
 
 
@@ -245,7 +245,7 @@ async def test_no_tone_is_heard_unless_detection_is_on(monkeypatch):
 @pytest.mark.asyncio
 async def test_the_microphone_listens_before_the_emotion_model_loads(monkeypatch):
     """A tone is worth a wait; a microphone is not. The transcriber is loaded
-    before listening starts, and the emotion model beside it (ADR-0102)."""
+    before listening starts, and the emotion model beside it (ADR-0085)."""
     started = asyncio.Event()
     finish = asyncio.Event()
 
@@ -278,7 +278,7 @@ async def test_the_microphone_listens_before_the_emotion_model_loads(monkeypatch
 async def test_a_clip_heard_before_the_load_starts_takes_no_tone(classifier):
     """The load is marked synchronously, because the session opens the
     microphone before the load task runs: the first utterance must not become
-    the thread that loads the model and wait out the whole load (ADR-0102)."""
+    the thread that loads the model and wait out the whole load (ADR-0085)."""
     detector = EmotionDetector("me/e2v")
     detector.begin_loading()
 

@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 
 from zrb.attr.type import BoolAttr
 from zrb.config.config import CFG
-from zrb.config.mixins.llm_sandbox import DEFAULT_LLM_SANDBOX_DENY_READ_PATHS
+from zrb.config.mixins.llm.sandbox import DEFAULT_LLM_SANDBOX_DENY_READ_PATHS
 from zrb.context.any_context import AnyContext
 from zrb.util.attr import get_bool_attr
 

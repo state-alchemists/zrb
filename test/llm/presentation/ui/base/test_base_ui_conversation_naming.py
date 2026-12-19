@@ -1,5 +1,5 @@
 """Auto-naming a conversation and restoring its sub-agent sessions on `/load`
-(ADR-0097), driven through `stream_ai_response` and `handle_load_command`."""
+(ADR-0045), driven through `stream_ai_response` and `handle_load_command`."""
 
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch

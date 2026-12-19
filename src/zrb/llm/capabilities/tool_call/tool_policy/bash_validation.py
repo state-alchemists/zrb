@@ -19,8 +19,8 @@ from zrb.llm.capabilities.tool_call.shell_call import (
 )
 
 if TYPE_CHECKING:
+    from zrb.llm.contracts.types import ToolCallPart
     from zrb.llm.contracts.ui.any_agent_output import AnyAgentOutput
-    from zrb.llm.engine.agent.types import ToolCallPart
 
 # Plain-substring check, so even quoted occurrences require approval. "&"
 # covers "&&"; "\n"/"\r" catch multi-command payloads; "<(" and "=(" (zsh) are
@@ -134,7 +134,7 @@ def bash_safe_command_policy() -> ToolPolicy:
         next_handler: Callable[["AnyAgentOutput", "ToolCallPart"], Awaitable[Any]],
     ) -> Any:
         # lazy: zrb internal (heavy via transitive)
-        from zrb.llm.engine.agent.types import ToolApproved
+        from zrb.llm.contracts.types import ToolApproved
 
         args = shell_command_args(call)
         if args is None:

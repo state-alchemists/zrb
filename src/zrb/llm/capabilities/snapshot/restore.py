@@ -96,7 +96,7 @@ def plan_restore(target: RestoreTarget) -> RestorePlan:
         | set(unseen)
         | set(target.listing.left_out)
     )
-    in_the_way = find_in_the_way(
+    in_the_way = find_blocking_paths(
         target.workdir,
         [path for path in target.paths if path not in left_alone],
         target.current,
@@ -104,7 +104,7 @@ def plan_restore(target: RestoreTarget) -> RestorePlan:
     return RestorePlan(frozenset(left_alone), frozenset(in_the_way))
 
 
-def find_in_the_way(
+def find_blocking_paths(
     workdir: str, paths: list[str], current: dict[str, tuple[str, str]]
 ) -> set[str]:
     """The *paths* git could write only by destroying something no snapshot
@@ -118,7 +118,7 @@ def find_in_the_way(
     listed = {_fold(path) for path in current}
     verdicts: dict[str, bool] = {}  # an ancestor: whether it blocks
 
-    def is_in_the_way(rel: str, is_ancestor: bool) -> bool:
+    def is_path_blocking(rel: str, is_ancestor: bool) -> bool:
         if _fold(rel) in listed:
             return False
         try:
@@ -137,12 +137,12 @@ def find_in_the_way(
         for depth in range(1, len(parts)):
             ancestor = "/".join(parts[:depth])
             if ancestor not in verdicts:
-                verdicts[ancestor] = is_in_the_way(ancestor, is_ancestor=True)
+                verdicts[ancestor] = is_path_blocking(ancestor, is_ancestor=True)
             if verdicts[ancestor]:
                 in_the_way.add(path)
                 break
         else:
-            if is_in_the_way(path, is_ancestor=False):
+            if is_path_blocking(path, is_ancestor=False):
                 in_the_way.add(path)
     return in_the_way
 

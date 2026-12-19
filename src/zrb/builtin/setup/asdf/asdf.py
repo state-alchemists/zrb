@@ -10,8 +10,8 @@ from zrb.builtin.group import setup_group
 from zrb.builtin.setup.asdf.asdf_helper import (
     append_asdf_ps_config,
     append_asdf_sh_config,
-    check_inexist_asdf_dir,
     get_install_prerequisites_cmd,
+    is_asdf_dir_missing,
 )
 from zrb.builtin.setup.common_input import (
     package_manager_input,
@@ -36,11 +36,11 @@ download_asdf = CmdTask(
     name="download-asdf",
     upstream=install_asdf_prerequisites,
     cmd="git clone https://github.com/asdf-vm/asdf.git ~/.asdf --branch v0.14.1",
-    # check_inexist_asdf_dir is typed (AnyContext) -> bool; the BoolAttr slot
+    # is_asdf_dir_missing is typed (AnyContext) -> bool; the BoolAttr slot
     # accepts (AnyContext | AnySharedContext) -> bool | None. AnyContext is the
     # narrower subclass, so the contravariant param trips pyright. Safe at run
     # time — the task layer always passes an AnyContext.
-    execute_condition=check_inexist_asdf_dir,
+    execute_condition=is_asdf_dir_missing,
 )
 
 

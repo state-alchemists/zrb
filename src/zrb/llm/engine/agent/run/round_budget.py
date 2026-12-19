@@ -114,7 +114,7 @@ def _measure_maskable(
 def _tool_return_tokens(message: object, limiter: "LLMLimiter") -> int:
     """Tokens carried by one message's tool results; zero for anything else."""
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import ToolReturnPart
+    from zrb.llm.contracts.types import ToolReturnPart
 
     return sum(
         limiter.count_content_tokens(part)

@@ -13,8 +13,10 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import socket
+import sys
 from collections.abc import Callable
-from typing import TypeVar
+from typing import BinaryIO, TypeVar
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +53,41 @@ async def cancel_and_wait(
     if not done:
         logger.warning(f"{what} is still running after being cancelled")
     return done
+
+
+def shut_down_socket(source: BinaryIO) -> None:
+    """End a read blocked on *source*'s socket, from another thread. Closing
+    the reader itself would wait for the read, which holds its lock; a source
+    not backed by a socket is left alone.
+
+    The socket is wrapped in place and detached, never closed, so the reader
+    keeps its descriptor. It is not duplicated: on Windows the number is a
+    socket handle, which `os.dup` rejects."""
+    try:
+        handle = source.fileno()
+        sock = socket.socket(fileno=handle)
+    except (OSError, ValueError):
+        return
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    finally:
+        sock.detach()
+    if sys.platform == "win32":
+        _cancel_pending_io(handle)
+
+
+def _cancel_pending_io(handle: int) -> None:
+    """Abort a `recv` blocked on *handle*: unlike on POSIX, a shutdown does
+    not wake it on Windows, and closing the handle here would leave the
+    reader to close it again once the number may belong to another socket."""
+    # lazy: platform-only — `ctypes.windll` exists only on Windows, and
+    # loading ctypes costs import time the other platforms never use.
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+    kernel32.CancelIoEx(ctypes.c_void_p(handle), None)
 
 
 def _read_exception_off(task: "asyncio.Task[object]") -> None:

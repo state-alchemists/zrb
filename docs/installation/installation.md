@@ -474,3 +474,7 @@ Zrb is configured through environment variables (logging, editors, web UI, LLM, 
 
 -   [Environment Variables & Overrides](../configuration/env-vars.md)
 -   [LLM Configuration](../configuration/llm-config.md)
+
+---
+
+🔖 [Documentation Home](../README.md) > [Installation](./installation.md)

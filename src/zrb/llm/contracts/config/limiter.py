@@ -45,8 +45,8 @@ def is_turn_start(msg: Any) -> bool:
     prompt still starts a turn.
     """
     # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.contracts.types import ModelRequest, ToolReturnPart, UserPromptPart
     from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME
-    from zrb.llm.engine.agent.types import ModelRequest, ToolReturnPart, UserPromptPart
 
     if not isinstance(msg, ModelRequest):
         return False
@@ -70,8 +70,8 @@ def remove_leading_output_returns(messages: list[_MessageT]) -> list[_MessageT]:
     if not messages:
         return messages
     # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.contracts.types import ModelRequest, ToolReturnPart
     from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME
-    from zrb.llm.engine.agent.types import ModelRequest, ToolReturnPart
 
     head = messages[0]
     if not isinstance(head, ModelRequest):

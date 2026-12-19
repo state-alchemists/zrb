@@ -1,16 +1,15 @@
 """The store's views: deterministic bytes, and a cap that cuts whole lines."""
 
+from zrb.llm.contracts.memory.delta import compose_delta, plan_delta
 from zrb.llm.contracts.memory.model import Diary, Fact
 from zrb.llm.contracts.memory.render import (
     ALWAYS_HEADING,
     LOOPS_HEADING,
     MEMORY_OPEN,
     claim_key,
-    compose_delta,
     compose_memory,
     core_budget,
     cut_lines,
-    plan_delta,
     render_core,
     render_core_note,
     render_recent,

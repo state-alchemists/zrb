@@ -79,7 +79,7 @@ class BaseUICommands:
         """Single source of truth for command routing.
 
         Ordered :class:`CommandRoute` rows used by both
-        :meth:`classify_input` and :meth:`_run_command_chain`. Custom commands
+        :meth:`classify_input` and :meth:`_has_handled_command_chain`. Custom commands
         are matched separately.
 
         ``prefix=True`` → the token may be followed by ``" <args>"``;
@@ -236,7 +236,7 @@ class BaseUICommands:
                 text = f"{name} {new_args}".strip()
                 event_data["args"] = args
 
-            handled = self._run_command_chain(text)
+            handled = self._has_handled_command_chain(text)
             if handled:
                 base_ui.execute_hook(
                     HookEvent.POST_COMMAND,
@@ -302,7 +302,7 @@ class BaseUICommands:
         if exc is not None:
             logger.error("Command dispatch failed: %s", exc, exc_info=exc)
 
-    def _run_command_chain(self, text: str) -> bool:
+    def _has_handled_command_chain(self, text: str) -> bool:
         """Run the command handlers in :meth:`command_table` order.
 
         Returns ``True`` if a handler consumed the input. While thinking, only

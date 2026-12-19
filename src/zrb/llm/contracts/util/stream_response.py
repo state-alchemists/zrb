@@ -19,12 +19,14 @@ from zrb.llm.contracts.util.tool_args import (
 )
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import (
+    from zrb.llm.contracts.types import (
         AgentRunResultEvent,
         AgentStreamEvent,
         PartDeltaEvent,
         PartStartEvent,
         ToolCallEvent,
+        ToolCallPart,
+        ToolCallPartDelta,
         ToolResultEvent,
     )
 
@@ -174,7 +176,7 @@ class StreamEventHandler:
 
     async def __call__(self, event: "AgentStreamEvent"):
         # lazy: zrb internal (heavy via transitive)
-        from zrb.llm.engine.agent.types import (
+        from zrb.llm.contracts.types import (
             AgentRunResultEvent,
             FinalResultEvent,
             PartDeltaEvent,
@@ -203,97 +205,29 @@ class StreamEventHandler:
 
     def handle_part_start(self, event: "PartStartEvent") -> bool:
         # lazy: zrb internal (heavy via transitive)
-        from zrb.llm.engine.agent.types import TextPart, ToolCallPart
+        from zrb.llm.contracts.types import TextPart, ToolCallPart
 
-        # A model response opens with its thinking, its prose, or a tool call at
-        # index zero — one index zero per response, so a part start there after
-        # another response is the boundary of the one the run did not keep,
-        # because the output shape rejected the prose and the same turn asked
-        # again. It folds into its own line rather than settling into the
-        # transcript, so a rejected draft is not drawn as a second answer.
-        #
-        # A tool call whose own arguments were the last thing streamed is the
-        # exception: pydantic-ai emits a part start at an index it already
-        # started when a call's arguments finish before its name arrives, and
-        # that index can be zero inside one response. Folding there would hide
-        # prose the model wrote while the call was being assembled, which is
-        # what `_settle_text` below is for.
         if self._is_response_opening(event):
             self._text.close()
-
-        # A part boundary closes the previous part, except thinking-after-
-        # thinking: some providers stream one thought as several ThinkingParts,
-        # which should collapse into one block.
         if isinstance(event.part, (ToolCallPart, TextPart)):
             self._thinking.close()
-        # Likewise a non-text part ends an open text response; a new
-        # TextPart merges into it.
         if not isinstance(event.part, TextPart):
             self._settle_text()
 
         if isinstance(event.part, ToolCallPart):
-            # The output tool's arguments are the reply: a value in a field,
-            # not a call the user made. Nothing is announced or shown for it;
-            # `AgentRunResultEvent` renders the answer when the run ends.
-            if event.part.tool_name == OUTPUT_TOOL_NAME:
-                self._output_tool_indexes.add(event.index)
-                return True
-            # Static placeholder; streaming providers overwrite it with the
-            # spinner on the first ToolCallPartDelta, others leave it as-is.
-            if not self._show_tool_call_detail:
-                if self._on_tool_prepare_update is not None:
-                    tool_call_id = event.part.tool_call_id
-                    self._tool_prepare_index_map[event.index] = tool_call_id
-                    self._tool_prepare_prefix[tool_call_id] = self._event_prefix
-                    self._update_tool_prepare(
-                        tool_call_id, "🔄 Prepare tool parameters..."
-                    )
-                else:
-                    # A `\r`-animated line; correct only for non-overlapping calls.
-                    self.fprint(
-                        f"{self._event_prefix}🔄 Prepare tool parameters...",
-                        preserve_leading_newline=True,
-                        kind="progress",
-                    )
-                self._was_tool_call_start = True
+            self._handle_tool_call_part_start(event.index, event.part)
             return True
-
         if isinstance(event.part, TextPart):
-            content = get_event_part_content(event)
-            # Marked on the first chunk so the icon survives into `full`.
-            if not self._text.is_open:
-                self._text.open(self._event_prefix)
-                # A new block is a new message: an unclosed block in the last
-                # one runs to its end, not into this one.
-                self._spoken.reset()
-                marker = "💬 "
-            else:
-                marker = ""
-            content = self._shown(content)
-            if content or marker:
-                self._text.stream(
-                    f"{self._event_prefix}{marker}{content}",
-                    preserve_leading_newline=True,
-                    source=content,
-                )
+            self._handle_text_part_start(event)
         else:
-            content = get_event_part_content(event)
-            # Only the first part of a thinking streak gets the 🧠 lead-in.
-            if not self._thinking.is_open:
-                self._thinking.open(self._event_prefix)
-                marker = "🧠 "
-            else:
-                marker = ""
-            self._thinking.stream(
-                f"{self._event_prefix}{marker}{content}", preserve_leading_newline=True
-            )
+            self._handle_thinking_part_start(event)
         self._was_tool_call_delta = False
         self._was_tool_call_start = False
         return False
 
     def handle_part_delta(self, event: "PartDeltaEvent"):
         # lazy: zrb internal (heavy via transitive)
-        from zrb.llm.engine.agent.types import (
+        from zrb.llm.contracts.types import (
             TextPartDelta,
             ThinkingPartDelta,
             ToolCallPartDelta,
@@ -314,48 +248,7 @@ class StreamEventHandler:
             self._was_tool_call_delta = False
             self._was_tool_call_start = False
         elif isinstance(event.delta, ToolCallPartDelta):
-            if event.index in self._output_tool_indexes:
-                return
-            if self._show_tool_call_detail:
-                self.fprint(f"{event.delta.args_delta}", kind="tool_call")
-                self._was_tool_call_delta = True
-                self._was_tool_call_start = False
-            else:
-                tool_call_id = self._tool_prepare_index_map.get(event.index)
-                if (
-                    tool_call_id is not None
-                    and self._on_tool_prepare_update is not None
-                ):
-                    now = time.monotonic()
-                    if now - self._last_progress_time < _PROGRESS_REPAINT_INTERVAL:
-                        return
-                    self._last_progress_time = now
-                    progress_char = self._progress_chars[self._progress_idx]
-                    self._progress_idx = (self._progress_idx + 1) % len(
-                        self._progress_chars
-                    )
-                    self._update_tool_prepare(
-                        tool_call_id, f"🔄 Prepare tool parameters {progress_char}"
-                    )
-                    return
-                if not self._was_tool_call_delta and not self._was_tool_call_start:
-                    self.fprint("\n", kind="progress")
-                # Set before the throttle so handle_tool_call's `\r` cleanup
-                # still fires after a throttled delta.
-                self._was_tool_call_delta = True
-                self._was_tool_call_start = False
-                now = time.monotonic()
-                if now - self._last_progress_time < _PROGRESS_REPAINT_INTERVAL:
-                    return
-                self._last_progress_time = now
-                progress_char = self._progress_chars[self._progress_idx]
-                self._print_fn(
-                    f"\r{self._indentation}🔄 Prepare tool parameters {progress_char}",
-                    "progress",
-                )
-                self._progress_idx = (self._progress_idx + 1) % len(
-                    self._progress_chars
-                )
+            self._handle_tool_call_delta(event.index, event.delta)
 
     def handle_tool_call(self, event: "ToolCallEvent"):
         tool_name = event.part.tool_name
@@ -441,6 +334,90 @@ class StreamEventHandler:
             kind="usage",
         )
         self._was_tool_call_delta = False
+
+    def _handle_tool_call_part_start(self, index: int, part: "ToolCallPart") -> None:
+        if part.tool_name == OUTPUT_TOOL_NAME:
+            self._output_tool_indexes.add(index)
+            return
+        if self._show_tool_call_detail:
+            return
+        if self._on_tool_prepare_update is not None:
+            tool_call_id = part.tool_call_id
+            self._tool_prepare_index_map[index] = tool_call_id
+            self._tool_prepare_prefix[tool_call_id] = self._event_prefix
+            self._update_tool_prepare(tool_call_id, "🔄 Prepare tool parameters...")
+        else:
+            self.fprint(
+                f"{self._event_prefix}🔄 Prepare tool parameters...",
+                preserve_leading_newline=True,
+                kind="progress",
+            )
+        self._was_tool_call_start = True
+
+    def _handle_text_part_start(self, event: "PartStartEvent") -> None:
+        content = get_event_part_content(event)
+        if not self._text.is_open:
+            self._text.open(self._event_prefix)
+            self._spoken.reset()
+            marker = "💬 "
+        else:
+            marker = ""
+        content = self._shown(content)
+        if content or marker:
+            self._text.stream(
+                f"{self._event_prefix}{marker}{content}",
+                preserve_leading_newline=True,
+                source=content,
+            )
+
+    def _handle_thinking_part_start(self, event: "PartStartEvent") -> None:
+        content = get_event_part_content(event)
+        if not self._thinking.is_open:
+            self._thinking.open(self._event_prefix)
+            marker = "🧠 "
+        else:
+            marker = ""
+        self._thinking.stream(
+            f"{self._event_prefix}{marker}{content}", preserve_leading_newline=True
+        )
+
+    def _handle_tool_call_delta(self, index: int, delta: "ToolCallPartDelta") -> None:
+        if index in self._output_tool_indexes:
+            return
+        if self._show_tool_call_detail:
+            self.fprint(f"{delta.args_delta}", kind="tool_call")
+            self._was_tool_call_delta = True
+            self._was_tool_call_start = False
+            return
+        tool_call_id = self._tool_prepare_index_map.get(index)
+        if tool_call_id is not None and self._on_tool_prepare_update is not None:
+            progress_char = self._next_progress_char()
+            if progress_char is not None:
+                self._update_tool_prepare(
+                    tool_call_id, f"🔄 Prepare tool parameters {progress_char}"
+                )
+            return
+        if not self._was_tool_call_delta and not self._was_tool_call_start:
+            self.fprint("\n", kind="progress")
+        # Set before the throttle so handle_tool_call's `\r` cleanup
+        # still fires after a throttled delta.
+        self._was_tool_call_delta = True
+        self._was_tool_call_start = False
+        progress_char = self._next_progress_char()
+        if progress_char is not None:
+            self._print_fn(
+                f"\r{self._indentation}🔄 Prepare tool parameters {progress_char}",
+                "progress",
+            )
+
+    def _next_progress_char(self) -> str | None:
+        now = time.monotonic()
+        if now - self._last_progress_time < _PROGRESS_REPAINT_INTERVAL:
+            return None
+        self._last_progress_time = now
+        progress_char = self._progress_chars[self._progress_idx]
+        self._progress_idx = (self._progress_idx + 1) % len(self._progress_chars)
+        return progress_char
 
     def _format_content(
         self, content: str, preserve_leading_newline: bool = False
@@ -538,7 +515,7 @@ class StreamEventHandler:
         arguments finish before its name arrives, which is the same response.
         """
         # lazy: zrb internal (heavy via transitive)
-        from zrb.llm.engine.agent.types import ToolCallPart
+        from zrb.llm.contracts.types import ToolCallPart
 
         if event.index != 0:
             return False

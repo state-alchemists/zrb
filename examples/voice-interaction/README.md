@@ -12,7 +12,7 @@ zrb voice mic-test         # check the microphone level for hands-free
 
 Speech and dictation are built into `zrb chat`. `zrb_init.py` only switches speech on (`ZRB_LLM_SPEECH_ENABLED`, unless you set it yourself) and adds the two `zrb voice` tasks. zrb loads `zrb_init.py` from every directory between the filesystem root and where it starts, so this applies to sessions started here or in a subfolder. To use it everywhere, add its absolute path to `ZRB_INIT_SCRIPTS`, or just export `ZRB_LLM_SPEECH_ENABLED=on`. Listening needs `zrb[voice]`; speaking needs nothing extra.
 
-Every setting is listed in [LLM configuration](../../docs/configuration/llm-config.md) under `LLM_SPEECH_*` and `LLM_DICTATION_*`. To go further than the settings allow, pass your own backend to `enable_speech`/`enable_dictation` — see [Voice and camera](../../docs/llm/voice-camera.md).
+Every setting is listed in [LLM voice and camera configuration](../../docs/configuration/llm-voice-camera.md) under `LLM_SPEECH_*` and `LLM_DICTATION_*`. To go further than the settings allow, pass your own backend to `enable_speech`/`enable_dictation` — see [Voice and camera](../../docs/llm/voice-camera.md).
 
 ## Listening
 

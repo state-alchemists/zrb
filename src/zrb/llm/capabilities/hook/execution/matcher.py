@@ -14,59 +14,6 @@ from zrb.llm.capabilities.hook.contracts.types import HookEvent, MatcherOperator
 logger = logging.getLogger(__name__)
 
 
-def _is_equal_match(value: object, matcher_value: object) -> bool:
-    return value == matcher_value
-
-
-def _is_not_equal_match(value: object, matcher_value: object) -> bool:
-    return value != matcher_value
-
-
-def _is_contains_match(value: object, matcher_value: object) -> bool:
-    if not isinstance(value, str) or not isinstance(matcher_value, str):
-        return False
-    return matcher_value in value
-
-
-def _is_prefix_match(value: object, matcher_value: object) -> bool:
-    if not isinstance(value, str) or not isinstance(matcher_value, str):
-        return False
-    return value.startswith(matcher_value)
-
-
-def _is_suffix_match(value: object, matcher_value: object) -> bool:
-    if not isinstance(value, str) or not isinstance(matcher_value, str):
-        return False
-    return value.endswith(matcher_value)
-
-
-def _is_regex_match(value: object, matcher_value: object) -> bool:
-    if not isinstance(value, str) or not isinstance(matcher_value, str):
-        return False
-    try:
-        return bool(re.search(matcher_value, value))
-    except re.error:
-        logger.warning(f"Invalid regex pattern in matcher: {matcher_value}")
-        return False
-
-
-def _is_glob_match(value: object, matcher_value: object) -> bool:
-    if not isinstance(value, str) or not isinstance(matcher_value, str):
-        return False
-    return fnmatch.fnmatch(value, matcher_value)
-
-
-MATCHER_OPERATORS: dict[MatcherOperator, Callable[[object, object], bool]] = {
-    MatcherOperator.EQUALS: _is_equal_match,
-    MatcherOperator.NOT_EQUALS: _is_not_equal_match,
-    MatcherOperator.CONTAINS: _is_contains_match,
-    MatcherOperator.STARTS_WITH: _is_prefix_match,
-    MatcherOperator.ENDS_WITH: _is_suffix_match,
-    MatcherOperator.REGEX: _is_regex_match,
-    MatcherOperator.GLOB: _is_glob_match,
-}
-
-
 # Extra Claude Code tool names a tool-name matcher also accepts, for the zrb
 # tools whose names differ from Claude's.
 CLAUDE_TOOL_ALIASES: dict[str, list[str]] = {
@@ -149,6 +96,59 @@ def evaluate_matchers(matchers: list[MatcherConfig], context: HookContext) -> bo
             return False
 
     return True
+
+
+def _is_equal_match(value: object, matcher_value: object) -> bool:
+    return value == matcher_value
+
+
+def _is_not_equal_match(value: object, matcher_value: object) -> bool:
+    return value != matcher_value
+
+
+def _is_contains_match(value: object, matcher_value: object) -> bool:
+    if not isinstance(value, str) or not isinstance(matcher_value, str):
+        return False
+    return matcher_value in value
+
+
+def _is_prefix_match(value: object, matcher_value: object) -> bool:
+    if not isinstance(value, str) or not isinstance(matcher_value, str):
+        return False
+    return value.startswith(matcher_value)
+
+
+def _is_suffix_match(value: object, matcher_value: object) -> bool:
+    if not isinstance(value, str) or not isinstance(matcher_value, str):
+        return False
+    return value.endswith(matcher_value)
+
+
+def _is_regex_match(value: object, matcher_value: object) -> bool:
+    if not isinstance(value, str) or not isinstance(matcher_value, str):
+        return False
+    try:
+        return bool(re.search(matcher_value, value))
+    except re.error:
+        logger.warning(f"Invalid regex pattern in matcher: {matcher_value}")
+        return False
+
+
+def _is_glob_match(value: object, matcher_value: object) -> bool:
+    if not isinstance(value, str) or not isinstance(matcher_value, str):
+        return False
+    return fnmatch.fnmatch(value, matcher_value)
+
+
+MATCHER_OPERATORS: dict[MatcherOperator, Callable[[object, object], bool]] = {
+    MatcherOperator.EQUALS: _is_equal_match,
+    MatcherOperator.NOT_EQUALS: _is_not_equal_match,
+    MatcherOperator.CONTAINS: _is_contains_match,
+    MatcherOperator.STARTS_WITH: _is_prefix_match,
+    MatcherOperator.ENDS_WITH: _is_suffix_match,
+    MatcherOperator.REGEX: _is_regex_match,
+    MatcherOperator.GLOB: _is_glob_match,
+}
 
 
 def _tool_name_candidates(field: str, value: object) -> list[object]:

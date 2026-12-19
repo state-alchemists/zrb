@@ -18,17 +18,17 @@ Before writing, read the module you are changing, the test that exercises it, an
 | Principle | What it means here |
 | --- | --- |
 | **S**ingle responsibility | One question per module, one reason per class. `task/base/execution.py` runs a task; `task/base/lifecycle.py` starts and finishes it; a file named "manager" manages one collection. |
-| **O**pen/closed | Add behavior through an existing seam — an ordered collection (`append_X`/`add_X`), a hook, a factory, a registered `Any*` implementation — rather than a new branch in a chain of `if`. A new family is a registry, a manager and a `CFG` allowlist together (ADR-0082). |
+| **O**pen/closed | Add behavior through an existing seam — an ordered collection (`append_X`/`add_X`), a hook, a factory, a registered `Any*` implementation — rather than a new branch in a chain of `if`. A new family is a registry, a manager and a `CFG` allowlist together (ADR-0071). |
 | **L**iskov substitution | An implementation of `Any<Thing>` honors the contract's promises, including its error behavior. Callers program against the `Any*` type, never a concrete class ([Architecture, Philosophy & Conventions](architecture.md#interfaces-everywhere-the-any-pattern)). |
 | **I**nterface segregation | Many small role contracts beat one fat one. `AnyUI` is an aggregate of five accessors (`ui.display`, `ui.input`, `ui.picker`, `ui.session`, `ui.tools`), with role contracts in `contracts/ui/` (L0) and `presentation/ui/any_ui/` (L4), so a backend implements only what it replaces. |
-| **D**ependency inversion | Depend on `Any*` contracts and the L0 facades (`zrb.llm.contracts.shared.agent_runner`), not on the engine or a concrete implementation. `zrb.llm` obeys the layering ladder in ADR-0081. |
+| **D**ependency inversion | Depend on `Any*` contracts and the L0 facades (`zrb.llm.contracts.shared.agent_runner`), not on the engine or a concrete implementation. `zrb.llm` obeys the layering ladder in ADR-0033. |
 
 ## Public API
 
 `zrb.__all__`, the public members of every exported class, and every `__init__` parameter zrb itself defines are the public API. `test/test_public_api_contract.py` pins all three against `test/public_api_snapshot.json`.
 
 - **Prefer additive.** A new optional keyword, a new `Any*` implementation or a new registry entry does not break a caller; renaming, reordering or removing an exported name does.
-- **A necessary break is announced and deliberate.** Say it in the PR body and the changelog, then regenerate the snapshot in the same diff:
+- **A necessary break is announced and deliberate.** Say it in the PR body (the release commit writes the changelog from merged PRs), then regenerate the snapshot in the same diff:
 
 ```bash
 UPDATE_API_SNAPSHOT=1 pytest test/test_public_api_contract.py
@@ -42,7 +42,7 @@ Review the snapshot diff as carefully as the code: it is the list of every calle
 
 ## Naming
 
-Names follow the two patterns below, plus the fixed action vocabulary that measurement kept (ADR-0087). The vocabulary and the boolean rule are review standards; only the `-> bool` half is a ratchet.
+Names follow the two patterns below, plus the fixed action vocabulary that measurement kept (ADR-0034). The vocabulary and the boolean rule are review standards; only the `-> bool` half is a ratchet.
 
 ### A/HC/LC
 
@@ -71,7 +71,7 @@ A name is **short**, **intuitive** and **descriptive**: `get_task_status`, `is_y
 
 Two exceptions are fixed public surface, not drift: `ctx` (the first parameter of every task a user writes) and `CFG` (the config singleton). Existing names are corrected when a file is touched for another reason; there is no rename sweep.
 
-### One verb per meaning (ADR-0087)
+### One verb per meaning (ADR-0034)
 
 | Verb | Meaning | Not |
 | --- | --- | --- |
@@ -96,11 +96,11 @@ Default to a module-level import. An in-function import must justify itself with
 
 1. **Heavy third-party deferral** — `pydantic_ai`, `prompt_toolkit`, `mcp`, `fastapi`, `boto3`, `anthropic`, `openai`, `playwright`, and the other extras-marked packages.
 2. **Transitively heavy via internal** — a `zrb.*` module that eagerly imports a heavy package inherits the rule; hoisting silently restores the slow load.
-3. **Circular import** — name the cycle: `# lazy: circular — tool → ui → llm_task → here`. A *new* one is a design smell: the module is usually in the wrong layer (ADR-0081), and the allowlist in `test/architecture/test_circular_import_allowlist.py` may only shrink.
+3. **Circular import** — name the cycle: `# lazy: circular — tool → ui → llm_task → here`. A *new* one is a design smell: the module is usually in the wrong layer (ADR-0033), and the allowlist in `test/architecture/test_circular_import_allowlist.py` may only shrink.
 4. **Test patch seam** — tests patch at the source path and rely on the patch taking effect inside a consumer; hoisting binds the name at consumer-load time and bypasses the mock. Tag: `# lazy: tests patch <path>; hoisting bypasses the mock`.
 5. **Platform-only module** — the module does not exist on every supported platform (`msvcrt`, `fcntl`, `termios`). Tag the platform and what the others would pay.
 
-Two more rules that keep startup cheap: an annotation-only name goes behind `if TYPE_CHECKING:` (`test/architecture/test_typing_only_names_are_not_evaluated.py`), and a rarely used tool sets `defer_loading=True` in `zrb/llm/orchestration/common_tools.py` so the model sees its name without paying for its schema. Measure before deciding a module should be lazy: `python -X importtime -c "import zrb" 2>importtime.log`, and read the **self** column, not the cumulative one.
+Two more rules that keep startup cheap: an annotation-only name goes behind `if TYPE_CHECKING:` (`test/architecture/test_typing_only_names_are_not_evaluated.py`), and rarely used tools set `defer_loading=True` in `src/zrb/llm/engine/agent/tool_seed.py` (and `src/zrb/builtin/llm/chat.py`) so the model sees their names without paying for their schemas. Measure before deciding a module should be lazy: `python -X importtime -c "import zrb" 2>importtime.log`, and read the **self** column, not the cumulative one.
 
 `flake8 src/zrb --select=F` fails on an unused or duplicate import. `# noqa: F401` belongs only on an import that exists as a test-patch attribute on the module itself; verify the patch targets working code before keeping it.
 
@@ -114,9 +114,9 @@ Two more rules that keep startup cheap: an annotation-only name goes behind `if 
 
 ## Code in the small
 
-- **Aim for under ~30 lines per function** and put a helper below its caller. This is a target for new code, not an invariant: `test/architecture/test_complexity_ratchet.py` pins mccabe and radon at 14, and a function inflated by a nested handler may carry `# noqa: C901` with a one-line reason (it must have a nested `def` and a radon score ≤ 4).
+- **Aim for under ~30 lines per function** and put a helper below its caller. This is a target for new code, not an invariant: `test/architecture/test_complexity_ratchet.py` pins mccabe and radon at 13, and a function inflated by a nested handler may carry `# noqa: C901` with a one-line reason (it must have a nested `def` and a radon score ≤ 4).
 - **Never cross a `_` name on another object.** Add the public accessor instead; this holds in tests too (`test/architecture/test_private_test_access_ratchet.py`). On a class users subclass, store an owner-only part as `self._base_<aspect>` so a subclass's own attribute cannot silently overwrite it.
-- **Error handling.** An error the *model* must recover from carries `[SYSTEM SUGGESTION]` with the next action (ADR-0051); an error the *user* must fix names the setting, the bad value and the accepted values; no bare `Exception`, and no constant message under 40 characters (R10).
+- **Error handling.** An error the *model* must recover from carries `[SYSTEM SUGGESTION]` with the next action (ADR-0054); an error the *user* must fix names the setting, the bad value and the accepted values; no bare `Exception`, and no constant message under 40 characters (R10).
 - **Cancellation is not an error.** Catch `(asyncio.CancelledError, KeyboardInterrupt, GeneratorExit)` separately, clean up, and re-raise ([Architecture, Philosophy & Conventions](architecture.md#handling-asynchronous-cancellation)).
 - **Task constructors** spell out only the keywords they add and take the parent's as `**kwargs: Unpack[BaseTaskParams]` (`task/base/params.py`). A subclass that accepts fewer keywords forwards a narrower `TypedDict` and calls the `reject_*_params` guard; a shadowed default is `kwargs.setdefault(...)` plus an entry in `test/architecture/test_constructor_surface.py`.
 - **Config knobs.** Every on/off switch ends in `_ENABLED` (`LLM_REWIND_ENABLED`, not `LLM_ENABLE_REWIND`); predicates and modes listed in `NOT_A_SWITCH` (`test/architecture/test_switch_knobs_are_named_enabled.py`) are the only exceptions (R13). A new duration is seconds, `float`, and says so in its doc; a released knob is not re-scaled. No `CFG.X` read at import time: wrap it in a callable (`test/architecture/test_deferred_config_reads.py`). A renamed or removed setting keeps its old key or goes in `RETIRED_SETTINGS`.

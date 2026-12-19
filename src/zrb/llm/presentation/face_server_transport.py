@@ -17,11 +17,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from zrb.llm.contracts.util.audio_buffer import import_numpy
 from zrb.llm.contracts.util.face_server import get_remote_headers
-from zrb.llm.presentation.dictation.microphone import import_numpy
-from zrb.llm.presentation.dictation.remote_microphone import RemoteMicrophone
-from zrb.llm.presentation.speech.remote_output_stream import RemoteOutputStream
-from zrb.llm.presentation.typed.remote_typed import RemoteTyped
+from zrb.llm.presentation.face_server.remote_microphone import RemoteMicrophone
+from zrb.llm.presentation.face_server.remote_output_stream import RemoteOutputStream
+from zrb.llm.presentation.face_server.remote_typed import RemoteTyped
 
 if TYPE_CHECKING:
     from zrb.llm.presentation.dictation.any_microphone import AnyMicrophone

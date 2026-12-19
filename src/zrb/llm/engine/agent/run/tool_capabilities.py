@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 from zrb.llm.capabilities.permission.capability import Capability, tool_capability
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import Tool, ToolFuncEither
+    from zrb.llm.contracts.types import Tool, ToolFuncEither
 
 _capabilities: ContextVar[dict[str, Capability]] = ContextVar(
     "zrb_tool_capabilities", default={}

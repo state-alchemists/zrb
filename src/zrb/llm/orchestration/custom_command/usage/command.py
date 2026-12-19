@@ -266,7 +266,7 @@ def _context_section(records: list[UsageRecord]) -> list[str]:
     between the two is the framing a provider adds and no local count can know.
 
     Tool definitions are not in it. They are constant per configuration and
-    priced separately (ADR-0052), so folding them in would make a fixed cost
+    priced separately (ADR-0055), so folding them in would make a fixed cost
     look like a moving one.
     """
     parts = [

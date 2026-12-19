@@ -47,21 +47,9 @@ def read_hook_output(
     stderr_buf = bytearray()
     pending = memoryview(stdin_payload)
     try:
-        for pipe, buf in (
-            (process.stdout, stdout_buf),
-            (process.stderr, stderr_buf),
-        ):
-            if pipe is not None:
-                os.set_blocking(pipe.fileno(), False)
-                sel.register(pipe, selectors.EVENT_READ)
-                collected[pipe.fileno()] = buf
-        if process.stdin is not None:
-            if pending:
-                os.set_blocking(process.stdin.fileno(), False)
-                sel.register(process.stdin, selectors.EVENT_WRITE)
-            else:
-                _close_pipe(process.stdin)
-
+        _register_process_pipes(
+            sel, process, stdout_buf, stderr_buf, collected, pending
+        )
         while sel.get_map():
             events = sel.select(timeout=_HOOK_DRAIN_INTERVAL)
             for key, _ in events:
@@ -71,9 +59,6 @@ def read_hook_output(
                     _read_pipe(sel, key, collected[key.fd])
             if not has_exited(process):
                 continue
-            # The child is gone: leave after one poll that returned no events.
-            # "No events", not "read nothing": a poll that only saw stdin
-            # writable returned early and proves no quiet interval.
             if process.stdin is not None:
                 _unregister(sel, process.stdin)
                 _close_pipe(process.stdin)
@@ -86,14 +71,6 @@ def read_hook_output(
     # The pipes can all close before the child exits.
     wait_for_exit(process)
     return bytes(stdout_buf), bytes(stderr_buf)
-
-
-def _capped(streams: tuple[bytes | None, bytes | None]) -> tuple[bytes, bytes]:
-    """Keep at most `_MAX_HOOK_OUTPUT_BYTES` of each collected stream."""
-    stdout, stderr = streams
-    return (stdout or b"")[:_MAX_HOOK_OUTPUT_BYTES], (stderr or b"")[
-        :_MAX_HOOK_OUTPUT_BYTES
-    ]
 
 
 def has_exited(process: subprocess.Popen) -> bool:
@@ -141,6 +118,35 @@ async def run_detached(
     is nobody's to clean up — see ``run_in_daemon``.
     """
     return await run_in_daemon(func, name=name, on_orphan=on_orphan)
+
+
+def _register_process_pipes(
+    sel: selectors.BaseSelector,
+    process: subprocess.Popen,
+    stdout_buf: bytearray,
+    stderr_buf: bytearray,
+    collected: dict[int, bytearray],
+    pending: memoryview,
+) -> None:
+    for pipe, buf in ((process.stdout, stdout_buf), (process.stderr, stderr_buf)):
+        if pipe is not None:
+            os.set_blocking(pipe.fileno(), False)
+            sel.register(pipe, selectors.EVENT_READ)
+            collected[pipe.fileno()] = buf
+    if process.stdin is not None:
+        if pending:
+            os.set_blocking(process.stdin.fileno(), False)
+            sel.register(process.stdin, selectors.EVENT_WRITE)
+        else:
+            _close_pipe(process.stdin)
+
+
+def _capped(streams: tuple[bytes | None, bytes | None]) -> tuple[bytes, bytes]:
+    """Keep at most `_MAX_HOOK_OUTPUT_BYTES` of each collected stream."""
+    stdout, stderr = streams
+    return (stdout or b"")[:_MAX_HOOK_OUTPUT_BYTES], (stderr or b"")[
+        :_MAX_HOOK_OUTPUT_BYTES
+    ]
 
 
 def _read_pipe(

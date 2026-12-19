@@ -30,8 +30,8 @@ SRC = str(REPO_ROOT / "src" / "zrb")
 #
 # A function's radon score decides whether a `# noqa: C901` is licensed: it
 # must have at least one nested `def` and score ≤ 4.
-MCCABE_LIMIT = 14
-RADON_LIMIT = 14
+MCCABE_LIMIT = 13
+RADON_LIMIT = 13
 
 
 def test_mccabe_complexity_ratchet():

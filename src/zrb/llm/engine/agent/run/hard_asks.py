@@ -5,9 +5,9 @@ permission policy and yolo. Each of them answers about ordinary calls. Two calls
 are not ordinary, because they decide what the machine runs *next* rather than
 what it does now:
 
-- A shell call asking to leave the sandbox (ADR-0058). Unsandboxed execution is a
+- A shell call asking to leave the sandbox (ADR-0064). Unsandboxed execution is a
   decision a human makes, which `docs/llm/sandbox.md` states.
-- A write to the file the MCP loader reads (ADR-0113). Its `command` reaches
+- A write to the file the MCP loader reads (ADR-0058). Its `command` reaches
   `StdioTransport`, which starts a host process in a later session — outside
   `create_sandboxed_argv`, the filesystem gate and every approval prompt.
 

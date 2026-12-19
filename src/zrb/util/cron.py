@@ -50,29 +50,6 @@ def parse_cron_field(field: str, min_value: int, max_value: int):
     return values
 
 
-def _is_yearly(dt: datetime.datetime) -> bool:
-    return (dt.month, dt.day, dt.hour, dt.minute) == (1, 1, 0, 0)
-
-
-def _is_midnight(dt: datetime.datetime) -> bool:
-    return (dt.hour, dt.minute) == (0, 0)
-
-
-# The `@`-prefixed shorthands, each mapped to what it matches.
-_SPECIAL_CRON_MATCHERS: dict[str, Callable[[datetime.datetime], bool]] = {
-    "@yearly": _is_yearly,
-    "@annually": _is_yearly,
-    "@monthly": lambda dt: (dt.day, dt.hour, dt.minute) == (1, 0, 0),
-    # Sunday at midnight, as Vixie cron and cronie define it. Python's
-    # `weekday()` puts Sunday last.
-    "@weekly": lambda dt: (dt.weekday(), dt.hour, dt.minute) == (6, 0, 0),
-    "@daily": _is_midnight,
-    "@midnight": _is_midnight,
-    "@hourly": lambda dt: dt.minute == 0,
-    "@minutely": lambda dt: True,
-}
-
-
 def handle_special_cron_patterns(pattern: str, dt: datetime.datetime):
     """Whether `dt` matches a special `@`-prefixed pattern (`@yearly`, `@monthly`,
     `@weekly`, `@daily`/`@midnight`, `@hourly`, `@minutely`)."""
@@ -140,6 +117,29 @@ def match_cron(cron_pattern: str, dt: datetime.datetime):
     return (
         dt.minute in minutes and dt.hour in hours and dt.month in months and day_match
     )
+
+
+def _is_yearly(dt: datetime.datetime) -> bool:
+    return (dt.month, dt.day, dt.hour, dt.minute) == (1, 1, 0, 0)
+
+
+def _is_midnight(dt: datetime.datetime) -> bool:
+    return (dt.hour, dt.minute) == (0, 0)
+
+
+# The `@`-prefixed shorthands, each mapped to what it matches.
+_SPECIAL_CRON_MATCHERS: dict[str, Callable[[datetime.datetime], bool]] = {
+    "@yearly": _is_yearly,
+    "@annually": _is_yearly,
+    "@monthly": lambda dt: (dt.day, dt.hour, dt.minute) == (1, 0, 0),
+    # Sunday at midnight, as Vixie cron and cronie define it. Python's
+    # `weekday()` puts Sunday last.
+    "@weekly": lambda dt: (dt.weekday(), dt.hour, dt.minute) == (6, 0, 0),
+    "@daily": _is_midnight,
+    "@midnight": _is_midnight,
+    "@hourly": lambda dt: dt.minute == 0,
+    "@minutely": lambda dt: True,
+}
 
 
 def _parse_cron_range(

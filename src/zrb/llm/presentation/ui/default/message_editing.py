@@ -84,7 +84,7 @@ class UIMessageEditing:
     def queued_edit_entry(self, value: QueuedMessage | None) -> None:
         # The entry carries the flag, not this helper: a checkpoint delivers
         # from the turn's own thread, where this object is not in hand, and it
-        # has to see that the message is being edited (ADR-0071).
+        # has to see that the message is being edited (ADR-0076).
         current = self._queued_edit_entry
         if current is not None and current is not value:
             current.is_being_edited = False
@@ -145,14 +145,14 @@ class UIMessageEditing:
                 # The recalled message's turn started: recall afresh, keeping
                 # the saved pre-recall draft.
                 self.queued_edit_entry = None
-                return self._recall_latest(buffer)
+                return self._has_recalled_latest(buffer)
             older = queue.editable_before(entry)
             if older is not None:
                 self.queued_edit_entry = older
                 self._load_edit_text(buffer, older.text)
             return True
 
-        if self._recall_latest(buffer, save_draft=True):
+        if self._has_recalled_latest(buffer, save_draft=True):
             return True
 
         history = self._previous_history
@@ -416,7 +416,7 @@ class UIMessageEditing:
         recalled = strings[index]
         return buffer.text == recalled and buffer.cursor_position == len(buffer.text)
 
-    def _recall_latest(self, buffer: Any, save_draft: bool = False) -> bool:
+    def _has_recalled_latest(self, buffer: Any, save_draft: bool = False) -> bool:
         """Load the newest queued message into the input field.
 
         On the first recall (`save_draft=True`), save the in-progress text for

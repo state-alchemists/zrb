@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from zrb.llm.capabilities.history_manager.any_history_manager import (
         AnyHistoryManager,
     )
-    from zrb.llm.engine.agent.types import UserContent
+    from zrb.llm.contracts.types import UserContent
     from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand
     from zrb.llm.orchestration.task.chat.task import LLMChatTask
     from zrb.llm.orchestration.task.llm_task import LLMTask

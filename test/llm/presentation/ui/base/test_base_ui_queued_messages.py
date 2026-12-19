@@ -54,7 +54,7 @@ def test_submit_user_message_queues_even_with_a_live_run_context(base_ui):
     """A message sent while a turn is live is queued, so Up Arrow can recall it.
 
     Ctrl+G is what hands the queue to the live run; the submit path does not
-    reach into it (ADR-0071).
+    reach into it (ADR-0076).
     """
     base_ui.active_run_context = MagicMock()
     with patch.object(base_ui, "append_to_output"):

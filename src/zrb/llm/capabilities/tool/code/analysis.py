@@ -187,22 +187,6 @@ async def analyze_code(
     )
 
 
-async def _summarize_to_one(infos: list[str], query: str, token_limit: int) -> str:
-    """Fold *infos* into one answer, a pass at a time."""
-    while len(infos) > 1:
-        zrb_print(f"\n  📝 Summarization ({len(infos)} chunks)", plain=True)
-        next_infos = await _summarize_info(
-            extracted_infos=infos, query=query, token_limit=token_limit
-        )
-        if len(next_infos) >= len(infos):
-            # `_summarize_info` pairs chunks, so this is a count it cannot reach
-            # unless token counts disagree. Another pass would bill the same
-            # work again for the same count, forever.
-            return "\n\n".join(next_infos)
-        infos = next_infos
-    return infos[0]
-
-
 # Same shape as `tool/file/read.py`: six columns, then a tab. The extractor
 # cites these numbers as `path:start-end`, which the main agent opens with Read.
 _LINE_NUMBER_FORMAT = "{:>6}\t"
@@ -308,6 +292,22 @@ async def run_repo_agent(agent, query, content, content_key, output_list):
             limiter=get_run_llm_limiter(),
         )
     output_list.append(str(result))
+
+
+async def _summarize_to_one(infos: list[str], query: str, token_limit: int) -> str:
+    """Fold *infos* into one answer, a pass at a time."""
+    while len(infos) > 1:
+        zrb_print(f"\n  📝 Summarization ({len(infos)} chunks)", plain=True)
+        next_infos = await _summarize_info(
+            extracted_infos=infos, query=query, token_limit=token_limit
+        )
+        if len(next_infos) >= len(infos):
+            # `_summarize_info` pairs chunks, so this is a count it cannot reach
+            # unless token counts disagree. Another pass would bill the same
+            # work again for the same count, forever.
+            return "\n\n".join(next_infos)
+        infos = next_infos
+    return infos[0]
 
 
 def _should_include_file(

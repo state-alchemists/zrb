@@ -30,8 +30,8 @@ from zrb.util.truncate import truncate_chars, truncate_display
 from zrb.util.yaml import yaml_dump
 
 if TYPE_CHECKING:
+    from zrb.llm.contracts.types import ToolApproved, ToolCallPart, ToolDenied
     from zrb.llm.contracts.ui.any_agent_output import AnyAgentOutput
-    from zrb.llm.engine.agent.types import ToolApproved, ToolCallPart, ToolDenied
 
 # A denial reason is a short human-typed note. Clamp it so a mis-submitted
 # payload (e.g. a whole screen buffer) can never enter the conversation
@@ -128,7 +128,7 @@ class ToolCallHandler:
         call: ToolCallPart,
     ) -> ToolApproved | ToolDenied | None:
         # lazy: zrb internal (heavy via transitive)
-        from zrb.llm.engine.agent.types import ToolApproved, ToolDenied
+        from zrb.llm.contracts.types import ToolApproved, ToolDenied
 
         async def answer_by_vocabulary(
             ui: AnyAgentOutput, call: ToolCallPart, response: str
@@ -183,7 +183,7 @@ class ToolCallHandler:
 
         The shell judge's verdict gets the next line, drawn the same way and for
         the same reason: it is decided in ``agent/run/deferred_calls.py``, which
-        reaches this method only through ``tool_call_id`` (ADR-0111).
+        reaches this method only through ``tool_call_id`` (ADR-0062).
         """
         args = parse_tool_args_value(call.args)
         display_args = without_purpose(args) if args is not None else call.args

@@ -103,3 +103,7 @@ What each profile changes and how `auto` reads a model id: [Programming the Prom
 Each task exposes its `PromptManager` as `task.prompt_manager`; `prompt_registry` in `zrb_init.py` sets the default every task starts from. Appending content, per-turn live context, and overriding a built-in prompt file are covered in [Programming the Prompt](../llm/programming-the-prompt.md) (rungs 5–7); the lookup chain a file override follows is the [hierarchy above](#prompt-customization-hierarchy).
 
 > 💡 To restrict which built-in tools the agent sees (`ZRB_LLM_TOOLS`), see [LLM Tools & Extensions → Restricting the Toolbox](llm-tools.md#restricting-the-toolbox-zrb_llm_tools).
+
+---
+
+🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Prompts

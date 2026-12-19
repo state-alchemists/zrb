@@ -7,12 +7,9 @@ Each call in a `DeferredToolRequests` goes through the approval cascade in
 
 from __future__ import annotations
 
-import inspect
-import json
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
-from zrb.llm.capabilities.approval.any_approval_channel import ApprovalContext
 from zrb.llm.capabilities.approval.judge_state import (
     is_shell_judge_auto_approve_enabled,
     is_shell_judge_enabled,
@@ -40,10 +37,16 @@ from zrb.llm.capabilities.tool_call.shell_call import (
 )
 from zrb.llm.contracts.shared.ambient_state import get_interactive_mode
 from zrb.llm.contracts.util.tool_args import parse_tool_args
+from zrb.llm.engine.agent.run.approval_prompt import (
+    announce_permission_resolved,
+    apply_permission_request_hook,
+    confirm_via_cli,
+    parse_tool_input,
+    request_via_approval_channel,
+)
 from zrb.llm.engine.agent.run.hard_asks import is_mcp_config_write
 from zrb.llm.engine.agent.run.hook_result_extractor import (
     PreToolDecision,
-    extract_permission_decision,
     extract_pre_tool_decision,
 )
 from zrb.llm.engine.agent.shell_judge import judge_or_unknown
@@ -97,6 +100,29 @@ async def process_deferred_requests(
     return current_results
 
 
+def rebuild_for_denials(
+    current_results: "DeferredToolResults",
+) -> "DeferredToolResults":
+    """Return a copy with `calls={}` if any approval was denied, else the same object."""
+    # lazy: heavy third-party
+    from pydantic_ai import DeferredToolResults, ToolDenied
+
+    has_denials = any(
+        isinstance(v, ToolDenied) for v in current_results.approvals.values()
+    )
+    if not has_denials:
+        return current_results
+
+    CFG.LOGGER.debug("Tool was denied, clearing calls in deferred results")
+    for tool_call_id in current_results.calls:
+        remove_override(tool_call_id)
+    return DeferredToolResults(
+        calls={},
+        approvals=current_results.approvals,
+        metadata=current_results.metadata,
+    )
+
+
 async def _resolve_requests(
     all_requests: "list[ToolCallPart]",
     current_results: "DeferredToolResults",
@@ -148,40 +174,6 @@ async def _resolve_requests(
             remove_judge_note(call.tool_call_id)
 
 
-def rebuild_for_denials(
-    current_results: "DeferredToolResults",
-) -> "DeferredToolResults":
-    """Return a copy with `calls={}` if any approval was denied, else the same object."""
-    # lazy: heavy third-party
-    from pydantic_ai import DeferredToolResults, ToolDenied
-
-    has_denials = any(
-        isinstance(v, ToolDenied) for v in current_results.approvals.values()
-    )
-    if not has_denials:
-        return current_results
-
-    CFG.LOGGER.debug("Tool was denied, clearing calls in deferred results")
-    # Dropped calls never execute, so their recorded overrides would leak.
-    for tool_call_id in current_results.calls:
-        remove_override(tool_call_id)
-    return DeferredToolResults(
-        calls={},
-        approvals=current_results.approvals,
-        metadata=current_results.metadata,
-    )
-
-
-def _as_tool_input(args: object) -> object:
-    """Parse JSON-string args into a dict for a hook's ``tool_input``, if possible."""
-    if isinstance(args, str):
-        try:
-            return json.loads(args)
-        except json.JSONDecodeError:
-            return args
-    return args
-
-
 def _record_override_if_edited(call: "ToolCallPart", result: object) -> None:
     """Record an edited `ToolApproved` so the tool result tells the model its args changed.
 
@@ -213,7 +205,7 @@ async def _apply_pre_tool_use_hook(
             "call_id": call.tool_call_id,
         },
         tool_name=call.tool_name,
-        tool_input=_as_tool_input(call.args),
+        tool_input=parse_tool_input(call.args),
     )
     pre = extract_pre_tool_decision(hook_results)
     if pre.updated_input is not None:
@@ -247,30 +239,24 @@ async def _resolve_approval(
     hook_manager: "HookManager | None" = None,
     force_ask: bool = False,
 ) -> "ToolApproved | ToolDenied":
-    """Run the approval cascade for a single deferred call.
+    """Run the approval cascade for a single deferred call."""
+    verdict = await _try_auto_resolve_approval(
+        call, ui, effective_tool_confirmation, force_ask
+    )
+    if verdict is not None:
+        return verdict
+    return await _prompt_for_approval(
+        call, ui, effective_tool_confirmation, approval_channel, hook_manager
+    )
 
-    Precedence:
-      0. Always-approve (intrinsically interactive tools, e.g. AskUserQuestion)
-      1. Tool policy — a denial stands; its approval cannot carry an MCP write
-      2. Permission policy (ALLOW→approve, DENY→deny, ASK→force ask)
-      2a. A write to the MCP loader's config — a hard ASK that outranks the
-          approval of 1 and the YOLO of 3 alike (ADR-0055, ADR-0113)
-      2b. A hard ASK settled when non-interactive
-      2c. Default-approve (the harness's bounded tools; a rule still wins)
-      3. YOLO (only with no policy ASK, and never for a sandbox escape)
-      3b. The shell judge — a `safe` command may skip the prompt when the
-          auto-approve knob is on; otherwise it only annotates one
-      4. The `PermissionRequest` hook — fires *now that the call will prompt*,
-          which is why 3b settles first: a prompt the judge removed must not be
-          announced
-      5. Approval channel
-      6. CLI prompt
 
-    ``force_ask`` (PreToolUse ``permissionDecision: "ask"``) skips the
-    auto-approvals at 1-3 but still honors DENY and priority 0. Each stage
-    returns a verdict, or None to fall through; the call left unanswered by
-    every stage is denied, so this always returns a real verdict.
-    """
+async def _try_auto_resolve_approval(
+    call: "ToolCallPart",
+    ui: AnyUI,
+    effective_tool_confirmation: AnyToolConfirmation,
+    force_ask: bool,
+) -> "ToolApproved | ToolDenied | None":
+    """Evaluate non-interactive stages (0 through 3b) in precedence order."""
     verdict = _approve_always_auto_approve_tools(call)
     if verdict is not None:
         return verdict
@@ -288,38 +274,36 @@ async def _resolve_approval(
     if verdict is not None:
         return verdict
 
-    verdict = _resolve_non_interactive_ask(call, policy_decision, force_ask)
-    if verdict is not None:
-        return verdict
+    for stage in (
+        _resolve_non_interactive_ask,
+        _approve_by_default,
+        _approve_via_yolo,
+    ):
+        verdict = stage(call, policy_decision, force_ask)
+        if verdict is not None:
+            return verdict
 
-    verdict = _approve_by_default(call, policy_decision, force_ask)
-    if verdict is not None:
-        return verdict
+    return await _apply_shell_judge(call, policy_decision, force_ask)
 
-    verdict = _approve_via_yolo(call, policy_decision, force_ask)
-    if verdict is not None:
-        return verdict
 
-    verdict = await _apply_shell_judge(call, policy_decision, force_ask)
-    if verdict is not None:
-        return verdict
-
-    verdict = await _apply_permission_request_hook(call, hook_manager)
+async def _prompt_for_approval(
+    call: "ToolCallPart",
+    ui: AnyUI,
+    effective_tool_confirmation: AnyToolConfirmation,
+    approval_channel: "AnyApprovalChannel | None",
+    hook_manager: "HookManager | None",
+) -> "ToolApproved | ToolDenied":
+    """Run PermissionRequest hook, approval channel, or CLI prompt (stages 4–6)."""
+    verdict = await apply_permission_request_hook(call, hook_manager)
     if verdict is not None:
         return verdict
 
     if approval_channel is not None:
-        verdict = await _request_via_approval_channel(call, approval_channel)
-        await _announce_permission_resolved(call, verdict, hook_manager)
+        verdict = await request_via_approval_channel(call, approval_channel)
+        await announce_permission_resolved(call, verdict, hook_manager)
         return verdict
 
-    verdict = await _confirm_via_cli(call, ui, effective_tool_confirmation)
-    # No approval mechanism answered the call, so it cannot run: approving it
-    # silently is the one outcome the cascade exists to prevent. The verdict has
-    # to be real — `DeferredToolResults` accepts only `bool`, `ToolApproved`, or
-    # `ToolDenied`, and a `None` here kills the resumed turn and loses the call.
-    # It is decided before the announcement, so the hook hears the verdict that
-    # is stored instead of the `None` the fall-through replaces.
+    verdict = await confirm_via_cli(call, ui, effective_tool_confirmation)
     if verdict is None:
         # lazy: heavy third-party
         from pydantic_ai import ToolDenied
@@ -327,8 +311,7 @@ async def _resolve_approval(
         verdict = ToolDenied(
             "Policy requires approval but no approval mechanism is configured"
         )
-    # Nothing else reports this moment — see _announce_permission_resolved.
-    await _announce_permission_resolved(call, verdict, hook_manager)
+    await announce_permission_resolved(call, verdict, hook_manager)
     return verdict
 
 
@@ -351,7 +334,7 @@ async def _apply_tool_policies(
     """Priority 1: tool policies, from a `ToolCallHandler` or a UI method bound to one.
 
     An approval here speaks for an ordinary call. A write to the MCP loader's
-    config is a hard ASK (ADR-0113), so that approval is dropped and the cascade
+    config is a hard ASK (ADR-0058), so that approval is dropped and the cascade
     below asks a human; a denial still stands, because refusing is always safe.
     Without this, an approval would write the config with nobody asked.
     """
@@ -473,7 +456,7 @@ def _approve_via_yolo(
     """Priority 3: YOLO auto-approval; never overrides a policy or hook ASK.
 
     Nor a request to leave the sandbox: the escape hatch is never auto-approved
-    (ADR-0058). The arguments are needed here for that one question — a `Shell`
+    (ADR-0064). The arguments are needed here for that one question — a `Shell`
     call carrying `dangerously_skip_sandbox` is a human's decision however
     ordinary the command looks.
     """
@@ -498,7 +481,7 @@ def _is_mcp_config_write(call: "ToolCallPart") -> bool:
     workspace: they may well mean to edit it, and only they can say. The
     predicate is shared, because the skip decision asks it *before* a call is
     deferred and this asks it after — a guard on only one of the two paths lets
-    the other approve the write first (ADR-0113).
+    the other approve the write first (ADR-0058).
     """
     args = parse_tool_args(call)
     return isinstance(args, dict) and is_mcp_config_write(call.tool_name, args)
@@ -551,100 +534,4 @@ async def _apply_shell_judge(
 
         return ToolApproved()
     record_judge_note(call.tool_call_id, verdict.level, verdict.reason, verdict.facts)
-    return None
-
-
-async def _apply_permission_request_hook(
-    call: "ToolCallPart", hook_manager: "HookManager | None"
-) -> "ToolApproved | ToolDenied | None":
-    """Fire PermissionRequest once every auto-resolve path is exhausted.
-
-    The hook may resolve the prompt via `hookSpecificOutput.decision.behavior`.
-    """
-    if hook_manager is None:
-        return None
-    perm_results = await hook_manager.execute_hooks(
-        HookEvent.PERMISSION_REQUEST,
-        {"tool": call.tool_name, "args": call.args},
-        tool_name=call.tool_name,
-        tool_input=_as_tool_input(call.args),
-        message=f"Approval requested to run {call.tool_name}",
-    )
-    perm_decision = extract_permission_decision(perm_results)
-    if perm_decision == "allow":
-        # lazy: heavy third-party
-        from pydantic_ai import ToolApproved
-
-        return ToolApproved()
-    if perm_decision == "deny":
-        # lazy: heavy third-party
-        from pydantic_ai import ToolDenied
-
-        return ToolDenied("Denied by PermissionRequest hook")
-    return None
-
-
-async def _announce_permission_resolved(
-    call: "ToolCallPart",
-    verdict: "ToolApproved | ToolDenied | None",
-    hook_manager: "HookManager | None",
-) -> None:
-    """Tell the hooks the wait is over, once the answer is known.
-
-    Only the paths that reached an interactive approval call this, so a tool the policy
-    approved outright fires nothing. ``approved`` is True for an approval and False for a
-    denial — the CLI fall-through denies the call nobody answered *before* this call, so a
-    listener hears the verdict that is stored. None remains for an approval channel that
-    returns no verdict: "the user was asked and did not say", which is not the same as
-    "denied". Observe-only: whatever a hook returns here is ignored, so a listener cannot
-    change what was decided.
-    """
-    if hook_manager is None:
-        return
-    # lazy: heavy third-party
-    from pydantic_ai import ToolDenied
-
-    await hook_manager.execute_hooks(
-        HookEvent.PERMISSION_RESOLVED,
-        {
-            "tool": call.tool_name,
-            "approved": (
-                None if verdict is None else not isinstance(verdict, ToolDenied)
-            ),
-        },
-        tool_name=call.tool_name,
-    )
-
-
-async def _request_via_approval_channel(
-    call: "ToolCallPart", approval_channel: "AnyApprovalChannel"
-) -> "ToolApproved | ToolDenied":
-    """Priority 4: ask over the approval channel; the first response wins."""
-    CFG.LOGGER.debug(f"Using approval channel for {call.tool_name}")
-    context = ApprovalContext(
-        tool_name=call.tool_name,
-        tool_args=parse_tool_args(call) or {},
-        tool_call_id=call.tool_call_id,
-    )
-    CFG.LOGGER.debug("Calling approval_channel.request_approval()...")
-    approval_result = await approval_channel.request_approval(context)
-    CFG.LOGGER.debug(f"Approval channel returned: approved={approval_result.approved}")
-    return approval_result.to_pydantic_result()
-
-
-async def _confirm_via_cli(
-    call: "ToolCallPart", ui: AnyUI, effective_tool_confirmation: AnyToolConfirmation
-) -> "ToolApproved | ToolDenied | None":
-    """Priority 5: fall back to the interactive CLI prompt."""
-    CFG.LOGGER.debug(f"Using CLI fallback for {call.tool_name}")
-    if isinstance(effective_tool_confirmation, ToolCallHandler):
-        result = await effective_tool_confirmation.handle(ui, call)
-        CFG.LOGGER.debug(f"CLI handler returned: {result}")
-        return result
-    if callable(effective_tool_confirmation):
-        res = effective_tool_confirmation(call)
-        if inspect.isawaitable(res):
-            res = await res
-        CFG.LOGGER.debug(f"CLI callable returned: {res}")
-        return res
     return None

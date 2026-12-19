@@ -11,7 +11,7 @@ def test_a_tasks_own_decision_is_wrapped_so_a_hard_ask_still_wins():
 
     A task that brings its own callback must register its map first, or the
     deferred cascade reads its tools as UNKNOWN and a later `*:allow` answers
-    for an edit the user had gated (ADR-0113).
+    for an edit the user had gated (ADR-0058).
     """
     decision = resolve_skip_approval(None, False, [write_file], lambda *_: True)
 

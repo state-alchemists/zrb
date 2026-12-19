@@ -47,7 +47,7 @@ class TurnCursor:
     turn_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     # Turn start timestamp carried into the Stop payload (`turn_started_at`).
     started_at: datetime = field(default_factory=lambda: datetime.now().astimezone())
-    # Last answered request snapshot for cache-sharing side-agent forks (ADR-0116).
+    # Last answered request snapshot for cache-sharing side-agent forks (ADR-0042).
     last_request: "RequestSnapshot | None" = field(default=None, repr=False)
     # Count of request rows already written in this turn (`request_log`).
     requests: int = field(default=0, repr=False)

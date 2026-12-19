@@ -11,7 +11,7 @@ from zrb.llm.engine.agent.truncate import truncate_tool_content
 @contextmanager
 def cap_at(limit: int):
     """Patch CFG so the wrapper reads a known tool-result char cap."""
-    with patch("zrb.llm.engine.agent.common.CFG") as mock_cfg:
+    with patch("zrb.llm.engine.agent.tool_wrapper.CFG") as mock_cfg:
         mock_cfg.LLM_MAX_TOOL_RESULT_CHARS = limit
         yield
 

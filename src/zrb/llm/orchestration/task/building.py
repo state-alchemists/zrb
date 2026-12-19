@@ -29,15 +29,15 @@ if TYPE_CHECKING:
     )
     from zrb.llm.capabilities.permission import PermissionPolicyInput
     from zrb.llm.capabilities.sandbox import SandboxInput
-    from zrb.llm.engine.agent import AnyToolConfirmation
-    from zrb.llm.engine.agent.common import HistoryProcessor
-    from zrb.llm.engine.agent.types import (
+    from zrb.llm.contracts.types import (
         AbstractToolset,
         Model,
         ModelSettings,
         Tool,
         ToolFuncEither,
     )
+    from zrb.llm.engine.agent import AnyToolConfirmation
+    from zrb.llm.engine.agent.common import HistoryProcessor
     from zrb.llm.orchestration.task.llm_task import LLMTask
     from zrb.llm.presentation.ui.any_ui import AnyUI
 

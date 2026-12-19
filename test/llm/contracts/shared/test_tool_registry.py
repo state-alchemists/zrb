@@ -1,4 +1,4 @@
-"""Public ToolRegistry behavior (ADR-0082)."""
+"""Public ToolRegistry behavior (ADR-0071)."""
 
 from zrb.context.shared_context import SharedContext
 from zrb.llm.contracts.shared.tool_registry import (

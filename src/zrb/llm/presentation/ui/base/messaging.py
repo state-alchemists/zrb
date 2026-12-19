@@ -106,7 +106,7 @@ class BaseUIMessaging:
         Called by the run loop as it builds its next model request, so a
         message typed mid-turn is read within that turn instead of after it.
         Only the entries the queue calls ready go — not one being edited, and
-        none inside its grace window — and nothing is interrupted (ADR-0071).
+        none inside its grace window — and nothing is interrupted (ADR-0076).
         """
         return self._base_ui.send_queued_messages_now(
             may_interrupt=False, only_ready=True

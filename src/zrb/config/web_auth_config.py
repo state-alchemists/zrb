@@ -170,13 +170,13 @@ class WebAuthConfig:
     def default_user(self) -> "User":
 
         if self.enable_auth:
-            return _user_cls()(
+            return _get_user_class()(
                 username=self.guest_username,
                 password="",
                 is_guest=True,
                 accessible_tasks=self.guest_accessible_tasks,
             )
-        return _user_cls()(
+        return _get_user_class()(
             username=self.guest_username,
             password="",
             is_guest=True,
@@ -186,7 +186,7 @@ class WebAuthConfig:
     @property
     def super_admin(self) -> "User":
 
-        return _user_cls()(
+        return _get_user_class()(
             username=self.super_admin_username,
             password=self.super_admin_password,
             is_super_admin=True,
@@ -224,7 +224,7 @@ class WebAuthConfig:
 web_auth_config = WebAuthConfig()
 
 
-def _user_cls() -> type["User"]:
+def _get_user_class() -> type["User"]:
     # lazy: transitively heavy -- web_schema/user.py declares a pydantic model,
     # so importing it eagerly pulled pydantic.main and the schema-construction
     # machinery into every `import zrb`. Every annotation in this

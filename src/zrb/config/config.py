@@ -6,21 +6,22 @@ access stays flat (`CFG.LLM_MODEL`).
 To find a setting:
 - foundation/env/shell/init/version/banner   -> mixins/foundation.py
 - web HTTP/auth/branding/pagination          -> mixins/web.py
-- LLM model/API key/base URL                 -> mixins/llm_core.py
-- LLM UI styles/commands/intervals          -> mixins/llm_ui.py, which
-  itself stitches together (not imported here directly) llm_ui_styles.py,
-  llm_ui_commands.py and llm_ui_runtime.py
-- Agent's own browser                        -> mixins/llm_browser.py
-- Camera / dictation / speech / voice preset -> mixins/llm_camera.py,
-  llm_dictation.py, llm_speech.py, llm_voice.py
-- Emotion read from prompts and replies      -> mixins/llm_emotion.py
-- Screenshot command and tool                -> mixins/llm_screenshot.py
-- LLM throttle/retry/timeout/size caps       -> mixins/llm_limits.py
-- LLM history/notes/memory/snapshot/summarization -> mixins/llm_content.py
-- LLM prompt dirs/INCLUDE_* toggles          -> mixins/llm_prompt.py
-- LLM sandbox (FS gate, shell wrapper)       -> mixins/llm_sandbox.py
-- LLM plugin/skill/agent search dirs         -> mixins/llm_search.py
-- LLM tool allowlist                         -> mixins/llm_tools.py
+- LLM model/API key/base URL                 -> mixins/llm/core.py
+- LLM UI styles/commands/intervals          -> mixins/llm/ui.py, which
+  itself stitches together (not imported here directly) ui_styles.py,
+  ui_commands.py and ui_runtime.py
+- Agent's own browser                        -> mixins/llm/browser.py
+- Camera / dictation / speech / voice preset -> mixins/llm/camera.py,
+  dictation.py, speech.py, voice.py
+- Emotion read from prompts and replies      -> mixins/llm/emotion.py
+- Screenshot command and tool                -> mixins/llm/screenshot.py
+- LLM throttle/retry/timeout/size caps       -> mixins/llm/limits.py
+- LLM history/notes/memory/snapshot/summarization -> mixins/llm/content.py
+  (composed from history.py, memory.py, snapshot.py and summarization.py)
+- LLM prompt dirs/INCLUDE_* toggles          -> mixins/llm/prompt.py
+- LLM sandbox (FS gate, shell wrapper)       -> mixins/llm/sandbox.py
+- LLM plugin/skill/agent search dirs         -> mixins/llm/search.py
+- LLM tool allowlist                         -> mixins/llm/tools.py
 - Internet search (SerpAPI/Brave/SearXNG)    -> mixins/internet_search.py
 - Hooks                                      -> mixins/hooks.py
 - Task runtime intervals/cmd buffer          -> mixins/task_runtime.py
@@ -37,21 +38,21 @@ from zrb.config.mixins.cli_style import CLIStyleMixin
 from zrb.config.mixins.foundation import FoundationMixin
 from zrb.config.mixins.hooks import HooksMixin
 from zrb.config.mixins.internet_search import InternetSearchMixin
-from zrb.config.mixins.llm_browser import LLMBrowserMixin
-from zrb.config.mixins.llm_camera import LLMCameraMixin
-from zrb.config.mixins.llm_content import LLMContentMixin
-from zrb.config.mixins.llm_core import LLMCoreMixin
-from zrb.config.mixins.llm_dictation import LLMDictationMixin
-from zrb.config.mixins.llm_emotion import LLMEmotionMixin
-from zrb.config.mixins.llm_limits import LLMLimitsMixin
-from zrb.config.mixins.llm_prompt import LLMPromptMixin
-from zrb.config.mixins.llm_sandbox import LLMSandboxMixin
-from zrb.config.mixins.llm_screenshot import LLMScreenshotMixin
-from zrb.config.mixins.llm_search import LLMSearchMixin
-from zrb.config.mixins.llm_speech import LLMSpeechMixin
-from zrb.config.mixins.llm_tools import LLMToolsMixin
-from zrb.config.mixins.llm_ui import LLMUIMixin
-from zrb.config.mixins.llm_voice import LLMVoiceMixin
+from zrb.config.mixins.llm.browser import LLMBrowserMixin
+from zrb.config.mixins.llm.camera import LLMCameraMixin
+from zrb.config.mixins.llm.content import LLMContentMixin
+from zrb.config.mixins.llm.core import LLMCoreMixin
+from zrb.config.mixins.llm.dictation import LLMDictationMixin
+from zrb.config.mixins.llm.emotion import LLMEmotionMixin
+from zrb.config.mixins.llm.limits import LLMLimitsMixin
+from zrb.config.mixins.llm.prompt import LLMPromptMixin
+from zrb.config.mixins.llm.sandbox import LLMSandboxMixin
+from zrb.config.mixins.llm.screenshot import LLMScreenshotMixin
+from zrb.config.mixins.llm.search import LLMSearchMixin
+from zrb.config.mixins.llm.speech import LLMSpeechMixin
+from zrb.config.mixins.llm.tools import LLMToolsMixin
+from zrb.config.mixins.llm.ui import LLMUIMixin
+from zrb.config.mixins.llm.voice import LLMVoiceMixin
 from zrb.config.mixins.task_runtime import TaskRuntimeMixin
 from zrb.config.mixins.theme import ThemeMixin
 from zrb.config.mixins.web import WebMixin

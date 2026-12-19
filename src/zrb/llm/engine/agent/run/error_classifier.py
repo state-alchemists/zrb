@@ -240,7 +240,7 @@ def is_permanent_error(e: BaseException) -> bool:
     return classify_error_type(e) in _PERMANENT_ERROR_TYPES
 
 
-def retry_unless_permanent(e: BaseException) -> bool:
+def should_retry_error(e: BaseException) -> bool:
     """Default `retry_if` for the LLM tasks: retry blips, not misconfiguration."""
     return not is_permanent_error(e)
 

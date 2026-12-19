@@ -255,7 +255,11 @@ class ResponseTransformerHook:
         if context.event != HookEvent.STOP:
             return HookResult()
 
-        output = context.event_data.get("output", "")
+        output = (
+            context.event_data.get("output", "")
+            if isinstance(context.event_data, dict)
+            else ""
+        )
         if not output:
             return HookResult()
 
@@ -369,8 +373,9 @@ async def precompact_hook(context: HookContext) -> HookResult:
     if context.event != HookEvent.PRE_COMPACT:
         return HookResult()
 
-    token_count = context.event_data.get("token_count", 0)
-    message_count = context.event_data.get("message_count", 0)
+    event_data = context.event_data if isinstance(context.event_data, dict) else {}
+    token_count = event_data.get("token_count", 0)
+    message_count = event_data.get("message_count", 0)
     print(f"[COMPACT] About to compact {message_count} msgs ({token_count} tokens)")
 
     # PreCompact can also BLOCK compaction — skip summarization for this turn so
@@ -400,7 +405,7 @@ async def precompact_hook(context: HookContext) -> HookResult:
 async def command_rewrite_hook(context: HookContext) -> HookResult:
     """Rewrite or block UI commands before they execute.
 
-    Demonstrates PreCommand argument rewriting via updatedInput.
+    Demonstrates PreCommand argument rewriting via modifications={"command_args": ...}.
     """
     if context.event != HookEvent.PRE_COMMAND:
         return HookResult()
@@ -456,7 +461,8 @@ async def error_log_hook(context: HookContext) -> HookResult:
         return HookResult()
 
     tool_name = context.tool_name or ""
-    error = context.event_data.get("error", str(context.error or ""))
+    event_data = context.event_data if isinstance(context.event_data, dict) else {}
+    error = event_data.get("error", str(context.error or ""))
 
     print(f"[ERROR] Tool {tool_name} failed: {error}")
 
@@ -681,7 +687,7 @@ llm_chat.append_hook_factory(register_hooks)
 #                     PreCommand: Rewrite command arguments
 # - HookResult(success=True, modifications={
 #     "hookSpecificOutput": {"additionalContext": "..."}})
-#                     SessionStart/UserPromptSubmit/PreCompact:
+#                     SessionStart/UserPromptSubmit/PreCompact/PostCompact:
 #                     Inject additional context
 # - HookResult(success=True, modifications={
 #     "hookSpecificOutput": {"decision": {"behavior": "allow"}}})

@@ -12,9 +12,9 @@ from zrb.builtin.llm.chat_tool_policy import (
     approve_if_path_inside_parent,
     approve_if_path_inside_skill_or_plugin_dir,
     is_path_inside_active_worktree,
+    is_path_inside_any_parent,
     is_path_inside_notes_outside_memory,
-    path_inside_any_parent,
-    path_inside_parent,
+    is_path_inside_parent,
 )
 
 
@@ -24,23 +24,23 @@ class TestPathInsideParent:
         """Returns True when path is inside parent."""
         child = str(tmp_path / "subdir" / "file.txt")
         parent = str(tmp_path)
-        assert path_inside_parent(child, parent) is True
+        assert is_path_inside_parent(child, parent) is True
 
     def test_path_is_parent_itself(self, tmp_path):
         """Returns True when path equals parent."""
         parent = str(tmp_path)
-        assert path_inside_parent(parent, parent) is True
+        assert is_path_inside_parent(parent, parent) is True
 
     def test_path_outside_parent_returns_false(self, tmp_path):
         """Returns False when path is outside parent."""
         other = str(tmp_path / ".." / "other_dir" / "file.txt")
         parent = str(tmp_path)
-        assert path_inside_parent(other, parent) is False
+        assert is_path_inside_parent(other, parent) is False
 
     def test_path_exception_returns_false(self):
         """Returns False when path resolution fails."""
         with patch("os.path.abspath", side_effect=Exception("fail")):
-            result = path_inside_parent("/some/path", "/parent")
+            result = is_path_inside_parent("/some/path", "/parent")
         assert result is False
 
 
@@ -231,29 +231,29 @@ class TestApproveIfMvInsideNotesDir:
 
 
 class TestPathInsideAnyParent:
-    """Test path_inside_any_parent helper."""
+    """Test is_path_inside_any_parent helper."""
 
     def test_path_inside_first_parent(self, tmp_path):
         """Returns True when path is inside the first parent."""
         child = str(tmp_path / "sub" / "file.txt")
         parents = [str(tmp_path), "/nonexistent"]
-        assert path_inside_any_parent(child, parents) is True
+        assert is_path_inside_any_parent(child, parents) is True
 
     def test_path_inside_second_parent(self, tmp_path):
         """Returns True when path is inside a later parent."""
         child = str(tmp_path / "sub" / "file.txt")
         parents = ["/nonexistent", str(tmp_path)]
-        assert path_inside_any_parent(child, parents) is True
+        assert is_path_inside_any_parent(child, parents) is True
 
     def test_path_not_inside_any(self, tmp_path):
         """Returns False when path is inside none of the parents."""
         child = str(tmp_path / "file.txt")
         parents = ["/other", "/another"]
-        assert path_inside_any_parent(child, parents) is False
+        assert is_path_inside_any_parent(child, parents) is False
 
     def test_empty_parents_list(self, tmp_path):
         """Returns False when parents list is empty."""
-        assert path_inside_any_parent(str(tmp_path / "file.txt"), []) is False
+        assert is_path_inside_any_parent(str(tmp_path / "file.txt"), []) is False
 
 
 class TestApproveIfPathInsideSkillOrPluginDir:

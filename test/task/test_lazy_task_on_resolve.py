@@ -29,7 +29,7 @@ def _stand_in() -> LazyTask:
     return LazyTask(
         name="now",
         description="🕰️ Get current time",
-        module="zrb.builtin.datetime",
+        module="zrb.builtin.time.datetime",
         attribute="now",
     )
 

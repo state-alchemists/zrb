@@ -101,7 +101,7 @@ Prose is one line per paragraph, with no wrapping at a fixed column. Markdown re
 
 Nothing enforces this. There is no reflow script and no CI gate, because a correct one is a Markdown block parser and the failures that come with getting it wrong are worse than a wrapped paragraph; the guard is a review comment. `docs/` was reflowed once so the tree starts from a consistent baseline.
 
-Two places stay out of scope, deliberately. `src/zrb/llm/contracts/shared/markdown/` is model-facing prompt text: its wording is pinned by ADR-0046 and its bytes are part of the cached prefix (ADR-0039), so a reformat there is a behaviour change, not a formatting one. Skill bodies and their companions under `src/zrb/llm_plugin/` are the same kind of text.
+Two places stay out of scope, deliberately. `src/zrb/llm/contracts/shared/markdown/` is model-facing prompt text: its wording is pinned by ADR-0050 and its bytes are part of the cached prefix (ADR-0042), so a reformat there is a behaviour change, not a formatting one. Skill bodies and their companions under `src/zrb/llm_plugin/` are the same kind of text.
 
 ---
 
@@ -115,30 +115,15 @@ Tests use `pytest` fixtures and `unittest.mock.patch` (decorator or context mana
 
 `test/conftest.py`'s autouse fixtures neutralize the known carriers: `os.environ`, the unscoped ambient `ContextVar`s, the memoized environment probes in `zrb.llm.capabilities.prompt`, `current_agent_mode`'s shared mutable default, and filesystem hook discovery. A test that mutates something process-wide must restore it or add it there.
 
-- **The suite writes inside temp only.** `test/conftest.py` points `HOME` and `USERPROFILE` at a per-run directory (so `~`, `CFG.SESSION_LOG_DIR` and every other `expanduser` default land in temp) and `test/write_guard.py` installs an audit hook that raises `PermissionError` on a Python write, deletion or move (either end) touching the real home or the repository, except bytecode, coverage data and caches. Relative paths resolve against the cwd or their `dir_fd`; a descriptor it cannot trace (Windows) is refused. Use `tmp_path`. The sandbox keeps both `tempfile.gettempdir()` and `/tmp` writable, so a test that needs a path outside its writable roots takes the `outside_root` fixture (a not-created path under the real home, for evaluating only), or, to really attempt a write, a directory under `/var/tmp`. Known blind spots: a subprocess inherits the redirected `HOME` but is not hooked, and the `open` audit event carries no `dir_fd`, so a relative `os.open(name, dir_fd=fd)` is not judged. To read the real home (rare), use the `PYTEST_ZRB_REAL_HOME` variable, which the controller sets on every run (an inherited value is overwritten, so it cannot disable the redirect); never write there.
+- **The suite writes inside temp only.** `test/conftest.py` redirects `HOME` and `USERPROFILE` to a per-run temp directory (so `~`, `CFG.SESSION_LOG_DIR`, and every `expanduser` default stay in temp), and `test/write_guard.py` installs an audit hook that raises `PermissionError` on any Python write, deletion, or move touching the real home or repository (except bytecode, coverage data, and caches).
+  - Always use `tmp_path` for test files. Relative paths resolve against `cwd` or their `dir_fd` (untraceable descriptors on Windows are refused).
+  - Because `tempfile.gettempdir()` and `/tmp` remain writable under the sandbox, use the `outside_root` fixture to evaluate a path outside writable roots, or a directory under `/var/tmp` when testing a real blocked write.
+  - Known blind spots: subprocesses inherit redirected `HOME` without the Python audit hook, and `open` audit events lack `dir_fd` for relative `os.open(name, dir_fd=fd)`. To read the real home (rare), read `PYTEST_ZRB_REAL_HOME` (never write there).
 - **Clear on the way *out*, not just in.** Clearing a shared registry before each test protects *your* tests while leaking yours into whoever runs next.
 - **An `lru_cache` keyed more narrowly than its inputs is poisoned by a mock.** If the function consults something outside its key (`$PATH`, an env var, a global), an answer computed under a `patch` sticks for the rest of the worker. Fix the key to cover everything the answer depends on, so the mock yields a different key instead of a wrong answer. Prefer driving a real input (a `tmp_path` CWD, a throwaway `$PATH`) over stubbing a stdlib global. Don't add a public `reset_*` seam just so a test can clear a cache.
 - **`patch.dict("sys.modules", ...)` deletes real imports.** See the `test_sys_modules_patch_allowlist.py` row in the [gate table](#running-tests).
 
 To reproduce a suspected order dependence, run the two tests together in one process (`pytest a::test_x b::test_y`) rather than through a full parallel run.
-
----
-
-## Architecture & Philosophy
-
-Core philosophy (strict `asyncio`, the `Any*` decoupled interface pattern, data flow) is in **[Architecture, Philosophy, & Conventions](./architecture.md)**; the part-by-part design, with principles linked to ADRs and invariants linked to tests, is in **[Architecture: The Design of Zrb](../architecture/README.md)**.
-
----
-
-## Context Propagation Internals
-
-Moved to [Context Propagation (Technical Specification)](../technical-specs/context-propagation.md): the five `ContextVar` layers, the scoping and inheritance patterns, resource ownership, and the thread/task gotchas.
-
----
-
-## LLM History Sanitization Layer
-
-Moved to [LLM History Sanitization (Technical Specification)](../technical-specs/llm-history-sanitization.md): the provider inconsistencies, the three-step `sanitize_history()` pipeline, the retry fallbacks, and the pydantic-ai re-audit table.
 
 ---
 
@@ -151,7 +136,9 @@ Moved to [LLM History Sanitization (Technical Specification)](../technical-specs
 | Judge the agent's results, or run a one-on-one session | [Evaluating the Agent](evaluating-the-agent.md) |
 | Know which pattern my code should follow | [Which pattern do I reach for?](which-pattern.md) |
 | Read the coding rules | [Coding Conventions](coding-conventions.md) |
+| Read core philosophy (`asyncio`, `Any*`, data flow) | [Architecture, Philosophy, & Conventions](./architecture.md) |
 | Understand a subsystem's design | [Architecture](../architecture/README.md) |
+| Read `ContextVar` and history-sanitization specs | [Context Propagation](../technical-specs/context-propagation.md), [LLM History Sanitization](../technical-specs/llm-history-sanitization.md) |
 | Find a file, or start from a symptom | [Code Map](code-map.md), [Change Map](../architecture/change-map.md) |
 
 ---

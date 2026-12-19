@@ -265,24 +265,14 @@ async def download_vosk_model(
 
     logger.info("Downloading Vosk model (%s) from %s", model_name, url)
 
-    def _download_error(exc: Exception) -> RuntimeError:
-        return RuntimeError(
-            f"Failed to download Vosk model from {url}: {exc}\n"
-            f"Manually download {model_name}.zip from {model_url}/\n"
-            f"and extract to {cache}/"
-        )
-
     try:
         resp = await run_in_daemon(
             lambda: _urllib.urlopen(url, timeout=timeout or _CONNECT_TIMEOUT_SECONDS),
             name="zrb-vosk-download",
-            # An open that lands after this wait was given up still owns a
-            # socket, so it is closed where it lands rather than left to the
-            # collector, which would hold that socket until it ran.
             on_orphan=_close_response_quietly,
         )
     except Exception as exc:
-        raise _download_error(exc) from exc
+        raise _build_download_error(model_name, model_url, cache, url, exc) from exc
 
     try:
         download, zip_path = tempfile.mkstemp(
@@ -292,31 +282,12 @@ async def download_vosk_model(
         resp.close()
         raise
     try:
-        downloaded = 0
         try:
-            with os.fdopen(download, "wb") as sink:
-                while True:
-                    # CancelledError (BaseException) skips `except Exception`
-                    # below and propagates, running `finally` to close the
-                    # socket — the abort path.
-                    chunk = await run_in_daemon(
-                        resp.read, 1 << 16, name="zrb-vosk-download-read"
-                    )
-                    if not chunk:
-                        break
-                    downloaded += len(chunk)
-                    if limits.max_download and downloaded > limits.max_download:
-                        raise _TooLarge(
-                            f"{model_name}.zip is larger than the "
-                            f"{_mb(limits.max_download)} MB limit "
-                            f"({CFG.ENV_PREFIX}_LLM_DICTATION_VOSK_MAX_DOWNLOAD_MB); "
-                            f"it had already sent {_mb(downloaded)} MB."
-                        )
-                    sink.write(chunk)
+            await _stream_response_to_file(resp, download, model_name, limits)
         except _TooLarge:
             raise
         except Exception as exc:
-            raise _download_error(exc) from exc
+            raise _build_download_error(model_name, model_url, cache, url, exc) from exc
         finally:
             resp.close()
 
@@ -329,11 +300,6 @@ async def download_vosk_model(
             name="zrb-vosk-model-extractor",
         )
     finally:
-        # The extractor removes the archive itself once it is done with it, and
-        # this is the backstop for the paths where no worker ever got the file.
-        # It cannot be the only removal: cancelling returns while the extractor
-        # is still reading the archive, and an open file cannot be deleted on
-        # every platform, where this one then fails silently.
         delete_file_quietly(zip_path)
 
     if not os.path.isdir(target_dir):
@@ -345,6 +311,41 @@ async def download_vosk_model(
 
     logger.info("Vosk model downloaded to %s", target_dir)
     return target_dir
+
+
+def _build_download_error(
+    model_name: str, model_url: str, cache: str, url: str, exc: Exception
+) -> RuntimeError:
+    return RuntimeError(
+        f"Failed to download Vosk model from {url}: {exc}\n"
+        f"Manually download {model_name}.zip from {model_url}/\n"
+        f"and extract to {cache}/"
+    )
+
+
+async def _stream_response_to_file(
+    resp,
+    download_fd: int,
+    model_name: str,
+    limits: "VoskDownloadLimits",
+) -> None:
+    downloaded = 0
+    with os.fdopen(download_fd, "wb") as sink:
+        while True:
+            chunk = await run_in_daemon(
+                resp.read, 1 << 16, name="zrb-vosk-download-read"
+            )
+            if not chunk:
+                break
+            downloaded += len(chunk)
+            if limits.max_download and downloaded > limits.max_download:
+                raise _TooLarge(
+                    f"{model_name}.zip is larger than the "
+                    f"{_bytes_to_mb(limits.max_download)} MB limit "
+                    f"({CFG.ENV_PREFIX}_LLM_DICTATION_VOSK_MAX_DOWNLOAD_MB); "
+                    f"it had already sent {_bytes_to_mb(downloaded)} MB."
+                )
+            sink.write(chunk)
 
 
 def _word_confidences(payload: "dict[str, Any]") -> list[float]:
@@ -439,19 +440,19 @@ def _check_archive(
         if limits.max_file and member.file_size > limits.max_file:
             raise _TooLarge(
                 f"Vosk model archive member {member.filename!r} unpacks to "
-                f"{_mb(member.file_size)} MB, over the {_mb(limits.max_file)} MB "
+                f"{_bytes_to_mb(member.file_size)} MB, over the {_bytes_to_mb(limits.max_file)} MB "
                 f"per-file limit "
                 f"({CFG.ENV_PREFIX}_LLM_DICTATION_VOSK_MAX_FILE_MB)."
             )
     if limits.max_uncompressed and total > limits.max_uncompressed:
         raise _TooLarge(
-            f"Vosk model archive unpacks to {_mb(total)} MB, over the "
-            f"{_mb(limits.max_uncompressed)} MB limit "
+            f"Vosk model archive unpacks to {_bytes_to_mb(total)} MB, over the "
+            f"{_bytes_to_mb(limits.max_uncompressed)} MB limit "
             f"({CFG.ENV_PREFIX}_LLM_DICTATION_VOSK_MAX_UNCOMPRESSED_MB)."
         )
 
 
-def _mb(size: int) -> str:
+def _bytes_to_mb(size: int) -> str:
     # `:g`, so a sub-megabyte overage does not read as "0 MB".
     return f"{size / MEGABYTE:g}"
 

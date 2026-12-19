@@ -31,19 +31,19 @@ Hands-free dictation lets the user talk to zrb, and speech lets zrb talk back. B
 
 ### Principles
 
-1. **Optional features stay out of the UI.** Dictation and speech each install with one `enable_*` call that registers commands, triggers, hooks and observers on the chat task. Their config is read when a chat session starts, and the UI has no code for either. → [ADR-0090](../../adr/adr-0090.md)
+1. **Optional features stay out of the UI.** Dictation and speech each install with one `enable_*` call that registers commands, triggers, hooks and observers on the chat task. Their config is read when a chat session starts, and the UI has no code for either. → [ADR-0073](../../adr/adr-0073.md)
 
-2. **One feature reaches another only by chat session.** Dictation never holds a speaker. It calls speech's pause, resume and interrupt functions with the chat session's key, which act on whatever speech that session has, including none. → [ADR-0090](../../adr/adr-0090.md)
+2. **One feature reaches another only by chat session.** Dictation never holds a speaker. It calls speech's pause, resume and interrupt functions with the chat session's key, which act on whatever speech that session has, including none. → [ADR-0073](../../adr/adr-0073.md)
 
-3. **Hold first, decide on the words.** As soon as the microphone hears loud speech over zrb, zrb's voice is paused, before anything about it is known; then the words decide. → [ADR-0069](../../adr/adr-0069.md), [ADR-0091](../../adr/adr-0091.md), [ADR-0093](../../adr/adr-0093.md)
+3. **Hold first, decide on the words.** As soon as the microphone hears loud speech over zrb, zrb's voice is paused, before anything about it is known; then the words decide. → [ADR-0082](../../adr/adr-0082.md), [ADR-0083](../../adr/adr-0083.md), [ADR-0082](../../adr/adr-0082.md)
    - Words meant for zrb stop it.
    - Anything else — including zrb's own voice — resumes it.
    - Every way the listener can end releases a pause it made.
    - `barge_in_hold` turns the hold off, for a room that keeps crossing the bar. Then nothing is held on loudness, and the words alone decide, as early as the live transcript provides them.
 
-4. **Guard against zrb's own voice instead of cancelling it.** zrb runs no canceller of its own. Cheap guards do the work: a higher loudness bar while zrb speaks, dropping known transcriber guesses, and a minimum word count to interrupt. On macOS the user can also ask the system's voice processing to take zrb's voice out of the microphone (`echo_cancel_enabled`); the guards stay either way. → [ADR-0093](../../adr/adr-0093.md), [ADR-0093](../../adr/adr-0093.md)
+4. **Guard against zrb's own voice instead of cancelling it.** zrb runs no canceller of its own. Cheap guards do the work: a higher loudness bar while zrb speaks, dropping known transcriber guesses, and a minimum word count to interrupt. On macOS the user can also ask the system's voice processing to take zrb's voice out of the microphone (`echo_cancel_enabled`); the guards stay either way. → [ADR-0082](../../adr/adr-0082.md)
 
-5. **Speech listens to the stream beside the UI.** Speech reads a reply as it streams by observing the run's events next to the UI, not through it. An observer that fails is logged and skipped, so speech can never break a run. → [ADR-0092](../../adr/adr-0092.md)
+5. **Speech listens to the stream beside the UI.** Speech reads a reply as it streams by observing the run's events next to the UI, not through it. An observer that fails is logged and skipped, so speech can never break a run. → [ADR-0073](../../adr/adr-0073.md)
 
 ### Invariants
 
@@ -58,7 +58,7 @@ Each one fails quietly: the chat keeps working, but zrb talks over the user, sta
 | With `barge_in_hold` off, a stop word seen in the live transcript stops zrb as soon as it is heard | "stop" said over zrb is answered only once the utterance ends, which a batch backend makes seconds | `test/llm/presentation/dictation/test_feature_barge_in_pause.py::test_with_the_hold_off_a_stop_word_over_zrb_stops_it_as_soon_as_it_is_heard` |
 | A barge-in is reported once, before the utterance ends | zrb only pauses after the user has finished speaking | `test/llm/presentation/dictation/test_listen_barge_in.py::test_listen_reports_a_barge_in_once_before_the_utterance_ends` |
 | Closing the listener mid-pause resumes speech | zrb's voice stays held forever after hands-free stops | `test/llm/presentation/dictation/test_feature_barge_in_pause.py::test_closing_mid_pause_resumes` |
-| zrb's own voice is kept out by the loudness bar and the minimum word count, not by a transcript match | zrb answers its own reply as a user turn | **unpinned** — ADR-0093 records why there is no transcript-match guard |
+| zrb's own voice is kept out by the loudness bar and the minimum word count, not by a transcript match | zrb answers its own reply as a user turn | **unpinned** — ADR-0082 records why there is no transcript-match guard |
 | A stop word said alone, with polite words, fillers or a repeat around it, cancels the turn without asking a model | "stop please" or "wait wait" waits on a model clock and may only quiet the voice | `test/llm/presentation/dictation/test_feature_barge_in_outcomes.py::test_a_polite_or_repeated_stop_cancels_the_turn_without_the_judge` |
 | A hush quiets zrb and sends nothing; the turn goes on | "I got it" reaches the agent as a new message, or cancels its work | `test/llm/presentation/dictation/test_feature_barge_in_outcomes.py::test_a_hush_quiets_zrb_and_leaves_the_turn_and_the_words_alone` |
 | A stop that carries on cancels the turn and sends the words | "hold on, use postgres" is lost, or steers a turn that is already cancelled | `test/llm/presentation/dictation/test_feature_barge_in_outcomes.py::test_a_stop_that_carries_on_cancels_the_turn_and_sends_the_words` |
@@ -67,7 +67,7 @@ Each one fails quietly: the chat keeps working, but zrb talks over the user, sta
 | A room heard loudly enough does not open a turn | The room's own conversation becomes turns | `test/llm/presentation/dictation/test_listen.py::test_a_room_loud_enough_to_lift_the_bar_opens_no_turn` |
 | "No" to a pending approval denies the tool, not the turn | Answering an approval by voice cancels the whole turn | `test/llm/presentation/dictation/test_feature_barge_in.py::test_no_to_a_pending_approval_denies_it_rather_than_the_turn` |
 | Interrupting speech affects only this chat session, and the cut reply is not read again | Talking in one web session silences another, or the reply restarts at turn end | `test/llm/presentation/speech/test_feature_stream.py::test_interrupt_speech_silences_this_chat_session_only` |
-| Where `LLM_FACE_SERVER_URL` names a face server, this machine opens no microphone and no output stream | The voice is in two rooms at once — one of them empty — and a laptop microphone hears a room nobody is speaking into | `test/llm/presentation/dictation/test_remote_microphone.py::test_open_microphone_takes_the_page_and_never_this_machine`, `test/llm/presentation/speech/test_remote_output_stream.py::test_speech_goes_to_the_page_and_no_device_is_opened` |
+| Where `LLM_FACE_SERVER_URL` names a face server, this machine opens no microphone and no output stream | The voice is in two rooms at once — one of them empty — and a laptop microphone hears a room nobody is speaking into | `test/llm/presentation/face_server/test_remote_microphone.py::test_open_microphone_takes_the_page_and_never_this_machine`, `test/llm/presentation/face_server/test_remote_output_stream.py::test_speech_goes_to_the_page_and_no_device_is_opened` |
 
 ## Realization
 
@@ -91,7 +91,7 @@ flowchart TD
 | `listen`, `UtteranceCutter` | `src/zrb/llm/presentation/dictation/listen.py` | Keeping the microphone open, cutting audio into `Utterance` values by loudness and silence, and spotting a barge-in early |
 | `count_words`, `is_transcriber_guess`, `is_said_alone`, `read_barge_in` | `src/zrb/llm/presentation/dictation/words.py` | The word-level guards, and what the stop and hush lists make of words said over zrb |
 | `EchoCancelledMicrophone` | `src/zrb/llm/presentation/dictation/echo_cancel.py` | The microphone opened through macOS voice processing, standing in for the sounddevice stream |
-| `RemoteMicrophone`, `RemoteOutputStream` | `src/zrb/llm/presentation/dictation/remote_microphone.py`, `src/zrb/llm/presentation/speech/remote_output_stream.py` | The page's microphone and speaker, standing in for the device streams where `LLM_FACE_SERVER_URL` names a face server; the routes both speak are named once in `src/zrb/llm/contracts/util/face_server.py` |
+| `RemoteMicrophone`, `RemoteOutputStream` | `src/zrb/llm/presentation/face_server/remote_microphone.py`, `src/zrb/llm/presentation/face_server/remote_output_stream.py` | The page's microphone and speaker, standing in for the device streams where `LLM_FACE_SERVER_URL` names a face server; the routes both speak are named once in `src/zrb/llm/contracts/util/face_server.py` |
 | `DictationConfig` | `src/zrb/llm/presentation/dictation/config.py` | One field per `CFG.LLM_DICTATION_*` setting; `None` means "use the setting" |
 | `enable_speech`, `SpeechSession` | `src/zrb/llm/presentation/speech/feature.py` | Registering speech hooks and the stream observer; per session, feeding the speaker |
 | `pause_speech`, `resume_speech`, `interrupt_speech` | `src/zrb/llm/presentation/speech/feature.py` | Speech control by chat session key, the only way dictation touches speech |
@@ -153,7 +153,7 @@ Before any of that, the words are normalised: fillers ("uh", "hey"), polite word
 
 The lists answer without a model, so a stop word, a hush, and a stop that carries on cost nothing. A model is asked only for short words (at most `interrupt_judge_max_words`) the lists could not read; longer ones are requests, since a stop in other words is short. The judge's budget is `interrupt_judge_timeout` (2 seconds by default). Cancelling a turn loses work and carrying on costs a repeat or an Esc, so every uncertain path ends at Request. That is also why the same word can cancel the turn once and only silence the voice the next time: a list match is a string comparison, the judge races a clock.
 
-A stop cancels the running turn through `AnyUI.cancel_current_turn` and is sent nowhere. A request becomes a `TriggerReply`. `BaseUITriggers` sends it as an answer if a prompt is waiting and the utterance began after the prompt appeared; otherwise it queues a new message and offers only that utterance to the running turn at its next safe model request, without interrupting the turn or flushing another draft (ADR-0069, ADR-0071).
+A stop cancels the running turn through `AnyUI.cancel_current_turn` and is sent nowhere. A request becomes a `TriggerReply`. `BaseUITriggers` sends it as an answer if a prompt is waiting and the utterance began after the prompt appeared; otherwise it queues a new message and offers only that utterance to the running turn at its next safe model request, without interrupting the turn or flushing another draft (ADR-0082, ADR-0076).
 
 **Reading the reply.** Speech sees the same events as the UI:
 
@@ -198,8 +198,8 @@ When a barge-in stops zrb, `SpeechSession.interrupt` drops the queue and mutes t
 | Change playback or pausing | `src/zrb/llm/presentation/speech/player.py` | `test/llm/presentation/speech/test_player_in_process.py`, `test/llm/presentation/speech/test_player_pause.py`, `test/llm/presentation/speech/test_player_render_failure.py` |
 | Change how a streamed reply is spoken | `src/zrb/llm/presentation/speech/streamed_reply.py`, `src/zrb/llm/presentation/speech/feature.py` | `test/llm/presentation/speech/test_feature_stream.py` |
 | Change how a spoken reply reaches a prompt | `src/zrb/llm/presentation/ui/base/triggers.py` | `test/llm/presentation/ui/base/` |
-| Change a dictation setting | `src/zrb/config/mixins/llm_dictation.py`, `src/zrb/llm/presentation/dictation/config.py` | `test/architecture/test_voice_config_documented.py` |
-| Change where the voice lives — the face server's microphone and speaker | `src/zrb/llm/contracts/util/face_server.py`, `src/zrb/llm/presentation/face_server_transport.py`, `src/zrb/llm/presentation/dictation/remote_microphone.py`, `src/zrb/llm/presentation/speech/remote_output_stream.py` | `test/llm/contracts/util/test_face_server.py`, `test/llm/presentation/test_face_server_transport.py`, `test/llm/presentation/dictation/test_remote_microphone.py`, `test/llm/presentation/speech/test_remote_output_stream.py` |
+| Change a dictation setting | `src/zrb/config/mixins/llm/dictation.py`, `src/zrb/llm/presentation/dictation/config.py` | `test/architecture/test_voice_config_documented.py` |
+| Change where the voice lives — the face server's microphone and speaker | `src/zrb/llm/contracts/util/face_server.py`, `src/zrb/llm/presentation/face_server_transport.py`, `src/zrb/llm/presentation/face_server/remote_microphone.py`, `src/zrb/llm/presentation/face_server/remote_output_stream.py` | `test/llm/contracts/util/test_face_server.py`, `test/llm/presentation/test_face_server_transport.py`, `test/llm/presentation/face_server/test_remote_microphone.py`, `test/llm/presentation/face_server/test_remote_output_stream.py` |
 | Change which page a session reads at all — the seam, its registration, or what counts as local | `src/zrb/llm/presentation/page_transport.py`, `src/zrb/llm/presentation/any_page_transport.py` | `test/llm/presentation/test_page_transport.py`, `test/llm/presentation/typed/test_typed_feature.py` |
 
 ## See Also

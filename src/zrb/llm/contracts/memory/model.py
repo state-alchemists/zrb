@@ -112,12 +112,8 @@ class Fact:
     updated: str = ""
     reason: str = ""
     retired_on: str = ""
-    # The component that called `forget` (`main_agent`, `hook_agent`, ...), read
-    # from the running component rather than passed in: a writer must not be able
-    # to say it was somebody else, and the count it makes possible is "how many
-    # did the reviewer close, against how many did a conversation close". Empty on
-    # an active claim, and on one retired before the field existed — the retired
-    # files from before it are not wrong, just unstamped.
+    # Component that called `forget` (`main_agent`, `hook_agent`, ...),
+    # read from ambient state; empty on active or unstamped entries.
     retired_by: str = ""
     body: str = ""
 

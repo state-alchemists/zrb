@@ -1,4 +1,4 @@
-"""One heavy local model loads at a time (ADR-0102).
+"""One heavy local model loads at a time (ADR-0085).
 
 The spike of one load on a small machine is survivable; two of them peaking
 together is what the kernel's OOM killer picks the chat for.

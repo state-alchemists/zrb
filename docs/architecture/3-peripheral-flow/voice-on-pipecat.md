@@ -4,7 +4,7 @@
 
 > **Tier 3 · Peripheral flow** · Code: `src/zrb/llm/presentation/voice/`, `src/zrb/llm/presentation/dictation/`, `src/zrb/llm/presentation/speech/` · Read first: [Dictation & Barge-in](dictation-barge-in.md)
 
-zrb's local speech models run as Pipecat services ([ADR-0095](../../adr/adr-0095.md)): the speech-to-text and text-to-speech backends that load a model on this machine are Pipecat services behind a name, beside zrb's own backends for cloud APIs, `vosk` and system commands. Every backend sits behind the same `AnyDictationBackend` or `AnySpeechBackend` interface, so the rest of voice does not know which kind it has. This page is the boundary between Pipecat and zrb. The one idea to take away: **Pipecat runs the models, zrb decides the meaning.** Pipecat answers "what did this audio say" and "what does this sentence sound like"; zrb answers "what does that mean for this chat session".
+zrb's local speech models run as Pipecat services ([ADR-0084](../../adr/adr-0084.md)): the speech-to-text and text-to-speech backends that load a model on this machine are Pipecat services behind a name, beside zrb's own backends for cloud APIs, `vosk` and system commands. Every backend sits behind the same `AnyDictationBackend` or `AnySpeechBackend` interface, so the rest of voice does not know which kind it has. This page is the boundary between Pipecat and zrb. The one idea to take away: **Pipecat runs the models, zrb decides the meaning.** Pipecat answers "what did this audio say" and "what does this sentence sound like"; zrb answers "what does that mean for this chat session".
 
 ## Table of Contents
 
@@ -30,15 +30,15 @@ zrb's local speech models run as Pipecat services ([ADR-0095](../../adr/adr-0095
 
 ### Principles
 
-1. **Pipecat owns the media, zrb owns the meaning.** A Pipecat service turns a finished segment into a transcript, or a sentence into audio. Where an utterance starts and ends, whether a transcript is a stop, an approval, a wake word or a turn, and the agent itself all stay zrb's. → [ADR-0095](../../adr/adr-0095.md)
+1. **Pipecat owns the media, zrb owns the meaning.** A Pipecat service turns a finished segment into a transcript, or a sentence into audio. Where an utterance starts and ends, whether a transcript is a stop, an approval, a wake word or a turn, and the agent itself all stay zrb's. → [ADR-0084](../../adr/adr-0084.md)
 
-2. **zrb keeps the microphone and the speaker.** Pipecat never opens a device: zrb captures, cuts the utterance and hands the segment over, and plays the audio a service returns through its own pausable player. → [ADR-0095](../../adr/adr-0095.md), [ADR-0091](../../adr/adr-0091.md)
+2. **zrb keeps the microphone and the speaker.** Pipecat never opens a device: zrb captures, cuts the utterance and hands the segment over, and plays the audio a service returns through its own pausable player. → [ADR-0084](../../adr/adr-0084.md), [ADR-0083](../../adr/adr-0083.md)
 
-3. **Services are chosen by name from a registry.** Built-in and code-registered services share one registry per direction; a project registration replaces a built-in of the same name, and the backend setting picks one. → [ADR-0082](../../adr/adr-0082.md)
+3. **Services are chosen by name from a registry.** Built-in and code-registered services share one registry per direction; a project registration replaces a built-in of the same name, and the backend setting picks one. → [ADR-0071](../../adr/adr-0071.md)
 
-4. **A pipeline's lifetime is zrb's, and idle is its normal state.** One pipeline is built per backend and kept for the session; it never times itself out, and zrb closes it at teardown on the loop that owns it. → [ADR-0095](../../adr/adr-0095.md)
+4. **A pipeline's lifetime is zrb's, and idle is its normal state.** One pipeline is built per backend and kept for the session; it never times itself out, and zrb closes it at teardown on the loop that owns it. → [ADR-0084](../../adr/adr-0084.md)
 
-5. **Features stay unknown to the UI.** Dictation and speech are installed through `LLMChatTask`'s extension points and configured when a session starts. → [ADR-0090](../../adr/adr-0090.md)
+5. **Features stay unknown to the UI.** Dictation and speech are installed through `LLMChatTask`'s extension points and configured when a session starts. → [ADR-0073](../../adr/adr-0073.md)
 
 ### Invariants
 

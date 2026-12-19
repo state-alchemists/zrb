@@ -282,7 +282,7 @@ async def test_a_plain_string_never_answers_a_pending_question(monkeypatch):
 async def test_a_send_now_reply_is_submitted_and_sent_in_one_step(monkeypatch):
     """A trigger that speaks for the user has no key to press behind it, so its
     words enter the queue and are offered to the running turn at once — without
-    interrupting it to do so (ADR-0069)."""
+    interrupting it to do so (ADR-0082)."""
     ui = _create_ui(AnsweringUI)
     ui.waiting = False
     spoken = InputProvenance("microphone", modality="dictation", transcription=True)

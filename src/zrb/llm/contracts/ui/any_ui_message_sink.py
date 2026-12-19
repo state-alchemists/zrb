@@ -1,7 +1,7 @@
 """The narrow UI contract for handing a message to a UI.
 
 A delegated sub-agent reports to the agent that started it through the parent
-UI's input side (ADR-0096); the main agent's own side is
+UI's input side (ADR-0068); the main agent's own side is
 `tool/delegate_message.py`. Nothing on that path needs the UI itself — it does
 not run it, read its display or drive its picker — so the registry in
 `subagent/` types the parent as this, and the runtime check that decides

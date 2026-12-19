@@ -47,10 +47,6 @@ MEMORY_CONTRACT = (
     "`Forget this claim` retires a claim the block used to carry."
 )
 
-# A handover is state of play, so it leads; then the day; then the log's tail.
-_DELTA_MAX_LINES = 3
-_DELTA_MAX_CHARS = 400
-
 # A loop untouched for this long carries the count on its own line. Nothing
 # expires at it: the count is there so a reader can tell a thread nobody has
 # moved from one written this morning, which is otherwise the same one line.
@@ -327,78 +323,6 @@ def diary_key(entry: Diary | None) -> str:
     return "" if entry is None else f"{entry.id}@{entry.updated}"
 
 
-@dataclass(frozen=True)
-class DeltaPlan:
-    """What a delta says, and the versions it spoke for.
-
-    ``emitted`` and ``forgotten`` exist because the emitter is capped: a turn
-    that learns four things says three, and advancing the baseline to everything
-    active would make the fourth invisible for the rest of the conversation. Only
-    a version this delta actually emitted may be marked seen.
-    """
-
-    text: str
-    emitted: tuple[str, ...] = ()
-    forgotten: tuple[str, ...] = ()
-    diary_key: str = ""
-
-
-def plan_delta(
-    facts: Sequence[Fact],
-    known: Sequence[str] | None,
-    shown_ids: Sequence[str] | None = None,
-    today_entry: Diary | None = None,
-    known_diary: str | None = None,
-) -> DeltaPlan:
-    """The delta for this turn, and the versions it spoke for.
-
-    *shown_ids* are the claims the model has actually been shown. A tombstone is
-    only for one of those: "forget this claim" means nothing about a fact that was
-    never in the block, and a store full of ordinary unpinned facts would
-    otherwise answer every `Forget` with a correction nobody needed.
-
-    *today_entry* is the day the reviewer may have written since the block went
-    in. A diary is not a fact, so it is compared by its own key and emitted as one
-    line — the day the model was told about is not the day it is having.
-    """
-    if known is None:
-        return DeltaPlan("")
-    shown_versions = set(known)
-    pool = (
-        set(shown_ids)
-        if shown_ids is not None
-        else {id_of(key) for key in shown_versions}
-    )
-    tombstones = _tombstones(facts, pool)
-    tombstone_lines = {fact_id: _tombstone(fact_id, facts) for fact_id in tombstones}
-    lines: list[str] = []
-    today_line, next_diary_key = _diary_delta(today_entry, known_diary)
-    if today_line:
-        lines.append(today_line)
-    lines.extend(tombstone_lines.values())
-    entries = _delta_entries(facts, shown_versions, shown_ids)
-    lines.extend(line for _fact, line in entries)
-    plan = _fit_delta(lines, entries, tombstone_lines)
-    if today_line and today_line not in plan.text:
-        # It did not fit; leave the baseline alone so the next turn says it.
-        next_diary_key = known_diary or ""
-    return DeltaPlan(plan.text, plan.emitted, plan.forgotten, next_diary_key)
-
-
-def compose_delta(facts: Sequence[Fact], known: Sequence[str] | None) -> str:
-    """What the injected block has not said yet — changes *and* removals.
-
-    The block goes in once, so a fact learned at turn four is invisible at turn
-    five; that is the change half. The removal half matters just as much: a claim
-    the model was shown on the first turn stays in its context after `Forget`
-    retires it, so a delta that only lists additions leaves it relying on a
-    belief it just dropped. A baseline id with no active fact becomes a
-    tombstone. Empty when *known* is unknown: without a first turn there is no
-    diff, and showing everything would make the first turn pay twice.
-    """
-    return plan_delta(facts, known).text
-
-
 def id_of(key: str) -> str:
     """The id inside a `claim_key`. A kebab id never holds `@`, so the last one
     is the separator."""
@@ -436,6 +360,16 @@ def cut_lines(text: str, budget: int) -> str:
             break
         kept.append(line)
     return "\n".join(kept)
+
+
+def is_injectable_memory_text(text: str) -> bool:
+    """Whether *text* may be emitted into an injected memory block."""
+    return injection_reason(normalize_one_line(text)) is None
+
+
+def normalize_one_line(value: str) -> str:
+    """Collapse internal whitespace in *value* into single spaces."""
+    return " ".join(value.split())
 
 
 def _plural(count: int, noun: str) -> str:
@@ -516,121 +450,8 @@ def _diary_reference(entry: Diary) -> str:
     return f" [diary/{entry.id}.md, body {size} chars]"
 
 
-def _diary_delta(today_entry: Diary | None, known_diary: str | None) -> tuple[str, str]:
-    """The day's line for this delta, and the version to record afterwards.
-
-    A day the block showed and the store has since retired needs its own
-    tombstone: the model would otherwise keep relying on a page the user took
-    back. A day written or revised mid-session is a new version to announce.
-    """
-    if today_entry is not None and today_entry.is_active:
-        key = diary_key(today_entry)
-        if key != (known_diary or "") and _is_injectable(today_entry.claim):
-            return f"- Today ({today_entry.id}): {_one_line(today_entry.claim)}", key
-        return "", key
-    if known_diary:
-        day = known_diary.rsplit("@", 1)[0]
-        return f"- Forget the day {day}: it is no longer remembered.", ""
-    return "", known_diary or ""
-
-
-def _tombstones(facts: Sequence[Fact], shown_ids: set[str]) -> list[str]:
-    """Ids the block showed that no longer name an active fact."""
-    active_ids = {fact.id for fact in facts if fact.is_active}
-    return sorted(shown_ids - active_ids)
-
-
-def _delta_entries(
-    facts: Sequence[Fact],
-    known_versions: set[str],
-    shown_ids: Sequence[str] | None,
-) -> list[tuple[Fact, str]]:
-    """Facts worth a line this turn, newest first, as `(fact, line)`.
-
-    A fact is pending when the block has not seen this version of it, or when it
-    belongs in the core and the cap cut it — the second case is how a migrated
-    store larger than the core stays reachable. An ordinary unpinned fact is not
-    pending: it was never in the block, so re-stating it would turn every turn's
-    delta into a dump of the store.
-    """
-    delivered_ids = set(shown_ids) if shown_ids is not None else None
-    pending = [
-        fact
-        for fact in facts
-        if fact.is_active
-        and _is_injectable(fact.claim)
-        and (
-            claim_key(fact) not in known_versions
-            or (
-                delivered_ids is not None
-                and core_line(fact) is not None
-                and fact.id not in delivered_ids
-            )
-        )
-    ]
-    pending.sort(key=lambda fact: fact.updated, reverse=True)
-    return [(fact, f"- {_one_line(fact.claim)} [{fact.id}]") for fact in pending]
-
-
-def _fit_delta(
-    lines: list[str],
-    entries: list[tuple[Fact, str]],
-    tombstone_lines: dict[str, str],
-) -> DeltaPlan:
-    """The lines that fit, and the versions they actually spoke for.
-
-    A version counts as shown only when its line survives both caps: marking a
-    line emitted and then cutting it is how a fact goes missing for the rest of
-    a conversation. A tombstone is held to the same rule — the fourth `Forget` of
-    a turn waits for the next one rather than being dropped from the baseline
-    without ever being said.
-    """
-    kept = lines[:_DELTA_MAX_LINES]
-    if not kept:
-        return DeltaPlan("")
-    body = "\n".join(kept)
-    if len(body) > _DELTA_MAX_CHARS:
-        body = cut_lines(body, _DELTA_MAX_CHARS)
-    survived = set(body.splitlines())
-    emitted = tuple(claim_key(fact) for fact, line in entries if line in survived)
-    forgotten = tuple(
-        fact_id for fact_id, line in tombstone_lines.items() if line in survived
-    )
-    return DeltaPlan(f"{DELTA_OPEN}\n{body}\n{DELTA_CLOSE}", emitted, forgotten)
-
-
-def _tombstone(fact_id: str, facts: Sequence[Fact]) -> str:
-    """One line saying a claim the block showed must no longer be used.
-
-    The claim is quoted when the file is still there — a retired fact keeps its
-    text — so the model knows *which* belief to drop rather than only that an id
-    went away. A quoted claim that trips the instruction check is not quoted:
-    the tombstone must not become the injection channel it exists to correct.
-    """
-    for fact in facts:
-        if fact.id != fact_id:
-            continue
-        if not _is_injectable(fact.claim):
-            return f"- Forget {fact.id}: it is no longer remembered."
-        reason = f" ({fact.reason})" if fact.reason else ""
-        return f"- Forget this claim: {_one_line(fact.claim)} [{fact.id}]{reason}"
-    return f"- Forget {fact_id}: it is no longer remembered."
-
-
 def _is_injectable(text: str) -> bool:
-    """Whether *text* may be emitted into an injected block.
-
-    The tools refuse an instruction marker at write time; this is the read-side
-    half, so a hand-edited or migrated file cannot bypass that refusal. A line
-    that trips it is dropped rather than rewritten: the file keeps the evidence,
-    the prompt does not carry it.
-
-    The check runs on the collapsed form, because that is what the block emits.
-    A marker split across a line break is invisible to a scan of the raw text and
-    whole again after the collapse — the read-side form of the same evasion the
-    write side refuses with its one-line rule.
-    """
-    return injection_reason(_one_line(text)) is None
+    return is_injectable_memory_text(text)
 
 
 def _is_pinned_fact(fact: Fact) -> bool:

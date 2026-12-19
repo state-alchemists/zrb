@@ -1,6 +1,6 @@
 """The tone's model in a child process: one worker per detector, the deaths it
 is allowed, a session ending mid-load, and a worker that cannot start
-(ADR-0102)."""
+(ADR-0085)."""
 
 import asyncio
 import threading
@@ -57,7 +57,7 @@ async def test_a_worker_whose_child_died_is_started_again_beside_the_turn(
     it: the next clip starts another child through the same worker, which is
     what counts the deaths against `MAX_DEATHS`. That clip does not wait for the
     restart, which is a whole model load: the turn waits for its tone
-    (ADR-0102)."""
+    (ADR-0085)."""
     restarting = threading.Event()
     release = threading.Event()
     workers: list[DyingWorker] = []

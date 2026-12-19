@@ -344,29 +344,63 @@ def _walk_tree(
                 include_hidden,
                 (walk_parts, tail_parts),
             )
-        for filename in files:
-            entries_seen += 1
-            if entries_seen > MAX_GLOB_ENTRIES:
-                warning = (
-                    f"Glob search reached the {MAX_GLOB_ENTRIES}-entry limit; "
-                    "results may be incomplete."
-                )
-                return found_files, denied_count, warning
-            if time.monotonic() > deadline:
-                return found_files, denied_count, _glob_timeout_warning()
-            if not _is_glob_match((*walk_parts, filename), tail_parts):
-                continue
-            candidate = os.path.join(root, filename)
-            rel_path = os.path.relpath(candidate, abs_path)
-            if os.path.isdir(candidate) or _is_filtered_path(
-                rel_path, patterns_to_exclude, include_hidden
-            ):
-                continue
-            if not is_read_allowed(candidate, policy):
-                denied_count += 1
-                continue
-            found_files.append(rel_path)
+        entries_seen, denied_added, warning = _collect_dir_matches(
+            root=root,
+            files=files,
+            walk_parts=walk_parts,
+            tail_parts=tail_parts,
+            abs_path=abs_path,
+            patterns_to_exclude=patterns_to_exclude,
+            include_hidden=include_hidden,
+            policy=policy,
+            deadline=deadline,
+            entries_seen=entries_seen,
+            found_files=found_files,
+        )
+        denied_count += denied_added
+        if warning is not None:
+            return found_files, denied_count, warning
     return found_files, denied_count, None
+
+
+def _collect_dir_matches(
+    *,
+    root: str,
+    files: list[str],
+    walk_parts: tuple[str, ...],
+    tail_parts: tuple[str, ...],
+    abs_path: str,
+    patterns_to_exclude: list[str],
+    include_hidden: bool,
+    policy,
+    deadline: float,
+    entries_seen: int,
+    found_files: list[str],
+) -> tuple[int, int, str | None]:
+    denied_count = 0
+    for filename in files:
+        entries_seen += 1
+        if entries_seen > MAX_GLOB_ENTRIES:
+            warning = (
+                f"Glob search reached the {MAX_GLOB_ENTRIES}-entry limit; "
+                "results may be incomplete."
+            )
+            return entries_seen, denied_count, warning
+        if time.monotonic() > deadline:
+            return entries_seen, denied_count, _glob_timeout_warning()
+        if not _is_glob_match((*walk_parts, filename), tail_parts):
+            continue
+        candidate = os.path.join(root, filename)
+        rel_path = os.path.relpath(candidate, abs_path)
+        if os.path.isdir(candidate) or _is_filtered_path(
+            rel_path, patterns_to_exclude, include_hidden
+        ):
+            continue
+        if not is_read_allowed(candidate, policy):
+            denied_count += 1
+            continue
+        found_files.append(rel_path)
+    return entries_seen, denied_count, None
 
 
 def _get_walkable_dirs(

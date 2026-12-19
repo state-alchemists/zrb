@@ -343,7 +343,7 @@ def test_config_mixins_share_one_naming_convention():
     means reusable)."""
     mixins_dir = SRC / "config" / "mixins"
     offenders = []
-    for path in mixins_dir.glob("*.py"):
+    for path in mixins_dir.rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in tree.body:
             if isinstance(node, ast.ClassDef) and not node.name.endswith("Mixin"):

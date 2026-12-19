@@ -19,7 +19,7 @@ from zrb.llm.contracts.shared.usage_log.constants import (
 from zrb.util.string.name import get_conversation_key
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import RunUsage
+    from zrb.llm.contracts.types import RunUsage
 
 
 def record_to_dict(record: "UsageRecord") -> dict[str, object]:
@@ -89,7 +89,7 @@ class ContextComposition:
     composition copied onto them would describe a history that no longer exists.
 
     Tool definitions are not counted here. They are constant per configuration
-    and priced separately (ADR-0052), and folding them into a per-turn estimate
+    and priced separately (ADR-0055), and folding them into a per-turn estimate
     would make a fixed cost look like a moving one.
     """
 
@@ -169,12 +169,9 @@ class UsageRecord:
     cost: float | None
     # Which model call spent these tokens. A line without one reads back by kind.
     component: str = COMPONENT_MAIN
-    # Registered hook name when `component` is `hook_agent`, else empty. Rows
-    # written before this field existed carry "" as well, so a hook's rows add
-    # up to less than its component across a window that straddles the change.
+    # Registered hook name when `component` is `hook_agent`, else empty.
     hook: str = ""
-    # Registered sub-agent name when `component` is `subagent`, else empty, and
-    # blank on older rows for the same reason as `hook`.
+    # Registered sub-agent name when `component` is `subagent`, else empty.
     agent: str = ""
     # The turn this line belongs to: the same id on every round of one turn and
     # on the per-request rows underneath it (`request_log`).
@@ -209,7 +206,7 @@ class UsageRecord:
         """The conversation this run belongs to, stable across a rename.
 
         A conversation is renamed after its first message
-        (`bold-arch-1234` -> `bold-arch-1234-greetings`, ADR-0097), so the
+        (`bold-arch-1234` -> `bold-arch-1234-greetings`, ADR-0045), so the
         display name in `session` cannot identify it: the first turn's row
         would be filed under a name the session no longer answers to.
         `get_conversation_key` strips the topic slug a rename appends, which

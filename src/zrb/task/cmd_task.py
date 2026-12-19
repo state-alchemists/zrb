@@ -129,13 +129,13 @@ class CmdTask(BaseTask):
     async def _exec_action(self, ctx: AnyContext) -> CmdResult:
         """Run the command as a subprocess and return its captured output."""
         cmd_script = self._get_cmd_script(ctx)
-        ctx.log_debug(f"Script: {self.__get_multiline_repr(cmd_script)}")
+        ctx.log_debug(f"Script: {self._get_multiline_repr(cmd_script)}")
         shell = self._get_shell(ctx)
         ctx.log_debug(f"Shell: {shell}")
         shell_flag = self._get_shell_flag(ctx)
         cwd = self._get_cwd(ctx)
         ctx.log_debug(f"Working directory: {cwd}")
-        env_map = self.__get_env_map(ctx)
+        env_map = self._get_env_map(ctx)
         # DEBUG output ends up in bug reports, so mask credential values.
         ctx.log_debug(
             f"Environment map: {redact_env_map(env_map, CFG.SECRET_ENV_PATTERNS)}"
@@ -181,7 +181,7 @@ class CmdTask(BaseTask):
             for command, reason in unrecommended_commands.items():
                 ctx.log_warning(f"- {command}: {reason}")
 
-    def __get_env_map(self, ctx: AnyContext) -> dict[str, str]:
+    def _get_env_map(self, ctx: AnyContext) -> dict[str, str]:
         envs = {key: val for key, val in ctx.env.items()}
         # SSHPASS only for remote execution, so local commands never see it.
         remote_password = self._get_remote_execution_password(ctx)
@@ -244,15 +244,15 @@ class CmdTask(BaseTask):
     def _resolve_cmd_val(self, ctx: AnyContext, cmd_val: CmdVal) -> str:
         if isinstance(cmd_val, list):
             cmd_val_list = [
-                self.__resolve_single_cmd_val(ctx, single_cmd_val)
+                self._resolve_single_cmd_val(ctx, single_cmd_val)
                 for single_cmd_val in cmd_val
             ]
             return "\n".join(
                 [cmd_val for cmd_val in cmd_val_list if cmd_val is not None]
             )
-        return self.__resolve_single_cmd_val(ctx, cmd_val) or ""
+        return self._resolve_single_cmd_val(ctx, cmd_val) or ""
 
-    def __resolve_single_cmd_val(
+    def _resolve_single_cmd_val(
         self, ctx: AnyContext, single_cmd_val: SingleCmdVal
     ) -> str | None:
         if isinstance(single_cmd_val, AnyCmdVal):
@@ -263,7 +263,7 @@ class CmdTask(BaseTask):
             return single_cmd_val
         return None
 
-    def __get_multiline_repr(self, text: str) -> str:
+    def _get_multiline_repr(self, text: str) -> str:
         lines_repr: list[str] = []
         lines = text.split("\n")
         if len(lines) == 1:

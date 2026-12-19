@@ -19,7 +19,7 @@ from zrb.llm.capabilities.hook.contracts.interface import HookResult
 from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig, HookConfig
 from zrb.llm.capabilities.hook.contracts.types import HookEvent, HookType
 from zrb.llm.capabilities.prompt.memory_context import (
-    claims_in_the_core,
+    get_core_claims,
     note_claims_shown,
     shown_claim_ids,
 )
@@ -126,11 +126,11 @@ def recall_text(prompt: str) -> str:
         return ""
     if len(search.terms(prompt)) < _MIN_TERMS:
         return ""
-    shown = shown_claim_ids() | claims_in_the_core()
+    shown = shown_claim_ids() | get_core_claims()
     hits = [
         hit
         for hit in search.search(prompt, limit=search.DEFAULT_LIMIT)
-        if hit.id not in shown and search.is_about_the_subject(prompt, hit)
+        if hit.id not in shown and search.is_matching_subject(prompt, hit)
     ][:RECALL_LIMIT]
     lines = _fitted_lines(hits)
     if not lines:

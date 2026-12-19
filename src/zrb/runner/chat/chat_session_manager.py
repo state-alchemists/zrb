@@ -311,54 +311,6 @@ class ChatSessionManager:
         await self._release_session(session)
         return True
 
-    def _pop_evictable_sessions(self) -> list[ChatSession]:
-        """Unregister the idle sessions a new one makes room by: past the TTL, then oldest over the cap."""
-        now = time.monotonic()
-        evicted = [
-            session
-            for session in self._sessions.values()
-            if session.is_evictable()
-            and now - session.last_activity > self._session_idle_ttl_seconds
-        ]
-        remaining = len(self._sessions) - len(evicted)
-        if remaining >= self._max_sessions:
-            expiring = {session.session_id for session in evicted}
-            oldest_first = sorted(
-                (
-                    session
-                    for session in self._sessions.values()
-                    if session.is_evictable() and session.session_id not in expiring
-                ),
-                key=lambda session: session.last_activity,
-            )
-            evicted += oldest_first[: remaining - self._max_sessions + 1]
-        for session in evicted:
-            del self._sessions[session.session_id]
-        return evicted
-
-    async def _release_session(self, session: ChatSession) -> None:
-        """Cancel the session's run and release everything it owns; each step is isolated."""
-        session_id = session.session_id
-        task = session.task_coroutine
-        if task is not None:
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-        steps = (
-            lambda: agent_activity_registry.clear(session_id=session_id),
-            lambda: close_feature_sessions(session_id),
-            lambda: _clear_live_subagents(session_id),
-            lambda: _cancel_background_shells(session_id),
-            lambda: cleanup_session_uploads(session_id),
-        )
-        outcomes = await asyncio.gather(
-            *(_run_release_step(step) for step in steps), return_exceptions=True
-        )
-        for outcome in outcomes:
-            if isinstance(outcome, Exception):
-                CFG.LOGGER.warning(
-                    f"Session {session_id!r} cleanup failed: {outcome!r}"
-                )
-
     def get_messages(self, session_id: str) -> list[MessageListing]:
         session = self._sessions.get(session_id)
         session_name = session.session_name if session else session_id
@@ -489,6 +441,54 @@ class ChatSessionManager:
             )
             return {"handled": handled, "type": "approval"}
         return {"handled": False, "error": "No pending approvals"}
+
+    def _pop_evictable_sessions(self) -> list[ChatSession]:
+        """Unregister the idle sessions a new one makes room by: past the TTL, then oldest over the cap."""
+        now = time.monotonic()
+        evicted = [
+            session
+            for session in self._sessions.values()
+            if session.is_evictable()
+            and now - session.last_activity > self._session_idle_ttl_seconds
+        ]
+        remaining = len(self._sessions) - len(evicted)
+        if remaining >= self._max_sessions:
+            expiring = {session.session_id for session in evicted}
+            oldest_first = sorted(
+                (
+                    session
+                    for session in self._sessions.values()
+                    if session.is_evictable() and session.session_id not in expiring
+                ),
+                key=lambda session: session.last_activity,
+            )
+            evicted += oldest_first[: remaining - self._max_sessions + 1]
+        for session in evicted:
+            del self._sessions[session.session_id]
+        return evicted
+
+    async def _release_session(self, session: ChatSession) -> None:
+        """Cancel the session's run and release everything it owns; each step is isolated."""
+        session_id = session.session_id
+        task = session.task_coroutine
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        steps = (
+            lambda: agent_activity_registry.clear(session_id=session_id),
+            lambda: close_feature_sessions(session_id),
+            lambda: _clear_live_subagents(session_id),
+            lambda: _cancel_background_shells(session_id),
+            lambda: cleanup_session_uploads(session_id),
+        )
+        outcomes = await asyncio.gather(
+            *(_run_release_step(step) for step in steps), return_exceptions=True
+        )
+        for outcome in outcomes:
+            if isinstance(outcome, Exception):
+                CFG.LOGGER.warning(
+                    f"Session {session_id!r} cleanup failed: {outcome!r}"
+                )
 
     def _session_listing(self) -> list[SessionListing]:
         """History + active sessions as display dicts, most recent first."""

@@ -26,13 +26,9 @@ _LAYERS = {
     "presentation": 4,
 }
 
-# The one file that is depended on without being scored where it sits:
-# `agent/types.py` re-exports the pydantic-ai types the run loop hands around by
-# the names the framework gave them, so it is a facade rather than a module of
-# its own. Everything else is scored by its directory, `any_*.py` included: the
-# path says why a file at L4 is importable from L1, and the contracts a lower
-# layer must name live under `contracts/ui/` and `contracts/shared/`.
-_CONTRACT_PATHS = {"engine/agent/types.py"}
+# Every contract a lower layer imports lives under `contracts/`, so no path
+# outside it needs a layer exemption.
+_CONTRACT_PATHS: set[str] = set()
 
 # Path prefixes that sit below the layer of the package holding them. A floor
 # is a part of a package that the layers beneath it must be able to build with:

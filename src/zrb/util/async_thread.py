@@ -26,57 +26,64 @@ async def run_in_daemon(
     loop = asyncio.get_running_loop()
     result: asyncio.Future[_T] = loop.create_future()
 
-    def settle(setter: Callable[..., None], value: object) -> None:
-        if not result.done():
-            setter(value)
-
-    def succeed(value: object) -> None:
-        try:
-            loop.call_soon_threadsafe(settle, result.set_result, value)
-        except RuntimeError:
-            # The loop closed while the daemon call was still unwinding, so
-            # nobody will read this: let the result go where it landed.
-            _let_go(on_orphan, value)
-
-    def fail(error: BaseException) -> None:
-        try:
-            loop.call_soon_threadsafe(settle, result.set_exception, error)
-        except RuntimeError:
-            # No caller remains; *on_orphan* receives results, not failures.
-            return
-
-    def run() -> None:
-        try:
-            value = func(*args)
-        except BaseException as error:
-            fail(error)
-        else:
-            succeed(value)
-
-    threading.Thread(target=run, name=name, daemon=True).start()
+    threading.Thread(
+        target=_run_daemon_worker,
+        args=(func, args, loop, result, on_orphan),
+        name=name,
+        daemon=True,
+    ).start()
     try:
         # Shielding keeps cancellation from cancelling the thread's future.
         return await asyncio.shield(result)
     except asyncio.CancelledError:
-        result.add_done_callback(partial(_let_go_if_it_landed, on_orphan=on_orphan))
+        result.add_done_callback(
+            partial(_release_orphan_from_future, on_orphan=on_orphan)
+        )
         raise
 
 
-def _let_go(on_orphan: Callable[[_T], None] | None, value: object) -> None:
+def _run_daemon_worker(
+    func: Callable[..., _T],
+    args: tuple[object, ...],
+    loop: asyncio.AbstractEventLoop,
+    result: "asyncio.Future[_T]",
+    on_orphan: Callable[[_T], None] | None,
+) -> None:
+    try:
+        value = func(*args)
+    except BaseException as error:
+        try:
+            loop.call_soon_threadsafe(
+                _settle_future, result, result.set_exception, error
+            )
+        except RuntimeError:
+            return
+    else:
+        try:
+            loop.call_soon_threadsafe(_settle_future, result, result.set_result, value)
+        except RuntimeError:
+            _release_orphan(on_orphan, value)
+
+
+def _settle_future(
+    result: "asyncio.Future[_T]", setter: Callable[..., None], value: object
+) -> None:
+    if not result.done():
+        setter(value)
+
+
+def _release_orphan(on_orphan: Callable[[_T], None] | None, value: object) -> None:
     """Hand a value nobody is waiting for to *on_orphan*, when there is one."""
     if on_orphan is not None:
         on_orphan(cast("_T", value))
 
 
-def _let_go_if_it_landed(
+def _release_orphan_from_future(
     future: "asyncio.Future[_T]", on_orphan: Callable[[_T], None] | None
 ) -> None:
-    """Let go of what *future* holds, unless it holds a failure or nothing.
-
-    Reading the exception prevents an unhandled-failure report after cancellation.
-    """
+    """Release what *future* holds unless it was cancelled or failed."""
     if future.cancelled():
         return
     if future.exception() is not None:
         return
-    _let_go(on_orphan, future.result())
+    _release_orphan(on_orphan, future.result())

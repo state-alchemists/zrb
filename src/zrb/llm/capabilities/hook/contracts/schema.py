@@ -86,7 +86,7 @@ class AgentHookConfig:
         if fork is not None and output_type is not None:
             raise ValueError(
                 "A forked hook answers in text: an output type would change the "
-                "tool list the fork shares with the turn (ADR-0116)."
+                "tool list the fork shares with the turn (ADR-0042)."
             )
         self.system_prompt = system_prompt
         self.tools = tools if tools is not None else []

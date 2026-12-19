@@ -231,21 +231,6 @@ class FileScanNotes:
     grew: bool = False
 
 
-def _read_lines_within_limit(file_path: str) -> list[str] | None:
-    """The lines of *file_path*, or None if it is over `MAX_SEARCH_FILE_BYTES`.
-
-    Reads bytes, one past the limit, so a file that grew after it was measured is
-    noticed here instead of being read to its end; the lines are what
-    `open(..., "r")` would give (universal newlines).
-    """
-    with open(file_path, "rb") as f:
-        raw = f.read(MAX_SEARCH_FILE_BYTES + 1)
-    if len(raw) > MAX_SEARCH_FILE_BYTES:
-        return None
-    with io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8", errors="ignore") as text:
-        return text.readlines()
-
-
 def get_file_matches(
     file_path: str,
     pattern: re.Pattern,
@@ -269,10 +254,6 @@ def get_file_matches(
         return []
     notes = FileScanNotes() if notes is None else notes
 
-    def _truncate(s: str) -> str:
-        out, _ = truncate_text(s.rstrip(), _MAX_LINE_LENGTH, keep="head")
-        return out
-
     lines = _read_lines_within_limit(file_path)
     if lines is None:
         notes.grew = True
@@ -280,30 +261,17 @@ def get_file_matches(
     if any("\0" in line for line in lines):
         notes.binary = True
         return []
-    matches = []
+    matches: list[FileMatch] = []
     has_overflow = False
     for line_idx, line in enumerate(lines):
         if len(line) > MAX_REGEX_LINE_LENGTH:
             notes.windowed = True
-        if _has_match_in_line(pattern, line):
-            if len(matches) >= MAX_MATCHES_PER_FILE:
-                has_overflow = True
-                break
-            line_num = line_idx + 1
-            context_start = max(0, line_idx - context_lines)
-            context_end = min(len(lines), line_idx + context_lines + 1)
-
-            match_data = {
-                "line_number": line_num,
-                "line_content": _truncate(line),
-                "context_before": [
-                    _truncate(lines[j]) for j in range(context_start, line_idx)
-                ],
-                "context_after": [
-                    _truncate(lines[j]) for j in range(line_idx + 1, context_end)
-                ],
-            }
-            matches.append(match_data)
+        if not _has_match_in_line(pattern, line):
+            continue
+        if len(matches) >= MAX_MATCHES_PER_FILE:
+            has_overflow = True
+            break
+        matches.append(_build_file_match(lines, line_idx, context_lines))
 
     # Cap matches per file (head-keep) so one busy file can't dominate output.
     if has_overflow:
@@ -319,6 +287,41 @@ def get_file_matches(
             }
         )
     return matches
+
+
+def _read_lines_within_limit(file_path: str) -> list[str] | None:
+    """The lines of *file_path*, or None if it is over `MAX_SEARCH_FILE_BYTES`.
+
+    Reads bytes, one past the limit, so a file that grew after it was measured is
+    noticed here instead of being read to its end; the lines are what
+    `open(..., "r")` would give (universal newlines).
+    """
+    with open(file_path, "rb") as f:
+        raw = f.read(MAX_SEARCH_FILE_BYTES + 1)
+    if len(raw) > MAX_SEARCH_FILE_BYTES:
+        return None
+    with io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8", errors="ignore") as text:
+        return text.readlines()
+
+
+def _truncate_match_line(text: str) -> str:
+    out, _ = truncate_text(text.rstrip(), _MAX_LINE_LENGTH, keep="head")
+    return out
+
+
+def _build_file_match(lines: list[str], line_idx: int, context_lines: int) -> FileMatch:
+    context_start = max(0, line_idx - context_lines)
+    context_end = min(len(lines), line_idx + context_lines + 1)
+    return {
+        "line_number": line_idx + 1,
+        "line_content": _truncate_match_line(lines[line_idx]),
+        "context_before": [
+            _truncate_match_line(lines[j]) for j in range(context_start, line_idx)
+        ],
+        "context_after": [
+            _truncate_match_line(lines[j]) for j in range(line_idx + 1, context_end)
+        ],
+    }
 
 
 def _has_match_in_line(pattern: re.Pattern, line: str) -> bool:
@@ -382,7 +385,7 @@ def _is_searchable_file(file_path: str) -> bool:
         return b"\0" not in f.read(_BINARY_SNIFF_BYTES)
 
 
-def _relpath_or_abs(path: str, start: str) -> str:
+def _get_relative_or_abs_path(path: str, start: str) -> str:
     """`os.path.relpath`, falling back to the absolute path when *path* and
     *start* are on different Windows drives (`ValueError`) rather than
     crashing the whole search."""
@@ -559,7 +562,7 @@ def _search_with_ripgrep(
         if tally.is_output_full():
             warning = _OUTPUT_FULL_WARNING
             break
-        tally.scan(file_path, _relpath_or_abs(file_path, os.getcwd()))
+        tally.scan(file_path, _get_relative_or_abs_path(file_path, os.getcwd()))
     return _create_search_output(
         tally,
         searched_file_count=None,
@@ -611,7 +614,7 @@ def _search_with_os_walk(
                 continue
 
             file_path = os.path.join(root, filename)
-            rel_file_path = _relpath_or_abs(file_path, os.getcwd())
+            rel_file_path = _get_relative_or_abs_path(file_path, os.getcwd())
             if matches_any_pattern(rel_file_path, patterns_to_exclude):
                 continue
             if tally.is_output_full():

@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field, field_validator
 from zrb.llm.contracts.util.capabilities import model_capabilities
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import Model
+    from zrb.llm.contracts.types import Model
 
 logger = logging.getLogger(__name__)
 

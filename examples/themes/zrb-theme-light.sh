@@ -17,6 +17,7 @@
 zrb_theme_light() {
   # --- Frame & bars ---
   export ZRB_LLM_UI_STYLE_TITLE_BAR="#000000"
+  export ZRB_LLM_UI_STYLE_TITLE_BAR_BG="#e0e0e0"
   export ZRB_LLM_UI_STYLE_INFO_BAR="#000000"
   export ZRB_LLM_UI_STYLE_FRAME="#bbbbbb"
   export ZRB_LLM_UI_STYLE_FRAME_LABEL="#996600"
@@ -51,9 +52,17 @@ zrb_theme_light() {
   export ZRB_LLM_UI_STYLE_INFO_YOLO_OFF="ansigreen"
   export ZRB_LLM_UI_STYLE_INFO_PLAN_ON="ansiblue"
   export ZRB_LLM_UI_STYLE_INFO_PLAN_OFF="ansigreen"
+
+  # --- Markdown rendering ---
+  export ZRB_LLM_UI_STYLE_MARKDOWN_LINK="bold blue underline"
+  export ZRB_LLM_UI_STYLE_MARKDOWN_LINK_URL="italic blue underline"
+  export ZRB_LLM_UI_STYLE_MARKDOWN_H1="bold magenta"
+  export ZRB_LLM_UI_STYLE_MARKDOWN_CODE="bold #af005f"
 }
 
 # Auto-apply if sourced (not just for function definition)
-if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
+if [[ -n "${ZSH_EVAL_CONTEXT:-}" ]]; then
+  [[ "${ZSH_EVAL_CONTEXT}" == *:file ]] && zrb_theme_light
+elif [[ "${BASH_SOURCE[0]:-}" != "${0}" ]]; then
   zrb_theme_light
 fi

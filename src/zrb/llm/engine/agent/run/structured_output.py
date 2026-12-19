@@ -26,7 +26,7 @@ from zrb.llm.contracts.util.spoken_reply import (
 )
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import ModelMessage
+    from zrb.llm.contracts.types import ModelMessage
 
 
 def drop_rejected_output_calls(
@@ -48,7 +48,7 @@ def drop_rejected_output_calls(
     answer are left alone.
     """
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import ModelRequest, ModelResponse
+    from zrb.llm.contracts.types import ModelRequest, ModelResponse
 
     rejected = _call_ids_without_answer(messages, tool_name)
     if not rejected:
@@ -92,7 +92,7 @@ def flatten_output_tool_calls(
     tool calls from failing, while leaving every ordinary tool exchange intact.
     """
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import (
+    from zrb.llm.contracts.types import (
         ModelRequest,
         ModelResponse,
         TextPart,
@@ -158,7 +158,7 @@ def _flatten_response_parts(
 def _has_output_tool_parts(messages: list["ModelMessage"], tool_name: str) -> bool:
     """Whether *messages* contains any call or return for *tool_name*."""
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import ToolCallPart, ToolReturnPart
+    from zrb.llm.contracts.types import ToolCallPart, ToolReturnPart
 
     return any(
         isinstance(part, (ToolCallPart, ToolReturnPart))
@@ -180,7 +180,7 @@ def _call_ids_without_answer(
 ) -> "set[str]":
     """The output calls in *messages* that no return answered."""
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import ToolCallPart, ToolReturnPart
+    from zrb.llm.contracts.types import ToolCallPart, ToolReturnPart
 
     calls: set[str] = set()
     answered: set[str] = set()

@@ -37,7 +37,7 @@ from zrb.util.file_lock import FileLockTimeout, hold_file_lock
 from zrb.util.owner_only import makedirs_owner_only, tighten_once
 
 if TYPE_CHECKING:
-    from zrb.llm.engine.agent.types import ModelMessage
+    from zrb.llm.contracts.types import ModelMessage
 
 __all__ = [
     "ARCHIVE_DIR_NAME",
@@ -282,7 +282,7 @@ def _non_text_note(message: object) -> str:
 def _has_binary_content(part: object) -> bool:
     """Whether a part carries attachment bytes, directly or in its content list."""
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import FilePart
+    from zrb.llm.contracts.types import FilePart
 
     def is_binary(item: object) -> bool:
         return isinstance(item, FilePart) or isinstance(
@@ -300,7 +300,7 @@ def _has_binary_content(part: object) -> bool:
 def _role_label(message: object) -> str:
     """Who spoke: `User`, `Tool result`, `Assistant`, or the type name."""
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import (
+    from zrb.llm.contracts.types import (
         ModelRequest,
         ModelResponse,
         ToolReturnPart,

@@ -90,20 +90,11 @@ def send_queued_messages_now(
     if is_waiting_for_answer:
         return DeliveryReport(DeliveryOutcome.WAITING_ON_DIALOG, held=queue.qsize())
 
-    # A running `Shell` call is the one thing that can still keep the model
-    # from reading this message: the request that would carry it is assembled
-    # after the tool returns, and a long command returns when it is done. Ask
-    # the run's shells to step aside first. *move_shell* decides that
-    # separately from `may_interrupt`, because cutting is not interrupting: the
-    # command keeps running, and the cancel below must stay reserved for a
-    # caller that asked for it. Speech moves nothing by default.
-    wants_the_shell_out_of_the_way = may_interrupt if move_shell is None else move_shell
-    if (
-        wants_the_shell_out_of_the_way
-        and active_run_context is not None
-        and cut_signal is not None
-    ):
-        cut_signal.cut()
+    _cut_shell_if_requested(
+        active_run_context,
+        cut_signal,
+        should_move_shell=may_interrupt if move_shell is None else move_shell,
+    )
 
     delivered: "tuple[QueuedMessage, ...]" = ()
     stopped_with_entries_left = False
@@ -112,41 +103,14 @@ def send_queued_messages_now(
             queue, active_run_context, entries
         )
 
-    # Every message reached the live run (or the drain stopped on the last
-    # entry, which delivers everything and leaves nothing): the rest, if any,
-    # are entries the drain never reached, and wait for the next turn as they
-    # would have without the key.
-    if delivered and not stopped_with_entries_left:
-        return DeliveryReport(
-            DeliveryOutcome.DELIVERED_EARLY,
-            delivered_entries=delivered,
-            held=queue.qsize(),
-        )
-
-    # The run ended mid-drain and left entries behind: interrupting the turn
-    # lets the message loop pick the remainder up right away — the same
-    # fallback the no-live-run case uses, and the one the failed enqueue is
-    # itself the signal for. `FELL_BACK_TO_CANCEL` is reserved for the runs
-    # where the cancel was actually asked for.
-    if is_turn_running and may_interrupt:
-        cancel_turn()
-        return DeliveryReport(
-            DeliveryOutcome.FELL_BACK_TO_CANCEL,
-            delivered_entries=delivered,
-            held=queue.qsize(),
-        )
-
-    # Nothing left to interrupt, but some messages did reach the turn. Say so:
-    # reporting `NOTHING_MOVED` here would contradict the delivered count the
-    # caller renders.
-    if delivered:
-        return DeliveryReport(
-            DeliveryOutcome.DELIVERED_PARTIAL,
-            delivered_entries=delivered,
-            held=queue.qsize(),
-        )
-
-    return DeliveryReport(DeliveryOutcome.NOTHING_MOVED, held=queue.qsize())
+    return _build_delivery_report(
+        delivered=delivered,
+        stopped_with_entries_left=stopped_with_entries_left,
+        is_turn_running=is_turn_running,
+        may_interrupt=may_interrupt,
+        cancel_turn=cancel_turn,
+        held=queue.qsize(),
+    )
 
 
 def describe_delivery(report: DeliveryReport) -> str:
@@ -173,6 +137,47 @@ def describe_delivery(report: DeliveryReport) -> str:
     return "nothing was queued"
 
 
+def _cut_shell_if_requested(
+    active_run_context: object,
+    cut_signal: "ShellCutSignal | None",
+    *,
+    should_move_shell: bool,
+) -> None:
+    if should_move_shell and active_run_context is not None and cut_signal is not None:
+        cut_signal.cut()
+
+
+def _build_delivery_report(
+    *,
+    delivered: "tuple[QueuedMessage, ...]",
+    stopped_with_entries_left: bool,
+    is_turn_running: bool,
+    may_interrupt: bool,
+    cancel_turn: Callable[[], None],
+    held: int,
+) -> DeliveryReport:
+    if delivered and not stopped_with_entries_left:
+        return DeliveryReport(
+            DeliveryOutcome.DELIVERED_EARLY,
+            delivered_entries=delivered,
+            held=held,
+        )
+    if is_turn_running and may_interrupt:
+        cancel_turn()
+        return DeliveryReport(
+            DeliveryOutcome.FELL_BACK_TO_CANCEL,
+            delivered_entries=delivered,
+            held=held,
+        )
+    if delivered:
+        return DeliveryReport(
+            DeliveryOutcome.DELIVERED_PARTIAL,
+            delivered_entries=delivered,
+            held=held,
+        )
+    return DeliveryReport(DeliveryOutcome.NOTHING_MOVED, held=held)
+
+
 def _steer_entries(
     queue: MessageQueue, run_context: object, entries: "tuple[QueuedMessage, ...]"
 ) -> "tuple[tuple[QueuedMessage, ...], bool]":
@@ -189,7 +194,7 @@ def _steer_entries(
     where the entry leaves the queue, so the echo a caller redraws afterwards
     says what the model read rather than what was still waiting.
 
-    An `/exec` job is not steerable (ADR-0071) and is an ordering barrier: it
+    An `/exec` job is not steerable (ADR-0076) and is an ordering barrier: it
     stops the drain rather than being skipped. The queue is FIFO and the
     message loop drains it head-first, so steering a message past an `/exec`
     job would run that message before a command the user queued first — and a

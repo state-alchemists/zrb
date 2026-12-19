@@ -14,8 +14,8 @@ from zrb.llm.capabilities.tool_call.shell_call import is_sandbox_off
 from zrb.llm.contracts.util.tool_args import parse_tool_args
 
 if TYPE_CHECKING:
+    from zrb.llm.contracts.types import ToolCallPart
     from zrb.llm.contracts.ui.any_agent_output import AnyAgentOutput
-    from zrb.llm.engine.agent.types import ToolCallPart
 
 
 def auto_approve(  # noqa: C901 -- closure-inflated factory; radon score <= 4
@@ -36,7 +36,7 @@ def auto_approve(  # noqa: C901 -- closure-inflated factory; radon score <= 4
         next_handler: Callable[["AnyAgentOutput", "ToolCallPart"], Awaitable[Any]],
     ) -> Any:
         # lazy: zrb internal (heavy via transitive)
-        from zrb.llm.engine.agent.types import ToolApproved
+        from zrb.llm.contracts.types import ToolApproved
 
         if call.tool_name != tool_name:
             return await next_handler(ui, call)

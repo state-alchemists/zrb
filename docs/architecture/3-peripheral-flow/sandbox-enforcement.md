@@ -31,11 +31,11 @@ The sandbox limits which files a tool call can touch, even after the call was ap
 
 ### Principles
 
-1. **Off by default, and limiting reach rather than intent.** With the sandbox off, every tool behaves exactly as if it did not exist. With it on, it does not ask anyone anything; it only narrows where an already-allowed call can write and what it can read. → [ADR-0058](../../adr/adr-0058.md)
-2. **One policy, two layers.** A path check guards the in-process file tools, and an OS wrapper guards every subprocess. Each covers what the other cannot reach, and both read the same policy value, so they cannot drift apart. → [ADR-0058](../../adr/adr-0058.md)
-3. **A tool that does not say what it does is checked as a writer.** An untagged tool's capability is unknown, so its path arguments get the write check. An MCP tool works, but it cannot write outside the boundary. → [ADR-0054](../../adr/adr-0054.md)
-4. **Never a silent passthrough.** Where no OS mechanism exists, the policy either runs the command with a visible warning or refuses it. The same policy never quietly means less on one machine. → [ADR-0058](../../adr/adr-0058.md)
-5. **A denial is a message the model can act on.** A blocked call returns text that says what was refused and carries a `[SYSTEM SUGGESTION]`, so the model can pick another path. It cannot widen the boundary itself. → [ADR-0051](../../adr/adr-0051.md)
+1. **Off by default, and limiting reach rather than intent.** With the sandbox off, every tool behaves exactly as if it did not exist. With it on, it does not ask anyone anything; it only narrows where an already-allowed call can write and what it can read. → [ADR-0064](../../adr/adr-0064.md)
+2. **One policy, two layers.** A path check guards the in-process file tools, and an OS wrapper guards every subprocess. Each covers what the other cannot reach, and both read the same policy value, so they cannot drift apart. → [ADR-0064](../../adr/adr-0064.md)
+3. **A tool that does not say what it does is checked as a writer.** An untagged tool's capability is unknown, so its path arguments get the write check. An MCP tool works, but it cannot write outside the boundary. → [ADR-0053](../../adr/adr-0053.md)
+4. **Never a silent passthrough.** Where no OS mechanism exists, the policy either runs the command with a visible warning or refuses it. The same policy never quietly means less on one machine. → [ADR-0064](../../adr/adr-0064.md)
+5. **A denial is a message the model can act on.** A blocked call returns text that says what was refused and carries a `[SYSTEM SUGGESTION]`, so the model can pick another path. It cannot widen the boundary itself. → [ADR-0054](../../adr/adr-0054.md)
 
 ### Invariants
 
@@ -125,14 +125,14 @@ macOS unshares neither the network nor the process IDs. Linux keeps the network 
 | `dangerously_skip_sandbox` | `create_sandboxed_argv`, `sandbox_gate` | Shell tools only. Runs unwrapped with a note in the output. No tool policy auto-approves it, but yolo or an `allow` rule will |
 | Worktree tools | `src/zrb/llm/capabilities/tool/delegate/worktree.py` | Pass their own `git` argv through the same wrapper, no shell string involved |
 | Background shell | `src/zrb/llm/capabilities/tool/shell/background/registry.py` | Same wrapper as `Shell`, applied when the process starts |
-| Sub-agent, or a live session resumed later | the run context; `AuthoritySnapshot` | A child inherits the parent's policy. A continuation that starts after the parent's run ended gets it passed explicitly ([ADR-0062](../../adr/adr-0062.md)) |
+| Sub-agent, or a live session resumed later | the run context; `AuthoritySnapshot` | A child inherits the parent's policy. A continuation that starts after the parent's run ended gets it passed explicitly ([ADR-0067](../../adr/adr-0067.md)) |
 | Oversized tool results | `src/zrb/llm/engine/agent/spill.py` | The spill store checks its own directory with `check_read` and `check_write` |
 
 ### Change it here
 
 | To… | Open | Then run |
 | --- | --- | --- |
-| Change the policy fields or defaults | `src/zrb/llm/capabilities/sandbox/policy.py`, `src/zrb/config/mixins/llm_sandbox.py` | `test/llm/capabilities/sandbox/test_policy.py` |
+| Change the policy fields or defaults | `src/zrb/llm/capabilities/sandbox/policy.py`, `src/zrb/config/mixins/llm/sandbox.py` | `test/llm/capabilities/sandbox/test_policy.py` |
 | Change which arguments are checked | `src/zrb/llm/engine/agent/gates.py` | `test/llm/capabilities/sandbox/test_gate.py` |
 | Change the path comparison | `src/zrb/llm/capabilities/sandbox/fs_policy.py` | `test/llm/capabilities/sandbox/test_fs_policy.py` |
 | Change platform dispatch or the fallback | `src/zrb/llm/capabilities/sandbox/os_sandbox.py` | `test/llm/capabilities/sandbox/test_os_sandbox.py` |
@@ -143,6 +143,6 @@ macOS unshares neither the network nor the process IDs. Linux keeps the network 
 - [Tool Call & Approval](tool-call-approval.md) — the decision before a call reaches the sandbox
 - [Tools](../2-extension-surface/tools.md) — the execution checkpoint where `sandbox_gate` runs
 - [Sandbox](../../llm/sandbox.md) — configuring it, the user-facing guide
-- [ADR-0089](../../adr/adr-0089.md) — snapshots and rewind, the way to undo what an allowed call changed
+- [ADR-0044](../../adr/adr-0044.md) — snapshots and rewind, the way to undo what an allowed call changed
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > Sandbox Enforcement

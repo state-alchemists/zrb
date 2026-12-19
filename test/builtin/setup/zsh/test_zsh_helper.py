@@ -4,36 +4,36 @@ import os
 from unittest.mock import MagicMock, patch
 
 from zrb.builtin.setup.zsh.zsh_helper import (
-    check_inexist_omz_dir,
-    check_inexist_zinit_dir,
     get_install_zsh_cmd,
+    is_omz_dir_missing,
+    is_zinit_dir_missing,
 )
 
 
 def test_check_inexist_omz_dir_exists():
-    """Test check_inexist_omz_dir when ~/.oh-my-zsh exists."""
+    """Test is_omz_dir_missing when ~/.oh-my-zsh exists."""
     with patch.dict(os.environ, {"HOME": "/tmp"}):
         with patch("os.path.isdir", return_value=True):
             ctx = MagicMock()
-            result = check_inexist_omz_dir(ctx)
+            result = is_omz_dir_missing(ctx)
             assert result is False
 
 
 def test_check_inexist_omz_dir_not_exists():
-    """Test check_inexist_omz_dir when ~/.oh-my-zsh does not exist."""
+    """Test is_omz_dir_missing when ~/.oh-my-zsh does not exist."""
     with patch.dict(os.environ, {"HOME": "/tmp"}):
         with patch("os.path.isdir", return_value=False):
             ctx = MagicMock()
-            result = check_inexist_omz_dir(ctx)
+            result = is_omz_dir_missing(ctx)
             assert result is True
 
 
 def test_check_inexist_zinit_dir_exists_via_xdg_data_home():
-    """Test check_inexist_zinit_dir when $XDG_DATA_HOME/zinit/zinit.git exists."""
+    """Test is_zinit_dir_missing when $XDG_DATA_HOME/zinit/zinit.git exists."""
     with patch.dict(os.environ, {"XDG_DATA_HOME": os.path.join("/tmp", "data")}):
         with patch("os.path.isdir", return_value=True) as mock_isdir:
             ctx = MagicMock()
-            result = check_inexist_zinit_dir(ctx)
+            result = is_zinit_dir_missing(ctx)
             assert result is False
             mock_isdir.assert_called_once_with(
                 os.path.join("/tmp", "data", "zinit", "zinit.git")
@@ -41,11 +41,11 @@ def test_check_inexist_zinit_dir_exists_via_xdg_data_home():
 
 
 def test_check_inexist_zinit_dir_not_exists_default_path():
-    """Test check_inexist_zinit_dir falls back to ~/.local/share when unset."""
+    """Test is_zinit_dir_missing falls back to ~/.local/share when unset."""
     with patch.dict(os.environ, {"HOME": "/tmp"}, clear=True):
         with patch("os.path.isdir", return_value=False) as mock_isdir:
             ctx = MagicMock()
-            result = check_inexist_zinit_dir(ctx)
+            result = is_zinit_dir_missing(ctx)
             assert result is True
             mock_isdir.assert_called_once_with(
                 os.path.expanduser(

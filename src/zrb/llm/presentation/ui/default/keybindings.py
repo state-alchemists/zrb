@@ -29,6 +29,7 @@ from zrb.util.cli.style import remove_selection_style, stylize_error, stylize_mu
 if TYPE_CHECKING:
     from typing import Any
 
+    from prompt_toolkit.filters import Filter
     from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent
 
     from zrb.llm.presentation.ui.default.ui import UI
@@ -41,13 +42,12 @@ class UIKeybindings:
     def __init__(self, ui: "UI") -> None:
         self._ui = ui
 
-    def setup_app_keybindings(  # noqa: C901 -- closure-inflated factory; radon score <= 4
+    def setup_app_keybindings(
         self, app_keybindings: "KeyBindings", llm_task: "AnyTask"
     ):
         # lazy: heavy third-party
         from prompt_toolkit.application import get_app
-        from prompt_toolkit.filters import Condition, has_completions, has_selection
-        from prompt_toolkit.keys import Keys
+        from prompt_toolkit.filters import Condition
 
         ui = self._ui
 
@@ -55,19 +55,32 @@ class UIKeybindings:
             window = getattr(ui, "side_question_window", None)
             return window is not None and get_app().layout.has_focus(window)
 
-        side_question_focused = Condition(is_side_question_focused)
-
-        # A choice widget owns Enter/space/Up/Down while active; the handlers
-        # below apply when focus has moved to another pane, and the pane-local
-        # bindings wire the same actions into the input/output controls.
-        viewing_sub_agent = Condition(
-            lambda: getattr(ui, "viewing_agent_id", None) is not None
-        )
         active_choice = Condition(
             lambda: getattr(ui, "selection_part", None) is not None
             and ui.selection_part.has_active_choice()
         )
         no_active_choice = ~active_choice
+        viewing_sub_agent = Condition(
+            lambda: getattr(ui, "viewing_agent_id", None) is not None
+        )
+        side_question_focused = Condition(is_side_question_focused)
+
+        self._bind_choice_and_navigation_keys(
+            app_keybindings, active_choice, no_active_choice, viewing_sub_agent
+        )
+        self._bind_editing_and_clipboard_keys(
+            app_keybindings, no_active_choice, side_question_focused
+        )
+        self._bind_turn_control_keys(app_keybindings, llm_task, no_active_choice)
+
+    def _bind_choice_and_navigation_keys(
+        self,
+        app_keybindings: "KeyBindings",
+        active_choice: "Filter",
+        no_active_choice: "Filter",
+        viewing_sub_agent: "Filter",
+    ) -> None:
+        ui = self._ui
 
         @app_keybindings.add("up", filter=active_choice)
         def _(event):
@@ -85,11 +98,6 @@ class UIKeybindings:
         def _(event):
             self._handle_choice_toggle(event)
 
-        # Paging walks the transcript whatever pane holds the focus. The output
-        # pane binds the same keys for its own focus and the `/btw` panel pages
-        # itself; the choice panel binds neither, and a docked panel leaves
-        # the transcript visible, so without these two an active choice would
-        # freeze the transcript the user wants to read.
         @app_keybindings.add("pageup")
         def _(event):
             self._handle_page_output(event, -1)
@@ -98,12 +106,24 @@ class UIKeybindings:
         def _(event):
             self._handle_page_output(event, 1)
 
-        # Ctrl+K toggles focus between panes; the panes bind no Tab/Shift+Tab
-        # traversal (app/layout.py, app/keybinding.py), so Shift+Tab stays free
-        # for mode cycling.
         @app_keybindings.add("c-k", filter=no_active_choice)
         def _(event):
             self._handle_toggle_focus(event)
+
+        @app_keybindings.add("left", filter=viewing_sub_agent)
+        def _(event):
+            ui.exit_agent_view()
+
+    def _bind_editing_and_clipboard_keys(
+        self,
+        app_keybindings: "KeyBindings",
+        no_active_choice: "Filter",
+        side_question_focused: "Filter",
+    ) -> None:
+        # lazy: heavy third-party
+        from prompt_toolkit.keys import Keys
+
+        ui = self._ui
 
         @app_keybindings.add("c-c")
         @app_keybindings.add("escape", "c")
@@ -117,15 +137,11 @@ class UIKeybindings:
         @app_keybindings.add("c-v")
         @app_keybindings.add("escape", "v")
         def _(event):
-            # Capture clipboard synchronously: prompt_toolkit may recycle the
-            # event object before the async handler runs.
             clipboard = event.app.clipboard
             task = asyncio.create_task(self._handle_clipboard_paste(clipboard))
             ui.background_tasks.add(task)
             task.add_done_callback(ui.background_tasks.discard)
 
-        # Overrides prompt_toolkit's own paste binding, so a paste that is only
-        # file paths attaches the files instead of typing the paths.
         @app_keybindings.add(Keys.BracketedPaste)
         def _(event):
             self._handle_bracketed_paste(event)
@@ -134,20 +150,25 @@ class UIKeybindings:
         def _(event):
             self._handle_escape(event)
 
-        # While the `/btw` panel holds the focus, a typed character starts a
-        # message: the panel is a read-only answer view, so it forwards the text
-        # to the input. This is an application-level binding, not a key binding
-        # on the panel, so the exact bindings above and below (Enter, Ctrl+X,
-        # Ctrl+G) still win — and it is a catch-all, so characters outside ASCII
-        # reach it too.
         @app_keybindings.add(Keys.Any, filter=side_question_focused)
         def _(event):
             self._handle_side_question_typed(event)
 
-        @app_keybindings.add("left", filter=viewing_sub_agent)
+        @app_keybindings.add("c-j", filter=no_active_choice)
+        @app_keybindings.add("c-space", filter=no_active_choice)
         def _(event):
-            # Filtered so Left still moves the input cursor outside agent view.
-            ui.exit_agent_view()
+            event.current_buffer.insert_text("\n")
+
+    def _bind_turn_control_keys(
+        self,
+        app_keybindings: "KeyBindings",
+        llm_task: "AnyTask",
+        no_active_choice: "Filter",
+    ) -> None:
+        # lazy: heavy third-party
+        from prompt_toolkit.filters import has_completions, has_selection
+
+        ui = self._ui
 
         @app_keybindings.add("enter", filter=no_active_choice)
         def _(event):
@@ -157,25 +178,14 @@ class UIKeybindings:
         def _(event):
             ui.toggle_yolo()
 
-        # Ctrl+O toggles the collapsible block at (or just before) the output
-        # cursor. Unfiltered: `toggle_collapsible_block` itself routes to the
-        # viewed sub-agent's scope when one is shown.
         @app_keybindings.add("c-o")
         def _(event):
             ui.toggle_collapsible_block()
 
-        # Ctrl+X drops the queued message Up Arrow has recalled. The handler
-        # ignores the keypress when nothing is recalled, so it stays free for
-        # whatever else the terminal would do with it.
         @app_keybindings.add("c-x")
         def _(event):
             self._handle_delete_queued(event)
 
-        # Ctrl+G sends the queued messages into the running turn instead of
-        # waiting for it to end. An application binding outranks
-        # prompt_toolkit's own, so this takes the key from the default
-        # "cancel completion" binding — hence the completion and selection
-        # guards, which let those keep the key.
         @app_keybindings.add(
             "c-g",
             filter=no_active_choice & ~has_completions & ~has_selection,
@@ -183,24 +193,11 @@ class UIKeybindings:
         def _(event):
             self._handle_send_queued_now(event)
 
-        if CFG.IS_TERMUX:
-            # On Termux, Tab and Shift+Tab are indistinguishable (both byte 0x09),
-            # so Shift+Tab never arrives — bind plain Tab to mode cycling there.
-            @app_keybindings.add("tab", filter=no_active_choice & ~has_completions)
-            def _(event):
-                self._handle_cycle_mode(event)
+        mode_key = "tab" if CFG.IS_TERMUX else "s-tab"
 
-        else:
-            # Shift+Tab cycles normal → accept-edits → plan. Gated so completion
-            # menus and choice widgets keep their own back-tab navigation.
-            @app_keybindings.add("s-tab", filter=no_active_choice & ~has_completions)
-            def _(event):
-                self._handle_cycle_mode(event)
-
-        @app_keybindings.add("c-j", filter=no_active_choice)  # Ctrl+J / Ctrl+Enter
-        @app_keybindings.add("c-space", filter=no_active_choice)  # Ctrl+Space fallback
+        @app_keybindings.add(mode_key, filter=no_active_choice & ~has_completions)
         def _(event):
-            event.current_buffer.insert_text("\n")
+            self._handle_cycle_mode(event)
 
     def _handle_choice_cursor(self, event: Any, delta: int) -> None:
         self._ui.selection_part.move_choice_cursor(delta)
@@ -292,7 +289,7 @@ class UIKeybindings:
         img_bytes = await get_clipboard_image()
         if img_bytes is not None:
             # lazy: zrb internal (heavy via transitive)
-            from zrb.llm.engine.agent.types import BinaryContent
+            from zrb.llm.contracts.types import BinaryContent
 
             scaled = scale_image_bytes(img_bytes, media_type="image/png")
             if scaled.rejected is not None:
@@ -439,7 +436,7 @@ class UIKeybindings:
             event.app.layout.focus(ui.input_field)
             return
 
-        if self._handle_multiline(event):
+        if self._has_handled_multiline(event):
             return
 
         # A mid-turn command (`/btw`, stopping a recording) runs ahead of
@@ -463,7 +460,7 @@ class UIKeybindings:
     def _handle_cycle_mode(self, event: Any) -> None:
         self._ui.cycle_mode()
 
-    def _handle_multiline(self, event) -> bool:
+    def _has_handled_multiline(self, event) -> bool:
         """A trailing backslash with the cursor at the end becomes a newline."""
         buff = event.current_buffer
         text = buff.text

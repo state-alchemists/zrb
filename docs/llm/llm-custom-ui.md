@@ -373,7 +373,7 @@ Return `True` when consumed, `False` to let the next handler (and finally the LL
 | `record_tool_call_block(collapsed, full)` | Falls back to `append_to_output(collapsed, end="", kind="tool_call")` | Print a tool-call/result line that a toggle-capable UI can later expand in place |
 | `mark_thinking_block_start()` | No-op | Record where a live thinking block begins, so it can be collapsed once it ends |
 | `collapse_thinking_block(collapsed, full)` | No-op | Collapse the block opened by `mark_thinking_block_start()`; the thinking text still reaches the UI via the normal `append_to_output` stream |
-| `send_queued_messages_now()` | `BaseUI` and `MultiUI` run the ladder; a UI with no queue reports `NOTHING_MOVED` | Deliver the queued messages into the running turn on demand — the default TUI's `Ctrl+G`. Returns a `DeliveryReport` from `zrb.llm.presentation.ui.base.queue_delivery` (`DELIVERED_EARLY`, `DELIVERED_PARTIAL`, `FELL_BACK_TO_CANCEL`, `WAITING_ON_DIALOG` or `NOTHING_MOVED`, plus how many messages moved); the ladder waits while a dialog owns the input, else steers into the live run, else interrupts the turn. It takes *everything* queued, since the user asked: no edit hold, no grace. See [ADR-0071](../adr/adr-0071.md). Reached as `ui.input.send_queued_messages_now` |
+| `send_queued_messages_now()` | `BaseUI` and `MultiUI` run the ladder; a UI with no queue reports `NOTHING_MOVED` | Deliver the queued messages into the running turn on demand — the default TUI's `Ctrl+G`. Returns a `DeliveryReport` from `zrb.llm.presentation.ui.base.queue_delivery` (`DELIVERED_EARLY`, `DELIVERED_PARTIAL`, `FELL_BACK_TO_CANCEL`, `WAITING_ON_DIALOG` or `NOTHING_MOVED`, plus how many messages moved); the ladder waits while a dialog owns the input, else steers into the live run, else interrupts the turn. It takes *everything* queued, since the user asked: no edit hold, no grace. See [ADR-0076](../adr/adr-0076.md). Reached as `ui.input.send_queued_messages_now` |
 | `submit_message(text, source=KEYBOARD_INPUT)` / `submit_user_message(task, text, source=KEYBOARD_INPUT)` | Queues the text for the next turn | Feed a message in from your backend. It always joins the queue and stays editable there; a turn that is already running takes it at its next checkpoint, once it is neither being edited nor inside its one-second grace. `source` is the turn's [input provenance](#input-provenance) |
 | `submit_message_now(text, source=None, may_interrupt=True)` | Submits, then asks the ladder for the ready entries | Submit and hand the message to the running turn at its earliest safe model request — hands-free speech's path, which passes `may_interrupt=False` so a spoken message never stops work. It skips the grace for *its own* new entry only: a message being edited, or another draft inside its grace, still waits. `Ctrl+G` is the only caller that drains everything |
 | `deliver_queued_messages_early()` | `BaseUI` and `MultiUI` run the ladder; any other UI reports `NOTHING_MOVED` | The checkpoint's own call: the run loop asks the UI at each checkpoint to deliver the ready entries, interrupting nothing. A backend that keeps a queue of its own overrides it to get mid-turn delivery without a key press. Reached as `ui.input.deliver_queued_messages_early` |
@@ -467,6 +467,10 @@ Both parts are ordinary classes with no `__init__` and no state of their own bey
 The rule the split enforces, by test: **every abstract member of a role has an inert default here, except the five a host must write** — `append_to_output`, `stream_to_parent`, `ask_user`, `run_interactive_command` and `ask_user_choice`. Add a twelfth member to `AnyUIInput` without a default and `test_every_role_member_has_an_inert_default_unless_the_host_must_write_it` fails with its name, instead of the first UI that keeps no state raising `AttributeError` at the moment it is asked.
 
 
+### Example: WebSocketUI
+
+A `BaseUI` subclass gives full control over message transport and lifecycle. Here is a minimal WebSocket backend:
+
 ```python
 import asyncio
 import json
@@ -540,8 +544,6 @@ async def handle_connection(websocket):
         ctx=...,  # Your context
         llm_task=llm_chat,
         history_manager=...,  # Your history manager
-        # In zrb 3.x, per-field kwargs like `yolo_xcom_key`/`assistant_name`
-        # were folded into a single `ui_config` object.
         ui_config=UIConfig(yolo_xcom_key="yolo", assistant_name="AI"),
     )
     await ui.run_async()

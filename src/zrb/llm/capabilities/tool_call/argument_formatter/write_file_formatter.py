@@ -21,8 +21,8 @@ from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
 from zrb.llm.contracts.util.tool_args import parse_tool_args
 
 if TYPE_CHECKING:
+    from zrb.llm.contracts.types import ToolCallPart
     from zrb.llm.contracts.ui.any_agent_output import AnyAgentOutput
-    from zrb.llm.engine.agent.types import ToolCallPart
 
 
 async def write_file_formatter(

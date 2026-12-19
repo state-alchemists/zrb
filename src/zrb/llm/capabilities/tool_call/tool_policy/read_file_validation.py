@@ -14,8 +14,8 @@ from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
 from zrb.llm.contracts.util.tool_args import parse_tool_args
 
 if TYPE_CHECKING:
+    from zrb.llm.contracts.types import ToolCallPart
     from zrb.llm.contracts.ui.any_agent_output import AnyAgentOutput
-    from zrb.llm.engine.agent.types import ToolCallPart
 
 
 async def read_file_validation_policy(
@@ -25,7 +25,7 @@ async def read_file_validation_policy(
 ) -> Any:
     """Deny a `Read` call whose file does not exist."""
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.engine.agent.types import ToolDenied
+    from zrb.llm.contracts.types import ToolDenied
 
     if call.tool_name != "Read":
         return await next_handler(ui, call)
