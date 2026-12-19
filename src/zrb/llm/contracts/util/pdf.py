@@ -22,7 +22,7 @@ def extract_pdf_text(path: str) -> str | None:
 
     try:
         with pdfplumber.open(path) as pdf:
-            texts = [p.extract_text() for p in pdf.pages if p.extract_text()]
+            texts = [t for p in pdf.pages if (t := p.extract_text())]
             return "\n".join(texts) if texts else ""
     except Exception:
         return None

@@ -1,0 +1,102 @@
+"""`Grep` reads only what it can usefully search, and stops when it has enough."""
+
+import os
+import re
+from unittest.mock import patch
+
+from zrb.llm.capabilities.tool.file import search as search_mod
+from zrb.llm.capabilities.tool.file.search import (
+    MAX_MATCHES_PER_FILE,
+    get_file_matches,
+    search_files,
+)
+
+
+def _no_ripgrep():
+    return patch(
+        "zrb.llm.capabilities.tool.file.search.shutil.which", return_value=None
+    )
+
+
+def test_a_binary_file_is_not_searched(tmp_path):
+    binary = tmp_path / "blob.bin"
+    binary.write_bytes(b"needle\0\x01\x02 needle")
+
+    assert get_file_matches(str(binary), re.compile("needle")) == []
+
+
+def test_an_oversized_file_is_skipped_unread(tmp_path):
+    big = tmp_path / "big.txt"
+    big.write_text("needle\n")
+
+    with patch.object(search_mod, "MAX_SEARCH_FILE_BYTES", 3):
+        assert get_file_matches(str(big), re.compile("needle")) == []
+
+
+def test_a_fifo_is_skipped_instead_of_blocking(tmp_path):
+    fifo = tmp_path / "pipe"
+    os.mkfifo(fifo)
+
+    assert get_file_matches(str(fifo), re.compile("needle")) == []
+
+
+def test_matching_stops_at_the_per_file_cap(tmp_path):
+    busy = tmp_path / "busy.txt"
+    busy.write_text("needle\n" * (MAX_MATCHES_PER_FILE * 5))
+
+    matches = get_file_matches(str(busy), re.compile("needle"))
+
+    assert len(matches) == MAX_MATCHES_PER_FILE + 1
+    assert matches[-1]["line_number"] == 0
+    assert "TRUNCATED" in matches[-1]["line_content"]
+
+
+def test_a_very_long_line_is_matched_on_its_head_only(tmp_path):
+    minified = tmp_path / "min.js"
+    minified.write_text("x" * (search_mod.MAX_REGEX_LINE_LENGTH + 10) + "needle\n")
+
+    assert get_file_matches(str(minified), re.compile("needle")) == []
+
+
+def test_ripgrep_results_stop_when_the_output_budget_is_full(tmp_path):
+    """Files past the budget would only be truncated, so they are not read."""
+    for i in range(30):
+        (tmp_path / f"f{i:02}.txt").write_text("needle\n")
+    scanned: list[str] = []
+    real_get_file_matches = search_mod.get_file_matches
+
+    def counting_get_file_matches(file_path, *args, **kwargs):
+        scanned.append(file_path)
+        return real_get_file_matches(file_path, *args, **kwargs)
+
+    with (
+        patch("zrb.llm.capabilities.tool.file.search.CFG") as cfg,
+        patch.object(search_mod, "get_file_matches", counting_get_file_matches),
+    ):
+        cfg.LLM_MAX_OUTPUT_CHARS = 50
+        result = search_files("needle", path=str(tmp_path))
+
+    assert len(scanned) < 30
+    assert "output budget" in str(result["warning"])
+
+
+def test_os_walk_results_stop_when_the_output_budget_is_full(tmp_path):
+    for i in range(30):
+        (tmp_path / f"f{i:02}.txt").write_text("needle\n")
+
+    with _no_ripgrep(), patch("zrb.llm.capabilities.tool.file.search.CFG") as cfg:
+        cfg.LLM_MAX_OUTPUT_CHARS = 50
+        result = search_files("needle", path=str(tmp_path))
+
+    assert "output budget" in str(result["warning"])
+
+
+def test_ripgrep_scan_honours_the_timeout(tmp_path):
+    for i in range(5):
+        (tmp_path / f"f{i}.txt").write_text("needle\n")
+    # ripgrep itself runs outside the patched clock; the scan loop sees it expire.
+    with patch("zrb.llm.capabilities.tool.file.search.time.time") as clock:
+        clock.side_effect = [0.0] + [1000.0] * 50
+        result = search_files("needle", path=str(tmp_path), timeout=5.0)
+
+    assert "timed out" in str(result["warning"])

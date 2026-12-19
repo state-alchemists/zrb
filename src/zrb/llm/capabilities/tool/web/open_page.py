@@ -25,6 +25,7 @@ from zrb.llm.capabilities.tool.web.url_guard import (
     get_pinned_web_page_response,
     get_web_page_response,
     install_request_guard,
+    refuse_oversized_web_body,
     refuse_unsafe_web_url,
     resolve_proxy_addresses,
 )
@@ -130,6 +131,8 @@ def convert_html_to_markdown(html_text: str) -> str:
 
 # 408 and 429 ask the client to come back later; every other 4xx is a verdict.
 _RETRYABLE_CLIENT_ERRORS = (408, 429)
+# Links are navigation aids; a link farm must not flood the tool result.
+MAX_LINKS_ON_PAGE = 200
 
 
 def _get_fetch_failure_hint(error: Exception) -> str:
@@ -214,18 +217,23 @@ async def _get_page_via_browser(url: str, user_agent: str) -> tuple:
             if response and "application/pdf" in (
                 response.headers.get("content-type", "").lower()
             ):
+                refuse_oversized_web_body(response.headers.get("content-length"))
                 data = await response.body()
+                refuse_oversized_web_body(len(data))
                 text = await run_blocking(
                     _extract_pdf_text, data, timeout=LOCAL_PROCESSING_TIMEOUT_SECONDS
                 )
                 return text, [], True
+            if response:
+                refuse_oversized_web_body(response.headers.get("content-length"))
             content = await page.content()
+            refuse_oversized_web_body(len(content.encode("utf-8", errors="ignore")))
             links = await page.eval_on_selector_all(
                 "a[href]",
                 "(elements, baseUrl) => elements.map(el => { const href = el.getAttribute('href'); if (!href || href.startsWith('#')) return null; try { return new URL(href, baseUrl).href; } catch (e) { return null; } }).filter(href => href !== null)",
                 url,
             )
-            return content, links, False
+            return content, _cap_links(links), False
     finally:
         if browser is not None:
             await browser.close()
@@ -261,12 +269,19 @@ def _extract_page_content(url: str, response: requests.Response) -> tuple:
         # which garbles UTF-8 pages declaring their charset only in `<meta>`.
         response.encoding = response.apparent_encoding
     soup = BeautifulSoup(response.text, "html.parser")
-    links = [
-        urljoin(final_url, str(a["href"]))
-        for a in soup.find_all("a", href=True)
-        if not str(a["href"]).startswith("#")
-    ]
+    links = _cap_links(
+        [
+            urljoin(final_url, str(a["href"]))
+            for a in soup.find_all("a", href=True)
+            if not str(a["href"]).startswith("#")
+        ]
+    )
     return response.text, links, False
+
+
+def _cap_links(links: list[str]) -> list[str]:
+    """Drop repeated links, keeping page order, and keep at most `MAX_LINKS_ON_PAGE`."""
+    return list(dict.fromkeys(links))[:MAX_LINKS_ON_PAGE]
 
 
 def _get_response_url(response: requests.Response, fallback_url: str) -> str:

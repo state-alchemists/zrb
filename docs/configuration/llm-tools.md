@@ -70,6 +70,8 @@ Every redirect hop is re-checked the same way, because a public URL can bounce a
 
 By default `WebFetch` does not launch Chromium: its public-only path uses IP-pinned plain HTTP, resolving each hop once and pinning the connection to the validated address (while keeping the `Host` header and TLS SNI/certificate verification bound to the URL's hostname, and validating and pinning every redirect hop again). That eliminates DNS-rebinding windows without browser overhead, and connects directly without honoring an HTTP proxy in the environment. When `ZRB_LLM_WEB_ALLOW_PRIVATE_HOSTS=on`, private destinations are explicitly permitted and `WebFetch` uses headless Playwright Chromium for JavaScript-rendered pages (falling back to plain HTTP if browser fetch fails): Chromium is routed through `PinnedProxy` (a loopback CONNECT proxy that resolves targets itself so Chromium's own resolver never decides the destination), backed by the per-request `page.route` guard as a second layer.
 
+`WebFetch` bounds what it reads. A body (HTML, PDF or browser page) is streamed and refused past 10 MB, counting decoded bytes, and refused when the read outlasts `ZRB_LLM_WEB_HTTP_TIMEOUT`. `links_on_page` lists at most 200 distinct links, in page order.
+
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `ZRB_LLM_WEB_ALLOW_PRIVATE_HOSTS` | Allow `WebFetch` to open a host that resolves to a loopback, private, link-local, multicast, reserved or unspecified address. Off reaches public hosts only; on suits a deployment that fetches from `localhost` or an intranet host. | `off` |

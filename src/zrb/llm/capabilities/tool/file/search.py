@@ -6,9 +6,11 @@ here. Finding files by name is `Glob`'s job, and reading a range of one is `Read
 """
 
 import fnmatch
+import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import time
 from typing import Annotated, TypedDict
@@ -17,10 +19,7 @@ from pydantic import Field
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission import Capability, tag
-from zrb.llm.capabilities.sandbox import (
-    get_effective_sandbox_policy,
-    is_read_allowed,
-)
+from zrb.llm.capabilities.sandbox import get_effective_sandbox_policy, is_read_allowed
 from zrb.llm.capabilities.tool.file.listing import DEFAULT_EXCLUDED_PATTERNS
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
 from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
@@ -29,6 +28,17 @@ from zrb.util.truncate import truncate_items, truncate_text
 
 # Per-line snippet cap in search output (a single matched/context line).
 _MAX_LINE_LENGTH = 1000
+# A file larger than this is skipped (Read caps a file at the same size).
+MAX_SEARCH_FILE_BYTES = 10 * 1024 * 1024
+# Leading bytes inspected for a NUL, which marks a binary file.
+_BINARY_SNIFF_BYTES = 8192
+# Longer lines are matched on their head only: Python's backtracking regex
+# engine has no timeout, and one minified line would otherwise dominate the run.
+MAX_REGEX_LINE_LENGTH = 16 * 1024
+_OUTPUT_FULL_WARNING = (
+    "Stopped scanning: the matches found so far fill the output budget, so "
+    "more files may match. Narrow the pattern, path or file_pattern."
+)
 # Head-keep cap on the number of matches reported for one file.
 MAX_MATCHES_PER_FILE = 100
 
@@ -84,7 +94,7 @@ def search_files(
     """
     Searches file *contents* for a regular expression (to find files by name,
     use Glob). Results include line numbers and context; lines are truncated at
-    1000 chars.
+    1000 chars. Binary files and files over 10 MB are skipped.
 
     No matches rules out the pattern, not the behavior. Before reporting that
     something is absent — or that a removal is complete — say which pattern and
@@ -118,6 +128,7 @@ def search_files(
         files_only=files_only,
         patterns_to_exclude=patterns_to_exclude,
         timeout=timeout,
+        start_time=start_time,
     )
     if rg_result is not None:
         return rg_result
@@ -146,6 +157,15 @@ class _SearchTally:
         self.file_match_count = 0
         self.skipped_count = 0
         self.denied_count = 0
+        self._output_chars = 0
+
+    def is_output_full(self) -> bool:
+        """Whether the entries already overflow the output budget.
+
+        Later files could only be cut by `_truncate_file_results`, so scanning
+        them is wasted work. Two entries are kept so truncation has a head.
+        """
+        return len(self.entries) >= 2 and self._output_chars > CFG.LLM_MAX_OUTPUT_CHARS
 
     def scan(self, file_path: str, rel_file_path: str) -> None:
         """Record *file_path*'s matches; an unreadable file counts as skipped."""
@@ -168,11 +188,13 @@ class _SearchTally:
         self.file_match_count += 1
         # The per-file truncation marker has line_number 0.
         self.match_count += sum(1 for m in matches if m["line_number"] > 0)
-        self.entries.append(
+        entry: SearchEntry = (
             rel_file_path
             if self._files_only
             else {"file": rel_file_path, "matches": matches}
         )
+        self.entries.append(entry)
+        self._output_chars += len(json.dumps(entry, default=str))
 
 
 def get_file_matches(
@@ -180,7 +202,14 @@ def get_file_matches(
     pattern: re.Pattern,
     context_lines: int = 2,
 ) -> list[FileMatch]:
-    """Search for regex matches in a file with context."""
+    """Search for regex matches in a file with context.
+
+    Directories, devices, binary files and files over `MAX_SEARCH_FILE_BYTES`
+    have no matches to report and are skipped unread. Reading stops at the
+    first match past `MAX_MATCHES_PER_FILE`.
+    """
+    if not _is_searchable_file(file_path):
+        return []
 
     def _truncate(s: str) -> str:
         out, _ = truncate_text(s.rstrip(), _MAX_LINE_LENGTH, keep="head")
@@ -189,8 +218,12 @@ def get_file_matches(
     with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
         lines = f.readlines()
     matches = []
+    has_overflow = False
     for line_idx, line in enumerate(lines):
-        if pattern.search(line):
+        if pattern.search(line[:MAX_REGEX_LINE_LENGTH]):
+            if len(matches) >= MAX_MATCHES_PER_FILE:
+                has_overflow = True
+                break
             line_num = line_idx + 1
             context_start = max(0, line_idx - context_lines)
             context_end = min(len(lines), line_idx + context_lines + 1)
@@ -208,23 +241,34 @@ def get_file_matches(
             matches.append(match_data)
 
     # Cap matches per file (head-keep) so one busy file can't dominate output.
-    if len(matches) > MAX_MATCHES_PER_FILE:
-        omitted = len(matches) - MAX_MATCHES_PER_FILE
-        kept = matches[:MAX_MATCHES_PER_FILE]
-        kept.append(
+    if has_overflow:
+        matches.append(
             {
                 "line_number": 0,
                 "line_content": (
-                    f"[TRUNCATED {omitted} matches in this file. Showing first "
+                    "[TRUNCATED further matches in this file. Showing first "
                     f"{MAX_MATCHES_PER_FILE}.]"
                 ),
                 "context_before": [],
                 "context_after": [],
             }
         )
-        return kept
-
     return matches
+
+
+def _is_searchable_file(file_path: str) -> bool:
+    """Whether *file_path* is a regular, text-looking file small enough to scan."""
+    file_stat = os.stat(file_path)
+    if not stat.S_ISREG(file_stat.st_mode):
+        return False
+    if file_stat.st_size > MAX_SEARCH_FILE_BYTES:
+        CFG.LOGGER.debug(
+            f"file_search: skipped oversized file {file_path} "
+            f"({file_stat.st_size} bytes)"
+        )
+        return False
+    with open(file_path, "rb") as f:
+        return b"\0" not in f.read(_BINARY_SNIFF_BYTES)
 
 
 def _relpath_or_abs(path: str, start: str) -> str:
@@ -345,6 +389,7 @@ def _search_with_ripgrep(
     files_only: bool,
     patterns_to_exclude: list[str],
     timeout: float,
+    start_time: float,
 ) -> "dict[str, object] | None":
     """Use ripgrep to find matching files, then extract matches via Python. Returns None on failure."""
     if not shutil.which("rg"):
@@ -369,7 +414,16 @@ def _search_with_ripgrep(
 
     matching_files = [f.strip() for f in proc.stdout.splitlines() if f.strip()]
     tally = _SearchTally(pattern, context_lines, files_only)
+    warning: str | None = None
     for file_path in matching_files:
+        # Each file is re-read and re-matched in Python, so the walk needs the
+        # same deadline and budget as the os.walk fallback.
+        if time.time() - start_time > timeout:
+            warning = f"Search timed out after {timeout} seconds."
+            break
+        if tally.is_output_full():
+            warning = _OUTPUT_FULL_WARNING
+            break
         tally.scan(file_path, _relpath_or_abs(file_path, os.getcwd()))
     return _create_search_output(
         tally,
@@ -377,7 +431,17 @@ def _search_with_ripgrep(
         regex=regex,
         path=abs_path,
         files_only=files_only,
+        warning=warning,
     )
+
+
+def _is_search_candidate(
+    filename: str, file_pattern: str, patterns_to_exclude: list[str]
+) -> bool:
+    """Whether a file of this name is searched: visible, not excluded, in *file_pattern*."""
+    if filename.startswith(".") or matches_any_pattern(filename, patterns_to_exclude):
+        return False
+    return not file_pattern or fnmatch.fnmatch(filename, file_pattern)
 
 
 def _search_with_os_walk(
@@ -408,19 +472,20 @@ def _search_with_os_walk(
             if time.time() - start_time > timeout:
                 warning = f"Search timed out after {timeout} seconds."
                 break
-            if filename.startswith("."):
-                continue
-            if matches_any_pattern(filename, patterns_to_exclude):
-                continue
-            if file_pattern and not fnmatch.fnmatch(filename, file_pattern):
+            if not _is_search_candidate(filename, file_pattern, patterns_to_exclude):
                 continue
 
             file_path = os.path.join(root, filename)
             rel_file_path = _relpath_or_abs(file_path, os.getcwd())
             if matches_any_pattern(rel_file_path, patterns_to_exclude):
                 continue
+            if tally.is_output_full():
+                warning = _OUTPUT_FULL_WARNING
+                break
             searched_file_count += 1
             tally.scan(file_path, rel_file_path)
+        if warning:
+            break
 
     return _create_search_output(
         tally,
