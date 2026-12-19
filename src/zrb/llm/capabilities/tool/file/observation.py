@@ -13,6 +13,7 @@ import asyncio
 import hashlib
 import os
 import re
+import stat
 import tempfile
 from collections import OrderedDict, defaultdict
 from collections.abc import Callable
@@ -23,6 +24,9 @@ from zrb.llm.contracts.shared.agent_state import get_current_agent_run_scope
 _BucketT = TypeVar("_BucketT")
 
 MAX_OBSERVED_SCOPES = 256
+
+# The largest file Write and Edit load whole, as `Read` and `AnalyzeCode` do.
+MAX_TEXT_FILE_BYTES = 10 * 1024 * 1024
 
 # run_scope -> {abs_path: content_hash}, least-recently-used scope first.
 _observed: OrderedDict[str, dict[str, str]] = OrderedDict()
@@ -87,8 +91,44 @@ def record_listed(root_abs_path: str, shown_paths: list[str]) -> None:
     _bucket(_listed_dirs, scope, dict)[root_abs_path] = snapshot
 
 
+def check_loadable_file(abs_path: str) -> str | None:
+    """A blocking error if `abs_path` is not a regular file of loadable size.
+
+    Write and Edit read a file whole before changing it. A device or pipe would
+    block that read for good, and a file past `MAX_TEXT_FILE_BYTES` would be held
+    in memory several times over. A missing path is no error here: callers have
+    their own message for it.
+    """
+    try:
+        file_stat = os.stat(abs_path)
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        return f"Error: Could not stat {abs_path}: {e}."
+    if not stat.S_ISREG(file_stat.st_mode):
+        return (
+            f"Error: {abs_path} is not a regular file.\n"
+            "[SYSTEM SUGGESTION]: Use LS to find the file you meant."
+        )
+    if file_stat.st_size > MAX_TEXT_FILE_BYTES:
+        return (
+            f"Error: {abs_path} is too large to edit in place "
+            f"({file_stat.st_size} bytes; the limit is {MAX_TEXT_FILE_BYTES}).\n"
+            "[SYSTEM SUGGESTION]: Use Shell (sed, patch) for a change this "
+            "size, or split the file."
+        )
+    return None
+
+
 def check_writable_text(abs_path: str) -> str | None:
-    """A blocking error if `abs_path` exists but is not valid UTF-8, else `None`."""
+    """A blocking error if `abs_path` exists but cannot be rewritten as UTF-8 text.
+
+    That is a file that is not a regular file of loadable size, or whose bytes
+    are not valid UTF-8; `None` for a missing path.
+    """
+    unloadable = check_loadable_file(abs_path)
+    if unloadable is not None:
+        return unloadable
     try:
         with open(abs_path, "r", encoding="utf-8") as f:
             f.read()

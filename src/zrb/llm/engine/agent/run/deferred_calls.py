@@ -71,13 +71,43 @@ async def process_deferred_requests(
 ) -> "DeferredToolResults | None":
     """Run approval flow for each deferred call. Returns None if there are no requests."""
     # lazy: heavy third-party
-    from pydantic_ai import DeferredToolResults, ToolApproved, ToolDenied
+    from pydantic_ai import DeferredToolResults
 
     all_requests = (result_output.calls or []) + (result_output.approvals or [])
     if not all_requests:
         return None
 
     current_results = DeferredToolResults()
+    try:
+        await _resolve_requests(
+            all_requests,
+            current_results,
+            effective_tool_confirmation,
+            ui,
+            hook_manager,
+            approval_channel,
+        )
+    except BaseException:
+        # A turn cancelled mid-batch drops every approval, so an edit recorded
+        # for an earlier call in it would otherwise wait in the process-global
+        # registry for a call that never executes.
+        for tool_call_id in current_results.approvals:
+            remove_override(tool_call_id)
+        raise
+    return current_results
+
+
+async def _resolve_requests(
+    all_requests: "list[ToolCallPart]",
+    current_results: "DeferredToolResults",
+    effective_tool_confirmation: AnyToolConfirmation,
+    ui: AnyUI,
+    hook_manager: HookManager,
+    approval_channel: "AnyApprovalChannel | None",
+) -> None:
+    """Resolve each call's approval into *current_results*, in order."""
+    # lazy: heavy third-party
+    from pydantic_ai import ToolApproved, ToolDenied
 
     for call in all_requests:
         # The judge's line is released however this call ends, including a turn
@@ -116,8 +146,6 @@ async def process_deferred_requests(
             # PostToolUse fires at execution, not approval.
         finally:
             remove_judge_note(call.tool_call_id)
-
-    return current_results
 
 
 def rebuild_for_denials(
@@ -188,14 +216,19 @@ async def _apply_pre_tool_use_hook(
         tool_input=_as_tool_input(call.args),
     )
     pre = extract_pre_tool_decision(hook_results)
-    if pre.updated_input is not None and isinstance(call.args, dict):
+    if pre.updated_input is not None:
         # `updatedInput` is the call's new input, not a patch on the old one: a
         # key the hook leaves out is removed, which is how an approval hook
         # strips an argument such as `dangerously_skip_sandbox`. Copied first
         # because a Python hook can hand back the very dict it was given.
         replacement = dict(pre.updated_input)
-        call.args.clear()
-        call.args.update(replacement)
+        if isinstance(call.args, dict):
+            call.args.clear()
+            call.args.update(replacement)
+        else:
+            # A streamed call carries its arguments as a JSON string, and
+            # approval executes whatever the part holds.
+            call.args = replacement
     return pre
 
 

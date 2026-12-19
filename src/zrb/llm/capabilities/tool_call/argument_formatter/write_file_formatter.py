@@ -13,6 +13,11 @@ from zrb.llm.capabilities.tool_call.argument_formatter.util import (
     format_diff,
     render_indented_markdown,
 )
+from zrb.llm.capabilities.tool_call.file_peek import (
+    MAX_PEEK_FILE_BYTES,
+    is_peek_blocked,
+)
+from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
 from zrb.llm.contracts.util.tool_args import parse_tool_args
 
 if TYPE_CHECKING:
@@ -44,17 +49,26 @@ async def write_file_formatter(
         # Blocking IO/CPU; inline it would freeze the TUI event loop.
         return await asyncio.to_thread(format_single_write, path, content, mode, ui)
 
-    except Exception:
+    except Exception as e:
+        CFG.LOGGER.debug(f"Failed to format Write diff: {e}")
         return None
 
 
 def format_single_write(path: str, new_content: str, mode: str, ui) -> str | None:
-    abs_path = os.path.abspath(os.path.expanduser(path))
+    abs_path = resolve_worktree_path(str(path))
+    if is_peek_blocked(abs_path, write=True):
+        # A diff would show the very file the sandbox gate is about to refuse.
+        return None
+
     old_content = ""
     file_exists = os.path.exists(abs_path)
 
     if file_exists:
+        if not os.path.isfile(abs_path):
+            return None
         try:
+            if os.path.getsize(abs_path) > MAX_PEEK_FILE_BYTES:
+                return None
             with open(abs_path, "r", encoding="utf-8") as f:
                 old_content = f.read()
         except Exception as e:

@@ -181,8 +181,8 @@ All importable from `zrb.llm.capabilities.tool_call` unless noted.
 | `replace_in_file_response_handler` | response handler | On `e`, opens the `Edit` replacement in `ZRB_DIFF_EDIT_COMMAND` | yes |
 | `auto_approve(tool, patterns)` | policy factory | Approves matching calls | yes, for reads inside the project, notes and skill directories |
 | `bash_safe_command_policy()` | policy factory | Approves read-only shell commands | yes |
-| `read_file_validation_policy` | policy | Denies a `Read` of a missing file | yes |
-| `replace_in_file_validation_policy` | policy | Denies an `Edit` whose `old_text` is not in the file. Import from `zrb.llm.capabilities.tool_call.tool_policy.replace_in_file_validation` | yes |
+| `read_file_validation_policy` | policy | Denies a `Read` of a missing file, resolved in the active worktree. A path the sandbox protects is passed on to the sandbox gate unjudged, so a missing-file answer cannot reveal whether it exists | yes |
+| `replace_in_file_validation_policy` | policy | Denies an `Edit` whose `old_text` is not in the file (the file must be a regular file under 10 MiB, and a path the sandbox protects is left to the sandbox gate). Import from `zrb.llm.capabilities.tool_call.tool_policy.replace_in_file_validation` | yes |
 
 A tool that *is* the user interaction (like `AskUserQuestion`) can skip approval everywhere with `register_always_auto_approve("ToolName")`, exported from `zrb`. That sits above the permission rules, so no rule of yours can stop it — which is why only the user interaction belongs there.
 

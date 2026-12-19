@@ -30,8 +30,28 @@ def test_profile_structure(tmp_path):
     # Device literals stay writable for non-interactive shells.
     assert '  (literal "/dev/null")' in lines
     # Deny-read clause covers the secret dir.
-    assert "(deny file-read* file-read-metadata" in profile
+    assert "(deny file-read* file-read-metadata file-write*" in profile
     assert sbpl_quote(os.path.realpath(str(secrets))) in profile
+
+
+def test_deny_read_root_inside_writable_root_is_also_write_denied(tmp_path):
+    # SBPL is last-match-wins: the deny clause must come after the writable
+    # re-allow and cover writes, or a credential dir under a writable root
+    # (``~`` writable, ``.env`` in cwd) stays writable.
+    secrets = tmp_path / ".ssh"
+    secrets.mkdir()
+    policy = SandboxPolicy(
+        enabled=True,
+        writable_paths=(str(tmp_path),),
+        deny_read_paths=(str(secrets),),
+    )
+    lines = create_sbpl(policy).splitlines()
+    allow_at = lines.index("(allow file-write*")
+    deny_at = next(
+        i for i, line in enumerate(lines) if line.startswith("(deny file-read*")
+    )
+    assert deny_at > allow_at
+    assert "file-write*" in lines[deny_at]
 
 
 def test_profile_omits_deny_clause_when_no_roots_exist(tmp_path):

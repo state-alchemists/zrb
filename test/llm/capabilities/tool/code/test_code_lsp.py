@@ -269,3 +269,99 @@ async def test_fitting_files_are_tokenized_once_each(tmp_path):
     # One count per file during extraction. Anything more means the payload is
     # being re-tokenized after the fit check.
     assert spy.call_count == 5, spy.call_count
+
+
+@pytest.mark.asyncio
+async def test_summarization_ends_when_every_chunk_exceeds_half_the_limit(
+    temp_code_dir,
+):
+    """Chunks that can never share a buffer must still shrink, not repeat.
+
+    Each chunk is more than half the limit, so before they were cut down to pair
+    up, every pass returned as many chunks as it was given and the loop billed
+    the same summarization forever.
+    """
+    big = "info segment " * 40
+    calls = 0
+
+    async def summarizer(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        if calls > 20:
+            raise AssertionError("summarization did not converge")
+        return big, []
+
+    with (
+        patch(
+            "zrb.llm.capabilities.tool.code.analysis.run_agent",
+            new_callable=AsyncMock,
+            side_effect=summarizer,
+        ),
+        patch(
+            "zrb.llm.capabilities.tool.code.analysis.extract_info",
+            new_callable=AsyncMock,
+            return_value=[big, big, big, big, big],
+        ),
+        patch("zrb.llm.capabilities.tool.code.analysis.CFG") as cfg,
+    ):
+        cfg.LLM_REPO_ANALYSIS_EXTRACTION_TOKEN_THRESHOLD = 100000
+        cfg.LLM_REPO_ANALYSIS_SUMMARIZATION_TOKEN_THRESHOLD = 150
+        res = await analyze_code(temp_code_dir, "query", use_lsp=False)
+
+    assert res.startswith("info segment")
+    assert calls <= 20
+
+
+@pytest.mark.asyncio
+async def test_summarization_stops_instead_of_repeating_a_pass_with_no_progress(
+    temp_code_dir,
+):
+    """A pass that returns as many chunks as it got ends the loop with them joined."""
+
+    async def two_summaries(agent, query, content, key, output):
+        output.extend(["alpha", "beta"])
+
+    with (
+        patch(
+            "zrb.llm.capabilities.tool.code.analysis.extract_info",
+            new_callable=AsyncMock,
+            return_value=["one", "two"],
+        ),
+        patch(
+            "zrb.llm.capabilities.tool.code.analysis.run_repo_agent",
+            new_callable=AsyncMock,
+            side_effect=two_summaries,
+        ) as run,
+    ):
+        res = await analyze_code(temp_code_dir, "query", use_lsp=False)
+
+    assert res == "alpha\n\nbeta"
+    assert run.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_lsp_requests_are_bounded_not_one_per_file_at_once(tmp_path, lsp_env):
+    import asyncio
+
+    from zrb.llm.capabilities.tool.code import analysis
+
+    d = tmp_path / "many"
+    d.mkdir()
+    for index in range(analysis.LSP_CONCURRENCY * 3):
+        (d / f"m{index}.py").write_text("x = 1")
+
+    in_flight = 0
+    peak = 0
+
+    async def slow_symbols(_path):
+        nonlocal in_flight, peak
+        in_flight += 1
+        peak = max(peak, in_flight)
+        await asyncio.sleep(0.01)
+        in_flight -= 1
+        return {"found": False}
+
+    lsp_env["sym"].side_effect = slow_symbols
+    await analyze_code(str(d), "query", use_lsp=True)
+
+    assert 1 < peak <= analysis.LSP_CONCURRENCY

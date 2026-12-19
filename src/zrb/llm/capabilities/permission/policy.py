@@ -19,6 +19,9 @@ ALLOW = "allow"
 ASK = "ask"
 DENY = "deny"
 
+# Strictness of a decision, for composing policies: the larger rank wins.
+_ACTION_RANK = {ALLOW: 1, ASK: 2, DENY: 3}
+
 # Path-shaped argument spellings, shared with the sandbox gate
 # (``zrb.llm.engine.agent.gates``) so the two layers cannot drift. The
 # snake_case spellings are zrb's own; the camelCase and single-word ones are
@@ -240,6 +243,27 @@ def _policy_from_items(raw: "list | tuple") -> "PermissionPolicy | None":
             key = item.get("key") or item.get("capability_or_tool") or "*"
             rules.append(Rule(key, item.get("action", ASK), item.get("arg_pattern")))
     return PermissionPolicy(tuple(rules)) if rules else None
+
+
+@dataclass(frozen=True)
+class StrictestPermissionPolicy(PermissionPolicy):
+    """Several policies read as one: the strictest decision wins (DENY > ASK > ALLOW).
+
+    A policy with no matching rule abstains, so an explicit rule the other
+    policy never mentions still decides alone.
+    """
+
+    policies: tuple[PermissionPolicy, ...] = ()
+
+    def decide(
+        self, tool_name: str, capability: Capability, args: dict | None = None
+    ) -> str | None:
+        decisions = [p.decide(tool_name, capability, args) for p in self.policies]
+        return max(
+            (d for d in decisions if d is not None),
+            key=lambda d: _ACTION_RANK[d],
+            default=None,
+        )
 
 
 # Read-only discovery preset used by plan mode. Network is allowed because

@@ -56,3 +56,17 @@ def test_remove_override_removes_entry_without_returning_a_note():
 
 def test_remove_override_is_a_noop_for_unknown_id():
     remove_override("never-recorded")  # must not raise
+
+
+def test_record_override_keeps_only_the_newest_entries():
+    from zrb.llm.capabilities.tool_call.override_registry import MAX_PENDING_OVERRIDES
+
+    total = MAX_PENDING_OVERRIDES + 5
+    for index in range(total):
+        record_override(f"cap-{index}", {"path": "a"}, {"path": "b"})
+
+    # The oldest strays go first; the newest call still gets its note.
+    assert pop_override_note("cap-0") is None
+    assert pop_override_note(f"cap-{total - 1}") is not None
+    for index in range(total):
+        remove_override(f"cap-{index}")

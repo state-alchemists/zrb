@@ -14,7 +14,11 @@ from typing import Annotated
 from pydantic import Field
 
 from zrb.llm.capabilities.permission import Capability, tag
-from zrb.llm.capabilities.tool.file.observation import path_write_lock, record_observed
+from zrb.llm.capabilities.tool.file.observation import (
+    check_loadable_file,
+    path_write_lock,
+    record_observed,
+)
 from zrb.llm.capabilities.tool.file.post_write_check import (
     compose_write_result,
     format_post_write_diagnostics,
@@ -97,6 +101,9 @@ async def _replace_in_file_locked(
     missing = _describe_missing_file(path, abs_path)
     if missing is not None:
         return missing
+    unloadable = check_loadable_file(abs_path)
+    if unloadable is not None:
+        return unloadable
 
     try:
         # newline="": keep the file's own line endings. Universal-newline
