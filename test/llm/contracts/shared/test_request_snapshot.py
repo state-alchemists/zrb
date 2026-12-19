@@ -198,6 +198,47 @@ async def test_a_fork_answers_the_output_call_a_turn_ends_on(
     assert forked[-1] == {"role": "user", "content": "Judge the turn."}
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="the snapshot shares its messages, so an in-place rewrite reaches the fork",
+)
+@pytest.mark.asyncio
+async def test_a_rewrite_of_the_turns_history_after_it_was_recorded_stays_out_of_the_fork(
+    openai_endpoint, tool_call_answer
+):
+    """The snapshot is what the provider cached, not a view on a moving history.
+
+    History processors rewrite tool results as the conversation grows. A
+    snapshot that shares those message objects would replay the rewritten text,
+    and the provider would match none of the prefix it was given.
+    """
+    endpoint = openai_endpoint(
+        [
+            tool_call_answer("read_file", {"path": "a.txt"}),
+            {"content": "a.txt says hello"},
+            {"content": "nothing to remember"},
+        ]
+    )
+    recorder = await _run_turn(endpoint)
+    turn_last = endpoint.bodies[-1]
+
+    # What a later pruning pass does to the history the turn left behind.
+    for message in recorder.snapshot.messages:
+        for index, part in enumerate(message.parts):
+            if isinstance(part, ToolReturnPart) and isinstance(part.content, str):
+                message.parts[index] = replace(
+                    part, content="pruned: kept 12 of 900 tokens"
+                )
+
+    fork = Agent(endpoint.model(), tools=[remember])
+    await fork.run(
+        "Review the last turn.", capabilities=[ForkRequest(recorder.snapshot)]
+    )
+
+    sent = turn_last["messages"]
+    assert endpoint.bodies[-1]["messages"][: len(sent)] == sent
+
+
 @pytest.mark.asyncio
 async def test_a_fork_on_a_reply_turn_keeps_the_turns_tools(
     openai_endpoint, tool_call_answer
