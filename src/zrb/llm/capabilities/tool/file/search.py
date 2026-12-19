@@ -6,6 +6,7 @@ here. Finding files by name is `Glob`'s job, and reading a range of one is `Read
 """
 
 import fnmatch
+import functools
 import json
 import os
 import re
@@ -302,16 +303,21 @@ def get_file_matches(
 def _has_match_in_line(pattern: re.Pattern, line: str) -> bool:
     """Whether *pattern* matches somewhere in *line*, at bounded cost per search.
 
-    A line within `MAX_REGEX_LINE_LENGTH` is searched whole. A longer one is
-    searched in windows that overlap by `_REGEX_WINDOW_OVERLAP`, so the regex
-    never runs on more than one window and a match up to that long is found
-    wherever it sits. A longer match that straddles two windows is the one case
-    this can miss, which is the price of a regex engine that cannot be
-    interrupted; the result says when a line was searched this way. `pos` and `endpos` keep lookbehind and `^` honest; a match
-    that ends exactly at a window's edge may be the edge's doing (`$`, `\\b`), so
-    it is confirmed against the text just beyond.
+    A line within `MAX_REGEX_LINE_LENGTH` is searched whole, and so is one the
+    pattern anchors to its start: such a match begins at the first character
+    and may run as far as the pattern lets it, which no window can see, and
+    one anchored attempt costs no more than one window.
+
+    Any other long line is searched in windows that overlap by
+    `_REGEX_WINDOW_OVERLAP`, so the regex never runs on more than one window and
+    a match up to that long is found wherever it sits. A longer match that
+    straddles two windows is the one case this can miss, which is the price of a
+    regex engine that cannot be interrupted; the result says when a line was
+    searched this way. `pos` and `endpos` keep lookbehind honest; a match that
+    ends exactly at a window's edge may be the edge's doing (`$`, `\\b`), so it
+    is confirmed against the text just beyond.
     """
-    if len(line) <= MAX_REGEX_LINE_LENGTH:
+    if len(line) <= MAX_REGEX_LINE_LENGTH or _is_start_anchored(pattern):
         return pattern.search(line) is not None
     for start in range(0, len(line), MAX_REGEX_LINE_LENGTH):
         end = min(len(line), start + MAX_REGEX_LINE_LENGTH + _REGEX_WINDOW_OVERLAP)
@@ -324,6 +330,20 @@ def _has_match_in_line(pattern: re.Pattern, line: str) -> bool:
         if pattern.search(line, found.start(), beyond) is not None:
             return True
     return False
+
+
+# What cannot be an anchor: an escape (but `\A`), or a character class (`[^x]`).
+_NOT_AN_ANCHOR = re.compile(r"\\[^A]|\[\^?(?:\\.|[^\]\\])*\]")
+
+
+@functools.lru_cache(maxsize=64)
+def _is_start_anchored(pattern: re.Pattern) -> bool:
+    """Whether *pattern* mentions `^` or `\\A` outside a class or an escape.
+
+    Conservative: a pattern this calls anchored is merely searched whole.
+    """
+    bare = _NOT_AN_ANCHOR.sub("", pattern.pattern)
+    return "^" in bare or "\\A" in bare
 
 
 def _is_searchable_file(file_path: str) -> bool:

@@ -233,7 +233,9 @@ async def _pipe(
     meter: Callable[[int], bool] | None = None,
 ) -> None:
     """Copy *source* to *destination*; with a *meter*, stop and hang up the
-    moment it refuses a chunk, so the rest is never delivered."""
+    moment it refuses a chunk, so the rest is never delivered. The meter is asked
+    before the write, and the chunk that would cross the budget is the one it
+    refuses, so *destination* never receives more than the budget."""
     try:
         while True:
             data = await source.read(_CHUNK_SIZE)

@@ -207,3 +207,52 @@ def test_a_nul_byte_past_the_sniffed_head_marks_the_file_binary(tmp_path):
 
     assert "1 file(s) were not searched" in str(result["warning"])
     assert not result.get("results")
+
+
+def test_a_start_anchored_pattern_reaches_a_match_far_into_a_long_line(tmp_path):
+    window = search_mod.MAX_REGEX_LINE_LENGTH
+    path = tmp_path / "min.js"
+    path.write_text("x" * (window * 3) + "needle\n")
+
+    assert get_file_matches(str(path), re.compile("^.*needle"))
+    assert get_file_matches(str(path), re.compile(r"\A.*needle"))
+
+
+def test_a_start_anchor_still_fails_where_the_line_does_not_start_with_it(tmp_path):
+    window = search_mod.MAX_REGEX_LINE_LENGTH
+    path = tmp_path / "min.js"
+    path.write_text("x" * (window * 3) + "needle\n")
+
+    assert get_file_matches(str(path), re.compile("^needle")) == []
+
+
+class _CountingPattern:
+    """A pattern that counts how many searches it is asked to run."""
+
+    def __init__(self, source):
+        self.pattern = source
+        self._compiled = re.compile(source)
+        self.searches = 0
+
+    def search(self, *args):
+        self.searches += 1
+        return self._compiled.search(*args)
+
+
+def test_a_negated_class_or_escaped_caret_is_still_searched_in_windows(tmp_path):
+    path = tmp_path / "min.js"
+    path.write_text("x" * (search_mod.MAX_REGEX_LINE_LENGTH * 3) + "\n")
+    for source in (r"[^a-z]+needle", r"a\^b"):
+        counted = _CountingPattern(source)
+
+        assert get_file_matches(str(path), counted) == []
+        assert counted.searches > 1
+
+
+def test_a_caret_inside_a_group_still_searches_the_whole_line_once(tmp_path):
+    path = tmp_path / "min.js"
+    path.write_text("x" * (search_mod.MAX_REGEX_LINE_LENGTH * 3) + "\n")
+    counted = _CountingPattern(r"(?:^|,)needle")
+
+    assert get_file_matches(str(path), counted) == []
+    assert counted.searches == 1
