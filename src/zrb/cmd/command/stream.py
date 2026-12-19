@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 from zrb.config.config import CFG
 
-_LINE_BREAK = re.compile(r"[\r\n]")
+_NON_EMPTY_LINE = re.compile(r"[^\r\n]+")
 
 
 class CommandOutput:
@@ -201,10 +201,12 @@ def _feed_stream(
     text = state.decoder.decode(chunk)
     state.capture(text)
     state.buffer += text
-    parts = _LINE_BREAK.split(state.buffer)
-    for part in parts[:-1]:
-        _emit_line(part, print_method, display_queue)
-    state.buffer = parts[-1]
+    split_at = max(state.buffer.rfind("\n"), state.buffer.rfind("\r"))
+    if split_at != -1:
+        complete = state.buffer[:split_at]
+        state.buffer = state.buffer[split_at + 1 :]
+        for line in _NON_EMPTY_LINE.findall(complete):
+            _emit_line(line, print_method, display_queue)
     if len(state.buffer) > CFG.CMD_BUFFER_LIMIT:
         _emit_line(state.buffer, print_method, display_queue)
         state.buffer = ""
