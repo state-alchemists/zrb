@@ -319,6 +319,7 @@ def _walk_tree(
 ) -> tuple[list[str], int, str | None]:
     """Collect files under *walk_root* that match *tail_parts*, within the walk limits."""
     policy = get_effective_sandbox_policy()
+    tail_parts = _for_files_only(tail_parts)
     # Without `**` a match can sit only as deep as the pattern is long.
     max_depth = None if "**" in tail_parts else len(tail_parts) - 1
     deadline = time.monotonic() + _MAX_GLOB_SECONDS
@@ -471,6 +472,17 @@ def _collapse_doublestars(parts: list[str]) -> tuple[str, ...]:
 def _is_glob_match(path_parts: tuple[str, ...], pat_parts: tuple[str, ...]) -> bool:
     """Match *path_parts* against *pat_parts* with `**` spanning 0+ segments."""
     return _glob_states(path_parts, pat_parts)[-1]
+
+
+def _for_files_only(pat_parts: tuple[str, ...]) -> tuple[str, ...]:
+    """*pat_parts* as a pattern for files.
+
+    A trailing `**` matches the directory itself as well as what is under it;
+    files are only ever under it, as with `glob.glob(..., recursive=True)`.
+    """
+    if pat_parts and pat_parts[-1] == "**":
+        return (*pat_parts, "*")
+    return pat_parts
 
 
 def _can_hold_match(dir_parts: tuple[str, ...], pat_parts: tuple[str, ...]) -> bool:

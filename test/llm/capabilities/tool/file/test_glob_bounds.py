@@ -1,7 +1,10 @@
 """`Glob` walks a bounded tree: excluded directories, symlink loops, size, time."""
 
+import glob
 import os
 from unittest.mock import patch
+
+import pytest
 
 from zrb.llm.capabilities.tool.file import glob_files
 from zrb.llm.capabilities.tool.file import listing as listing_mod
@@ -119,6 +122,77 @@ def test_a_pattern_segment_with_a_literal_prefix_is_followed_into_it(tmp_path):
     result = glob_files("pkg/*/m.py", path=str(tmp_path))
 
     assert result["files"] == [os.path.join("pkg", "sub", "m.py")]
+
+
+def test_a_trailing_double_star_reaches_every_depth(tmp_path):
+    (tmp_path / "top.txt").write_text("x")
+    (tmp_path / "sub" / "deeper").mkdir(parents=True)
+    (tmp_path / "sub" / "nested.txt").write_text("x")
+    (tmp_path / "sub" / "deeper" / "bottom.txt").write_text("x")
+
+    everything = glob_files("**", path=str(tmp_path))
+    under_sub = glob_files("sub/**", path=str(tmp_path))
+
+    assert set(everything["files"]) == {
+        "top.txt",
+        os.path.join("sub", "nested.txt"),
+        os.path.join("sub", "deeper", "bottom.txt"),
+    }
+    assert set(under_sub["files"]) == {
+        os.path.join("sub", "nested.txt"),
+        os.path.join("sub", "deeper", "bottom.txt"),
+    }
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        "**",
+        "*",
+        "*/*",
+        "*/**",
+        "**/*",
+        "**/*.py",
+        "s*/foo.py",
+        "src/**",
+        "src/**/*.py",
+        "src/*/*.py",
+        "**/b/*.txt",
+        "a/**/z.py",
+        "a/*/z.py",
+        "?rc/*.py",
+        "[sa]*/**/*.py",
+        "**/deep/**",
+    ],
+)
+def test_pruned_glob_returns_what_the_standard_glob_returns(tmp_path, pattern):
+    for rel in (
+        "top.py",
+        "top.txt",
+        "src/foo.py",
+        "src/bar.txt",
+        "src/pkg/mod.py",
+        "src/pkg/deep/x.py",
+        "aaa/foo.py",
+        "aaa/b/c.txt",
+        "a/m/z.py",
+        "a/m/n/z.py",
+        "x/b/one.txt",
+        "x/y/b/two.txt",
+    ):
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x")
+
+    expected = {
+        match
+        for match in glob.glob(pattern, root_dir=str(tmp_path), recursive=True)
+        if (tmp_path / match).is_file()
+    }
+
+    result = glob_files(pattern, path=str(tmp_path))
+
+    assert set(result.get("files", [])) == expected, pattern
 
 
 def test_a_wildcard_free_depth_limit_keeps_the_walk_shallow(tmp_path):
