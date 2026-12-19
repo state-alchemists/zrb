@@ -436,7 +436,7 @@ class UIKeybindings:
             event.app.layout.focus(ui.input_field)
             return
 
-        if self._handle_multiline(event):
+        if self._has_handled_multiline(event):
             return
 
         # A mid-turn command (`/btw`, stopping a recording) runs ahead of
@@ -460,7 +460,7 @@ class UIKeybindings:
     def _handle_cycle_mode(self, event: Any) -> None:
         self._ui.cycle_mode()
 
-    def _handle_multiline(self, event) -> bool:
+    def _has_handled_multiline(self, event) -> bool:
         """A trailing backslash with the cursor at the end becomes a newline."""
         buff = event.current_buffer
         text = buff.text

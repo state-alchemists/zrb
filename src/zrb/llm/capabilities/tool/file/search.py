@@ -231,21 +231,6 @@ class FileScanNotes:
     grew: bool = False
 
 
-def _read_lines_within_limit(file_path: str) -> list[str] | None:
-    """The lines of *file_path*, or None if it is over `MAX_SEARCH_FILE_BYTES`.
-
-    Reads bytes, one past the limit, so a file that grew after it was measured is
-    noticed here instead of being read to its end; the lines are what
-    `open(..., "r")` would give (universal newlines).
-    """
-    with open(file_path, "rb") as f:
-        raw = f.read(MAX_SEARCH_FILE_BYTES + 1)
-    if len(raw) > MAX_SEARCH_FILE_BYTES:
-        return None
-    with io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8", errors="ignore") as text:
-        return text.readlines()
-
-
 def get_file_matches(
     file_path: str,
     pattern: re.Pattern,
@@ -302,6 +287,21 @@ def get_file_matches(
             }
         )
     return matches
+
+
+def _read_lines_within_limit(file_path: str) -> list[str] | None:
+    """The lines of *file_path*, or None if it is over `MAX_SEARCH_FILE_BYTES`.
+
+    Reads bytes, one past the limit, so a file that grew after it was measured is
+    noticed here instead of being read to its end; the lines are what
+    `open(..., "r")` would give (universal newlines).
+    """
+    with open(file_path, "rb") as f:
+        raw = f.read(MAX_SEARCH_FILE_BYTES + 1)
+    if len(raw) > MAX_SEARCH_FILE_BYTES:
+        return None
+    with io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8", errors="ignore") as text:
+        return text.readlines()
 
 
 def _truncate_match_line(text: str) -> str:
@@ -385,7 +385,7 @@ def _is_searchable_file(file_path: str) -> bool:
         return b"\0" not in f.read(_BINARY_SNIFF_BYTES)
 
 
-def _relpath_or_abs(path: str, start: str) -> str:
+def _get_relative_or_abs_path(path: str, start: str) -> str:
     """`os.path.relpath`, falling back to the absolute path when *path* and
     *start* are on different Windows drives (`ValueError`) rather than
     crashing the whole search."""
@@ -562,7 +562,7 @@ def _search_with_ripgrep(
         if tally.is_output_full():
             warning = _OUTPUT_FULL_WARNING
             break
-        tally.scan(file_path, _relpath_or_abs(file_path, os.getcwd()))
+        tally.scan(file_path, _get_relative_or_abs_path(file_path, os.getcwd()))
     return _create_search_output(
         tally,
         searched_file_count=None,
@@ -614,7 +614,7 @@ def _search_with_os_walk(
                 continue
 
             file_path = os.path.join(root, filename)
-            rel_file_path = _relpath_or_abs(file_path, os.getcwd())
+            rel_file_path = _get_relative_or_abs_path(file_path, os.getcwd())
             if matches_any_pattern(rel_file_path, patterns_to_exclude):
                 continue
             if tally.is_output_full():

@@ -46,12 +46,6 @@ if TYPE_CHECKING:
 else:
     ModelMessage = Any
 
-# Mirrors LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD's own default ratio
-# and its two-bound shape (`config/mixins/llm/content.py`'s
-# get_max_token_threshold(ratio, max_token_per_minute, max_token_per_request)):
-# the rate-limit budget caps the trigger, with the model's real context window
-# standing in for the model-blind request cap. The configured default adds a
-
 from zrb.llm.engine.summarizer.history_summarizer.history_assembly import (
     _assemble_summarized_history,
     _clipped_tail,
@@ -178,7 +172,7 @@ async def summarize_history(
             tail_budget_ratio=tail_budget_ratio,
             tail_max_tokens=CFG.LLM_HISTORY_TAIL_MAX_TOKENS,
         )
-        _warn_when_the_split_kept_nothing(
+        _warn_on_empty_kept_tail(
             messages,
             to_keep,
             llm_limiter,
@@ -242,66 +236,6 @@ async def summarize_history(
         _record_compaction(spent, session_name, messages, started_at, compaction)
 
 
-def _archive_replaced_messages(
-    *,
-    result: "list[ModelMessage]",
-    fitted,
-    messages: "list[ModelMessage]",
-    to_summarize: "list[ModelMessage]",
-    to_keep: "list[ModelMessage]",
-    verbatim_source: "list[ModelMessage] | None",
-    verbatim_tail_message: "ModelMessage | None",
-    structured_tail: "list[ModelMessage]",
-    archive_path: str,
-    llm_limiter: "LLMLimiter",
-) -> "list[ModelMessage]":
-    """Archive replaced messages verbatim or strip the pointer when archiving fails."""
-    kept_verbatim = to_keep[: len(to_keep) - len(structured_tail)]
-    archived = _without_prior_summaries(
-        _verbatim_prefix(to_summarize, messages, verbatim_source)
-        + _clipped_tail(kept_verbatim, len(to_keep), messages, verbatim_source)
-    )
-    if not archived:
-        return _without_archive_pointer(
-            fitted,
-            messages,
-            to_keep,
-            verbatim_tail_message,
-            structured_tail,
-            llm_limiter,
-        )
-    if not fitted.archive_note:
-        zrb_print(
-            stylize_warning(
-                "  Warning: the archive pointer does not fit beside the "
-                "summary, so the replaced messages were not archived; the "
-                "summary is now their only copy."
-            ),
-            plain=True,
-        )
-        return result
-    written = archive_verbatim_history(
-        archived, path=archive_path, tokens=llm_limiter.count_tokens(archived)
-    )
-    if written is not None:
-        return result
-    zrb_print(
-        stylize_warning(
-            "  Warning: the verbatim archive could not be written; the summary "
-            "goes out without a pointer to it."
-        ),
-        plain=True,
-    )
-    return _without_archive_pointer(
-        fitted,
-        messages,
-        to_keep,
-        verbatim_tail_message,
-        structured_tail,
-        llm_limiter,
-    )
-
-
 def find_compaction_fork(
     messages: "list[ModelMessage]",
     verbatim_source: "list[ModelMessage] | None",
@@ -359,6 +293,66 @@ def warn_forced_compaction(command: str, messages: int) -> None:
     """
     CFG.LOGGER.warning(
         "Compaction forced by %s: %d messages in the history", command, messages
+    )
+
+
+def _archive_replaced_messages(
+    *,
+    result: "list[ModelMessage]",
+    fitted,
+    messages: "list[ModelMessage]",
+    to_summarize: "list[ModelMessage]",
+    to_keep: "list[ModelMessage]",
+    verbatim_source: "list[ModelMessage] | None",
+    verbatim_tail_message: "ModelMessage | None",
+    structured_tail: "list[ModelMessage]",
+    archive_path: str,
+    llm_limiter: "LLMLimiter",
+) -> "list[ModelMessage]":
+    """Archive replaced messages verbatim or strip the pointer when archiving fails."""
+    kept_verbatim = to_keep[: len(to_keep) - len(structured_tail)]
+    archived = _without_prior_summaries(
+        _verbatim_prefix(to_summarize, messages, verbatim_source)
+        + _clipped_tail(kept_verbatim, len(to_keep), messages, verbatim_source)
+    )
+    if not archived:
+        return _without_archive_pointer(
+            fitted,
+            messages,
+            to_keep,
+            verbatim_tail_message,
+            structured_tail,
+            llm_limiter,
+        )
+    if not fitted.archive_note:
+        zrb_print(
+            stylize_warning(
+                "  Warning: the archive pointer does not fit beside the "
+                "summary, so the replaced messages were not archived; the "
+                "summary is now their only copy."
+            ),
+            plain=True,
+        )
+        return result
+    written = archive_verbatim_history(
+        archived, path=archive_path, tokens=llm_limiter.count_tokens(archived)
+    )
+    if written is not None:
+        return result
+    zrb_print(
+        stylize_warning(
+            "  Warning: the verbatim archive could not be written; the summary "
+            "goes out without a pointer to it."
+        ),
+        plain=True,
+    )
+    return _without_archive_pointer(
+        fitted,
+        messages,
+        to_keep,
+        verbatim_tail_message,
+        structured_tail,
+        llm_limiter,
     )
 
 
@@ -462,7 +456,7 @@ def _print_split(
     )
 
 
-def _warn_when_the_split_kept_nothing(
+def _warn_on_empty_kept_tail(
     messages: "list[ModelMessage]",
     to_keep: "list[ModelMessage]",
     limiter: "LLMLimiter",

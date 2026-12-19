@@ -79,7 +79,7 @@ class UIConfirmation:
         if viewing_agent_id is not None:
             # In a sub-agent's view, answer only that agent's own request;
             # with none pending, the text falls through as a chat message.
-            if self._resolve_for_agent(viewing_agent_id, text):
+            if self._has_resolved_for_agent(viewing_agent_id, text):
                 buff.reset()
                 return True
             return False
@@ -204,7 +204,7 @@ class UIConfirmation:
         # Refresh so the status bar reflects the new confirmation state.
         get_app().invalidate()
 
-    def _resolve_for_agent(self, agent_id: str, text: str) -> bool:
+    def _has_resolved_for_agent(self, agent_id: str, text: str) -> bool:
         """Resolve `agent_id`'s own pending confirmation, if any.
 
         Unlike `resolve_current`, may resolve a request that is not yet the

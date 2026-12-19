@@ -169,12 +169,9 @@ class UsageRecord:
     cost: float | None
     # Which model call spent these tokens. A line without one reads back by kind.
     component: str = COMPONENT_MAIN
-    # Registered hook name when `component` is `hook_agent`, else empty. Rows
-    # written before this field existed carry "" as well, so a hook's rows add
-    # up to less than its component across a window that straddles the change.
+    # Registered hook name when `component` is `hook_agent`, else empty.
     hook: str = ""
-    # Registered sub-agent name when `component` is `subagent`, else empty, and
-    # blank on older rows for the same reason as `hook`.
+    # Registered sub-agent name when `component` is `subagent`, else empty.
     agent: str = ""
     # The turn this line belongs to: the same id on every round of one turn and
     # on the per-request rows underneath it (`request_log`).

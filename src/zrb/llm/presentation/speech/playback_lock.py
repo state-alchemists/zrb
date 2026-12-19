@@ -74,7 +74,7 @@ def play(
         makedirs_owner_only(lock_dir)
     if is_still_wanted is None:
         with hold_file_lock(lock_file, timeout=config.lock_timeout):
-            _speak_under_the_lock(utterance, config)
+            _play_under_lock(utterance, config)
         return
     announced = False
     while True:
@@ -98,7 +98,7 @@ def play(
                     # inside the lock, where no other session can take the device,
                     # so it costs nothing and re-opens no gap.
                     return
-                _speak_under_the_lock(utterance, config)
+                _play_under_lock(utterance, config)
                 return
         if not announced:
             logger.warning(
@@ -119,7 +119,7 @@ def _is_locked(lock_file: str) -> bool:
         return False
 
 
-def _speak_under_the_lock(utterance: Utterance, config: SpeechConfig) -> None:
+def _play_under_lock(utterance: Utterance, config: SpeechConfig) -> None:
     _set_playing(+1)
     try:
         utterance.play(config.player_timeout or None)

@@ -92,10 +92,10 @@ class PipecatDictationBackend(AnyDictationBackend):
             service = await run_in_daemon(
                 self._create_service,
                 name="zrb-pipecat-stt-loader",
-                on_orphan=self._let_the_service_go,
+                on_orphan=self._release_service,
             )
             loop = asyncio.get_running_loop()
-            pipeline = await self._start_the_pipeline(service)
+            pipeline = await self._start_pipeline(service)
             with self._handoff:
                 abandoned = pipeline if self._is_closed else None
                 if abandoned is None:
@@ -137,7 +137,7 @@ class PipecatDictationBackend(AnyDictationBackend):
         """
         self._detach_pipeline()
 
-    async def _start_the_pipeline(self, service: "STTService") -> STTPipeline:
+    async def _start_pipeline(self, service: "STTService") -> STTPipeline:
         """Start a pipeline for *service*; clean up the service if startup fails.
 
         The service was loaded off the event loop and has no other owner until
@@ -158,7 +158,7 @@ class PipecatDictationBackend(AnyDictationBackend):
             "not started again for a session that is over"
         )
 
-    def _let_the_service_go(self, service: "STTService") -> None:
+    def _release_service(self, service: "STTService") -> None:
         """Clean up a service whose load outlived its session.
 
         A cancelled load may return a loaded service without a pipeline; close it

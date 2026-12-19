@@ -424,29 +424,6 @@ class SpeechSession:
         await self._speak_unstructured_reply(context.last_assistant_message, event_data)
         return HookResult(success=True)
 
-    def _handle_cancelled_stop(self) -> None:
-        if "reply" in self._events:
-            self.streamed_reply.reset()
-        self.speaker.interrupt()
-
-    async def _speak_unstructured_reply(
-        self, reply: str | None, event_data: dict
-    ) -> None:
-        if reply and self.speaker.is_enabled:
-            self._note_reply(reply)
-            self._note_body_cut_line(event_data)
-        if self.is_streaming_reply:
-            self.streamed_reply.flush()
-            has_claimed_turn = self.streamed_reply.has_claimed_turn
-            self.streamed_reply.reset()
-            if has_claimed_turn:
-                return
-        if reply:
-            if self._wanting_block:
-                await self._say_repaired(reply)
-            else:
-                self.say_reply(reply)
-
     async def handle_permission_request(self, context: HookContext) -> HookResult:
         """Speak the approval request, unless it is answered first."""
         if self._is_own_session():
@@ -505,6 +482,29 @@ class SpeechSession:
             without_blockquotes(reply) if spoken is None else spoken
         )
         self._say(text, voice=self._get_voice(get_current_reply_emotion()))
+
+    def _handle_cancelled_stop(self) -> None:
+        if "reply" in self._events:
+            self.streamed_reply.reset()
+        self.speaker.interrupt()
+
+    async def _speak_unstructured_reply(
+        self, reply: str | None, event_data: dict
+    ) -> None:
+        if reply and self.speaker.is_enabled:
+            self._note_reply(reply)
+            self._note_body_cut_line(event_data)
+        if self.is_streaming_reply:
+            self.streamed_reply.flush()
+            has_claimed_turn = self.streamed_reply.has_claimed_turn
+            self.streamed_reply.reset()
+            if has_claimed_turn:
+                return
+        if reply:
+            if self._wanting_block:
+                await self._say_repaired(reply)
+            else:
+                self.say_reply(reply)
 
     def _say(self, text: str, is_stale: IsStale = None, voice: str = "") -> None:
         # Through `self.speaker` at call time, so a speaker replaced later is

@@ -174,6 +174,50 @@ async def listen(
         await blocks.close()
 
 
+async def record(
+    should_record: Callable[[], bool], config: DictationConfig | None = None
+) -> bytes:
+    """Everything the default microphone hears while *should_record* holds,
+    as 16-bit PCM, pauses included; for a button held down to talk.
+
+    With *config*, its ``device`` is the microphone, and with its echo
+    cancellation on, zrb's voice is taken out as `listen` does; without one,
+    PortAudio's default microphone records as it is.
+    """
+    np, sd = import_audio()
+    loop = asyncio.get_running_loop()
+    blocks: "asyncio.Queue[Any]" = asyncio.Queue()
+
+    def on_audio(indata: Any, frames: int, time_info: Any, status: Any) -> None:
+        loop.call_soon_threadsafe(blocks.put_nowait, indata.copy())
+
+    recorded: list[Any] = []
+    if config is None:
+        stream = await open_microphone(sd, on_audio)
+    else:
+        stream = await open_microphone(
+            sd,
+            on_audio,
+            device=config.device or None,
+            is_echo_cancelled=is_echo_cancel_usable(config),
+            blocksize=int(SAMPLE_RATE * get_block_seconds(config)),
+        )
+    try:
+        while should_record():
+            try:
+                recorded.append(
+                    await asyncio.wait_for(blocks.get(), _RECORD_POLL_SECONDS)
+                )
+            except asyncio.TimeoutError:
+                continue
+    finally:
+        # Off the loop: stopping a stream can block it (see `close_microphone`).
+        await close_microphone(stream.close, "the microphone")
+    if not recorded:
+        return b""
+    return to_pcm(np, recorded)
+
+
 async def _reopen_on_device_change(stream, backlog, open_stream):
     logger.warning("The audio devices changed; reopening it")
     await close_microphone(stream.close, "the old microphone")
@@ -281,22 +325,6 @@ class _BlockHandler:
         self._reports.abandon()
         await self._streamer.abandon()
 
-    async def _continue(
-        self, captured_at: float, is_deaf: bool
-    ) -> "tuple[list[Any], float, float] | None":
-        """After a block that did not finish an utterance: report it, stream
-        it, and end the utterance early if it sounds finished."""
-        cutter = self._cutter
-        self._reports.update(cutter, is_deaf)
-        await self._streamer.update(cutter)
-        if not self._streamer.should_end(cutter, self._config):
-            return None
-        finished = cutter.flush(captured_at)
-        if finished is None:
-            # A reported barge-in is dropped with an utterance too short to keep.
-            self._reports.update(cutter, is_deaf)
-        return finished
-
     async def to_utterance(
         self, finished: "tuple[list[Any], float, float]", is_deaf: bool
     ) -> Utterance:
@@ -314,6 +342,22 @@ class _BlockHandler:
             stream,
             cutter.is_finished_over_speech,
         )
+
+    async def _continue(
+        self, captured_at: float, is_deaf: bool
+    ) -> "tuple[list[Any], float, float] | None":
+        """After a block that did not finish an utterance: report it, stream
+        it, and end the utterance early if it sounds finished."""
+        cutter = self._cutter
+        self._reports.update(cutter, is_deaf)
+        await self._streamer.update(cutter)
+        if not self._streamer.should_end(cutter, self._config):
+            return None
+        finished = cutter.flush(captured_at)
+        if finished is None:
+            # A reported barge-in is dropped with an utterance too short to keep.
+            self._reports.update(cutter, is_deaf)
+        return finished
 
 
 class _BlockReports:
@@ -494,50 +538,6 @@ class _Backlog:
             except asyncio.TimeoutError:
                 return None
         return self._blocks.popleft()
-
-
-async def record(
-    should_record: Callable[[], bool], config: DictationConfig | None = None
-) -> bytes:
-    """Everything the default microphone hears while *should_record* holds,
-    as 16-bit PCM, pauses included; for a button held down to talk.
-
-    With *config*, its ``device`` is the microphone, and with its echo
-    cancellation on, zrb's voice is taken out as `listen` does; without one,
-    PortAudio's default microphone records as it is.
-    """
-    np, sd = import_audio()
-    loop = asyncio.get_running_loop()
-    blocks: "asyncio.Queue[Any]" = asyncio.Queue()
-
-    def on_audio(indata: Any, frames: int, time_info: Any, status: Any) -> None:
-        loop.call_soon_threadsafe(blocks.put_nowait, indata.copy())
-
-    recorded: list[Any] = []
-    if config is None:
-        stream = await open_microphone(sd, on_audio)
-    else:
-        stream = await open_microphone(
-            sd,
-            on_audio,
-            device=config.device or None,
-            is_echo_cancelled=is_echo_cancel_usable(config),
-            blocksize=int(SAMPLE_RATE * get_block_seconds(config)),
-        )
-    try:
-        while should_record():
-            try:
-                recorded.append(
-                    await asyncio.wait_for(blocks.get(), _RECORD_POLL_SECONDS)
-                )
-            except asyncio.TimeoutError:
-                continue
-    finally:
-        # Off the loop: stopping a stream can block it (see `close_microphone`).
-        await close_microphone(stream.close, "the microphone")
-    if not recorded:
-        return b""
-    return to_pcm(np, recorded)
 
 
 def _call(callback: Callable[[], None] | None) -> None:

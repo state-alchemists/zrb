@@ -43,22 +43,22 @@ class Xcom(deque[Any]):
     def append(self, value: Any) -> None:
         """Add a value to the end of the queue and fire push callbacks."""
         super().append(value)
-        self.__call_push_callbacks()
+        self._call_push_callbacks()
 
     def appendleft(self, value: Any) -> None:
         """Add a value to the front of the queue and fire push callbacks."""
         super().appendleft(value)
-        self.__call_push_callbacks()
+        self._call_push_callbacks()
 
     def extend(self, values: Iterable[Any]) -> None:
         """Add every value to the end of the queue, firing push callbacks once."""
         super().extend(values)
-        self.__call_push_callbacks()
+        self._call_push_callbacks()
 
     def extendleft(self, values: Iterable[Any]) -> None:
         """Prepend every value (in reverse), firing push callbacks once."""
         super().extendleft(values)
-        self.__call_push_callbacks()
+        self._call_push_callbacks()
 
     def __iadd__(self, values: Iterable[Any]) -> Self:
         """`xcom += [...]` extends the queue, firing push callbacks once."""
@@ -70,24 +70,24 @@ class Xcom(deque[Any]):
     def insert(self, index: int, value: Any) -> None:
         """Insert a value at *index*, firing push callbacks."""
         super().insert(index, value)
-        self.__call_push_callbacks()
+        self._call_push_callbacks()
 
     def remove(self, value: Any) -> None:
         """Remove the first matching value, firing pop callbacks."""
         super().remove(value)
-        self.__call_pop_callbacks()
+        self._call_pop_callbacks()
 
     def clear(self) -> None:
         """Empty the queue, firing pop callbacks when there was something there."""
         if len(self) > 0:
             super().clear()
-            self.__call_pop_callbacks()
+            self._call_pop_callbacks()
 
     def __setitem__(self, index: "SupportsIndex | slice", value: Any) -> None:
         # `deque.__setitem__` is two overloads -- (SupportsIndex, value) and
         # (slice, iterable) -- which no single forwarding call can satisfy.
         super().__setitem__(index, value)  # pyright: ignore[reportArgumentType]
-        self.__call_push_callbacks()
+        self._call_push_callbacks()
 
     def push(self, value: Any) -> None:
         """Add a value to the end of the queue. Alias of `append`."""
@@ -100,7 +100,7 @@ class Xcom(deque[Any]):
             IndexError: If the queue is empty.
         """
         value = super().popleft()
-        self.__call_pop_callbacks()
+        self._call_pop_callbacks()
         return value
 
     def pop(self) -> Any:
@@ -118,7 +118,7 @@ class Xcom(deque[Any]):
             IndexError: If the queue is empty.
         """
         value = super().pop()
-        self.__call_pop_callbacks()
+        self._call_pop_callbacks()
         return value
 
     def peek(self) -> Any:
@@ -171,10 +171,10 @@ class Xcom(deque[Any]):
         """
         self.pop_callbacks.append(callback)
 
-    def __call_push_callbacks(self) -> None:
+    def _call_push_callbacks(self) -> None:
         for callback in self.push_callbacks:
             callback()
 
-    def __call_pop_callbacks(self) -> None:
+    def _call_pop_callbacks(self) -> None:
         for callback in self.pop_callbacks:
             callback()

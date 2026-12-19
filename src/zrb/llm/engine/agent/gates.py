@@ -51,27 +51,8 @@ from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
 if TYPE_CHECKING:
     from pydantic_ai import RunContext, ToolReturn
 
-# Every path-shaped argument spelling the sandbox judges, read-checked for all
-# tools and write-checked for EDIT/UNKNOWN ones ("src" is write-checked because
-# move_file deletes it; "dst" because it gets overwritten). The list is shared
-# with the permission layer's `arg_pattern` matching (`PATH_ARG_KEYS`), so a
-# spelling added for one layer covers both and they cannot drift.
-#
-# The snake_case spellings are what zrb's own tools declare; the camelCase and
-# single-word ones are what an MCP server or a plugin declares. An unlisted
-# spelling is a fail-open — a tool whose path argument is spelled `filePath`
-# passes unchecked — so the common ones are listed rather than discovered at run
-# time.
-#
-# `cwd` is deliberately absent: it names the directory a call runs in, and
-# EnterWorktree judges the repository root git resolves from it instead.
-
-# Read-checked on top of the path spellings, and only for the tools whose
-# `pattern` is a path fragment: a glob tool joins it onto `path`, and an absolute
-# pattern replaces that path outright, so judging it refuses a pattern pointing
-# into a deny-read root before the search runs. `Grep`'s `pattern` is a regular
-# expression — searching for the *text* of a protected path opens none of it —
-# and judging that string as a path refused a legitimate search.
+# Tools whose `pattern` argument is a path fragment (unlike Grep's regex) and
+# must be read-checked against deny-read roots.
 _GLOB_ARG_TOOLS = frozenset({"Glob"})
 
 

@@ -232,16 +232,14 @@ async def _run(text: str, model: "str | Model | None") -> RepairedSpeech:
     it as one keeps the waiter's fallback the same for all of them.
     """
     try:
-        return await _repair_with_the_model(text, model)
+        return await _repair_with_model(text, model)
     except SpeechRepairError:
         raise
     except Exception as exc:
         raise SpeechRepairError(str(exc) or type(exc).__name__) from exc
 
 
-async def _repair_with_the_model(
-    text: str, model: "str | Model | None"
-) -> RepairedSpeech:
+async def _repair_with_model(text: str, model: "str | Model | None") -> RepairedSpeech:
     agent = create_speech_repair_agent(model)
     started_at = time.monotonic()
     result = await agent.run(text)

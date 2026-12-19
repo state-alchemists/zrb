@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from zrb.llm.contracts.config.model_resolver import resolve_configured_model
 from zrb.llm.contracts.shared.factory_resolver import resolve_factory_items
-from zrb.llm.engine.agent.run.error_classifier import retry_unless_permanent
+from zrb.llm.engine.agent.run.error_classifier import should_retry_error
 from zrb.llm.engine.agent.run.skip_approval import create_skip_approval_decision
 from zrb.llm.engine.agent.run.tool_capabilities import (
     create_capability_map,
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 def set_default_retry_if(kwargs: BaseTaskParams) -> None:
     """Make a task retry only errors the classifier does not call permanent."""
     if kwargs.get("retry_if") is None:
-        kwargs["retry_if"] = retry_unless_permanent
+        kwargs["retry_if"] = should_retry_error
 
 
 def resolve_all_tools(

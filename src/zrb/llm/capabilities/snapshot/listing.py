@@ -131,20 +131,6 @@ def get_out_of_scope_paths(
     return out
 
 
-def _group_paths_by_repository(
-    paths: list[str], excluded: set[str], repositories: list[str]
-) -> dict[str, list[str]]:
-    bases = sorted(repositories, key=len, reverse=True)
-    owned: dict[str, list[str]] = {}
-    for path in paths:
-        if path in excluded:
-            continue
-        base = next((b for b in bases if _is_under(path, b)), None)
-        if base is not None:
-            owned.setdefault(base, []).append(path[len(base) + 1 :] if base else path)
-    return owned
-
-
 def get_fork_point(repository: str, deadline: float | None = None) -> str | None:
     """The commit a repository that appeared during a turn started from, or
     None when it started here — `git init` — and everything in it is new.
@@ -175,6 +161,20 @@ def get_fork_point(repository: str, deadline: float | None = None) -> str | None
         deadline,
     )
     return start if cloned_from.strip() else None
+
+
+def _group_paths_by_repository(
+    paths: list[str], excluded: set[str], repositories: list[str]
+) -> dict[str, list[str]]:
+    bases = sorted(repositories, key=len, reverse=True)
+    owned: dict[str, list[str]] = {}
+    for path in paths:
+        if path in excluded:
+            continue
+        base = next((b for b in bases if _is_under(path, b)), None)
+        if base is not None:
+            owned.setdefault(base, []).append(path[len(base) + 1 :] if base else path)
+    return owned
 
 
 def _is_linked_worktree(repository: str, deadline: float | None) -> bool:

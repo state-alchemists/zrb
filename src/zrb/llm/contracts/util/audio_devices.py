@@ -105,7 +105,7 @@ def read_system_default_output(sd: object) -> "str | None":
     devices, and the default among them, that it read when it was started.
     Anywhere else PortAudio's own word on the default is all there is, which
     makes this agree with `read_portaudio_default_output` by construction."""
-    name = _read_the_system_default_output()
+    name = _read_system_default_output()
     if name is not None:
         return name
     return read_portaudio_default_output(sd)
@@ -206,7 +206,7 @@ def _read_property(owner: int, selector: int, size: int) -> "bytes | None":
     return data.raw
 
 
-def _read_the_system_default_output() -> "str | None":
+def _read_system_default_output() -> "str | None":
     """The name of the output the machine plays on, read from CoreAudio, or
     ``None`` where CoreAudio cannot be asked. The name is the device's own, in
     UTF-8; the reference it comes as belongs to the system and is not freed."""

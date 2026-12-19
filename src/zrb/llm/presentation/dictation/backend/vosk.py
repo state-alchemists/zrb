@@ -341,9 +341,9 @@ async def _stream_response_to_file(
             if limits.max_download and downloaded > limits.max_download:
                 raise _TooLarge(
                     f"{model_name}.zip is larger than the "
-                    f"{_mb(limits.max_download)} MB limit "
+                    f"{_bytes_to_mb(limits.max_download)} MB limit "
                     f"({CFG.ENV_PREFIX}_LLM_DICTATION_VOSK_MAX_DOWNLOAD_MB); "
-                    f"it had already sent {_mb(downloaded)} MB."
+                    f"it had already sent {_bytes_to_mb(downloaded)} MB."
                 )
             sink.write(chunk)
 
@@ -440,19 +440,19 @@ def _check_archive(
         if limits.max_file and member.file_size > limits.max_file:
             raise _TooLarge(
                 f"Vosk model archive member {member.filename!r} unpacks to "
-                f"{_mb(member.file_size)} MB, over the {_mb(limits.max_file)} MB "
+                f"{_bytes_to_mb(member.file_size)} MB, over the {_bytes_to_mb(limits.max_file)} MB "
                 f"per-file limit "
                 f"({CFG.ENV_PREFIX}_LLM_DICTATION_VOSK_MAX_FILE_MB)."
             )
     if limits.max_uncompressed and total > limits.max_uncompressed:
         raise _TooLarge(
-            f"Vosk model archive unpacks to {_mb(total)} MB, over the "
-            f"{_mb(limits.max_uncompressed)} MB limit "
+            f"Vosk model archive unpacks to {_bytes_to_mb(total)} MB, over the "
+            f"{_bytes_to_mb(limits.max_uncompressed)} MB limit "
             f"({CFG.ENV_PREFIX}_LLM_DICTATION_VOSK_MAX_UNCOMPRESSED_MB)."
         )
 
 
-def _mb(size: int) -> str:
+def _bytes_to_mb(size: int) -> str:
     # `:g`, so a sub-megabyte overage does not read as "0 MB".
     return f"{size / MEGABYTE:g}"
 

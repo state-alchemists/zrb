@@ -65,7 +65,7 @@ def serve_cli():
         reset_task_replacements(cli)
         for init_module in CFG.INIT_MODULES:
             CFG.LOGGER.info(f"Loading {init_module}")
-            loaded_cleanly &= _load_or_warn(
+            loaded_cleanly &= _has_loaded_module(
                 f"init module {init_module}",
                 lambda m=init_module: load_module_with_result(m),
                 loaded_sources,
@@ -75,14 +75,14 @@ def serve_cli():
             abs_init_script = os.path.abspath(os.path.expanduser(init_script))
             if abs_init_script not in zrb_init_path_list:
                 CFG.LOGGER.info(f"Loading {abs_init_script}")
-                loaded_cleanly &= _load_or_warn(
+                loaded_cleanly &= _has_loaded_module(
                     f"init script {abs_init_script}",
                     lambda p=abs_init_script: load_file_with_result(p),
                     loaded_sources,
                 )
         for zrb_init_path in zrb_init_path_list:
             CFG.LOGGER.info(f"Loading {zrb_init_path}")
-            loaded_cleanly &= _load_or_warn(
+            loaded_cleanly &= _has_loaded_module(
                 f"{zrb_init_path}",
                 lambda p=zrb_init_path: load_file_with_result(p),
                 loaded_sources,
@@ -139,7 +139,7 @@ def _register_sigterm_handler() -> list[int]:
     return received
 
 
-def _load_or_warn(
+def _has_loaded_module(
     label: str,
     load: Callable[[], tuple[ModuleType | None, Exception | None]],
     loaded_sources: list[tuple[str, ModuleType]],

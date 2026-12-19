@@ -140,10 +140,10 @@ A separate failure arises *between* deferred-tool iterations. After a deferred t
 
 Two defenses cover this (see ADR-0037):
 
-1. **Prevention (`completion.py`, `_resolve_deferred_requests`)** — the deferred-tool branch calls `cursor.carry_forward()` (`turn_cursor.py`), which sets `TurnCursor.history` from `run_history` as-is, never reapplying processors mid-deferral. It is unconditional because `process_deferred_requests` populates `current_results.approvals` for every resolved call (approved, denied, or hook-blocked). History processors (the summarizer included) run once per `run_agent()` call, in `_prepare_history` before the first round.
+1. **Prevention (`completion.py`, `_has_resolved_deferred_requests`)** — the deferred-tool branch calls `cursor.carry_forward()` (`turn_cursor.py`), which sets `TurnCursor.history` from `run_history` as-is, never reapplying processors mid-deferral. It is unconditional because `process_deferred_requests` populates `current_results.approvals` for every resolved call (approved, denied, or hook-blocked). History processors (the summarizer included) run once per `run_agent()` call, in `_prepare_history` before the first round.
 
    ```python
-   # runner.py — _resolve_deferred_requests
+   # runner.py — _has_resolved_deferred_requests
    cursor.carry_forward()  # history processors already ran in _prepare_history
    ```
 

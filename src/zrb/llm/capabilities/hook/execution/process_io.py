@@ -73,35 +73,6 @@ def read_hook_output(
     return bytes(stdout_buf), bytes(stderr_buf)
 
 
-def _register_process_pipes(
-    sel: selectors.BaseSelector,
-    process: subprocess.Popen,
-    stdout_buf: bytearray,
-    stderr_buf: bytearray,
-    collected: dict[int, bytearray],
-    pending: memoryview,
-) -> None:
-    for pipe, buf in ((process.stdout, stdout_buf), (process.stderr, stderr_buf)):
-        if pipe is not None:
-            os.set_blocking(pipe.fileno(), False)
-            sel.register(pipe, selectors.EVENT_READ)
-            collected[pipe.fileno()] = buf
-    if process.stdin is not None:
-        if pending:
-            os.set_blocking(process.stdin.fileno(), False)
-            sel.register(process.stdin, selectors.EVENT_WRITE)
-        else:
-            _close_pipe(process.stdin)
-
-
-def _capped(streams: tuple[bytes | None, bytes | None]) -> tuple[bytes, bytes]:
-    """Keep at most `_MAX_HOOK_OUTPUT_BYTES` of each collected stream."""
-    stdout, stderr = streams
-    return (stdout or b"")[:_MAX_HOOK_OUTPUT_BYTES], (stderr or b"")[
-        :_MAX_HOOK_OUTPUT_BYTES
-    ]
-
-
 def has_exited(process: subprocess.Popen) -> bool:
     """Whether *process* has exited, without reaping it where the OS allows.
 
@@ -147,6 +118,35 @@ async def run_detached(
     is nobody's to clean up — see ``run_in_daemon``.
     """
     return await run_in_daemon(func, name=name, on_orphan=on_orphan)
+
+
+def _register_process_pipes(
+    sel: selectors.BaseSelector,
+    process: subprocess.Popen,
+    stdout_buf: bytearray,
+    stderr_buf: bytearray,
+    collected: dict[int, bytearray],
+    pending: memoryview,
+) -> None:
+    for pipe, buf in ((process.stdout, stdout_buf), (process.stderr, stderr_buf)):
+        if pipe is not None:
+            os.set_blocking(pipe.fileno(), False)
+            sel.register(pipe, selectors.EVENT_READ)
+            collected[pipe.fileno()] = buf
+    if process.stdin is not None:
+        if pending:
+            os.set_blocking(process.stdin.fileno(), False)
+            sel.register(process.stdin, selectors.EVENT_WRITE)
+        else:
+            _close_pipe(process.stdin)
+
+
+def _capped(streams: tuple[bytes | None, bytes | None]) -> tuple[bytes, bytes]:
+    """Keep at most `_MAX_HOOK_OUTPUT_BYTES` of each collected stream."""
+    stdout, stderr = streams
+    return (stdout or b"")[:_MAX_HOOK_OUTPUT_BYTES], (stderr or b"")[
+        :_MAX_HOOK_OUTPUT_BYTES
+    ]
 
 
 def _read_pipe(

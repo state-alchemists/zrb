@@ -86,14 +86,12 @@ def create_http_ui_factory(  # noqa: C901 -- factory fn; nested handlers are tri
             return result.to_pydantic_result()
 
         async def start_event_loop(self) -> None:
-            # No-op: `_run_loop` is overridden directly.
             pass
 
         async def _run_loop(  # pyright: ignore[reportIncompatibleMethodOverride]
             self,
         ) -> None:
             """Process one message then return; multi-turn handled by session runner."""
-            # Block until every submitted user message has been task_done()'d.
             await self.message_queue.join()
 
     def http_ui_factory(

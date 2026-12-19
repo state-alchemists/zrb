@@ -37,46 +37,6 @@ def remove_first(items: list, item: object) -> None:
 class LLMTaskSurfaceMixin:
     """Reusable property and stream-observer surface shared by `LLMTask` and `LLMChatTask`."""
 
-    def _init_llm_surface(
-        self,
-        *,
-        owner_name: str,
-        tools: "list[Tool | ToolFuncEither] | None",
-        toolsets: "list[AbstractToolset[None]] | None",
-        tool_factories: "list[Callable[[AnyContext], Tool | ToolFuncEither | list[Tool | ToolFuncEither]]] | None",
-        toolset_factories: "list[Callable[[AnyContext], AbstractToolset[None]]] | None",
-        history_processors: "list[HistoryProcessor] | None",
-        uis: "list[AnyUI]",
-        tool_confirmation: AnyToolConfirmation,
-        permissions: "PermissionPolicyInput",
-        sandbox: "SandboxInput | BoolAttr",
-        custom_model_names: StrListAttr | None,
-        conversation_name: StrAttr | None,
-        history_manager: AnyHistoryManager | None,
-        model_getter: "Callable[[str | Model | None], str | Model | None] | None",
-        model_renderer: "Callable[[str | Model | None], str | Model | None] | None",
-    ) -> None:
-        self._surface_owner_name = owner_name
-        self._tools: list[Tool | ToolFuncEither] = tools or []
-        self._toolsets: list[AbstractToolset[None]] = toolsets or []
-        self._tool_factories: list[
-            Callable[[AnyContext], Tool | ToolFuncEither | list[Tool | ToolFuncEither]]
-        ] = (tool_factories or [])
-        self._toolset_factories: list[Callable[[AnyContext], AbstractToolset[None]]] = (
-            toolset_factories or []
-        )
-        self._history_processors: list[HistoryProcessor] = history_processors or []
-        self._stream_observers: list[StreamObserver] = []
-        self._uis: list[AnyUI] = uis
-        self._tool_confirmation = tool_confirmation
-        self._permissions = permissions
-        self._sandbox = sandbox
-        self._custom_model_names = custom_model_names
-        self._conversation_name = conversation_name
-        self._history_manager = history_manager
-        self._model_getter = model_getter
-        self._model_renderer = model_renderer
-
     @property
     def custom_model_names(self) -> StrListAttr | None:
         """Extra model names offered by the model picker, beyond detected ones."""
@@ -203,3 +163,43 @@ class LLMTaskSurfaceMixin:
     def remove_stream_observer(self, observer: StreamObserver) -> None:
         """Drop *observer*. A no-op if it is not registered."""
         remove_first(self._stream_observers, observer)
+
+    def _init_llm_surface(
+        self,
+        *,
+        owner_name: str,
+        tools: "list[Tool | ToolFuncEither] | None",
+        toolsets: "list[AbstractToolset[None]] | None",
+        tool_factories: "list[Callable[[AnyContext], Tool | ToolFuncEither | list[Tool | ToolFuncEither]]] | None",
+        toolset_factories: "list[Callable[[AnyContext], AbstractToolset[None]]] | None",
+        history_processors: "list[HistoryProcessor] | None",
+        uis: "list[AnyUI]",
+        tool_confirmation: AnyToolConfirmation,
+        permissions: "PermissionPolicyInput",
+        sandbox: "SandboxInput | BoolAttr",
+        custom_model_names: StrListAttr | None,
+        conversation_name: StrAttr | None,
+        history_manager: AnyHistoryManager | None,
+        model_getter: "Callable[[str | Model | None], str | Model | None] | None",
+        model_renderer: "Callable[[str | Model | None], str | Model | None] | None",
+    ) -> None:
+        self._surface_owner_name = owner_name
+        self._tools: list[Tool | ToolFuncEither] = tools or []
+        self._toolsets: list[AbstractToolset[None]] = toolsets or []
+        self._tool_factories: list[
+            Callable[[AnyContext], Tool | ToolFuncEither | list[Tool | ToolFuncEither]]
+        ] = (tool_factories or [])
+        self._toolset_factories: list[Callable[[AnyContext], AbstractToolset[None]]] = (
+            toolset_factories or []
+        )
+        self._history_processors: list[HistoryProcessor] = history_processors or []
+        self._stream_observers: list[StreamObserver] = []
+        self._uis: list[AnyUI] = uis
+        self._tool_confirmation = tool_confirmation
+        self._permissions = permissions
+        self._sandbox = sandbox
+        self._custom_model_names = custom_model_names
+        self._conversation_name = conversation_name
+        self._history_manager = history_manager
+        self._model_getter = model_getter
+        self._model_renderer = model_renderer

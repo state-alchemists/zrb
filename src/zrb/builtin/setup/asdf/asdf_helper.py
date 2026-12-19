@@ -16,7 +16,7 @@ def get_install_prerequisites_cmd(ctx: AnyContext) -> str:
     return get_install_packages_cmd(ctx, packages)
 
 
-def check_inexist_asdf_dir(_: AnyContext):
+def is_asdf_dir_missing(_: AnyContext):
     asdf_dir = os.path.expanduser(os.path.join("~", ".asdf"))
     return not os.path.isdir(asdf_dir)
 

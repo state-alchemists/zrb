@@ -219,7 +219,7 @@ async def test_llm_task_detects_multimodal_content_in_history():
 
 @pytest.mark.asyncio
 async def test_a_permanent_error_is_not_retried_even_with_retries_allowed():
-    """`LLMTask` defaults `retry_if` to `retry_unless_permanent`."""
+    """`LLMTask` defaults `retry_if` to `should_retry_error`."""
     from unittest.mock import AsyncMock
 
     from pydantic_ai.exceptions import UserError

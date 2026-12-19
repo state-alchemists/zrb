@@ -86,10 +86,10 @@ if TYPE_CHECKING:
 
 from zrb.llm.engine.agent.run.completion import (
     _finish_turn,
+    _has_resolved_deferred_requests,
     _record_run_usage,
     _recover_from_stream_error,
     _resolve_crash_history,
-    _resolve_deferred_requests,
     _retry_empty_completion,
 )
 from zrb.llm.engine.agent.run.turn_output import (
@@ -221,7 +221,7 @@ async def _execution_loop(
                 continue
 
             if isinstance(cursor.output, DeferredToolRequests):
-                if not await _resolve_deferred_requests(
+                if not await _has_resolved_deferred_requests(
                     cursor,
                     effective_tool_confirmation,
                     effective_ui,

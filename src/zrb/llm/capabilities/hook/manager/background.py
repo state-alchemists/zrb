@@ -78,7 +78,9 @@ class HookManagerBackground:
         # The semaphore is bound to its loop; a later session builds its own.
         self._bg_semaphore = None
 
-    def _spawn_background_hook(self, hook: HookCallable, context: HookContext) -> bool:
+    def _has_spawned_background_hook(
+        self, hook: HookCallable, context: HookContext
+    ) -> bool:
         """Spawn an async command hook; return False without a running loop."""
         try:
             loop = asyncio.get_running_loop()

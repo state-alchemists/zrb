@@ -172,7 +172,7 @@ async def test_stop_event_wrote_files_true_after_deferred_tool_approval():
 
     The deferred branch must commit the round before `carry_forward` turns the
     pending Write call into prior history. Otherwise the call is sliced off as
-    pre-existing, `turn_wrote_files` never counts it, and an evidence-gated Stop
+    pre-existing, `has_turn_written_files` never counts it, and an evidence-gated Stop
     hook fires with the gate unsatisfied.
     """
     from pydantic_ai import DeferredToolRequests, DeferredToolResults

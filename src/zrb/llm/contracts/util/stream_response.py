@@ -250,90 +250,6 @@ class StreamEventHandler:
         elif isinstance(event.delta, ToolCallPartDelta):
             self._handle_tool_call_delta(event.index, event.delta)
 
-    def _handle_tool_call_part_start(self, index: int, part: "ToolCallPart") -> None:
-        if part.tool_name == OUTPUT_TOOL_NAME:
-            self._output_tool_indexes.add(index)
-            return
-        if self._show_tool_call_detail:
-            return
-        if self._on_tool_prepare_update is not None:
-            tool_call_id = part.tool_call_id
-            self._tool_prepare_index_map[index] = tool_call_id
-            self._tool_prepare_prefix[tool_call_id] = self._event_prefix
-            self._update_tool_prepare(tool_call_id, "🔄 Prepare tool parameters...")
-        else:
-            self.fprint(
-                f"{self._event_prefix}🔄 Prepare tool parameters...",
-                preserve_leading_newline=True,
-                kind="progress",
-            )
-        self._was_tool_call_start = True
-
-    def _handle_text_part_start(self, event: "PartStartEvent") -> None:
-        content = get_event_part_content(event)
-        if not self._text.is_open:
-            self._text.open(self._event_prefix)
-            self._spoken.reset()
-            marker = "💬 "
-        else:
-            marker = ""
-        content = self._shown(content)
-        if content or marker:
-            self._text.stream(
-                f"{self._event_prefix}{marker}{content}",
-                preserve_leading_newline=True,
-                source=content,
-            )
-
-    def _handle_thinking_part_start(self, event: "PartStartEvent") -> None:
-        content = get_event_part_content(event)
-        if not self._thinking.is_open:
-            self._thinking.open(self._event_prefix)
-            marker = "🧠 "
-        else:
-            marker = ""
-        self._thinking.stream(
-            f"{self._event_prefix}{marker}{content}", preserve_leading_newline=True
-        )
-
-    def _handle_tool_call_delta(self, index: int, delta: "ToolCallPartDelta") -> None:
-        if index in self._output_tool_indexes:
-            return
-        if self._show_tool_call_detail:
-            self.fprint(f"{delta.args_delta}", kind="tool_call")
-            self._was_tool_call_delta = True
-            self._was_tool_call_start = False
-            return
-        tool_call_id = self._tool_prepare_index_map.get(index)
-        if tool_call_id is not None and self._on_tool_prepare_update is not None:
-            progress_char = self._next_progress_char()
-            if progress_char is not None:
-                self._update_tool_prepare(
-                    tool_call_id, f"🔄 Prepare tool parameters {progress_char}"
-                )
-            return
-        if not self._was_tool_call_delta and not self._was_tool_call_start:
-            self.fprint("\n", kind="progress")
-        # Set before the throttle so handle_tool_call's `\r` cleanup
-        # still fires after a throttled delta.
-        self._was_tool_call_delta = True
-        self._was_tool_call_start = False
-        progress_char = self._next_progress_char()
-        if progress_char is not None:
-            self._print_fn(
-                f"\r{self._indentation}🔄 Prepare tool parameters {progress_char}",
-                "progress",
-            )
-
-    def _next_progress_char(self) -> str | None:
-        now = time.monotonic()
-        if now - self._last_progress_time < _PROGRESS_REPAINT_INTERVAL:
-            return None
-        self._last_progress_time = now
-        progress_char = self._progress_chars[self._progress_idx]
-        self._progress_idx = (self._progress_idx + 1) % len(self._progress_chars)
-        return progress_char
-
     def handle_tool_call(self, event: "ToolCallEvent"):
         tool_name = event.part.tool_name
         if tool_name == OUTPUT_TOOL_NAME:
@@ -418,6 +334,90 @@ class StreamEventHandler:
             kind="usage",
         )
         self._was_tool_call_delta = False
+
+    def _handle_tool_call_part_start(self, index: int, part: "ToolCallPart") -> None:
+        if part.tool_name == OUTPUT_TOOL_NAME:
+            self._output_tool_indexes.add(index)
+            return
+        if self._show_tool_call_detail:
+            return
+        if self._on_tool_prepare_update is not None:
+            tool_call_id = part.tool_call_id
+            self._tool_prepare_index_map[index] = tool_call_id
+            self._tool_prepare_prefix[tool_call_id] = self._event_prefix
+            self._update_tool_prepare(tool_call_id, "🔄 Prepare tool parameters...")
+        else:
+            self.fprint(
+                f"{self._event_prefix}🔄 Prepare tool parameters...",
+                preserve_leading_newline=True,
+                kind="progress",
+            )
+        self._was_tool_call_start = True
+
+    def _handle_text_part_start(self, event: "PartStartEvent") -> None:
+        content = get_event_part_content(event)
+        if not self._text.is_open:
+            self._text.open(self._event_prefix)
+            self._spoken.reset()
+            marker = "💬 "
+        else:
+            marker = ""
+        content = self._shown(content)
+        if content or marker:
+            self._text.stream(
+                f"{self._event_prefix}{marker}{content}",
+                preserve_leading_newline=True,
+                source=content,
+            )
+
+    def _handle_thinking_part_start(self, event: "PartStartEvent") -> None:
+        content = get_event_part_content(event)
+        if not self._thinking.is_open:
+            self._thinking.open(self._event_prefix)
+            marker = "🧠 "
+        else:
+            marker = ""
+        self._thinking.stream(
+            f"{self._event_prefix}{marker}{content}", preserve_leading_newline=True
+        )
+
+    def _handle_tool_call_delta(self, index: int, delta: "ToolCallPartDelta") -> None:
+        if index in self._output_tool_indexes:
+            return
+        if self._show_tool_call_detail:
+            self.fprint(f"{delta.args_delta}", kind="tool_call")
+            self._was_tool_call_delta = True
+            self._was_tool_call_start = False
+            return
+        tool_call_id = self._tool_prepare_index_map.get(index)
+        if tool_call_id is not None and self._on_tool_prepare_update is not None:
+            progress_char = self._next_progress_char()
+            if progress_char is not None:
+                self._update_tool_prepare(
+                    tool_call_id, f"🔄 Prepare tool parameters {progress_char}"
+                )
+            return
+        if not self._was_tool_call_delta and not self._was_tool_call_start:
+            self.fprint("\n", kind="progress")
+        # Set before the throttle so handle_tool_call's `\r` cleanup
+        # still fires after a throttled delta.
+        self._was_tool_call_delta = True
+        self._was_tool_call_start = False
+        progress_char = self._next_progress_char()
+        if progress_char is not None:
+            self._print_fn(
+                f"\r{self._indentation}🔄 Prepare tool parameters {progress_char}",
+                "progress",
+            )
+
+    def _next_progress_char(self) -> str | None:
+        now = time.monotonic()
+        if now - self._last_progress_time < _PROGRESS_REPAINT_INTERVAL:
+            return None
+        self._last_progress_time = now
+        progress_char = self._progress_chars[self._progress_idx]
+        self._progress_idx = (self._progress_idx + 1) % len(self._progress_chars)
+        return progress_char
 
     def _format_content(
         self, content: str, preserve_leading_newline: bool = False

@@ -25,7 +25,7 @@ _PREFERENCE_SIGNAL_RE = re.compile(
 )
 
 
-def turn_wrote_files(
+def has_turn_written_files(
     turn_messages: Sequence["ModelMessage"],
     tool_names: frozenset[str] = FILE_MUTATING_TOOL_NAMES,
 ) -> bool:

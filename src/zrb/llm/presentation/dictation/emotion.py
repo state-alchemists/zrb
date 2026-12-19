@@ -161,10 +161,8 @@ class EmotionDetector:
         return Tone(emotion, round(scores[best], 2))
 
     def _get_classify(self) -> Classify | None:
-        """What a clip uses: the model when it is loaded, and a load of its own
-        only when nobody asked for one. A clip never waits for a load somebody
-        else started, nor for the restart of a child that died: the turn waits
-        for its tone, and a load is 8-20 s of it (ADR-0102)."""
+        """Return the loaded classifier without blocking on a background load
+        or dead-worker restart (ADR-0102)."""
         if self._has_restarted_dead_child() or self._is_preparing:
             return None
         return self._load()
@@ -233,7 +231,7 @@ class EmotionDetector:
                         # to hear.
                         return None
                     # Keep dictating, without tones.
-                    self._unavailable_reason = _why_unavailable(exc)
+                    self._unavailable_reason = _get_unavailable_reason(exc)
                     logger.warning(
                         f"Emotion detection is off: {self._unavailable_reason}"
                     )
@@ -309,7 +307,7 @@ class EmotionDetector:
             worker.close()
 
 
-def _why_unavailable(exc: BaseException) -> str:
+def _get_unavailable_reason(exc: BaseException) -> str:
     """Why the model is not there, in words that say what to install when the
     package is what is missing."""
     reason = str(exc) or type(exc).__name__

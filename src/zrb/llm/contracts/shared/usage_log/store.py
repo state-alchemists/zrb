@@ -397,7 +397,7 @@ def count_tool_calls(
             # An older retry prompt answers the call it rejects just as a
             # retried return does; without this its call is counted twice.
             answered.add(call_id)
-    _count_the_unanswered(unanswered, answered, pending_call_ids, errors)
+    _count_unanswered_requests(unanswered, answered, pending_call_ids, errors)
     return calls, errors
 
 
@@ -499,7 +499,7 @@ def _is_failure(part: object, kind: str) -> bool:
     return kind == "tool-return" and getattr(part, "outcome", "") in _FAILED_OUTCOMES
 
 
-def _count_the_unanswered(
+def _count_unanswered_requests(
     unanswered: list[tuple[str, str]],
     answered: set[str],
     pending_call_ids: Collection[str],

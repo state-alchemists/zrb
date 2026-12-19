@@ -454,7 +454,7 @@ class SnapshotManager:
             stdin=message,
             deadline=deadline,
         ).strip()
-        store.git(["update-ref", _ref(session), sha], deadline=deadline)
+        store.git(["update-ref", _get_snapshot_ref(session), sha], deadline=deadline)
         return _Commit(sha, len(snapshot.unreadable), snapshot.repositories)
 
     def _restore(self, deadline: float, session: str, sha: str) -> list[str]:
@@ -464,7 +464,8 @@ class SnapshotManager:
         store.git(["cat-file", "-e", f"{sha}^{{commit}}"], deadline=deadline)
         # Only this conversation's own snapshots, so files and history stay in step.
         ancestry = store.run_git(
-            ["merge-base", "--is-ancestor", sha, _ref(session)], deadline=deadline
+            ["merge-base", "--is-ancestor", sha, _get_snapshot_ref(session)],
+            deadline=deadline,
         )
         if ancestry.returncode:
             raise SnapshotError(f"{sha} is not one of this conversation's snapshots")
@@ -474,7 +475,9 @@ class SnapshotManager:
             raise SnapshotError(f"{sha} has no readable record of what it left out")
         left_behind = store.restore(snapshot, deadline)
         try:
-            store.git(["update-ref", _ref(session), sha], deadline=deadline)
+            store.git(
+                ["update-ref", _get_snapshot_ref(session), sha], deadline=deadline
+            )
         except SnapshotError as e:
             # Files are restored; the list just keeps the later snapshots.
             logger.warning(f"Could not move {session}'s rewind history back: {e}")
@@ -496,9 +499,13 @@ class SnapshotManager:
         store = self._get_store(deadline)
         head = self._head_sha(deadline, source)
         if head is not None:
-            store.git(["update-ref", _ref(target), head], deadline=deadline)
+            store.git(
+                ["update-ref", _get_snapshot_ref(target), head], deadline=deadline
+            )
         elif self._head_sha(deadline, target) is not None:
-            store.git(["update-ref", "-d", _ref(target)], deadline=deadline)
+            store.git(
+                ["update-ref", "-d", _get_snapshot_ref(target)], deadline=deadline
+            )
 
     def _head_sha(self, deadline: float, session: str) -> str | None:
         return _read_head(self._get_store(deadline), session, deadline)
@@ -511,7 +518,7 @@ class SnapshotManager:
             if self._retention_seconds > 0:
                 cutoff = time.time() - self._retention_seconds
                 for ref in _find_stale_refs(store, cutoff, deadline):
-                    if ref != _ref(session):
+                    if ref != _get_snapshot_ref(session):
                         store.git(["update-ref", "-d", ref], deadline=deadline)
             store.git(
                 ["-c", "gc.autoDetach=true", "gc", "--auto", "--quiet"],
@@ -608,12 +615,12 @@ def _hold_operation_lock(store: SnapshotStore) -> Iterator[None]:
 def _read_head(store: SnapshotStore, session: str, deadline: float) -> str | None:
     """The newest snapshot of *session*'s history in *store*, if any."""
     result = store.run_git(
-        ["rev-parse", "--verify", "-q", _ref(session)], deadline=deadline
+        ["rev-parse", "--verify", "-q", _get_snapshot_ref(session)], deadline=deadline
     )
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def _ref(session: str) -> str:
+def _get_snapshot_ref(session: str) -> str:
     """Conversation *session*'s history."""
     return f"refs/zrb/{_readable_key(session, session)}"
 

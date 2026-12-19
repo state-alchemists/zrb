@@ -52,9 +52,8 @@ def parse_delegated_agent_id(base_name: str) -> str | None:
 
 
 def subagent_history_directories(history_dir: str) -> list[str]:
-    """The directories that can hold delegated transcripts: the history root
-    itself (legacy flat files written before the subdirectory layout) plus
-    every ``subagent/{agent_type}/`` directory."""
+    """Return all directories that may hold delegated transcripts: the history
+    root and every ``subagent/{agent_type}/`` directory."""
     return [history_dir] + subagent_only_directories(history_dir)
 
 

@@ -53,17 +53,6 @@ class PinnedProxy:
         self._port = 0
         self._tasks: set[asyncio.Task] = set()
 
-    def _can_deliver(self, nbytes: int) -> bool:
-        """Count *nbytes* for the browser; False once that passes the budget."""
-        self._downloaded += nbytes
-        if (
-            self._download_budget is not None
-            and self._downloaded > self._download_budget
-        ):
-            self.download_limit_exceeded = True
-            return False
-        return True
-
     @property
     def port(self) -> int:
         """The loopback port the proxy is listening on."""
@@ -89,6 +78,17 @@ class PinnedProxy:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+
+    def _can_deliver(self, nbytes: int) -> bool:
+        """Count *nbytes* for the browser; False once that passes the budget."""
+        self._downloaded += nbytes
+        if (
+            self._download_budget is not None
+            and self._downloaded > self._download_budget
+        ):
+            self.download_limit_exceeded = True
+            return False
+        return True
 
     async def _handle_client(
         self, client_reader: asyncio.StreamReader, client_writer: asyncio.StreamWriter

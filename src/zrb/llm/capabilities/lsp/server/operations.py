@@ -280,7 +280,7 @@ class LSPServerOperations:
             workspace_edit = result
             if dry_run:
                 return workspace_edit
-            applied = self._apply_workspace_edit(workspace_edit)
+            applied = self._has_applied_workspace_edit(workspace_edit)
             return {**workspace_edit, "applied": applied}
         return None
 
@@ -329,18 +329,18 @@ class LSPServerOperations:
                 return
             await asyncio.sleep(0.05)
 
-    def _apply_workspace_edit(self, workspace_edit: dict) -> bool:
+    def _has_applied_workspace_edit(self, workspace_edit: dict) -> bool:
         """Apply an LSP ``WorkspaceEdit`` to disk; True only if every file was written."""
         edits_by_uri = collect_text_edits(workspace_edit)
         if not edits_by_uri:
             return False
         success = True
         for uri, edits in edits_by_uri.items():
-            if not self._apply_text_edits_to_file(uri, edits):
+            if not self._has_applied_text_edits(uri, edits):
                 success = False
         return success
 
-    def _apply_text_edits_to_file(self, uri: str, edits: list[dict]) -> bool:
+    def _has_applied_text_edits(self, uri: str, edits: list[dict]) -> bool:
         """Apply a list of LSP ``TextEdit``s to a single file."""
         path = uri_to_path(uri)
         try:
@@ -375,10 +375,10 @@ class LSPServerOperations:
     def _range_to_offsets(rng: dict, offsets: list[int]) -> tuple[int, int]:
         """Convert an LSP ``Range`` to (start, end) character offsets."""
 
-        def pos_to_offset(pos: dict) -> int:
+        def position_to_offset(pos: dict) -> int:
             line = pos.get("line", 0)
             character = pos.get("character", 0)
             base = offsets[min(line, len(offsets) - 1)]
             return base + character
 
-        return pos_to_offset(rng["start"]), pos_to_offset(rng["end"])
+        return position_to_offset(rng["start"]), position_to_offset(rng["end"])

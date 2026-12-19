@@ -639,8 +639,6 @@ class UI(BaseUI, AnyUIDisplay):
     def begin_choice(self, spec: Any) -> None:
         self._selection.begin_choice(spec)
 
-    # --- `/btw`: the side-question panel -------------------------------------
-
     @property
     def is_side_question_active(self) -> bool:
         """Whether the `/btw` panel is on screen."""

@@ -112,7 +112,7 @@ class LSPServer(LSPServerOperations):
             # A full stderr pipe would block a verbose server and stall requests.
             self._stderr_task = asyncio.create_task(self._drain_stderr())
 
-            await self._initialize()
+            await self._has_initialized()
 
             zrb_print(
                 f"  ✓ LSP server '{self.config.name}' started for {self.root_path}",
@@ -127,7 +127,7 @@ class LSPServer(LSPServerOperations):
             zrb_print(
                 f"  ✗ Failed to start LSP server '{self.config.name}': {e}", plain=True
             )
-            # _initialize() may fail after spawn; don't leak the process.
+            # _has_initialized() may fail after spawn; don't leak the process.
             if self.process is not None:
                 try:
                     await self.stop()
@@ -179,6 +179,10 @@ class LSPServer(LSPServerOperations):
                     self.reader = None
                     self.initialized = False
 
+    def path_to_uri(self, path: str) -> str:
+        """Convert file path to URI, matching the encoding used for lookups."""
+        return LSPProtocol.create_text_document_identifier(path)["uri"]
+
     async def _send_shutdown_and_exit(self) -> None:
         """Ask the server to exit, then close our end even if a write fails."""
         writer = self.writer
@@ -200,11 +204,7 @@ class LSPServer(LSPServerOperations):
             except OSError as e:
                 CFG.LOGGER.debug(f"LSP writer close failed: {e}")
 
-    def path_to_uri(self, path: str) -> str:
-        """Convert file path to URI, matching the encoding used for lookups."""
-        return LSPProtocol.create_text_document_identifier(path)["uri"]
-
-    async def _initialize(self) -> bool:
+    async def _has_initialized(self) -> bool:
         """Send initialize request to the server."""
         params = JSONRPCMessage.create_request(
             "initialize",

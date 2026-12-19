@@ -37,12 +37,6 @@ if TYPE_CHECKING:
 else:
     ModelMessage = Any
 
-# Mirrors LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD's own default ratio
-# and its two-bound shape (`config/mixins/llm/content.py`'s
-# get_max_token_threshold(ratio, max_token_per_minute, max_token_per_request)):
-# the rate-limit budget caps the trigger, with the model's real context window
-# standing in for the model-blind request cap. The configured default adds a
-
 _MEMORY_OMITTED_NOTE = (
     "The memory block was left out of this summary to stay under the cap. Its "
     "claims are still on disk: use `SearchMemory` before answering from memory, "

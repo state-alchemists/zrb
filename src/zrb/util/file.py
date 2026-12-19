@@ -132,14 +132,6 @@ def walk_files(
     return sorted(all_files)
 
 
-def _is_included_entry(
-    name: str, include_hidden: bool, excluded_patterns: list[str]
-) -> bool:
-    return (include_hidden or not name.startswith(".")) and not matches_any_pattern(
-        name, excluded_patterns
-    )
-
-
 def matches_any_pattern(name: str, patterns: list[str]) -> bool:
     """Whether `name`, or any single segment of it, fnmatches a pattern."""
     for pattern in patterns:
@@ -150,6 +142,14 @@ def matches_any_pattern(name: str, patterns: list[str]) -> bool:
             if fnmatch.fnmatch(part, pattern):
                 return True
     return False
+
+
+def _is_included_entry(
+    name: str, include_hidden: bool, excluded_patterns: list[str]
+) -> bool:
+    return (include_hidden or not name.startswith(".")) and not matches_any_pattern(
+        name, excluded_patterns
+    )
 
 
 def _read_text_file_content(file_path: str) -> str:

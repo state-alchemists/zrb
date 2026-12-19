@@ -135,7 +135,7 @@ def render_memory_delta() -> str | None:
     return plan.text
 
 
-def claims_in_the_core() -> frozenset[str]:
+def get_core_claims() -> frozenset[str]:
     """The claim ids this turn's core carries — or would carry, once rendered.
 
     The block is written after the hooks run, so a conversation's first turn has

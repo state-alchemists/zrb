@@ -37,14 +37,7 @@ if TYPE_CHECKING:
 else:
     ModelMessage = Any
 
-# Mirrors LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD's own default ratio
-# and its two-bound shape (`config/mixins/llm/content.py`'s
-# get_max_token_threshold(ratio, max_token_per_minute, max_token_per_request)):
-# the rate-limit budget caps the trigger, with the model's real context window
-# standing in for the model-blind request cap. The configured default adds a
-
-# what the split and the retry below measure their tail against, so it stays
-# the budget's share whatever the ceiling.
+# Mirrors LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD's default ratio (0.75).
 _CONVERSATIONAL_TRIGGER_RATIO = 0.75
 
 

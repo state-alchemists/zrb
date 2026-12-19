@@ -54,7 +54,7 @@ class BaseTaskMonitoring:
                 await self._reset_check_tasks(session, readiness_checks, ctx)
 
                 try:
-                    all_ok = await self._run_readiness_checks(
+                    all_ok = await self._has_passed_readiness_checks(
                         session, readiness_checks, timeout
                     )
                     if all_ok:
@@ -120,7 +120,7 @@ class BaseTaskMonitoring:
             if check_xcom is not None:
                 check_xcom.clear()
 
-    async def _run_readiness_checks(
+    async def _has_passed_readiness_checks(
         self,
         session: AnySession,
         readiness_checks: list[AnyTask],

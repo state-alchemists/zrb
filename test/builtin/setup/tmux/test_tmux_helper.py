@@ -4,26 +4,26 @@ import os
 from unittest.mock import MagicMock, patch
 
 from zrb.builtin.setup.tmux.tmux_helper import (
-    check_inexist_tpm_dir,
     get_install_tmux_cmd,
+    is_tpm_dir_missing,
 )
 
 
 def test_check_inexist_tpm_dir_exists():
-    """Test check_inexist_tpm_dir when ~/.tmux/plugins/tpm exists."""
+    """Test is_tpm_dir_missing when ~/.tmux/plugins/tpm exists."""
     with patch.dict(os.environ, {"HOME": "/tmp"}):
         with patch("os.path.isdir", return_value=True):
             ctx = MagicMock()
-            result = check_inexist_tpm_dir(ctx)
+            result = is_tpm_dir_missing(ctx)
             assert result is False
 
 
 def test_check_inexist_tpm_dir_not_exists():
-    """Test check_inexist_tpm_dir when ~/.tmux/plugins/tpm does not exist."""
+    """Test is_tpm_dir_missing when ~/.tmux/plugins/tpm does not exist."""
     with patch.dict(os.environ, {"HOME": "/tmp"}):
         with patch("os.path.isdir", return_value=False):
             ctx = MagicMock()
-            result = check_inexist_tpm_dir(ctx)
+            result = is_tpm_dir_missing(ctx)
             assert result is True
 
 
