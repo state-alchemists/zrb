@@ -87,7 +87,11 @@ class RemoteMicrophone:
         self._is_active = threading.Event()
         # A response `close` could not wait to close: the reading thread, still in
         # a read nothing woke, closes it when that read ends.
+        # Decided under a lock with whether the reader has finished, so a response
+        # is closed by exactly one of the two, never by neither.
         self._abandoned: http.client.HTTPResponse | None = None
+        self._is_reader_finished = False
+        self._abandon_lock = threading.Lock()
         # Half a sample a read can leave over: nothing frames the body at a
         # sample boundary, so a sample may arrive split down the middle.
         self._pending = b""
@@ -112,6 +116,7 @@ class RemoteMicrophone:
             ) from e
         check_audio_format(self._response.headers, self._samplerate)
         self._is_active.set()
+        self._is_reader_finished = False
         self._thread = threading.Thread(
             target=self._read, name="zrb-remote-microphone", daemon=True
         )
@@ -134,9 +139,10 @@ class RemoteMicrophone:
         if thread is not None and thread.is_alive():
             # Where a shutdown cannot wake a read (a socket with a timeout on
             # Windows), closing now would wait for it, up to the route's timeout.
-            self._abandoned = response
-            if thread.is_alive():
-                return
+            with self._abandon_lock:
+                if not self._is_reader_finished:
+                    self._abandoned = response
+                    return
         self._close_response(response)
 
     def _close_response(self, response: http.client.HTTPResponse) -> None:
@@ -149,7 +155,9 @@ class RemoteMicrophone:
 
     def _close_abandoned(self) -> None:
         """Close the response `close` left to this thread, if it did."""
-        response, self._abandoned = self._abandoned, None
+        with self._abandon_lock:
+            self._is_reader_finished = True
+            response, self._abandoned = self._abandoned, None
         if response is None:
             return
         try:

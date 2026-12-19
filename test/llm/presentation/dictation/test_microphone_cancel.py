@@ -80,3 +80,30 @@ async def test_a_cancelled_echo_cancelled_open_closes_the_engine():
 
     engine.start.assert_called_once()
     engine.close.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_echo_cancelled_open_closes_off_the_event_loop():
+    """Closing voice processing waits on Core Audio; on the loop it would freeze
+    the UI."""
+    engine = MagicMock()
+    closed_on = []
+    engine.close.side_effect = lambda: closed_on.append(threading.current_thread())
+
+    async def never_hears(_timeout):
+        await asyncio.sleep(60)
+
+    engine.confirm_audio = never_hears
+    with (
+        patch.object(
+            microphone_module, "import_audio", return_value=(MagicMock(), None)
+        ),
+        patch.object(microphone_module, "EchoCancelledMicrophone", return_value=engine),
+    ):
+        task = asyncio.create_task(_start_echo_cancelled_microphone(lambda *_: None, 4))
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    assert closed_on and closed_on[0] is not threading.main_thread()

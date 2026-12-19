@@ -316,12 +316,7 @@ async def _start_echo_cancelled_microphone(
             logger.warning(f"{close_error}; opening the plain microphone anyway")
         return None
     except BaseException:
-        try:
-            microphone.close()
-        except RuntimeError as close_error:
-            logger.warning(
-                f"Closing the echo-cancelled microphone failed: {close_error}"
-            )
+        await close_microphone(microphone.close, "the echo-cancelled microphone")
         raise
     return microphone
 
