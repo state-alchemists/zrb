@@ -132,7 +132,7 @@ macOS unshares neither the network nor the process IDs. Linux keeps the network 
 
 | To… | Open | Then run |
 | --- | --- | --- |
-| Change the policy fields or defaults | `src/zrb/llm/capabilities/sandbox/policy.py`, `src/zrb/config/mixins/llm_sandbox.py` | `test/llm/capabilities/sandbox/test_policy.py` |
+| Change the policy fields or defaults | `src/zrb/llm/capabilities/sandbox/policy.py`, `src/zrb/config/mixins/llm/sandbox.py` | `test/llm/capabilities/sandbox/test_policy.py` |
 | Change which arguments are checked | `src/zrb/llm/engine/agent/gates.py` | `test/llm/capabilities/sandbox/test_gate.py` |
 | Change the path comparison | `src/zrb/llm/capabilities/sandbox/fs_policy.py` | `test/llm/capabilities/sandbox/test_fs_policy.py` |
 | Change platform dispatch or the fallback | `src/zrb/llm/capabilities/sandbox/os_sandbox.py` | `test/llm/capabilities/sandbox/test_os_sandbox.py` |

@@ -142,7 +142,7 @@ That is the file a model which takes a system prompt *by path* should be handed 
 | Change the wording of a section | `src/zrb/llm/contracts/shared/markdown/` | `test/llm/capabilities/prompt/test_prompt_mandates.py` |
 | Change a profile adjustment | `src/zrb/llm/contracts/shared/markdown/profile.capable.md` (and its two siblings) | `test/llm/capabilities/prompt/test_profile.py` |
 | Change how `auto` picks a profile | `src/zrb/llm/capabilities/prompt/profile.py` | `test/llm/capabilities/prompt/test_profile.py` |
-| Change the default section order | `src/zrb/config/mixins/llm_prompt.py` | `test/llm/capabilities/prompt/test_config_defaults.py` |
+| Change the default section order | `src/zrb/config/mixins/llm/prompt.py` | `test/llm/capabilities/prompt/test_config_defaults.py` |
 | Change override lookup | `src/zrb/llm/contracts/shared/prompt_text.py` | `test/llm/capabilities/prompt/test_default_prompt.py` |
 | Change session facts | `src/zrb/llm/capabilities/prompt/system_context.py` | `test/llm/capabilities/prompt/test_system_context.py` |
 | Change per-turn live context | `src/zrb/llm/capabilities/prompt/live_context/context.py` | `test/llm/capabilities/prompt/live_context/test_live_context_delta.py` |

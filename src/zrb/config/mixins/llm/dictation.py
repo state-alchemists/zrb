@@ -16,7 +16,7 @@ duration counts as 0.
 from __future__ import annotations
 
 from zrb.config.env_field import EnvField, comma_join, comma_list, on_off
-from zrb.config.mixins.llm_voice import get_voice_default
+from zrb.config.mixins.llm.voice import get_voice_default
 from zrb.util.string.conversion import to_boolean
 
 

@@ -21,7 +21,7 @@ from zrb.config.env_field import (
     json_object,
     on_off,
 )
-from zrb.config.mixins.llm_voice import get_voice_default
+from zrb.config.mixins.llm.voice import get_voice_default
 from zrb.util.string.conversion import to_boolean
 
 

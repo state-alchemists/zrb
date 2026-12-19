@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from zrb.config.mixins.llm_core import parse_thinking_level
+from zrb.config.mixins.llm.core import parse_thinking_level
 from zrb.llm.capabilities.hook.contracts.schema import (
     AgentHookConfig,
     CommandHookConfig,
