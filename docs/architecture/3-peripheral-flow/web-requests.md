@@ -53,6 +53,9 @@
 | The shared chat task's wiring is restored after each message, even on cancel | One session's replies and approvals go to another session's browser | `test/runner/chat/test_chat_session_runner.py::test_cancel_mid_run_cancels_inflight_llm_task_and_restores_config` |
 | A web chat message may attach only files the upload endpoint wrote (the path must resolve, symlinks followed, inside the upload directory) | A client names any server path and the agent reads it without a tool approval | `test/runner/chat/test_chat_api.py::test_post_message_rejects_a_path_outside_the_upload_dir` |
 | Web chat messages run with `interactive` off | Every message replays full history and fires session-end hooks | `test/runner/chat/test_chat_session_runner.py::test_run_chat_session_success` |
+| With two tool calls pending, an answer that names no call resolves the oldest | Parallel approvals return 400 until the request timeout | `test/runner/chat/test_http_chat.py::TestParallelApprovals::test_an_answer_without_a_call_id_resolves_the_oldest_of_two` |
+| A message posted while a tool waits on `ask_user` answers it | The tool blocks until the request timeout, behind the very turn that waits for it | `test/runner/chat/test_chat_api_message_answers.py::test_post_message_answers_a_waiting_ask_user` |
+| Removing, evicting or shutting down a session releases everything it owns, one isolated step at a time | Sessions, polling tasks, shells and uploads accumulate in a long-running server | `test/runner/chat/test_chat_session_manager_cleanup.py::TestSessionRetention` |
 
 ## Realization
 
@@ -77,7 +80,7 @@ flowchart TD
 | `get_user_from_request` | `src/zrb/runner/web_util/user.py` | The request's user, from a bearer token or cookie, or the default user when auth is off |
 | `serve_task_session_api` | `src/zrb/runner/web_route/task_session_api_route.py` | Starting a run, and reading back its state log |
 | `serve_chat_api` | `src/zrb/runner/chat/chat_api_route.py` | Chat sessions, messages, approvals, and the SSE stream |
-| `ChatSessionManager` | `src/zrb/runner/chat/chat_session_manager.py` | One input and one output queue per session, plus the global `task_lock` |
+| `ChatSessionManager` | `src/zrb/runner/chat/chat_session_manager.py` | One bounded input and output queue per session, the idle-session eviction, and the global `task_lock` |
 | `run_chat_session` | `src/zrb/runner/chat/chat_session_runner.py` | The per-session loop that feeds queued messages to the shared chat task |
 | `SSEStreamResponse` | `src/zrb/runner/chat/sse_stream.py` | Turning a session's output queue into server-sent events |
 
@@ -119,9 +122,11 @@ sequenceDiagram
     W->>W: restore wiring, release lock
 ```
 
-The browser reads replies from the output queue through the open SSE stream. A POST marked as an approval action is answered against the pending tool call instead of being queued. A timeout or error is broadcast to the browser and the loop waits for the next message, so one bad request does not end the session.
+The browser reads replies from the output queue through the open SSE stream. A POST marked as an approval action is answered against the pending tool call instead of being queued; it may carry the `tool_call_id` it answers, and without one it answers the oldest pending call, the one the page shows first. A POST that arrives while a tool is blocked on `ask_user` is that tool's answer, delivered through the session's bound UI, not a new turn. A timeout or error is broadcast to the browser and the loop waits for the next message, so one bad request does not end the session.
 
-**Stopping.** On shutdown the app lifespan cancels every task run in its list, waits up to `WEB_SHUTDOWN_TIMEOUT`, then cancels all chat sessions. A run that is still going when the wait expires is reported and left behind rather than allowed to abort the shutdown, so the chat sessions are cancelled either way.
+**Stopping.** On shutdown the app lifespan cancels every task run in its list, waits up to `WEB_SHUTDOWN_TIMEOUT`, then cancels all chat sessions. A run that is still going when the wait expires is reported and left behind rather than allowed to abort the shutdown, so the chat sessions are cancelled either way. Cancelling a chat session runs the same release as removing one: its task, activity bucket, feature state, sub-agents, background shells and uploaded files, each step isolated so one failure does not spare the rest.
+
+**Bounds.** A long-running server keeps a bounded set of sessions. A session is evictable when no run, SSE reader or pending approval holds it; when a new session is created, evictable sessions idle past `SESSION_IDLE_TTL_SECONDS` go, then the longest idle ones while the count is over `MAX_SESSIONS`. An evicted session is released like a removed one, and its history stays on disk. The output queue keeps only its newest `OUTPUT_QUEUE_MAXSIZE` chunks when nobody reads it; a full input queue answers a POST with 429.
 
 ### Variations
 
@@ -132,6 +137,7 @@ The browser reads replies from the output queue through the open SSE stream. A P
 | Session ID names a delegated sub-agent | `resolve_llm_chat_task_for_session` | Resumed with that sub-agent's own `LLMChatTask`, never the main one; it still waits on the same global lock |
 | `llm chat` not registered | `resolve_llm_chat_task_for_session` | An error is broadcast; chat routes have nothing to protect and pass through |
 | A message posted while an approval is pending | `serve_chat_api` | Answers the approval (`y`/`n`/edited JSON) instead of entering the queue |
+| A message posted while a tool waits on `ask_user` | `serve_chat_api` | Answers the question through the session's bound UI instead of entering the queue |
 | GET with `list` as the session name | `serve_task_session_api` | Returns a page of logs between `from` and `to` (the last hour by default) |
 | Path already names a session on POST | `serve_task_session_api` | 404: a POST only creates new sessions |
 

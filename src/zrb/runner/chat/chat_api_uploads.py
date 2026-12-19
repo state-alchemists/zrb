@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import stat
 import tempfile
 import uuid
@@ -18,8 +19,8 @@ if TYPE_CHECKING:
 def save_uploaded_attachment(session_id: str, filename: str, data: bytes) -> str:
     """Persist an uploaded attachment to a per-session temp dir, return its path.
 
-    Uploads are not cleaned up; the operating system's temp-dir policy is the
-    only retention.
+    Per-session upload directories are removed by `cleanup_session_uploads`
+    when the session is removed or cleaned up.
     """
     upload_root = _upload_root()
     _ensure_private_dir(upload_root)
@@ -39,6 +40,20 @@ def save_uploaded_attachment(session_id: str, filename: str, data: bytes) -> str
     entry = f"{uuid.uuid4().hex}{extension}"
     _write_into_dir(upload_dir, entry, data)
     return os.path.join(upload_dir, entry)
+
+
+def cleanup_session_uploads(session_id: str) -> None:
+    """Remove the per-session upload directory under the upload root, if present."""
+    safe_session = to_safe_filename(session_id)
+    if not safe_session:
+        return
+    upload_root = os.path.abspath(_upload_root())
+    upload_dir = os.path.abspath(os.path.join(upload_root, safe_session))
+    if os.path.dirname(upload_dir) != upload_root:
+        return
+    if not os.path.isdir(upload_dir) or os.path.islink(upload_dir):
+        return
+    shutil.rmtree(upload_dir, ignore_errors=True)
 
 
 async def read_json_body(request: "Request") -> dict[str, object]:

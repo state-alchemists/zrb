@@ -264,7 +264,7 @@ class TestChatSessionManagerApprovals:
         )
         result = manager.handle_approval_response("stale-edit", "y")
         assert result == {"handled": True, "type": "approval"}
-        mock_channel.handle_response.assert_called_once_with("y")
+        mock_channel.handle_response.assert_called_once_with("y", tool_call_id=None)
 
     @pytest.mark.asyncio
     async def test_unconsumed_edit_response_without_pending_reports_failure(self):
@@ -282,3 +282,29 @@ class TestChatSessionManagerApprovals:
         )
         result = manager.handle_approval_response("stale-edit-idle", "y")
         assert result["handled"] is False
+
+
+class TestApprovalForwardsToolCallId:
+    @pytest.fixture(autouse=True)
+    def reset_singleton(self):
+        from zrb.runner.chat.chat_session_manager import ChatSessionManager
+
+        ChatSessionManager.reset_instance()
+        yield
+        ChatSessionManager.reset_instance()
+
+    @pytest.mark.asyncio
+    async def test_the_call_id_reaches_the_channel(self):
+        from zrb.runner.chat.chat_session_manager import ChatSessionManager
+
+        manager = await ChatSessionManager.get_instance()
+        channel = MagicMock()
+        channel.is_waiting_for_edit.return_value = False
+        channel.has_pending_approvals.return_value = True
+        channel.handle_response.return_value = True
+        await manager.create_session(session_id="parallel", approval_channel=channel)
+
+        result = manager.handle_approval_response("parallel", "y", tool_call_id="c2")
+
+        assert result["handled"] is True
+        channel.handle_response.assert_called_once_with("y", tool_call_id="c2")

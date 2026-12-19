@@ -317,3 +317,41 @@ def test_create_new_task_session_api_refuses_a_non_string_input(app_deps):
     response = client.post("/api/v1/task-sessions/my/task", json={"flag": True})
     assert response.status_code == 422
     assert coroutines == []
+
+
+@pytest.mark.asyncio
+async def test_a_finished_run_is_forgotten_and_its_failure_is_read():
+    """A failed run is retrieved, so the loop does not warn about it at shutdown."""
+    import asyncio
+
+    from zrb.runner.web_route.task_session_api_route import _settle_task_run
+
+    async def fails():
+        raise RuntimeError("run failed")
+
+    task = asyncio.create_task(fails())
+    coroutines = [task]
+    await asyncio.wait([task])
+
+    with patch("zrb.runner.web_route.task_session_api_route.CFG") as cfg:
+        _settle_task_run(coroutines, task)
+
+    assert coroutines == []
+    cfg.LOGGER.warning.assert_called_once()
+    assert "run failed" in cfg.LOGGER.warning.call_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_run_is_forgotten_without_error():
+    import asyncio
+
+    from zrb.runner.web_route.task_session_api_route import _settle_task_run
+
+    task = asyncio.create_task(asyncio.sleep(100))
+    task.cancel()
+    await asyncio.wait([task])
+    coroutines = [task]
+
+    _settle_task_run(coroutines, task)
+
+    assert coroutines == []

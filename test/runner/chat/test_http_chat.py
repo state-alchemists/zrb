@@ -438,3 +438,57 @@ class TestHTTPChatApprovalChannelEditModeRecovery:
         await asyncio.sleep(0.01)
         # Broadcast completed and deregistered itself.
         assert channel.debug_state()["broadcast_task_count"] == 0
+
+
+class TestParallelApprovals:
+    @pytest.fixture
+    def channel(self):
+        from zrb.runner.chat.http_chat import HTTPChatApprovalChannel
+
+        manager = MagicMock()
+        manager.broadcast = AsyncMock()
+        return HTTPChatApprovalChannel(manager, "sess1")
+
+    async def _ask_two(self, channel):
+        from zrb.llm.capabilities.approval.any_approval_channel import ApprovalContext
+
+        first = asyncio.create_task(
+            channel.request_approval(ApprovalContext("tool", {}, "id1"))
+        )
+        second = asyncio.create_task(
+            channel.request_approval(ApprovalContext("tool", {}, "id2"))
+        )
+        await asyncio.sleep(0.01)
+        return first, second
+
+    @pytest.mark.asyncio
+    async def test_an_answer_without_a_call_id_resolves_the_oldest_of_two(
+        self, channel
+    ):
+        first, second = await self._ask_two(channel)
+
+        assert channel.handle_response("y") is True
+
+        assert (await first).approved is True
+        assert not second.done()
+        second.cancel()
+
+    @pytest.mark.asyncio
+    async def test_an_answer_with_a_call_id_resolves_that_call(self, channel):
+        first, second = await self._ask_two(channel)
+
+        assert channel.handle_response("n", tool_call_id="id2") is True
+
+        assert (await second).approved is False
+        assert not first.done()
+        first.cancel()
+
+    @pytest.mark.asyncio
+    async def test_an_answer_for_an_unknown_call_id_resolves_nothing(self, channel):
+        first, second = await self._ask_two(channel)
+
+        assert channel.handle_response("y", tool_call_id="nope") is False
+
+        assert not first.done() and not second.done()
+        first.cancel()
+        second.cancel()

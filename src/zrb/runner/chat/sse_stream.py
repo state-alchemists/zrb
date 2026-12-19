@@ -39,37 +39,43 @@ class SSEStreamResponse(StreamingResponse):
         self._closed = False
 
         async def event_generator():
-            yield f"event: connected\ndata: {json.dumps({'status': 'connected', 'session_id': session_id})}\n\n"
+            # A session with a reader is in use; the idle sweep leaves it be.
+            session.active_streams += 1
+            try:
+                yield f"event: connected\ndata: {json.dumps({'status': 'connected', 'session_id': session_id})}\n\n"
 
-            while True:
-                if self._closed:
-                    break
-                try:
-                    get_task = asyncio.create_task(self.output_queue.get())
+                while True:
+                    if self._closed:
+                        break
                     try:
-                        item = await asyncio.wait_for(
-                            get_task, timeout=CFG.LLM_SSE_KEEPALIVE_TIMEOUT / 1000
-                        )
-                    except asyncio.TimeoutError:
-                        yield ": keepalive\n\n"
-                        continue
-                    except asyncio.CancelledError:
-                        get_task.cancel()
+                        get_task = asyncio.create_task(self.output_queue.get())
                         try:
-                            await get_task
+                            item = await asyncio.wait_for(
+                                get_task, timeout=CFG.LLM_SSE_KEEPALIVE_TIMEOUT / 1000
+                            )
+                        except asyncio.TimeoutError:
+                            yield ": keepalive\n\n"
+                            continue
                         except asyncio.CancelledError:
-                            pass
-                        raise
+                            get_task.cancel()
+                            try:
+                                await get_task
+                            except asyncio.CancelledError:
+                                pass
+                            raise
 
-                    if isinstance(item, dict):
-                        text = item.get("text", "")
-                        kind = item.get("kind", "text")
-                    else:
-                        text = item
-                        kind = "text"
-                    yield f"data: {json.dumps({'type': kind, 'text': text}, ensure_ascii=False)}\n\n"
-                except asyncio.CancelledError:
-                    break
+                        if isinstance(item, dict):
+                            text = item.get("text", "")
+                            kind = item.get("kind", "text")
+                        else:
+                            text = item
+                            kind = "text"
+                        yield f"data: {json.dumps({'type': kind, 'text': text}, ensure_ascii=False)}\n\n"
+                    except asyncio.CancelledError:
+                        break
+            finally:
+                session.active_streams -= 1
+                session.touch()
 
         super().__init__(
             content=event_generator(),

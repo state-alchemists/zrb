@@ -18,6 +18,7 @@ from zrb.task.any_task import AnyTask
 from zrb.task.base.base_task import BaseTask
 from zrb.task.base.params import ActionTaskParams
 from zrb.util.cli.style import CYAN
+from zrb.util.run import gather_isolated
 from zrb.xcom.xcom import Xcom
 
 
@@ -142,7 +143,7 @@ class BaseTrigger(BaseTask):
                     callback.async_run(parent_session=session, session=callback_session)
                 )
             )
-        await asyncio.gather(*coros)
+        await gather_isolated(*coros)
 
     def _get_exchange_xcom(self, session: AnySession) -> Xcom:
         shared_ctx = session.shared_ctx

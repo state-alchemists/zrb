@@ -86,7 +86,7 @@ async def test_get_messages(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_post_message_creates_session(client: AsyncClient):
     _mock_sm.get_session.return_value = None
-    mock_session = MagicMock()
+    mock_session = MagicMock(chat_ui=None)
     _mock_sm.create_session = AsyncMock(return_value=mock_session)
     _mock_sm.send_input = AsyncMock()
 
@@ -107,7 +107,7 @@ def uploaded_png(tmp_path, monkeypatch) -> str:
 @pytest.mark.asyncio
 async def test_post_message_forwards_attachments(client: AsyncClient, uploaded_png):
     """Attachment paths in the request body reach send_input as a kwarg."""
-    _mock_sm.get_session.return_value = MagicMock()
+    _mock_sm.get_session.return_value = MagicMock(chat_ui=None)
     _mock_sm.send_input = AsyncMock()
 
     response = await client.post(
@@ -124,7 +124,7 @@ async def test_post_message_forwards_attachments(client: AsyncClient, uploaded_p
 async def test_post_message_defaults_attachments_to_empty_list(
     client: AsyncClient, body
 ):
-    _mock_sm.get_session.return_value = MagicMock()
+    _mock_sm.get_session.return_value = MagicMock(chat_ui=None)
     _mock_sm.send_input = AsyncMock()
 
     response = await client.post(
@@ -141,7 +141,7 @@ async def test_post_message_rejects_falsy_attachments_that_are_not_a_list(
     client: AsyncClient, attachments
 ):
     """Falsy values that are not a list are rejected, not coerced into `[]`."""
-    _mock_sm.get_session.return_value = MagicMock()
+    _mock_sm.get_session.return_value = MagicMock(chat_ui=None)
     _mock_sm.send_input = AsyncMock()
 
     response = await client.post(
@@ -155,7 +155,7 @@ async def test_post_message_rejects_falsy_attachments_that_are_not_a_list(
 
 
 async def _post_attachment_path(client: AsyncClient, path: str):
-    _mock_sm.get_session.return_value = MagicMock()
+    _mock_sm.get_session.return_value = MagicMock(chat_ui=None)
     _mock_sm.send_input = AsyncMock()
     return await client.post(
         "/api/v1/chat/sessions/test/messages",
@@ -248,7 +248,7 @@ async def test_post_message_rejects_attachments_that_are_not_a_list_of_strings(
 ):
     """Queued attachments are joined into a string, so a malformed entry would
     raise inside the session loop and end it; the request is refused instead."""
-    _mock_sm.get_session.return_value = MagicMock()
+    _mock_sm.get_session.return_value = MagicMock(chat_ui=None)
     _mock_sm.send_input = AsyncMock()
 
     response = await client.post(
@@ -263,7 +263,7 @@ async def test_post_message_rejects_attachments_that_are_not_a_list_of_strings(
 
 @pytest.mark.asyncio
 async def test_approval_action_json_edit_handled(client: AsyncClient):
-    _mock_sm.get_session.return_value = MagicMock()
+    _mock_sm.get_session.return_value = MagicMock(chat_ui=None)
     _mock_sm.is_waiting_for_edit.return_value = True
     _mock_sm.handle_approval_response.return_value = {"handled": True, "type": "edit"}
 
@@ -278,7 +278,7 @@ async def test_approval_action_json_edit_handled(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_approval_action_waiting_edit_non_json_returns_400(client: AsyncClient):
-    _mock_sm.get_session.return_value = MagicMock()
+    _mock_sm.get_session.return_value = MagicMock(chat_ui=None)
     _mock_sm.is_waiting_for_edit.return_value = True
     _mock_sm.handle_approval_response.return_value = {"handled": False}
 
@@ -296,7 +296,7 @@ async def test_unhandled_json_edit_is_never_retried_as_a_text_response(
     client: AsyncClient,
 ):
     """A missed edit must not be retried as text."""
-    _mock_sm.get_session.return_value = MagicMock()
+    _mock_sm.get_session.return_value = MagicMock(chat_ui=None)
     _mock_sm.is_waiting_for_edit.return_value = True
     _mock_sm.has_pending_approvals.return_value = True
     _mock_sm.handle_approval_response.reset_mock()
@@ -321,7 +321,7 @@ async def test_approval_action_dict_without_pending_edit_falls_through_to_send(
     client: AsyncClient,
 ):
     """A dict without a pending edit remains an ordinary message."""
-    _mock_sm.get_session.return_value = MagicMock()
+    _mock_sm.get_session.return_value = MagicMock(chat_ui=None)
     _mock_sm.is_waiting_for_edit.return_value = False
     _mock_sm.has_pending_approvals.return_value = False
     _mock_sm.handle_approval_response.reset_mock()
@@ -341,7 +341,7 @@ async def test_approval_action_dict_without_pending_edit_falls_through_to_send(
 
 @pytest.mark.asyncio
 async def test_approval_action_pending_but_not_handled_returns_400(client: AsyncClient):
-    _mock_sm.get_session.return_value = MagicMock()
+    _mock_sm.get_session.return_value = MagicMock(chat_ui=None)
     _mock_sm.is_waiting_for_edit.return_value = False
     _mock_sm.handle_approval_response.return_value = {"handled": False}
     _mock_sm.has_pending_approvals.return_value = True
@@ -389,7 +389,7 @@ async def test_get_messages_serializes_timestamp(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_post_message_dict_is_json_serialized(client: AsyncClient):
     """A non-approval dict message gets json.dumps'd before send_input."""
-    _mock_sm.get_session.return_value = MagicMock()
+    _mock_sm.get_session.return_value = MagicMock(chat_ui=None)
     _mock_sm.send_input = AsyncMock()
     response = await client.post(
         "/api/v1/chat/sessions/test/messages",
@@ -460,7 +460,7 @@ async def test_cleared_stale_edit_slot_is_not_reported_as_still_waiting(
     client: AsyncClient,
 ):
     """A stale edit slot is not reported as pending."""
-    _mock_sm.get_session.return_value = MagicMock()
+    _mock_sm.get_session.return_value = MagicMock(chat_ui=None)
     # True on the pre-call read, False afterwards: the stale slot was cleared.
     _mock_sm.is_waiting_for_edit.side_effect = [True, False]
     _mock_sm.has_pending_approvals.return_value = True

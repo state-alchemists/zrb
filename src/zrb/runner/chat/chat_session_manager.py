@@ -9,7 +9,9 @@ channel's.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import os
+import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, TypedDict
 
@@ -30,9 +32,20 @@ from zrb.llm.contracts.util.subagent_session_naming import (
     parse_delegated_session,
     subagent_history_directories,
 )
+from zrb.runner.chat.chat_api_uploads import cleanup_session_uploads
 from zrb.util.string.name import get_random_name
 
+# A session nobody reads or writes holds queues, a polling task and uploads.
+# These bound what a long-running server keeps: a browser that never comes back
+# cannot pin a session forever, and a stream nobody reads cannot grow without end.
+MAX_SESSIONS = 128
+SESSION_IDLE_TTL_SECONDS = 3600.0
+OUTPUT_QUEUE_MAXSIZE = 1024
+INPUT_QUEUE_MAXSIZE = 64
+
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from zrb.llm.orchestration.task.chat.task import LLMChatTask
     from zrb.llm.presentation.ui.any_ui import AnyUI
     from zrb.runner.chat.http_chat import HTTPChatApprovalChannel
@@ -101,16 +114,40 @@ class ChatSession:
     # for approval, so it is narrower than `AnyApprovalChannel`.
     approval_channel: HTTPChatApprovalChannel | None = field(default=None, repr=False)
     task_coroutine: asyncio.Task | None = field(default=None, repr=False)
-    output_queue: asyncio.Queue[StreamChunk] = field(default_factory=asyncio.Queue)
-    input_queue: asyncio.Queue[QueuedMessage] = field(default_factory=asyncio.Queue)
+    output_queue: asyncio.Queue[StreamChunk] = field(
+        default_factory=lambda: asyncio.Queue(maxsize=OUTPUT_QUEUE_MAXSIZE)
+    )
+    input_queue: asyncio.Queue[QueuedMessage] = field(
+        default_factory=lambda: asyncio.Queue(maxsize=INPUT_QUEUE_MAXSIZE)
+    )
     is_processing: bool = False
+    # `time.monotonic()` of the last read, write or run end; the idle TTL counts from it.
+    last_activity: float = field(default_factory=time.monotonic)
+    # SSE streams reading `output_queue` right now.
+    active_streams: int = 0
+
+    def touch(self) -> None:
+        self.last_activity = time.monotonic()
+
+    def is_evictable(self) -> bool:
+        """Whether nobody is using the session: no run, no reader, no pending approval."""
+        if self.is_processing or self.active_streams > 0:
+            return False
+        channel = self.approval_channel
+        return channel is None or not channel.has_pending_approvals()
 
 
 class ChatSessionManager:
     _instance: "ChatSessionManager | None" = None
     _lock = asyncio.Lock()
 
-    def __init__(self):
+    def __init__(
+        self,
+        max_sessions: int = MAX_SESSIONS,
+        session_idle_ttl_seconds: float = SESSION_IDLE_TTL_SECONDS,
+    ):
+        self._max_sessions = max_sessions
+        self._session_idle_ttl_seconds = session_idle_ttl_seconds
         self._sessions: dict[str, ChatSession] = {}
         self._history_manager = default_history_manager()
         self._init_coros: list[asyncio.Task] = []
@@ -165,13 +202,11 @@ class ChatSessionManager:
         return tasks
 
     async def cancel_all_sessions(self) -> None:
-        for session in self._sessions.values():
-            if session.task_coroutine is not None and not session.task_coroutine.done():
-                session.task_coroutine.cancel()
-                try:
-                    await session.task_coroutine
-                except asyncio.CancelledError:
-                    pass
+        """Shut every session down; one that fails to clean up does not spare the rest."""
+        async with self._lock:
+            sessions = list(self._sessions.values())
+            self._sessions.clear()
+        await asyncio.gather(*(self._release_session(s) for s in sessions))
 
     def scan_sessions(self) -> list[tuple[str, float, int]]:
         """List saved conversations from their history files, newest first.
@@ -243,11 +278,13 @@ class ChatSessionManager:
         chat_ui: AnyUI | None = None,
         approval_channel: HTTPChatApprovalChannel | None = None,
     ) -> ChatSession:
+        evicted: list[ChatSession] = []
         async with self._lock:
             if session_id is None:
                 session_id = get_random_name()
             if session_id in self._sessions:
                 return self._sessions[session_id]
+            evicted = self._pop_evictable_sessions()
             final_name = session_name if session_name else session_id
             session = ChatSession(
                 session_id=session_id,
@@ -257,41 +294,70 @@ class ChatSessionManager:
                 approval_channel=approval_channel,
             )
             self._sessions[session_id] = session
-            return session
+        await asyncio.gather(*(self._release_session(s) for s in evicted))
+        return session
 
     def get_session(self, session_id: str) -> ChatSession | None:
-        return self._sessions.get(session_id)
+        session = self._sessions.get(session_id)
+        if session is not None:
+            session.touch()
+        return session
 
     async def remove_session(self, session_id: str) -> bool:
         async with self._lock:
-            if session_id not in self._sessions:
-                return False
-            session = self._sessions[session_id]
-            if session.task_coroutine and not session.task_coroutine.done():
-                session.task_coroutine.cancel()
-                try:
-                    await session.task_coroutine
-                except asyncio.CancelledError:
-                    pass
-            del self._sessions[session_id]
-            agent_activity_registry.clear(session_id=session_id)
-            close_feature_sessions(session_id)
-            # lazy: transitively heavy via internal — live_session.py imports
-            # run_agent, which pulls in pydantic_ai.
-            from zrb.llm.orchestration.subagent.live_session import (
-                live_subagent_session_registry,
-            )
+            session = self._sessions.pop(session_id, None)
+        if session is None:
+            return False
+        await self._release_session(session)
+        return True
 
-            live_subagent_session_registry.clear(session_id=session_id)
-            # Background shells outlive a message; this is their only cleanup.
-            # Keyed by session_id: session_name is not unique.
-            # lazy: transitively heavy via internal — shell_background.py stays off load path
-            from zrb.llm.capabilities.tool.shell.background import (
-                get_shell_background_registry,
+    def _pop_evictable_sessions(self) -> list[ChatSession]:
+        """Unregister the idle sessions a new one makes room by: past the TTL, then oldest over the cap."""
+        now = time.monotonic()
+        evicted = [
+            session
+            for session in self._sessions.values()
+            if session.is_evictable()
+            and now - session.last_activity > self._session_idle_ttl_seconds
+        ]
+        remaining = len(self._sessions) - len(evicted)
+        if remaining >= self._max_sessions:
+            expiring = {session.session_id for session in evicted}
+            oldest_first = sorted(
+                (
+                    session
+                    for session in self._sessions.values()
+                    if session.is_evictable() and session.session_id not in expiring
+                ),
+                key=lambda session: session.last_activity,
             )
+            evicted += oldest_first[: remaining - self._max_sessions + 1]
+        for session in evicted:
+            del self._sessions[session.session_id]
+        return evicted
 
-            await get_shell_background_registry().cancel_for_session(session_id)
-            return True
+    async def _release_session(self, session: ChatSession) -> None:
+        """Cancel the session's run and release everything it owns; each step is isolated."""
+        session_id = session.session_id
+        task = session.task_coroutine
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        steps = (
+            lambda: agent_activity_registry.clear(session_id=session_id),
+            lambda: close_feature_sessions(session_id),
+            lambda: _clear_live_subagents(session_id),
+            lambda: _cancel_background_shells(session_id),
+            lambda: cleanup_session_uploads(session_id),
+        )
+        outcomes = await asyncio.gather(
+            *(_run_release_step(step) for step in steps), return_exceptions=True
+        )
+        for outcome in outcomes:
+            if isinstance(outcome, Exception):
+                CFG.LOGGER.warning(
+                    f"Session {session_id!r} cleanup failed: {outcome!r}"
+                )
 
     def get_messages(self, session_id: str) -> list[MessageListing]:
         session = self._sessions.get(session_id)
@@ -330,7 +396,12 @@ class ChatSessionManager:
         session = self._sessions.get(session_id)
         if session is None:
             return False
-        await session.output_queue.put({"text": text, "kind": kind})
+        session.touch()
+        chunk: StreamChunk = {"text": text, "kind": kind}
+        if session.output_queue.full():
+            # Nobody is reading fast enough (or at all): keep the newest output.
+            session.output_queue.get_nowait()
+        session.output_queue.put_nowait(chunk)
         return True
 
     async def send_input(
@@ -340,9 +411,11 @@ class ChatSessionManager:
         attachments: "list[str] | None" = None,
         source: InputProvenance | None = WEB_INPUT,
     ) -> bool:
+        """Queue a message for the session's runner; `asyncio.QueueFull` when its backlog is full."""
         session = self._sessions.get(session_id)
         if session is None:
             return False
+        session.touch()
         session.input_queue.put_nowait(
             {"message": text, "attachments": attachments or [], "source": source}
         )
@@ -352,6 +425,7 @@ class ChatSessionManager:
         session = self._sessions.get(session_id)
         if session is None:
             return False
+        session.touch()
         session.is_processing = is_processing
         return True
 
@@ -380,7 +454,11 @@ class ChatSessionManager:
         return session.approval_channel.get_editing_args()
 
     def handle_approval_response(
-        self, session_id: str, response: object, is_json: bool = False
+        self,
+        session_id: str,
+        response: object,
+        is_json: bool = False,
+        tool_call_id: str | None = None,
     ) -> ApprovalOutcome:
         session = self._sessions.get(session_id)
         if session is None or session.approval_channel is None:
@@ -390,11 +468,15 @@ class ChatSessionManager:
             if is_json:
                 if not isinstance(response, dict):
                     return {"handled": False, "error": "Arguments must be an object"}
-                handled = approval_channel.handle_edit_response_obj(response)
+                handled = approval_channel.handle_edit_response_obj(
+                    response, tool_call_id=tool_call_id
+                )
             else:
                 if not isinstance(response, str):
                     return {"handled": False, "error": "Response must be text"}
-                handled = approval_channel.handle_edit_response(response)
+                handled = approval_channel.handle_edit_response(
+                    response, tool_call_id=tool_call_id
+                )
             if handled:
                 return {"handled": True, "type": "edit"}
             if is_json:
@@ -402,7 +484,9 @@ class ChatSessionManager:
                 # dict and would deny the pending approval.
                 return {"handled": False, "error": "No pending edit request"}
         if approval_channel.has_pending_approvals():
-            handled = approval_channel.handle_response(response)
+            handled = approval_channel.handle_response(
+                response, tool_call_id=tool_call_id
+            )
             return {"handled": handled, "type": "approval"}
         return {"handled": False, "error": "No pending approvals"}
 
@@ -444,6 +528,34 @@ class ChatSessionManager:
             if session_id not in seen
         ]
         return extras + listing
+
+
+async def _run_release_step(step: "Callable[[], object]") -> None:
+    """Run one release step, which may be plain or a coroutine."""
+    result = step()
+    if inspect.isawaitable(result):
+        await result
+
+
+async def _clear_live_subagents(session_id: str) -> None:
+    # lazy: transitively heavy via internal — live_session.py imports
+    # run_agent, which pulls in pydantic_ai.
+    from zrb.llm.orchestration.subagent.live_session import (
+        live_subagent_session_registry,
+    )
+
+    live_subagent_session_registry.clear(session_id=session_id)
+
+
+async def _cancel_background_shells(session_id: str) -> None:
+    # Background shells outlive a message; this is their only cleanup.
+    # Keyed by session_id: session_name is not unique.
+    # lazy: transitively heavy via internal — shell_background.py stays off load path
+    from zrb.llm.capabilities.tool.shell.background import (
+        get_shell_background_registry,
+    )
+
+    await get_shell_background_registry().cancel_for_session(session_id)
 
 
 def _shown_content(msg: object) -> str | None:

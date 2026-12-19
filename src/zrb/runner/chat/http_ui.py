@@ -68,11 +68,11 @@ def create_http_ui_factory(  # noqa: C901 -- factory fn; nested handlers are tri
                     await self._session_manager.broadcast(
                         self._session_id, f"❓ {clean_prompt}"
                     )
-            self._waiting_for_input = True
+            self.waiting_for_input = True
             try:
                 return await self._input_queue.get()
             finally:
-                self._waiting_for_input = False
+                self.waiting_for_input = False
 
         async def confirm_tool_execution(
             self, call: "ToolCallPart"
@@ -113,7 +113,7 @@ def create_http_ui_factory(  # noqa: C901 -- factory fn; nested handlers are tri
         cfg.is_yolo = initial_yolo
         cfg.conversation_session_name = session_name
 
-        return HTTPUI(
+        ui = HTTPUI(
             ctx=ctx,
             llm_task=llm_task,
             history_manager=history_manager,
@@ -121,5 +121,11 @@ def create_http_ui_factory(  # noqa: C901 -- factory fn; nested handlers are tri
             initial_message=initial_message,
             initial_attachments=initial_attachments,
         )
+        # The route answers a blocked `ask_user` through the session's UI; it
+        # is unbound by the runner when the message ends.
+        session = session_manager.get_session(session_id)
+        if session is not None:
+            session.chat_ui = ui
+        return ui
 
     return http_ui_factory

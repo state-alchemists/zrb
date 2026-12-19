@@ -106,15 +106,18 @@ class HTTPChatApprovalChannel(AnyApprovalChannel):
         # an edit response, and reaching `handle_edit_response` with one would
         # crash on `str.strip`.
         if self._waiting_for_edit_tool_call_id and isinstance(response, str):
-            if self.handle_edit_response(response):
+            if self.handle_edit_response(response, tool_call_id=tool_call_id):
                 return True
             # The stale edit slot was cleared; answer a pending approval instead.
         if tool_call_id and tool_call_id in self._pending:
             self._apply_response(tool_call_id, response)
             return True
-        if len(self._pending) == 1:
-            only_tool_call_id = list(self._pending.keys())[0]
-            self._apply_response(only_tool_call_id, response)
+        if not tool_call_id and self._pending:
+            # The browser shows the oldest pending call first; an answer that
+            # names no call belongs to it. Refusing it once two calls wait
+            # would leave both unanswered until the request timeout.
+            oldest_tool_call_id = next(iter(self._pending))
+            self._apply_response(oldest_tool_call_id, response)
             return True
         return False
 
