@@ -11,7 +11,11 @@ from unittest.mock import patch
 import pytest
 
 from zrb.session_state_log.session_state_log import SessionStateLog
-from zrb.session_state_logger.file_session_state_logger import FileSessionStateLogger
+from zrb.session_state_logger.file_session_state_logger import (
+    HEARTBEAT_SECONDS,
+    REMEMBERED_SESSIONS,
+    FileSessionStateLogger,
+)
 
 
 def _log(**changes) -> SessionStateLog:
@@ -99,3 +103,69 @@ def test_a_missing_timeline_entry_is_made_again(tmp_path):
     entry.unlink()
     logger.write(_log())
     assert entry.exists()
+
+
+def _age(path, seconds):
+    """Make *path* look *seconds* old."""
+    then = os.path.getmtime(path) - seconds
+    os.utime(path, (then, then))
+
+
+def test_an_idle_session_keeps_its_file_fresh_for_retention(tmp_path, swaps):
+    """Pruning reads the file's mtime, so an unchanged snapshot is touched now
+    and then, without being rewritten."""
+    logger = FileSessionStateLogger(str(tmp_path))
+    path = tmp_path / "idle.json"
+    with patch("time.monotonic", return_value=1000.0):
+        logger.write(_log())
+    _age(path, 3600)
+    stale = path.stat().st_mtime
+
+    with patch("time.monotonic", return_value=1000.0 + HEARTBEAT_SECONDS - 1):
+        logger.write(_log())
+    assert path.stat().st_mtime == stale
+
+    with patch("time.monotonic", return_value=1000.0 + HEARTBEAT_SECONDS):
+        logger.write(_log())
+    assert path.stat().st_mtime > stale
+    assert len(swaps) == 1
+
+
+def test_an_idle_session_is_not_pruned_as_expired(tmp_path):
+    logger = FileSessionStateLogger(str(tmp_path))
+    with patch("time.monotonic", return_value=1000.0):
+        logger.write(_log())
+    _age(tmp_path / "idle.json", 3600)
+    with patch("time.monotonic", return_value=1000.0 + HEARTBEAT_SECONDS):
+        logger.write(_log())
+
+    fresh = FileSessionStateLogger(
+        str(tmp_path), retention_seconds=600, prune_interval_seconds=0
+    )
+    fresh.write(_log(name="other"))
+    assert (tmp_path / "idle.json").exists()
+
+
+def test_the_logger_forgets_the_oldest_sessions_and_writes_them_again(tmp_path, swaps):
+    """Memory is bounded: past `REMEMBERED_SESSIONS` the oldest is forgotten,
+    so its next snapshot is written even though nothing changed."""
+    logger = FileSessionStateLogger(str(tmp_path))
+    for number in range(REMEMBERED_SESSIONS + 1):
+        logger.write(_log(name=f"session-{number}"))
+    assert len(swaps) == REMEMBERED_SESSIONS + 1
+
+    logger.write(_log(name=f"session-{REMEMBERED_SESSIONS}"))
+    assert len(swaps) == REMEMBERED_SESSIONS + 1  # still remembered
+
+    logger.write(_log(name="session-0"))
+    assert len(swaps) == REMEMBERED_SESSIONS + 2  # forgotten, so rewritten
+
+
+def test_a_session_nobody_touches_is_pruned_as_expired(tmp_path):
+    """The control for the test above: the same pruning does remove a stale file."""
+    FileSessionStateLogger(str(tmp_path)).write(_log())
+    _age(tmp_path / "idle.json", 3600)
+    FileSessionStateLogger(
+        str(tmp_path), retention_seconds=600, prune_interval_seconds=0
+    ).write(_log(name="other"))
+    assert not (tmp_path / "idle.json").exists()
