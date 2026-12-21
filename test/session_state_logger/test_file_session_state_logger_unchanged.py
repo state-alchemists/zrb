@@ -198,3 +198,22 @@ def test_a_short_retention_is_refreshed_before_the_file_could_expire(tmp_path):
     with patch("time.monotonic", return_value=1000.0 + 15):
         logger.write(_log())
     assert path.stat().st_mtime > stale
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
+def test_a_file_replaced_by_a_symlink_is_replaced_not_followed(tmp_path, swaps):
+    """The unchanged-snapshot shortcut must not keep writing through whatever
+    took the file's place; the atomic swap replaces the entry itself."""
+    logger = FileSessionStateLogger(str(tmp_path))
+    logger.write(_log())
+    other = tmp_path / "elsewhere.json"
+    other.write_text("not a session log")
+    (tmp_path / "idle.json").unlink()
+    (tmp_path / "idle.json").symlink_to(other)
+
+    logger.write(_log())
+
+    assert not (tmp_path / "idle.json").is_symlink()
+    assert '"name":"idle"' in (tmp_path / "idle.json").read_text()
+    assert other.read_text() == "not a session log"
+    assert len(swaps) == 2

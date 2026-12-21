@@ -7,6 +7,7 @@ half a snapshot. Serializing is the model's job, not this one's."""
 import datetime
 import hashlib
 import os
+import stat
 import tempfile
 import time
 from collections import OrderedDict
@@ -133,7 +134,7 @@ class FileSessionStateLogger(AnySessionStateLogger):
         if (
             written is not None
             and written.digest == digest
-            and os.path.exists(session_file_path)
+            and _is_regular_file(session_file_path)
         ):
             self._written.move_to_end(session_file_path)
             if now - written.touched_at >= self.heartbeat_seconds():
@@ -307,6 +308,19 @@ def _should_prune_now(session_log_dir: str, interval: int) -> bool:
     except OSError:
         return False
     return True
+
+
+def _is_regular_file(path: str) -> bool:
+    """Whether *path* is a regular file, not a symlink or anything else.
+
+    A path the logger wrote is a regular file; if it is anything now, skipping
+    the write would keep following whatever replaced it, where the atomic swap
+    replaces the entry itself.
+    """
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
 
 
 def _is_expired(path: str, cutoff: float) -> bool:
