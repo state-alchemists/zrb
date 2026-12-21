@@ -161,6 +161,16 @@ class UIOutput:
         )
         self.schedule_invalidate()
 
+    def reset_transcript(self) -> None:
+        """Empty the pane: the text, the folds on it, and every tracked offset.
+
+        Through `_set_main_text`, so a pane that is showing a sub-agent empties
+        the parked main transcript rather than the viewed one.
+        """
+        self._spans.reset()
+        self._ui.rendered_blocks.clear()
+        self._set_main_text("")
+
     def schedule_invalidate(self):
         if self._ui.pending_invalidate:
             return

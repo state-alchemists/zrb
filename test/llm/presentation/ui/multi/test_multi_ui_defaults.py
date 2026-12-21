@@ -57,4 +57,7 @@ def test_multi_ui_takes_only_genuinely_inert_members_from_the_defaults():
         "take_pending_attachments",
         # MultiUI is the top of the tree, with no parent to flush to.
         "flush_to_parent",
+        # `/clear` runs on the child that owns the pane and empties its own
+        # transcript; MultiUI is never the UI a command is dispatched on.
+        "reset_transcript",
     }

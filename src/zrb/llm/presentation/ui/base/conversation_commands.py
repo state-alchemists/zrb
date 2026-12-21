@@ -32,7 +32,7 @@ from zrb.llm.contracts.util.subagent_session_naming import (
 from zrb.llm.presentation.ui.base.export_commands import BaseUIExportCommands
 from zrb.llm.presentation.ui.base.rewind_commands import BaseUIRewindCommands
 from zrb.util.cli.style import stylize_error, stylize_muted, stylize_warning
-from zrb.util.string.name import get_conversation_key, safe_segment
+from zrb.util.string.name import get_conversation_key, get_random_name, safe_segment
 
 if TYPE_CHECKING:
     from zrb.llm.capabilities.snapshot.manager import SnapshotManager
@@ -196,6 +196,42 @@ class BaseUIConversationCommands:
                 )
                 return True
         return False
+
+    def is_clear_handled(self, text: str) -> bool:
+        """Start a new, empty session without leaving the chat.
+
+        The session being left is already on disk under its own name — every
+        turn persists it — so nothing is saved or discarded here; the notice
+        names it, so the way back is one `/load` away. Unlike `/load`, the
+        screen is emptied too: a fresh session that sits under the old
+        conversation reads as the same one.
+        """
+        ui = self._base_ui
+        if text.strip().lower() not in [cmd.lower() for cmd in ui.clear_commands]:
+            return False
+        previous = ui.conversation_session_name
+        name = get_random_name()
+        ui.conversation_session_name = name
+        # Before the reset: leaving a sub-agent persona writes a line of its own.
+        self.apply_persona_for_session(name)
+        ui.pending_attachments.clear()
+        ui.reset_transcript()
+        ui.usage.reset()
+        refresh_goal_badge(name, ui=ui)
+        way_back = ""
+        if ui.load_commands and self._has_history(previous):
+            way_back = (
+                f" — `{ui.load_commands[0]} {previous}` returns to the previous one"
+            )
+        ui.append_to_output(stylize_muted(f"\n  ✨ New session: {name}{way_back}\n"))
+        return True
+
+    def _has_history(self, name: str) -> bool:
+        """Whether session *name* has anything saved to go back to."""
+        try:
+            return bool(self._base_ui.history_manager.load(name))
+        except (OSError, ValueError):
+            return False
 
     def apply_persona_for_session(self, name: str) -> None:
         """Swap persona to the delegated sub-agent if *name* is a sub-agent transcript."""

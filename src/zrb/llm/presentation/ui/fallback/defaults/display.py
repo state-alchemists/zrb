@@ -101,6 +101,13 @@ class UIDisplayDefaults:
 
         self.append_to_output(format_history_as_text(messages))
 
+    def reset_transcript(self) -> None:
+        """Nothing on screen to forget: `/clear` starts a session, not a surface.
+
+        Not part of `AnyUIDisplay`: only a UI with a transcript of its own — the
+        terminal UI's output pane — has anything to empty, and overrides this.
+        """
+
     def track_echo_span(self, entry: "QueuedMessage", echo: str) -> None:
         """No output buffer to record an echo span against."""
 

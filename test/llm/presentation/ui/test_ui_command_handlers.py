@@ -199,6 +199,7 @@ class TestBaseUICommandHandlers:
         ui.plan_commands = []
         ui.sandbox_commands, ui.judge_commands = [], []
         ui.copy_commands = []
+        ui.clear_commands = []
         ui.btw_commands = []
         ui.custom_commands = []
 

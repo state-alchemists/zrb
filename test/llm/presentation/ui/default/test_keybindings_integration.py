@@ -47,6 +47,7 @@ class IntegrationUI:
         self.plan_commands, self.sandbox_commands = ["/plan"], ["/sandbox"]
         self.summarize_commands = ["/summarize"]
         self.copy_commands, self.judge_commands = [], ["/judge"]
+        self.clear_commands = []
         self.custom_commands = []
         self.is_thinking = False
         self.background_tasks = set()

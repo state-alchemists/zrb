@@ -75,6 +75,7 @@ class UIConfig:
         default_factory=_commands("LLM_UI_COMMAND_PLAN_TOGGLE")
     )
     copy_commands: list[str] = field(default_factory=_commands("LLM_UI_COMMAND_COPY"))
+    clear_commands: list[str] = field(default_factory=_commands("LLM_UI_COMMAND_CLEAR"))
 
     # Behavior
     is_yolo: bool | frozenset = (

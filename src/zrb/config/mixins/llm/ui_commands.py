@@ -26,6 +26,7 @@ class LLMUICommandsMixin:
         self.DEFAULT_LLM_UI_COMMAND_BTW: str = "/btw"
         self.DEFAULT_LLM_UI_COMMAND_PLAN_TOGGLE: str = "/plan"
         self.DEFAULT_LLM_UI_COMMAND_COPY: str = "/copy"
+        self.DEFAULT_LLM_UI_COMMAND_CLEAR: str = "/clear, /new"
         self.DEFAULT_LLM_UI_COMMAND_USAGE: str = "/usage"
         self.DEFAULT_LLM_UI_COMMAND_GOAL: str = "/goal"
         self.DEFAULT_LLM_UI_COMMAND_TODO: str = "/todo"
@@ -160,6 +161,15 @@ class LLMUICommandsMixin:
         doc=(
             "Comma-separated command aliases to copy the full conversation "
             "transcript to the clipboard."
+        ),
+    )
+
+    LLM_UI_COMMAND_CLEAR = EnvField(
+        comma_list,
+        serialize=comma_join,
+        doc=(
+            "Comma-separated command aliases to start a new session without "
+            "leaving the chat. The previous session stays saved."
         ),
     )
 

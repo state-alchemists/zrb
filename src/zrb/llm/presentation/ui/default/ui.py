@@ -224,6 +224,9 @@ class UI(BaseUI, AnyUIDisplay):
         with self._capture.pause():
             await run_in_terminal(run_subprocess)
 
+    def reset_transcript(self) -> None:
+        self._output.reset_transcript()
+
     def replay_history(self, messages: list) -> None:
         """Replay *messages* and seed the input recall from their user turns.
 

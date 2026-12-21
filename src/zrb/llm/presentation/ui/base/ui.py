@@ -404,6 +404,7 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
     plan_commands = _command_alias_property("plan", "plan-mode-toggle")
     rewind_commands = _command_alias_property("rewind", "rewind/snapshot")
     copy_commands = _command_alias_property("copy", "copy-transcript")
+    clear_commands = _command_alias_property("clear", "clear-session")
 
     @property
     def running_llm_task(self) -> "asyncio.Task | None":
@@ -587,6 +588,9 @@ class BaseUI(UIStateDefaultsMixin, AnyUI):
 
     def handle_copy_command(self, text: str) -> bool:
         return self._conversation.handle_copy_command(text)
+
+    def is_clear_handled(self, text: str) -> bool:
+        return self._conversation.is_clear_handled(text)
 
     def handle_attach_command(self, text: str) -> bool:
         return self._conversation.handle_attach_command(text)

@@ -59,6 +59,7 @@ class InputCompleter(Completer):
         self._sandbox_commands = list(ui_config.sandbox_commands)
         self._judge_commands = list(ui_config.judge_commands)
         self._copy_commands = list(ui_config.copy_commands)
+        self._clear_commands = list(ui_config.clear_commands)
 
     def refresh_model_visibility(self, ui_config: UIConfig) -> None:
         """Refresh cached model-source visibility flags from `ui_config`."""
@@ -169,6 +170,7 @@ class InputCompleter(Completer):
             + self._sandbox_commands
             + self._judge_commands
             + self._copy_commands
+            + self._clear_commands
         )
         return all_commands + [cc.command for cc in self._custom_commands]
 
@@ -210,6 +212,7 @@ class InputCompleter(Completer):
                 lambda cmd: f"Attach file (i.e., {cmd} <path>)",
             ),
             (self._summarize_commands, "Summarize conversation"),
+            (self._clear_commands, "Start a new session (the old one stays saved)"),
             (self._info_commands, "Show help"),
             (
                 self._save_commands,
