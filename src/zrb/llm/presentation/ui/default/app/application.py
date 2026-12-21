@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from zrb.config.config import CFG
 from zrb.util.cli.terminal import get_terminal_size
 
 if TYPE_CHECKING:
@@ -81,6 +82,15 @@ def create_input_panel_active_filter(
     return Condition(is_active)
 
 
+def redraw_floor_seconds() -> float:
+    """The shortest gap between two repaints, from `LLM_UI_MIN_REDRAW_INTERVAL`.
+
+    Read per call, so a changed setting applies to the next application built.
+    A negative value reads as zero: no floor, the pre-throttle behaviour.
+    """
+    return max(0, CFG.LLM_UI_MIN_REDRAW_INTERVAL) / 1000
+
+
 def create_prompt_application(
     *,
     layout: Layout,
@@ -125,6 +135,9 @@ def create_prompt_application(
         style=style,
         full_screen=True,
         mouse_support=True,
+        # Streaming invalidates once per chunk and every repaint lays the whole
+        # screen out again; the floor bounds that to a steady rate.
+        min_redraw_interval=redraw_floor_seconds(),
         output=output,
         clipboard=clipboard,
     )

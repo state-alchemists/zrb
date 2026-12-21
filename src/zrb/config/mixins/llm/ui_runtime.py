@@ -13,6 +13,7 @@ class LLMUIRuntimeMixin:
         self.DEFAULT_LLM_UI_STATUS_INTERVAL: str = "1000"
         self.DEFAULT_LLM_UI_LONG_STATUS_INTERVAL: str = "60000"
         self.DEFAULT_LLM_UI_REFRESH_INTERVAL: str = "3000"
+        self.DEFAULT_LLM_UI_MIN_REDRAW_INTERVAL: str = "50"
         self.DEFAULT_LLM_UI_FLUSH_INTERVAL: str = "500"
         self.DEFAULT_LLM_UI_MAX_BUFFER_SIZE: str = "2000"
         self.DEFAULT_LLM_UI_PASTE_MERGE_WINDOW: str = "100"
@@ -29,6 +30,14 @@ class LLMUIRuntimeMixin:
 
     LLM_UI_REFRESH_INTERVAL = EnvField(
         int, doc="Interval in milliseconds between idle repaints of the pane."
+    )
+
+    LLM_UI_MIN_REDRAW_INTERVAL = EnvField(
+        int,
+        doc="Shortest gap in milliseconds between two repaints of the TUI while "
+        "output streams in. Each repaint lays the whole screen out again, so a "
+        "chunk-per-repaint stream keeps a core busy and floods the terminal "
+        "(and tmux) with output; 50 caps it at 20 repaints a second.",
     )
 
     LLM_UI_FLUSH_INTERVAL = EnvField(
