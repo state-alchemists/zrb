@@ -39,6 +39,10 @@ class FileSessionStateLogger(AnySessionStateLogger):
         self._retention_seconds = retention_seconds
         self._prune_interval_seconds = prune_interval_seconds
         self._pruned_dirs: set[str] = set()
+        # What this logger last wrote per file, and the timeline entries it has
+        # already made: the memory that lets `write` skip an unchanged snapshot.
+        self._written: dict[str, str] = {}
+        self._timeline_marked: set[str] = set()
 
     def get_session_log_dir(self) -> str:
         """The session log directory, calling `session_log_dir` if callable.
@@ -56,20 +60,39 @@ class FileSessionStateLogger(AnySessionStateLogger):
         return os.path.expanduser(directory)
 
     def write(self, session_log: "SessionStateLog"):
+        """Persist *session_log*, touching the disk only when it changed.
+
+        A chat session writes its state ten times a second for as long as it is
+        open, and an idle one produces the same snapshot every time. Swapping a
+        byte-identical file in 600 times a minute is filesystem churn — inode
+        and journal writes that watchers and indexers react to — for a result
+        nobody can tell apart. The snapshot is serialized every time, because
+        that is how a change is seen; it is written only when it differs from
+        the last one this logger wrote and the file is still there.
+        """
         session_log_dir = self.get_session_log_dir()
         if session_log_dir not in self._pruned_dirs:
             self._pruned_dirs.add(session_log_dir)
             self._delete_expired(session_log_dir, keep=session_log.name)
         session_file_path = self.get_session_file_path(session_log.name)
-        session_dir_path = os.path.dirname(session_file_path)
-        if not os.path.isdir(session_dir_path):
-            os.makedirs(session_dir_path, exist_ok=True)
-        _write_json_atomically(session_file_path, session_log.model_dump_json())
+        content = session_log.model_dump_json()
+        if self._written.get(session_file_path) != content or not os.path.exists(
+            session_file_path
+        ):
+            session_dir_path = os.path.dirname(session_file_path)
+            if not os.path.isdir(session_dir_path):
+                os.makedirs(session_dir_path, exist_ok=True)
+            _write_json_atomically(session_file_path, content)
+            self._written[session_file_path] = content
         start_time = session_log.start_time
         if start_time == "":
             return
         timeline_dir_path = self._get_timeline_dir_path(session_log)
-        write_file(os.path.join(timeline_dir_path, session_log.name), "")
+        timeline_path = os.path.join(timeline_dir_path, session_log.name)
+        if timeline_path in self._timeline_marked and os.path.exists(timeline_path):
+            return
+        write_file(timeline_path, "")
+        self._timeline_marked.add(timeline_path)
 
     def read(self, session_name: str) -> "SessionStateLog":
 
