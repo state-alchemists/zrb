@@ -5,10 +5,14 @@ once per interval, and it writes through a temporary file so a reader never sees
 half a snapshot. Serializing is the model's job, not this one's."""
 
 import datetime
+import hashlib
 import os
+import stat
 import tempfile
 import time
+from collections import OrderedDict
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from zrb.context.any_context import zrb_print
@@ -20,6 +24,27 @@ if TYPE_CHECKING:
         SessionStateLog,
         SessionStateLogList,
     )
+
+#: The longest an unchanged snapshot may go untouched before its file's mtime is
+#: refreshed. Retention pruning reads that mtime, so a live but idle session
+#: must keep it current — far above 10 Hz, and cut to half the retention window
+#: when that is shorter (see `FileSessionStateLogger.heartbeat_seconds`).
+HEARTBEAT_SECONDS = 60.0
+
+#: How many sessions one logger remembers; the oldest is forgotten first, and a
+#: forgotten session is simply written again on its next snapshot.
+REMEMBERED_SESSIONS = 64
+
+
+@dataclass
+class _Written:
+    """What a logger knows of one session file it wrote: a digest of the
+    content (not the content), when the file was last touched, and whether the
+    timeline entry is made."""
+
+    digest: bytes
+    touched_at: float
+    is_timeline_made: bool = False
 
 
 class FileSessionStateLogger(AnySessionStateLogger):
@@ -39,6 +64,10 @@ class FileSessionStateLogger(AnySessionStateLogger):
         self._retention_seconds = retention_seconds
         self._prune_interval_seconds = prune_interval_seconds
         self._pruned_dirs: set[str] = set()
+        # The memory that lets `write` skip an unchanged snapshot, bounded to
+        # `REMEMBERED_SESSIONS` so a long-lived server does not grow with every
+        # session it has ever logged.
+        self._written: OrderedDict[str, _Written] = OrderedDict()
 
     def get_session_log_dir(self) -> str:
         """The session log directory, calling `session_log_dir` if callable.
@@ -56,20 +85,76 @@ class FileSessionStateLogger(AnySessionStateLogger):
         return os.path.expanduser(directory)
 
     def write(self, session_log: "SessionStateLog"):
+        """Persist *session_log*, touching the disk only when it changed.
+
+        A chat session writes its state ten times a second for as long as it is
+        open, and an idle one produces the same snapshot every time. Swapping a
+        byte-identical file in 600 times a minute is filesystem churn — inode
+        and journal writes that watchers and indexers react to — for a result
+        nobody can tell apart. The snapshot is serialized every time, because
+        that is how a change is seen; it is written only when it differs from
+        the last one this logger wrote and the file is still there. An
+        unchanged snapshot still refreshes the file's mtime every
+        `HEARTBEAT_SECONDS`, because retention pruning reads it and an idle
+        session is a live one.
+        """
         session_log_dir = self.get_session_log_dir()
         if session_log_dir not in self._pruned_dirs:
             self._pruned_dirs.add(session_log_dir)
             self._delete_expired(session_log_dir, keep=session_log.name)
         session_file_path = self.get_session_file_path(session_log.name)
-        session_dir_path = os.path.dirname(session_file_path)
-        if not os.path.isdir(session_dir_path):
-            os.makedirs(session_dir_path, exist_ok=True)
-        _write_json_atomically(session_file_path, session_log.model_dump_json())
+        content = session_log.model_dump_json()
+        written = self._write_session_file(session_file_path, content)
         start_time = session_log.start_time
         if start_time == "":
             return
         timeline_dir_path = self._get_timeline_dir_path(session_log)
-        write_file(os.path.join(timeline_dir_path, session_log.name), "")
+        timeline_path = os.path.join(timeline_dir_path, session_log.name)
+        if written.is_timeline_made and os.path.exists(timeline_path):
+            return
+        write_file(timeline_path, "")
+        written.is_timeline_made = True
+
+    def heartbeat_seconds(self) -> float:
+        """How long an unchanged snapshot may go untouched: `HEARTBEAT_SECONDS`,
+        or half the retention window when that is shorter, so a file is always
+        refreshed well before pruning would call it expired."""
+        try:
+            retention = _resolve(self._retention_seconds)
+        except ValueError:
+            return HEARTBEAT_SECONDS  # unreadable: `_get_prune_window` reports it
+        if retention <= 0:
+            return HEARTBEAT_SECONDS
+        return min(HEARTBEAT_SECONDS, retention / 2)
+
+    def _write_session_file(self, session_file_path: str, content: str) -> _Written:
+        digest = hashlib.blake2b(content.encode("utf-8"), digest_size=16).digest()
+        now = time.monotonic()
+        written = self._written.get(session_file_path)
+        if (
+            written is not None
+            and written.digest == digest
+            and _is_regular_file(session_file_path)
+        ):
+            self._written.move_to_end(session_file_path)
+            if now - written.touched_at >= self.heartbeat_seconds():
+                try:
+                    os.utime(session_file_path)
+                except OSError:
+                    pass  # pruned between the check and the touch
+                written.touched_at = now
+            return written
+        session_dir_path = os.path.dirname(session_file_path)
+        if not os.path.isdir(session_dir_path):
+            os.makedirs(session_dir_path, exist_ok=True)
+        _write_json_atomically(session_file_path, content)
+        is_timeline_made = written.is_timeline_made if written else False
+        written = _Written(digest, now, is_timeline_made)
+        self._written[session_file_path] = written
+        self._written.move_to_end(session_file_path)
+        while len(self._written) > REMEMBERED_SESSIONS:
+            self._written.popitem(last=False)
+        return written
 
     def read(self, session_name: str) -> "SessionStateLog":
 
@@ -223,6 +308,19 @@ def _should_prune_now(session_log_dir: str, interval: int) -> bool:
     except OSError:
         return False
     return True
+
+
+def _is_regular_file(path: str) -> bool:
+    """Whether *path* is a regular file, not a symlink or anything else.
+
+    A path the logger wrote is a regular file; if it is anything now, skipping
+    the write would keep following whatever replaced it, where the atomic swap
+    replaces the entry itself.
+    """
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
 
 
 def _is_expired(path: str, cutoff: float) -> bool:
