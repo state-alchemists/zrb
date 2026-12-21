@@ -24,9 +24,10 @@ if TYPE_CHECKING:
         SessionStateLogList,
     )
 
-#: How long an unchanged snapshot may go untouched before its file's mtime is
+#: The longest an unchanged snapshot may go untouched before its file's mtime is
 #: refreshed. Retention pruning reads that mtime, so a live but idle session
-#: must keep it current — far below any sensible retention, far above 10 Hz.
+#: must keep it current — far above 10 Hz, and cut to half the retention window
+#: when that is shorter (see `FileSessionStateLogger.heartbeat_seconds`).
 HEARTBEAT_SECONDS = 60.0
 
 #: How many sessions one logger remembers; the oldest is forgotten first, and a
@@ -113,6 +114,18 @@ class FileSessionStateLogger(AnySessionStateLogger):
         write_file(timeline_path, "")
         written.is_timeline_made = True
 
+    def heartbeat_seconds(self) -> float:
+        """How long an unchanged snapshot may go untouched: `HEARTBEAT_SECONDS`,
+        or half the retention window when that is shorter, so a file is always
+        refreshed well before pruning would call it expired."""
+        try:
+            retention = _resolve(self._retention_seconds)
+        except ValueError:
+            return HEARTBEAT_SECONDS  # unreadable: `_get_prune_window` reports it
+        if retention <= 0:
+            return HEARTBEAT_SECONDS
+        return min(HEARTBEAT_SECONDS, retention / 2)
+
     def _write_session_file(self, session_file_path: str, content: str) -> _Written:
         digest = hashlib.blake2b(content.encode("utf-8"), digest_size=16).digest()
         now = time.monotonic()
@@ -123,7 +136,7 @@ class FileSessionStateLogger(AnySessionStateLogger):
             and os.path.exists(session_file_path)
         ):
             self._written.move_to_end(session_file_path)
-            if now - written.touched_at >= HEARTBEAT_SECONDS:
+            if now - written.touched_at >= self.heartbeat_seconds():
                 try:
                     os.utime(session_file_path)
                 except OSError:

@@ -169,3 +169,32 @@ def test_a_session_nobody_touches_is_pruned_as_expired(tmp_path):
         str(tmp_path), retention_seconds=600, prune_interval_seconds=0
     ).write(_log(name="other"))
     assert not (tmp_path / "idle.json").exists()
+
+
+@pytest.mark.parametrize(
+    "retention, expected",
+    [(0, HEARTBEAT_SECONDS), (3600, HEARTBEAT_SECONDS), (30, 15), (1, 0.5)],
+)
+def test_the_heartbeat_is_never_longer_than_half_the_retention(
+    tmp_path, retention, expected
+):
+    logger = FileSessionStateLogger(str(tmp_path), retention_seconds=retention)
+    assert logger.heartbeat_seconds() == expected
+
+
+def test_a_short_retention_is_refreshed_before_the_file_could_expire(tmp_path):
+    """The case a fixed 60 s heartbeat got wrong: with 30 s of retention the
+    file must be touched by the 15 s mark, not left to go stale and be pruned."""
+    logger = FileSessionStateLogger(str(tmp_path), retention_seconds=30)
+    path = tmp_path / "idle.json"
+    with patch("time.monotonic", return_value=1000.0):
+        logger.write(_log())
+    _age(path, 3600)
+    stale = path.stat().st_mtime
+
+    with patch("time.monotonic", return_value=1000.0 + 14):
+        logger.write(_log())
+    assert path.stat().st_mtime == stale
+    with patch("time.monotonic", return_value=1000.0 + 15):
+        logger.write(_log())
+    assert path.stat().st_mtime > stale
