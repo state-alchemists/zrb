@@ -3,8 +3,8 @@
 Every chunk invalidates the screen and every repaint lays the whole screen out
 again: unthrottled, a stream of 33 chunks a second kept 86 % of a core busy and
 wrote a steady flood to the terminal — which tmux then re-composites for every
-other pane in the window. The floor is `LLM_UI_MIN_REDRAW_INTERVAL`, and it is
-held only while a turn runs: at an idle prompt it would only delay a keystroke.
+other pane in the window. The floor is `LLM_UI_MIN_REDRAW_INTERVAL`. It paces
+the transcript's own repaint and nothing else, so no setting can delay typing.
 """
 
 import asyncio
@@ -15,6 +15,7 @@ import pytest
 
 from zrb.llm.presentation.ui.default import output as output_module
 from zrb.llm.presentation.ui.default.app import application as application_module
+from zrb.llm.presentation.ui.default.app.layout import create_output_field
 
 
 def _with_interval(ms: int):
@@ -55,53 +56,25 @@ def test_the_application_itself_is_not_throttled():
     assert "min_redraw_interval" not in application.call_args.kwargs
 
 
-def test_a_running_turn_holds_the_floor_and_an_idle_prompt_does_not():
-    app = SimpleNamespace(min_redraw_interval=None)
-    with _with_interval(1000):
-        application_module.hold_redraw_floor(app, turn_running=True)
-        assert app.min_redraw_interval == 1.0
-        application_module.hold_redraw_floor(app, turn_running=False)
-        assert app.min_redraw_interval is None
+def test_the_transcript_buffer_does_not_repaint_the_screen_by_itself():
+    """Its repaints come from `schedule_invalidate`, which coalesces them; if
+    the buffer also invalidated, every chunk would repaint ahead of that."""
+    output_field = create_output_field("", MagicMock())
+    assert list(output_field.control.get_invalidate_events()) == []
 
 
-def _ui(*, thinking: bool, built: bool = True):
+def _ui():
     return SimpleNamespace(
         pending_invalidate=False,
         invalidate_task=None,
-        is_thinking=thinking,
-        is_application_built=built,
-        application=SimpleNamespace(min_redraw_interval=None),
         display=SimpleNamespace(invalidate_ui=lambda: None),
     )
 
 
 @pytest.mark.asyncio
-async def test_streamed_output_engages_the_floor_at_once():
-    ui = _ui(thinking=True)
-    with _with_interval(80):
-        output_module.UIOutput(ui).schedule_invalidate()
-    assert ui.application.min_redraw_interval == 0.08
-
-
-@pytest.mark.asyncio
-async def test_output_at_an_idle_prompt_leaves_the_floor_off():
-    ui = _ui(thinking=False)
-    with _with_interval(80):
-        output_module.UIOutput(ui).schedule_invalidate()
-    assert ui.application.min_redraw_interval is None
-
-
-@pytest.mark.asyncio
-async def test_output_before_the_application_exists_builds_nothing():
-    ui = _ui(thinking=True, built=False)
-    output_module.UIOutput(ui).schedule_invalidate()
-    assert ui.application.min_redraw_interval is None
-
-
-@pytest.mark.asyncio
 async def test_chunks_inside_one_interval_share_one_repaint():
     repaints = []
-    ui = _ui(thinking=False)
+    ui = _ui()
     ui.display = SimpleNamespace(invalidate_ui=lambda: repaints.append(1))
     output = output_module.UIOutput(ui)
     with patch.object(output_module, "redraw_floor_seconds", return_value=0.05):

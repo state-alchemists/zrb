@@ -82,24 +82,13 @@ def create_input_panel_active_filter(
     return Condition(is_active)
 
 
-def hold_redraw_floor(app: "Application", *, turn_running: bool) -> None:
-    """Put prompt-toolkit's repaint floor on while a turn runs, and take it off after.
-
-    A running turn invalidates the screen on every streamed chunk, and each
-    repaint lays the whole screen out again; the floor keeps that to a steady
-    rate. At an idle prompt there is no stream to quiet and the floor would only
-    delay a keystroke's echo, so it is off: a large setting makes a running turn
-    calmer, never the prompt slower.
-    """
-    app.min_redraw_interval = redraw_floor_seconds() if turn_running else None
-
-
 def redraw_floor_seconds() -> float:
-    """The shortest gap between two repaints of a running turn, from
+    """The shortest gap between two repaints caused by streamed output, from
     `LLM_UI_MIN_REDRAW_INTERVAL`.
 
     Read per call, so a changed setting applies to the next repaint. A negative
-    value reads as zero: no floor, the pre-throttle behaviour.
+    value reads as zero: no floor, the pre-throttle behaviour. Only the
+    transcript pane's repaints wait this long; see `create_output_field`.
     """
     return max(0, CFG.LLM_UI_MIN_REDRAW_INTERVAL) / 1000
 

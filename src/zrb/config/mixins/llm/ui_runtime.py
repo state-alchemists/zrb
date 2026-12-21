@@ -34,11 +34,11 @@ class LLMUIRuntimeMixin:
 
     LLM_UI_MIN_REDRAW_INTERVAL = EnvField(
         int,
-        doc="Shortest gap in milliseconds between two repaints of the TUI while "
-        "output streams in. Each repaint lays the whole screen out again, so a "
+        doc="Shortest gap in milliseconds between two repaints caused by "
+        "streamed output. Each repaint lays the whole screen out again, so a "
         "chunk-per-repaint stream keeps a core busy and floods the terminal "
-        "(and tmux) with output; 50 caps it at 20 repaints a second. Typing, "
-        "the cursor and panels are not delayed by it.",
+        "(and tmux) with output; 50 caps it at 20 repaints a second. Only the "
+        "transcript waits: typing, the cursor and panels repaint at once.",
     )
 
     LLM_UI_FLUSH_INTERVAL = EnvField(

@@ -22,10 +22,7 @@ from zrb.llm.contracts.util.stream_response import (
     TEXT_BLOCK_LABEL,
     icon_indentation,
 )
-from zrb.llm.presentation.ui.default.app.application import (
-    hold_redraw_floor,
-    redraw_floor_seconds,
-)
+from zrb.llm.presentation.ui.default.app.application import redraw_floor_seconds
 from zrb.llm.presentation.ui.default.app.follow import OutputFollow
 from zrb.llm.presentation.ui.default.output_chrome import (  # noqa: F401 — re-exported for callers importing from default.output
     UIOutputChrome,
@@ -168,16 +165,13 @@ class UIOutput:
         self.schedule_invalidate()
 
     def schedule_invalidate(self):
-        if self._ui.is_application_built:
-            # Output is arriving: a turn's stream engages the floor at once,
-            # rather than waiting for the refresh loop to notice the turn.
-            hold_redraw_floor(self._ui.application, turn_running=self._ui.is_thinking)
         if self._ui.pending_invalidate:
             return
         self._ui.pending_invalidate = True
 
         async def _do_invalidate():
-            # One repaint per floor interval however many chunks landed in it.
+            # The transcript's only repaint path (its buffer does not invalidate
+            # on its own): one per floor interval however many chunks landed.
             await asyncio.sleep(max(_COALESCE_SECONDS, redraw_floor_seconds()))
             self._ui.pending_invalidate = False
             self._ui.display.invalidate_ui()

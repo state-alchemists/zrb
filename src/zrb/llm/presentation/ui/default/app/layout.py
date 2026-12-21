@@ -6,7 +6,7 @@ menu docks into it rather than floating over the transcript. What the bars say i
 painted in `output_chrome.py`, from text the UI supplies.
 """
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING, Any, cast
 
 from prompt_toolkit.filters import Condition, Filter, has_completions, has_selection
@@ -24,6 +24,7 @@ from prompt_toolkit.layout.controls import FormattedTextControl
 from prompt_toolkit.layout.menus import CompletionsMenu
 from prompt_toolkit.lexers import Lexer
 from prompt_toolkit.mouse_events import MouseEventType
+from prompt_toolkit.utils import Event
 from prompt_toolkit.widgets import Frame, TextArea
 
 from zrb.llm.capabilities.history_manager.any_history_manager import AnyHistoryManager
@@ -122,9 +123,19 @@ def create_output_field(
         text_area.control.key_bindings = key_bindings
 
     _bind_scroll_to_cursor(text_area, follow=follow)
+    # The transcript repaints through `UIOutput.schedule_invalidate`, which
+    # coalesces a stream's chunks. Left on its own, the buffer would repaint
+    # the whole screen for every chunk it is given, ahead of that coalescing.
+    # Keys and the mouse still repaint after being handled, so scrolling it is
+    # unaffected; the input and the panels keep every invalidation they had.
+    text_area.control.get_invalidate_events = _no_invalidate_events
 
     text_area.buffer.cursor_position = len(text_area.text)
     return text_area
+
+
+def _no_invalidate_events() -> Iterable[Event[object]]:
+    return ()
 
 
 def create_layout(
