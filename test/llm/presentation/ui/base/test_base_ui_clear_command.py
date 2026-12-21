@@ -118,3 +118,55 @@ def test_anything_else_is_a_message_not_a_clear(clear_ui, text):
 def test_clear_is_a_command_that_waits_out_a_running_turn(clear_ui, text):
     """Classified like `/load`: refused mid-turn rather than run under it."""
     assert clear_ui.classify_input(text) == "command"
+
+
+@pytest.mark.asyncio
+async def test_clear_drops_messages_still_waiting_to_start(clear_ui, monkeypatch):
+    """They were typed for the session being left, not the one `/clear` starts."""
+    # Two submits this close are one pasted message otherwise.
+    monkeypatch.setenv("ZRB_LLM_UI_PASTE_MERGE_WINDOW", "0")
+    clear_ui.submit_user_message(clear_ui.llm_task, "finish this")
+    clear_ui.submit_user_message(clear_ui.llm_task, "and this")
+    assert len(clear_ui.effective_message_queue.pending()) == 2
+
+    await _clear(clear_ui)
+
+    assert clear_ui.effective_message_queue.pending() == ()
+    assert "2 queued message(s) dropped" in "".join(clear_ui.outputs)
+
+
+@pytest.mark.asyncio
+async def test_clear_says_nothing_about_a_queue_that_was_empty(clear_ui):
+    await _clear(clear_ui)
+    assert "dropped" not in "".join(clear_ui.outputs)
+
+
+@pytest.mark.asyncio
+async def test_clear_does_not_take_a_name_a_saved_conversation_holds(
+    clear_ui, monkeypatch
+):
+    from zrb.llm.presentation.ui.base import conversation_commands
+
+    draws = iter(["taken-1111", "taken-2222", "free-3333"])
+    monkeypatch.setattr(conversation_commands, "get_random_name", lambda: next(draws))
+    clear_ui.history_manager.load.side_effect = lambda name: (
+        ["saved"] if name.startswith("taken") or name == "old-session" else []
+    )
+
+    await _clear(clear_ui)
+
+    assert clear_ui.conversation_session_name == "free-3333"
+
+
+@pytest.mark.asyncio
+async def test_clear_settles_for_the_last_draw_when_every_name_is_taken(
+    clear_ui, monkeypatch
+):
+    from zrb.llm.presentation.ui.base import conversation_commands
+
+    monkeypatch.setattr(conversation_commands, "get_random_name", lambda: "taken-0000")
+    clear_ui.history_manager.load.return_value = ["saved"]
+
+    await _clear(clear_ui)
+
+    assert clear_ui.conversation_session_name == "taken-0000"

@@ -34,6 +34,9 @@ from zrb.llm.presentation.ui.base.rewind_commands import BaseUIRewindCommands
 from zrb.util.cli.style import stylize_error, stylize_muted, stylize_warning
 from zrb.util.string.name import get_conversation_key, get_random_name, safe_segment
 
+# How many names `/clear` draws before settling for the last.
+_NAME_DRAWS = 10
+
 if TYPE_CHECKING:
     from zrb.llm.capabilities.snapshot.manager import SnapshotManager
     from zrb.llm.presentation.ui.base.ui import BaseUI
@@ -210,8 +213,9 @@ class BaseUIConversationCommands:
         if text.strip().lower() not in [cmd.lower() for cmd in ui.clear_commands]:
             return False
         previous = ui.conversation_session_name
-        name = get_random_name()
+        name = self._unused_session_name()
         ui.conversation_session_name = name
+        dropped = self._drop_queued_messages()
         # Before the reset: leaving a sub-agent persona writes a line of its own.
         self.apply_persona_for_session(name)
         ui.pending_attachments.clear()
@@ -223,8 +227,39 @@ class BaseUIConversationCommands:
             way_back = (
                 f" — `{ui.load_commands[0]} {previous}` returns to the previous one"
             )
-        ui.append_to_output(stylize_muted(f"\n  ✨ New session: {name}{way_back}\n"))
+        left_behind = f" ({dropped} queued message(s) dropped)" if dropped else ""
+        ui.append_to_output(
+            stylize_muted(f"\n  ✨ New session: {name}{way_back}{left_behind}\n")
+        )
         return True
+
+    def _unused_session_name(self) -> str:
+        """A random name no saved conversation already holds.
+
+        A name that is taken would save the next turn over that conversation.
+        The generator draws from a small space, so a long-lived history store
+        does collide; a few draws make a repeat vanishingly unlikely, and the
+        last is used as is rather than looping on a store that always answers.
+        """
+        name = get_random_name()
+        for _ in range(_NAME_DRAWS - 1):
+            if not self._has_history(name):
+                break
+            name = get_random_name()
+        return name
+
+    def _drop_queued_messages(self) -> int:
+        """Remove every message still waiting to start, and say how many.
+
+        They were typed for the session being left; run after `/clear` they
+        would land in the new one. The queue is the effective one, so a
+        `MultiUI`'s shared queue is emptied rather than only this child's.
+        """
+        queue = self._base_ui.effective_message_queue
+        waiting = queue.pending()
+        for entry in waiting:
+            queue.remove(entry)
+        return len(waiting)
 
     def _has_history(self, name: str) -> bool:
         """Whether session *name* has anything saved to go back to."""

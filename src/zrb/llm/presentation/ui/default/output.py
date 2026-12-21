@@ -164,9 +164,13 @@ class UIOutput:
     def reset_transcript(self) -> None:
         """Empty the pane: the text, the folds on it, and every tracked offset.
 
-        Through `_set_main_text`, so a pane that is showing a sub-agent empties
-        the parked main transcript rather than the viewed one.
+        Leaves a sub-agent view first: the pane that empties is the one on
+        screen, and the parked main transcript it returns to goes with it.
         """
+        # A pane showing a sub-agent goes back to the main transcript first, so
+        # it is the visible pane that empties and the notice that follows lands
+        # where it can be read.
+        self._ui.exit_agent_view()
         self._spans.reset()
         self._ui.rendered_blocks.clear()
         self._set_main_text("")

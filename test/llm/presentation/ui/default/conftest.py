@@ -105,6 +105,15 @@ class MockEditingUI:
     def invalidate_ui(self):
         pass
 
+    def exit_agent_view(self):
+        """As `UIAgentPicker.exit_agent_view`: back to the parked main transcript."""
+        if getattr(self, "viewing_agent_id", None) is None:
+            return
+        self.viewing_agent_id = None
+        if getattr(self, "saved_main_output", None) is not None:
+            self.set_output_text(self.saved_main_output)
+            self.saved_main_output = None
+
     def execute_hook(self, *args, **kwargs):
         pass
 
