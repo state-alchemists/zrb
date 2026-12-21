@@ -22,7 +22,10 @@ from zrb.llm.contracts.util.stream_response import (
     TEXT_BLOCK_LABEL,
     icon_indentation,
 )
-from zrb.llm.presentation.ui.default.app.application import redraw_floor_seconds
+from zrb.llm.presentation.ui.default.app.application import (
+    hold_redraw_floor,
+    redraw_floor_seconds,
+)
 from zrb.llm.presentation.ui.default.app.follow import OutputFollow
 from zrb.llm.presentation.ui.default.output_chrome import (  # noqa: F401 — re-exported for callers importing from default.output
     UIOutputChrome,
@@ -165,6 +168,10 @@ class UIOutput:
         self.schedule_invalidate()
 
     def schedule_invalidate(self):
+        if self._ui.is_application_built:
+            # Output is arriving: a turn's stream engages the floor at once,
+            # rather than waiting for the refresh loop to notice the turn.
+            hold_redraw_floor(self._ui.application, turn_running=self._ui.is_thinking)
         if self._ui.pending_invalidate:
             return
         self._ui.pending_invalidate = True

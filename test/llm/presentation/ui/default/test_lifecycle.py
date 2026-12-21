@@ -432,3 +432,41 @@ def test_a_still_screen_never_repaints_faster_than_a_running_one():
 
     with patch.object(lifecycle, "CFG", SimpleNamespace(LLM_UI_REFRESH_INTERVAL=0)):
         assert lifecycle.idle_repaint_seconds() == 0.25
+
+
+@pytest.mark.asyncio
+async def test_the_refresh_loop_lets_go_of_the_redraw_floor_once_the_turn_ends():
+    """The loop runs every 250 ms during a turn, so a floor held for streaming
+    is released within that time of the turn ending, not at the idle repaint."""
+    ui = MockLifecycleUI()
+    coros = []
+
+    def keep_coro(coro):
+        coros.append(coro)
+        return create_mock_task()
+
+    ui.application.create_background_task.side_effect = keep_coro
+    await ui.run_async()
+    for coro in coros[:-1]:
+        coro.close()
+    refresh = coros[-1]
+    app = MagicMock()
+    app.min_redraw_interval = None
+    seen = []
+
+    async def sleep_once(_seconds):
+        seen.append(app.min_redraw_interval)
+        if len(seen) == 1:
+            ui.is_thinking = False
+        else:
+            raise RuntimeError("stop the loop")
+
+    ui.is_thinking = True
+    ui.confirmation = MagicMock(current=None)
+    with (
+        patch("prompt_toolkit.application.get_app", return_value=app),
+        patch("zrb.llm.presentation.ui.default.lifecycle.asyncio.sleep", sleep_once),
+    ):
+        await refresh
+    assert seen[0] == 0.05
+    assert seen[1] is None

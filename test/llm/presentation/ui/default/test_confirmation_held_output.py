@@ -42,6 +42,7 @@ class StreamingConfirmationUI:
         self.confirmation = BaseUIConfirmationState()
         self.output_field = TextOutputField()
         self.is_thinking = True
+        self.is_application_built = False
         self.rendered_blocks = []
         self.pending_invalidate = False
         self.invalidate_task = None

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from zrb.config.config import CFG
 from zrb.llm.capabilities.snapshot.manager import GIT_MISSING_REASON
 from zrb.llm.contracts.shared.input_source import is_user_input
+from zrb.llm.presentation.ui.default.app.application import hold_redraw_floor
 from zrb.llm.presentation.ui.default.app.focus import invalidate_app
 from zrb.util.cli.style import stylize_muted, stylize_warning
 from zrb.util.exception import exception_summary
@@ -233,6 +234,7 @@ class UILifecycle:
         while True:
             try:
                 app = get_app()
+                hold_redraw_floor(app, turn_running=ui.is_thinking)
                 app.invalidate()
                 if app.layout.has_focus(ui.input_field):
                     self.scroll_output_to_bottom()
