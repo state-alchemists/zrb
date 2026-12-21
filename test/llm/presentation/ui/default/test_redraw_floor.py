@@ -64,9 +64,10 @@ async def test_chunks_inside_one_interval_share_one_repaint():
     )
     output = output_module.UIOutput(ui)
     with patch.object(output_module, "redraw_floor_seconds", return_value=0.05):
+        # No await between the calls: a coarse timer (Windows ticks at about
+        # 15 ms) must not stretch the burst past the interval under test.
         for _ in range(20):
             output.schedule_invalidate()
-            await asyncio.sleep(0.001)
         assert repaints == []
         await asyncio.sleep(0.1)
     assert len(repaints) == 1
