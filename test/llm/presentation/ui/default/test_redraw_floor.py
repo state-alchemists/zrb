@@ -85,3 +85,46 @@ async def test_chunks_inside_one_interval_share_one_repaint():
         assert repaints == []
         await asyncio.sleep(0.1)
     assert len(repaints) == 1
+
+
+@pytest.mark.asyncio
+async def test_scrolling_the_transcript_still_repaints_at_once():
+    """The buffer no longer repaints on its own, so scrolling it leans on
+    prompt-toolkit repainting after a handled key or mouse event. Wheel events
+    reach the pane through a real application, with the repaint counted."""
+    from prompt_toolkit import Application
+    from prompt_toolkit.input import create_pipe_input
+    from prompt_toolkit.layout import Layout
+    from prompt_toolkit.output import DummyOutput
+
+    output_field = create_output_field(
+        "\n".join(f"line {i}" for i in range(200)), MagicMock()
+    )
+    with create_pipe_input() as pipe_input:
+        app = Application(
+            layout=Layout(output_field),
+            input=pipe_input,
+            output=DummyOutput(),
+            mouse_support=True,
+        )
+        repaints = []
+        real_render = app.renderer.render
+
+        def counting_render(*args, **kwargs):
+            repaints.append(1)
+            return real_render(*args, **kwargs)
+
+        app.renderer.render = counting_render
+        task = asyncio.create_task(app.run_async())
+        await asyncio.sleep(0.3)
+        before = len(repaints)
+        cursor = output_field.buffer.cursor_position
+        pipe_input.send_text("\x1b[<64;5;5M")  # wheel up over the pane
+        for _ in range(100):  # up to 5 s: slow runners, not a fixed guess
+            if len(repaints) > before:
+                break
+            await asyncio.sleep(0.05)
+        assert output_field.buffer.cursor_position != cursor
+        assert len(repaints) > before
+        app.exit()
+        await task
