@@ -140,3 +140,20 @@ def test_a_newline_free_head_is_counted_as_the_line_it_is(ceiling, editing_ui):
     editing_ui.append_to_output("z" * 500)
     text = editing_ui.output_field.text
     assert "1 earlier line trimmed" in text
+
+
+def test_reset_transcript_empties_the_pane_and_forgets_what_it_tracked(editing_ui):
+    """`/clear`: the text, the folds on it and the open block all go."""
+    _append_lines(editing_ui, 0, 5)
+    editing_ui.append_toggle_block("collapsed", "full")
+    editing_ui.rendered_blocks.append([0, 3, "source", lambda *_: "x"])
+    editing_ui.reset_transcript()
+    assert editing_ui.output_field.text == ""
+    assert editing_ui.rendered_blocks == []
+
+
+def test_text_appended_after_a_reset_starts_the_pane_over(editing_ui):
+    _append_lines(editing_ui, 0, 5)
+    editing_ui.reset_transcript()
+    editing_ui.append_to_output("fresh")
+    assert editing_ui.output_field.text.strip() == "fresh"

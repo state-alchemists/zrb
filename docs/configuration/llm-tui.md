@@ -34,6 +34,7 @@ Customize the tokens that trigger built-in UI commands. Each value is a **comma-
 |----------|-------------|---------|
 | `ZRB_LLM_UI_COMMAND_ATTACH` | `<cmd> <path>` — attach a file to the conversation | `/attach` |
 | `ZRB_LLM_UI_COMMAND_BTW` | `<cmd> <question>` — ask a side question that is **not** saved to history and runs with no tools (it answers from the conversation alone); works while the LLM is still thinking | `/btw` |
+| `ZRB_LLM_UI_COMMAND_CLEAR` | Start a new session without leaving the chat: the screen empties, usage totals reset, and the previous session stays saved (the notice names it, `/load <name>` returns to it). Refused while the model is working | `/clear, /new` |
 | `ZRB_LLM_UI_COMMAND_COPY` | Copy the **full transcript** to the clipboard | `/copy` |
 | `ZRB_LLM_UI_COMMAND_EXEC` | Run a shell command directly from the prompt | `!, /exec` |
 | `ZRB_LLM_UI_COMMAND_EXIT` | Leave the chat session | `/q, :q, /bye, /quit, /exit` |

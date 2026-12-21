@@ -41,6 +41,7 @@ class MockUI:
         self.plan_commands = ["/plan"]
         self.summarize_commands = ["/summarize"]
         self.copy_commands = []
+        self.clear_commands = []
         self.custom_commands = []
 
         self.execute_hook = MagicMock()

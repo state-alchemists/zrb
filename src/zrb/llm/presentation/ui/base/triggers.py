@@ -88,6 +88,8 @@ class BaseUITriggers:
         text, attachments, source = self._split(item)
         if not text and not attachments:
             return
+        if not attachments and owner.commands.is_remote_command_scheduled(text):
+            return
         # Drained by `submit_user_message` with no await between; unstaged if
         # it raises, so they don't leak into the next turn.
         owner.pending_attachments.extend(attachments)
@@ -130,6 +132,8 @@ class BaseUITriggers:
                 owner.submit_message_now(
                     reply.text, reply.source or KEYBOARD_INPUT, may_interrupt=False
                 )
+            return
+        if owner.commands.is_remote_command_scheduled(reply.text):
             return
         self._submit_turn(reply.text, reply.source)
 

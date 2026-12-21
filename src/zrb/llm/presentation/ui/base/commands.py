@@ -122,6 +122,12 @@ class BaseUICommands:
                 base_ui.handle_info_command, base_ui.info_commands, False, False
             ),
             CommandRoute(
+                base_ui.is_clear_handled,
+                base_ui.clear_commands,
+                False,
+                False,
+            ),
+            CommandRoute(
                 base_ui.handle_save_command, base_ui.save_commands, True, False
             ),
             CommandRoute(
@@ -259,6 +265,30 @@ class BaseUICommands:
             if guarded:
                 self._command_in_flight = False
 
+    def is_remote_command_scheduled(self, text: str) -> bool:
+        """Run *text* as a command if a trigger's line may name one.
+
+        A line from a trigger — a phone's text box, a script — is a turn, and
+        before this was only ever one: `/clear` typed on the phone was sent to
+        the model as words. A short allowlist is routed to the dispatcher
+        instead: the two commands that only start over or narrow what the model
+        may do. Everything else stays keyboard-only, for the reason a remote
+        source may not answer a tool approval — `!`/`/exec` runs a shell
+        command, and `/yolo`, `/sandbox` and `/judge` loosen the checks on one.
+        `/compress` is not listed because it already works: it is read from the
+        turn's own text, not from this table.
+
+        Returns whether the line was taken; a line that is anything but exactly
+        a listed command is left for the caller to send as a message.
+        """
+        base_ui = self._base_ui
+        if not _is_command_match(
+            text, base_ui.clear_commands + base_ui.plan_commands, False
+        ):
+            return False
+        self.schedule_command(text, guarded=self.classify_input(text) == "command")
+        return True
+
     # delegators to the handler parts
 
     async def run_shell_command(self, cmd: str) -> None:
@@ -342,6 +372,10 @@ class BaseUICommands:
             "Copy full transcript to clipboard (bare), or save to file (usage: {cmd} <file>)",
         )
         add_cmd_help(base_ui.summarize_commands, "Summarize conversation history")
+        add_cmd_help(
+            base_ui.clear_commands,
+            "Start a new session; the previous one stays saved ({cmd})",
+        )
         add_cmd_help(base_ui.yolo_toggle_commands, "Toggle YOLO mode")
         add_cmd_help(
             base_ui.sandbox_commands,

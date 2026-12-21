@@ -48,3 +48,19 @@ def test_parked_append_keeps_its_kind_styling(editing_ui, monkeypatch):
     ui.append_to_output("Read file.txt", kind="tool_call")
 
     assert ui.saved_main_output == stylize_muted("Read file.txt\n")
+
+
+def test_reset_while_viewing_a_sub_agent_empties_the_pane_on_screen(editing_ui):
+    """`/clear` with a sub-agent in view: the pane that empties is the visible one,
+    so the new-session notice that follows is readable rather than parked."""
+    ui = editing_ui
+    ui.append_to_output("main transcript")
+    _enter_agent_view(ui, "[sub-agent] reading files\n")
+
+    ui.reset_transcript()
+
+    assert ui.viewing_agent_id is None
+    assert ui.saved_main_output is None
+    assert ui.output_text == ""
+    ui.append_to_output("notice")
+    assert ui.output_text.strip() == "notice"

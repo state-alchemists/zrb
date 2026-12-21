@@ -303,6 +303,8 @@ A trigger yields items, and each item becomes a user turn. An item may be:
 
 `TriggerMessage` and `TriggerReply` are exported from `zrb`; all four come from `zrb.llm.presentation.ui`. An item with neither text nor attachments is skipped, and a malformed item is reported while the trigger carries on.
 
+A text item that is exactly `/clear` (or `/new`) or `/plan`, with no attachments, runs as that slash command rather than going to the model, so a phone's text box or a script can start a new session. `/compress` already works from a trigger, since it is read from the turn's own text. Every other command — `/exec`, `/yolo`, `/sandbox`, `/judge`, `/load`, `/attach`, `/exit` — stays keyboard-only and arrives as an ordinary message: a remote source may not run a shell command or loosen an approval, for the same reason it may not answer one. The command's `PostCommand` hook fires as it does from the keyboard, which is how a front end learns that it ran.
+
 ```python
 import asyncio
 from zrb import TriggerMessage
