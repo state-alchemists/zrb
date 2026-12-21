@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from zrb.config.config import CFG
 from zrb.util.cli.terminal import get_terminal_size
 
 if TYPE_CHECKING:
@@ -79,6 +80,17 @@ def create_input_panel_active_filter(
         return panel_row_cap(ui) > 0
 
     return Condition(is_active)
+
+
+def redraw_floor_seconds() -> float:
+    """The shortest gap between two repaints caused by streamed output, from
+    `LLM_UI_MIN_REDRAW_INTERVAL`.
+
+    Read per call, so a changed setting applies to the next repaint. A negative
+    value reads as zero: no floor, the pre-throttle behaviour. Only the
+    transcript pane's repaints wait this long; see `create_output_field`.
+    """
+    return max(0, CFG.LLM_UI_MIN_REDRAW_INTERVAL) / 1000
 
 
 def create_prompt_application(

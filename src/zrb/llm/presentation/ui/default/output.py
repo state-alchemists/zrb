@@ -22,6 +22,7 @@ from zrb.llm.contracts.util.stream_response import (
     TEXT_BLOCK_LABEL,
     icon_indentation,
 )
+from zrb.llm.presentation.ui.default.app.application import redraw_floor_seconds
 from zrb.llm.presentation.ui.default.app.follow import OutputFollow
 from zrb.llm.presentation.ui.default.output_chrome import (  # noqa: F401 — re-exported for callers importing from default.output
     UIOutputChrome,
@@ -45,6 +46,8 @@ logger = logging.getLogger(__name__)
 # Safety ceiling for transcript length. Every append re-sets the document, so
 # dropping the oldest half past this ceiling keeps repaints bounded.
 _OUTPUT_TRIM_CHARS = 2_000_000
+# One frame at 60 Hz: the least a coalesced repaint waits, whatever the setting.
+_COALESCE_SECONDS = 0.016
 
 
 class UIOutput:
@@ -167,7 +170,9 @@ class UIOutput:
         self._ui.pending_invalidate = True
 
         async def _do_invalidate():
-            await asyncio.sleep(0.016)
+            # The transcript's only repaint path (its buffer does not invalidate
+            # on its own): one per floor interval however many chunks landed.
+            await asyncio.sleep(max(_COALESCE_SECONDS, redraw_floor_seconds()))
             self._ui.pending_invalidate = False
             self._ui.display.invalidate_ui()
 
