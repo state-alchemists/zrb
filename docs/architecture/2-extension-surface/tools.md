@@ -74,7 +74,7 @@ flowchart TD
 | `Capability`, `tag`, `tool_capability` | `src/zrb/llm/capabilities/permission/capability.py` | Writing and reading the capability tag |
 | `resolve_tools_by_name` | `src/zrb/llm/contracts/shared/tool_resolver.py` | Turning the tool names a sub-agent asks for into tool objects |
 | `create_agent` | `src/zrb/llm/engine/agent/common.py` | The only place a `pydantic_ai.Agent` is built |
-| `SafeToolsetWrapper` | `src/zrb/llm/engine/agent/common.py` | The checkpoint every call passes: hooks, permission and sandbox checks, then the call |
+| `SafeToolsetWrapper` | `src/zrb/llm/engine/agent/tool_wrapper.py` | The checkpoint every call passes: hooks, permission and sandbox checks, then the call |
 
 ### How it runs
 
@@ -132,7 +132,7 @@ Approval, covered in [Tool Call & Approval](../3-peripheral-flow/tool-call-appro
 | Change how capabilities are read | `src/zrb/llm/capabilities/permission/capability.py` | `test/llm/capabilities/permission/test_capability.py` |
 | Change registry order or mutation | `src/zrb/llm/contracts/shared/tool_registry.py` | `test/llm/contracts/shared/test_tool_registry.py` |
 | Change sub-agent tool lookup or aliases | `src/zrb/llm/contracts/shared/tool_resolver.py` | `test/llm/contracts/shared/test_tool_resolver.py` |
-| Change the execution checkpoint | `src/zrb/llm/engine/agent/common.py` | `test/llm/engine/agent/test_common_tool_wrapping.py` |
+| Change the execution checkpoint | `src/zrb/llm/engine/agent/tool_wrapper.py` | `test/llm/engine/agent/test_common_tool_wrapping.py` |
 
 ## See Also
 

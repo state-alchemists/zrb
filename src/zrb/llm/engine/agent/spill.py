@@ -1,7 +1,7 @@
 """Lossless overflow of oversized tool results to a queryable local store.
 
 When ``LLM_TOOL_SPILL_ENABLED`` is on and a tool result's model-facing text
-exceeds ``LLM_MAX_TOOL_RESULT_CHARS``, the wrapper (``agent/common.py``) spills
+exceeds ``LLM_MAX_TOOL_RESULT_CHARS``, the wrapper (``agent/tool_wrapper.py``) spills
 it here instead of passing it whole. The model sees a preview carrying a
 ``ReadToolResult`` handle; the full payload stays recoverable on demand.
 

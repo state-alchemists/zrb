@@ -92,15 +92,15 @@ sequenceDiagram
     participant G as get_env
     C->>F: CFG.NAME
     F->>F: compute default (factory, explicit, DEFAULT_NAME)
-    F->>G: try ZRB_NAME, then each alias
+    F->>G: try each read name with the prefix: the aliases if declared, else NAME
     G-->>F: env value, or the default
     F->>F: cast, then transform
     F-->>C: typed value
 ```
 
-Two details matter. An empty variable (`export ZRB_WEB_HTTP_PORT=`) counts as unset and falls back to the default instead of failing the cast. A cast error re-raises unless the field declares a `fallback`, which answers a bad value; the default of an unset setting is always its declared `DEFAULT_<NAME>`.
+Two details matter. An empty variable (`export ZRB_WEB_HTTP_PORT=`) counts as unset and falls back to the default instead of failing the cast. A cast error re-raises unless the field declares a `fallback`, which answers a bad value; an unset setting takes its `default_factory`, else its explicit `default=`, else the mixin's `DEFAULT_<NAME>`.
 
-Callers read `CFG` where the value is used, not at import. The tool-result cap is read by `SafeToolsetWrapper` in `src/zrb/llm/engine/agent/common.py` each time a result comes back, so a `zrb_init.py` change made after import still applies.
+Callers read `CFG` where the value is used, not at import. The tool-result cap is read by `SafeToolsetWrapper` in `src/zrb/llm/engine/agent/tool_wrapper.py` each time a result comes back, so a `zrb_init.py` change made after import still applies.
 
 **Writing a value.** `CFG.NAME = value` serializes the value, casts it back to check it round-trips, and runs the field's `transform` to reject a value every later read would reject. A transform that normalizes or clamps is not a rejection: the stored value is allowed to read back different (`LLM_FILE_ANALYSIS_TOKEN_THRESHOLD = 100_000` under a 50,000 cap reads back as 50,000). It writes `os.environ` under the field's write key. `None` deletes the variable for a nullable field and is rejected otherwise. `Config.__setattr__` runs first and refuses an uppercase name no setting defines.
 
