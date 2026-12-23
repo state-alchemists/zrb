@@ -100,6 +100,7 @@ Delete a record when its decision no longer applies anywhere — do not leave a 
 - **ADR-0044** — [Working-directory snapshots are git trees in a private store, listed repository by repository](adr-0044.md)
 - **ADR-0045** — [A conversation is renamed from its first message but keeps a stable key, and loading it restores its sub-agent sessions](adr-0045.md)
 - **ADR-0046** — [Local usage and per-request telemetry track tokens, cost, component, hook and prompt digests for `/usage`](adr-0046.md)
+- **ADR-0090** — [A quiet chat near its trigger is compacted before the provider's cache lapses](adr-0090.md)
 
 ### Prompt
 

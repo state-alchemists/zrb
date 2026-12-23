@@ -34,7 +34,7 @@ History is what lets a conversation continue: the next turn, a resumed session, 
 
 2. **Shrink the cheapest thing first, and fail open.** First, an oversized tool result is summarized on its own. Only when the whole conversation is still over the threshold is the old part condensed into a state snapshot. If summarizing fails, the history goes through unchanged rather than failing the turn. → [ADR-0041](../../adr/adr-0041.md)
 
-3. **Compact once per turn, before the first model call.** Between the rounds of one turn the list is carried forward as it is. Compacting again mid-turn could drop the message that holds an approved tool call. → [ADR-0040](../../adr/adr-0040.md)
+3. **Compact once per turn, before the first model call, or between turns.** Between the rounds of one turn the list is carried forward as it is. Compacting again mid-turn could drop the message that holds an approved tool call. A chat that sits quiet near its threshold is compacted between turns instead, as a queued job, while the provider still has the conversation cached. → [ADR-0040](../../adr/adr-0040.md), [ADR-0090](../../adr/adr-0090.md)
 
 4. **Repair at the provider boundary, in a fixed order.** Right before each model call, and again on each result, the list passes one repair pipeline: fill empty content, drop orphaned tool calls, merge same-role neighbours. The order is data, not a sequence of statements, so reordering it is a visible edit. → [ADR-0040](../../adr/adr-0040.md)
 
@@ -141,6 +141,7 @@ The cut in step 1 is chosen by budget, not by count ([ADR-0041](../../adr/adr-00
 | A context-length failure | `LLMTaskHistory.handle_run_error` | Saves the history as it was, with nothing appended |
 | The user cancels | `LLMTaskHistory.save_cancelled_history` | Saves the live messages, closes dangling calls, adds an "interrupted" reply |
 | `/compress` | `LLMTask`, before any agent is built | Runs `summarize_history` with `force=True`, even under the threshold |
+| A quiet chat near its threshold | `MessageQueue.get_ready_or_idle`, then `compact_idle_history` | After `LLM_IDLE_COMPACTION_DELAY_MINUTES` with no turn, a history at `LLM_IDLE_COMPACTION_THRESHOLD_RATIO` of the threshold is compacted as a queued job, forking the last turn's request; recorded as `idle` |
 | A `PreCompact` hook blocks | `run_agent` history preparation | Summarization is skipped; the emergency prune to the last message still runs if the list does not fit |
 | A delegated sub-agent's transcript | `src/zrb/llm/contracts/util/subagent_session_naming.py` | Saved under `subagent/{agent}/` with no backup, and pruned by count — see [Sub-agents](../2-extension-surface/sub-agents.md) |
 | An old auto-named conversation | `FileHistoryManager` on its first save | Deleted once it is older than `LLM_HISTORY_RETENTION`, whether it still has just its generated name or a `-topic` after it (see `LLM_AUTO_NAME_ENABLED`); a name someone chose is never pruned. The conversation's backup set goes with it, and a set whose live transcript was renamed or removed outside the manager is collected by the same cutoff once its newest backup is older. A verbatim archive that no saved history refers to is deleted by the same cutoff |

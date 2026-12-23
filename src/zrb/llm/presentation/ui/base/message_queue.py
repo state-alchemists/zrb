@@ -83,7 +83,7 @@ class QueuedMessage:
     ):
         self.text = text
         self.attachments = attachments
-        self.kind = kind  # "message" | "exec"
+        self.kind = kind  # "message" | "exec" | "compact"
         self.run = run
         self.source = source
         # For paste-burst merging; None (e.g. `/exec` jobs) never merges.
@@ -124,6 +124,9 @@ class MessageQueue(asyncio.Queue):
         # Set while a queued turn runs. A submission that arrives during one has
         # no silence to report: the model has just seen this conversation.
         self.turn_started_at: float | None = None
+        # The `last_turn_finished_at` a quiet-chat compaction was offered for:
+        # one offer per quiet spell, renewed only by another turn finishing.
+        self.idle_compaction_offered_for: float | None = None
         # Background-process wake-ups queued since the user last wrote. A turn
         # a wake-up starts can start another command, which wakes it again; this
         # is what `submit_user_message_via_queue` counts to stop that loop.
@@ -148,6 +151,41 @@ class MessageQueue(asyncio.Queue):
             if delay <= 0:
                 return self.get_nowait()
             await asyncio.sleep(delay)
+
+    async def get_ready_or_idle(
+        self, create_idle_job: Callable[[], QueuedMessage]
+    ) -> QueuedMessage:
+        """`get_ready`, or the job *create_idle_job* builds once the chat is quiet.
+
+        A chat that has sat quiet for `LLM_IDLE_COMPACTION_DELAY_MINUTES` since
+        its last turn is offered one compaction before the provider's cache
+        lapses. The job is put on this queue rather than run beside it, so it
+        is a job like any other: it never overlaps a turn, and a message typed
+        meanwhile waits behind it. One offer per quiet spell, and none before
+        the first turn: a history loaded from disk has no request in this
+        process to fork, so its summary would read it at full price.
+        """
+        while True:
+            wait = self._idle_compaction_wait()
+            if wait is None:
+                return await self.get_ready()
+            try:
+                return await asyncio.wait_for(self.get_ready(), wait)
+            except TimeoutError:
+                self.idle_compaction_offered_for = self.last_turn_finished_at
+                if not self._queue:
+                    self.put_nowait(create_idle_job())
+
+    def _idle_compaction_wait(self) -> float | None:
+        """Seconds until this chat is due its quiet-spell compaction, or None
+        when it is not due one at all."""
+        delay_minutes = CFG.LLM_IDLE_COMPACTION_DELAY_MINUTES
+        finished = self.last_turn_finished_at
+        if delay_minutes <= 0 or finished is None:
+            return None
+        if finished == self.idle_compaction_offered_for:
+            return None
+        return max(0.0, finished + delay_minutes * 60 - time.monotonic())
 
     async def wait_for_an_item(self) -> None:
         """Return once at least one entry is queued; takes nothing off the queue.

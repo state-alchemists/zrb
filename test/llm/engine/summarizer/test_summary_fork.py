@@ -9,14 +9,17 @@ import pytest
 from pydantic_ai.messages import ModelRequest, UserPromptPart
 
 from zrb.config.config import CFG
+from zrb.llm.contracts.shared.agent_state import current_model
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 from zrb.llm.contracts.shared.request_snapshot import RecordRequest, remember_request
 from zrb.llm.engine.agent.common import create_agent
+from zrb.llm.engine.summarizer import compact_idle_history
 from zrb.llm.engine.summarizer.history_summarizer import (
     create_summarizer_history_processor,
     summarize_history,
     summary_flow,
 )
+from zrb.util.contextvar_scope import scoped
 
 _SECTIONS = (
     "where_we_are",
@@ -387,3 +390,47 @@ async def test_every_request_fits_the_budget_with_its_separators_counted(
     asks = [_quoted_history_ask(body) for body in endpoint.bodies]
     assert len(asks) >= 3
     assert all(_Limiter().count_tokens(ask) <= 2_000 for ask in asks)
+
+
+class _HeavyMessageLimiter(_Limiter):
+    """Every message weighs more than the kept tail's 12,000-token ceiling, so
+    the split keeps only the newest and the summary has the rest to replace."""
+
+    def count_tokens(self, content):
+        if isinstance(content, str):
+            return super().count_tokens(content)
+        if isinstance(content, list):
+            return 15_000 * len(content)
+        return 15_000
+
+
+@pytest.mark.asyncio
+async def test_an_idle_compaction_forks_the_last_turn(
+    openai_endpoint, tool_call_answer, stores, monkeypatch
+):
+    """Compacting while the chat is quiet pays only if it reads the cache: the
+    summary goes out as the turn's own request, extended, on the conversation's
+    model, which is what the idle job binds."""
+    endpoint = openai_endpoint(
+        [
+            tool_call_answer("Read", {"path": "parser.py"}),
+            {"content": "The parser is fixed."},
+            {"content": SNAPSHOT},
+        ]
+    )
+    monkeypatch.setenv("ZRB_LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD", "100000")
+    history = await _turn(endpoint, "Fix the parser while the chat goes quiet.")
+
+    with scoped(current_model, endpoint.model()):
+        result = await compact_idle_history(
+            history,
+            limiter=_HeavyMessageLimiter(),
+            threshold_ratio=0,
+            session_name="quiet-arch-1234",
+            history_dir=str(stores),
+        )
+
+    turn, forked = endpoint.bodies[1], endpoint.bodies[2]
+    assert forked["tools"] == turn["tools"]
+    assert forked["messages"][: len(turn["messages"])] == turn["messages"]
+    assert "parser fixed" in str(result[0])

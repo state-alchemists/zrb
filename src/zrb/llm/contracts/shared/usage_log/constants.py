@@ -72,6 +72,8 @@ _LEGACY_COMPONENT = {
 # `LIMIT_MESSAGE` can appear together: a history can cross both checks at once.
 COMPACTION_FORCED = "forced"
 """A person asked for it (`/compress`); no limit was reached."""
+COMPACTION_IDLE = "idle"
+"""The chat went quiet near its trigger (`LLM_IDLE_COMPACTION_DELAY_MINUTES`)."""
 LIMIT_TOKEN = "token"
 LIMIT_MESSAGE = "message"
 LIMIT_BOTH = "token and message"

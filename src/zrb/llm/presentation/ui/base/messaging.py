@@ -28,6 +28,7 @@ from zrb.llm.presentation.ui.base.queue_delivery import (
     send_queued_messages_now,
 )
 from zrb.llm.presentation.ui.fallback.echo_broadcast import broadcast_echo
+from zrb.llm.presentation.ui.idle_compaction import create_idle_compaction_job
 from zrb.task.any_task import AnyTask
 
 if TYPE_CHECKING:
@@ -127,7 +128,9 @@ class BaseUIMessaging:
         """Process jobs from queue, ensuring only one job runs at a time."""
         while True:
             try:
-                entry = await self._base_ui.message_queue.get_ready()
+                entry = await self._base_ui.message_queue.get_ready_or_idle(
+                    lambda: create_idle_compaction_job(self._base_ui)
+                )
                 try:
                     await settle_previous_job(self._base_ui.running_llm_task)
                     await self._run_queued_job(entry)

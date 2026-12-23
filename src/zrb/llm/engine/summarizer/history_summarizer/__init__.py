@@ -17,10 +17,12 @@ from zrb.llm.engine.summarizer.history_summarizer.summary_flow import (
     warn_forced_compaction,
 )
 from zrb.llm.engine.summarizer.history_summarizer.summary_processor import (
+    compact_idle_history,
     create_summarizer_history_processor,
 )
 
 __all__ = [
+    "compact_idle_history",
     "create_summarizer_history_processor",
     "summarize_messages",
     "summarize_history",

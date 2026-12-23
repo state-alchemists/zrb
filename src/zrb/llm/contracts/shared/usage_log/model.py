@@ -14,6 +14,7 @@ from zrb.llm.contracts.shared.usage_log.constants import (
     _LEGACY_COMPONENT,
     _USAGE_ATTR,
     COMPACTION_FORCED,
+    COMPACTION_IDLE,
     COMPONENT_MAIN,
 )
 from zrb.util.string.name import get_conversation_key
@@ -71,6 +72,26 @@ class CompactionDetail:
             prompt_tokens=0,
             messages=messages,
             window=CFG.LLM_HISTORY_SUMMARIZATION_WINDOW if window is None else window,
+        )
+
+    @classmethod
+    def idle(
+        cls, history_tokens: int, gate_tokens: int, messages: int
+    ) -> "CompactionDetail":
+        """A compaction a quiet chat ran before the trigger was reached.
+
+        *gate_tokens* is the share of the trigger the history had to reach
+        (`LLM_IDLE_COMPACTION_THRESHOLD_RATIO`), and it rides in
+        `allowed_tokens`: it is the line this history was measured against. No
+        system prompt is measured outside a turn, so `prompt_tokens` stays zero.
+        """
+        return cls(
+            reason=COMPACTION_IDLE,
+            history_tokens=history_tokens,
+            allowed_tokens=gate_tokens,
+            prompt_tokens=0,
+            messages=messages,
+            window=CFG.LLM_HISTORY_SUMMARIZATION_WINDOW,
         )
 
 

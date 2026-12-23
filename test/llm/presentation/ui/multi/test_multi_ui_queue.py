@@ -1,10 +1,12 @@
 import asyncio
+import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.shared.input_source import KEYBOARD_INPUT
+from zrb.llm.presentation.ui import idle_compaction
 from zrb.llm.presentation.ui.base.message_queue import QueuedMessage
 from zrb.llm.presentation.ui.base.queue_delivery import DeliveryOutcome
 from zrb.llm.presentation.ui.multi import MultiUI
@@ -322,3 +324,30 @@ def test_the_multi_ui_waits_while_a_child_holds_a_prompt(
     assert report.outcome is DeliveryOutcome.WAITING_ON_DIALOG
     assert run_context.enqueue.call_count == 0
     assert multi_ui.message_queue.qsize() == 1
+
+
+@pytest.mark.asyncio
+async def test_multi_ui_loop_offers_a_quiet_chat_its_compaction(multi_ui, monkeypatch):
+    """The `MultiUI` loop is the twin of `BaseUI`'s, and takes its entries the
+    same way: once the chat is quiet, the idle job runs for the `MultiUI`."""
+    ran_for: list = []
+
+    async def run(ui, llm_task):
+        ran_for.append(ui)
+
+    monkeypatch.setattr(idle_compaction, "run_idle_compaction", run)
+    monkeypatch.setattr(
+        CFG, "LLM_IDLE_COMPACTION_DELAY_MINUTES", 0.05 / 60, raising=False
+    )
+    multi_ui.message_queue.last_turn_finished_at = time.monotonic()
+
+    task = asyncio.create_task(multi_ui.process_messages_loop())
+    await asyncio.wait_for(multi_ui.message_queue.join(), timeout=5)
+    for _ in range(100):
+        if ran_for:
+            break
+        await asyncio.sleep(0.02)
+    task.cancel()
+    await asyncio.wait({task}, timeout=1)
+
+    assert ran_for == [multi_ui]

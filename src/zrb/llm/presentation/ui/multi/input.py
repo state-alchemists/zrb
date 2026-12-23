@@ -10,7 +10,7 @@ import asyncio
 import logging
 import sys
 from collections.abc import Callable, Coroutine
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.shared.input_source import (
@@ -26,11 +26,13 @@ from zrb.llm.presentation.ui.base.message_queue import (
     submit_user_message_via_queue,
 )
 from zrb.llm.presentation.ui.base.queue_delivery import DeliveryReport
+from zrb.llm.presentation.ui.idle_compaction import create_idle_compaction_job
 from zrb.llm.presentation.ui.multi.streaming import MultiUIStreaming
 from zrb.llm.presentation.ui.multi.turn import MultiUITurnControl
 
 if TYPE_CHECKING:
     from zrb.llm.presentation.ui.any_ui import ChoiceSpec
+    from zrb.llm.presentation.ui.multi.multi_ui import MultiUI
 
 logger = logging.getLogger(__name__)
 
@@ -177,7 +179,11 @@ class MultiUIInput(MultiUIStreaming, MultiUITurnControl):
         """Process jobs from shared queue sequentially."""
         while True:
             try:
-                entry = await self._message_queue.get_ready()
+                # The part is inherited into the `MultiUI` and never runs
+                # alone, so the job is built for the whole, as a turn is.
+                entry = await self._message_queue.get_ready_or_idle(
+                    lambda: create_idle_compaction_job(cast("MultiUI", self))
+                )
                 try:
                     await settle_previous_job(self._running_llm_task)
                     await self._run_job(entry)

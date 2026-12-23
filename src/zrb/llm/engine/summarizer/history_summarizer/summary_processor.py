@@ -99,22 +99,11 @@ def create_summarizer_history_processor(
                     plain=True,
                 )
 
-        active_conversational_threshold = conversational_token_threshold
-        if auto_conversational_threshold:
-            model = get_current_model() or CFG.LLM_MODEL
-            context_window = llm_limiter.get_effective_context_window(model)
-            # The same ceiling `LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD`
-            # applies to its own default: this recomputation is the one the chat
-            # path uses, so leaving it uncapped would let a 500,000-token model
-            # compact at 375,000 while the configured default said 200,000.
-            active_conversational_threshold = min(
-                CONVERSATIONAL_TRIGGER_DEFAULT_CEILING,
-                get_max_token_threshold(
-                    _CONVERSATIONAL_TRIGGER_RATIO,
-                    llm_limiter.max_token_per_minute,
-                    context_window,
-                ),
-            )
+        active_conversational_threshold = (
+            _computed_conversational_threshold(llm_limiter)
+            if auto_conversational_threshold
+            else conversational_token_threshold
+        )
 
         # Snapshot first: fat tool results are pruned in the pass below, and an
         # archive of those would record the pruned head and tail where the tool
@@ -146,6 +135,105 @@ def create_summarizer_history_processor(
         )
 
     return process_history
+
+
+async def compact_idle_history(
+    messages: "list[ModelMessage]",
+    limiter: "LLMLimiter | None" = None,
+    threshold_ratio: float | None = None,
+    session_name: "str | Callable[[], str | None] | None" = None,
+    history_dir: str | None = None,
+) -> "list[ModelMessage]":
+    """Compact a quiet history that is near its trigger; return any other as it is.
+
+    The trigger fires at the start of a turn, which is the worst moment for a
+    history that has sat quiet: the provider's prefix cache has lapsed, so the
+    turn re-reads the whole conversation cold and then pays for the summary on
+    top. Run while the chat is still quiet, the same summary forks the turn's
+    last request and reads it from the cache, and the next turn opens on the
+    compacted history. Only a history that was going to be compacted soon is
+    worth it: below *threshold_ratio* of the trigger
+    (`LLM_IDLE_COMPACTION_THRESHOLD_RATIO`) the summary and the detail it drops
+    buy nothing, and the history comes back unchanged.
+
+    Measured as the trigger measures it — the history's tokens against the
+    conversational threshold, computed for the run's model when it is not
+    configured. No system prompt is measured outside a turn, so the gate is the
+    share of the whole threshold.
+
+    The history goes to `summarize_history` as the turn left it, unpruned: that
+    is the copy the turn's last request sent, and the copy a fork can match.
+    """
+    llm_limiter = limiter or default_llm_limiter
+    ratio = _clamp_idle_ratio(
+        CFG.LLM_IDLE_COMPACTION_THRESHOLD_RATIO
+        if threshold_ratio is None
+        else threshold_ratio
+    )
+    threshold = (
+        CFG.LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD
+        if _is_conversational_trigger_configured(None)
+        else _computed_conversational_threshold(llm_limiter)
+    )
+    gate_tokens = int(ratio * threshold)
+    current_tokens = llm_limiter.count_tokens(messages) if messages else 0
+    if not messages or current_tokens < gate_tokens:
+        return messages
+    _report_idle_compaction_start(current_tokens, gate_tokens, threshold)
+    # No agent is passed: `summarize_history` builds the conversation's own, and
+    # a summarizer that cannot be built leaves the history as it is.
+    return await summarize_history(
+        messages,
+        limiter=llm_limiter,
+        conversational_token_threshold=threshold,
+        session_name=session_name,
+        history_dir=history_dir,
+        compaction=CompactionDetail.idle(current_tokens, gate_tokens, len(messages)),
+    )
+
+
+def _clamp_idle_ratio(ratio: float) -> float:
+    """*ratio* inside 0-1: below 0 means every quiet spell, as 0 does, and a
+    gate past the trigger is one only the trigger's own turn would reach."""
+    return min(1.0, max(0.0, ratio))
+
+
+def _computed_conversational_threshold(llm_limiter: "LLMLimiter") -> int:
+    """The trigger for the run's model when no one configured one."""
+    model = get_current_model() or CFG.LLM_MODEL
+    context_window = llm_limiter.get_effective_context_window(model)
+    # The same ceiling `LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD`
+    # applies to its own default: this recomputation is the one the chat
+    # path uses, so leaving it uncapped would let a 500,000-token model
+    # compact at 375,000 while the configured default said 200,000.
+    return min(
+        CONVERSATIONAL_TRIGGER_DEFAULT_CEILING,
+        get_max_token_threshold(
+            _CONVERSATIONAL_TRIGGER_RATIO,
+            llm_limiter.max_token_per_minute,
+            context_window,
+        ),
+    )
+
+
+def _report_idle_compaction_start(
+    current_tokens: int, gate_tokens: int, threshold: int
+) -> None:
+    zrb_print(
+        stylize_warning(
+            f"\n  Quiet with {current_tokens}/{threshold} tokens of history "
+            f"(idle gate {gate_tokens}). Compressing conversation before the "
+            "provider's cache lapses..."
+        ),
+        plain=True,
+    )
+    CFG.LOGGER.warning(
+        "Compaction fired on the idle gate: %d tokens against a %d gate "
+        "(%d trigger)",
+        current_tokens,
+        gate_tokens,
+        threshold,
+    )
 
 
 def _is_conversational_trigger_configured(passed_threshold: int | None) -> bool:
