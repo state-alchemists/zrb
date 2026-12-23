@@ -84,7 +84,13 @@ class SessionInboxWatcher:
     def stop(self) -> None:
         """Mark this chat's record ended; a later poll opens it again."""
         if self._key:
-            end_presence(self._key, self._pid)
+            try:
+                end_presence(self._key, self._pid)
+            except OSError as e:
+                # Best effort, like a poll: on the way out a full disk must not
+                # abort the UI's teardown, and an unended record still goes
+                # offline once its heartbeat is stale.
+                CFG.LOGGER.debug(f"Could not end the session presence record: {e}")
         self._key = ""
         self._name = ""
 

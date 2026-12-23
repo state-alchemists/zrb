@@ -178,3 +178,16 @@ def test_a_failing_poll_does_not_stop_the_loop_and_cancel_ends_the_record(
     asyncio.run(run_briefly())
 
     assert find_presence("bold-arch-1234").ended_at is not None
+
+
+def test_ending_the_record_is_best_effort(folder, monkeypatch):
+    chat = _Chat()
+    watcher = chat.watcher()
+    watcher.poll()
+
+    def disk_full(*_args, **_kwargs):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(inbox_watcher, "end_presence", disk_full)
+
+    watcher.stop()  # does not raise
