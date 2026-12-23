@@ -13,9 +13,7 @@ from zrb.llm.capabilities.prompt.live_context.context import render_carried_cont
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
 from zrb.llm.contracts.shared.prompt_text import get_prompt
-from zrb.llm.contracts.shared.usage_log import (
-    UsageTotals,
-)
+from zrb.llm.contracts.shared.usage_log import UsageTotals
 from zrb.llm.engine.agent.run.error_classifier import is_retryable_error
 from zrb.llm.engine.summarizer.text_summarizer import (
     summarize_by_fork,
@@ -23,16 +21,14 @@ from zrb.llm.engine.summarizer.text_summarizer import (
     summarize_short_text,
     summarize_text_plain,
 )
-from zrb.llm.engine.summarizer.verbatim_archive import (
-    render_archive_pointer,
-)
+from zrb.llm.engine.summarizer.verbatim_archive import render_archive_pointer
 from zrb.util.cli.style import stylize_error, stylize_warning
 from zrb.util.markdown import create_markdown_section
 
 if TYPE_CHECKING:
     from pydantic_ai import Agent
 
-    from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
+    from zrb.llm.contracts.shared.request_snapshot import ForkPoint
     from zrb.llm.contracts.types import ModelMessage
 else:
     ModelMessage = Any
@@ -122,7 +118,7 @@ class _FittedSummary:
 
 
 async def write_forked_summary(
-    fork: "RequestSnapshot", summarizer_agent: Any, spent: "UsageTotals | None"
+    fork: "ForkPoint", summarizer_agent: Any, spent: "UsageTotals | None"
 ) -> str:
     """The summary *fork* continues into, on the summarizer's model."""
     return await summarize_by_fork(fork, summarizer_agent.model, spent)
@@ -186,7 +182,7 @@ def summary_timestamp() -> str:
 
 
 async def _write_summary(
-    fork: "RequestSnapshot | None",
+    fork: "ForkPoint | None",
     messages: "list[ModelMessage]",
     summarizer_agent: "Agent[None, str]",
     llm_limiter: "LLMLimiter",
@@ -233,7 +229,7 @@ async def _write_summary(
 
 
 async def _create_summary_parts(
-    fork: "RequestSnapshot | None",
+    fork: "ForkPoint | None",
     messages: "list[ModelMessage]",
     summarizer_agent: Any,
     llm_limiter: "LLMLimiter",

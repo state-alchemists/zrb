@@ -9,9 +9,7 @@ from zrb.context.any_context import zrb_print
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.config.limiter import llm_limiter as default_llm_limiter
 from zrb.llm.contracts.shared.agent_state import get_current_ui
-from zrb.llm.contracts.shared.message import (
-    pending_tail_start,
-)
+from zrb.llm.contracts.shared.message import pending_tail_start
 from zrb.llm.contracts.shared.message_text import render_verbatim_messages
 from zrb.llm.contracts.shared.usage_log import (
     COMPONENT_SUMMARIZER,
@@ -245,11 +243,12 @@ def find_compaction_fork(
 
     A request this history continues exactly is forked whole. A history that has
     moved on — a compaction at a turn's start sees the prompt that opened the
-    turn, one message past the request — is forked from the longest beginning it
-    still shares with one: a provider matches leading bytes, so everything the
+    turn, one message past the request — is forked when it still holds that whole
+    recorded conversation: a provider matches leading bytes, so everything the
     request sent is read at cache price and the history that follows it is sent
-    as it stands. Only a history beginning with no recorded request's first
-    message is quoted as text.
+    as it stands. A history holding no recorded conversation whole is quoted as
+    text, because the snapshot would lend it another request's instructions,
+    tools and settings.
 
     It can be forked at all when the summarizer runs on *model*, the one the
     request was sent to: a cache belongs to one model.
@@ -268,7 +267,7 @@ def find_compaction_fork(
         ForkPoint,
         describe_fork_mismatch,
         describe_history_divergence,
-        find_prefix_for,
+        find_extended_request,
         find_request_for,
     )
 
@@ -278,7 +277,7 @@ def find_compaction_fork(
     if snapshot is not None:
         point = ForkPoint.continuing(snapshot)
     else:
-        point = find_prefix_for(messages)
+        point = find_extended_request(messages)
     if point is None:
         CFG.LOGGER.warning(
             "Compaction cannot fork a request, so the summary is written from "

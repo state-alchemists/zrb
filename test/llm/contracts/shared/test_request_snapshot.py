@@ -31,7 +31,7 @@ from zrb.llm.contracts.shared.request_snapshot import (
     RecordRequest,
     RequestSnapshot,
     describe_fork_mismatch,
-    find_prefix_for,
+    find_extended_request,
     find_request_for,
     remember_request,
 )
@@ -340,7 +340,7 @@ async def test_a_fork_of_a_moved_on_history_sends_the_prompt_that_moved_it(
     turn_last = endpoint.bodies[1]
     remember_request(recorder.snapshot)
     opened = ModelRequest(parts=[UserPromptPart(content="Actually, the other file.")])
-    point = find_prefix_for([*recorder.snapshot.conversation, opened])
+    point = find_extended_request([*recorder.snapshot.conversation, opened])
     assert point is not None
 
     fork = Agent(endpoint.model(), tools=[remember])

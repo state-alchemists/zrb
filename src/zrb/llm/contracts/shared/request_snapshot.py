@@ -87,42 +87,42 @@ class RequestSnapshot:
 class ForkPoint:
     """What a fork sends before the side agent's own messages.
 
-    `messages` is the conversation the fork replays, and `shared` is how many of
-    its leading messages the provider already holds: a recorded request sent
-    them, and a cache matches from the first byte, so that run is read at cache
-    price and only what follows it is paid for.
+    `messages` is the conversation the fork replays. The recorded request sent
+    its leading messages, so a cache serves them at cache price and only what
+    follows them is paid for.
 
     Two shapes reach here. A history that continues a recorded request exactly
     (`continuing`) replays the recorded conversation, with a call's answer when
-    the turn left one open, and the whole of it is shared. A history that has
-    moved on (`after`) replays itself: the recorded conversation is its prefix
-    and the rest is what happened since, so the summary describes the history as
-    it stands rather than as it stood when the request was sent.
+    the turn left one open. A history that has moved on (`after`) replays itself:
+    the recorded conversation is its prefix and the rest is what happened since,
+    so the summary describes the history as it stands rather than as it stood
+    when the request was sent.
     """
 
     snapshot: RequestSnapshot
     messages: tuple[ModelMessage, ...]
-    shared: int
+
+    @property
+    def shared(self) -> int:
+        """How many leading messages the recorded request sent, and a cache holds.
+
+        The recorded response is not among them: the model wrote it and no
+        request carried it, so the bytes a provider holds stop where the request
+        stopped.
+        """
+        return len(self.snapshot.messages)
 
     @classmethod
     def continuing(cls, snapshot: RequestSnapshot) -> "ForkPoint":
         """The point that replays the recorded conversation."""
-        conversation = snapshot.conversation
-        return cls(
-            snapshot=snapshot,
-            messages=tuple(conversation),
-            shared=len(conversation),
-        )
+        return cls(snapshot=snapshot, messages=tuple(snapshot.conversation))
 
     @classmethod
     def after(
-        cls,
-        snapshot: RequestSnapshot,
-        messages: Sequence[ModelMessage],
-        shared: int,
+        cls, snapshot: RequestSnapshot, messages: Sequence[ModelMessage]
     ) -> "ForkPoint":
-        """The point that replays *messages*, its first *shared* ones recorded."""
-        return cls(snapshot=snapshot, messages=tuple(messages), shared=shared)
+        """The point that replays a history beginning with the recorded conversation."""
+        return cls(snapshot=snapshot, messages=tuple(messages))
 
     @property
     def is_exact_continuation(self) -> bool:
@@ -300,30 +300,39 @@ def _shared_prefix_length(
     return index
 
 
-def find_prefix_for(messages: Sequence[ModelMessage]) -> "ForkPoint | None":
-    """The remembered request *messages* shares the longest beginning with, or None.
+def find_extended_request(messages: Sequence[ModelMessage]) -> "ForkPoint | None":
+    """The remembered request whose whole conversation *messages* begins with.
 
     A compaction at a turn's start sees a history one message past the request it
     wants to continue — the prompt that opened the turn — and `find_request_for`
-    refuses it, because a prompt is not a result. This asks the weaker question
-    the cache needs: did a recorded request send the messages this history begins
-    with? A provider matches leading bytes, so that run is read at cache price
-    wherever the history went afterwards.
+    refuses it, because a prompt is not a result. This asks what the cache needs
+    and the snapshot can answer: does this history begin with everything a
+    recorded request sent? A provider matches leading bytes, so that run is read
+    at cache price and what the history has added since is paid for.
+
+    The recorded conversation is required whole, not a shared beginning. The
+    snapshot lends the fork its instructions, tool definitions and settings, so
+    a partial match would lend them to a history that may belong to another
+    agent: a history merely opening with the same message as a sub-agent's would
+    be summarized under that sub-agent's instructions, and the provider would
+    miss the cache anyway. Containment is the identity available here — the same
+    run's next turn holds its whole previous conversation, and another run's
+    does not.
 
     The fork replays the history itself rather than the recorded conversation, so
-    the summary still describes what happened. A history that does not begin with
-    any recorded request's first message is not a continuation at all, and `None`
-    comes back: the history is quoted as text instead.
+    the summary still describes what happened. A history containing no recorded
+    conversation whole is not a continuation at all, and `None` comes back: the
+    history is quoted as text instead.
     """
     with _remembered_lock:
-        candidates = list(reversed(_remembered))
+        candidates = list(_remembered)
     best: "ForkPoint | None" = None
     for snapshot in candidates:
-        shared = _shared_prefix_length(snapshot.conversation, messages)
-        if shared < 1:
+        conversation = snapshot.conversation
+        if _shared_prefix_length(conversation, messages) != len(conversation):
             continue
-        if best is None or shared > best.shared:
-            best = ForkPoint.after(snapshot, messages, shared)
+        if best is None or len(conversation) > len(best.snapshot.conversation):
+            best = ForkPoint.after(snapshot, messages)
     return best
 
 
@@ -368,10 +377,9 @@ def _describe_fork(
     serve from cache; what follows them is what this call pays for.
     """
     snapshot = fork.snapshot
-    whole = len(snapshot.conversation)
     line = (
-        f"Fork: {len(messages)} messages ({fork.shared} of {whole} recorded, "
-        f"{len(messages) - fork.shared} past the cache), "
+        f"Fork: {len(messages)} messages ({fork.shared} sent by the recorded "
+        f"request, {len(messages) - fork.shared} past the cache), "
         f"turn digest {prompt_digest(snapshot.messages)}, "
         f"instructions {_instructions_shape(parameters)}, "
         f"function tools {len(parameters.function_tools)}, "

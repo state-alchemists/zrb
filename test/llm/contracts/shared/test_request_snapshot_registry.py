@@ -2,8 +2,9 @@
 
 The rule a compaction's fork rests on: a history continues a request when its
 leading messages equal the request's, its response, and nothing but that
-response's tool results. `find_prefix_for` asks the weaker question the cache
-needs, for a history that has moved on since.
+response's tool results. `find_extended_request` asks the question the cache
+needs, for a history that has moved on since, and requires the whole recorded
+conversation to be there: the snapshot lends the fork its instructions and tools.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from pydantic_ai.models.test import TestModel
 
 from zrb.llm.contracts.shared.request_snapshot import (
     RequestSnapshot,
-    find_prefix_for,
+    find_extended_request,
     find_request_for,
     remember_request,
 )
@@ -82,27 +83,75 @@ def test_a_history_that_moved_on_matches_no_request():
     assert find_request_for([]) is None
 
 
-def test_a_history_that_moved_on_still_forks_its_shared_beginning():
+def test_a_history_that_moved_on_still_forks_the_request_it_holds():
     """A turn's opening prompt sits one message past the request, unsendable as
-    a continuation. The beginning it still shares is what the cache serves."""
+    a continuation. The run the request sent is still what the cache serves."""
     snapshot = _remembered_snapshot("registry ask five")
     opened = ModelRequest(parts=[UserPromptPart(content="and now this")])
     history = [*snapshot.conversation, opened]
 
-    point = find_prefix_for(history)
+    point = find_extended_request(history)
 
     assert point is not None
-    assert point.shared == len(snapshot.conversation)
+    assert point.shared == len(snapshot.messages)
     assert point.is_exact_continuation is False
     # The fork replays the history itself, so the summary describes it as it is.
     assert list(point.messages) == history
 
 
-def test_a_history_sharing_no_first_message_is_not_a_continuation():
+def test_a_history_holding_no_recorded_conversation_is_not_a_continuation():
     _remembered_snapshot("registry ask six")
     elsewhere = [ModelRequest(parts=[UserPromptPart(content="somewhere else")])]
 
-    assert find_prefix_for(elsewhere) is None
+    assert find_extended_request(elsewhere) is None
+
+
+def test_a_history_that_only_opens_like_a_request_is_not_forked():
+    """The snapshot lends the fork its instructions and tools, so one message in
+    common is not identity: another agent's conversation, the same opening."""
+    opening = ModelRequest(parts=[UserPromptPart(content="registry ask seven")])
+    remember_request(
+        RequestSnapshot(
+            model=TestModel(),
+            messages=(
+                opening,
+                ModelRequest(parts=[UserPromptPart(content="a sub-agent's turn")]),
+            ),
+            response=ModelResponse(
+                parts=[ToolCallPart(tool_name="final_result", tool_call_id="c9")]
+            ),
+            model_settings=None,
+            parameters=ModelRequestParameters(),
+        )
+    )
+    elsewhere = [
+        opening,
+        ModelRequest(parts=[UserPromptPart(content="the conversation's own turn")]),
+    ]
+
+    assert find_extended_request(elsewhere) is None
+
+
+def test_a_history_takes_the_request_it_holds_not_the_one_it_opens_like():
+    opening = ModelRequest(parts=[UserPromptPart(content="registry ask eight")])
+    remember_request(
+        RequestSnapshot(
+            model=TestModel(),
+            messages=(opening,),
+            response=ModelResponse(
+                parts=[ToolCallPart(tool_name="a_sub_agents_tool", tool_call_id="c8")]
+            ),
+            model_settings=None,
+            parameters=ModelRequestParameters(),
+        )
+    )
+    held = _remembered_snapshot("registry ask eight")
+    opened = ModelRequest(parts=[UserPromptPart(content="and now this")])
+
+    point = find_extended_request([*held.conversation, opened])
+
+    assert point is not None
+    assert point.snapshot is held
 
 
 def test_a_history_that_diverged_says_where_and_counts_what_it_read():
