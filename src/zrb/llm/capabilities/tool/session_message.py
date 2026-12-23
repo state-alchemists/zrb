@@ -22,6 +22,7 @@ from zrb.llm.capabilities.session_message.store import (
     find_presence,
     post_message,
     read_presences,
+    resolve_forward,
 )
 from zrb.llm.capabilities.tool.purpose import Purpose
 from zrb.llm.contracts.shared.ambient_state import get_current_tool_session
@@ -67,15 +68,17 @@ def create_send_message_to_session_tool():
         message to you, not as this call's result.
         """
         sender_name = get_current_tool_session()
-        if get_conversation_key(session) == get_conversation_key(sender_name):
+        target_key, saved_as = resolve_forward(session)
+        if target_key == get_conversation_key(sender_name):
             return "[SYSTEM SUGGESTION] That is this session; there is nobody else to tell."
-        target = find_presence(session)
-        if target is None:
+        target = find_presence(target_key)
+        if target is None and not saved_as:
             return _describe_unknown(session, sender_name)
         if not message.strip():
             return "[SYSTEM SUGGESTION] The message is empty; say what the session should know."
+        current_name = target.name if target is not None else saved_as
         post_message(
-            target.key,
+            target_key,
             SessionMessage(
                 sender_key=get_conversation_key(sender_name),
                 sender_name=sender_name,
@@ -84,14 +87,18 @@ def create_send_message_to_session_tool():
                 text=message,
             ),
         )
-        if target.is_live():
+        # Named as it is now, so the sender writes to that name next time.
+        renamed = f" ({session} was saved as {current_name})" if saved_as else ""
+        if target is not None and target.is_live():
             return (
-                f"Message sent to session {target.name}; it is running and reads "
-                "it within a few seconds. A reply, if any, arrives as a message."
+                f"Message sent to session {current_name}{renamed}; it is running "
+                "and reads it within a few seconds. A reply, if any, arrives as a "
+                "message."
             )
         return (
-            f"Message left for session {target.name}; it is not running, so the "
-            "message waits until that conversation is opened again."
+            f"Message left for session {current_name}{renamed}; it is not "
+            "running, so the message waits until that conversation is opened "
+            "again."
         )
 
     send_message_to_session.__name__ = "SendMessageToSession"

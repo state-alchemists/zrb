@@ -64,3 +64,26 @@ async def test_the_auto_rename_carries_the_goal(ui, goal_store, monkeypatch):
     assert moved["objective"] == "Ship it"
     assert goal_store.get_goal(old_name) is None, "The old name kept the goal."
     assert ui.badges["goal"] == goal_badge_text(moved)
+
+
+def test_save_forwards_session_messages_without_changing_the_save(
+    ui, goal_store, tmp_path, monkeypatch
+):
+    """`/save` saves exactly as before; messages other sessions send to the
+    old name now reach the saved one (ADR-0091)."""
+    from zrb.llm.capabilities.session_message.store import (
+        resolve_forward,
+    )
+
+    monkeypatch.setenv("ZRB_LLM_SESSION_MESSAGE_DIR", str(tmp_path / "mail"))
+    ui.conversation_session_name = "bold-arch-1234-docs"
+    ui.history_manager.load.return_value = ["msg1"]
+    ui.snapshot_manager.copy_history = AsyncMock()
+
+    assert ui.handle_save_command("/save payment-refactor") is True
+
+    assert ui.conversation_session_name == "payment-refactor"
+    assert resolve_forward("bold-arch-1234") == (
+        "payment-refactor",
+        "payment-refactor",
+    )
