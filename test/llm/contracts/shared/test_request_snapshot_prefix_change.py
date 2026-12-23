@@ -20,7 +20,8 @@ def read_file(path: str) -> str:
 
 
 @pytest.fixture(autouse=True)
-def _fresh_registry():
+def _fresh_registry(monkeypatch):
+    monkeypatch.setattr(snapshot, "current_conversation_name", lambda: "chat")
     forget_requests()
     yield
     forget_requests()
@@ -76,3 +77,16 @@ async def test_a_rename_keeps_the_conversation_it_compares_against(
     )
 
     assert recorder.prefix_changes == [{}]
+
+
+@pytest.mark.asyncio
+async def test_a_headless_run_is_compared_with_nothing(openai_endpoint, monkeypatch):
+    monkeypatch.setattr(snapshot, "current_conversation_name", lambda: "")
+    endpoint = openai_endpoint([{"content": "one"}, {"content": "two"}])
+    agent = Agent(endpoint.model(), instructions="Be brief.")
+
+    first, second = RecordRequest(), RecordRequest()
+    await agent.run("Summarize a.txt", capabilities=[first])
+    await agent.run("Summarize a.txt", capabilities=[second])
+
+    assert first.prefix_changes == second.prefix_changes == [None]

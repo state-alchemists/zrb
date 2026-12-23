@@ -178,7 +178,11 @@ class RecordRequest(AbstractCapability[None]):
             parameters=request_context.model_request_parameters,
         )
         self.prefix_changes.append(
-            _note_prefix_change(messages, request_context.model_request_parameters)
+            _note_prefix_change(
+                messages,
+                request_context.model_request_parameters,
+                _unwrapped(request_context.model).model_name,
+            )
         )
         return response
 
@@ -246,20 +250,24 @@ _OPEN_CALL_ANSWER = "Not run: the turn ended before this call's result was read.
 
 
 def _note_prefix_change(
-    messages: Sequence[ModelMessage], parameters: ModelRequestParameters
+    messages: Sequence[ModelMessage], parameters: ModelRequestParameters, model: str
 ) -> dict[str, object] | None:
     """What this request changed in its conversation's last one, or `None`.
 
     The comparison is a diagnosis riding on a request that already succeeded,
     so a part it cannot serialize costs the row its field and nothing else.
+    A run with no conversation name — a headless task — has no identity to
+    compare under: two unrelated tasks would share the empty name.
     """
+    name = current_conversation_name()
+    if not name:
+        return None
     try:
         # The stable key, as `RequestRecord.session_key` files it: auto-naming
         # renames a conversation after its first turn, and the raw name would
         # make the next request look like the first of a new conversation.
-        conversation = get_conversation_key(current_conversation_name())
-        key = (conversation, current_component(), current_caller())
-        return note_request(key, sign_request(messages, parameters))
+        key = (get_conversation_key(name), current_component(), current_caller())
+        return note_request(key, sign_request(messages, parameters, model))
     except (TypeError, ValueError, AttributeError):
         # A message or tool definition this module cannot serialize.
         CFG.LOGGER.debug("Request prefix comparison failed", exc_info=True)

@@ -131,6 +131,17 @@ def test_changed_instructions_are_reported():
     assert change == {"instructions": True}
 
 
+def test_a_switched_model_is_reported_on_an_unchanged_prompt():
+    sent = _conversation()
+
+    change = compare_requests(
+        sign_request(sent, _parameters(), "model-a"),
+        sign_request(sent, _parameters(), "model-b"),
+    )
+
+    assert change == {"model": True}
+
+
 def test_a_revealed_tool_and_a_rewritten_description_are_reported():
     before = _parameters(
         tools=[_tool("Read"), _tool("search_tools", "Withheld: Deploy, Lint.")]

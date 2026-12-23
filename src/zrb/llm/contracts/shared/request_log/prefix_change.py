@@ -17,7 +17,8 @@ one against it, as it went on the wire. The comparison is the row's
   instructions and tools. A cache miss on such a row is the provider's.
 - otherwise the keys that changed: `message` (the index of the first message
   that differs, with `was` and `now` naming its parts and their lengths),
-  `instructions` (`True` when they changed), and `tools_added`,
+  `model` and `instructions` (`True` when they changed — a provider caches per
+  model, so a switch cannot read the earlier request's cache), and `tools_added`,
   `tools_removed`, `tools_changed`, `tools_revealed` (tool names).
 
 Plain objects in, plain data out: nothing here imports pydantic-ai, so the
@@ -56,6 +57,7 @@ _TOOL_WIRE_FIELDS = (
 class PromptSignature:
     """What one request sent, reduced to what a comparison needs."""
 
+    model: str
     messages: tuple[bytes, ...]
     shapes: tuple[str, ...]
     instructions: bytes
@@ -67,9 +69,12 @@ _remembered: OrderedDict[tuple[str, ...], PromptSignature] = OrderedDict()
 _remembered_lock = threading.Lock()
 
 
-def sign_request(messages: Sequence[object], parameters: object) -> PromptSignature:
-    """The signature of a request sending *messages* under *parameters*."""
+def sign_request(
+    messages: Sequence[object], parameters: object, model: str = ""
+) -> PromptSignature:
+    """The signature of a request sending *messages* to *model* under *parameters*."""
     return PromptSignature(
+        model=model,
         messages=tuple(fingerprint_message(m) for m in messages),  # type: ignore[arg-type]
         shapes=tuple(_get_shape_text(m) for m in messages),
         instructions=_get_instructions_digest(parameters),
@@ -108,6 +113,8 @@ def compare_requests(
         change["message"] = index
         change["was"] = _shape_at(previous.shapes, index)
         change["now"] = _shape_at(current.shapes, index)
+    if previous.model != current.model:
+        change["model"] = True
     if previous.instructions != current.instructions:
         change["instructions"] = True
     _add_names(change, "tools_added", current.tools.keys() - previous.tools.keys())
