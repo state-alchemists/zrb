@@ -225,7 +225,8 @@ async def test_run_async():
         coro.close()
 
     assert result == "test_run_async_result"
-    assert len(coros) == 5  # init snapshot, process, 1 trigger, system_info, refresh
+    # init snapshot, process, 1 trigger, system_info, refresh, session inbox
+    assert len(coros) == 6
     ui.capture.start.assert_called_once()
     ui.update_system_info.assert_called_once()
     ui.snapshot_manager.take_init_snapshot.assert_called_once()

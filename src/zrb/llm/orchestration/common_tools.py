@@ -61,7 +61,9 @@ class CommonToolHost(Protocol):
 #   - the memory verbs write inside `LLM_MEMORY_DIR` only, through validation a
 #     raw `Write` would skip, and commit to that store's own git;
 #   - `ReadToolResult` re-reads output already approved;
-#   - `SendMessageTo*` speaks into an open sub-agent conversation;
+#   - `SendMessageTo*` speaks into an open sub-agent conversation, or leaves
+#     another chat session a message it reads under its own approval rules;
+#   - `ListSessions` reads which chat sessions are open;
 #   - `EnterWorktree` creates an isolated tree; `ExitWorktree` still asks.
 DEFAULT_AUTO_APPROVED_TOOLS = (
     "SearchMemory",
@@ -70,6 +72,8 @@ DEFAULT_AUTO_APPROVED_TOOLS = (
     "ReadToolResult",
     "SendMessageToSubagent",
     "SendMessageToParent",
+    "SendMessageToSession",
+    "ListSessions",
     "EnterWorktree",
 )
 

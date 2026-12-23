@@ -37,6 +37,10 @@ from zrb.llm.capabilities.tool.delegate.background import (
 from zrb.llm.capabilities.tool.delegate.message import (
     create_send_message_to_subagent_tool,
 )
+from zrb.llm.capabilities.tool.session_message import (
+    create_list_sessions_tool,
+    create_send_message_to_session_tool,
+)
 from zrb.llm.capabilities.tool_call import (
     auto_approve,
     read_file_validation_policy,
@@ -200,6 +204,20 @@ def _delegate_tool_factory(ctx):
 
 
 llm_chat.append_tool_factory(_delegate_tool_factory)
+
+
+# Messaging other chat sessions on this machine, main agent only (ADR-0091):
+# the receiving side is the terminal chat's inbox watcher.
+def _session_message_tool_factory(ctx):
+    if not CFG.LLM_SESSION_MESSAGE_ENABLED:
+        return []
+    return [
+        _tool_factory(create_list_sessions_tool()),
+        _tool_factory(create_send_message_to_session_tool()),
+    ]
+
+
+llm_chat.append_tool_factory(_session_message_tool_factory)
 
 # Notify the parent agent when one of its background delegations finishes,
 # instead of leaving it to remember to poll GetDelegationResult.
