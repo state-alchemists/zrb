@@ -3,6 +3,7 @@ conversation, delivers what waits, and stops delivering once other sessions
 have started too many turns in a row without the user."""
 
 import asyncio
+import json
 import time
 
 import pytest
@@ -46,6 +47,16 @@ class _Chat:
             count_unattended=lambda: self.unattended,
             notify=self.notices.append,
         )
+
+
+def _message(text):
+    return SessionMessage(
+        sender_key="calm-beam-1234",
+        sender_name="calm-beam-1234-build",
+        sender_cwd="/work/a",
+        sent_at=time.time(),
+        text=text,
+    )
 
 
 def _post(target, text):
@@ -205,3 +216,26 @@ def test_opening_a_conversation_again_drops_its_forward(folder):
     _Chat("bold-arch-1234-docs").watcher().poll()  # `/load` of the old one
 
     assert resolve_forward("bold-arch-1234") == ("bold-arch-1234", "")
+
+
+def test_a_held_reader_counts_messages_sent_to_a_forwarded_name(folder, monkeypatch):
+    from zrb.llm.capabilities.session_message.store import forward_conversation
+
+    monkeypatch.setenv("ZRB_LLM_SESSION_MESSAGE_MAX_CONSECUTIVE", "1")
+    chat = _Chat("payment-refactor")
+    chat.unattended = 1  # already at the limit
+    from pathlib import Path
+
+    from zrb.llm.capabilities.session_message.store import post_message
+
+    old_inbox = Path(post_message("bold-arch-1234", _message("before"))).parent
+    forward_conversation("bold-arch-1234-docs", "payment-refactor")
+    # A sender that resolved the old name just before the forward was written.
+    late = old_inbox / "99999999999999999999-late.json"
+    late.write_text(json.dumps(_message("late").__dict__))
+
+    chat.watcher().poll()
+
+    assert chat.delivered == []
+    assert len(chat.notices) == 1
+    assert "2 more wait" in chat.notices[0]

@@ -217,8 +217,12 @@ def post_message(
 
 
 def count_pending(name: str, directory: str | None = None) -> int:
-    """How many messages wait in the inbox of conversation *name*."""
-    inbox = _inbox_path(directory or get_session_message_dir(), name)
+    """How many messages wait for conversation *name*, counting those first
+    collected from inboxes forwarded to it, so a held reader's notice sees
+    them too."""
+    root = directory or get_session_message_dir()
+    _collect_forwarded(root, get_conversation_key(name))
+    inbox = _inbox_path(root, name)
     return len(_list_files(inbox, _MESSAGE_SUFFIX))
 
 
