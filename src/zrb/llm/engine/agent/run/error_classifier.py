@@ -66,6 +66,10 @@ _TOKEN_LIMIT_PHRASES = (
 )
 _REQUEST_CONTEXT_WORDS = ("context", "message", "history", "prompt", "input")
 
+# How much of the provider's message fits inside a retry notice beside the
+# countdown, which is the part a reader is waiting on.
+BRIEF_MESSAGE_LIMIT = 160
+
 
 def is_prompt_too_long_error(e: Exception) -> bool:
     """Returns True if the exception is a context length / token limit error.
@@ -104,6 +108,41 @@ def get_body_message(e: Exception) -> str:
             if isinstance(message, str) and message:
                 return message
     return str(e)
+
+
+def _get_status_code(e: Exception) -> int | None:
+    """The HTTP status, from the exception itself or from the response it carries.
+
+    pydantic-ai's `ModelHTTPError` keeps the status on the exception; a raw SDK or
+    httpx error keeps it only on `response`. Reading both is what lets the retry
+    decision and the retry notice agree on whether there is a status at all.
+    """
+    status_code = getattr(e, "status_code", None)
+    if isinstance(status_code, int):
+        return status_code
+    response = getattr(e, "response", None)
+    response_status = getattr(response, "status_code", None)
+    return response_status if isinstance(response_status, int) else None
+
+
+def brief_error_message(e: Exception) -> str:
+    """The provider's message on one line, led by the status code it came with.
+
+    This is printed inside the retry notice, where the countdown has to stay
+    visible: a body that arrives as an HTML error page, or as a dict repr
+    carrying the whole request, is collapsed to one line and cut rather than
+    printed whole. The status code leads because it is what a reader greps for;
+    it is not repeated when the message already opens with it.
+    """
+    message = " ".join(get_body_message(e).split()) or type(e).__name__
+    status_code = _get_status_code(e)
+    if status_code is not None and not message.startswith(
+        f"status_code: {status_code}"
+    ):
+        message = f"{status_code}: {message}"
+    if len(message) > BRIEF_MESSAGE_LIMIT:
+        message = message[: BRIEF_MESSAGE_LIMIT - 1].rstrip() + "…"
+    return message
 
 
 def is_invalid_tool_call_error(e: Exception) -> bool:
@@ -198,14 +237,9 @@ def is_retryable_error(e: Exception) -> bool:
         e, "rate_limit", "unavailable", "overloaded", "server", "connection", "timeout"
     ):
         return True
-    status_code = getattr(e, "status_code", None)
+    status_code = _get_status_code(e)
     if status_code is not None:
         return status_code == 429 or status_code >= 500
-    response = getattr(e, "response", None)
-    if response is not None:
-        code = getattr(response, "status_code", None)
-        if code is not None:
-            return code == 429 or code >= 500
     msg = str(e).lower()
     return any(
         k in msg
