@@ -191,3 +191,17 @@ def test_ending_the_record_is_best_effort(folder, monkeypatch):
     monkeypatch.setattr(inbox_watcher, "end_presence", disk_full)
 
     watcher.stop()  # does not raise
+
+
+def test_opening_a_conversation_again_drops_its_forward(folder):
+    from zrb.llm.capabilities.session_message.store import (
+        forward_conversation,
+        resolve_forward,
+    )
+
+    forward_conversation("bold-arch-1234-docs", "payment-refactor")
+    _post("bold-arch-1234", "for the new name")
+
+    _Chat("bold-arch-1234-docs").watcher().poll()  # `/load` of the old one
+
+    assert resolve_forward("bold-arch-1234") == ("bold-arch-1234", "")

@@ -116,3 +116,28 @@ def test_this_session_and_an_empty_message_are_refused(folder):
     assert _send("calm-beam-1234", "me?").startswith("[SYSTEM SUGGESTION]")
     assert _send("bold-arch-1234-docs", "  ").startswith("[SYSTEM SUGGESTION]")
     assert take_messages("bold-arch-1234", limit=10) == []
+
+
+def test_a_message_to_a_saved_name_reaches_the_new_session_and_names_it(folder):
+    from zrb.llm.capabilities.session_message.store import forward_conversation
+
+    _record("bold-arch-1234", "bold-arch-1234-docs", live=False)
+    _record("payment-refactor", "payment-refactor")
+    forward_conversation("bold-arch-1234-docs", "payment-refactor")
+
+    result = _send("bold-arch-1234-docs", "still there?")
+
+    assert "payment-refactor" in result
+    assert "was saved as payment-refactor" in result
+    assert [m.text for m in take_messages("payment-refactor", limit=10)] == [
+        "still there?"
+    ]
+
+
+def test_a_name_saved_as_this_session_is_refused(folder):
+    from zrb.llm.capabilities.session_message.store import forward_conversation
+
+    _record("bold-arch-1234", "bold-arch-1234-docs", live=False)
+    forward_conversation("bold-arch-1234-docs", "calm-beam-1234-build")
+
+    assert _send("bold-arch-1234-docs", "me?").startswith("[SYSTEM SUGGESTION]")

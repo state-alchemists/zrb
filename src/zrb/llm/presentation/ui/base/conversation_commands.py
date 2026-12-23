@@ -22,6 +22,7 @@ from zrb.llm.capabilities.history_manager.conversation_naming import (
     suggest_slug,
     with_slug,
 )
+from zrb.llm.capabilities.session_message.store import forward_conversation
 from zrb.llm.contracts.shared.ambient_state import get_session_ownership_key
 from zrb.llm.contracts.shared.goal_badge import refresh_goal_badge
 from zrb.llm.contracts.shared.goal_store import goal_manager
@@ -92,6 +93,7 @@ class BaseUIConversationCommands:
                         )
                     self._base_ui.conversation_session_name = name
                     self._carry_goal_to_saved_session(previous_name, name)
+                    self._forward_session_messages(previous_name, name)
                     self._base_ui.append_to_output(
                         stylize_muted(
                             f"\n  💾 Conversation saved and switched to: {name}\n"
@@ -319,6 +321,23 @@ class BaseUIConversationCommands:
         except OSError as e:
             logger.debug(f"Copying the goal from '{source}' to '{target}' failed: {e}")
         refresh_goal_badge(target, ui=self._base_ui)
+
+    def _forward_session_messages(self, source: str, target: str) -> None:
+        """Send other sessions' messages for *source* to *target* (ADR-0091).
+
+        `/save` moves the chat to *target*, so a peer still writing to the old
+        name would reach an inbox nobody reads. The saved history is untouched:
+        this only redirects session-message traffic, and a failure costs that,
+        never the save."""
+        if not CFG.LLM_SESSION_MESSAGE_ENABLED:
+            return
+        try:
+            forward_conversation(source, target)
+        except OSError as e:
+            logger.debug(
+                f"Forwarding session messages from '{source}' to '{target}' "
+                f"failed: {e}"
+            )
 
     def _move_goal_to_new_name(self, old_name: str, new_name: str) -> None:
         try:

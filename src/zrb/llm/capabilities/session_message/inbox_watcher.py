@@ -25,6 +25,7 @@ from zrb.llm.capabilities.session_message.store import (
     HEARTBEAT_SECONDS,
     SessionPresence,
     count_pending,
+    drop_forward,
     end_presence,
     take_messages,
     write_presence,
@@ -97,9 +98,12 @@ class SessionInboxWatcher:
     def _follow(self, name: str) -> None:
         key = get_conversation_key(name)
         if key != self._key:
-            # `/load` opened another conversation: the old one is closed here.
+            # `/load` or `/save` opened another conversation: the old one is
+            # closed here. The one opened reads its own inbox again, so a
+            # forward left when it was saved as another no longer applies.
             self.stop()
             self._key = key
+            drop_forward(key)
         now = time.time()
         if name != self._name or now - self._last_beat >= HEARTBEAT_SECONDS:
             self._name = name

@@ -138,7 +138,7 @@ Reach for delegation when the units are separable: they can run in parallel, the
 | `GetDelegationResult` | Poll a background delegation's handle for its result. |
 | `SendMessageToSubagent` | Message a delegated sub-agent that is running or idle; the sub-agent sees who sent it. Bounded by `LLM_AGENT_MESSAGE_LIMIT`. |
 | `ListSessions` | List the other zrb chat sessions on this machine: name, live or offline, working directory, last activity, unread messages. |
-| `SendMessageToSession` | Message another chat session on this machine. It arrives labelled as a peer session, not the user, and runs under the receiver's own approval rules; a running session reads it at its next model request, an idle one takes a turn, an offline one reads it when reopened. Gated by `LLM_SESSION_MESSAGE_ENABLED`; see [ADR-0091](../adr/adr-0091.md). |
+| `SendMessageToSession` | Message another chat session on this machine. It arrives labelled as a peer session, not the user, and runs under the receiver's own approval rules; a running session reads it at its next model request, an idle one takes a turn, an offline one reads it when reopened. A name the session left with `/save` forwards to the saved one, and the result names it. Gated by `LLM_SESSION_MESSAGE_ENABLED`; see [ADR-0091](../adr/adr-0091.md). |
 
 A delegated sub-agent built from a prompt-based definition also gets `SendMessageToParent`, which messages the main agent without ending its run. A definition supplied as a ready `agent_instance` or `agent_factory` is used as is and does not get it.
 
