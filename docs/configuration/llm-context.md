@@ -9,6 +9,7 @@ How long conversations are summarized, what the memory store keeps across sessio
 - [Summarization Thresholds](#summarization-thresholds)
   - [The knobs](#the-knobs)
   - [Why the tail is smaller than the ratio it was given](#why-the-tail-is-smaller-than-the-ratio-it-was-given)
+  - [Compacting a quiet chat](#compacting-a-quiet-chat)
   - [The archive](#the-archive)
   - [The summary itself](#the-summary-itself)
   - [Other oversized content](#other-oversized-content)
@@ -56,6 +57,8 @@ Two details of that picture are easy to miss. The recent tail is rendered back i
 | `ZRB_LLM_HISTORY_TAIL_BUDGET_RATIO` | Share of the summarization threshold the verbatim tail may fill (further capped by `ZRB_LLM_HISTORY_TAIL_MAX_TOKENS` and `ZRB_LLM_HISTORY_SUMMARIZATION_WINDOW`). The newest messages that fit it are kept instead of summarized. It is a budget, not a target: the splitter usually keeps less. Values outside `0.05`–`0.8` are clamped | `0.4` |
 | `ZRB_LLM_HISTORY_TAIL_MAX_TOKENS` | Absolute ceiling on the verbatim tail, in tokens, applied on top of the ratio: whichever is smaller wins, including on the retry that fires when the newest message alone overflows. `0` leaves the ratio in charge | `12000` |
 | `ZRB_LLM_SUMMARY_MAX_TOKEN_RATIO` | Share of the summarization threshold one summary may fill; a summary over it is shortened before it replaces the history. `0` disables the cap | `0.05` |
+| `ZRB_LLM_IDLE_COMPACTION_DELAY_MINUTES` | Minutes a chat must sit quiet after a turn before a history near the threshold is compacted while nobody waits; see [Compacting a quiet chat](#compacting-a-quiet-chat). `0` turns it off | `15` |
+| `ZRB_LLM_IDLE_COMPACTION_THRESHOLD_RATIO` | Share of the summarization threshold a quiet history must reach to be compacted then. `0` compacts on every quiet spell; `1` only a history the next turn would compact anyway. Values outside `0`–`1` are clamped | `0.7` |
 
 A tool result over `ZRB_LLM_MESSAGE_SUMMARIZATION_TOKEN_THRESHOLD` keeps the first 75% and last 12.5% of the remaining budget, inserting `[... N tokens pruned ...]` in the middle. The threshold covers the marker, pointer, and separators (with a floor of at least 64 tokens and the measured marker/pointer size so paths are never truncated).
 
@@ -72,6 +75,17 @@ The ratio is a budget, not a target, and the tail usually comes in under it, for
 - **If nothing fits, the retry follows the ratio.** When even the newest message alone is bigger than the budget — one huge tool result, say — the splitter retries at twice the ratio, capped at 0.8. That retry is the only case where the tail can exceed your setting, and never by more than that factor. Only when neither budget fits is nothing kept.
 
 Lowering the ratio makes compaction more lossy by design: the tail exists to carry recency, so a smaller tail means more of the recent conversation reaches the next request only as summary. Counting follows `ZRB_TIKTOKEN_ENABLED`; the default `char/4` estimate runs about a tenth low against a real tokenizer on code- and path-heavy text, so treat these numbers as a budget rather than a bill. The count the banner reports for the kept tail is the size of the text that tail is sent as — each tool result inside it already clipped to 2,000 characters — not the size of the unclipped messages and not the size of the history it was cut from, so a tail the banner calls 12,000 tokens weighs 12,000 in the next request, to within the few tokens of the turn that carries it.
+
+### Compacting a quiet chat
+
+The threshold is checked at the start of a turn, and after a break that is the worst moment to compact: the provider's prefix cache has lapsed — about 20 quiet minutes on the providers measured — so the turn re-reads the whole history at full price, and the summary is paid for on top of it. A chat that has sat quiet for `ZRB_LLM_IDLE_COMPACTION_DELAY_MINUTES` with a history of at least `ZRB_LLM_IDLE_COMPACTION_THRESHOLD_RATIO` of the threshold is compacted then instead. The summary forks the last turn's request, as a compaction at a turn's start does, so it reads the conversation while it is still cached, and the turn you come back to opens on the compacted history.
+
+- **Only a history near the threshold.** A compaction costs a summary and the detail it drops. A history at 70% of the threshold was going to pay that within a turn or two; a small one would pay it for nothing, and is left alone.
+- **Once per quiet spell.** It fires once after a turn ends and not again until another turn has run, and never before the first turn of the process: a history loaded from disk has no request here to fork, so its summary would read it at full price.
+- **It waits its turn.** It runs as a queued job, after any turn and never beside one. A message you type while it runs waits behind it; `Esc` cancels it and leaves the history as it was.
+- **It is recorded as `idle`.** `/usage` lists it among the compaction fires with the history it saw and the gate it passed.
+
+`/compress` and the threshold behave as before; this only moves a compaction that was coming anyway to a cheaper moment.
 
 ### The archive
 

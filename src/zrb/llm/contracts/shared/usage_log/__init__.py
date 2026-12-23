@@ -9,6 +9,7 @@ callers import from `zrb.llm.contracts.shared.usage_log`.
 
 from zrb.llm.contracts.shared.usage_log.constants import (
     COMPACTION_FORCED,
+    COMPACTION_IDLE,
     COMPONENT_ANALYZE_CODE,
     COMPONENT_ANALYZE_FILE,
     COMPONENT_ATTACHMENT,
@@ -79,6 +80,7 @@ __all__ = [
     "COMPONENT_DICTATION",
     "COMPONENT_OTHER",
     "COMPACTION_FORCED",
+    "COMPACTION_IDLE",
     "LIMIT_TOKEN",
     "LIMIT_MESSAGE",
     "LIMIT_BOTH",

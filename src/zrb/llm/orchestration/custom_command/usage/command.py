@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING
 from zrb.config.config import CFG
 from zrb.llm.contracts.shared.usage_log import (
     COMPACTION_FORCED,
+    COMPACTION_IDLE,
     KIND_SUMMARIZATION,
     UsageRecord,
     read_records,
@@ -352,6 +353,12 @@ def _fire_line(record: UsageRecord) -> str:
         return f"{when}  reason not recorded"
     if detail.reason == COMPACTION_FORCED:
         return f"{when}  forced · {detail.messages} message(s)"
+    if detail.reason == COMPACTION_IDLE:
+        return (
+            f"{when}  idle · {_tokens(detail.history_tokens)} past the "
+            f"{_tokens(detail.allowed_tokens)} idle gate · {detail.messages} "
+            "message(s)"
+        )
     return (
         f"{when}  {detail.reason} · {_tokens(detail.history_tokens)} of "
         f"{_tokens(detail.allowed_tokens)} allowed · {detail.messages} of "

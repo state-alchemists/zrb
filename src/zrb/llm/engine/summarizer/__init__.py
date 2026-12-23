@@ -6,6 +6,7 @@ from zrb.llm.engine.summarizer.history_splitter import (
     split_history,
 )
 from zrb.llm.engine.summarizer.history_summarizer import (
+    compact_idle_history,
     create_summarizer_history_processor,
     summarize_history,
     summarize_messages,
@@ -26,6 +27,7 @@ from zrb.llm.engine.summarizer.text_summarizer import (
 )
 
 __all__ = [
+    "compact_idle_history",
     "create_summarizer_history_processor",
     "summarize_history",
     "summarize_messages",

@@ -23,6 +23,8 @@ class LLMSummarizationMixin:
         self.DEFAULT_LLM_HISTORY_TAIL_MAX_TOKENS: str = "12000"
         self.DEFAULT_LLM_SUMMARY_MAX_TOKEN_RATIO: str = "0.05"
         self.DEFAULT_LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD: str = ""
+        self.DEFAULT_LLM_IDLE_COMPACTION_DELAY_MINUTES: str = "15"
+        self.DEFAULT_LLM_IDLE_COMPACTION_THRESHOLD_RATIO: str = "0.7"
         self.DEFAULT_LLM_MESSAGE_SUMMARIZATION_TOKEN_THRESHOLD: str = ""
         self.DEFAULT_LLM_REPO_ANALYSIS_EXTRACTION_TOKEN_THRESHOLD: str = ""
         self.DEFAULT_LLM_REPO_ANALYSIS_SUMMARIZATION_TOKEN_THRESHOLD: str = ""
@@ -107,6 +109,36 @@ class LLMSummarizationMixin:
             "of the model's prompt budget, capped at "
             f"{CONVERSATIONAL_TRIGGER_DEFAULT_CEILING} tokens. Set explicitly, it "
             "is a fixed value instead, clamped only to that 75% budget."
+        ),
+    )
+
+    LLM_IDLE_COMPACTION_DELAY_MINUTES = EnvField(
+        float,
+        fallback=15.0,
+        doc=(
+            "Minutes a chat must sit quiet after a turn before its history is "
+            "compacted while nobody is waiting, when it is large enough to be "
+            "near the trigger (LLM_IDLE_COMPACTION_THRESHOLD_RATIO). A provider's "
+            "prefix cache lapses after a quiet spell -- about 20 minutes on the "
+            "providers measured -- and the summary has to be written before it "
+            "does: then it reads the conversation at cache price, and the next "
+            "turn opens on the compacted history instead of re-reading the whole "
+            "one cold. Fires once per quiet spell; a message typed meanwhile "
+            "waits behind it and Esc cancels it. 0 turns it off."
+        ),
+    )
+
+    LLM_IDLE_COMPACTION_THRESHOLD_RATIO = EnvField(
+        float,
+        fallback=0.7,
+        doc=(
+            "Share of the conversational summarization threshold a quiet "
+            "history must reach before LLM_IDLE_COMPACTION_DELAY_MINUTES "
+            "compacts it. Below it the history is left alone: a compaction "
+            "costs a summary and the detail it drops, and only a history close "
+            "to the trigger was going to pay that soon anyway. 0 compacts on "
+            "every quiet spell; 1 only a history the next turn would compact "
+            "regardless. Values outside 0-1 are clamped."
         ),
     )
 
