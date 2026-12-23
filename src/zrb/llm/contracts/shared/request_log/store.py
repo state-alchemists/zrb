@@ -49,12 +49,14 @@ def record_round_requests(
     if not isinstance(new_messages, list):
         _warn_unfiled("the run could not say which messages it sent")
         return
+    changes, cursor.prefix_changes = cursor.prefix_changes, []
     rows = _create_rows(
         history=cursor.history,
         new_messages=new_messages,
         turn=cursor.turn_id,
         first_index=cursor.requests,
         reason=reason,
+        prefix_changes=changes,
     )
     cursor.requests += len(rows)
     if not rows:
@@ -159,12 +161,21 @@ def _create_rows(
     component: str | None = None,
     hook: str = "",
     later_reason: str = REASON_FOLLOW_UP,
+    prefix_changes: "list[dict[str, object] | None] | None" = None,
 ) -> list[RequestRecord]:
     session = current_conversation_name()
     row_component = current_component() if component is None else component
+    sent = list(_iter_requests_sent(history, new_messages))
+    # One comparison per request the run sent, in order. A count that does not
+    # match the responses cannot be paired safely, so no row claims one.
+    changes = (
+        prefix_changes
+        if prefix_changes and len(prefix_changes) == len(sent)
+        else [None] * len(sent)
+    )
     rows: list[RequestRecord] = []
     index = first_index
-    for digest, prompt_messages, response in _iter_requests_sent(history, new_messages):
+    for (digest, prompt_messages, response), change in zip(sent, changes):
         rows.append(
             RequestRecord(
                 timestamp=_get_response_timestamp(response),
@@ -178,6 +189,7 @@ def _create_rows(
                 prompt_hash=digest,
                 prompt_messages=prompt_messages,
                 cost=_get_response_cost(response),
+                prefix_change=change,
                 **counts_of_request(getattr(response, "usage", None)),
             )
         )

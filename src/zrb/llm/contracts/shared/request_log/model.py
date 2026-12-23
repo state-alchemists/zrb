@@ -56,6 +56,9 @@ class RequestRecord:
     prompt_hash: str
     hook: str = ""
     cost: float | None = None
+    # What this request changed in the beginning its conversation's previous
+    # request sent (`prefix_change`): `None` when none was seen in this process.
+    prefix_change: dict[str, object] | None = None
 
     @property
     def session_key(self) -> str:
@@ -83,6 +86,7 @@ class RequestRecord:
             prompt_hash=str(raw["prompt_hash"]),
             hook=str(raw.get("hook") or ""),
             cost=as_cost(raw.get("cost")),
+            prefix_change=_as_change(raw.get("prefix_change")),
             **{name: as_int(raw, name) for name in COUNT_ATTR},
         )
 
@@ -92,6 +96,10 @@ def counts_of_request(usage: object) -> dict[str, int]:
     return {
         name: _as_count(getattr(usage, attr, 0)) for name, attr in COUNT_ATTR.items()
     }
+
+
+def _as_change(value: object) -> dict[str, object] | None:
+    return cast("dict[str, object]", value) if isinstance(value, dict) else None
 
 
 def _as_count(value: object) -> int:

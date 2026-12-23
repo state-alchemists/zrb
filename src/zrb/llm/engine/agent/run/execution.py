@@ -143,6 +143,7 @@ async def _do_agent_run(
             capabilities=[recorder],
         )
     finally:
+        cursor.prefix_changes = recorder.prefix_changes
         if recorder.snapshot is not None:
             cursor.last_request = recorder.snapshot
             remember_request(recorder.snapshot)
