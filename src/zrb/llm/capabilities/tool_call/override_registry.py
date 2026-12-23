@@ -3,7 +3,7 @@
 `ToolApproved.override_args` changes what executes but not the `ToolCallPart`
 in history, so the model would otherwise see a result that doesn't match its
 request. Recorded at approval (`agent/run/deferred_calls.py`), consumed at
-execution (`agent/common.py::SafeToolsetWrapper.call_tool`). Keyed by the
+execution (`agent/tool_wrapper.py::SafeToolsetWrapper.call_tool`). Keyed by the
 per-call-unique `tool_call_id`.
 """
 

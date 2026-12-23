@@ -1,7 +1,7 @@
 """Execution gates applied to every wrapped tool call.
 
 Two independent gates sit in front of in-process tool execution, consulted by
-the safe-wrappers in ``agent/common.py``:
+the safe-wrappers in ``agent/tool_wrapper.py``:
 
 * :func:`permission_gate` — enforces the *deny* outcome of the active
   ``PermissionPolicy`` (the allow/ask outcomes are handled by the approval

@@ -1,6 +1,6 @@
 """Deterministic, content-only truncation for tool results.
 
-A global backstop applied in ``agent/common.py`` to every tool's model-facing
+A global backstop applied in ``agent/tool_wrapper.py`` to every tool's model-facing
 output. Individual tools (``file_read``, ``shell``) already cap their own output
 via ``LLM_MAX_OUTPUT_CHARS``; this catches everything else (Grep, AnalyzeCode,
 web fetches, MCP toolsets).
