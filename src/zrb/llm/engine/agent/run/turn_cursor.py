@@ -51,6 +51,11 @@ class TurnCursor:
     last_request: "RequestSnapshot | None" = field(default=None, repr=False)
     # Count of request rows already written in this turn (`request_log`).
     requests: int = field(default=0, repr=False)
+    # What each request of the last round changed in its conversation's prompt,
+    # in order; consumed by the round's request rows (`prefix_change`).
+    prefix_changes: "list[dict[str, object] | None]" = field(
+        default_factory=list, repr=False
+    )
     # Opening request token composition; consumed once on the first recorded round.
     composition: "ContextComposition | None" = field(default=None, repr=False)
 

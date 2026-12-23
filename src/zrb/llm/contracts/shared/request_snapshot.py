@@ -43,6 +43,16 @@ from pydantic_ai.settings import ModelSettings
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.shared.request_log import prompt_digest
+from zrb.llm.contracts.shared.request_log.prefix_change import (
+    note_request,
+    sign_request,
+)
+from zrb.llm.contracts.shared.usage_log import (
+    current_caller,
+    current_component,
+    current_conversation_name,
+)
+from zrb.util.string.name import get_conversation_key
 
 
 @dataclass(frozen=True)
@@ -141,10 +151,15 @@ class RecordRequest(AbstractCapability[None]):
 
     One instance belongs to one run. A request that failed leaves the previous
     snapshot in place: a fork continues the last request that was answered.
+
+    Each answered request is also compared with the one its conversation sent
+    before it (`prefix_change`), in the order they were sent, for the round's
+    request rows to carry.
     """
 
     def __init__(self) -> None:
         self.snapshot: RequestSnapshot | None = None
+        self.prefix_changes: list[dict[str, object] | None] = []
 
     async def after_model_request(
         self,
@@ -161,6 +176,13 @@ class RecordRequest(AbstractCapability[None]):
             response=response,
             model_settings=request_context.model_settings,
             parameters=request_context.model_request_parameters,
+        )
+        self.prefix_changes.append(
+            _note_prefix_change(
+                messages,
+                request_context.model_request_parameters,
+                _unwrapped(request_context.model).model_name,
+            )
         )
         return response
 
@@ -225,6 +247,31 @@ class ForkRequest(AbstractCapability[None]):
 # the turn the way the turn's own history records it.
 _OUTPUT_CALL_ANSWER = "Final result processed."
 _OPEN_CALL_ANSWER = "Not run: the turn ended before this call's result was read."
+
+
+def _note_prefix_change(
+    messages: Sequence[ModelMessage], parameters: ModelRequestParameters, model: str
+) -> dict[str, object] | None:
+    """What this request changed in its conversation's last one, or `None`.
+
+    The comparison is a diagnosis riding on a request that already succeeded,
+    so a part it cannot serialize costs the row its field and nothing else.
+    A run with no conversation name — a headless task — has no identity to
+    compare under: two unrelated tasks would share the empty name.
+    """
+    name = current_conversation_name()
+    if not name:
+        return None
+    try:
+        # The stable key, as `RequestRecord.session_key` files it: auto-naming
+        # renames a conversation after its first turn, and the raw name would
+        # make the next request look like the first of a new conversation.
+        key = (get_conversation_key(name), current_component(), current_caller())
+        return note_request(key, sign_request(messages, parameters, model))
+    except (TypeError, ValueError, AttributeError):
+        # A message or tool definition this module cannot serialize.
+        CFG.LOGGER.debug("Request prefix comparison failed", exc_info=True)
+        return None
 
 
 def describe_fork_mismatch(
