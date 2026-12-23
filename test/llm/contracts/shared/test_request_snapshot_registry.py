@@ -167,3 +167,32 @@ def test_a_history_that_diverged_says_where_and_counts_what_it_read():
 
     assert "shares its first 0 with this history (2 messages)" in said
     assert "the closest of" in said and "recorded requests" in said
+
+
+def test_a_history_prefers_the_newest_request_it_holds_equally_well():
+    """Two requests with the same conversation: the later one is the bytes the
+    provider saw last, so it is the one a fork continues."""
+    opening = ModelRequest(parts=[UserPromptPart(content="registry ask nine")])
+    response = ModelResponse(
+        parts=[ToolCallPart(tool_name="final_result", tool_call_id="c7")]
+    )
+
+    def remembered(allow_text: bool) -> RequestSnapshot:
+        snapshot = RequestSnapshot(
+            model=TestModel(),
+            messages=(opening,),
+            response=response,
+            model_settings=None,
+            parameters=ModelRequestParameters(allow_text_output=allow_text),
+        )
+        remember_request(snapshot)
+        return snapshot
+
+    remembered(allow_text=False)
+    newest = remembered(allow_text=True)
+    opened = ModelRequest(parts=[UserPromptPart(content="and now this")])
+
+    point = find_extended_request([opening, response, opened])
+
+    assert point is not None
+    assert point.snapshot is newest

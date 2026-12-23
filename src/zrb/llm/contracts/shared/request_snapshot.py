@@ -319,13 +319,18 @@ def find_extended_request(messages: Sequence[ModelMessage]) -> "ForkPoint | None
     run's next turn holds its whole previous conversation, and another run's
     does not.
 
+    The newest request wins a tie. Two requests can hold the same conversation
+    with different parameters — a sub-agent and the turn that prompted it — and
+    the later one is the bytes the provider saw last, so it is both the snapshot
+    whose prefix is most likely still cached and the settings the run last used.
+
     The fork replays the history itself rather than the recorded conversation, so
     the summary still describes what happened. A history containing no recorded
     conversation whole is not a continuation at all, and `None` comes back: the
     history is quoted as text instead.
     """
     with _remembered_lock:
-        candidates = list(_remembered)
+        candidates = list(reversed(_remembered))
     best: "ForkPoint | None" = None
     for snapshot in candidates:
         conversation = snapshot.conversation
