@@ -448,3 +448,21 @@ async def test_handle_stream_error_user_error_other_message():
 
     assert outcome.should_retry is False
     print_fn.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_the_retry_notice_carries_the_providers_reason():
+    """The countdown is worth little without why: print the provider's own line."""
+    state = RetryState(transient_retry_count=0, max_transient_retries=2)
+    exc = Exception("status_code: 429, model_name: gemini, body: {'error': {}}")
+    exc.status_code = 429
+    exc.body = {"error": {"message": "You have reached your prompt token limit"}}
+    print_fn = MagicMock()
+
+    with patch("asyncio.sleep", new_callable=AsyncMock):
+        outcome = await handle_stream_error(state, exc, [], "hello", [], print_fn)
+
+    assert outcome.should_retry is True
+    notice = print_fn.call_args.args[0]
+    assert "429: You have reached your prompt token limit" in notice
+    assert "attempt 1/2" in notice

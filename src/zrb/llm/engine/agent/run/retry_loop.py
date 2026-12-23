@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
 from zrb.llm.engine.agent.run.error_classifier import (
+    brief_error_message,
     get_body_message,
     get_retry_wait,
     is_invalid_tool_call_error,
@@ -177,7 +178,8 @@ async def _retry_transient(
     state.transient_retry_count += 1
     wait_secs = get_retry_wait(exc, state.transient_retry_count, CFG.LLM_API_MAX_WAIT)
     print_fn(
-        f"\n[SYSTEM] Transient provider error, retrying in {wait_secs:.0f}s"
+        f"\n[SYSTEM] Transient provider error ({brief_error_message(exc)}),"
+        f" retrying in {wait_secs:.0f}s"
         f" (attempt {state.transient_retry_count}/{state.max_transient_retries})..."
     )
     CFG.LOGGER.debug(f"Retryable error (attempt {state.transient_retry_count}): {exc}")
