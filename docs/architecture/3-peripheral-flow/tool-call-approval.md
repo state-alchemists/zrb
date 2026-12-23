@@ -86,15 +86,19 @@ There are two decisions, made at different times.
 **2. What is the answer?** `process_deferred_requests` takes each held call through these steps. The first one to decide wins:
 
 1. the `PreToolUse` hook, which may deny, allow, rewrite the arguments, or force a prompt;
-2. always-approve tools;
+2. always-approve tools, the ones that are the user interaction (`AskUserQuestion`);
 3. tool policies, through `ToolCallHandler.check_policies`;
-4. the permission rules, through `PermissionPolicy.decide`;
+4. the permission rules, through `PermissionPolicy.decide`. A write to the file the MCP loader reads becomes a hard ask unless a rule denies it ([ADR-0058](../../adr/adr-0058.md));
 5. no human present (`get_interactive_mode` is false) and a hard ask: deny it, except `ExitPlanMode`, which is approved;
-6. yolo, unless the call is a hard ask;
-7. the `PermissionRequest` hook;
-8. the approval channel, if one is bound;
-9. the CLI prompt through `ToolCallHandler.handle`;
-10. a hard ask still unanswered is denied.
+6. the shipped default: the harness's bounded tools are approved unless a rule or the hook asked (`_approve_by_default`);
+7. yolo, unless the call is a hard ask;
+8. the opt-in shell judge, which approves a command it calls `safe` only when `LLM_SHELL_JUDGE_AUTO_APPROVE_ENABLED` is on, and otherwise adds its verdict to the prompt ([ADR-0062](../../adr/adr-0062.md));
+9. the `PermissionRequest` hook;
+10. the approval channel, if one is bound;
+11. the CLI prompt through `ToolCallHandler.handle`;
+12. with no way to ask at all, the call is denied.
+
+Steps 6 to 8 never approve a call that asks to leave the sandbox (`dangerously_skip_sandbox`): that is always a person's decision ([ADR-0064](../../adr/adr-0064.md)).
 
 When the approval channel or the CLI prompt produces an answer, the observe-only `PermissionResolved` hook fires once that answer is known. It cannot change the decision; a call the policy approved outright fires nothing because nobody was asked.
 
