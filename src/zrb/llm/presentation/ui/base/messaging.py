@@ -15,7 +15,10 @@ import logging
 from typing import TYPE_CHECKING, cast
 
 from zrb.config.config import CFG
-from zrb.llm.contracts.shared.input_source import BACKGROUND_INPUT, KEYBOARD_INPUT
+from zrb.llm.contracts.shared.input_source import (
+    KEYBOARD_INPUT,
+    is_unattended_input,
+)
 from zrb.llm.presentation.ui.base.message_queue import (
     MessageQueue,
     QueuedMessage,
@@ -163,7 +166,7 @@ class BaseUIMessaging:
         if parent_multi_ui is not None:
             # The parent broadcasts and records the message once.
             return parent_multi_ui.submit_user_message(llm_task, user_message, source)
-        if source != BACKGROUND_INPUT:  # a notice is not something the user typed
+        if not is_unattended_input(source):  # nobody typed a notice
             owner.record_submitted_message(user_message)
         # Mid-turn the message only joins the queue; the marker says so.
         marker = "⏳" if owner.is_thinking else "💬"

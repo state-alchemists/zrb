@@ -17,6 +17,7 @@ class LLMHistoryMixin:
     def __init__(self) -> None:
         self.DEFAULT_LLM_HISTORY_DIR: str = ""
         self.DEFAULT_LLM_USAGE_DIR: str = ""
+        self.DEFAULT_LLM_SESSION_MESSAGE_DIR: str = ""
         self.DEFAULT_LLM_HISTORY_BACKUP_RETAIN: str = "3"
         self.DEFAULT_LLM_PREVIOUS_MESSAGE_HISTORY_DIR: str = ""
         self.DEFAULT_LLM_PREVIOUS_MESSAGE_HISTORY_MAX_ENTRIES: str = "1000"
@@ -46,6 +47,22 @@ class LLMHistoryMixin:
             )
         ),
         doc="Directory for LLM conversation history files.",
+    )
+
+    LLM_SESSION_MESSAGE_DIR = EnvField(
+        str,
+        default_factory=lambda cfg: (
+            cfg.DEFAULT_LLM_SESSION_MESSAGE_DIR
+            if cfg.DEFAULT_LLM_SESSION_MESSAGE_DIR
+            else os.path.expanduser(
+                os.path.join("~", f".{cfg.ROOT_GROUP_NAME}", "llm-session-message")
+            )
+        ),
+        doc=(
+            "Directory where chat sessions leave messages for each other: one "
+            "inbox folder per conversation and one presence record per running "
+            "session. Every session that should reach another must share it."
+        ),
     )
 
     LLM_USAGE_DIR = EnvField(

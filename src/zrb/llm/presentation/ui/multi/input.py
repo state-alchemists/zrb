@@ -14,9 +14,9 @@ from typing import TYPE_CHECKING, Any, cast
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.shared.input_source import (
-    BACKGROUND_INPUT,
     KEYBOARD_INPUT,
     InputProvenance,
+    is_unattended_input,
 )
 from zrb.llm.contracts.ui.any_ui_picker import AnyUIPicker
 from zrb.llm.presentation.ui.base.message_queue import (
@@ -73,8 +73,9 @@ class MultiUIInput(MultiUIStreaming, MultiUITurnControl):
         once, on the primary child, since all children share one history file.
         """
         main_ui = self.main_ui
-        # A background notice is not something the user typed: no recall for it.
-        if main_ui is not None and source != BACKGROUND_INPUT:
+        # A notice or another session's message is not something the user
+        # typed: no recall for it.
+        if main_ui is not None and not is_unattended_input(source):
             main_ui.input.record_submitted_message(user_message)
         submit_user_message_via_queue(
             append_to_output=self.append_to_output,

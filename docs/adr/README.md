@@ -138,6 +138,7 @@ Delete a record when its decision no longer applies anywhere — do not leave a 
 - **ADR-0066** — [Delegation: a scope-clamp envelope, context-shaped criteria, fan-out as a parameter, and opt-in worktree isolation](adr-0066.md)
 - **ADR-0067** — [Background work inherits permissions, buffers output via `BufferedUI` + confirmation queue, and supports bounded waits](adr-0067.md)
 - **ADR-0068** — [Delegated sub-agent sessions: persisted, listed, resumable, swappable in place, and bidirectional agent messaging](adr-0068.md)
+- **ADR-0091** — [Separate chat sessions message each other through a file inbox, as peers](adr-0091.md)
 
 ### Extending the chat
 

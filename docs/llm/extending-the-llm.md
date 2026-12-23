@@ -137,10 +137,12 @@ Reach for delegation when the units are separable: they can run in parallel, the
 | `SearchSkill` | Find skills by name or description keywords. The skill catalogue in the `workflow` prompt section only lists the first `LLM_MAX_SKILLS_IN_CATALOG` skills, so use this when the skill you need is not listed. |
 | `GetDelegationResult` | Poll a background delegation's handle for its result. |
 | `SendMessageToSubagent` | Message a delegated sub-agent that is running or idle; the sub-agent sees who sent it. Bounded by `LLM_AGENT_MESSAGE_LIMIT`. |
+| `ListSessions` | List the other zrb chat sessions on this machine: name, live or offline, working directory, last activity, unread messages. |
+| `SendMessageToSession` | Message another chat session on this machine. It arrives labelled as a peer session, not the user, and runs under the receiver's own approval rules; a running session reads it at its next model request, an idle one takes a turn, an offline one reads it when reopened. Gated by `LLM_SESSION_MESSAGE_ENABLED`; see [ADR-0091](../adr/adr-0091.md). |
 
 A delegated sub-agent built from a prompt-based definition also gets `SendMessageToParent`, which messages the main agent without ending its run. A definition supplied as a ready `agent_instance` or `agent_factory` is used as is and does not get it.
 
-The three delegation tools (`DelegateToAgent`, `GetDelegationResult`, `SendMessageToSubagent`) belong to the built-in `zrb llm chat` task only — sub-agents never get them, the `minimal` prompt profile drops them, and `apply_common_tools` does not add them. `ActivateSkill` and `SearchSkill` are part of the common set.
+The three delegation tools (`DelegateToAgent`, `GetDelegationResult`, `SendMessageToSubagent`) belong to the built-in `zrb llm chat` task only — sub-agents never get them, the `minimal` prompt profile drops them, and `apply_common_tools` does not add them. `ListSessions` and `SendMessageToSession` are likewise the chat task's own, for the main agent only. `ActivateSkill` and `SearchSkill` are part of the common set.
 
 ### Git Worktrees
 

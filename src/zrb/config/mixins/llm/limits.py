@@ -54,6 +54,12 @@ class LLMLimitsMixin:
         # Five unattended turns in a row is enough to act on a result and see
         # what it started; more is a loop, not a conversation.
         self.DEFAULT_LLM_BACKGROUND_WAKE_MAX_CONSECUTIVE: str = "5"
+        # On: a message another session sends is addressed to this one, and a
+        # session nobody is typing in is the case delivery has to wake.
+        self.DEFAULT_LLM_SESSION_MESSAGE_ENABLED: str = "1"
+        # The background wake-up's allowance: enough for two sessions to settle
+        # a question between them, not enough to answer each other forever.
+        self.DEFAULT_LLM_SESSION_MESSAGE_MAX_CONSECUTIVE: str = "5"
         self.DEFAULT_LLM_WEB_PAGE_TIMEOUT: str = "30000"
         self.DEFAULT_LLM_WEB_HTTP_TIMEOUT: str = "30000"
         self.DEFAULT_LLM_MODEL_FETCH_TIMEOUT: str = "5000"
@@ -254,6 +260,31 @@ class LLMLimitsMixin:
             "left to the live context of the next turn. A turn started by a "
             "wake-up can start another command, which wakes it again, so this "
             "is what stops a loop. 0 removes the limit."
+        ),
+    )
+
+    LLM_SESSION_MESSAGE_ENABLED = EnvField(
+        to_boolean,
+        serialize=on_off,
+        doc=(
+            "Let separate zrb chat sessions on this machine message each other: "
+            "the main agent gets ListSessions and SendMessageToSession, and a "
+            "terminal chat reads its inbox about once a second. A running turn "
+            "reads a message at its next model request; an idle session takes "
+            "a turn of its own. Off removes the tools and stops reading the "
+            "inbox; messages already sent wait there."
+        ),
+    )
+
+    LLM_SESSION_MESSAGE_MAX_CONSECUTIVE = EnvField(
+        int,
+        doc=(
+            "How many messages from other sessions may reach a session in a "
+            "row with no message from the user in between; later ones wait in "
+            "the inbox until the user writes. Each can start a turn whose reply "
+            "goes back to the sender and starts a turn there, so this is what "
+            "stops two sessions answering each other forever. 0 removes the "
+            "limit."
         ),
     )
 

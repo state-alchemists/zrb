@@ -13,8 +13,11 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
+from zrb.llm.capabilities.session_message.inbox_watcher import (
+    SessionInboxWatcher,
+)
 from zrb.llm.capabilities.snapshot.manager import GIT_MISSING_REASON
-from zrb.llm.contracts.shared.input_source import is_user_input
+from zrb.llm.contracts.shared.input_source import SESSION_INPUT, is_user_input
 from zrb.llm.presentation.ui.default.app.focus import invalidate_app
 from zrb.util.cli.style import stylize_muted, stylize_warning
 from zrb.util.exception import exception_summary
@@ -49,6 +52,7 @@ class UILifecycle:
     def __init__(self, ui: "UI") -> None:
         self._ui = ui
         self._init_snapshot_task: asyncio.Task | None = None
+        self._session_inbox_task: asyncio.Task | None = None
 
     async def cleanup_background_tasks(self):
         """Cancel and clean up all background tasks, after the hooks still
@@ -75,6 +79,10 @@ class UILifecycle:
         # still finishes, bounded by the snapshot's own git timeout.
         await self._cancel_and_discard(self._init_snapshot_task)
         self._init_snapshot_task = None
+        # Awaited, not only cancelled: its `finally` marks this chat's presence
+        # record ended, and a process that exits first leaves it looking live.
+        await self._cancel_and_discard(self._session_inbox_task)
+        self._session_inbox_task = None
         # Whatever is left — an async command's action, a message to a
         # sub-agent — is cancelled here too, since Ctrl+C and Ctrl+D exit the
         # app without passing through `on_exit`.
@@ -116,6 +124,11 @@ class UILifecycle:
 
         ui.refresh_task = ui.application.create_background_task(self._refresh_loop())
         self._track_background(ui.refresh_task)
+
+        self._session_inbox_task = ui.application.create_background_task(
+            create_session_inbox_watcher(ui).run()
+        )
+        self._track_background(self._session_inbox_task)
 
         try:
             ui.capture.start()
@@ -247,6 +260,21 @@ class UILifecycle:
                     await asyncio.sleep(idle_repaint_seconds())
             except RuntimeError:
                 break
+
+
+def create_session_inbox_watcher(ui: "UI") -> SessionInboxWatcher:
+    """The reader that hands other sessions' messages to *ui* (ADR-0091).
+
+    Messages go through `submit_message` like a background command's wake-up,
+    and the count it guards on is the queue's, which the user's next message
+    resets.
+    """
+    return SessionInboxWatcher(
+        get_session_name=lambda: ui.conversation_session_name,
+        deliver=lambda text: ui.submit_message(text, SESSION_INPUT),
+        count_unattended=lambda: ui.effective_message_queue.unattended_session_messages,
+        notify=lambda text: ui.append_to_output(stylize_muted(text)),
+    )
 
 
 async def _take_init_snapshot(snapshot_manager: "SnapshotManager", ui: "UI") -> None:

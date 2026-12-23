@@ -29,7 +29,9 @@ from zrb.llm.contracts.shared.ambient_state import input_provenance
 from zrb.llm.contracts.shared.input_source import (
     BACKGROUND_INPUT,
     KEYBOARD_INPUT,
+    SESSION_INPUT,
     InputProvenance,
+    is_unattended_input,
 )
 from zrb.llm.presentation.ui.any_ui import AnyUI
 from zrb.llm.presentation.ui.base.user_echo import (
@@ -131,6 +133,11 @@ class MessageQueue(asyncio.Queue):
         # a wake-up starts can start another command, which wakes it again; this
         # is what `submit_user_message_via_queue` counts to stop that loop.
         self.unattended_wakes: int = 0
+        # Messages from other sessions queued since the user last wrote; the
+        # inbox reader leaves the next one waiting once this reaches
+        # `LLM_SESSION_MESSAGE_MAX_CONSECUTIVE`, so two sessions cannot answer
+        # each other forever.
+        self.unattended_session_messages: int = 0
         # Signals `get_ready` when an entry arrives without popping it early.
         self._has_items = asyncio.Event()
 
@@ -371,10 +378,15 @@ def submit_user_message_via_queue(
             )
             return
         queue.unattended_wakes += 1
+    elif source == SESSION_INPUT:
+        # Another session's message: not the user moving on either. The inbox
+        # reader holds back the one over the limit, so it is counted, not cut.
+        queue.unattended_session_messages += 1
     else:
         if source is not None:
             # The user's own words: the next wake-up has a fresh allowance.
             queue.unattended_wakes = 0
+            queue.unattended_session_messages = 0
         _hush_speech()
     now = datetime.now()
     timestamp = now.strftime("%H:%M")
@@ -393,7 +405,13 @@ def submit_user_message_via_queue(
     previous = _merge_candidate(queue, now) if source == KEYBOARD_INPUT else None
     if previous is None:
         echo = emit_echo()
-        attachments = _collect_attachments(attachment_sources)
+        # Files the user staged with `/attach` belong to the user's next
+        # message: a wake-up or a peer's message arriving first leaves them.
+        attachments = (
+            []
+            if is_unattended_input(source)
+            else _collect_attachments(attachment_sources)
+        )
         entry = QueuedMessage(
             text=user_message,
             attachments=attachments,

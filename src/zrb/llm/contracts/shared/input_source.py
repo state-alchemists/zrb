@@ -49,6 +49,8 @@ KEYBOARD_INPUT = InputProvenance("keyboard")
 WEB_INPUT = InputProvenance("web")
 # Not the user's words: a background command reporting that it ended.
 BACKGROUND_INPUT = InputProvenance("background process")
+# Not the user's words: another zrb chat session writing to this one (ADR-0091).
+SESSION_INPUT = InputProvenance("another session")
 DICTATION_INPUT = InputProvenance(
     "microphone", modality="dictation", transcription=True
 )
@@ -63,12 +65,29 @@ def is_user_input(source: "InputProvenance | None") -> bool:
 
     Compared by channel, not by identity: a dictated turn carries the microphone's
     channel with that utterance's tone, length and barge-in filled in, so it is
-    never the constant itself. A sub-agent's message carries no provenance at all
-    and a background command's notice names itself; anything unrecognised counts
+    never the constant itself. A sub-agent's message carries no provenance at all,
+    and a background command's notice and another session's message name
+    themselves; anything unrecognised counts
     as not the user's, so a new source has to say where it comes from before it
     may speak for them.
     """
     return source is not None and source.channel in _USER_CHANNELS
+
+
+def is_unattended_input(source: "InputProvenance | None") -> bool:
+    """Whether *source* arrived with nobody typing it: a background command's
+    notice or another session's message.
+
+    Such a turn is not the user moving on: it is not recalled with Up Arrow,
+    does not hush the voice, and counts toward its own limit on turns in a row
+    without the user (`LLM_BACKGROUND_WAKE_MAX_CONSECUTIVE`,
+    `LLM_SESSION_MESSAGE_MAX_CONSECUTIVE`)."""
+    return source is not None and source.channel in _UNATTENDED_CHANNELS
+
+
+_UNATTENDED_CHANNELS = frozenset(
+    source.channel for source in (BACKGROUND_INPUT, SESSION_INPUT)
+)
 
 
 def _spoken(seconds: float) -> str:
