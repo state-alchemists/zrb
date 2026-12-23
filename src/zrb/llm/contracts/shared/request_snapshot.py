@@ -52,6 +52,7 @@ from zrb.llm.contracts.shared.usage_log import (
     current_component,
     current_conversation_name,
 )
+from zrb.util.string.name import get_conversation_key
 
 
 @dataclass(frozen=True)
@@ -253,7 +254,11 @@ def _note_prefix_change(
     so a part it cannot serialize costs the row its field and nothing else.
     """
     try:
-        key = (current_conversation_name(), current_component(), current_caller())
+        # The stable key, as `RequestRecord.session_key` files it: auto-naming
+        # renames a conversation after its first turn, and the raw name would
+        # make the next request look like the first of a new conversation.
+        conversation = get_conversation_key(current_conversation_name())
+        key = (conversation, current_component(), current_caller())
         return note_request(key, sign_request(messages, parameters))
     except (TypeError, ValueError, AttributeError):
         # A message or tool definition this module cannot serialize.

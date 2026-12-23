@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 from pydantic_ai import Agent
 
+import zrb.llm.contracts.shared.request_snapshot as snapshot
 from zrb.llm.contracts.shared.request_log.prefix_change import forget_requests
 from zrb.llm.contracts.shared.request_snapshot import RecordRequest
 
@@ -55,3 +56,23 @@ async def test_the_next_turn_under_new_instructions_reports_them(
     )
 
     assert recorder.prefix_changes == [{"instructions": True}]
+
+
+@pytest.mark.asyncio
+async def test_a_rename_keeps_the_conversation_it_compares_against(
+    openai_endpoint, monkeypatch
+):
+    endpoint = openai_endpoint([{"content": "one"}, {"content": "two"}])
+    agent = Agent(endpoint.model(), instructions="Be brief.", tools=[read_file])
+    monkeypatch.setattr(snapshot, "current_conversation_name", lambda: "bold-arch-1234")
+    result = await agent.run("Hi", capabilities=[RecordRequest()])
+
+    monkeypatch.setattr(
+        snapshot, "current_conversation_name", lambda: "bold-arch-1234-greetings"
+    )
+    recorder = RecordRequest()
+    await agent.run(
+        "Again", message_history=result.all_messages(), capabilities=[recorder]
+    )
+
+    assert recorder.prefix_changes == [{}]
