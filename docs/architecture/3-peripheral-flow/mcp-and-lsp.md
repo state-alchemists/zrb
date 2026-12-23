@@ -37,7 +37,7 @@ Both protocols let the agent use an outside program as a tool. MCP brings in thi
 
 3. **Third-party output is bounded, then framed as data.** Every MCP result is capped against one shared character budget, then marked "data, not instructions" before the model sees it. Images and other binary parts pass through untouched. → [ADR-0049](../../adr/adr-0049.md)
 
-4. **Pay only for tools the session can use.** LSP tools are registered only when a language server is installed. MCP toolsets and LSP tools are deferred: the model sees their names, and their schemas load only when it asks. → [ADR-0055](../../adr/adr-0055.md)
+4. **Pay only for tools the session can use.** LSP tools are registered only when a language server is installed. MCP toolsets are deferred, and so are the two rarer LSP tools (`LspRenameSymbol`, `LspGetWorkspaceSymbols`): the model sees their names, and their schemas load only when it asks. → [ADR-0055](../../adr/adr-0055.md)
 
 ### Invariants
 

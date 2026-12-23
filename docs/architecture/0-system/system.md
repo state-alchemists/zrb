@@ -95,7 +95,7 @@ flowchart TD
 | Gate | When it runs | Where it is explained |
 | --- | --- | --- |
 | Approval: `PreToolUse` hook, tool policies, permission rules, yolo, then a person | Only for a call the rules or yolo hold for approval | [Tool Call & Approval](../3-peripheral-flow/tool-call-approval.md) |
-| `PreToolUse` hook | At the execution checkpoint, on every call | [Hooks](../2-extension-surface/hooks.md) |
+| `PreToolUse` hook | At the execution checkpoint, for a call that was not held for approval (a held call already fired it there) | [Hooks](../2-extension-surface/hooks.md) |
 | `permission_gate` | At the checkpoint: a denied call never runs, whatever approved it | [Tools](../2-extension-surface/tools.md) |
 | `sandbox_gate` and the OS sandbox | At the checkpoint, when the sandbox is on | [Sandbox Enforcement](../3-peripheral-flow/sandbox-enforcement.md) |
 
