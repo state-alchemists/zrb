@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from pydantic_ai import Agent
     from pydantic_ai.models import Model
 
-    from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
+    from zrb.llm.contracts.shared.request_snapshot import ForkPoint
 
 
 #: Added to the refusal of a tool call a forked summarizer makes: the turn's
@@ -72,9 +72,9 @@ def create_message_summarizer_agent(
 
 
 def create_forked_summarizer_agent(
-    snapshot: "RequestSnapshot", model: "str | Model"
+    fork: "ForkPoint", model: "str | Model"
 ) -> "Agent[None, str]":
-    """A summarizer that continues *snapshot* instead of reading a quoted history.
+    """A summarizer that forks *fork* instead of reading a quoted history.
 
     It sends the conversation's own system prompt, tools and messages, so the
     provider reads them from its cache, and it has no system prompt
@@ -87,7 +87,7 @@ def create_forked_summarizer_agent(
     return create_agent(
         model=model,
         system_prompt="",
-        capabilities=[ForkRequest(snapshot, _FORKED_SUMMARY_REMINDER)],
+        capabilities=[ForkRequest(fork, _FORKED_SUMMARY_REMINDER)],
         resolve_model=False,
     )
 

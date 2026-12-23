@@ -83,6 +83,59 @@ class RequestSnapshot:
         return [*self.messages, self.response]
 
 
+@dataclass(frozen=True)
+class ForkPoint:
+    """What a fork sends before the side agent's own messages.
+
+    `messages` is the conversation the fork replays. The recorded request sent
+    its leading messages, so a cache serves them at cache price and only what
+    follows them is paid for.
+
+    Two shapes reach here. A history that continues a recorded request exactly
+    (`continuing`) replays the recorded conversation, with a call's answer when
+    the turn left one open. A history that has moved on (`after`) replays itself:
+    the recorded conversation is its prefix and the rest is what happened since,
+    so the summary describes the history as it stands rather than as it stood
+    when the request was sent.
+    """
+
+    snapshot: RequestSnapshot
+    messages: tuple[ModelMessage, ...]
+
+    @property
+    def shared(self) -> int:
+        """How many leading messages the recorded request sent, and a cache holds.
+
+        The recorded response is not among them: the model wrote it and no
+        request carried it, so the bytes a provider holds stop where the request
+        stopped.
+        """
+        return len(self.snapshot.messages)
+
+    @classmethod
+    def continuing(cls, snapshot: RequestSnapshot) -> "ForkPoint":
+        """The point that replays the recorded conversation."""
+        return cls(snapshot=snapshot, messages=tuple(snapshot.conversation))
+
+    @classmethod
+    def after(
+        cls, snapshot: RequestSnapshot, messages: Sequence[ModelMessage]
+    ) -> "ForkPoint":
+        """The point that replays a history beginning with the recorded conversation."""
+        return cls(snapshot=snapshot, messages=tuple(messages))
+
+    @property
+    def is_exact_continuation(self) -> bool:
+        """Whether what this replays is the recorded conversation, whole."""
+        return self.messages == tuple(self.snapshot.conversation)
+
+    def head(self) -> list[ModelMessage]:
+        """The messages to send before the side agent's own."""
+        if not self.is_exact_continuation:
+            return list(self.messages)
+        return [*self.messages, *_answer_open_calls(self.snapshot)]
+
+
 class RecordRequest(AbstractCapability[None]):
     """Keep the last request a run sent, for a fork to continue.
 
@@ -142,8 +195,9 @@ class ForkRequest(AbstractCapability[None]):
     guessed from the bill.
     """
 
-    def __init__(self, snapshot: RequestSnapshot, reminder: str = "") -> None:
-        self._snapshot = snapshot
+    def __init__(self, fork: "ForkPoint | RequestSnapshot", reminder: str = "") -> None:
+        # A plain snapshot keeps working: it forks the conversation it recorded.
+        self._fork = fork if isinstance(fork, ForkPoint) else ForkPoint.continuing(fork)
         self._reminder = reminder
 
     async def prepare_model_request(
@@ -151,14 +205,14 @@ class ForkRequest(AbstractCapability[None]):
         ctx: RunContext[None],
         request_context: ModelRequestContext,
     ) -> ModelRequestContext:
-        snapshot = self._snapshot
+        fork = self._fork
+        snapshot = fork.snapshot
         messages = [
-            *snapshot.conversation,
-            *_answer_open_calls(snapshot),
+            *fork.head(),
             *_with_reminder(request_context.messages, self._reminder),
         ]
         parameters = replace(snapshot.parameters, allow_text_output=True)
-        CFG.LOGGER.info(_describe_fork(snapshot, messages, parameters))
+        CFG.LOGGER.info(_describe_fork(fork, messages, parameters))
         return replace(
             request_context,
             messages=messages,
@@ -235,45 +289,85 @@ def find_request_for(messages: Sequence[ModelMessage]) -> RequestSnapshot | None
     return None
 
 
+def _shared_prefix_length(
+    conversation: Sequence[ModelMessage], messages: Sequence[ModelMessage]
+) -> int:
+    """How many leading messages the two hold in common."""
+    limit = min(len(conversation), len(messages))
+    index = 0
+    while index < limit and conversation[index] == messages[index]:
+        index += 1
+    return index
+
+
+def find_extended_request(messages: Sequence[ModelMessage]) -> "ForkPoint | None":
+    """The remembered request whose whole conversation *messages* begins with.
+
+    A compaction at a turn's start sees a history one message past the request it
+    wants to continue — the prompt that opened the turn — and `find_request_for`
+    refuses it, because a prompt is not a result. This asks what the cache needs
+    and the snapshot can answer: does this history begin with everything a
+    recorded request sent? A provider matches leading bytes, so that run is read
+    at cache price and what the history has added since is paid for.
+
+    The recorded conversation is required whole, not a shared beginning. The
+    snapshot lends the fork its instructions, tool definitions and settings, so
+    a partial match would lend them to a history that may belong to another
+    agent: a history merely opening with the same message as a sub-agent's would
+    be summarized under that sub-agent's instructions, and the provider would
+    miss the cache anyway. Containment is the identity available here — the same
+    run's next turn holds its whole previous conversation, and another run's
+    does not.
+
+    The newest request wins a tie. Two requests can hold the same conversation
+    with different parameters — a sub-agent and the turn that prompted it — and
+    the later one is the bytes the provider saw last, so it is both the snapshot
+    whose prefix is most likely still cached and the settings the run last used.
+
+    The fork replays the history itself rather than the recorded conversation, so
+    the summary still describes what happened. A history containing no recorded
+    conversation whole is not a continuation at all, and `None` comes back: the
+    history is quoted as text instead.
+    """
+    with _remembered_lock:
+        candidates = list(reversed(_remembered))
+    best: "ForkPoint | None" = None
+    for snapshot in candidates:
+        conversation = snapshot.conversation
+        if _shared_prefix_length(conversation, messages) != len(conversation):
+            continue
+        if best is None or len(conversation) > len(best.snapshot.conversation):
+            best = ForkPoint.after(snapshot, messages)
+    return best
+
+
 def describe_history_divergence(messages: Sequence[ModelMessage]) -> str:
     """Why no remembered request matched *messages*, for the log.
 
-    Names the newest remembered request and the first message where the history
-    stops equalling it, so a request that was recorded but rewritten since says
-    where, instead of reading like one that never existed.
+    Names the closest remembered request and how much of it this history still
+    begins with, so a request that was recorded but rewritten since reads as a
+    partial match instead of one that never existed. Every remembered request is
+    measured, not only the newest: sub-agents and hooks record into the same
+    registry, and the newest of them may share nothing with this history.
     """
     with _remembered_lock:
-        newest = _remembered[-1] if _remembered else None
-        recorded = len(_remembered)
-    if newest is None:
+        candidates = list(_remembered)
+    if not candidates:
         return "no request is recorded in this process"
-    conversation = newest.conversation
-    for index, (sent, held) in enumerate(zip(conversation, messages)):
-        if sent != held:
-            return (
-                f"the newest of {recorded} recorded requests "
-                f"({len(conversation)} messages) differs from this history "
-                f"({len(messages)} messages) at message {index}: "
-                f"{_kinds(sent)} against {_kinds(held)}"
-            )
+    measured = [
+        (_shared_prefix_length(snapshot.conversation, messages), snapshot)
+        for snapshot in candidates
+    ]
+    shared, closest = max(measured, key=lambda pair: pair[0])
     return (
-        f"the newest of {recorded} recorded requests "
-        f"({len(conversation)} messages) is not a prefix of this history "
-        f"({len(messages)} messages), or it adds more than tool results"
-    )
-
-
-def _kinds(message: ModelMessage) -> str:
-    return (
-        type(message).__name__
-        + "["
-        + ",".join(getattr(part, "part_kind", "?") for part in message.parts)
-        + "]"
+        f"the closest of {len(candidates)} recorded requests "
+        f"({len(closest.conversation)} messages) shares its first {shared} with "
+        f"this history ({len(messages)} messages)"
     )
 
 
 def _describe_fork(
-    snapshot: RequestSnapshot,
+    fork: ForkPoint,
     messages: Sequence[ModelMessage],
     parameters: ModelRequestParameters,
 ) -> str:
@@ -284,12 +378,13 @@ def _describe_fork(
     what the turn sent, and the miss belongs to the provider. Beside it sit the
     shapes the provider prices — instructions, tools, whether a text answer is
     allowed — and whether the recorded request still looks as it did when it was
-    recorded.
+    recorded. The messages a recorded request sent are the run the provider can
+    serve from cache; what follows them is what this call pays for.
     """
-    recorded = len(snapshot.conversation)
+    snapshot = fork.snapshot
     line = (
-        f"Fork: {len(messages)} messages ({recorded} recorded, "
-        f"{len(messages) - recorded} the side agent's), "
+        f"Fork: {len(messages)} messages ({fork.shared} sent by the recorded "
+        f"request, {len(messages) - fork.shared} past the cache), "
         f"turn digest {prompt_digest(snapshot.messages)}, "
         f"instructions {_instructions_shape(parameters)}, "
         f"function tools {len(parameters.function_tools)}, "
