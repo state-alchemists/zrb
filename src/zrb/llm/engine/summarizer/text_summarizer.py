@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from pydantic_ai import Agent
     from pydantic_ai.models import Model
 
-    from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
+    from zrb.llm.contracts.shared.request_snapshot import ForkPoint
     from zrb.llm.contracts.types import ModelMessage
 
 
@@ -62,16 +62,16 @@ async def summarize_text_plain(
 
 
 async def summarize_by_fork(
-    snapshot: "RequestSnapshot",
+    fork: "ForkPoint",
     model: "str | Model",
     spent: "UsageTotals | None" = None,
 ) -> str:
-    """One summary of the whole conversation, written by continuing its last request.
+    """One summary of the whole conversation, written by continuing its request.
 
     No chunks: the conversation is the request the model was last sent, so it
     already fits the model's window, and the provider reads it from its cache.
     """
-    agent = create_forked_summarizer_agent(snapshot, model)
+    agent = create_forked_summarizer_agent(fork, model)
     result = await _run_agent_with_retry(agent, forked_summary_task(), spent)
     return _as_text(getattr(result, "output", ""))
 

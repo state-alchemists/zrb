@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
     from pydantic_ai.models import Model
 
-    from zrb.llm.contracts.shared.request_snapshot import RequestSnapshot
+    from zrb.llm.contracts.shared.request_snapshot import ForkPoint
     from zrb.llm.contracts.types import ModelMessage
 else:
     ModelMessage = Any
@@ -240,11 +240,19 @@ def find_compaction_fork(
     messages: "list[ModelMessage]",
     verbatim_source: "list[ModelMessage] | None",
     model: "str | Model | None",
-) -> "RequestSnapshot | None":
-    """The conversation's last request when the summary can continue it, else None.
+) -> "ForkPoint | None":
+    """The recorded request this summary can read from the cache, else None.
 
-    It can when the request sent exactly this history and the summarizer runs
-    on *model*, the one it was sent to: a cache belongs to one model.
+    A request this history continues exactly is forked whole. A history that has
+    moved on — a compaction at a turn's start sees the prompt that opened the
+    turn, one message past the request — is forked from the longest beginning it
+    still shares with one: a provider matches leading bytes, so everything the
+    request sent is read at cache price and the history that follows it is sent
+    as it stands. Only a history beginning with no recorded request's first
+    message is quoted as text.
+
+    It can be forked at all when the summarizer runs on *model*, the one the
+    request was sent to: a cache belongs to one model.
 
     Which copy of the history the request sent depends on when its fat results
     were pruned. A result the last turn produced went out raw, because pruning
@@ -257,22 +265,28 @@ def find_compaction_fork(
     # lazy: heavy third-party — the snapshot registry loads pydantic-ai, which a
     # module imported at CLI start should not pay for.
     from zrb.llm.contracts.shared.request_snapshot import (
+        ForkPoint,
         describe_fork_mismatch,
         describe_history_divergence,
+        find_prefix_for,
         find_request_for,
     )
 
     snapshot = find_request_for(verbatim_source) if verbatim_source else None
     if snapshot is None:
         snapshot = find_request_for(messages)
-    if snapshot is None:
+    if snapshot is not None:
+        point = ForkPoint.continuing(snapshot)
+    else:
+        point = find_prefix_for(messages)
+    if point is None:
         CFG.LOGGER.warning(
             "Compaction cannot fork a request, so the summary is written from "
             "the quoted history: %s.",
-            describe_history_divergence(verbatim_source or messages),
+            describe_history_divergence(messages),
         )
         return None
-    mismatch = describe_fork_mismatch(snapshot, model)
+    mismatch = describe_fork_mismatch(point.snapshot, model)
     if mismatch is not None:
         CFG.LOGGER.warning(
             "Compaction cannot fork a request, so the summary is written from "
@@ -280,7 +294,7 @@ def find_compaction_fork(
             mismatch,
         )
         return None
-    return snapshot
+    return point
 
 
 def warn_forced_compaction(command: str, messages: int) -> None:

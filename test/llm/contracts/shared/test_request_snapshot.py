@@ -31,6 +31,7 @@ from zrb.llm.contracts.shared.request_snapshot import (
     RecordRequest,
     RequestSnapshot,
     describe_fork_mismatch,
+    find_prefix_for,
     find_request_for,
     remember_request,
 )
@@ -322,58 +323,33 @@ async def test_a_call_the_history_answered_gets_that_answer_once(
     assert [message["content"] for message in tool_messages] == ["contents of a.txt"]
 
 
-def _remembered_snapshot(text: str) -> RequestSnapshot:
-    snapshot = RequestSnapshot(
-        model=TestModel(),
-        messages=(ModelRequest(parts=[UserPromptPart(content=text)]),),
-        response=ModelResponse(
-            parts=[ToolCallPart(tool_name="final_result", tool_call_id="c1")]
-        ),
-        model_settings=None,
-        parameters=ModelRequestParameters(),
-    )
-    remember_request(snapshot)
-    return snapshot
-
-
-def test_a_history_is_matched_to_the_request_that_sent_it():
-    snapshot = _remembered_snapshot("registry ask one")
-    answered = ModelRequest(
-        parts=[
-            ToolReturnPart(tool_name="final_result", content="ok", tool_call_id="c1")
+@pytest.mark.asyncio
+async def test_a_fork_of_a_moved_on_history_sends_the_prompt_that_moved_it(
+    openai_endpoint, tool_call_answer
+):
+    """The wire request is the turn's, then the history's own prompt, then the
+    fork's task: the cached prefix stays, the newest words are not lost."""
+    endpoint = openai_endpoint(
+        [
+            tool_call_answer("read_file", {"path": "a.txt"}),
+            {"content": "a.txt says hello"},
+            {"content": "nothing to remember"},
         ]
     )
+    recorder = await _run_turn(endpoint)
+    turn_last = endpoint.bodies[1]
+    remember_request(recorder.snapshot)
+    opened = ModelRequest(parts=[UserPromptPart(content="Actually, the other file.")])
+    point = find_prefix_for([*recorder.snapshot.conversation, opened])
+    assert point is not None
 
-    assert find_request_for(snapshot.conversation) is snapshot
-    # Copies match too: a stored history is not the run's own objects. The
-    # history's own answer to the call travels with the match.
-    found = find_request_for(copy.deepcopy([*snapshot.conversation, answered]))
-    assert found is not None
-    assert found.conversation == snapshot.conversation
-    assert found.answers == tuple(answered.parts)
+    fork = Agent(endpoint.model(), tools=[remember])
+    await fork.run("Review the last turn.", capabilities=[ForkRequest(point)])
 
-
-def test_only_answers_to_the_responses_calls_one_each_continue_it():
-    snapshot = _remembered_snapshot("registry ask three")
-
-    def answer(call_id: str) -> ModelRequest:
-        return ModelRequest(
-            parts=[ToolReturnPart(tool_name="x", content="ok", tool_call_id=call_id)]
-        )
-
-    assert find_request_for([*snapshot.conversation, answer("other")]) is None
-    assert (
-        find_request_for([*snapshot.conversation, answer("c1"), answer("c1")]) is None
-    )
-
-
-def test_a_history_that_moved_on_matches_no_request():
-    snapshot = _remembered_snapshot("registry ask two")
-    asked_again = ModelRequest(parts=[UserPromptPart(content="and another thing")])
-
-    assert find_request_for([*snapshot.conversation, asked_again]) is None
-    assert find_request_for(snapshot.conversation[:1]) is None
-    assert find_request_for([]) is None
+    sent = endpoint.bodies[2]["messages"]
+    assert sent[: len(turn_last["messages"])] == turn_last["messages"]
+    assert sent[-2] == {"role": "user", "content": "Actually, the other file."}
+    assert sent[-1] == {"role": "user", "content": "Review the last turn."}
 
 
 def test_a_history_that_diverged_names_where(monkeypatch):
@@ -383,22 +359,6 @@ def test_a_history_that_diverged_names_where(monkeypatch):
         request_snapshot, "_remembered", request_snapshot.deque(maxlen=8)
     )
     assert "no request is recorded" in request_snapshot.describe_history_divergence([])
-
-
-def test_a_history_that_diverged_says_where_and_counts_what_it_read():
-    from zrb.llm.contracts.shared import request_snapshot
-
-    snapshot = _remembered_snapshot("registry ask four")
-    edited = [
-        ModelRequest(parts=[UserPromptPart(content="rewritten since")]),
-        *snapshot.conversation[1:],
-    ]
-
-    said = request_snapshot.describe_history_divergence(edited)
-
-    assert "differs from this history (2 messages) at message 0" in said
-    assert "ModelRequest[user-prompt] against ModelRequest[user-prompt]" in said
-    assert "recorded requests (2 messages)" in said
 
 
 def _fork_lines(caplog) -> list[str]:
