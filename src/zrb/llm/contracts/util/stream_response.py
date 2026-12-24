@@ -226,7 +226,7 @@ class StreamEventHandler:
 
         if isinstance(event.delta, TextPartDelta):
             self._text.stream(
-                self._shown(event.delta.content_delta or ""),
+                self._strip_spoken_markers(event.delta.content_delta or ""),
                 preserve_leading_newline=False,
             )
             self._was_tool_call_delta = False
@@ -339,7 +339,7 @@ class StreamEventHandler:
             marker = "💬 "
         else:
             marker = ""
-        content = self._shown(content)
+        content = self._strip_spoken_markers(content)
         if content or marker:
             self._text.stream(
                 f"{self._event_prefix}{marker}{content}",
@@ -488,7 +488,7 @@ class StreamEventHandler:
         if shown and self._text.is_open:
             self._text.stream(shown, preserve_leading_newline=False)
 
-    def _shown(self, content: str) -> str:
+    def _strip_spoken_markers(self, content: str) -> str:
         """*content* as the screen shows it: without the `<spoken>` markers,
         which belong to the ear alone."""
         return self._spoken.feed(content)[0]
