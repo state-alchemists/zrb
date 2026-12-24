@@ -153,7 +153,7 @@ def summarize(
     surfaced: dict[str, str] = {}
     cited: set[str] = set()
     for entry in _read_entries():
-        if not _entry_counts(entry, since, session):
+        if not _is_counted(entry, since, session):
             continue
         if isinstance(entry.get("cited"), list):
             cited.update(item for item in entry["cited"] if isinstance(item, str))
@@ -166,7 +166,7 @@ def summarize(
     return _summary_of(surfaced, cited)
 
 
-def _entry_counts(entry: dict, since: date, session: str | None) -> bool:
+def _is_counted(entry: dict, since: date, session: str | None) -> bool:
     """Whether a line is inside the window and inside the conversation asked for."""
     if session is not None and entry.get("session") != session:
         return False

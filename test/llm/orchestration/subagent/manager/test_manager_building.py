@@ -102,7 +102,7 @@ def test_sub_agent_manager_inherits_journal_index():
     journal_block = "<journal-index>\nProject Hub\n</journal-index>"
     with (
         patch(
-            "zrb.llm.orchestration.subagent.building.render_carried_context",
+            "zrb.llm.orchestration.subagent.building.render_inherited_context",
             return_value=journal_block,
         ),
         patch("zrb.llm.orchestration.subagent.building.create_agent") as mock_create,
