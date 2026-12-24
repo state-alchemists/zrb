@@ -162,33 +162,12 @@ class LSPServerOperations:
         # Read after the sync so a publish for an older version is rejected.
         expected_version = self._versions.get(uri)
 
-        deadline = asyncio.get_event_loop().time() + wait_for_publish
-        while True:
-            entry = self._diagnostics.get(uri)
-            if entry is not None:
-                published_version, diagnostics = entry
-                if (
-                    published_version is None
-                    or expected_version is None
-                    or published_version >= expected_version
-                ):
-                    return diagnostics
-            if asyncio.get_event_loop().time() >= deadline:
-                break
-            await asyncio.sleep(0.05)
-
-        request = JSONRPCMessage.create_request(
-            "textDocument/diagnostic",
-            {"textDocument": {"uri": uri}},
-            self._next_id(),
+        published = await self._wait_for_published_diagnostics(
+            uri, expected_version, wait_for_publish
         )
-        try:
-            result = await self._send_request_raw(request)
-            if result and "items" in result:
-                return result["items"]
-            return result if isinstance(result, list) else None
-        except LSPServerError:
-            return None
+        if published is not None:
+            return published
+        return await self._pull_diagnostics(uri)
 
     async def document_symbols(self, file_path: str) -> list[dict] | None:
         """Get all symbols in a document."""
@@ -250,20 +229,8 @@ class LSPServerOperations:
             return None
         await self._ensure_open(file_path)
 
-        try:
-            prepare_request = JSONRPCMessage.create_request(
-                "textDocument/prepareRename",
-                {
-                    "textDocument": {"uri": self.path_to_uri(file_path)},
-                    "position": {"line": line, "character": character},
-                },
-                self._next_id(),
-            )
-            prepare_result = await self._send_request_raw(prepare_request)
-            if prepare_result is None:
-                return None  # Rename not possible at this position
-        except LSPServerError:
-            pass  # Server doesn't support prepareRename, continue anyway
+        if not await self._is_rename_possible(file_path, line, character):
+            return None
 
         request = JSONRPCMessage.create_request(
             "textDocument/rename",
@@ -283,6 +250,54 @@ class LSPServerOperations:
             applied = self._has_applied_workspace_edit(workspace_edit)
             return {**workspace_edit, "applied": applied}
         return None
+
+    async def _wait_for_published_diagnostics(
+        self, uri: str, expected_version: int | None, timeout: float
+    ) -> list[dict] | None:
+        deadline = asyncio.get_event_loop().time() + timeout
+        while True:
+            entry = self._diagnostics.get(uri)
+            if entry is not None:
+                published_version, diagnostics = entry
+                if (
+                    published_version is None
+                    or expected_version is None
+                    or published_version >= expected_version
+                ):
+                    return diagnostics
+            if asyncio.get_event_loop().time() >= deadline:
+                return None
+            await asyncio.sleep(0.05)
+
+    async def _pull_diagnostics(self, uri: str) -> list[dict] | None:
+        request = JSONRPCMessage.create_request(
+            "textDocument/diagnostic",
+            {"textDocument": {"uri": uri}},
+            self._next_id(),
+        )
+        try:
+            result = await self._send_request_raw(request)
+            if result and "items" in result:
+                return result["items"]
+            return result if isinstance(result, list) else None
+        except LSPServerError:
+            return None
+
+    async def _is_rename_possible(
+        self, file_path: str, line: int, character: int
+    ) -> bool:
+        request = JSONRPCMessage.create_request(
+            "textDocument/prepareRename",
+            {
+                "textDocument": {"uri": self.path_to_uri(file_path)},
+                "position": {"line": line, "character": character},
+            },
+            self._next_id(),
+        )
+        try:
+            return await self._send_request_raw(request) is not None
+        except LSPServerError:
+            return True  # Server doesn't support prepareRename, continue anyway
 
     async def _close_excess_open_files(self) -> None:
         """Send ``didClose`` for the longest-open documents beyond the cap.
