@@ -7,9 +7,14 @@ from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.memory import render, store
-from zrb.llm.contracts.memory.model import (KIND_DIARY, KIND_LOOP, Fact,
-                                            body_limit, compact_at,
-                                            digest_body)
+from zrb.llm.contracts.memory.model import (
+    KIND_DIARY,
+    KIND_LOOP,
+    Fact,
+    body_limit,
+    compact_at,
+    digest_body,
+)
 
 if TYPE_CHECKING:
     from zrb.llm.capabilities.hook.contracts.interface import HookContext

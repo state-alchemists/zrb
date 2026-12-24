@@ -5,8 +5,12 @@ from typing import TYPE_CHECKING
 
 from zrb.llm.capabilities.hook.contracts.interface import HookResult
 from zrb.llm.contracts.shared.ambient_state import get_current_tool_session
-from zrb.llm.contracts.shared.goal_store import (GOAL_TOOL_NAMES, Goal,
-                                                 goal_manager, goal_text_line)
+from zrb.llm.contracts.shared.goal_store import (
+    GOAL_TOOL_NAMES,
+    Goal,
+    goal_manager,
+    goal_text_line,
+)
 
 if TYPE_CHECKING:
     from zrb.llm.contracts.types import ToolCallPart

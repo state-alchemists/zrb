@@ -18,18 +18,16 @@ from collections import OrderedDict
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
-from zrb.llm.capabilities.hook.agent_hook_registry import \
-    get_agent_hook_builder
-from zrb.llm.capabilities.hook.builtin.finish_nudge_goal import \
-    block_for_open_goal
-from zrb.llm.capabilities.hook.builtin.finish_nudge_request import \
-    create_judge_request
+from zrb.llm.capabilities.hook.agent_hook_registry import get_agent_hook_builder
+from zrb.llm.capabilities.hook.builtin.finish_nudge_goal import block_for_open_goal
+from zrb.llm.capabilities.hook.builtin.finish_nudge_request import create_judge_request
 from zrb.llm.capabilities.hook.builtin.finish_nudge_verdict import read_verdict
-from zrb.llm.capabilities.hook.contracts.interface import (HookCallable,
-                                                           HookContext,
-                                                           HookResult)
-from zrb.llm.capabilities.hook.contracts.schema import (AgentHookConfig,
-                                                        HookConfig)
+from zrb.llm.capabilities.hook.contracts.interface import (
+    HookCallable,
+    HookContext,
+    HookResult,
+)
+from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig, HookConfig
 from zrb.llm.capabilities.hook.contracts.types import HookEvent, HookType
 from zrb.llm.capabilities.sandbox.policy import resolved_writable_roots
 from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy

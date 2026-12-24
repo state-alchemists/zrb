@@ -74,6 +74,16 @@ _SALIENT_ARG_KEYS = PATH_ARG_KEYS + (
     "agent_name",
 )
 
+# An unrecognized argument key still reads as a path when its name names one
+# (`unknownPath`, `filePathh`, a plugin's `sourcePath`) and its value is shaped
+# like a path. The key name is required: prose arguments (`purpose`,
+# `new_text`) contain slashes too, and treating those as paths would fail every
+# deny rule closed on an ordinary edit.
+_PATH_LIKE_KEY = re.compile(
+    r"path|file|dir|folder|root|src|source|dst|dest|target|worktree"
+)
+_PATH_LIKE_VALUE = re.compile(r"[\\/]|^[~.]")
+
 
 @dataclass(frozen=True)
 class Rule:
@@ -126,125 +136,6 @@ class PermissionPolicy:
         return None
 
 
-# An unrecognized argument key still reads as a path when its name names one
-# (`unknownPath`, `filePathh`, a plugin's `sourcePath`) and its value is shaped
-# like a path. The key name is required: prose arguments (`purpose`,
-# `new_text`) contain slashes too, and treating those as paths would fail every
-# deny rule closed on an ordinary edit.
-_PATH_LIKE_KEY = re.compile(
-    r"path|file|dir|folder|root|src|source|dst|dest|target|worktree"
-)
-_PATH_LIKE_VALUE = re.compile(r"[\\/]|^[~.]")
-
-
-# What the ``permissions=`` task argument accepts; see ``resolve_policy``.
-PermissionPolicyInput = PermissionPolicy | str | Sequence[Rule | dict] | None
-
-
-def resolve_policy(raw: "PermissionPolicyInput") -> "PermissionPolicy | None":
-    """Build a policy from user config.
-
-    Accepts ``None``/empty (→ ``None``, nothing constrained), a ``PermissionPolicy``,
-    a shorthand ``"allow"``/``"ask"``/``"deny"``, a ``"key:action"`` list string
-    (e.g. ``"edit:deny,Shell:ask,*:allow"``), or a list of dicts/``Rule``s.
-    """
-    if raw is None or raw == "":
-        return None
-    if isinstance(raw, PermissionPolicy):
-        return raw
-    if isinstance(raw, str):
-        return _policy_from_str(raw)
-    if isinstance(raw, (list, tuple)):
-        return _policy_from_items(raw)
-    return None
-
-
-def _warn_unjudged_deny(tool_name: str, arg_pattern: str, args: dict) -> None:
-    """Say why a deny rule denied a call it could not evaluate.
-
-    Only the argument *names* are logged, never the values: the policy log
-    carries no call content (see ``observability.py``).
-    """
-    CFG.LOGGER.warning(
-        f"permission: denying '{tool_name}' because the deny rule's arg_pattern "
-        f"'{arg_pattern}' could not judge the call's arguments (keys: "
-        f"{sorted(args)}); failing closed rather than allowing a call it could "
-        f"not judge"
-    )
-
-
-def _is_key_matching(key: str, tool_name: str, capability: Capability) -> bool:
-    if key == "*":
-        return True
-    if key == tool_name:
-        return True
-    cap_value = getattr(capability, "value", capability)
-    return key == cap_value
-
-
-def _has_unrecognized_path_arg(args: dict) -> bool:
-    """Whether an unknown key carries a path the deny rule could have meant.
-
-    `_arg_matches` only sees salient keys, so an unrecognized spelling of a
-    path argument can slip past a rule while a recognized non-path argument
-    (`command`) makes the call look judged.
-    """
-    for key, value in args.items():
-        if key in _SALIENT_ARG_KEYS or not isinstance(value, str):
-            continue
-        if _PATH_LIKE_KEY.search(key.lower()) and _PATH_LIKE_VALUE.search(value):
-            return True
-    return False
-
-
-def _arg_matches(pattern: str, args: dict) -> tuple[bool, bool]:
-    """Return ``(matched, judged)`` for *pattern* against the call's arguments.
-
-    ``judged`` is False when no salient argument carried a string, or when an
-    unrecognized path-shaped key carries a path-like string: the pattern could
-    neither match nor be ruled out, because the call's path argument is spelled
-    in a way this list does not know.
-    """
-    judged = False
-    for key in _SALIENT_ARG_KEYS:
-        value = args.get(key)
-        if not isinstance(value, str):
-            continue
-        judged = True
-        if fnmatch(value, pattern):
-            return True, True
-    if _has_unrecognized_path_arg(args):
-        return False, False
-    return False, judged
-
-
-def _policy_from_str(raw: str) -> "PermissionPolicy | None":
-    """A bare `allow`/`ask`/`deny`, or a `key:action` list."""
-    shorthand = raw.strip().lower()
-    if shorthand in (ALLOW, ASK, DENY):
-        return PermissionPolicy((Rule("*", shorthand),))
-    rules: list[Rule] = []
-    for part in re.split(r"[;,]", raw):
-        part = part.strip()
-        if not part or ":" not in part:
-            continue
-        key, action = part.split(":", 1)
-        rules.append(Rule(key.strip(), action.strip().lower()))
-    return PermissionPolicy(tuple(rules)) if rules else None
-
-
-def _policy_from_items(raw: "list | tuple") -> "PermissionPolicy | None":
-    """A sequence of `Rule`s, dicts, or a mix. Anything else is skipped."""
-    rules: list[Rule] = []
-    for item in raw:
-        if isinstance(item, Rule):
-            rules.append(item)
-        elif isinstance(item, dict):
-            key = item.get("key") or item.get("capability_or_tool") or "*"
-            rules.append(Rule(key, item.get("action", ASK), item.get("arg_pattern")))
-    return PermissionPolicy(tuple(rules)) if rules else None
-
-
 @dataclass(frozen=True)
 class StrictestPermissionPolicy(PermissionPolicy):
     """Several policies read as one: the strictest decision wins (DENY > ASK > ALLOW).
@@ -282,3 +173,111 @@ PLAN_MODE_POLICY = PermissionPolicy(
         Rule("*", DENY),
     )
 )
+
+
+# What the ``permissions=`` task argument accepts; see ``resolve_policy``.
+PermissionPolicyInput = PermissionPolicy | str | Sequence[Rule | dict] | None
+
+
+def resolve_policy(raw: "PermissionPolicyInput") -> "PermissionPolicy | None":
+    """Build a policy from user config.
+
+    Accepts ``None``/empty (→ ``None``, nothing constrained), a ``PermissionPolicy``,
+    a shorthand ``"allow"``/``"ask"``/``"deny"``, a ``"key:action"`` list string
+    (e.g. ``"edit:deny,Shell:ask,*:allow"``), or a list of dicts/``Rule``s.
+    """
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, PermissionPolicy):
+        return raw
+    if isinstance(raw, str):
+        return _policy_from_str(raw)
+    if isinstance(raw, (list, tuple)):
+        return _policy_from_items(raw)
+    return None
+
+
+def _is_key_matching(key: str, tool_name: str, capability: Capability) -> bool:
+    if key == "*":
+        return True
+    if key == tool_name:
+        return True
+    cap_value = getattr(capability, "value", capability)
+    return key == cap_value
+
+
+def _arg_matches(pattern: str, args: dict) -> tuple[bool, bool]:
+    """Return ``(matched, judged)`` for *pattern* against the call's arguments.
+
+    ``judged`` is False when no salient argument carried a string, or when an
+    unrecognized path-shaped key carries a path-like string: the pattern could
+    neither match nor be ruled out, because the call's path argument is spelled
+    in a way this list does not know.
+    """
+    judged = False
+    for key in _SALIENT_ARG_KEYS:
+        value = args.get(key)
+        if not isinstance(value, str):
+            continue
+        judged = True
+        if fnmatch(value, pattern):
+            return True, True
+    if _has_unrecognized_path_arg(args):
+        return False, False
+    return False, judged
+
+
+def _has_unrecognized_path_arg(args: dict) -> bool:
+    """Whether an unknown key carries a path the deny rule could have meant.
+
+    `_arg_matches` only sees salient keys, so an unrecognized spelling of a
+    path argument can slip past a rule while a recognized non-path argument
+    (`command`) makes the call look judged.
+    """
+    for key, value in args.items():
+        if key in _SALIENT_ARG_KEYS or not isinstance(value, str):
+            continue
+        if _PATH_LIKE_KEY.search(key.lower()) and _PATH_LIKE_VALUE.search(value):
+            return True
+    return False
+
+
+def _warn_unjudged_deny(tool_name: str, arg_pattern: str, args: dict) -> None:
+    """Say why a deny rule denied a call it could not evaluate.
+
+    Only the argument *names* are logged, never the values: the policy log
+    carries no call content (see ``observability.py``).
+    """
+    CFG.LOGGER.warning(
+        f"permission: denying '{tool_name}' because the deny rule's arg_pattern "
+        f"'{arg_pattern}' could not judge the call's arguments (keys: "
+        f"{sorted(args)}); failing closed rather than allowing a call it could "
+        f"not judge"
+    )
+
+
+def _policy_from_str(raw: str) -> "PermissionPolicy | None":
+    """A bare `allow`/`ask`/`deny`, or a `key:action` list."""
+    shorthand = raw.strip().lower()
+    if shorthand in (ALLOW, ASK, DENY):
+        return PermissionPolicy((Rule("*", shorthand),))
+    rules: list[Rule] = []
+    for part in re.split(r"[;,]", raw):
+        part = part.strip()
+        if not part or ":" not in part:
+            continue
+        key, action = part.split(":", 1)
+        rules.append(Rule(key.strip(), action.strip().lower()))
+    return PermissionPolicy(tuple(rules)) if rules else None
+
+
+def _policy_from_items(raw: "list | tuple") -> "PermissionPolicy | None":
+    """A sequence of `Rule`s, dicts, or a mix. Anything else is skipped."""
+    rules: list[Rule] = []
+    for item in raw:
+        if isinstance(item, Rule):
+            rules.append(item)
+        elif isinstance(item, dict):
+            key = item.get("key") or item.get("capability_or_tool") or "*"
+            rules.append(Rule(key, item.get("action", ASK), item.get("arg_pattern")))
+    return PermissionPolicy(tuple(rules)) if rules else None

@@ -2,8 +2,7 @@
 
 import re
 
-from zrb.llm.capabilities.hook.builtin.finish_nudge_goal import \
-    describe_goal_for_judge
+from zrb.llm.capabilities.hook.builtin.finish_nudge_goal import describe_goal_for_judge
 
 # A user-prompt part the system wrote: zrb's own `[SYSTEM ...]` markers, and the
 # sensing plugins' `[nudge 12:00, not typed by the user]`.
@@ -68,7 +67,9 @@ def _split_last_request_texts(turn: object) -> tuple[list[str], list[str]]:
     when the user had said something else.
     """
     from zrb.llm.contracts.types import (  # lazy: zrb internal (heavy via transitive)
-        ModelRequest, UserPromptPart)
+        ModelRequest,
+        UserPromptPart,
+    )
 
     if not isinstance(turn, (list, tuple)):
         return [], []

@@ -22,32 +22,46 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
-from zrb.llm.capabilities.hook.builtin.registration import \
-    register_callable_hook
+from zrb.llm.capabilities.hook.builtin.registration import register_callable_hook
 from zrb.llm.capabilities.hook.contracts.interface import HookResult
-from zrb.llm.capabilities.hook.contracts.schema import (AgentHookConfig,
-                                                        HookConfig,
-                                                        MatcherConfig)
-from zrb.llm.capabilities.hook.contracts.types import (HookEvent, HookType,
-                                                       MatcherOperator)
-from zrb.llm.capabilities.hook.hook_setting import (resolve_hook_model,
-                                                    resolve_hook_thinking)
-from zrb.llm.contracts.config.model_resolver import \
-    resolve_configured_small_model
+from zrb.llm.capabilities.hook.contracts.schema import (
+    AgentHookConfig,
+    HookConfig,
+    MatcherConfig,
+)
+from zrb.llm.capabilities.hook.contracts.types import (
+    HookEvent,
+    HookType,
+    MatcherOperator,
+)
+from zrb.llm.capabilities.hook.hook_setting import (
+    resolve_hook_model,
+    resolve_hook_thinking,
+)
+from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
 from zrb.llm.contracts.memory import store
-from zrb.llm.contracts.memory.model import (MAX_CLAIM_CHARS, Diary, WeekNote,
-                                            injection_reason, iso_week,
-                                            week_span)
+from zrb.llm.contracts.memory.model import (
+    MAX_CLAIM_CHARS,
+    Diary,
+    WeekNote,
+    injection_reason,
+    iso_week,
+    week_span,
+)
 from zrb.llm.contracts.shared.agent_runner import create_agent
 from zrb.llm.contracts.shared.prompt_text import get_prompt
-from zrb.llm.contracts.shared.request_log import (REASON_MEMORY_WEEK,
-                                                  record_standalone_requests)
-from zrb.llm.contracts.shared.usage_log import (COMPONENT_HOOK, get_elapsed_ms,
-                                                record_agent_usage)
+from zrb.llm.contracts.shared.request_log import (
+    REASON_MEMORY_WEEK,
+    record_standalone_requests,
+)
+from zrb.llm.contracts.shared.usage_log import (
+    COMPONENT_HOOK,
+    get_elapsed_ms,
+    record_agent_usage,
+)
 
 if TYPE_CHECKING:
-    from zrb.llm.capabilities.hook.contracts.interface import (HookCallable,
-                                                               HookContext)
+    from zrb.llm.capabilities.hook.contracts.interface import HookCallable, HookContext
     from zrb.llm.capabilities.hook.manager import HookManager
 
 WEEK_NAME = "memory-week"
