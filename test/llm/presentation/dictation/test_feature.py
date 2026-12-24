@@ -416,9 +416,10 @@ async def test_a_recording_cancelled_before_it_starts_can_be_started_again(
     await asyncio.gather(*ui.background_tasks)
 
 
-def test_the_mode_follows_the_hands_free_command():
+def test_the_mode_follows_the_hands_free_command(monkeypatch):
     """A page holding the microphone reads this to know whether to listen on
     its own or wait for a tap."""
+    _fake_listen(monkeypatch)
     with _as_session("mode-follows"):
         session = _session(hands_free_commands=["/handsfree"])
         assert get_dictation_mode() == PUSH_TO_TALK
@@ -434,7 +435,8 @@ def test_a_session_started_hands_free_says_so():
         assert get_dictation_mode() == HANDS_FREE
 
 
-def test_each_chat_session_has_its_own_mode():
+def test_each_chat_session_has_its_own_mode(monkeypatch):
+    _fake_listen(monkeypatch)
     with _as_session("first-mode"):
         first = _session()
         first.toggle_hands_free({}, None)
