@@ -6,8 +6,8 @@ from zrb.config.config import Config
 @pytest.mark.parametrize(
     "preset, speech, mode, barge_in",
     [
-        ("off", False, "ptt", False),
-        ("speak", True, "ptt", False),
+        ("off", False, "on_demand", False),
+        ("speak", True, "on_demand", False),
         ("turns", True, "hands_free", False),
         ("conversation", True, "hands_free", True),
     ],

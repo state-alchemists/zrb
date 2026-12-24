@@ -1,6 +1,6 @@
 """Dictation config mixin: speech-to-text input for `enable_dictation`.
 
-Two modes. ``ptt``: the dictation command starts recording, and the same
+Two modes. ``on_demand``: the dictation command starts recording, and the same
 command or a pause stops it; the transcript is submitted as typed words are.
 ``hands_free``: the microphone stays open and every utterance is submitted as
 a turn, or answers a pending approval or question. With wake words set, only
@@ -24,7 +24,7 @@ class LLMDictationMixin:
     ENV_PREFIX: str
 
     def __init__(self):
-        self.DEFAULT_LLM_DICTATION_MODE: str = "ptt"
+        self.DEFAULT_LLM_DICTATION_MODE: str = "on_demand"
         self.DEFAULT_LLM_DICTATION_COMMANDS: str = "/voice, /v"
         self.DEFAULT_LLM_DICTATION_HANDS_FREE_COMMANDS: str = "/handsfree"
         self.DEFAULT_LLM_DICTATION_BACKEND: str = "vosk"
@@ -102,8 +102,9 @@ class LLMDictationMixin:
         str,
         default_factory=lambda c: get_voice_default(c, "LLM_DICTATION_MODE"),
         doc=(
-            "Mode a session starts in: 'ptt' (push-to-talk via the dictation "
-            "command) or 'hands_free' (always listening). Default: ptt, or as "
+            "Mode a session starts in: 'on_demand' (recording when the dictation "
+            "command asks) or 'hands_free' (always listening). Default: "
+            "on_demand, or as "
             "{ENV_PREFIX}_LLM_VOICE sets it."
         ),
     )
@@ -112,7 +113,7 @@ class LLMDictationMixin:
         comma_list,
         serialize=comma_join,
         doc=(
-            "Comma-separated command aliases that start and stop a push-to-talk "
+            "Comma-separated command aliases that start and stop an on-demand "
             "recording."
         ),
     )
@@ -662,7 +663,7 @@ class LLMDictationMixin:
         doc=(
             "With the 'vosk' backend, the lowest average word confidence (0-1) "
             "a hands-free transcript may have and still reach the model; vosk "
-            "scores the words it makes out of noise low. Push-to-talk keeps "
+            "scores the words it makes out of noise low. On-demand keeps "
             "every word. 0 uses no confidence floor. Default: 0."
         ),
     )

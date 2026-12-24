@@ -108,7 +108,7 @@ def test_hands_free_command_switches_the_mode(monkeypatch):
 
 def test_mode_sets_where_a_session_starts():
     assert _session(mode="hands_free").is_hands_free
-    assert not _session(mode="ptt").is_hands_free
+    assert not _session(mode="on_demand").is_hands_free
 
 
 @pytest.mark.asyncio

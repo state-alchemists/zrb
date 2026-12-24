@@ -210,8 +210,8 @@ class BaseUICommands:
         command, and `/yolo`, `/sandbox` and `/judge` loosen the checks on one.
         `/compress` is not listed because it already works: it is read from the
         turn's own text, not from this table. A custom command joins the list by
-        saying `can_run_from_remote` — dictation's push-to-talk does, so a page
-        that holds the microphone can start the recording it feeds.
+        saying `can_run_from_remote` — dictation's recording command does, so a
+        page that holds the microphone can start the recording it feeds.
 
         Returns whether the line was taken; a line that is anything but exactly
         a listed command is left for the caller to send as a message.

@@ -83,7 +83,7 @@ ZRB_LLM_VOICE=turns zrb llm chat
 
 Speech is enabled and dictation stays hands-free, but the microphone is deaf while zrb is speaking.
 
-### Push-to-talk with spoken replies
+### On-demand with spoken replies
 
 Use `speak` when you want replies read aloud but prefer to start each recording explicitly with `/voice`:
 
@@ -265,13 +265,15 @@ enable_speech(
 
 `enable_dictation()` adds the recording commands and microphone trigger. `enable_speech()` adds speech hooks, response streaming, and the speech-live context. Both functions can also be used on task objects built by an application; they do not require the built-in `llm_chat` task.
 
-`get_dictation_mode()` says how the asking chat session listens right now: `HANDS_FREE` while hands-free is on, `PUSH_TO_TALK` while dictation is enabled and waits for its command, and `DICTATION_OFF` when the session has no dictation. A page that holds the microphone reads it to decide whether to listen on its own or offer a tap to talk; pass a session key to ask about another chat session.
+`get_dictation_mode()` says how the asking chat session listens right now: `HANDS_FREE` while hands-free is on, `ON_DEMAND` while dictation is enabled and waits for its command, and `DICTATION_OFF` when the session has no dictation. A page that holds the microphone reads it to decide whether to listen on its own or offer a tap to talk; pass a session key to ask about another chat session.
 
 ```python
 from zrb.llm.presentation.dictation import HANDS_FREE, get_dictation_mode
 
 listens_on_its_own = get_dictation_mode() == HANDS_FREE
 ```
+
+Such a page starts and stops a recording with the dictation command's `start` and `stop` and an id of its own for the tap, rather than the bare toggle: `/voice start 7` joins a recording already running, and `/voice stop 7` sent before the start reached zrb makes that start do nothing. A page closing mid-tap can therefore send its stop without knowing whether its start has landed.
 
 ## Use any Pipecat STT or TTS service
 

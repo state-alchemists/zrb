@@ -116,14 +116,24 @@ async def test_a_reply_naming_clear_runs_as_a_command(remote_ui):
 
 @pytest.mark.asyncio
 async def test_a_custom_command_that_says_so_runs_from_a_trigger(remote_ui):
-    """Push-to-talk from the page that holds the microphone: `/voice` starts
-    the recording that page feeds, instead of reaching the model as a word."""
+    """On-demand dictation from the page that holds the microphone: `/voice`
+    starts the recording that page feeds, with or without its arguments,
+    instead of reaching the model as a word."""
     remote_ui.custom_commands = [
-        ActionCommand("/voice", lambda kwargs, ui: "", can_run_from_remote=True),
+        ActionCommand(
+            "/voice",
+            lambda kwargs, ui: "",
+            args=["action", "tap"],
+            can_run_from_remote=True,
+        ),
         ActionCommand("/handsfree", lambda kwargs, ui: ""),
     ]
     await remote_ui.trigger_loop(
-        _yielding(TriggerInput(text="/voice"), TriggerInput(text="/handsfree"))
+        _yielding(
+            TriggerInput(text="/voice"),
+            TriggerInput(text="/voice stop 7"),
+            TriggerInput(text="/handsfree"),
+        )
     )
-    assert [text for text, _ in remote_ui.scheduled] == ["/voice"]
+    assert [text for text, _ in remote_ui.scheduled] == ["/voice", "/voice stop 7"]
     assert remote_ui.sent == ["/handsfree"]

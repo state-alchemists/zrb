@@ -38,7 +38,7 @@ class AnyDictationBackend(ABC):
 
     async def transcribe_speech(self, audio: bytes) -> str:
         """As `transcribe`, without text the backend scores as made up from
-        noise. Used by hands-free; push-to-talk uses `transcribe`. Defaults
+        noise. Used by hands-free; on-demand uses `transcribe`. Defaults
         to `transcribe`."""
         return await self.transcribe(audio)
 
