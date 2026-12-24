@@ -21,6 +21,7 @@ from zrb.llm.capabilities.hook.contracts.interface import HookResult
 from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig, HookConfig
 from zrb.llm.capabilities.hook.contracts.types import HookEvent, HookType
 from zrb.llm.capabilities.prompt.memory_context import (
+    begin_recall_turn,
     get_core_claims,
     note_claims_shown,
     shown_claim_ids,
@@ -113,6 +114,9 @@ def recall_text(prompt: str) -> str:
     """
     if not CFG.LLM_MEMORY_ENABLED:
         return ""
+    # Before any early return: a prompt that recalls nothing still ends the last
+    # prompt's turn, and its recall is no longer what a compaction would keep.
+    begin_recall_turn()
     if len(search.terms(prompt)) < _MIN_TERMS:
         return ""
     shown = shown_claim_ids() | get_core_claims()

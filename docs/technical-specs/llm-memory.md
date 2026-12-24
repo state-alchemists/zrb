@@ -54,6 +54,8 @@ ${LLM_MEMORY_DIR}                 default: ${LLM_NOTES_DIR}/memory-v1 — ~/.zrb
 │   └── 2026-W45.md               one note per ISO week, first person
 ├── log/
 │   └── 2026-11-03.md             append-only, one file per day
+├── .state/                       per-conversation bookkeeping (gitignored)
+│   └── a1b2c3d4e5f60718.json     what this conversation has been shown
 ├── .lock                         serialises write transactions (gitignored)
 └── .git/                         one commit per write
 ```
@@ -415,10 +417,14 @@ staging-ssh-port — Staging SSH is on port 2222.  [facts/staging-ssh-port.md] (
 | Budget | 600 characters, whole lines only | a path cut in half cannot be opened |
 | Shortest cue | 2 significant terms | "continue" and "yes" name nothing |
 | Match | a term in `id`, `claim` or `tags` | a body-only match is a mention, not a subject |
-| Skip | any id in the session's `shown` list | the block, the delta and an earlier recall write it |
+| Skip | any id in this conversation's `shown` list | the block, the delta and an earlier recall write it |
 | Off | `LLM_MEMORY_ENABLED` | the same switch as every other memory layer |
 
 A recalled claim that is retired afterwards earns its "Forget this claim" line, because the model has had it. A claim whose text reads as an instruction is withheld exactly as in a search result.
+
+**Two lists, not one.** `shown` is what the reader still holds, and a compaction empties it: the claims the summary replaced are no longer in front of the model, so the cue may offer them again. `ever_shown` is what the conversation was ever given, and it survives the compaction. The two are kept apart because clearing everything would also free the claims retired after a compaction, and those owe the model a "Forget this claim" line — the guarantee is that anything retired was shown to someone, not that it was shown most recently.
+
+A compaction keeps the tail of the conversation, and the turn's own recall rides in the message it keeps, so that turn's claims stay in `shown`; only the ids the summary replaced are freed. "That turn" is the latest prompt's: the recall hook empties `fresh` on every prompt, recalled or not, so a claim recalled several turns before the compaction is freed with the rest. The reset is staged when the carried block is rendered and applied only once the summary has replaced the history; a summary the cap refuses or that comes back empty leaves the history as it was, and `shown` with it. When the summary has room for the snapshot but not the block, the block's claims are not counted as shown: the reader never had them. A sub-agent is not a compaction, and handing it the block writes nothing: the state is the parent's, and the parent still carries every message it had.
 
 ---
 

@@ -84,6 +84,9 @@ class FittedSummary:
     model_text: str
     carried_block: str
     archive_note: str
+    # Whether the memory block reached the summary as rendered. The cap can swap
+    # it for a note or drop it, and then none of its claims was shown.
+    memory_delivered: bool = False
 
     def render(self) -> str:
         """The summary turn's text, as the cap approved it."""
@@ -221,7 +224,8 @@ async def create_fitted_summary(
         spent,
     )
     cap = summary_cap(conversational_token_threshold)
-    carried_block = render_carried_context() or ""
+    rendered_block = render_carried_context() or ""
+    carried_block = rendered_block
     archive_note = render_archive_pointer(archive_path) if archive_path else ""
     carried_block, archive_note = _fit_note_blocks(
         llm_limiter, cap, carried_block, archive_note
@@ -248,7 +252,10 @@ async def create_fitted_summary(
         )
         return None
     return FittedSummary(
-        model_text=summary_text, carried_block=carried_block, archive_note=archive_note
+        model_text=summary_text,
+        carried_block=carried_block,
+        archive_note=archive_note,
+        memory_delivered=bool(rendered_block) and carried_block == rendered_block,
     )
 
 

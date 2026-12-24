@@ -430,3 +430,50 @@ async def test_a_later_compaction_records_its_own_time(monkeypatch):
     second = await _compress(_agent(_snapshot("two")), first, force=True)
     assert "2026-11-02T22:30:00+07:00" in _block(second)
     assert _block(second).count("Summarized at: ") == 1
+
+
+COMMIT_PATCH = (
+    "zrb.llm.engine.summarizer.history_summarizer.summary_flow.commit_carried_context"
+)
+
+
+@pytest.mark.asyncio
+async def test_a_summary_that_replaced_the_history_applies_the_memory_reset():
+    """The claims the replaced messages carried are gone, so `shown` resets now."""
+    with patch(COMMIT_PATCH) as commit:
+        result = await _compress(_agent(_snapshot("1")), _history())
+    assert result != _history()
+    commit.assert_called_once_with(False)
+
+
+@pytest.mark.asyncio
+async def test_a_memory_block_that_reached_the_summary_is_committed_as_shown():
+    with (
+        patch(JOURNAL_PATCH, return_value="<memory>anchor</memory>"),
+        patch(COMMIT_PATCH) as commit,
+    ):
+        await _compress(_agent(_snapshot("1")), _history())
+    commit.assert_called_once_with(True)
+
+
+@pytest.mark.asyncio
+async def test_a_memory_block_the_cap_dropped_is_not_committed_as_shown():
+    """The summary kept its snapshot and lost the block: none of its claims shown."""
+    journal_index = "J" * 2000 * CHARS_PER_TOKEN
+    agent = _agent(_padded("long", 1200), _padded("long", 1200), _padded("long", 1200))
+    with (
+        patch(JOURNAL_PATCH, return_value=journal_index),
+        patch(COMMIT_PATCH) as commit,
+    ):
+        await _compress(agent, _history())
+    commit.assert_called_once_with(False)
+
+
+@pytest.mark.asyncio
+async def test_an_empty_summary_keeps_the_history_and_the_memory_state():
+    """No compaction happened, so the model can still read every claim it had."""
+    history = _history()
+    with patch(COMMIT_PATCH) as commit:
+        result = await _compress(_agent("", "", ""), history)
+    assert result is history
+    commit.assert_not_called()

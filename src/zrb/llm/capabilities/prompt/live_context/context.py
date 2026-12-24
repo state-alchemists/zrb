@@ -28,6 +28,9 @@ from zrb.llm.capabilities.prompt.live_context.context_git import (
     submit_git_queries,
 )
 from zrb.llm.capabilities.prompt.memory_context import (
+    BLOCK_COMPACTION,
+    BLOCK_INHERITED,
+    commit_lost_context_block,
     render_memory_block,
     render_memory_delta,
 )
@@ -119,13 +122,40 @@ async def render_live_context_async(
 
 
 def render_carried_context() -> str:
-    """The block that rides along with a compacted or inherited context.
+    """The block that rides along with a compacted context.
 
-    A compaction replaces the messages that carried the block, and a sub-agent
-    inherits the conversation without the turn it arrived in, so both have to be
-    given it again. The memory block is the only store, so there is one answer.
+    A compaction replaces the messages that carried the block, so it has to be
+    given again, and the claims it showed are gone with those messages: `shown`
+    is reset and a cue may offer one again. `ever_shown` survives that, which is
+    what keeps a claim retired afterwards from slipping away unannounced.
+
+    Rendered only: nothing is reset until `commit_carried_context`, because the
+    summary this block rides in can still be refused, and a compaction that did
+    not happen must not free claims the model can still read.
     """
-    return render_memory_block() or ""
+    return render_memory_block(BLOCK_COMPACTION) or ""
+
+
+def commit_carried_context(block_delivered: bool = True) -> None:
+    """Apply the reset the last `render_carried_context` staged: the summary is in.
+
+    *block_delivered* is false when the summary's cap left the block out: the
+    older messages are still gone, but the block's claims never reached the
+    reader and are not counted as shown.
+    """
+    commit_lost_context_block(block_delivered)
+
+
+def render_inherited_context() -> str:
+    """The block a sub-agent is handed, written nowhere.
+
+    The conversation's state is the parent's: an inherited context lost nothing,
+    since the parent still carries every message it had, and the sub-agent's copy
+    of the block is not something the parent was shown. Writing here would clear
+    the parent's `fresh` list and move its delta baseline past changes the parent
+    has not seen.
+    """
+    return render_memory_block(BLOCK_INHERITED) or ""
 
 
 def _wire_ambient_state(ctx: AnyContext) -> tuple[str, bool]:
