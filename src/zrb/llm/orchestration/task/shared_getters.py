@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from zrb.llm.capabilities.prompt.manager import PromptManager
 from zrb.llm.contracts.config.model_resolver import resolve_configured_model
 from zrb.llm.contracts.shared.factory_resolver import resolve_factory_items
 from zrb.llm.engine.agent.run.error_classifier import should_retry_error
@@ -19,9 +20,8 @@ from zrb.util.string.name import get_random_name
 if TYPE_CHECKING:
     from typing import TypeAlias
 
-    from zrb.attr.type import BoolAttr, StrAttr
+    from zrb.attr.type import BoolAttr, StrAttr, StrListAttr
     from zrb.context.any_context import AnyContext
-    from zrb.llm.capabilities.prompt.manager import PromptManager
     from zrb.llm.contracts.types import AbstractToolset, Model, Tool, ToolFuncEither
     from zrb.task.base.params import BaseTaskParams
 
@@ -39,6 +39,18 @@ def set_default_retry_if(kwargs: BaseTaskParams) -> None:
     """Make a task retry only errors the classifier does not call permanent."""
     if kwargs.get("retry_if") is None:
         kwargs["retry_if"] = should_retry_error
+
+
+def create_default_prompt_manager(
+    system_prompt: Callable[[AnyContext], str | None] | str | None,
+    active_skills: StrListAttr | None,
+) -> PromptManager:
+    """A `PromptManager` holding only *system_prompt*, with no built-in sections."""
+    return PromptManager(
+        prompts=[system_prompt] if system_prompt else None,
+        active_skills=active_skills,
+        include_sections=[],
+    )
 
 
 def resolve_all_tools(
