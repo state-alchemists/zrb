@@ -79,7 +79,7 @@ class SessionInboxWatcher:
         name = self._get_session_name()
         if not name:
             return
-        self._follow(name)
+        self._follow_conversation(name)
         self._deliver_waiting()
 
     def stop(self) -> None:
@@ -95,29 +95,35 @@ class SessionInboxWatcher:
         self._key = ""
         self._name = ""
 
-    def _follow(self, name: str) -> None:
+    def _follow_conversation(self, name: str) -> None:
         key = get_conversation_key(name)
         if key != self._key:
-            # `/load` or `/save` opened another conversation: the old one is
-            # closed here. The one opened reads its own inbox again, so a
-            # forward left when it was saved as another no longer applies.
-            self.stop()
-            self._key = key
-            drop_forward(key)
+            self._switch_conversation(key)
+        self._beat_if_due(name)
+
+    def _switch_conversation(self, key: str) -> None:
+        # `/load` or `/save` opened another conversation: close the old record.
+        # The opened one reads its own inbox, so a forward on it no longer applies.
+        self.stop()
+        self._key = key
+        drop_forward(key)
+
+    def _beat_if_due(self, name: str) -> None:
         now = time.time()
-        if name != self._name or now - self._last_beat >= HEARTBEAT_SECONDS:
-            self._name = name
-            self._last_beat = now
-            write_presence(
-                SessionPresence(
-                    key=key,
-                    name=name,
-                    cwd=os.getcwd(),
-                    pid=self._pid,
-                    started_at=self._started_at,
-                    seen_at=now,
-                )
+        if name == self._name and now - self._last_beat < HEARTBEAT_SECONDS:
+            return
+        self._name = name
+        self._last_beat = now
+        write_presence(
+            SessionPresence(
+                key=self._key,
+                name=name,
+                cwd=os.getcwd(),
+                pid=self._pid,
+                started_at=self._started_at,
+                seen_at=now,
             )
+        )
 
     def _deliver_waiting(self) -> None:
         limit = CFG.LLM_SESSION_MESSAGE_MAX_CONSECUTIVE

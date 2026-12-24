@@ -22,25 +22,38 @@ machine can read and write it without a server, a socket or a lock:
 
 `<key>` is `get_conversation_key(name)`, the conversation's stable identity: a
 conversation renamed after its first message keeps its inbox and its record. On
-disk it is a readable prefix plus a digest (`_key_segment`), so two keys that
+disk it is a readable prefix plus a digest (`store_files`), so two keys that
 reduce to the same safe name never share a file.
+
 Nothing here knows about a UI or a turn; the reader that delivers lives in
 `inbox_watcher.py`.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
 import os
-import tempfile
 import time
 import uuid
 from dataclasses import asdict, dataclass, replace
 
 from zrb.config.config import CFG
+from zrb.llm.capabilities.session_message.store_files import (
+    CLAIMED_SUFFIX,
+    MESSAGE_SUFFIX,
+    get_forward_path,
+    get_forward_root,
+    get_inbox_path,
+    get_presence_folder,
+    get_presence_path,
+    get_presence_root,
+    list_files,
+    list_folders,
+    read_json,
+    remove_quietly,
+    write_json_atomically,
+)
 from zrb.util.owner_only import makedirs_owner_only
-from zrb.util.string.name import get_conversation_key, safe_segment
+from zrb.util.string.name import get_conversation_key
 
 # A running chat refreshes its record this often; one not refreshed for three
 # beats is a process that died without saying so.
@@ -50,11 +63,6 @@ PRESENCE_TTL_SECONDS = 3 * HEARTBEAT_SECONDS
 # can still be messaged; older ones are dropped when the records are read.
 PRESENCE_RETAIN_SECONDS = 30 * 24 * 3600.0
 
-_PRESENCE_DIR = "presence"
-_INBOX_DIR = "inbox"
-_MESSAGE_SUFFIX = ".json"
-_CLAIMED_SUFFIX = ".claimed"
-_FORWARD_DIR = "forward"
 # Each `/save` adds a hop; past this many the chain is cut where it stands, so
 # a cycle or a runaway chain cannot keep a send looping.
 MAX_FORWARD_HOPS = 8
@@ -129,10 +137,10 @@ def get_session_message_dir() -> str:
 
 def write_presence(presence: SessionPresence, directory: str | None = None) -> None:
     """Publish *presence* as this process's record of its conversation."""
-    path = _presence_path(
+    path = get_presence_path(
         directory or get_session_message_dir(), presence.key, presence.pid
     )
-    _write_json_atomically(path, asdict(presence))
+    write_json_atomically(path, asdict(presence))
 
 
 def end_presence(key: str, pid: int, directory: str | None = None) -> None:
@@ -142,7 +150,7 @@ def end_presence(key: str, pid: int, directory: str | None = None) -> None:
     conversation open keeps its record, and with it the conversation, live.
     """
     root = directory or get_session_message_dir()
-    presence = _read_presence(_presence_path(root, key, pid))
+    presence = _read_presence(get_presence_path(root, key, pid))
     if presence is None or presence.key != key or presence.ended_at is not None:
         return
     write_presence(replace(presence, ended_at=time.time()), root)
@@ -152,7 +160,7 @@ def find_presence(name: str, directory: str | None = None) -> SessionPresence | 
     """The record that speaks for conversation *name* (or its key), or None:
     a live one if any process has it open, else the most recently active."""
     key = get_conversation_key(name)
-    folder = _presence_folder(directory or get_session_message_dir(), key)
+    folder = get_presence_folder(directory or get_session_message_dir(), key)
     return _pick_presence(folder, key, time.time())
 
 
@@ -160,11 +168,10 @@ def read_presences(directory: str | None = None) -> list[SessionPresence]:
     """One record per conversation, most recently active first; records past
     retention, and ended or stale ones a newer record speaks over, are dropped,
     and a conversation whose messages are forwarded elsewhere is left out."""
-    root = os.path.join(directory or get_session_message_dir(), _PRESENCE_DIR)
+    base = directory or get_session_message_dir()
     now = time.time()
     presences: list[SessionPresence] = []
-    base = directory or get_session_message_dir()
-    for folder in _list_folders(root):
+    for folder in list_folders(get_presence_root(base)):
         presence = _pick_presence(folder, None, now)
         if presence is None:
             continue
@@ -175,44 +182,16 @@ def read_presences(directory: str | None = None) -> list[SessionPresence]:
     return sorted(presences, key=lambda p: p.last_active_at, reverse=True)
 
 
-def _pick_presence(folder: str, key: str | None, now: float) -> SessionPresence | None:
-    """The record speaking for one conversation's *folder*, pruning as it reads.
-
-    A record whose stored key differs from *key* is someone else's file and is
-    ignored. Among the rest a live record wins, then the most recently active;
-    a record that is neither live nor the winner is removed, and so is one past
-    retention, so a conversation opened many times keeps one file per running
-    chat plus its last."""
-    records: list[tuple[str, SessionPresence]] = []
-    for path in _list_files(folder, _MESSAGE_SUFFIX):
-        presence = _read_presence(path)
-        if presence is None or (key is not None and presence.key != key):
-            continue
-        if now - presence.last_active_at > PRESENCE_RETAIN_SECONDS:
-            _remove_quietly(path)
-            continue
-        records.append((path, presence))
-    if not records:
-        return None
-    records.sort(
-        key=lambda item: (item[1].is_live(now), item[1].last_active_at), reverse=True
-    )
-    for path, presence in records[1:]:
-        if not presence.is_live(now):
-            _remove_quietly(path)
-    return records[0][1]
-
-
 def post_message(
     target: str, message: SessionMessage, directory: str | None = None
 ) -> str:
     """Leave *message* in the inbox *target* resolves to, following any
     forward (`resolve_forward`); return its path."""
     root = directory or get_session_message_dir()
-    inbox = _inbox_path(root, resolve_forward(target, root)[0])
-    name = f"{time.time_ns():020d}-{uuid.uuid4().hex}{_MESSAGE_SUFFIX}"
+    inbox = get_inbox_path(root, resolve_forward(target, root)[0])
+    name = f"{time.time_ns():020d}-{uuid.uuid4().hex}{MESSAGE_SUFFIX}"
     path = os.path.join(inbox, name)
-    _write_json_atomically(path, asdict(message))
+    write_json_atomically(path, asdict(message))
     return path
 
 
@@ -222,8 +201,8 @@ def count_pending(name: str, directory: str | None = None) -> int:
     them too."""
     root = directory or get_session_message_dir()
     _collect_forwarded(root, get_conversation_key(name))
-    inbox = _inbox_path(root, name)
-    return len(_list_files(inbox, _MESSAGE_SUFFIX))
+    inbox = get_inbox_path(root, name)
+    return len(list_files(inbox, MESSAGE_SUFFIX))
 
 
 def take_messages(
@@ -240,18 +219,18 @@ def take_messages(
         return []
     root = directory or get_session_message_dir()
     _collect_forwarded(root, get_conversation_key(name))
-    inbox = _inbox_path(root, name)
+    inbox = get_inbox_path(root, name)
     taken: list[SessionMessage] = []
-    for path in _list_files(inbox, _MESSAGE_SUFFIX):
+    for path in list_files(inbox, MESSAGE_SUFFIX):
         if limit is not None and len(taken) >= limit:
             break
-        claimed = f"{path}.{os.getpid()}{_CLAIMED_SUFFIX}"
+        claimed = f"{path}.{os.getpid()}{CLAIMED_SUFFIX}"
         try:
             os.rename(path, claimed)
         except OSError:
             continue
         message = _read_message(claimed)
-        _remove_quietly(claimed)
+        remove_quietly(claimed)
         if message is not None:
             taken.append(message)
     return taken
@@ -278,32 +257,17 @@ def forward_conversation(
     if old_key == new_key:
         return 0
     forward = SessionForward(old_key, new_key, new_name, time.time())
-    _write_json_atomically(_forward_path(root, old_key), asdict(forward))
+    write_json_atomically(get_forward_path(root, old_key), asdict(forward))
     if _is_open_elsewhere(root, old_key, os.getpid()):
         return 0
     return _move_inbox(root, old_key, new_key)
-
-
-def _is_open_elsewhere(root: str, key: str, pid: int) -> bool:
-    """Whether a chat process other than *pid* has *key* open right now."""
-    now = time.time()
-    for path in _list_files(_presence_folder(root, key), _MESSAGE_SUFFIX):
-        presence = _read_presence(path)
-        if (
-            presence is not None
-            and presence.key == key
-            and presence.pid != pid
-            and presence.is_live(now)
-        ):
-            return True
-    return False
 
 
 def drop_forward(name: str, directory: str | None = None) -> None:
     """Remove *name*'s forward: its conversation is open again, so its own
     inbox is the one read."""
     root = directory or get_session_message_dir()
-    _remove_quietly(_forward_path(root, get_conversation_key(name)))
+    remove_quietly(get_forward_path(root, get_conversation_key(name)))
 
 
 def resolve_forward(name: str, directory: str | None = None) -> tuple[str, str]:
@@ -328,141 +292,8 @@ def resolve_forward(name: str, directory: str | None = None) -> tuple[str, str]:
     return key, current_name
 
 
-def _read_forward(root: str, key: str, now: float) -> SessionForward | None:
-    """*key*'s forward if it is in force: present, its own, within retention,
-    and not overruled by a live chat on *key*."""
-    path = _forward_path(root, key)
-    data = _read_json(path)
-    if data is None:
-        return None
-    try:
-        forward = SessionForward(
-            key=str(data["key"]),
-            target_key=str(data["target_key"]),
-            target_name=str(data.get("target_name", "")),
-            created_at=float(data["created_at"]),
-        )
-    except (KeyError, TypeError, ValueError):
-        return None
-    if forward.key != key:
-        return None
-    if now - forward.created_at > PRESENCE_RETAIN_SECONDS:
-        _remove_quietly(path)
-        return None
-    presence = _pick_presence(_presence_folder(root, key), key, now)
-    if presence is not None and presence.is_live(now):
-        return None
-    return forward
-
-
-def _collect_forwarded(root: str, key: str) -> None:
-    """Move into *key*'s inbox what waits in every inbox forwarded to it,
-    directly or along a chain, up to `MAX_FORWARD_HOPS` deep."""
-    folder = os.path.join(root, _FORWARD_DIR)
-    if not os.path.isdir(folder):
-        return
-    now = time.time()
-    forwards = [
-        forward
-        for path in _list_files(folder, _MESSAGE_SUFFIX)
-        if (forward := _read_forward_file(root, path, now)) is not None
-    ]
-    targets, seen = {key}, {key}
-    for _ in range(MAX_FORWARD_HOPS):
-        sources = {
-            f.key for f in forwards if f.target_key in targets and f.key not in seen
-        }
-        if not sources:
-            return
-        for source in sources:
-            _move_inbox(root, source, key)
-        seen |= sources
-        targets = sources
-
-
-def _read_forward_file(root: str, path: str, now: float) -> SessionForward | None:
-    data = _read_json(path)
-    key = data.get("key") if data is not None else None
-    return _read_forward(root, key, now) if isinstance(key, str) else None
-
-
-def _move_inbox(root: str, source_key: str, target_key: str) -> int:
-    """Move every published message from one inbox to another, one rename
-    each: a message is in exactly one place at any moment, so a reader of
-    either inbox takes it once or not at all."""
-    source = _inbox_path(root, source_key)
-    files = _list_files(source, _MESSAGE_SUFFIX)
-    if not files:
-        return 0
-    target = _inbox_path(root, target_key)
-    makedirs_owner_only(target)
-    moved = 0
-    for path in files:
-        try:
-            os.rename(path, os.path.join(target, os.path.basename(path)))
-        except OSError:
-            # Claimed by a reader of the old inbox, or already moved.
-            continue
-        moved += 1
-    return moved
-
-
-def _forward_path(directory: str, key: str) -> str:
-    return os.path.join(
-        directory, _FORWARD_DIR, f"{_key_segment(key)}{_MESSAGE_SUFFIX}"
-    )
-
-
-def _presence_folder(directory: str, key: str) -> str:
-    return os.path.join(directory, _PRESENCE_DIR, _key_segment(key))
-
-
-def _presence_path(directory: str, key: str, pid: int) -> str:
-    return os.path.join(_presence_folder(directory, key), f"{pid}{_MESSAGE_SUFFIX}")
-
-
-def _inbox_path(directory: str, name: str) -> str:
-    return os.path.join(directory, _INBOX_DIR, _key_segment(get_conversation_key(name)))
-
-
-def _key_segment(key: str) -> str:
-    """A file name only *key* maps to: a readable prefix plus a digest.
-
-    `safe_segment` alone drops the characters a path cannot hold, so `a/b` and
-    `ab` would share an inbox; the digest of the raw key keeps them apart."""
-    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
-    return f"{safe_segment(key)[:48]}-{digest}"
-
-
-def _list_files(directory: str, suffix: str) -> list[str]:
-    """Published files in *directory*, sorted by name; temporaries and claimed
-    files are skipped by their leading dot and suffix."""
-    try:
-        with os.scandir(directory) as entries:
-            names = sorted(
-                entry.name
-                for entry in entries
-                if entry.name.endswith(suffix)
-                and not entry.name.startswith(".")
-                and entry.is_file(follow_symlinks=False)
-            )
-    except OSError:
-        return []
-    return [os.path.join(directory, name) for name in names]
-
-
-def _list_folders(directory: str) -> list[str]:
-    try:
-        with os.scandir(directory) as entries:
-            return sorted(
-                entry.path for entry in entries if entry.is_dir(follow_symlinks=False)
-            )
-    except OSError:
-        return []
-
-
 def _read_presence(path: str) -> SessionPresence | None:
-    data = _read_json(path)
+    data = read_json(path)
     if data is None:
         return None
     try:
@@ -481,8 +312,115 @@ def _read_presence(path: str) -> SessionPresence | None:
         return None
 
 
+def _pick_presence(folder: str, key: str | None, now: float) -> SessionPresence | None:
+    """The record speaking for one conversation's *folder*, pruning as it reads.
+
+    A record whose stored key differs from *key* is someone else's file and is
+    ignored. Among the rest a live record wins, then the most recently active;
+    a record that is neither live nor the winner is removed, and so is one past
+    retention, so a conversation opened many times keeps one file per running
+    chat plus its last."""
+    records: list[tuple[str, SessionPresence]] = []
+    for path in list_files(folder, MESSAGE_SUFFIX):
+        presence = _read_presence(path)
+        if presence is None or (key is not None and presence.key != key):
+            continue
+        if now - presence.last_active_at > PRESENCE_RETAIN_SECONDS:
+            remove_quietly(path)
+            continue
+        records.append((path, presence))
+    if not records:
+        return None
+    records.sort(
+        key=lambda item: (item[1].is_live(now), item[1].last_active_at), reverse=True
+    )
+    for path, presence in records[1:]:
+        if not presence.is_live(now):
+            remove_quietly(path)
+    return records[0][1]
+
+
+def _read_forward(root: str, key: str, now: float) -> SessionForward | None:
+    """*key*'s forward if it is in force: present, its own, within retention,
+    and not overruled by a live chat on *key*."""
+    path = get_forward_path(root, key)
+    data = read_json(path)
+    if data is None:
+        return None
+    try:
+        forward = SessionForward(
+            key=str(data["key"]),
+            target_key=str(data["target_key"]),
+            target_name=str(data.get("target_name", "")),
+            created_at=float(data["created_at"]),
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+    if forward.key != key:
+        return None
+    if now - forward.created_at > PRESENCE_RETAIN_SECONDS:
+        remove_quietly(path)
+        return None
+    presence = _pick_presence(get_presence_folder(root, key), key, now)
+    if presence is not None and presence.is_live(now):
+        return None
+    return forward
+
+
+def _collect_forwarded(root: str, key: str) -> None:
+    """Move into *key*'s inbox what waits in every inbox forwarded to it,
+    directly or along a chain, up to `MAX_FORWARD_HOPS` deep."""
+    folder = get_forward_root(root)
+    if not os.path.isdir(folder):
+        return
+    now = time.time()
+    forwards = [
+        forward
+        for path in list_files(folder, MESSAGE_SUFFIX)
+        if (forward := _read_forward_file(root, path, now)) is not None
+    ]
+    targets, seen = {key}, {key}
+    for _ in range(MAX_FORWARD_HOPS):
+        sources = {
+            f.key for f in forwards if f.target_key in targets and f.key not in seen
+        }
+        if not sources:
+            return
+        for source in sources:
+            _move_inbox(root, source, key)
+        seen |= sources
+        targets = sources
+
+
+def _read_forward_file(root: str, path: str, now: float) -> SessionForward | None:
+    data = read_json(path)
+    key = data.get("key") if data is not None else None
+    return _read_forward(root, key, now) if isinstance(key, str) else None
+
+
+def _move_inbox(root: str, source_key: str, target_key: str) -> int:
+    """Move every published message from one inbox to another, one rename
+    each: a message is in exactly one place at any moment, so a reader of
+    either inbox takes it once or not at all."""
+    source = get_inbox_path(root, source_key)
+    files = list_files(source, MESSAGE_SUFFIX)
+    if not files:
+        return 0
+    target = get_inbox_path(root, target_key)
+    makedirs_owner_only(target)
+    moved = 0
+    for path in files:
+        try:
+            os.rename(path, os.path.join(target, os.path.basename(path)))
+        except OSError:
+            # Claimed by a reader of the old inbox, or already moved.
+            continue
+        moved += 1
+    return moved
+
+
 def _read_message(path: str) -> SessionMessage | None:
-    data = _read_json(path)
+    data = read_json(path)
     if data is None:
         return None
     try:
@@ -497,37 +435,16 @@ def _read_message(path: str) -> SessionMessage | None:
         return None
 
 
-def _read_json(path: str) -> dict | None:
-    try:
-        with open(path, encoding="utf-8") as stream:
-            data = json.load(stream)
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
-
-
-def _write_json_atomically(path: str, data: object) -> None:
-    """Write *data* to a temporary file beside *path*, then move it into place.
-
-    The temporary name starts with a dot, which `_list_files` skips, so a reader
-    scanning the folder mid-write sees nothing rather than half a message.
-    """
-    directory = os.path.dirname(path)
-    makedirs_owner_only(directory)
-    descriptor, tmp_path = tempfile.mkstemp(
-        dir=directory, prefix=".zrb-session-", suffix=".tmp"
-    )
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            json.dump(data, stream)
-        os.replace(tmp_path, path)
-    except BaseException:
-        _remove_quietly(tmp_path)
-        raise
-
-
-def _remove_quietly(path: str) -> None:
-    try:
-        os.remove(path)
-    except OSError:
-        pass
+def _is_open_elsewhere(root: str, key: str, pid: int) -> bool:
+    """Whether a chat process other than *pid* has *key* open right now."""
+    now = time.time()
+    for path in list_files(get_presence_folder(root, key), MESSAGE_SUFFIX):
+        presence = _read_presence(path)
+        if (
+            presence is not None
+            and presence.key == key
+            and presence.pid != pid
+            and presence.is_live(now)
+        ):
+            return True
+    return False
