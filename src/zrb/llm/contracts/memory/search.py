@@ -56,6 +56,15 @@ _STOP_WORDS = frozenset("""
 # A term shorter than this is a letter or a preposition fragment.
 _MIN_TERM_CHARS = 2
 
+# The shortest root worth searching for. Below this the stem of a word is a
+# fragment of it: stripping the ending off `us` leaves one letter, and matching
+# that would put the word inside every surface containing it.
+_MIN_STEM_CHARS = 3
+
+# The endings a word takes without changing the subject it names, longest first
+# so `merging` loses `ing` and not `s`.
+_ENDINGS = ("ing", "ed", "es", "s")
+
 
 # What a result says instead of a claim that reads as an instruction. Search is a
 # read path: a hand-edited or synced file can hold text the write path would have
@@ -177,13 +186,48 @@ def suggest(query: str, limit: int = MAX_SUGGESTIONS) -> list[str]:
 
 
 def _word_pattern(word: str) -> re.Pattern[str]:
-    """*word* as a pattern that matches it whole, for reuse across a scoring pass.
+    """*word* as a pattern that matches it whole, in the forms it takes.
 
     Compiling once and searching many times is what lets the ranker hold the same
     rule as the filter below without making a search slower than the turn it
     serves: a store of a thousand facts is a thousand surfaces per term.
+
+    The pattern carries the word's regular endings, because a claim is prose: a
+    prompt that asks about a *merge* has to reach a claim that says *merged*, and
+    an exact match spends the turn on a tense. Irregular forms are not covered —
+    `run` still does not reach `ran` — and `suggest` is what answers for those.
     """
-    return re.compile(rf"(?<![0-9a-z]){re.escape(word)}(?![0-9a-z])")
+    return re.compile(rf"(?<![0-9a-z])(?:{_inflected(word)})(?![0-9a-z])")
+
+
+def _inflected(word: str) -> str:
+    """*word*, its regular endings, and the same set for the stem they leave.
+
+    Both directions in one alternation, because a prompt may name the act and a
+    claim the result: `merge` reaches `merged`, and `merging` reaches `merge`.
+    """
+    forms: set[str] = set()
+    for stem in dict.fromkeys((word, _stem_of(word))):
+        forms |= {
+            stem,
+            f"{stem}s",
+            f"{stem}es",
+            f"{stem}d",
+            f"{stem}ed",
+            f"{stem}ing",
+        }
+        if stem.endswith("e"):
+            # `merge` -> `merging`: the final e goes when the ending starts with i.
+            forms.add(f"{stem[:-1]}ing")
+    return "|".join(re.escape(form) for form in sorted(forms, key=len, reverse=True))
+
+
+def _stem_of(word: str) -> str:
+    """*word* with one regular ending removed, or *word* when it carries none."""
+    for ending in _ENDINGS:
+        if word.endswith(ending) and len(word) - len(ending) >= _MIN_STEM_CHARS:
+            return word[: -len(ending)]
+    return word
 
 
 def _is_word_in(word: str, surface: str) -> bool:
