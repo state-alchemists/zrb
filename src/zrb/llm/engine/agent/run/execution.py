@@ -65,6 +65,7 @@ if TYPE_CHECKING:
     from pydantic_ai import Agent, AgentRunResult
     from pydantic_ai.agent import EventStreamHandler
     from pydantic_ai.models import Model
+
     from zrb.llm.capabilities.sandbox.policy import SandboxPolicy
     from zrb.llm.engine.agent.run.environment import RunEnvironment
     from zrb.llm.engine.agent.run.typing_aliases import (

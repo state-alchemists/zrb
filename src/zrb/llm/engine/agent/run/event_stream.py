@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
     from pydantic_ai import RunContext
     from pydantic_ai.agent import EventStreamHandler
+
     from zrb.llm.engine.agent.run.typing_aliases import (
         History,
         StreamEventHandler,

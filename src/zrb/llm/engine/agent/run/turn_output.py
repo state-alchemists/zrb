@@ -26,6 +26,7 @@ from zrb.llm.engine.agent.run.turn_cursor import TurnCursor
 if TYPE_CHECKING:
 
     from pydantic_ai import Agent
+
     from zrb.llm.engine.agent.run.typing_aliases import (
         History,
         PromptMessage,

@@ -85,6 +85,7 @@ if TYPE_CHECKING:
 
     from pydantic_ai import Agent
     from pydantic_ai.messages import UserContent
+
     from zrb.llm.capabilities.approval.any_approval_channel import AnyApprovalChannel
     from zrb.llm.capabilities.permission.policy import PermissionPolicy
     from zrb.llm.capabilities.sandbox.policy import SandboxPolicy

@@ -17,6 +17,7 @@ from zrb.llm.orchestration.task.surface_mixin import LLMTaskSurfaceMixin
 
 if TYPE_CHECKING:
     from rich.theme import Theme
+
     from zrb.llm.contracts.types import (
         AbstractCapability,
         Model,
