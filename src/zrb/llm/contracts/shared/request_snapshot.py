@@ -4,9 +4,7 @@ A provider caches the leading bytes of a request: system prompt, then tool
 definitions, then messages (ADR-0042). A hook or the summarizer that rebuilds the
 conversation as new text — its own system prompt, its own tools, the transcript
 quoted — shares none of those bytes with the request the turn just sent, so it
-pays full price for a conversation the provider already holds. Measured on
-2026-12-18: the same 26k-token history read 99.5% from cache when sent again
-with one message appended, 4% with a different tool list, 0% as quoted text.
+pays full price for a conversation the provider already holds.
 
 Two capabilities make the fork:
 
@@ -47,6 +45,12 @@ from zrb.llm.contracts.shared.request_log.prefix_change import (
     note_request,
     sign_request,
 )
+from zrb.llm.contracts.shared.request_shape import (
+    MessageShapes,
+    describe_shape_change,
+    instructions_shape,
+    message_shapes,
+)
 from zrb.llm.contracts.shared.usage_log import (
     current_caller,
     current_component,
@@ -80,7 +84,7 @@ class RequestSnapshot:
     model_settings: ModelSettings | None
     parameters: ModelRequestParameters
     answers: tuple[ToolReturnPart, ...] = ()
-    shapes: tuple[tuple[tuple[str, int], ...], ...] = ()
+    shapes: MessageShapes = ()
 
     @property
     def model_name(self) -> str:
@@ -172,7 +176,7 @@ class RecordRequest(AbstractCapability[None]):
         self.snapshot = RequestSnapshot(
             model=_unwrapped(request_context.model),
             messages=messages,
-            shapes=_shapes_of(messages),
+            shapes=message_shapes(messages),
             response=response,
             model_settings=request_context.model_settings,
             parameters=request_context.model_request_parameters,
@@ -243,37 +247,6 @@ class ForkRequest(AbstractCapability[None]):
         )
 
 
-# What pydantic-ai itself answers an output tool with, so a fork reads the end of
-# the turn the way the turn's own history records it.
-_OUTPUT_CALL_ANSWER = "Final result processed."
-_OPEN_CALL_ANSWER = "Not run: the turn ended before this call's result was read."
-
-
-def _note_prefix_change(
-    messages: Sequence[ModelMessage], parameters: ModelRequestParameters, model: str
-) -> dict[str, object] | None:
-    """What this request changed in its conversation's last one, or `None`.
-
-    The comparison is a diagnosis riding on a request that already succeeded,
-    so a part it cannot serialize costs the row its field and nothing else.
-    A run with no conversation name — a headless task — has no identity to
-    compare under: two unrelated tasks would share the empty name.
-    """
-    name = current_conversation_name()
-    if not name:
-        return None
-    try:
-        # The stable key, as `RequestRecord.session_key` files it: auto-naming
-        # renames a conversation after its first turn, and the raw name would
-        # make the next request look like the first of a new conversation.
-        key = (get_conversation_key(name), current_component(), current_caller())
-        return note_request(key, sign_request(messages, parameters, model))
-    except (TypeError, ValueError, AttributeError):
-        # A message or tool definition this module cannot serialize.
-        CFG.LOGGER.debug("Request prefix comparison failed", exc_info=True)
-        return None
-
-
 def describe_fork_mismatch(
     snapshot: RequestSnapshot | None, model: str | Model | None
 ) -> str | None:
@@ -334,17 +307,6 @@ def find_request_for(messages: Sequence[ModelMessage]) -> RequestSnapshot | None
         ):
             return replace(snapshot, answers=answers) if answers else snapshot
     return None
-
-
-def _shared_prefix_length(
-    conversation: Sequence[ModelMessage], messages: Sequence[ModelMessage]
-) -> int:
-    """How many leading messages the two hold in common."""
-    limit = min(len(conversation), len(messages))
-    index = 0
-    while index < limit and conversation[index] == messages[index]:
-        index += 1
-    return index
 
 
 def find_extended_request(messages: Sequence[ModelMessage]) -> "ForkPoint | None":
@@ -413,6 +375,42 @@ def describe_history_divergence(messages: Sequence[ModelMessage]) -> str:
     )
 
 
+def _note_prefix_change(
+    messages: Sequence[ModelMessage], parameters: ModelRequestParameters, model: str
+) -> dict[str, object] | None:
+    """What this request changed in its conversation's last one, or `None`.
+
+    The comparison is a diagnosis riding on a request that already succeeded,
+    so a part it cannot serialize costs the row its field and nothing else.
+    A run with no conversation name — a headless task — has no identity to
+    compare under: two unrelated tasks would share the empty name.
+    """
+    name = current_conversation_name()
+    if not name:
+        return None
+    try:
+        # The stable key, as `RequestRecord.session_key` files it: auto-naming
+        # renames a conversation after its first turn, and the raw name would
+        # make the next request look like the first of a new conversation.
+        key = (get_conversation_key(name), current_component(), current_caller())
+        return note_request(key, sign_request(messages, parameters, model))
+    except (TypeError, ValueError, AttributeError):
+        # A message or tool definition this module cannot serialize.
+        CFG.LOGGER.debug("Request prefix comparison failed", exc_info=True)
+        return None
+
+
+def _shared_prefix_length(
+    conversation: Sequence[ModelMessage], messages: Sequence[ModelMessage]
+) -> int:
+    """How many leading messages the two hold in common."""
+    limit = min(len(conversation), len(messages))
+    index = 0
+    while index < limit and conversation[index] == messages[index]:
+        index += 1
+    return index
+
+
 def _describe_fork(
     fork: ForkPoint,
     messages: Sequence[ModelMessage],
@@ -433,63 +431,12 @@ def _describe_fork(
         f"Fork: {len(messages)} messages ({fork.shared} sent by the recorded "
         f"request, {len(messages) - fork.shared} past the cache), "
         f"turn digest {prompt_digest(snapshot.messages)}, "
-        f"instructions {_instructions_shape(parameters)}, "
+        f"instructions {instructions_shape(parameters)}, "
         f"function tools {len(parameters.function_tools)}, "
         f"output tools {len(parameters.output_tools)}, "
         f"text answer {'allowed' if parameters.allow_text_output else 'refused'}"
     )
-    return f"{line}{_divergence_of(snapshot)}"
-
-
-def _divergence_of(snapshot: RequestSnapshot) -> str:
-    """Where the recorded request changed since it was recorded, for the log."""
-    if not snapshot.shapes:
-        return "; the recorded shape was not kept"
-    current = _shapes_of(snapshot.messages)
-    if current == snapshot.shapes:
-        return "; the recorded request is unchanged"
-    for index, (was, now) in enumerate(zip(snapshot.shapes, current)):
-        if was != now:
-            return (
-                f"; the recorded request changed at message {index}: "
-                f"{_shape_text(was)} became {_shape_text(now)}"
-            )
-    return (
-        f"; the recorded request changed from {len(snapshot.shapes)} messages "
-        f"to {len(current)}"
-    )
-
-
-def _shapes_of(
-    messages: Sequence[ModelMessage],
-) -> tuple[tuple[tuple[str, int], ...], ...]:
-    """Each message's parts and their content lengths, never their text."""
-    return tuple(
-        tuple(
-            (str(getattr(part, "part_kind", "?")), _content_length(part))
-            for part in message.parts
-        )
-        for message in messages
-    )
-
-
-def _content_length(part: object) -> int:
-    """How many characters a part's content holds, or -1 when it is not text."""
-    content = getattr(part, "content", None)
-    return len(content) if isinstance(content, str) else -1
-
-
-def _shape_text(shape: tuple[tuple[str, int], ...]) -> str:
-    """A message's shape as one readable token, for the log line."""
-    parts = (kind if length < 0 else f"{kind}:{length}" for kind, length in shape)
-    return "[" + ", ".join(parts) + "]"
-
-
-def _instructions_shape(parameters: ModelRequestParameters) -> str:
-    """The instructions' size, as the parts and characters the provider prices."""
-    parts = parameters.instruction_parts or ()
-    chars = sum(max(0, _content_length(part)) for part in parts)
-    return f"{len(parts)} part(s) of {chars} chars"
+    return f"{line}{describe_shape_change(snapshot.shapes, snapshot.messages)}"
 
 
 def _with_reminder(messages: list[ModelMessage], reminder: str) -> list[ModelMessage]:
@@ -526,6 +473,12 @@ def _reminded(part: object, reminder: str) -> object:
     ):
         return replace(part, content=f"{part.content} {reminder}")
     return part
+
+
+# What pydantic-ai itself answers an output tool with, so a fork reads the end of
+# the turn the way the turn's own history records it.
+_OUTPUT_CALL_ANSWER = "Final result processed."
+_OPEN_CALL_ANSWER = "Not run: the turn ended before this call's result was read."
 
 
 def _answer_open_calls(snapshot: RequestSnapshot) -> list[ModelMessage]:
