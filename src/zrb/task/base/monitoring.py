@@ -50,36 +50,11 @@ class BaseTaskMonitoring:
                 break
 
             if failure_count < fail_threshold:
-                ctx.log_info("Performing periodic readiness check...")
-                await self._reset_check_tasks(session, readiness_checks, ctx)
-
-                try:
-                    all_ok = await self._has_passed_readiness_checks(
-                        session, readiness_checks, timeout
-                    )
-                    if all_ok:
-                        ctx.log_info("Readiness check OK.")
-                        failure_count = 0
-                        continue
-                    ctx.log_warning(
-                        "Periodic readiness check failed (tasks did not complete)."
-                    )
-                    failure_count += 1
-                except asyncio.TimeoutError:
-                    failure_count += 1
-                    ctx.log_warning(
-                        f"Readiness check timed out ({timeout}s). "
-                        f"Failure count: {failure_count}/{fail_threshold}"
-                    )
-                except (asyncio.CancelledError, KeyboardInterrupt):
-                    ctx.log_info("Monitoring cancelled or interrupted.")
+                failure_count = await self._check_readiness_once(
+                    session, readiness_checks, timeout, failure_count, fail_threshold
+                )
+                if failure_count is None:
                     break
-                except Exception as e:
-                    failure_count += 1
-                    ctx.log_error(
-                        f"Readiness check failed with exception: {e}. "
-                        f"Failure count: {failure_count}"
-                    )
 
             if failure_count >= fail_threshold:
                 ctx.log_warning(
@@ -108,6 +83,45 @@ class BaseTaskMonitoring:
             max(1, task.readiness_failure_threshold),
             task.readiness_timeout,
         )
+
+    async def _check_readiness_once(
+        self,
+        session: AnySession,
+        readiness_checks: list[AnyTask],
+        timeout: float,
+        failure_count: int,
+        fail_threshold: int,
+    ) -> int | None:
+        """Run one periodic check; return the new failure count.
+
+        Returns None when monitoring was cancelled or interrupted.
+        """
+        ctx = self._task.get_ctx(session)
+        ctx.log_info("Performing periodic readiness check...")
+        await self._reset_check_tasks(session, readiness_checks, ctx)
+        try:
+            if await self._has_passed_readiness_checks(
+                session, readiness_checks, timeout
+            ):
+                ctx.log_info("Readiness check OK.")
+                return 0
+            ctx.log_warning("Periodic readiness check failed (tasks did not complete).")
+            return failure_count + 1
+        except asyncio.TimeoutError:
+            ctx.log_warning(
+                f"Readiness check timed out ({timeout}s). "
+                f"Failure count: {failure_count + 1}/{fail_threshold}"
+            )
+            return failure_count + 1
+        except (asyncio.CancelledError, KeyboardInterrupt):
+            ctx.log_info("Monitoring cancelled or interrupted.")
+            return None
+        except Exception as e:
+            ctx.log_error(
+                f"Readiness check failed with exception: {e}. "
+                f"Failure count: {failure_count + 1}"
+            )
+            return failure_count + 1
 
     async def _reset_check_tasks(
         self, session: AnySession, readiness_checks: list[AnyTask], ctx

@@ -21,6 +21,8 @@ if TYPE_CHECKING:
     from zrb.task.base.base_task import BaseTask
     from zrb.task.base.monitoring import BaseTaskMonitoring
 
+_SHARED_CHECK_POLL_INTERVAL = 0.05
+
 
 class BaseTaskExecution:
     """Runs a `BaseTask`'s action, retries, readiness checks, and fallbacks."""
@@ -91,31 +93,16 @@ class BaseTaskExecution:
         """Run the action with retries, then successors or fallbacks."""
         task = self._task
         ctx = task.get_ctx(session)
-        retries = task.retries
-        retry_period = task.retry_period
-        max_attempt = retries + 1
+        max_attempt = task.retries + 1
         ctx.set_max_attempt(max_attempt)
 
         for attempt in range(max_attempt):
             ctx.set_attempt(attempt + 1)
             if attempt > 0:
-                ctx.log_info(f"Retrying in {retry_period}s...")
-                await asyncio.sleep(retry_period)
-
+                ctx.log_info(f"Retrying in {task.retry_period}s...")
+                await asyncio.sleep(task.retry_period)
             try:
-                ctx.log_info("Marked as started")
-                session.get_task_status(task).mark_as_started()
-
-                result = await run_async(task.exec_action(ctx))
-
-                ctx.log_info("Marked as completed")
-                session.get_task_status(task).mark_as_completed()
-
-                task_xcom: Xcom | None = ctx.xcom.get(task.name)
-                if task_xcom is not None:
-                    task_xcom.push(result)
-
-                self.skip_fallbacks(session)
+                result = await self._run_action_attempt(session, ctx)
             except (
                 asyncio.CancelledError,
                 KeyboardInterrupt,
@@ -132,18 +119,9 @@ class BaseTaskExecution:
                     f"{exception_summary(e)}"
                 )
                 session.get_task_status(task).mark_as_failed()
-
-                retry_if = task.retry_if
-                if attempt < max_attempt - 1 and retry_if is not None:
-                    if not self._is_retryable(ctx, retry_if, e):
-                        ctx.log_error("Not retryable, skipping remaining attempts")
-                        attempt = max_attempt - 1
-                if attempt < max_attempt - 1:
+                if self._should_retry(ctx, attempt, max_attempt, e):
                     continue
-                ctx.log_error("Marked as permanently failed")
-                ctx.log_debug(traceback.format_exc())
-                session.get_task_status(task).mark_as_permanently_failed()
-                self.skip_successors(session)
+                self._mark_permanently_failed(session, ctx)
                 await run_async(self.execute_fallbacks(session))
                 raise e
             else:
@@ -241,25 +219,28 @@ class BaseTaskExecution:
             session.defer_action(task, action_coro)
 
             if readiness_passed and monitor_readiness:
-                if self._base_monitoring is None:
-                    raise RuntimeError(
-                        "readiness monitoring was requested, but this task has no "
-                        "monitoring helper to run it"
-                    )
-                monitor_coro = asyncio.create_task(
-                    run_async(
-                        self._base_monitoring.monitor_task_readiness(
-                            session, action_coro
-                        )
-                    )
-                )
-                session.defer_monitoring(task, monitor_coro)
+                self._defer_readiness_monitoring(session, action_coro)
 
             # The action's result is delivered through the deferred action_coro.
             return None
         except (asyncio.CancelledError, KeyboardInterrupt, GeneratorExit):
             action_coro.cancel()
             raise
+
+    def _defer_readiness_monitoring(
+        self, session: AnySession, action_coro: "asyncio.Task"
+    ) -> None:
+        if self._base_monitoring is None:
+            raise RuntimeError(
+                "readiness monitoring was requested, but this task has no "
+                "monitoring helper to run it"
+            )
+        monitor_coro = asyncio.create_task(
+            run_async(
+                self._base_monitoring.monitor_task_readiness(session, action_coro)
+            )
+        )
+        session.defer_monitoring(self._task, monitor_coro)
 
     async def _await_readiness(
         self,
@@ -281,47 +262,57 @@ class BaseTaskExecution:
             async with asyncio.timeout(
                 readiness_timeout if readiness_timeout > 0 else None
             ):
-                action_failed = await _has_action_failed_by_readiness(
+                is_action_failed = await _has_action_failed_by_readiness(
                     [
                         run_readiness_check(session, check)
                         for check in task.readiness_checks
                     ],
                     action_coro,
                 )
-            if action_failed:
-                ctx.log_error("Action failed before readiness checks passed")
-                return False, None
-            if not all(
-                session.get_task_status(check).is_completed
-                for check in task.readiness_checks
-            ):
-                ctx.log_warning(
-                    "One or more readiness checks did not complete successfully."
-                )
-                return False, None
-            ctx.log_info("Readiness checks completed successfully")
-            # Gate on permanent failure only: `is_failed` is transient between
-            # retry attempts, and readiness is never re-evaluated, so gating on
-            # it could skip mark_as_ready forever.
-            if not session.get_task_status(task).is_permanently_failed:
-                ctx.log_info("Marked as ready")
-                session.get_task_status(task).mark_as_ready()
-            return True, None
+            return self._evaluate_readiness(session, is_action_failed), None
         except asyncio.TimeoutError as e:
-            # A check can raise TimeoutError itself; only blame the cap when one
-            # is set.
-            if readiness_timeout > 0:
-                ctx.log_error(
-                    f"Readiness checks exceeded the {readiness_timeout}s aggregate "
-                    "timeout (readiness_timeout / TASK_READINESS_TIMEOUT); "
-                    "failing task"
-                )
-            else:
-                ctx.log_error(f"Readiness check timed out: {e}")
+            self._log_readiness_timeout(ctx, e, readiness_timeout)
             return False, e
         except Exception as e:
             ctx.log_error(f"Readiness check failed with exception: {e}")
             return False, e
+
+    def _evaluate_readiness(self, session: AnySession, is_action_failed: bool) -> bool:
+        task = self._task
+        ctx = task.get_ctx(session)
+        if is_action_failed:
+            ctx.log_error("Action failed before readiness checks passed")
+            return False
+        if not all(
+            session.get_task_status(check).is_completed
+            for check in task.readiness_checks
+        ):
+            ctx.log_warning(
+                "One or more readiness checks did not complete successfully."
+            )
+            return False
+        ctx.log_info("Readiness checks completed successfully")
+        # Gate on permanent failure only: `is_failed` is transient between
+        # retry attempts, and readiness is never re-evaluated, so gating on
+        # it could skip mark_as_ready forever.
+        if not session.get_task_status(task).is_permanently_failed:
+            ctx.log_info("Marked as ready")
+            session.get_task_status(task).mark_as_ready()
+        return True
+
+    def _log_readiness_timeout(
+        self, ctx: AnyContext, error: asyncio.TimeoutError, readiness_timeout: float
+    ) -> None:
+        # A check can raise TimeoutError itself; only blame the cap when one
+        # is set.
+        if readiness_timeout > 0:
+            ctx.log_error(
+                f"Readiness checks exceeded the {readiness_timeout}s aggregate "
+                "timeout (readiness_timeout / TASK_READINESS_TIMEOUT); "
+                "failing task"
+            )
+        else:
+            ctx.log_error(f"Readiness check timed out: {error}")
 
     async def _handle_readiness_failure(
         self,
@@ -359,6 +350,34 @@ class BaseTaskExecution:
             raise readiness_error
         raise RuntimeError(f"Readiness checks for task '{task.name}' did not complete")
 
+    async def _run_action_attempt(self, session: AnySession, ctx: AnyContext) -> Any:
+        task = self._task
+        ctx.log_info("Marked as started")
+        session.get_task_status(task).mark_as_started()
+
+        result = await run_async(task.exec_action(ctx))
+
+        ctx.log_info("Marked as completed")
+        session.get_task_status(task).mark_as_completed()
+
+        task_xcom: Xcom | None = ctx.xcom.get(task.name)
+        if task_xcom is not None:
+            task_xcom.push(result)
+
+        self.skip_fallbacks(session)
+        return result
+
+    def _should_retry(
+        self, ctx: AnyContext, attempt: int, max_attempt: int, error: BaseException
+    ) -> bool:
+        if attempt >= max_attempt - 1:
+            return False
+        retry_if = self._task.retry_if
+        if retry_if is not None and not self._is_retryable(ctx, retry_if, error):
+            ctx.log_error("Not retryable, skipping remaining attempts")
+            return False
+        return True
+
     def _is_retryable(
         self,
         ctx: AnyContext,
@@ -378,6 +397,12 @@ class BaseTaskExecution:
                 "treating as not retryable"
             )
             return False
+
+    def _mark_permanently_failed(self, session: AnySession, ctx: AnyContext) -> None:
+        ctx.log_error("Marked as permanently failed")
+        ctx.log_debug(traceback.format_exc())
+        session.get_task_status(self._task).mark_as_permanently_failed()
+        self.skip_successors(session)
 
     async def _execute_task_group(
         self,
@@ -435,9 +460,6 @@ async def run_readiness_check(session: AnySession, check: "AnyTask") -> None:
         or session.is_terminated
     ):
         await asyncio.sleep(_SHARED_CHECK_POLL_INTERVAL)
-
-
-_SHARED_CHECK_POLL_INTERVAL = 0.05
 
 
 async def _has_action_failed_by_readiness(

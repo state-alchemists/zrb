@@ -7,7 +7,6 @@ Its parts are composed onto the instance and named in their own modules:
 """
 
 import asyncio
-import inspect
 from collections.abc import Callable, Sequence
 from typing import Any, overload
 
@@ -16,21 +15,18 @@ from zrb.attr.type import BoolAttr
 from zrb.config.config import CFG
 from zrb.context.any_context import AnyContext
 from zrb.context.print_fn import PrintFn
-from zrb.context.shared_context import SharedContext
 from zrb.env.any_env import AnyEnv
 from zrb.input.any_input import AnyInput
 from zrb.session.any_session import AnySession
-from zrb.session.session import Session
 from zrb.task.any_task import AnyTask
 from zrb.task.base.context import BaseTaskContext
+from zrb.task.base.declaration import get_declaration_site
 from zrb.task.base.execution import BaseTaskExecution
+from zrb.task.base.function import create_task_function
 from zrb.task.base.lifecycle import BaseTaskLifecycle
 from zrb.task.base.monitoring import BaseTaskMonitoring
 from zrb.task.base.operators import BaseTaskOperators
-from zrb.util.string.conversion import to_snake_case
-
-# `make_task` builds the task on behalf of the code that decorates a function.
-_MAKE_TASK_MODULE = "zrb.task.make_task"
+from zrb.task.base.task_list import append_unique_tasks, ensure_task_list
 
 
 class BaseTask(AnyTask):
@@ -122,7 +118,7 @@ class BaseTask(AnyTask):
                 printing to stdout.
         """
         # Attached to raised exceptions by `exec_action`.
-        self.__decl_file, self.__decl_line = _declaration_site(self)
+        self.__decl_file, self.__decl_line = get_declaration_site(self)
 
         self._name = name
         self._color = color
@@ -134,10 +130,10 @@ class BaseTask(AnyTask):
         self._retries = retries
         self._retry_period = retry_period
         self._retry_if = retry_if
-        self._upstreams = self._ensure_task_list(upstream)
-        self._fallbacks = self._ensure_task_list(fallback)
-        self._successors = self._ensure_task_list(successor)
-        self._readiness_checks = self._ensure_task_list(readiness_check)
+        self._upstreams = ensure_task_list(upstream, name)
+        self._fallbacks = ensure_task_list(fallback, name)
+        self._successors = ensure_task_list(successor, name)
+        self._readiness_checks = ensure_task_list(readiness_check, name)
         self._readiness_check_delay = readiness_check_delay
         self._readiness_check_period = readiness_check_period
         self._readiness_failure_threshold = readiness_failure_threshold
@@ -297,7 +293,7 @@ class BaseTask(AnyTask):
 
     def append_fallback(self, fallbacks: "AnyTask | Sequence[AnyTask]"):
         """Appends fallback tasks, ensuring no duplicates."""
-        self._append_unique_tasks(fallbacks, self._fallbacks)
+        append_unique_tasks(fallbacks, self._fallbacks, self._name)
 
     @property
     def successors(self) -> list[AnyTask]:
@@ -306,7 +302,7 @@ class BaseTask(AnyTask):
 
     def append_successor(self, successors: "AnyTask | Sequence[AnyTask]"):
         """Appends successor tasks, ensuring no duplicates."""
-        self._append_unique_tasks(successors, self._successors)
+        append_unique_tasks(successors, self._successors, self._name)
 
     @property
     def readiness_checks(self) -> list[AnyTask]:
@@ -315,7 +311,7 @@ class BaseTask(AnyTask):
 
     def append_readiness_check(self, readiness_checks: "AnyTask | Sequence[AnyTask]"):
         """Appends readiness check tasks, ensuring no duplicates."""
-        self._append_unique_tasks(readiness_checks, self._readiness_checks)
+        append_unique_tasks(readiness_checks, self._readiness_checks, self._name)
 
     @property
     def upstreams(self) -> list[AnyTask]:
@@ -324,7 +320,7 @@ class BaseTask(AnyTask):
 
     def append_upstream(self, upstreams: "AnyTask | Sequence[AnyTask]"):
         """Appends upstream tasks, ensuring no duplicates."""
-        self._append_unique_tasks(upstreams, self._upstreams)
+        append_unique_tasks(upstreams, self._upstreams, self._name)
 
     def get_ctx(self, session: AnySession) -> AnyContext:
         """Build the context this task's action receives within `session`."""
@@ -432,106 +428,8 @@ class BaseTask(AnyTask):
             A callable running this task in a fresh session and returning its
             result.
         """
-
-        def task_runner_fn(**kwargs) -> Any:
-            task_kwargs = self._get_func_kwargs(kwargs)
-            shared_ctx = SharedContext(print_fn=self._print_fn)
-            session = Session(shared_ctx=shared_ctx)
-            return self.run(session=session, kwargs=task_kwargs)
-
-        task_runner_fn.__doc__ = self._create_fn_docstring()
-        setattr(task_runner_fn, "__signature__", self._create_fn_signature())
-        task_runner_fn.__name__ = self.name
-        return task_runner_fn
-
-    def _ensure_task_list(
-        self, tasks: AnyTask | Sequence[AnyTask] | None
-    ) -> list[AnyTask]:
-        """Normalize a task or a sequence of tasks into a list.
-
-        Checks `Sequence` rather than `AnyTask` so duck-typed tasks count as one
-        task; `str`/`bytes` are rejected since they are sequences too.
-        """
-        if tasks is None:
-            return []
-        if isinstance(tasks, (str, bytes)):
-            raise TypeError(f"Expected a task or a sequence of tasks, got {tasks!r}")
-        if isinstance(tasks, Sequence):
-            self._reject_task_names(tasks)
-            return list(tasks)
-        return [tasks]
-
-    def _reject_task_names(self, tasks: Sequence[AnyTask]) -> None:
-        """Fail fast on `upstream=["build"]` instead of deep in the dependency walk."""
-        for task in tasks:
-            if isinstance(task, (str, bytes)):
-                raise TypeError(
-                    f"{self._name}: expected a task object, got the name {task!r}. "
-                    "A task is referenced by object, not by name: write [build], "
-                    "not ['build']."
-                )
-
-    def _append_unique_tasks(
-        self, items: "AnyTask | Sequence[AnyTask]", target: "list[AnyTask]"
-    ) -> None:
-        """Appends tasks to target list, skipping duplicates."""
-        to_add = self._ensure_task_list(items)
-        for item in to_add:
-            if item not in target:
-                target.append(item)
+        return create_task_function(self, self._print_fn)
 
     async def _exec_action(self, ctx: AnyContext) -> Any:
         """Run the task's action; subclasses override this."""
         return await self._base_execution.run_default_action(ctx)
-
-    def _get_func_kwargs(self, kwargs: dict[str, Any]) -> dict[str, Any]:
-        fn_kwargs = {}
-        for inp in self.inputs:
-            snake_input_name = to_snake_case(inp.name)
-            if snake_input_name in kwargs:
-                fn_kwargs[inp.name] = kwargs[snake_input_name]
-        return fn_kwargs
-
-    def _create_fn_docstring(self) -> str:
-        stub_shared_ctx = SharedContext(print_fn=self._print_fn)
-        doc = f"{self.description}\n\n"
-        if len(self.inputs) > 0:
-            doc += "Args:\n"
-            for inp in self.inputs:
-                default = inp.get_default_str(stub_shared_ctx)
-                doc += f"    {inp.name}: {inp.description} (default: {default})\n"
-        return doc
-
-    def _create_fn_signature(self) -> inspect.Signature:
-        # KEYWORD_ONLY: `task_runner_fn(**kwargs)` takes no positional argument.
-        return inspect.Signature(
-            [
-                inspect.Parameter(
-                    name=to_snake_case(inp.name),
-                    kind=inspect.Parameter.KEYWORD_ONLY,
-                )
-                for inp in self.inputs
-            ]
-        )
-
-
-def _declaration_site(task: "BaseTask") -> tuple[str, int]:
-    """The file and line of the code that declared *task*.
-
-    Skips the task's own `__init__` chain and `make_task`, so a failure names
-    the user's `CmdTask(...)` or `@make_task` line and not a line inside zrb.
-    """
-    frame = inspect.currentframe()
-    while frame is not None:
-        is_own_init = (
-            frame.f_code.co_name == "__init__" and frame.f_locals.get("self") is task
-        )
-        is_this_helper = frame.f_code is _declaration_site.__code__
-        if not (
-            is_this_helper
-            or is_own_init
-            or frame.f_globals.get("__name__") == _MAKE_TASK_MODULE
-        ):
-            return frame.f_code.co_filename, frame.f_lineno
-        frame = frame.f_back
-    return "unknown", 0
