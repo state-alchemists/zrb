@@ -139,7 +139,7 @@ def test_the_live_stream_and_the_exported_transcript_agree():
     """
     import json
 
-    from zrb.llm.contracts.util import history_formatter, stream_response
+    from zrb.llm.contracts.util import history_text, stream_event_fields
     from zrb.llm.contracts.util.history_formatter import format_args
     from zrb.llm.contracts.util.tool_args import truncate_tool_args_values
     from zrb.util.truncate import truncate_display
@@ -149,8 +149,8 @@ def test_the_live_stream_and_the_exported_transcript_agree():
 
     assert exported == truncate_display(value, 30)
     assert len(exported) == 30 and exported.endswith("...")
-    assert stream_response.truncate_tool_args_values is truncate_tool_args_values
-    assert history_formatter.truncate_tool_args_values is truncate_tool_args_values
+    assert stream_event_fields.truncate_tool_args_values is truncate_tool_args_values
+    assert history_text.truncate_tool_args_values is truncate_tool_args_values
 
 
 # --- truncate_head_tail ---
