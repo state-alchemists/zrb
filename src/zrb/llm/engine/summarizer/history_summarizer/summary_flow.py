@@ -6,7 +6,10 @@ from typing import TYPE_CHECKING, Any
 
 from zrb.config.config import CFG
 from zrb.context.any_context import zrb_print
-from zrb.llm.capabilities.prompt.live_context.context import commit_carried_context
+from zrb.llm.capabilities.prompt.live_context.context import (
+    commit_carried_context,
+    discard_carried_context,
+)
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.config.limiter import llm_limiter as default_llm_limiter
 from zrb.llm.contracts.shared.usage_log import (
@@ -265,8 +268,39 @@ async def _replace_with_summary(
     archive_path: str,
     spent: UsageTotals,
 ) -> "list[ModelMessage]":
-    """The history with *split*'s head replaced by a summary, else *messages*."""
+    """The history with *split*'s head replaced by a summary, else *messages*.
+
+    Whatever the outcome, no staged memory reset outlives the attempt: a used
+    summary has applied it, and a refused or failed one must not leave it held.
+    """
     _print_split(messages, split, limiter)
+    try:
+        return await _summarize_into(
+            messages,
+            split,
+            fork,
+            summarizer_agent,
+            limiter,
+            conversational_token_threshold,
+            verbatim_source,
+            archive_path,
+            spent,
+        )
+    finally:
+        discard_carried_context()
+
+
+async def _summarize_into(
+    messages: "list[ModelMessage]",
+    split: "CompactionSplit",
+    fork: "ForkPoint | None",
+    summarizer_agent: object,
+    limiter: "LLMLimiter",
+    conversational_token_threshold: int,
+    verbatim_source: "list[ModelMessage] | None",
+    archive_path: str,
+    spent: UsageTotals,
+) -> "list[ModelMessage]":
     fitted = await create_fitted_summary(
         fork,
         messages,

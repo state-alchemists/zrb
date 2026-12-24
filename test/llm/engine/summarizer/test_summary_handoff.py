@@ -477,3 +477,17 @@ async def test_an_empty_summary_keeps_the_history_and_the_memory_state():
         result = await _compress(_agent("", "", ""), history)
     assert result is history
     commit.assert_not_called()
+
+
+DISCARD_PATCH = (
+    "zrb.llm.engine.summarizer.history_summarizer.summary_flow.discard_carried_context"
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outputs", [("",) * 3, (_snapshot("1"),)])
+async def test_no_staged_memory_reset_outlives_a_compaction(outputs):
+    """Used or refused, the attempt leaves nothing staged for the process to hold."""
+    with patch(COMMIT_PATCH), patch(DISCARD_PATCH) as discard:
+        await _compress(_agent(*outputs), _history())
+    discard.assert_called_once()

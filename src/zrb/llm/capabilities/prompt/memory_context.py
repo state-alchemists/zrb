@@ -73,6 +73,17 @@ def commit_lost_context_block(block_delivered: bool = True) -> None:
         commit(block_delivered)
 
 
+def discard_lost_context_block() -> None:
+    """Drop this conversation's staged compaction write, if one is left.
+
+    A compaction that did not replace the history never commits, and its staged
+    write holds the facts it rendered from: left in place, it is kept for the
+    life of the process.
+    """
+    with _staged_lock:
+        _staged_commits.pop(_get_session_key(), None)
+
+
 def render_memory_block(mode: str = BLOCK_FIRST_TURN) -> str | None:
     """The injected block, or ``None`` when there is nothing to remember yet.
 

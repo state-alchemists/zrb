@@ -31,6 +31,7 @@ from zrb.llm.capabilities.prompt.memory_context import (
     BLOCK_COMPACTION,
     BLOCK_INHERITED,
     commit_lost_context_block,
+    discard_lost_context_block,
     render_memory_block,
     render_memory_delta,
 )
@@ -144,6 +145,11 @@ def commit_carried_context(block_delivered: bool = True) -> None:
     reader and are not counted as shown.
     """
     commit_lost_context_block(block_delivered)
+
+
+def discard_carried_context() -> None:
+    """Drop a staged reset the compaction did not apply: its summary was not used."""
+    discard_lost_context_block()
 
 
 def render_inherited_context() -> str:

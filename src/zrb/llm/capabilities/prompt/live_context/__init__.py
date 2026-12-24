@@ -12,6 +12,7 @@ surface.
 from zrb.llm.capabilities.prompt.live_context.context import (
     LIVE_CONTEXT_ANCHOR,
     commit_carried_context,
+    discard_carried_context,
     previous_git_baseline,
     render_carried_context,
     render_live_context,
@@ -21,6 +22,7 @@ from zrb.llm.capabilities.prompt.live_context.context import (
 __all__ = [
     "LIVE_CONTEXT_ANCHOR",
     "commit_carried_context",
+    "discard_carried_context",
     "previous_git_baseline",
     "render_carried_context",
     "render_live_context",

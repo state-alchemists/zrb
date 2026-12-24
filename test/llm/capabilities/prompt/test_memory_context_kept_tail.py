@@ -6,6 +6,7 @@ from zrb.config.config import CFG
 from zrb.llm.capabilities.prompt import memory_context
 from zrb.llm.capabilities.prompt.live_context.context import (
     commit_carried_context,
+    discard_carried_context,
     render_carried_context,
     render_inherited_context,
 )
@@ -132,3 +133,12 @@ def test_only_the_last_staged_compaction_is_applied(store_dir):
     shown = memory_context.shown_claim_ids()
     assert "fresh-claim" in shown
     assert "older-claim" not in shown
+
+
+def test_a_discarded_compaction_cannot_be_applied_later(store_dir):
+    """A refused summary's staged write is dropped, not kept for a later commit."""
+    _an_older_claim()
+    render_carried_context()
+    discard_carried_context()
+    commit_carried_context()
+    assert "older-claim" in memory_context.shown_claim_ids()
