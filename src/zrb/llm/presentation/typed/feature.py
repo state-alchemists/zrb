@@ -33,6 +33,30 @@ if TYPE_CHECKING:
 RECHECK_SECONDS = 1.0
 
 
+def enable_typed_input(chat: "LLMChatTask") -> None:
+    """Make the page's text box a way into *chat*'s sessions.
+
+    A line typed on the page is the user's own words, so it arrives with web
+    provenance and becomes a turn the way a typed one does. It is never a
+    `TriggerReply`: a remote source may not answer a tool approval, and a phone
+    is not a reason to make an exception -- the approval is still answered at the
+    keyboard that asked for it.
+    """
+    replace_registration(chat, "typed-input", [("append_trigger", typed_lines)])
+
+
+async def typed_lines() -> AsyncGenerator[TriggerInput, None]:
+    box = _TextBox()
+    try:
+        while True:
+            await box.follow(get_page_transport())
+            line = await box.next_line(RECHECK_SECONDS)
+            if line is not None:
+                yield TriggerInput(text=line, source=WEB_INPUT)
+    finally:
+        await box.close()
+
+
 class _TextBox:
     """The page's box, kept pointed at whichever transport the session reads.
 
@@ -102,27 +126,3 @@ class _TextBox:
         if self._lines is not None:
             lines, self._lines = self._lines, None
             await lines.aclose()
-
-
-async def typed_lines() -> AsyncGenerator[TriggerInput, None]:
-    box = _TextBox()
-    try:
-        while True:
-            await box.follow(get_page_transport())
-            line = await box.next_line(RECHECK_SECONDS)
-            if line is not None:
-                yield TriggerInput(text=line, source=WEB_INPUT)
-    finally:
-        await box.close()
-
-
-def enable_typed_input(chat: "LLMChatTask") -> None:
-    """Make the page's text box a way into *chat*'s sessions.
-
-    A line typed on the page is the user's own words, so it arrives with web
-    provenance and becomes a turn the way a typed one does. It is never a
-    `TriggerReply`: a remote source may not answer a tool approval, and a phone
-    is not a reason to make an exception -- the approval is still answered at the
-    keyboard that asked for it.
-    """
-    replace_registration(chat, "typed-input", [("append_trigger", typed_lines)])

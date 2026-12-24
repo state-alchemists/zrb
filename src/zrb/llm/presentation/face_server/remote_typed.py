@@ -84,7 +84,7 @@ class RemoteTyped:
         """
         self._loop = asyncio.get_running_loop()
         thread = threading.Thread(
-            target=self._read, name="zrb-remote-typed", daemon=True
+            target=self._read_route, name="zrb-remote-typed", daemon=True
         )
         thread.start()
         try:
@@ -99,10 +99,10 @@ class RemoteTyped:
             # a close would wait for it -- so neither the thread nor the connection outlives the
             # generator that asked for them.
             self._stop.set()
-            self._release()
+            self._abort_active_read()
             thread.join(_CLOSE_JOIN_SECONDS)
 
-    def _read(self) -> None:
+    def _read_route(self) -> None:
         """Read the route, reconnecting for as long as the session lasts."""
         while not self._stop.is_set():
             try:
@@ -121,29 +121,29 @@ class RemoteTyped:
                 self._retry(f"cannot reach the page's text box: {e}")
                 continue
             self._said = False
-            self._hold(response)
+            self._track_response(response)
             try:
-                for line in _typed_lines(response, self._stop):
-                    self._hand_over(line)
+                for line in _iter_lines(response, self._stop):
+                    self._enqueue_line(line)
             except (OSError, http.client.HTTPException) as e:
                 logger.warning(f"The page's text box stopped: {e}")
             finally:
-                self._forget(response)
+                self._untrack_response(response)
                 response.close()
             self._stop.wait(RECONNECT_SECONDS)
 
-    def _hold(self, response: http.client.HTTPResponse) -> None:
+    def _track_response(self, response: http.client.HTTPResponse) -> None:
         """Remember the route being read, so it can be broken rather than waited on."""
         with self._active_lock:
             self._active = response
 
-    def _forget(self, response: http.client.HTTPResponse) -> None:
+    def _untrack_response(self, response: http.client.HTTPResponse) -> None:
         """This route is over: it is nobody's to break any more."""
         with self._active_lock:
             if self._active is response:
                 self._active = None
 
-    def _release(self) -> None:
+    def _abort_active_read(self) -> None:
         """Break the read that is in flight, if any: the route is being let go now.
 
         Closing the response would wait for that read -- the file object's lock is held by it --
@@ -155,7 +155,7 @@ class RemoteTyped:
         if response is not None:
             _abort(response)
 
-    def _hand_over(self, line: str) -> None:
+    def _enqueue_line(self, line: str) -> None:
         """Give *line* to the generator, on the loop that is waiting for it."""
         loop = self._loop
         if loop is None:  # nobody is reading this reader, so nobody wants it
@@ -194,9 +194,6 @@ class RefuseRedirects(urllib.request.HTTPRedirectHandler):
         )
 
 
-_opener: urllib.request.OpenerDirector | None = None
-
-
 def open_typed_in(
     url: str,
     headers: dict[str, str],
@@ -211,26 +208,24 @@ def open_typed_in(
     return (opener or _get_opener()).open(request, timeout=timeout)
 
 
-def _abort(response: http.client.HTTPResponse) -> None:
-    """Make a read that is blocked in ``readline()`` return.
+_opener: urllib.request.OpenerDirector | None = None
 
-    ``response.close()`` is not the way: the file object's lock is held by the read, so closing
-    waits for it -- exactly the wait a teardown must not have. The socket underneath is what the
-    read is actually waiting on, and shutting it down ends that wait at once. A response whose
-    socket cannot be reached is left to notice its next line, which the server writes every fifteen
-    seconds.
+
+def _get_opener() -> urllib.request.OpenerDirector:
+    """The opener, built the first time a call needs it.
+
+    `build_opener` reads the system's proxy settings, and on macOS that read is not safe in a
+    process that has just been forked: it segfaults inside CoreFoundation. The architecture guard
+    forks a child per module and imports it there, so building the opener at import time would
+    crash that import. Importing a module touches nothing outside the interpreter.
     """
-    raw = getattr(getattr(response, "fp", None), "raw", None)
-    sock = getattr(raw, "_sock", None)
-    if sock is None:
-        return
-    try:
-        sock.shutdown(socket.SHUT_RDWR)
-    except OSError:  # already closed, which is what was wanted
-        pass
+    global _opener
+    if _opener is None:
+        _opener = urllib.request.build_opener(RefuseRedirects)
+    return _opener
 
 
-def _typed_lines(
+def _iter_lines(
     response: http.client.HTTPResponse, stop: threading.Event
 ) -> Iterator[str]:
     """The lines of *response*, without the blank ones it writes to stay alive.
@@ -253,16 +248,20 @@ def _typed_lines(
             yield line
 
 
-def _get_opener() -> urllib.request.OpenerDirector:
-    """The opener, built the first time a call needs it.
+def _abort(response: http.client.HTTPResponse) -> None:
+    """Make a read that is blocked in ``readline()`` return.
 
-    `build_opener` reads the system's proxy settings, and on macOS that read is not safe in a
-    process that has just been forked: it segfaults inside CoreFoundation. Building it at import
-    time therefore made this module the one thing an isolated import could not survive, since the
-    architecture guard forks a child per module and imports it there. Importing a module should
-    touch nothing outside the interpreter, and this is the only thing here that did.
+    ``response.close()`` is not the way: the file object's lock is held by the read, so closing
+    waits for it -- exactly the wait a teardown must not have. The socket underneath is what the
+    read is actually waiting on, and shutting it down ends that wait at once. A response whose
+    socket cannot be reached is left to notice its next line, which the server writes every fifteen
+    seconds.
     """
-    global _opener
-    if _opener is None:
-        _opener = urllib.request.build_opener(RefuseRedirects)
-    return _opener
+    raw = getattr(getattr(response, "fp", None), "raw", None)
+    sock = getattr(raw, "_sock", None)
+    if sock is None:
+        return
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:  # already closed, which is what was wanted
+        pass

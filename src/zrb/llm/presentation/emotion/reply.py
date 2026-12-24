@@ -67,7 +67,7 @@ class ReplyEmotion(AbstractCapability[None]):
         async for event in stream:
             for out in opening.take(event):
                 if isinstance(out, str):
-                    await self._read(out)
+                    await self._handle_emotion(out)
                 else:
                     yield out
         for out in opening.flush():
@@ -94,13 +94,13 @@ class ReplyEmotion(AbstractCapability[None]):
         )
         # The emotion itself was read from the stream, which this
         # capability makes every run produce.
-        if index is None or not _part_emotion(response.parts[index]):
+        if index is None or not _get_part_emotion(response.parts[index]):
             return response
         parts = list(response.parts)
         parts[index] = _strip_part(parts[index])
         return replace(response, parts=parts)
 
-    async def _read(self, emotion: str) -> None:
+    async def _handle_emotion(self, emotion: str) -> None:
         # Read once per run, and a turn is more than one run: every round after
         # a tool call carries no emoji. Clearing here would drop the turn's
         # emotion mid-reply, so the session clears it when a turn starts.
@@ -145,9 +145,9 @@ class _Opening:
             self._text = event.part.content
             return passed + self._release_if_a_word()
         if self._index is None:
-            return [self._clean_end(event)]
+            return [self._strip_end_event(event)]
         if isinstance(event, PartEndEvent) and event.index == self._index:
-            return self.flush() + [self._clean_end(event)]
+            return self.flush() + [self._strip_end_event(event)]
         self._held.append(event)
         if (
             isinstance(event, PartDeltaEvent)
@@ -172,7 +172,7 @@ class _Opening:
         index, held, text = self._index, self._held, self._text
         self._held, self._index, self._text = [], None, ""
         emotion = get_leading_emotion(text) or ""
-        spans = _removed_spans(text)
+        spans = _get_removed_spans(text)
         # A part that is only markers or blanks opened nothing, so the next
         # part can still be the reply's opening.
         if spans or _has_visible_text(text):
@@ -186,13 +186,13 @@ class _Opening:
             held = _remove_chars(held, index, spans)
         return [emotion, *held]
 
-    def _clean_end(self, event: AgentStreamEvent) -> AgentStreamEvent:
+    def _strip_end_event(self, event: AgentStreamEvent) -> AgentStreamEvent:
         if isinstance(event, PartEndEvent) and event.index in self._stripped:
             return replace(event, part=_strip_part(event.part))
         return event
 
 
-def _removed_spans(text: str) -> "list[tuple[int, int]]":
+def _get_removed_spans(text: str) -> "list[tuple[int, int]]":
     """The spans `_strip_text` takes out of *text*, or none when it opens with
     no emoji: the whitespace in front, then the emoji with the whitespace after
     it. Markdown markers in front of the emoji are kept, so emphasis keeps its
@@ -208,13 +208,13 @@ def _removed_spans(text: str) -> "list[tuple[int, int]]":
     after = text[index + 1 :]
     if before and after.startswith(before):
         closer_end = index + 1 + len(before)
-        return [(0, closer_end + _leading_space(text[closer_end:]))]
+        return [(0, closer_end + _count_leading_whitespace(text[closer_end:]))]
     spans = [(0, leading)] if leading else []
-    spans.append((index, index + 1 + _leading_space(after)))
+    spans.append((index, index + 1 + _count_leading_whitespace(after)))
     return spans
 
 
-def _leading_space(text: str) -> int:
+def _count_leading_whitespace(text: str) -> int:
     """How many characters of *text* are whitespace."""
     return len(text) - len(text.lstrip())
 
@@ -294,18 +294,18 @@ def _cut_spans(
     return "".join(pieces), offset + len(content)
 
 
-def _part_emotion(part: ModelResponsePart) -> str:
+def _get_part_emotion(part: ModelResponsePart) -> str:
     return get_leading_emotion(part.content) or "" if isinstance(part, TextPart) else ""
 
 
 def _strip_part(part: ModelResponsePart) -> ModelResponsePart:
-    if isinstance(part, TextPart) and _part_emotion(part):
+    if isinstance(part, TextPart) and _get_part_emotion(part):
         return replace(part, content=_strip_text(part.content))
     return part
 
 
 def _strip_text(text: str) -> str:
     """*text* without the emotion emoji it opens with, nor the space after.
-    One rule, in `_removed_spans`, so the streamed and finished copies of a
+    One rule, in `_get_removed_spans`, so the streamed and finished copies of a
     reply cannot disagree about what leaves."""
-    return _cut_spans(text, 0, _removed_spans(text))[0]
+    return _cut_spans(text, 0, _get_removed_spans(text))[0]
