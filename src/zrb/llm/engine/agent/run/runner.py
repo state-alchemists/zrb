@@ -54,6 +54,8 @@ from zrb.llm.contracts.shared.stream_observer import (
 )
 from zrb.llm.contracts.util.live_context_block import append_live_context
 from zrb.llm.contracts.util.prompt import expand_prompt
+from zrb.llm.engine.agent.run.environment import RunEnvironment
+from zrb.llm.engine.agent.run.execution import run_execution_loop
 from zrb.llm.engine.agent.run.hook_result_extractor import (
     extract_additional_context,
     extract_block_decision,
@@ -61,6 +63,12 @@ from zrb.llm.engine.agent.run.hook_result_extractor import (
 )
 from zrb.llm.engine.agent.run.openai_patch import (
     patch_openai_model_response_serialization,
+)
+from zrb.llm.engine.agent.run.preparation import (
+    _apply_multimodal_fallback,
+    _has_leading_system_context,
+    _paced_model,
+    _prepare_history,
 )
 from zrb.llm.engine.agent.run.prompt_content import (
     get_prompt_content as _get_prompt_content,
@@ -71,12 +79,12 @@ from zrb.llm.engine.agent.run.setup import (
     resolve_context_dependencies,
     setup_print_and_events,
 )
+from zrb.llm.engine.agent.run.turn_output import _prepare_opening_turn
 
 if TYPE_CHECKING:
 
     from pydantic_ai import Agent
     from pydantic_ai.messages import UserContent
-
     from zrb.llm.capabilities.approval.any_approval_channel import AnyApprovalChannel
     from zrb.llm.capabilities.permission.policy import PermissionPolicy
     from zrb.llm.capabilities.sandbox.policy import SandboxPolicy
@@ -96,16 +104,6 @@ if TYPE_CHECKING:
 _openai_patched = False
 
 _HOOK_BADGE_KEY_PREFIX = "hook:"
-
-
-from zrb.llm.engine.agent.run.execution import _execution_loop
-from zrb.llm.engine.agent.run.preparation import (
-    _apply_multimodal_fallback,
-    _has_leading_system_context,
-    _paced_model,
-    _prepare_history,
-)
-from zrb.llm.engine.agent.run.turn_output import _prepare_opening_turn
 
 
 async def run_agent(
@@ -145,77 +143,38 @@ async def run_agent(
     whether another run is bound. `stream_observers` see every streamed event
     after the event handler; sub-agent runs do not inherit them.
     """
-    global _openai_patched
-    if not _openai_patched:
-        patch_openai_model_response_serialization()
-        _openai_patched = True
-
-    (
-        effective_ui,
-        effective_tool_confirmation,
-        effective_yolo,
-        effective_approval_channel,
-        effective_hook_manager,
-    ) = resolve_context_dependencies(
-        ui, tool_confirmation, yolo, approval_channel, hook_manager
-    )
-
-    log_startup(
+    _ensure_openai_patched()
+    env = _resolve_run_environment(
+        ui,
         tool_confirmation,
-        effective_tool_confirmation,
+        yolo,
         approval_channel,
-        effective_approval_channel,
+        hook_manager,
+        permission_policy,
+        sandbox_policy,
+        nested,
     )
-
-    # Explicit arg, else the parent run's policy (sub-agents), else None.
-    effective_policy = (
-        permission_policy
-        if permission_policy is not None
-        else current_permission_policy.get()
-    )
-    # Same rule for the sandbox; None is resolved from CFG at the gate / shell tool.
-    effective_sandbox = (
-        sandbox_policy if sandbox_policy is not None else current_sandbox_policy.get()
-    )
-
-    # Read before this run binds its own scope below.
-    nested_run = bool(get_current_agent_run_scope()) if nested is None else nested
-    if not nested_run:
+    if not env.nested:
         # A top-level turn starts with no reply emotion; `ReplyEmotion` or the
         # structured result fills it. A nested run must not clear the parent's.
         current_reply_emotion.set("")
 
     stack = ExitStack()
     try:
-        _bind_run_context(
-            stack,
-            agent=agent,
-            limiter=limiter,
-            effective_ui=effective_ui,
-            effective_tool_confirmation=effective_tool_confirmation,
-            effective_yolo=effective_yolo,
-            effective_hook_manager=effective_hook_manager,
-            effective_approval_channel=effective_approval_channel,
-            effective_policy=effective_policy,
-            effective_sandbox=effective_sandbox,
-            run_scope=run_scope,
-            nested_run=nested_run,
-        )
-
+        _bind_run_context(stack, agent, limiter, env, run_scope)
         effective_print_fn, effective_event_handler = setup_print_and_events(
-            print_fn, event_handler, effective_ui
+            print_fn, event_handler, env.ui
         )
         effective_event_handler = create_observed_event_handler(
             effective_event_handler, stream_observers
         )
 
         effective_message = expand_prompt(message) if message else message
-
         effective_message, message_history, block_reason = await _run_startup_hooks(
             message,
             message_history,
             attachments,
-            effective_hook_manager,
+            env.hook_manager,
             effective_message,
         )
         if block_reason is not None:
@@ -234,100 +193,119 @@ async def run_agent(
             limiter,
             system_prompt,
             print_fn,
-            effective_hook_manager,
+            env.hook_manager,
             typed_prompt=message or "",
         )
         current_history, current_message, merged_opening = _prepare_opening_turn(
             agent, prepared.history, prompt_content
         )
-        paced_model = _paced_model(prepared, agent, limiter, effective_print_fn)
-
-        return await _execution_loop(
+        return await run_execution_loop(
             agent=agent,
             current_message=current_message,
             current_history=current_history,
+            env=env,
             print_fn=effective_print_fn,
-            effective_event_handler=effective_event_handler,
-            effective_tool_confirmation=effective_tool_confirmation,
-            effective_ui=effective_ui,
-            effective_hook_manager=effective_hook_manager,
-            effective_approval_channel=effective_approval_channel,
+            event_handler=effective_event_handler,
             checkpoint_fn=checkpoint_fn,
-            sandbox_deps=effective_sandbox,
-            nested_run=nested_run,
             composition=prepared.composition,
             system_tokens=prepared.reserved_tokens,
-            model=paced_model,
+            model=_paced_model(prepared, agent, limiter, effective_print_fn),
             initial_accumulated=merged_opening,
         )
     finally:
         stack.close()
 
 
+def _ensure_openai_patched() -> None:
+    global _openai_patched
+    if not _openai_patched:
+        patch_openai_model_response_serialization()
+        _openai_patched = True
+
+
+def _resolve_run_environment(
+    ui: "AnyUI | list[AnyUI] | None",
+    tool_confirmation: AnyToolConfirmation,
+    yolo: bool | None,
+    approval_channel: "AnyApprovalChannel | None",
+    hook_manager: HookManager | None,
+    permission_policy: "PermissionPolicy | None",
+    sandbox_policy: "SandboxPolicy | None",
+    nested: bool | None,
+) -> RunEnvironment:
+    """Fill what the caller left out from the parent run's ambient state."""
+    (
+        effective_ui,
+        effective_tool_confirmation,
+        effective_yolo,
+        effective_approval_channel,
+        effective_hook_manager,
+    ) = resolve_context_dependencies(
+        ui, tool_confirmation, yolo, approval_channel, hook_manager
+    )
+    log_startup(
+        tool_confirmation,
+        effective_tool_confirmation,
+        approval_channel,
+        effective_approval_channel,
+    )
+    return RunEnvironment(
+        ui=effective_ui,
+        tool_confirmation=effective_tool_confirmation,
+        yolo=effective_yolo,
+        approval_channel=effective_approval_channel,
+        hook_manager=effective_hook_manager,
+        # Explicit arg, else the parent run's policy (sub-agents), else None.
+        permission_policy=(
+            permission_policy
+            if permission_policy is not None
+            else current_permission_policy.get()
+        ),
+        # None is resolved from CFG at the gate / shell tool.
+        sandbox_policy=(
+            sandbox_policy
+            if sandbox_policy is not None
+            else current_sandbox_policy.get()
+        ),
+        # Read before this run binds its own scope.
+        nested=bool(get_current_agent_run_scope()) if nested is None else nested,
+    )
+
+
 def _bind_run_context(
     stack: ExitStack,
-    *,
     agent: "Agent[None, Any]",
     limiter: LLMLimiter,
-    effective_ui: AnyUI,
-    effective_tool_confirmation: AnyToolConfirmation,
-    effective_yolo: bool,
-    effective_hook_manager: HookManager,
-    effective_approval_channel: "AnyApprovalChannel | None",
-    effective_policy: "PermissionPolicy | None",
-    effective_sandbox: "SandboxPolicy | None",
+    env: RunEnvironment,
     run_scope: str,
-    nested_run: bool,
 ) -> None:
     """Bind per-run ContextVars and scopes onto *stack* for symmetric teardown."""
-    bind_contextvar(stack, current_ui, effective_ui)
-    bind_contextvar(
-        stack, current_hook_state_observer, _hook_status_badge(effective_ui)
-    )
-    bind_contextvar(stack, current_tool_confirmation, effective_tool_confirmation)
-    bind_contextvar(stack, current_yolo, effective_yolo)
-    bind_contextvar(stack, current_hook_manager, effective_hook_manager)
-    session = effective_ui.session
+    bind_contextvar(stack, current_ui, env.ui)
+    bind_contextvar(stack, current_hook_state_observer, _hook_status_badge(env.ui))
+    bind_contextvar(stack, current_tool_confirmation, env.tool_confirmation)
+    bind_contextvar(stack, current_yolo, env.yolo)
+    bind_contextvar(stack, current_hook_manager, env.hook_manager)
+    session = env.ui.session
     bind_contextvar(stack, current_small_model, session.small_model)
     bind_contextvar(stack, current_multimodal_model, session.multimodal_model)
     bind_contextvar(stack, current_model, getattr(agent, "model", None))
     bind_contextvar(stack, current_llm_limiter, limiter)
     bind_contextvar(stack, current_shell_cut_signal, signal_for_run())
     bind_contextvar(stack, current_agent_run_scope, run_scope or uuid.uuid4().hex)
-    bind_contextvar(stack, current_nested_run, nested_run)
-    bind_contextvar(stack, current_approval_channel, effective_approval_channel)
-    bind_contextvar(stack, current_permission_policy, effective_policy)
-    bind_contextvar(stack, current_sandbox_policy, effective_sandbox)
-    if not nested_run:
-        stack.callback(_publish_run_sandbox_policy, effective_ui, None)
+    bind_contextvar(stack, current_nested_run, env.nested)
+    bind_contextvar(stack, current_approval_channel, env.approval_channel)
+    bind_contextvar(stack, current_permission_policy, env.permission_policy)
+    bind_contextvar(stack, current_sandbox_policy, env.sandbox_policy)
+    if not env.nested:
+        stack.callback(_publish_run_sandbox_policy, env.ui, None)
         _publish_run_sandbox_policy(
-            effective_ui,
-            None if effective_sandbox is None else effective_sandbox.enabled,
+            env.ui,
+            None if env.sandbox_policy is None else env.sandbox_policy.enabled,
         )
     # Restore run-start worktree on exit so a missed ExitWorktree never leaks.
     bind_contextvar(stack, active_worktree, active_worktree.get())
     mode_token, mode_parent = enter_agent_mode_scope()
     stack.callback(exit_agent_mode_scope, mode_token, mode_parent)
-
-
-def _with_session_context(message_history: History, context: str) -> History:
-    """`message_history` opened with the SessionStart hook's *context*.
-
-    Not in place: `message_history` is the history manager's cached list. The
-    turn saves the history with this context in it and SessionStart fires every
-    turn, so a context the history already opens with is not added again.
-    """
-    if _has_leading_system_context(message_history, context):
-        return message_history
-    # lazy: heavy third-party
-    from pydantic_ai.messages import ModelRequest, SystemPromptPart
-
-    context_part = SystemPromptPart(content=context)
-    if message_history and isinstance(message_history[0], ModelRequest):
-        first = message_history[0]
-        new_first = replace(first, parts=[context_part, *first.parts])
-        return [new_first, *message_history[1:]]
-    return [ModelRequest(parts=[context_part]), *message_history]
 
 
 async def _run_startup_hooks(
@@ -395,6 +373,26 @@ async def _run_startup_hooks(
             effective_message = prompt_context
 
     return effective_message, message_history, None
+
+
+def _with_session_context(message_history: History, context: str) -> History:
+    """`message_history` opened with the SessionStart hook's *context*.
+
+    Not in place: `message_history` is the history manager's cached list. The
+    turn saves the history with this context in it and SessionStart fires every
+    turn, so a context the history already opens with is not added again.
+    """
+    if _has_leading_system_context(message_history, context):
+        return message_history
+    # lazy: heavy third-party
+    from pydantic_ai.messages import ModelRequest, SystemPromptPart
+
+    context_part = SystemPromptPart(content=context)
+    if message_history and isinstance(message_history[0], ModelRequest):
+        first = message_history[0]
+        new_first = replace(first, parts=[context_part, *first.parts])
+        return [new_first, *message_history[1:]]
+    return [ModelRequest(parts=[context_part]), *message_history]
 
 
 def _hook_status_badge(ui: "AnyUI") -> Callable[[str, bool], None]:

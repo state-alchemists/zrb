@@ -5,8 +5,14 @@ from __future__ import annotations
 from dataclasses import is_dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+from zrb.config.config import CFG
+from zrb.llm.contracts.shared.ambient_state import current_reply_emotion
 from zrb.llm.contracts.util.spoken_reply import (
     SpokenReply,
+    describe_output_call,
+    render_spoken_reply,
+    reply_from_body,
+    spoken_line_from_body,
 )
 from zrb.llm.engine.agent.run.history_utils import (
     is_empty_completion,
@@ -20,7 +26,6 @@ from zrb.llm.engine.agent.run.turn_cursor import TurnCursor
 if TYPE_CHECKING:
 
     from pydantic_ai import Agent
-
     from zrb.llm.engine.agent.run.typing_aliases import (
         History,
         PromptMessage,
@@ -40,6 +45,43 @@ def restore_unflattened_history(
         return messages
     stored_prefix, flattened_len = unflatten_prefix
     return [*stored_prefix, *messages[flattened_len:]]
+
+
+def apply_spoken_reply_output(cursor: TurnCursor, agent: "Agent[None, Any]") -> None:
+    """Normalize structured or prose voice replies onto *cursor* and ambient emotion.
+
+    Blank prose is left untouched so the outer loop's empty-completion retry handles it.
+    """
+    if isinstance(cursor.output, SpokenReply):
+        reply = cursor.output
+        cursor.output = render_spoken_reply(reply)
+        cursor.answer = describe_output_call(reply.model_dump())
+        cursor.spoken = reply.spoken.strip()
+        cursor.emotion = reply.emotion
+        current_reply_emotion.set(reply.emotion)
+        return
+    if not (
+        isinstance(cursor.output, str)
+        and cursor.output.strip()
+        and _has_spoken_reply_output(agent)
+    ):
+        return
+    reply = reply_from_body(cursor.output)
+    cursor.output = render_spoken_reply(reply)
+    spoken_line = spoken_line_from_body(reply.body)
+    cursor.spoken = spoken_line or None
+    cursor.emotion = ""
+    cursor.spoken_from_body = True
+    current_reply_emotion.set("")
+    read = (
+        f"its opening ({len(spoken_line)} characters) is read in place "
+        "of a spoken line"
+        if spoken_line
+        else "no paragraph of it is prose, so the reply is read whole"
+    )
+    CFG.LOGGER.warning(
+        f"A voice turn answered in prose; the reply is shown and {read}."
+    )
 
 
 def _output_type_members(agent: "Agent[None, Any]") -> tuple[object, ...]:
