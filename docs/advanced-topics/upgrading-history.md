@@ -4,6 +4,8 @@
 
 Historical upgrade notes for releases before 4.0.0. For 4.x releases, see the [Upgrading Guide](upgrading-guide.md).
 
+Each section records the layout at the release it describes: an "After" column from 3.12 says where a path went at 3.12, and later moves are not applied to it. To fix an import today, use the Paths table in [Upgrading to 4.0.0](upgrading-guide.md#upgrading-to-400).
+
 ## Table of Contents
 
 - [Upgrading to 3.38.0](#upgrading-to-3380)

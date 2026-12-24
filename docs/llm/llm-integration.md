@@ -16,11 +16,13 @@ This page covers the end-user surface: the interactive TUI and embedding `LLMTas
   - [Recalling Previous Messages](#recalling-previous-messages)
   - [Queued Messages](#queued-messages)
   - [Session Token Tracking](#session-token-tracking)
+  - [Quiet Chats and Peer Sessions](#quiet-chats-and-peer-sessions)
   - [Approval Policies](#approval-policies)
   - [Troubleshooting: Voice & Photo](#troubleshooting-voice--photo)
 - [Permission Policy System](./permission-policy.md)
 - [Sandbox (Filesystem Containment)](./sandbox.md)
 - [Plan Mode](./plan-mode.md)
+- [Session Messaging](./session-messaging.md)
 - [Programmatic Usage](#programmatic-usage-llmtask-and-llmchattask)
 - [Quick Reference](#quick-reference)
 - [Extending the LLM](extending-the-llm.md) — built-in tools, custom tools, sub-agents, model capabilities, context management
@@ -69,7 +71,8 @@ Every flag below overrides the matching `ZRB_LLM_*` environment setting for this
 | `/set <name> <value>` | Change a setting for the rest of the process, e.g. `/set LLM_SHOW_TOOL_CALL_RESULT_ENABLED on`. Any `CFG` field settable from Python is accepted (name without the `ZRB_` prefix, case-insensitive); Tab completes names, and values with model names, `on`/`off`, or the current value. `/set model`, `/set small_model` and `/set multimodal_model` switch that model live, like `/model`. Nothing is written to disk |
 | `/yolo` or `/yolo <tools>` | Toggle auto-execute mode. With tool names (e.g., `/yolo Write,Edit`), selectively auto-approve only those tools |
 | `/load <name>`, `/resume <name>` | Load a named session, and re-register its saved sub-agent transcripts as idle sessions you can message |
-| `/save <name>` | Save current session |
+| `/save <name>` | Copy the current conversation to `<name>` and continue in the copy; messages other sessions had sent to the old name are forwarded to the new one |
+| `/clear`, `/new` | Start a new empty session without leaving the chat; the previous one stays saved (`/load` returns to it). Refused while the model is working |
 | `/attach <file_path>` | Attach a file to next message (capped by `LLM_MAX_ATTACHMENT_BYTES`, default 20MB; content is sniffed against its extension). Pasting a message that is only file paths attaches them the same way — iTerm2's "Save to Temp File and Paste Path" for a clipboard image, or files dragged into the terminal. Text files (`.md`, `.txt`, `.csv`, `.html`) stay pasted as text |
 | `/photo [device]`, `/p [device]` | Capture a photo from the camera and attach it to the next message (device is optional and tab-completes; auto-detected per platform) |
 | `/screenshot [display]`, `/ss [display]` | Capture the screen and attach it to the next message (display is optional and tab-completes; see [Screenshot](voice-camera.md#screenshot)) |
@@ -163,6 +166,12 @@ The counters reset whenever you switch conversations via `/load`, since past ses
 There are no configuration knobs for this feature; it always appears (non-zero after the first request) and uses the theme's `FAINT` style.
 
 While the assistant is working, the status bar also shows how long it has been working (`⏳ zrb is working (1m 12s)`) and, while a tool call runs, that tool and its elapsed time (`🧰 Shell 8s`). `ZRB_LLM_UI_SHOW_RUNTIME_TIMERS_ENABLED=off` hides both.
+
+### Quiet Chats and Peer Sessions
+
+A chat that sits idle near its compaction threshold is compacted before the provider's cache lapses; see [Compacting a quiet chat](../configuration/llm-context.md#compacting-a-quiet-chat).
+
+Two chats open on one machine can message each other; see [Session Messaging](session-messaging.md).
 
 ### Approval Policies
 

@@ -303,7 +303,7 @@ An HTTP or WebSocket handler calls `handle_incoming_message()` just as a bot cal
 
 ## Level 3: BaseUI (Full Control)
 
-Use `BaseUI` when you need a custom `run_async()`, a real `run_interactive_command()`, low-level `append_to_output()`, or a custom multiplexer. Everything you override here is still reached by callers through the role it belongs to — `ui.display`, `ui.input`, `ui.picker`, `ui.session`, `ui.tools` — so an override is found the same way it was before the accessors existed.
+Use `BaseUI` when you need a custom `run_async()`, a real `run_interactive_command()`, low-level `append_to_output()`, or a custom multiplexer. Callers reach whatever you override through the role it belongs to (`ui.display`, `ui.input`, `ui.picker`, `ui.session`, `ui.tools`).
 
 ```mermaid
 flowchart TB
@@ -365,14 +365,10 @@ Return `True` when consumed, `False` to let the next handler (and finally the LL
 | `cancel_current_turn(reason, flush=True)` | Releases a pending confirmation, cancels `running_llm_task` and fires `Stop` with `reason`; with no turn of its own, a `MultiUI` child asks its parent to cancel the one it runs. With no turn at all, only the confirmation is released. `flush=False` releases without replaying the confirmation into the transcript, which is what the exit path passes because the transcript is being torn down | Stop the running turn, as Esc does; a feature may call it too (hands-free dictation does, on a spoken "stop"). Part of the session role, reached as `ui.session.cancel_current_turn` |
 | `is_waiting_for_answer` / `is_prompt_answered_since(asked_at)` | `False` | Whether a tool approval or question is waiting, and whether the first prompt asked at or after a `time.monotonic()` time has been answered; dictation keeps a spoken "no" as an answer, and speech drops a stale approval prompt, by them. Reached as `ui.input.is_waiting_for_answer` and `ui.input.is_prompt_answered_since` |
 | `on_exit()` | No-op | Cleanup on shutdown. Called synchronously — schedule async cleanup with `asyncio.ensure_future(...)` |
-| `record_submitted_message(text)` | No-op | Called from `submit_user_message` with every message the user submits; the default TUI appends it to the history `↑` recalls across sessions |
 | `ask_user_choice(spec, agent_id=None)` | Formats the spec as numbered text and delegates to `ask_user` | Override for an arrow-key-selectable widget. `spec` is a `ChoiceSpec` (`question`, `options` as `ChoiceOption`s with `label`, `description` and `recommended`, `context` — the few facts needed to answer, which the default panel renders above the question — `multi_select`, `header`, and `index`/`total` for "Question 2 of 3"); both `TypedDict`s come from `zrb.llm.presentation.ui.any_ui`. Return the chosen label, comma-joined labels for multi-select, or free text |
 | `stream_to_parent()` | Calls `append_to_output` | For multiplexed UIs |
 | `track_echo_span(entry, echo)` / `redraw_echo(entry)` / `remove_echo(entry)` | No-ops (the default TUI splices its own output buffer) | Keep a queued message's echoed line in step with the message: record where it landed on submit, rewrite it after an edit, take it out when `Ctrl+X` drops the message. `BaseUI` fans all three out to every child of a `MultiUI`, since each child holds its own echo. A class implementing `AnyUI` directly must define all three |
 | `_get_output_field_width()` | None | Custom text width for formatting (read by the diff/markdown formatters through the public `output_field_width` property) |
-| `record_tool_call_block(collapsed, full)` | Falls back to `append_to_output(collapsed, end="", kind="tool_call")` | Print a tool-call/result line that a toggle-capable UI can later expand in place |
-| `mark_thinking_block_start()` | No-op | Record where a live thinking block begins, so it can be collapsed once it ends |
-| `collapse_thinking_block(collapsed, full)` | No-op | Collapse the block opened by `mark_thinking_block_start()`; the thinking text still reaches the UI via the normal `append_to_output` stream |
 | `send_queued_messages_now()` | `BaseUI` and `MultiUI` run the ladder; a UI with no queue reports `NOTHING_MOVED` | Deliver the queued messages into the running turn on demand — the default TUI's `Ctrl+G`. Returns a `DeliveryReport` from `zrb.llm.presentation.ui.base.queue_delivery` (`DELIVERED_EARLY`, `DELIVERED_PARTIAL`, `FELL_BACK_TO_CANCEL`, `WAITING_ON_DIALOG` or `NOTHING_MOVED`, plus how many messages moved); the ladder waits while a dialog owns the input, else steers into the live run, else interrupts the turn. It takes *everything* queued, since the user asked: no edit hold, no grace. See [ADR-0076](../adr/adr-0076.md). Reached as `ui.input.send_queued_messages_now` |
 | `submit_message(text, source=KEYBOARD_INPUT)` / `submit_user_message(task, text, source=KEYBOARD_INPUT)` | Queues the text for the next turn | Feed a message in from your backend. It always joins the queue and stays editable there; a turn that is already running takes it at its next checkpoint, once it is neither being edited nor inside its one-second grace. `source` is the turn's [input provenance](#input-provenance) |
 | `submit_message_now(text, source=None, may_interrupt=True)` | Submits, then asks the ladder for the ready entries | Submit and hand the message to the running turn at its earliest safe model request — hands-free speech's path, which passes `may_interrupt=False` so a spoken message never stops work. It skips the grace for *its own* new entry only: a message being edited, or another draft inside its grace, still waits. `Ctrl+G` is the only caller that drains everything |
@@ -384,7 +380,7 @@ Return `True` when consumed, `False` to let the next handler (and finally the LL
 | `fail_side_question(message, request=None)` | Writes the error into the transcript | Report a side question that could not be answered |
 | `cancel_side_question(request=None)` | Writes `[Cancelled]` | Note that a side question was cancelled, and close whatever showed it |
 
-`record_tool_call_block`, `mark_thinking_block_start` and `collapse_thinking_block` are declared by `AnyUI` and called directly; `BaseUI` and `UIStateDefaultsMixin` supply the defaults — override them only for collapsible tool-call/thinking blocks (like the default TUI's `Ctrl+O`).
+The tool-call and thinking-block hooks (`record_tool_call_block`, `mark_thinking_block_start`, `collapse_thinking_block`) are in [Optional enrichment hooks](#optional-enrichment-hooks); override them only for collapsible blocks like the default TUI's `Ctrl+O`.
 
 ### The input and tools roles: `ui.input` and `ui.tools`
 
@@ -417,10 +413,8 @@ A caller typed against `AnyUI` reaches all of them this way. A class implementin
 
 | Member | What it is |
 |---|---|
-| `is_thinking` (read/write) | Whether the assistant is producing a response. Mid-turn messages are queued with a ⏳ marker. Part of the session role, so a caller reaches it as `ui.session.is_thinking` |
 | `multi_ui_parent` (read/write) | The `MultiUI` this UI is a child of, or `None`. A child hands submitted messages to its parent |
-| `is_local` | Whether the user driving this UI sits at the machine zrb runs on. The default is `True`; a channel driven over a network — the web chat, Telegram — returns `False`, so a command that acts on local hardware (the screen, the camera) refuses instead of capturing a machine its user cannot see |
-| `background_tasks` | A set keeping fire-and-forget tasks referenced. Return the same set every time; callers `.add` and `.discard` on it. Part of the session role |
+| `is_local` | Whether the user driving this UI sits at the machine zrb runs on. The default is `True`; `EventDrivenUI` returns `False` (the web chat, Telegram, Discord) as any channel driven over a network should, so a command that acts on local hardware (the screen, the camera) refuses instead of capturing a machine its user cannot see |
 | `flush_to_parent()` | Write anything buffered to the delegating parent UI. A no-op for a UI that streams directly |
 
 ### The session role: `ui.session`
@@ -435,11 +429,11 @@ The accessor returns the UI itself. Every UI in zrb answers for the role on the 
 | `model` / `small_model` / `multimodal_model` (read/write) | The model answering, and the `/model small ...` and `/model multimodal ...` overrides |
 | `conversation_session_name` (read/write) | The conversation this UI is attached to; empty when it tracks none |
 | `plan_mode_active` (read/write) | Whether `/plan` is on |
-| `is_thinking` (read/write) | Whether the assistant is producing a response |
+| `is_thinking` (read/write) | Whether the assistant is producing a response; mid-turn messages are queued with a ⏳ marker |
 | `is_turn_running` / `cancel_current_turn(reason, flush=True)` | Whether a turn is running that can be stopped, and the stop itself (see [Optional methods](#optional-methods)) |
 | `history_manager` / `snapshot_manager` | The conversation history, and the filesystem snapshots `/rewind` uses, or `None` |
 | `accumulate_usage(usage, context_usage=None)` / `reset_context_usage()` | Fold one run's token totals into the session meter, and forget the context size after `/compress` |
-| `background_tasks` | The set keeping fire-and-forget tasks referenced |
+| `background_tasks` | A set keeping fire-and-forget tasks referenced; return the same set every time, callers `.add` and `.discard` on it |
 | `update_system_info()` | Refresh the system and repository status line after a turn |
 
 ### Where the defaults live
@@ -640,6 +634,8 @@ llm_chat.ui_factories = [create_ui_factory(MyUI, ui_config=config)]
 | `rewind_commands` | `CFG.LLM_UI_COMMAND_REWIND` | Rewind to a previous turn |
 | `redirect_output_commands` | `CFG.LLM_UI_COMMAND_REDIRECT_OUTPUT` | Copy/save the last response |
 | `yolo_toggle_commands` | `CFG.LLM_UI_COMMAND_YOLO_TOGGLE` | Toggle auto-approve |
+| `sandbox_commands` | `CFG.LLM_UI_COMMAND_SANDBOX` | Toggle the tool sandbox for this session |
+| `judge_commands` | `CFG.LLM_UI_COMMAND_JUDGE` | Toggle the shell judge for this session |
 | `set_model_commands` | `CFG.LLM_UI_COMMAND_SET_MODEL` | Switch model |
 | `set_commands` | `CFG.LLM_UI_COMMAND_SET` | Set a config value or live model slot |
 | `exec_commands` | `CFG.LLM_UI_COMMAND_EXEC` | Run shell commands |
@@ -750,19 +746,17 @@ All but `last_output` are the session role, reached as `ui.session`; `last_outpu
 | `collapse_text_block(collapsed, full)` | A text block ends without being settled, with a short and a full form — the run's final text block, and also a draft a new model response replaced, so it can fire more than once in a run | No-op, returns `None` |
 | `settle_text_block(source)` | A text block ends because a tool call (or another part) follows, not because the turn answered — render `source`, the block's own text, in full instead of collapsing it; the final reply follows through `append_answer`. The column the block was streamed at arrives separately, through `set_stream_indentation` | No-op: the streamed copy stays |
 | `set_stream_indentation(indent)` | The run's streamed lines wrap at this column (five spaces in the default layout). `settle_text_block` puts the settled prose there so it stays where the reader was reading. The default UI starts at that five-space column, so a replayed answer lands there before any run has reported its own | No-op: the channel keeps its own layout |
-| `mark_thinking_block_start()` | The assistant begins a reasoning block | No-op |
-| `collapse_thinking_block(collapsed, full)` | That reasoning block ends | No-op, returns `None` |
+| `mark_thinking_block_start()` | The assistant begins a reasoning block; record where it begins so it can be collapsed once it ends | No-op |
+| `collapse_thinking_block(collapsed, full)` | That reasoning block ends; the thinking text still arrives through the normal `append_to_output` stream | No-op, returns `None` |
 | `start_tool_call(tool_name, tool_call_id)` | A tool call is about to execute — a child records the running tool for its status-bar timer | No-op |
 | `end_tool_call(tool_call_id)` | That tool call finished — a child clears its running-tool timer; `tool_call_id` is `None` at run end and turn start, where every active call is cleared | No-op |
-| `record_tool_call_block(collapsed, full)` | A tool call and its result are printed | Writes the collapsed line with `append_to_output(collapsed, end="", kind="tool_call")` |
+| `record_tool_call_block(collapsed, full)` | A tool call and its result are printed; a toggle-capable UI can later expand the line in place | Writes the collapsed line with `append_to_output(collapsed, end="", kind="tool_call")` |
 | `replay_history(messages)` | A conversation is replayed on resume | Writes the history as plain text with `append_to_output` |
 | `update_system_info()` | A turn ended and the child should refresh its system/repository status line (a coroutine) | No-op |
-| `record_submitted_message(text)` | The user submitted a message | No-op |
+| `record_submitted_message(text)` | The user submitted a message | No-op (the default TUI appends it to the history `↑` recalls across sessions) |
 | `take_pending_attachments()` | A message is about to be queued and collects the attachments every UI holds | Returns `[]` |
 | `track_rendered_echo(entry, header)` | A user message whose body was rendered as Markdown is echoed, so the UI can record where the echo landed | No-op |
 | `redraw_echoes(entries)` | Queued messages were just delivered into the running turn, so their echoed lines change marker | No-op |
-| `deliver_queued_messages_early()` | The run loop reaches a checkpoint | Reports `NOTHING_MOVED` |
-| `set_status_badge(key, text)` | A feature sets or clears its one-line status badge | No-op |
 
 Three more hooks are not declared on `AnyUI`, because a UI that has them behaves differently from one that does not, not merely less. The run asks each UI whether it offers them:
 
@@ -861,13 +855,15 @@ Or turn YOLO on for one run: `zrb llm chat --yolo true` (or a comma-separated to
 
 Every user turn can carry where it came from. The model sees it in its live context as `Input: user via <channel>`; for a transcription, it also gets a warning to verify names, paths and commands before acting on them.
 
-`InputProvenance(channel, modality="text", transcription=False)` comes from `zrb.llm.contracts.shared.input_source`, with three ready-made values:
+`InputProvenance(channel, modality="text", transcription=False, ...)` comes from `zrb.llm.contracts.shared.input_source`; dictation also fills its optional tone and timing fields (`tone`, `tone_score`, `spoken_seconds`, `is_barge_in`, `is_over_speech`, `idle_seconds`). Ready-made values:
 
 | Value | Used by |
 |---|---|
 | `KEYBOARD_INPUT` | The terminal, and `submit_user_message`'s default |
 | `WEB_INPUT` | The web chat |
 | `DICTATION_INPUT` | Dictation (`microphone/dictation`, a transcription) |
+| `BACKGROUND_INPUT` | A background command reporting that it ended; not the user's words |
+| `SESSION_INPUT` | Another zrb chat session's message; not the user's words |
 
 Pass your own to label a backend: `ui.submit_message(text, source=InputProvenance("telegram"))`, or `handle_incoming_message(text, source)` in an `EventDrivenUI`. A trigger labels a turn by yielding a `TriggerInput(text, attachments, source)`. Without a source, `submit_message` and a trigger's turn are labeled `keyboard`, while `submit_message_now` and `handle_incoming_message` send no provenance line.
 

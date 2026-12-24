@@ -14,7 +14,7 @@ The words this repository uses as if they were ordinary English. Each entry is o
 | **Registry** | An ordered or name-keyed collection users extend (`append_X`/`add_X`), owned by its manager. | [Framework Conventions](framework-conventions.md) R5/R6 |
 | **Manager** | The object that owns one registry: it scans, holds and resolves that family of components. | [Which pattern](which-pattern.md) |
 | **Factory** | A callable that builds a tool, prompt or UI for one run, so a config or permission change is read again on the next run. | [Tools](../architecture/2-extension-surface/tools.md) |
-| **Capability** | The tag on a tool (`READ`, `EDIT`, `EXECUTE`, `UNKNOWN`) that permission and sandbox rules branch on. | [Tools](../architecture/2-extension-surface/tools.md) |
+| **Capability** | The tag on a tool (`READ`, `EDIT`, `EXECUTE`, `NETWORK`, `DELEGATE`, `META`, `UNKNOWN`) that permission and sandbox rules branch on. | [Tools](../architecture/2-extension-surface/tools.md) |
 | **Ambient state** | State published in a `ContextVar` and read where needed instead of being threaded through every signature. | [Context Propagation](../technical-specs/context-propagation.md) |
 | **SharedContext / Session / Context** | The three tiers of run state: data shared by a whole run, the task graph and per-task status, then one task's own view. | [The System](../architecture/0-system/system.md) |
 | **Task / DAG** | A unit of work, and the dependency graph the engine walks (`upstream`, `successor`). | [The Task Model](../architecture/1-spine/task-model.md) |

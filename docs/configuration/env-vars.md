@@ -23,7 +23,7 @@ A variable of your own can be a near miss of a setting without being a typo — 
 
 A *retired* setting still in your environment is named at startup too, with what replaces it: `ZRB_LLM_VOICE_MODE is no longer read and is ignored. Set ZRB_LLM_DICTATION_BACKEND instead.` The full list is in `src/zrb/config/retired.py`; the [Upgrading Guide](../advanced-topics/upgrading-guide.md) explains each change.
 
-There is a third case: a setting renamed inside a major still reads its old name until the next major, with one warning. The deprecated aliases accumulated before 4.0.0 are gone, so a name that is no longer read reaches you as the retired-setting line above, naming what to set instead. [Upgrading to 4.0.0](../advanced-topics/upgrading-guide.md#upgrading-to-400) lists every name that stopped being read.
+A setting renamed inside a major keeps reading its old name until the next major. Once a name stops being read, it reaches you as the retired-setting line above, naming what to set instead. [Upgrading to 4.0.0](../advanced-topics/upgrading-guide.md#upgrading-to-400) lists every name that stopped being read.
 
 ---
 

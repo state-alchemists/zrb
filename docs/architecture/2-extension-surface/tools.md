@@ -67,8 +67,8 @@ flowchart TD
 
 | Part | Where | What it is responsible for |
 | --- | --- | --- |
-| Tool functions | `src/zrb/llm/capabilities/tool/` | A package per domain with more than one module — `file/`, `delegate/`, `shell/`, `plan/`, `web/`, `code/`, `memory/` (`src/zrb/llm/capabilities/tool/memory/`) — each re-exporting the names its flat module used to export; every other tool is one module (`skill.py`, `mcp.py`, `goal.py`, ...) |
-| `agent/tool_seed` | `src/zrb/llm/engine/agent/tool_seed.py` | The single list of built-in tools, each `tag()`-ed with a capability, plus the per-run factories; importing it installs them as the registry's seed |
+| Tool functions | `src/zrb/llm/capabilities/tool/` | A package per domain with more than one module (`file/`, `delegate/`, `shell/`, `plan/`, `web/`, `code/`, `memory/`), each re-exporting its public names; every other tool is one module (`skill.py`, `mcp.py`, `goal.py`, ...) |
+| `agent/tool_seed` | `src/zrb/llm/engine/agent/tool_seed.py` | The single list of built-in tools (each `tag()`-ed with its capability where it is defined), plus the per-run factories; importing it installs them as the registry's seed |
 | `ToolRegistry` | `src/zrb/llm/contracts/shared/tool_registry.py` | Ordered static tools, per-run tool factories and toolset factories; the default list is loaded on first use |
 | `apply_common_tools` | `src/zrb/llm/orchestration/common_tools.py` | Gives `LLMChatTask`, `LLMTask` and `SubAgentManager` the same tool providers |
 | `Capability`, `tag`, `tool_capability` | `src/zrb/llm/capabilities/permission/capability.py` | Writing and reading the capability tag |
