@@ -10,7 +10,7 @@ from zrb.llm.capabilities.hook.builtin.memory_reviewer import (
     INTERRUPTED_LOG_TEXT,
     _append_event_line,
     _first_sentence,
-    _tags,
+    _format_log_tags,
     create_completed_log_hook,
     create_completed_log_hook_config,
     create_interrupt_log_hook,
@@ -130,7 +130,7 @@ def test_a_quoted_speech_tag_is_content_and_is_kept():
 def test_a_full_stop_after_the_closing_tag_does_not_leave_it_behind():
     """The sentence's own punctuation may sit outside the block.
 
-    The reviewer's case: `_without_speech_tags` matched a closing delimiter only
+    The reviewer's case: `_strip_speech_tags` matched a closing delimiter only
     at the very end of the line, so `<spoken>Fixed the parser.</spoken>.` was
     logged as `Fixed the parser.</spoken>` — a malformed line, in the day file
     and then in the next session's `## Recent` block.
@@ -430,7 +430,7 @@ def test_the_project_tag_is_the_directory_on_a_windows_path_too():
     context = HookContext(
         event=HookEvent.STOP, event_data={}, cwd="C:\\Users\\go\\bankai"
     )
-    assert _tags(context) == "zrb, bankai"
+    assert _format_log_tags(context) == "zrb, bankai"
 
 
 def test_the_interrupt_hook_is_registered_beside_the_reviewer(monkeypatch):

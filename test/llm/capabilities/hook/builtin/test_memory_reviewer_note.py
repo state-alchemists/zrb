@@ -7,12 +7,14 @@ import pytest
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.builtin.memory_reviewer import (
+    create_completed_log_hook_config,
+    create_memory_reviewer_hook_config,
+)
+from zrb.llm.capabilities.hook.builtin.memory_reviewer_note import (
     _DAY_APPEND_RESERVE,
     _day_note,
     _open_loops_note,
-    _reviewer_note,
-    create_completed_log_hook_config,
-    create_memory_reviewer_hook_config,
+    create_reviewer_note,
 )
 from zrb.llm.capabilities.hook.contracts.interface import HookContext
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
@@ -119,7 +121,7 @@ def test_the_day_and_the_hour_come_from_one_read_of_the_clock(store_dir, monkeyp
             return datetime(2026, 11, 18, 0, 0, 1)
 
     monkeypatch.setattr(
-        "zrb.llm.capabilities.hook.builtin.memory_reviewer.datetime", _Midnight
+        "zrb.llm.capabilities.hook.builtin.memory_reviewer_note.datetime", _Midnight
     )
 
     note = _day_note(HookContext(event=HookEvent.STOP, event_data={}))
@@ -149,7 +151,8 @@ def test_the_days_date_is_the_turns_end_and_not_the_reviews_clock(
             return datetime.fromisoformat(value)
 
     monkeypatch.setattr(
-        "zrb.llm.capabilities.hook.builtin.memory_reviewer.datetime", _AfterMidnight
+        "zrb.llm.capabilities.hook.builtin.memory_reviewer_note.datetime",
+        _AfterMidnight,
     )
     context = HookContext(
         event=HookEvent.STOP,
@@ -230,7 +233,9 @@ def test_a_day_with_no_entry_names_the_date_so_one_can_be_created(store_dir):
 
 def test_the_note_is_offered_to_the_reviewer_but_not_to_the_log_hooks(store_dir):
     """The log hooks build no agent, so a note would be read for nothing."""
-    assert create_memory_reviewer_hook_config().config.input_note is _reviewer_note
+    assert (
+        create_memory_reviewer_hook_config().config.input_note is create_reviewer_note
+    )
     assert create_completed_log_hook_config().config.input_note is None
 
 
@@ -296,7 +301,7 @@ def test_a_retired_loop_is_not_handed_over(store_dir):
 def test_no_open_loop_leaves_the_day_alone(store_dir):
     """With nothing owed the note is the day's, and says nothing about loops."""
     assert _open_loops_note() == ""
-    assert "loops are open" not in _reviewer_note(
+    assert "loops are open" not in create_reviewer_note(
         HookContext(event=HookEvent.STOP, event_data={})
     )
 

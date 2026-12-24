@@ -18,41 +18,31 @@ nothing, and neither is an error.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
+from zrb.llm.capabilities.hook.builtin.memory_reviewer_note import \
+    create_reviewer_note
+from zrb.llm.capabilities.hook.builtin.registration import \
+    register_callable_hook
 from zrb.llm.capabilities.hook.contracts.interface import HookResult
-from zrb.llm.capabilities.hook.contracts.schema import (
-    AgentHookConfig,
-    HookConfig,
-    MatcherConfig,
-)
-from zrb.llm.capabilities.hook.contracts.types import (
-    HookEvent,
-    HookType,
-    MatcherOperator,
-)
+from zrb.llm.capabilities.hook.contracts.schema import (AgentHookConfig,
+                                                        HookConfig,
+                                                        MatcherConfig)
+from zrb.llm.capabilities.hook.contracts.types import (HookEvent, HookType,
+                                                       MatcherOperator)
 from zrb.llm.capabilities.sandbox.policy import resolved_writable_roots
 from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
-from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
-from zrb.llm.contracts.memory import render, store
-from zrb.llm.contracts.memory.model import (
-    KIND_DIARY,
-    KIND_LOOP,
-    Fact,
-    body_limit,
-    compact_at,
-    digest_body,
-    injection_reason,
-)
+from zrb.llm.contracts.config.model_resolver import \
+    resolve_configured_small_model
+from zrb.llm.contracts.memory import store
+from zrb.llm.contracts.memory.model import injection_reason
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 from zrb.llm.contracts.util.spoken import split_spoken
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from zrb.llm.capabilities.hook.contracts.interface import HookCallable, HookContext
+    from zrb.llm.capabilities.hook.contracts.interface import (HookCallable,
+                                                               HookContext)
     from zrb.llm.capabilities.hook.manager import HookManager
 
 _NAME = "memory-reviewer"
@@ -68,10 +58,9 @@ _COMPLETED_NAME = "memory-event-log"
 _INTERRUPT_NAME = "memory-interrupt-log"
 
 # What a cancelled turn leaves in the log. It does not claim the turn had no
-# reply: `cancel_current_turn` sees a queued job that is still finishing, so a
-# turn whose answer already landed can also be cancelled, and the reviewer has
-# written its own line for it. "Cancelled" is true in both cases; "interrupted
-# before a reply" would be false in the second.
+# reply: a queued job that is still finishing can be cancelled after its answer
+# landed, so "cancelled" is true in both cases and "interrupted before a reply"
+# would not be.
 INTERRUPTED_LOG_TEXT = "the turn was cancelled"
 
 # The log line's text, taken from the reply's first sentence. Long enough to
@@ -83,14 +72,6 @@ _LOG_LINE_MAX_CHARS = 140
 # place where the assistant's own output can become a persistent payload; the
 # event stays, the words do not.
 WITHHELD_LOG_TEXT = "a reply was kept out of the log: its text reads as an instruction"
-
-# Room a day needs below the point where it must be compacted, before an append is
-# worth asking for: a paragraph quoting the user's words plus the line saying why
-# they mattered, with room to spare. Too little and the append is a refusal the
-# reviewer cannot foresee — it holds the transcript, not the page — so the body is
-# handed over instead. Measured against `compact_at`, not the cap, because the
-# append is refused at the threshold.
-_DAY_APPEND_RESERVE = 600
 
 
 def create_memory_reviewer_hook_config() -> HookConfig:
@@ -106,28 +87,20 @@ def create_memory_reviewer_hook_config() -> HookConfig:
             # needs the file. Read re-derives it as the turn left it, which no
             # snapshot taken mid-turn can show.
             tools=["SearchMemory", "Remember", "Forget", "Read"],
-            # The small model: reviewing is distillation, and a model that did not
-            # write the turn reads it with fewer of its blind spots.
+            # Reviewing is distillation, and a model that did not write the turn
+            # reads it with fewer of its blind spots.
             model=resolve_configured_small_model(),
-            # The name the reviewer is registered under: it is what a deployment
-            # sets `LLM_HOOK_MEMORY_REVIEWER_*` against, and the only way to move
-            # this hook's cut without writing a hook file.
+            # The name a deployment sets `LLM_HOOK_MEMORY_REVIEWER_*` against.
             name=_NAME,
-            # A reviewer nobody answers must not defer its own write: this hook
-            # runs off the critical path with no UI, so a `Remember` that asks is
-            # a fact that is never recorded. The list above is the whole surface
-            # approving reaches — three memory verbs and a read-only `Read`.
+            # This hook runs off the critical path with no UI, so a `Remember`
+            # that asks is a fact that is never recorded. The tool list above is
+            # the whole surface approving reaches.
             auto_approve=True,
-            # Where it may read, when it reads at all: the roots a turn of this
-            # process could write. Resolved once, when the hook is built, from
-            # the deployment's configuration and the process's working directory
-            # — so the list is the one this process had when the hook was
-            # registered. A check against the file the turn touched lands; a read
+            # The roots a turn of this process could write, resolved when the hook
+            # is built: a check against the file the turn touched lands; a read
             # of the rest of the machine does not.
             read_paths=resolved_writable_roots(get_effective_sandbox_policy()),
-            # The whole note: the day the turn belongs to, and the debts a turn
-            # can close. One callable because the hook carries one.
-            input_note=_reviewer_note,
+            input_note=create_reviewer_note,
         ),
         matchers=[
             MatcherConfig(
@@ -162,10 +135,10 @@ def register_memory_reviewer_hook(manager: "HookManager") -> None:
     """
     if not CFG.LLM_MEMORY_ENABLED:
         return
-    _register_log_hook(
+    register_callable_hook(
         manager, create_completed_log_hook_config(), create_completed_log_hook
     )
-    _register_log_hook(
+    register_callable_hook(
         manager, create_interrupt_log_hook_config(), create_interrupt_log_hook
     )
     if CFG.LLM_MEMORY_REVIEWER_ENABLED:
@@ -187,7 +160,7 @@ def create_interrupt_log_hook_config() -> HookConfig:
         name=_INTERRUPT_NAME,
         events=[HookEvent.STOP],
         type=HookType.AGENT,
-        config=_no_model_agent_config(),
+        config=_create_inert_agent_config(),
         matchers=[
             MatcherConfig(
                 field="event_data.turn_cancelled",
@@ -197,10 +170,9 @@ def create_interrupt_log_hook_config() -> HookConfig:
         ],
         is_async=True,
         # No model is called, so this hook must not stretch the exit drain: the
-        # manager extends it to a pending agent hook's own timeout, and 90 s of
-        # "the terminal looks hung after quitting" is longer than the line is
-        # worth. The write runs in a thread and finishes even if the awaiting
-        # task is cancelled at the ordinary budget.
+        # manager extends it to a pending agent hook's own timeout. The write runs
+        # in a thread and finishes even if the awaiting task is cancelled at the
+        # ordinary budget.
         timeout=None,
     )
 
@@ -217,11 +189,9 @@ def create_completed_log_hook_config() -> HookConfig:
         name=_COMPLETED_NAME,
         events=[HookEvent.STOP],
         type=HookType.AGENT,
-        config=_no_model_agent_config(),
+        config=_create_inert_agent_config(),
         matchers=[
             MatcherConfig(
-                # Every completed turn — computed in the runner because this is
-                # a constant, and a matcher has no "always" operator.
                 field="event_data.memory_due",
                 operator=MatcherOperator.EQUALS,
                 value=True,
@@ -236,8 +206,8 @@ def create_completed_log_hook() -> "HookCallable":
     """Write the completed turn's event line and nothing else."""
 
     async def completed_log(context: "HookContext") -> "HookResult":
-        # Off loop, for the same reason the interrupt hook is: a lock wait or a
-        # slow git commit must not stall the turn that just finished.
+        # Off the loop: a lock wait or a slow git commit must not stall the turn
+        # that just finished.
         await asyncio.to_thread(_append_event_line, context)
         return HookResult()
 
@@ -248,41 +218,15 @@ def create_interrupt_log_hook() -> "HookCallable":
     """Write the interrupted turn's event line and nothing else."""
 
     async def interrupt_log(context: "HookContext") -> "HookResult":
-        # Off the loop: the store's lock polls and the git commit can block, and a
-        # quit must not hold the event loop on either while it is torn down.
+        # Off the loop: a quit must not hold the event loop on the store's lock
+        # polls or the git commit while it is torn down.
         await asyncio.to_thread(_write_log_line, context, INTERRUPTED_LOG_TEXT)
         return HookResult()
 
     return interrupt_log
 
 
-def _register_log_hook(
-    manager: "HookManager",
-    config: HookConfig,
-    factory: "Callable[[], HookCallable]",
-) -> None:
-    """Register *config* with the callable *factory* builds, once per manager.
-
-    The name check is what makes "once" true: `register_hook_config` does not
-    refuse a duplicate — it returns `None` only for a disabled config — so a
-    second scan would append a second copy and write every line twice. A fresh
-    manager never repeats the factory, but `search_dirs` can be reassigned on a
-    live one (its docstring invites exactly that), which clears `_loaded` and
-    re-scans without clearing the registry.
-
-    The callable is swapped in afterwards because a log hook names an
-    `AgentHookConfig` for the manager's sake and must never build an agent.
-    """
-    if config.name in manager.registry.get_configs():
-        return
-    registered = manager.register_hook_config(config, source="builtin")
-    if registered is None:
-        return
-    manager.remove_hook(registered)
-    manager.add_hook(factory(), config.events, config)
-
-
-def _no_model_agent_config() -> AgentHookConfig:
+def _create_inert_agent_config() -> AgentHookConfig:
     """The shape an agent hook needs to register, for a hook that builds no agent."""
     return AgentHookConfig(
         system_prompt=get_prompt("memory_reviewer"),
@@ -300,43 +244,6 @@ def _append_event_line(context: "HookContext") -> None:
     _write_log_line(context, text)
 
 
-def _write_log_line(context: "HookContext", text: str) -> None:
-    """Put one event into the day's log, with the project it happened in.
-
-    A turn that was cancelled has no reply to take a sentence from: its line is
-    a fixed statement of the event, and it reaches the same file through the same
-    lock and the same commit as `_append_event_line`.
-    """
-    if injection_reason(text):
-        text = WITHHELD_LOG_TEXT
-    try:
-        with store.locked():
-            store.append_log(text, tags=_tags(context))
-            store.prune_logs()
-            # Inside the lock, like the memory tools' commits: `git_commit`
-            # stages every managed path, so a commit outside it can sweep up a
-            # writer's half-finished change or lose the race for `.git/index.lock`.
-            # Best effort: a dropped commit is silent, and a log day the store
-            # may prune is gone for good.
-            store.git_commit(f"log: {store.today()}")
-    except OSError:
-        # The reply is already delivered; a log that could not be written is a
-        # missing line, not a failed turn.
-        return
-
-
-def _without_speech_tags(line: str) -> str:
-    """*line* without the `<spoken>` markers: a log line is the event, not the tags.
-
-    Which tags are markers is not this module's question: `split_spoken` already
-    decides, opening a block at `<spoken>` and closing it at the next
-    `</spoken>`, while a tag inside an inline code span is a tag being quoted and
-    stays. The log takes the shown copy of that decision.
-    """
-    _spoken, shown = split_spoken(line)
-    return shown.strip()
-
-
 def _first_sentence(message: str) -> str:
     """The reply's first sentence, flattened to one line and bounded.
 
@@ -352,7 +259,7 @@ def _first_sentence(message: str) -> str:
             continue
         if in_fence or not line or line.startswith("#"):
             continue
-        line = _without_speech_tags(line.lstrip(">-* ").strip())
+        line = _strip_speech_tags(line.lstrip(">-* ").strip())
         if not line:
             continue
         sentence = line.split(". ")[0].rstrip(".")
@@ -362,199 +269,41 @@ def _first_sentence(message: str) -> str:
     return ""
 
 
-# How many open loops the note names. A loop that reaches the note is one this
-# turn can close; one that misses it is not lost — the note says how many more
-# exist and `SearchMemory` still reaches them — so the number is a budget, not
-# the ledger. On a laptop whose small model is its main model, every line here
-# is paid for on every turn.
-_LOOPS_HANDED_OVER = 6
+def _strip_speech_tags(line: str) -> str:
+    """*line* without the `<spoken>` markers: a log line is the event, not the tags.
 
-# Of those six, how many are the newest. The two ends of the list are asked
-# different questions: a decision that closes a thread lands in the turn that
-# just happened, and the loop it closes is usually the newest one; a loop nobody
-# has mentioned for a week closes only if something puts it in front of the
-# reviewer, and it is the one no turn will ever hand over by itself. A list cut
-# from the newest end alone starves the other: with more than six open, every
-# loop older than the sixth was never named again.
-_LOOPS_NAMED_FROM_THE_NEWEST = 4
-
-
-def _reviewer_note(context: "HookContext") -> str:
-    """What the reviewer is told beyond the transcript: the day, then the loops.
-
-    Two subjects in one note because the hook carries one note: the day this turn
-    belongs to, and the debts a turn can close.
+    `split_spoken` decides which tags are markers (a tag inside an inline code
+    span is a tag being quoted and stays); the log takes the shown copy.
     """
-    parts = (_day_note(context), _open_loops_note())
-    return "\n\n".join(part for part in parts if part)
+    _spoken, shown = split_spoken(line)
+    return shown.strip()
 
 
-def _open_loops_note() -> str:
-    """The loops still open, newest first, and the one rule for closing one.
+def _write_log_line(context: "HookContext", text: str) -> None:
+    """Put one event into the day's log, with the project it happened in.
 
-    The prompt says a loop closes on the turn's own evidence, but the reviewer
-    has no reason to suspect a loop is owed: a thread finished across three
-    turns is read by three turns and closed by none. This is the list that makes
-    that rule a decision.
+    A turn that was cancelled has no reply to take a sentence from: its line is
+    a fixed statement of the event, and it reaches the same file through the same
+    lock and the same commit as `_append_event_line`.
     """
-    loops = sorted(
-        (fact for fact in store.load_facts() if fact.kind == KIND_LOOP),
-        key=lambda fact: (fact.updated, fact.id),
-        reverse=True,
-    )
-    named = _loops_to_name(loops)
-    today = store.today()
-    lines = [line for line in (render.core_line(fact, today) for fact in named) if line]
-    if not lines:
-        return ""
-    rest = len(loops) - len(named)
-    tail = (
-        f"\n{rest} more are open and not named here; `SearchMemory` reaches them "
-        "by subject."
-        if rest > 0
-        else ""
-    )
-    return (
-        f"{len(loops)} loops are open. Close one when this turn's own evidence "
-        "proves it finished: a merge, a new commit or a tag on the remote, a "
-        "green run, or the user's word answering what the loop was waiting on. A "
-        "decision the user states in the turn — including one to change nothing, "
-        "which ends the question as firmly as a change does — is that evidence; "
-        "a turn that only asks about a thread, or only discusses one, leaves it "
-        "open.\n" + "\n".join(lines) + tail
-    )
-
-
-def _loops_to_name(loops: "list[Fact]") -> "list[Fact]":
-    """The loops the note carries: the newest first, then the longest untended.
-
-    Under the budget this is the whole list in its own order. Over it, the four
-    newest answer a decision that just landed and the remaining two answer the
-    loop nobody has mentioned since, which no turn hands over by itself. The
-    lists cannot overlap while the cap is smaller than the budget, and the id
-    check is what keeps that true if either number is tuned.
-    """
-    if len(loops) <= _LOOPS_HANDED_OVER:
-        return loops
-    newest = loops[:_LOOPS_NAMED_FROM_THE_NEWEST]
-    taken = {fact.id for fact in newest}
-    oldest = loops[len(loops) - (_LOOPS_HANDED_OVER - len(newest)) :]
-    return newest + [fact for fact in oldest if fact.id not in taken]
-
-
-def _day_note(context: "HookContext") -> str:
-    """The day's date, the hours the turn ran, and its page's remaining room.
-
-    The hour is stated because the reviewer writes a narrative and has no other
-    clock. It is the turn's span, not the review's: a turn that ran from nine to
-    ten is dated that way, and both ends come from one instant so a turn crossing
-    midnight is not split across two days.
-
-    The room is stated on every turn, not only when the page is short, because a
-    reserve is a guess: a paragraph can be longer than what is left while the page
-    looks comfortable. The body is included only when the page is nearly full.
-
-    Read without the lock, which `store.write_document`'s rename makes safe: a
-    reader never sees a document that is still being written.
-    """
-    at = _turn_end(context) or datetime.now().astimezone()
-    day = at.date().isoformat()
-    span = _turn_span(context, at)
-    entry = store.load_diary(day)
-    if entry is None:
-        return (
-            f"Today is `{day}`, and {span}. It has no diary "
-            "entry yet: `claim` and `body` create one. A handover is one line "
-            f"of at most {CFG.LLM_MEMORY_HANDOVER_MAX_CHARS} characters."
-        )
-    limit = body_limit(KIND_DIARY)
-    at = compact_at(KIND_DIARY)
-    room = at - len(entry.body)
-    head = (
-        f"Today is `{day}` and {span}; its page holds "
-        f"{len(entry.body)} of {limit} characters and is compacted from {at}, so "
-        f"{max(room, 0)} remain below that. A paragraph that would carry it past "
-        "is written back as the whole day, not appended. A handover is one line "
-        f"of at most {CFG.LLM_MEMORY_HANDOVER_MAX_CHARS} characters."
-    )
-    if room > _DAY_APPEND_RESERVE:
-        return head
-    return f"{head}\n\n{_full_day_note(day, entry.body, at)}"
-
-
-def _turn_end(context: "HookContext") -> datetime | None:
-    """When the turn ended, when the payload says — the review may run minutes later.
-
-    The hook is asynchronous: a turn that ends at 23:59 can have its note built at
-    00:01, and a date read from `now` files it under the next day — the one wrong
-    date a reader would have to hunt for. A payload without it (an older runner, a
-    test) leaves `now` the only clock there is.
-    """
-    data = context.event_data if isinstance(context.event_data, dict) else {}
-    raw = data.get("turn_ended_at")
-    if not isinstance(raw, str):
-        return None
+    if injection_reason(text):
+        text = WITHHELD_LOG_TEXT
     try:
-        return datetime.fromisoformat(raw)
-    except ValueError:
-        return None
+        with store.locked():
+            store.append_log(text, tags=_format_log_tags(context))
+            store.prune_logs()
+            # Inside the lock, like the memory tools' commits: `git_commit`
+            # stages every managed path, so a commit outside it can sweep up a
+            # writer's half-finished change or lose the race for `.git/index.lock`.
+            # Best effort: a dropped commit is silent.
+            store.git_commit(f"log: {store.today()}")
+    except OSError:
+        # The reply is already delivered; a log that could not be written is a
+        # missing line, not a failed turn.
+        return
 
 
-def _turn_span(context: "HookContext", at: datetime) -> str:
-    """When this turn ran, as one clause: its start only when the runner gave one.
-
-    The Stop payload carries `turn_started_at` from the cursor, which is built
-    before the first round. Without it the note says only that the turn ended,
-    and a reviewer told only the end dates a request made at nine to ten: an
-    hour that is true but belongs to another moment is as unchecked as an
-    invented one.
-    """
-    data = context.event_data if isinstance(context.event_data, dict) else {}
-    started = _clock_of(data.get("turn_started_at"))
-    ended = at.strftime(_CLOCK_FORMAT)
-    if started is None:
-        return f"the turn just ended at {ended}"
-    return f"the turn ran from {started} to {ended}"
-
-
-def _clock_of(value: object) -> str | None:
-    """An ISO timestamp from the payload read as `HH:MM`, or None if it is not one."""
-    if not isinstance(value, str):
-        return None
-    try:
-        return datetime.fromisoformat(value).strftime(_CLOCK_FORMAT)
-    except ValueError:
-        return None
-
-
-def _full_day_note(day: str, body: str, at: int) -> str:
-    """What the reviewer is told when the day cannot take another paragraph.
-
-    The target is the threshold, not the cap. A rewrite asked to fit "under the
-    cap" fits just below it and frees nothing: the next paragraph is refused
-    again, and the page reads as frozen for as long as the day lasts.
-    """
-    return (
-        f"The page is past the point where it is compacted, so an append is "
-        f"refused rather than shortened. Its body, as it stands (digest "
-        f"`{digest_body(body)}`):\n\n{body}\n\n"
-        "If this turn belongs in the day, write the whole day back instead: "
-        f'`Remember(id="{day}", kind="diary", body_mode="w", '
-        f'body_digest="{digest_body(body)}", body="…")`, with every paragraph worth '
-        f"keeping plus this turn's, and the whole under {at} characters. Make room "
-        "by dropping the weakest paragraph, never a moment — a quote and the line "
-        "saying why it mattered stays, and so does the reason behind a decision. "
-        f"A body that lands at or over {at} is refused, because it has freed "
-        "nothing. Omit `claim`: a day that has one keeps it. If the rewrite is "
-        "refused because the day moved, merge into the body the refusal shows you "
-        "and send it once more."
-    )
-
-
-_CLOCK_FORMAT = "%H:%M"
-
-
-def _tags(context: "HookContext") -> str:
+def _format_log_tags(context: "HookContext") -> str:
     """`(zrb, <project>)` — where the work happened, for a human reading a day."""
     tags = ["zrb"]
     cwd = (context.cwd or "").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
