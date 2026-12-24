@@ -257,7 +257,7 @@ async def _replace_with_summary(
     messages: "list[ModelMessage]",
     split: "CompactionSplit",
     fork: "ForkPoint | None",
-    summarizer_agent: Any,
+    summarizer_agent: object,
     limiter: "LLMLimiter",
     conversational_token_threshold: int,
     verbatim_source: "list[ModelMessage] | None",

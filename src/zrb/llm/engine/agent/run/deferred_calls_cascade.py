@@ -339,7 +339,7 @@ async def apply_shell_judge(
         cwd=str(args.get("cwd") or ""),
         sandbox_off=sandbox_off,
     )
-    if _may_skip_prompt(verdict, sandbox_off, policy_decision, force_ask):
+    if _should_skip_prompt(verdict, sandbox_off, policy_decision, force_ask):
         CFG.LOGGER.debug(f"Shell judge approved a call: {verdict.reason}")
         remove_judge_note(call.tool_call_id)
         # lazy: heavy third-party
@@ -350,7 +350,7 @@ async def apply_shell_judge(
     return None
 
 
-def _may_skip_prompt(
+def _should_skip_prompt(
     verdict: "ShellVerdict",
     sandbox_off: bool,
     policy_decision: str | None,

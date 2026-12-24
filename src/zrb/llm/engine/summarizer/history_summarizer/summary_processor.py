@@ -255,7 +255,7 @@ async def _maybe_compress_history(
 
 async def _compress_over_limit_history(
     messages: "list[ModelMessage]",
-    agent: Any,
+    agent: object,
     summary_window: int,
     limiter: "LLMLimiter",
     conversational_token_threshold: int,
