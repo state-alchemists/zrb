@@ -39,6 +39,8 @@ from zrb.util.contextvar_scope import scoped
 from zrb.util.exception import exception_summary
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from zrb.llm.contracts.types import UserContent
     from zrb.llm.orchestration.task.llm_task import LLMTask
     from zrb.llm.presentation.ui.base.ui import BaseUI
@@ -64,80 +66,20 @@ async def run_turn(
     messages. Either way the UI leaves the turn with no answer carried over from
     the one before it, out of its thinking state, and with fresh system info.
     """
-    attachments = list(attachments or [])
-    # A fresh turn has no answer yet: a failure must not leave `last_output`
-    # answering with the previous turn's reply.
-    ui.last_result_data = None
-    # Clear a stale running-tool timer left by a cancelled turn.
-    ui.end_tool_call()
-    ui.set_thinking(True)
-    # A goal outlives the process that wrote it, so a session restarted
-    # mid-contract has one this badge has never seen. Reading it costs a dict
-    # lookup once the store is loaded, and it is the turn's first moment when
-    # the session name is settled.
-    refresh_goal_badge(ui.conversation_session_name, ui=ui)
-    presented = False
-
-    def draw_answer(answer: str) -> None:
-        """Show the answer as soon as the run has it, ahead of its Stop hooks.
-
-        The hooks run inside the run, so the caller's own append is reached
-        only after them; a judge reading the turn for a long time must not hold
-        the answer off the screen. This is that append, moved to where the text
-        first exists.
-
-        Not under `append_answer`: every UI that draws one overrides that
-        method and the terminal one does, so a probe there would report on none
-        of them. The provisional result is committed here so a reader of
-        `last_output` sees the answer while the hooks run; the turn settles it
-        below.
-
-        A blocking Stop hook re-runs the turn, and the next round draws its own
-        replacement the same way. A side-effect continuation, whose output the
-        engine will not return, is never handed here.
-        """
-        nonlocal presented
-        ui.last_result_data = answer
-        ui.append_to_output("\n")
-        # The answer keeps its `<spoken>` markers for speech; the surface
-        # shows the whole reply without them.
-        shown = shown_text(answer)
-        paint_timing.note_answer_appended(len(shown))
-        ui.display.append_answer(shown)
-        presented = True
-
+    _begin_turn(ui)
+    presenter = _AnswerPresenter(ui)
     try:
-        timestamp = datetime.now().strftime("%H:%M")
-        await take_pre_turn_snapshot(
-            ui.snapshot_manager,
-            ui.history_manager,
-            ui.conversation_session_name,
-            user_message,
-            timestamp,
+        await _run_turn_steps(
+            ui, llm_task, user_message, list(attachments or []), presenter
         )
-        ui.append_to_output(f"\n🤖 {timestamp} >>\n")
-        session = create_turn_session(ui, user_message, attachments)
-        ui.append_to_output(stylize_muted("\n  🔢 Streaming response..."))
-        result_data = await _execute_turn_task(ui, llm_task, session, draw_answer)
-        if isinstance(result_data, str):
-            ui.last_result_data = result_data
-            if not presented:
-                draw_answer(result_data)
-        else:
-            ui.last_result_data = None
-        conversation = ui.conversation
-        if conversation is not None:
-            conversation.schedule_auto_name(user_message)
     except asyncio.CancelledError:
-        _report_incomplete_turn(ui, "\n[Cancelled]\n", presented)
+        _report_incomplete_turn(ui, "\n[Cancelled]\n", presenter.has_presented)
         raise
     except Exception as e:
-        _report_incomplete_turn(ui, f"\n[Error: {exception_summary(e)}]\n", presented)
+        header = f"\n[Error: {exception_summary(e)}]\n"
+        _report_incomplete_turn(ui, header, presenter.has_presented)
     finally:
-        ui.set_thinking(False, repaint=False)
-        refresh_goal_badge(ui.conversation_session_name, ui=ui)
-        await ui.session.update_system_info()
-        ui.display.invalidate_ui()
+        await _end_turn(ui)
 
 
 def create_turn_session(
@@ -161,11 +103,97 @@ def create_turn_session(
     return Session(shared_ctx)
 
 
+class _AnswerPresenter:
+    """Shows a turn's answer on the UI as soon as the run has it.
+
+    The Stop hooks run inside the run, so the caller's own append is reached
+    only after them; a judge reading the turn for a long time must not hold the
+    answer off the screen. `present` is that append, moved to where the text
+    first exists. It sits here rather than under `append_answer` because every
+    UI that draws an answer overrides that method, so a probe there would
+    report on none of them.
+
+    A blocking Stop hook re-runs the turn, and the next round presents its own
+    replacement the same way. A side-effect continuation, whose output the
+    engine will not return, is never handed here.
+    """
+
+    def __init__(self, ui: TurnHost) -> None:
+        self._ui = ui
+        self.has_presented = False
+
+    def present(self, answer: str) -> None:
+        # Committed provisionally so a reader of `last_output` sees the answer
+        # while the hooks run; the turn settles it afterwards.
+        self._ui.last_result_data = answer
+        self._ui.append_to_output("\n")
+        # The answer keeps its `<spoken>` markers for speech; the surface
+        # shows the whole reply without them.
+        shown = shown_text(answer)
+        paint_timing.note_answer_appended(len(shown))
+        self._ui.display.append_answer(shown)
+        self.has_presented = True
+
+
+def _begin_turn(ui: TurnHost) -> None:
+    # A fresh turn has no answer yet: a failure must not leave `last_output`
+    # answering with the previous turn's reply.
+    ui.last_result_data = None
+    ui.end_tool_call()
+    ui.set_thinking(True)
+    # A goal outlives the process that wrote it, so a restarted session may
+    # hold one this badge has never seen.
+    refresh_goal_badge(ui.conversation_session_name, ui=ui)
+
+
+async def _run_turn_steps(
+    ui: TurnHost,
+    llm_task: LLMTask,
+    user_message: str,
+    attachments: "list[UserContent]",
+    presenter: _AnswerPresenter,
+) -> None:
+    timestamp = datetime.now().strftime("%H:%M")
+    await take_pre_turn_snapshot(
+        ui.snapshot_manager,
+        ui.history_manager,
+        ui.conversation_session_name,
+        user_message,
+        timestamp,
+    )
+    ui.append_to_output(f"\n🤖 {timestamp} >>\n")
+    session = create_turn_session(ui, user_message, attachments)
+    ui.append_to_output(stylize_muted("\n  🔢 Streaming response..."))
+    result_data = await _execute_turn_task(ui, llm_task, session, presenter.present)
+    _settle_answer(ui, result_data, presenter)
+    conversation = ui.conversation
+    if conversation is not None:
+        conversation.schedule_auto_name(user_message)
+
+
+def _settle_answer(
+    ui: TurnHost, result_data: object, presenter: _AnswerPresenter
+) -> None:
+    if not isinstance(result_data, str):
+        ui.last_result_data = None
+        return
+    ui.last_result_data = result_data
+    if not presenter.has_presented:
+        presenter.present(result_data)
+
+
+async def _end_turn(ui: TurnHost) -> None:
+    ui.set_thinking(False, repaint=False)
+    refresh_goal_badge(ui.conversation_session_name, ui=ui)
+    await ui.session.update_system_info()
+    ui.display.invalidate_ui()
+
+
 async def _execute_turn_task(
     ui: TurnHost,
     llm_task: LLMTask,
     session: AnySession,
-    draw_answer,
+    present_answer: Callable[[str], None],
 ) -> object:
     """Run *llm_task* inside a turn-local agent-mode scope and sync the plan badge."""
     mode_token, parent_mode_state = enter_agent_mode_scope()
@@ -175,7 +203,7 @@ async def _execute_turn_task(
         )
         llm_task.set_ui(ui)
         llm_task.tool_confirmation = cast(Any, ui.confirm_tool_execution)
-        with scoped(current_answer_presenter, draw_answer):
+        with scoped(current_answer_presenter, present_answer):
             result_data = await llm_task.async_run(session)
     finally:
         exit_agent_mode_scope(mode_token, parent_mode_state)

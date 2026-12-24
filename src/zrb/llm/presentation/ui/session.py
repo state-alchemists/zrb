@@ -58,20 +58,11 @@ async def run_interactive_session(
 
     Returns the UI's last output, which is what the command line exits with.
     """
-    resolved_custom_commands = resolve_custom_commands(llm_chat_task.custom_commands)
-    # An action may need the UI (`/photo` attaches to it), which does not
-    # exist yet: run it once the UI does.
-    initial_action = ""
-    if is_action_command(initial_message, resolved_custom_commands):
-        initial_action, initial_message, reply = initial_message, "", None
-    else:
-        initial_message, reply = expand_message(
-            initial_message, resolved_custom_commands
-        )
-    if initial_message is None:
-        initial_message = ""
-
-    resolved_uis: list["AnyUI"] = list(llm_chat_task.uis)
+    custom_commands = resolve_custom_commands(llm_chat_task.custom_commands)
+    initial_action, initial_message, reply = _split_initial_message(
+        initial_message, custom_commands
+    )
+    uis = list(llm_chat_task.uis)
     for factory in llm_chat_task.ui_factories:
         factory_ui = factory(
             ctx=ctx,
@@ -82,52 +73,38 @@ async def run_interactive_session(
             initial_conversation_name=initial_conversation_name,
             initial_yolo=initial_yolo,
             initial_attachments=initial_attachments,
-            custom_commands=resolved_custom_commands,
+            custom_commands=custom_commands,
         )
-        if isinstance(factory_ui, list):
-            resolved_uis.extend(factory_ui)
-        else:
-            resolved_uis.append(factory_ui)
-
-    default_ui_kwargs = _create_default_ui_kwargs(
-        llm_chat_task,
-        ctx=ctx,
-        llm_task_core=llm_task_core,
-        history_manager=history_manager,
-        initial_message=initial_message,
-        initial_conversation_name=initial_conversation_name,
-        initial_yolo=initial_yolo,
-        initial_attachments=initial_attachments,
-        enable_rewind=enable_rewind,
-        snapshot_dir=snapshot_dir,
-        resolved_custom_commands=resolved_custom_commands,
-    )
-
+        uis.extend(factory_ui if isinstance(factory_ui, list) else [factory_ui])
     ui = assemble_ui(
-        uis=resolved_uis,
-        default_kwargs=default_ui_kwargs,
+        uis=uis,
+        default_kwargs=_create_default_ui_kwargs(
+            llm_chat_task,
+            ctx=ctx,
+            llm_task_core=llm_task_core,
+            history_manager=history_manager,
+            initial_message=initial_message,
+            initial_conversation_name=initial_conversation_name,
+            initial_yolo=initial_yolo,
+            initial_attachments=initial_attachments,
+            enable_rewind=enable_rewind,
+            snapshot_dir=snapshot_dir,
+            resolved_custom_commands=custom_commands,
+        ),
         include_default_ui=llm_chat_task.include_default_ui,
         approval_channels=llm_chat_task.approval_channels,
     )
-
     if initial_conversation_name:
         replay_conversation(ui, history_manager, initial_conversation_name)
-    if initial_action:
-        outcome = run_custom_command(
-            initial_action, resolved_custom_commands, _get_action_ui(ui)
-        )
-        reply = outcome.reply if outcome is not None else None
+    reply = _run_initial_action(ui, initial_action, custom_commands, reply)
     if reply:
         ui.append_to_output(stylize_muted(f"\n  {reply}\n"))
-
     with bound_session_ui(_get_action_ui(ui)):
         await ui.run_async()
-    last_output = ui.display.last_output
-    final_conversation_name = llm_chat_task.get_ui_conversation_name(
+    ctx.xcom["__conversation_name__"] = llm_chat_task.get_ui_conversation_name(
         ui, initial_conversation_name
     )
-    ctx.xcom["__conversation_name__"] = final_conversation_name
-    return last_output
+    return ui.display.last_output
 
 
 def replay_conversation(
@@ -205,6 +182,32 @@ def _create_default_ui_kwargs(
         "enable_rewind": enable_rewind,
         "snapshot_dir": snapshot_dir,
     }
+
+
+def _split_initial_message(
+    initial_message: str | None, custom_commands: "list[AnyCustomCommand]"
+) -> tuple[str, str, str | None]:
+    """Split the first message into (action command, message, reply).
+
+    An action may need the UI (`/photo` attaches to it), which does not exist
+    yet, so it is returned to be run once the UI does.
+    """
+    if is_action_command(initial_message, custom_commands):
+        return cast(str, initial_message), "", None
+    message, reply = expand_message(initial_message, custom_commands)
+    return "", message or "", reply
+
+
+def _run_initial_action(
+    ui: "AnyUI",
+    action: str,
+    custom_commands: "list[AnyCustomCommand]",
+    reply: str | None,
+) -> str | None:
+    if not action:
+        return reply
+    outcome = run_custom_command(action, custom_commands, _get_action_ui(ui))
+    return outcome.reply if outcome is not None else None
 
 
 def _get_action_ui(ui: "AnyUI") -> "BaseUI":
