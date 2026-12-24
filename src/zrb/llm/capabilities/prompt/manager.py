@@ -115,7 +115,7 @@ class PromptManager:
     @property
     def prompts(self) -> PromptList:
         """The extra prompts appended after the built-in sections, resolved."""
-        return self._effective_prompts()
+        return self._resolve_prompts()
 
     @prompts.setter
     def prompts(self, value: PromptSetValue):
@@ -246,16 +246,7 @@ class PromptManager:
         """
 
         def composed_prompt_factory(ctx: AnyContext) -> str:
-            raw_middlewares = self._get_composed_middlewares(ctx)
-
-            middlewares: list[FullMiddleware] = []
-            for m in raw_middlewares:
-                if isinstance(m, str):
-                    middlewares.append(self._wrap_simple_prompt(m))
-                elif self._is_full_middleware(m):
-                    middlewares.append(m)
-                else:
-                    middlewares.append(self._wrap_simple_prompt(cast(SimplePrompt, m)))
+            middlewares = self._wrap_middlewares(self._get_composed_middlewares(ctx))
 
             def dispatch(index: int, current_prompt: str) -> str:
                 if index >= len(middlewares):
@@ -272,7 +263,7 @@ class PromptManager:
 
         return composed_prompt_factory
 
-    def _effective_prompts(self) -> PromptList:
+    def _resolve_prompts(self) -> PromptList:
         """Own prompts (else the registry's current ones) with delta ops applied."""
         if self._middlewares is None:
             base = self._prompt_registry.get_prompts()
@@ -288,48 +279,67 @@ class PromptManager:
             return ""
         return f"<live-context>\n{body}\n</live-context>"
 
+    def _wrap_middlewares(
+        self, raw_middlewares: list[PromptMiddleware | str]
+    ) -> list[FullMiddleware]:
+        middlewares: list[FullMiddleware] = []
+        for raw in raw_middlewares:
+            if isinstance(raw, str):
+                middlewares.append(self._wrap_simple_prompt(raw))
+            elif self._is_full_middleware(raw):
+                middlewares.append(raw)
+            else:
+                middlewares.append(self._wrap_simple_prompt(cast(SimplePrompt, raw)))
+        return middlewares
+
     def _get_composed_middlewares(
         self, ctx: AnyContext
     ) -> list[PromptMiddleware | str]:
-        sections = self.active_sections
+        replacements = self._create_replacements(ctx)
+        middlewares: list[PromptMiddleware | str] = []
+        for section in self.active_sections:
+            middleware = self._create_section_middleware(ctx, section, replacements)
+            if middleware is not None:
+                middlewares.append(middleware)
+        middlewares.extend(self._resolve_prompts())
+        return middlewares
 
-        variant = active_profile(self._model)
-
+    def _create_replacements(self, ctx: AnyContext) -> dict[str, str]:
+        """Placeholder values shared by the file-backed sections."""
         assistant_name = (
             get_str_attr(ctx, self._assistant_name) if self._assistant_name else None
         )
         effective = (
             assistant_name if assistant_name is not None else CFG.LLM_ASSISTANT_NAME
         )
-        _extra: dict[str, str] = (
+        replacements: dict[str, str] = (
             {"ASSISTANT_NAME": effective[0].upper() + effective[1:]}
             if effective
             else {}
         )
         if self._skill_manager:
             active_skills = get_str_list_attr(ctx, self._active_skills)
-            _extra.update(create_skill_replacements(self._skill_manager, active_skills))
+            replacements.update(
+                create_skill_replacements(self._skill_manager, active_skills)
+            )
+        return replacements
 
-        middlewares: list[PromptMiddleware | str] = []
-        for section in sections:
-            if section == "system_context":
-                middlewares.append(partial(system_context, model=self._model))
-            elif section == "project_context":
-                middlewares.append(create_project_context_prompt())
-            elif section not in _SECTION_NAMES:
-                self._warn_empty_section(ctx, section)
-                continue
-            else:
-                middlewares.append(
-                    self._file_section_middleware(
-                        section,
-                        profile=variant if section == "profile" else None,
-                        extra_replacements=_extra,
-                    )
-                )
-
-        middlewares.extend(self._effective_prompts())
-        return middlewares
+    def _create_section_middleware(
+        self, ctx: AnyContext, section: str, replacements: dict[str, str]
+    ) -> PromptMiddleware | None:
+        """The middleware for *section*, or ``None`` (with a warning) when unknown."""
+        if section == "system_context":
+            return partial(system_context, model=self._model)
+        if section == "project_context":
+            return create_project_context_prompt()
+        if section not in _SECTION_NAMES:
+            self._warn_empty_section(ctx, section)
+            return None
+        return self._file_section_middleware(
+            section,
+            profile=active_profile(self._model) if section == "profile" else None,
+            extra_replacements=replacements,
+        )
 
     def _file_section_middleware(
         self,

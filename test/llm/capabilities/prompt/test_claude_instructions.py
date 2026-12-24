@@ -11,10 +11,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from zrb.llm.capabilities.prompt.claude import (
-    _read_instruction_bytes,
-    create_project_context_prompt,
-)
+from zrb.llm.capabilities.prompt.claude import create_project_context_prompt
+from zrb.llm.capabilities.prompt.claude_instructions import _read_instruction_bytes
 from zrb.llm.contracts.util.prompt import expand_prompt
 
 

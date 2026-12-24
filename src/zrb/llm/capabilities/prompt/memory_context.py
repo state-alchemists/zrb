@@ -58,37 +58,8 @@ def render_memory_block() -> str | None:
     # the block undoing the forget on the next render.
     today_entry = store.load_diary(today_day, include_retired=False)
     core = render.cut_lines(render.render_core(facts, today_day), core_cap)
-    recent = render.cut_lines(
-        render.render_recent(
-            store.latest_handover(today_day),
-            today_entry,
-            store.recent_log_lines(CFG.LLM_MEMORY_RECENT_LOG_LINES),
-            previous_entry=store.latest_diary_before(today_day),
-            week_note=store.latest_week_note(today_day),
-        ),
-        CFG.LLM_MEMORY_RECENT_MAX_CHARS,
-    )
-    # The baseline is recorded whether or not the block has content. An empty
-    # store is a first turn too: without the record, a fact remembered during
-    # that turn has nothing to be "new" against, and the next turn shows nothing.
-    #
-    # Two facts are kept apart: `known` is the store as of this turn (so a delta
-    # reports changes, not the whole store), and `shown` is what the cap actually
-    # rendered (so "forget this claim" is only said about a claim the model was
-    # given). A migrated store larger than the cap stays reachable because its
-    # overflow is not in `shown`; an ordinary unpinned fact never earns a
-    # tombstone because it was never in the block either.
-    rendered = set(core.splitlines())
-    shown = _shown_so_far(_core_claim_ids(facts, rendered, today_day))
-    # The diary key is the version the block could show, so a day already retired
-    # leaves none. The delta's `Forget the day` is for a day the model was told
-    # about; recording a retired one here would announce a forget of a line the
-    # block had just printed, which contradicts the block beside it.
-    _write_state(
-        [render.claim_key(fact) for fact in facts],
-        shown,
-        render.diary_key(today_entry),
-    )
+    recent = _render_recent(today_day, today_entry)
+    _record_block_baseline(facts, core, today_day, today_entry)
     if not core.strip() and not recent.strip():
         return None
     # The block carries its own address and budget: it tells the model to read
@@ -150,7 +121,7 @@ def get_core_claims() -> frozenset[str]:
     core_cap = CFG.LLM_MEMORY_CORE_MAX_CHARS
     today = store.today()
     core = render.cut_lines(render.render_core(facts, today), core_cap)
-    return frozenset(_core_claim_ids(facts, set(core.splitlines()), today))
+    return frozenset(_get_core_claim_ids(facts, set(core.splitlines()), today))
 
 
 def shown_claim_ids() -> frozenset[str]:
@@ -182,37 +153,52 @@ def note_claims_shown(claim_ids: "list[str]") -> None:
         _write_state(known, shown + added, diary)
 
 
-def _session_key() -> str:
-    """The conversation's key, or this process's when there is no conversation."""
-    key = get_session_ownership_key()
-    if key == _FALLBACK_KEY:
-        return f"{_FALLBACK_KEY}:{_PROCESS_START}"
-    return key
+def _render_recent(today_day: str, today_entry) -> str:
+    return render.cut_lines(
+        render.render_recent(
+            store.latest_handover(today_day),
+            today_entry,
+            store.recent_log_lines(CFG.LLM_MEMORY_RECENT_LOG_LINES),
+            previous_entry=store.latest_diary_before(today_day),
+            week_note=store.latest_week_note(today_day),
+        ),
+        CFG.LLM_MEMORY_RECENT_MAX_CHARS,
+    )
 
 
-def _write_state(known, shown, diary_key: str = "") -> None:
-    """Remember which versions the block knew, and which claims it showed.
+def _record_block_baseline(
+    facts: "list[Fact]", core: str, today_day: str, today_entry
+) -> None:
+    """Write the state a later delta diffs against.
 
-    Versions, not a timestamp: a fact recorded in the same second as the block is
-    neither before nor after by a clock, and a revised claim has to be shown
-    again. Deduplicating by slug alone would freeze out every correction.
+    The baseline is recorded whether or not the block has content. An empty
+    store is a first turn too: without the record, a fact remembered during
+    that turn has nothing to be "new" against, and the next turn shows nothing.
+
+    Two facts are kept apart: `known` is the store as of this turn (so a delta
+    reports changes, not the whole store), and `shown` is what the cap actually
+    rendered (so "forget this claim" is only said about a claim the model was
+    given). A migrated store larger than the cap stays reachable because its
+    overflow is not in `shown`; an ordinary unpinned fact never earns a
+    tombstone because it was never in the block either.
+
+    The diary key is the version the block could show, so a day already retired
+    leaves none. The delta's `Forget the day` is for a day the model was told
+    about; recording a retired one here would announce a forget of a line the
+    block had just printed, which contradicts the block beside it.
     """
-    path = paths.state_path(_session_key())
-    try:
-        makedirs_owner_only(os.path.dirname(path))
-        write_text_owner_only(
-            path,
-            json.dumps(
-                {"known": list(known), "shown": list(shown), "diary": diary_key}
-            ),
-        )
-    except OSError:
-        # Without a record there is no delta, which costs a repeated claim in a
-        # later turn. Failing the turn over it would cost the turn.
-        pass
+    rendered = set(core.splitlines())
+    shown = _merge_shown_claim_ids(_get_core_claim_ids(facts, rendered, today_day))
+    _write_state(
+        [render.claim_key(fact) for fact in facts],
+        shown,
+        render.diary_key(today_entry),
+    )
 
 
-def _core_claim_ids(facts: "list[Fact]", rendered: "set[str]", today: str) -> list[str]:
+def _get_core_claim_ids(
+    facts: "list[Fact]", rendered: "set[str]", today: str
+) -> list[str]:
     """The ids whose core line survived the cap."""
     return [
         fact.id
@@ -221,7 +207,7 @@ def _core_claim_ids(facts: "list[Fact]", rendered: "set[str]", today: str) -> li
     ]
 
 
-def _shown_so_far(core_ids: list[str]) -> list[str]:
+def _merge_shown_claim_ids(core_ids: list[str]) -> list[str]:
     """The core's claims plus whatever an earlier layer already showed.
 
     The block is written after the hooks have run, so a recall on this turn has
@@ -246,7 +232,7 @@ def _shown_so_far(core_ids: list[str]) -> list[str]:
 
 def _read_state() -> tuple[list[str], list[str], str] | None:
     try:
-        with open(paths.state_path(_session_key()), encoding="utf-8") as f:
+        with open(paths.state_path(_get_session_key()), encoding="utf-8") as f:
             payload = json.load(f)
     except (OSError, ValueError):
         return None
@@ -266,3 +252,33 @@ def _read_state() -> tuple[list[str], list[str], str] | None:
         [item for item in shown if isinstance(item, str)],
         diary if isinstance(diary, str) else "",
     )
+
+
+def _write_state(known, shown, diary_key: str = "") -> None:
+    """Remember which versions the block knew, and which claims it showed.
+
+    Versions, not a timestamp: a fact recorded in the same second as the block is
+    neither before nor after by a clock, and a revised claim has to be shown
+    again. Deduplicating by slug alone would freeze out every correction.
+    """
+    path = paths.state_path(_get_session_key())
+    try:
+        makedirs_owner_only(os.path.dirname(path))
+        write_text_owner_only(
+            path,
+            json.dumps(
+                {"known": list(known), "shown": list(shown), "diary": diary_key}
+            ),
+        )
+    except OSError:
+        # Without a record there is no delta, which costs a repeated claim in a
+        # later turn. Failing the turn over it would cost the turn.
+        pass
+
+
+def _get_session_key() -> str:
+    """The conversation's key, or this process's when there is no conversation."""
+    key = get_session_ownership_key()
+    if key == _FALLBACK_KEY:
+        return f"{_FALLBACK_KEY}:{_PROCESS_START}"
+    return key
