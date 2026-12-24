@@ -13,7 +13,7 @@ from zrb.util.string.conversion import to_snake_case
 
 def create_task_function(
     task: AnyTask, print_fn: PrintFn | None = None
-) -> Callable[..., Any]:
+) -> Callable[..., object]:
     """A function that runs *task* in a fresh session.
 
     It takes one snake_case keyword argument per task input and carries a

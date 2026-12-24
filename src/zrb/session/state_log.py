@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from zrb.task_status.task_status import TaskStatus
@@ -48,7 +48,7 @@ def create_task_status_logs(
 
 
 def sanitize_input(
-    input_map: Mapping[str, Any], tasks: Mapping[AnyTask, Any]
+    input_map: Mapping[str, object], tasks: Iterable[AnyTask]
 ) -> dict[str, Any]:
     """Mask secret input values and stringify non-JSON-serializable ones."""
     secret_names = _get_secret_input_names(tasks)
@@ -72,7 +72,7 @@ def state_log_models():
     return session_state_log
 
 
-def _get_secret_input_names(tasks: Mapping[AnyTask, Any]) -> set[str]:
+def _get_secret_input_names(tasks: Iterable[AnyTask]) -> set[str]:
     """Collect names of secret inputs declared by every registered task.
 
     `BaseInput.update_shared_context` also stores a hyphenated input under its

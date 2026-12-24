@@ -17,10 +17,11 @@ then hold the prompt twice.
 """
 
 import sys
-from typing import Any, cast
+from typing import cast
 
 from zrb.builtin.group import llm_group
 from zrb.context.any_context import AnyContext
+from zrb.dot_dict.dot_dict import DotDict
 from zrb.input.str_input import StrInput
 from zrb.task.make_task import make_task
 
@@ -68,7 +69,7 @@ def system_prompt(ctx: AnyContext) -> None:
 class _InspectionInput:
     """Reads and attribute lookups behave like the real input; unknowns read empty."""
 
-    def __init__(self, source: Any):
+    def __init__(self, source: DotDict):
         self._source = source
 
     def __getattr__(self, name: str) -> object:

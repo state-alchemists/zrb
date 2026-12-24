@@ -269,7 +269,7 @@ class BaseTaskExecution:
                     ],
                     action_coro,
                 )
-            return self._evaluate_readiness(session, is_action_failed), None
+            return self._is_readiness_confirmed(session, is_action_failed), None
         except asyncio.TimeoutError as e:
             self._log_readiness_timeout(ctx, e, readiness_timeout)
             return False, e
@@ -277,7 +277,9 @@ class BaseTaskExecution:
             ctx.log_error(f"Readiness check failed with exception: {e}")
             return False, e
 
-    def _evaluate_readiness(self, session: AnySession, is_action_failed: bool) -> bool:
+    def _is_readiness_confirmed(
+        self, session: AnySession, is_action_failed: bool
+    ) -> bool:
         task = self._task
         ctx = task.get_ctx(session)
         if is_action_failed:
@@ -350,7 +352,7 @@ class BaseTaskExecution:
             raise readiness_error
         raise RuntimeError(f"Readiness checks for task '{task.name}' did not complete")
 
-    async def _run_action_attempt(self, session: AnySession, ctx: AnyContext) -> Any:
+    async def _run_action_attempt(self, session: AnySession, ctx: AnyContext) -> object:
         task = self._task
         ctx.log_info("Marked as started")
         session.get_task_status(task).mark_as_started()

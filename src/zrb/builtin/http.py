@@ -6,7 +6,7 @@ stderr. `generate_curl` builds the equivalent command and never sends it."""
 
 import json
 import shlex
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from zrb.builtin.group import http_group
 from zrb.context.any_context import AnyContext
@@ -15,6 +15,9 @@ from zrb.input.int_input import IntInput
 from zrb.input.option_input import OptionInput
 from zrb.input.str_input import StrInput
 from zrb.task.make_task import make_task
+
+if TYPE_CHECKING:
+    from requests import Response
 
 _request_inputs = [
     OptionInput(
@@ -156,7 +159,7 @@ def _create_request_kwargs(ctx: AnyContext) -> dict[str, Any]:
     return kwargs
 
 
-def _print_exchange(ctx: AnyContext, response: Any, headers: dict) -> None:
+def _print_exchange(ctx: AnyContext, response: "Response", headers: dict) -> None:
     # Decorations go to stderr (ctx.print); only the body is returned so
     # `zrb http request ... | jq` receives a clean payload on stdout.
     ctx.print("🌐 Request:")

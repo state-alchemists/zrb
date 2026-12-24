@@ -58,7 +58,7 @@ def copy_text(text: str) -> bool:
 
     Returns ``True`` if the text was successfully placed on the clipboard.
     """
-    if is_termux() and _copy_with_termux(text):
+    if is_termux() and _has_copied_with_termux(text):
         return True
     try:
         # lazy: heavy third-party
@@ -67,7 +67,7 @@ def copy_text(text: str) -> bool:
         pyperclip.copy(text)
         return True
     except Exception:
-        return _copy_with_osc52(text)
+        return _has_copied_with_osc52(text)
 
 
 def missing_tool_hint() -> str:
@@ -265,7 +265,7 @@ async def _kill_and_reap(proc: "asyncio.subprocess.Process") -> None:
             transport.close()
 
 
-def _copy_with_termux(text: str) -> bool:
+def _has_copied_with_termux(text: str) -> bool:
     try:
         # Text goes over stdin, not argv: a copied transcript easily exceeds
         # ARG_MAX, which would fail the whole copy with E2BIG. The 3s
@@ -283,7 +283,7 @@ def _copy_with_termux(text: str) -> bool:
         return False
 
 
-def _copy_with_osc52(text: str) -> bool:
+def _has_copied_with_osc52(text: str) -> bool:
     # Works over SSH when the terminal emulator (iTerm2, GNOME Terminal, etc.)
     # supports it.
     if not sys.stdout.isatty():

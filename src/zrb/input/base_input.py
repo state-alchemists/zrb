@@ -139,7 +139,7 @@ class BaseInput(AnyInput):
             return str(default_value)
         return default_value
 
-    def _parse_cli_value(self, str_value: str) -> Any:
+    def _parse_cli_value(self, str_value: str) -> object:
         try:
             return self._parse_str_value(str_value)
         except (ValueError, TypeError, AttributeError):

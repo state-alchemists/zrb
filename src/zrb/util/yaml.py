@@ -147,7 +147,7 @@ def _sanitize_obj(obj: Any) -> Any:
     return None
 
 
-def _is_complex_obj(obj: Any) -> bool:
+def _is_complex_obj(obj: object) -> bool:
     return obj is not None and not isinstance(
         obj, (int, float, bool, str, list, tuple, dict, set)
     )
