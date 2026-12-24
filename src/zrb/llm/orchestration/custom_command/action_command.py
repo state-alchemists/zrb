@@ -51,6 +51,7 @@ class ActionCommand(AnyCustomCommand):
         can_run_while_thinking: bool = False,
         complete_arg: Callable[[str], Iterable[str]] | None = None,
         panel_title: str | None = None,
+        can_run_from_remote: bool = False,
     ):
         self._command = command
         self._action = action
@@ -59,6 +60,7 @@ class ActionCommand(AnyCustomCommand):
         self._can_run_while_thinking = can_run_while_thinking
         self._complete_arg = complete_arg
         self._panel_title = panel_title
+        self._can_run_from_remote = can_run_from_remote
 
     @property
     def command(self) -> str:
@@ -77,6 +79,10 @@ class ActionCommand(AnyCustomCommand):
     @property
     def can_run_while_thinking(self) -> bool:
         return self._can_run_while_thinking
+
+    @property
+    def can_run_from_remote(self) -> bool:
+        return self._can_run_from_remote
 
     def get_prompt(self, kwargs: dict[str, str]) -> str:
         return ""

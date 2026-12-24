@@ -12,6 +12,7 @@ import pytest
 
 from zrb.context.context import Context
 from zrb.context.shared_context import SharedContext
+from zrb.llm.orchestration.custom_command.action_command import ActionCommand
 from zrb.llm.presentation.ui.base.ui import BaseUI
 from zrb.llm.presentation.ui.trigger import TriggerInput, TriggerReply
 
@@ -111,3 +112,18 @@ async def test_a_reply_naming_clear_runs_as_a_command(remote_ui):
     await remote_ui.trigger_loop(_yielding(TriggerReply(text="/clear")))
     assert remote_ui.scheduled == [("/clear", True)]
     assert remote_ui.sent == []
+
+
+@pytest.mark.asyncio
+async def test_a_custom_command_that_says_so_runs_from_a_trigger(remote_ui):
+    """Push-to-talk from the page that holds the microphone: `/voice` starts
+    the recording that page feeds, instead of reaching the model as a word."""
+    remote_ui.custom_commands = [
+        ActionCommand("/voice", lambda kwargs, ui: "", can_run_from_remote=True),
+        ActionCommand("/handsfree", lambda kwargs, ui: ""),
+    ]
+    await remote_ui.trigger_loop(
+        _yielding(TriggerInput(text="/voice"), TriggerInput(text="/handsfree"))
+    )
+    assert [text for text, _ in remote_ui.scheduled] == ["/voice"]
+    assert remote_ui.sent == ["/handsfree"]

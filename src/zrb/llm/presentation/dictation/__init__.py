@@ -10,10 +10,19 @@ from zrb.llm.presentation.dictation.backend import (
     VoskDictationBackend,
 )
 from zrb.llm.presentation.dictation.config import DictationConfig
-from zrb.llm.presentation.dictation.feature import enable_dictation
+from zrb.llm.presentation.dictation.feature import (
+    DICTATION_OFF,
+    HANDS_FREE,
+    PUSH_TO_TALK,
+    enable_dictation,
+    get_dictation_mode,
+)
 from zrb.llm.presentation.dictation.listen import MicState, listen, record
 
 __all__ = [
+    "DICTATION_OFF",
+    "HANDS_FREE",
+    "PUSH_TO_TALK",
     "AnyDictationBackend",
     "AnyTranscriptionStream",
     "DictationConfig",
@@ -23,6 +32,7 @@ __all__ = [
     "OpenAIDictationBackend",
     "VoskDictationBackend",
     "enable_dictation",
+    "get_dictation_mode",
     "listen",
     "record",
 ]
