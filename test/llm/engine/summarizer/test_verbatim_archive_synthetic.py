@@ -54,7 +54,12 @@ async def test_prior_summaries_are_not_archived_as_verbatim_text(tmp_path, monke
     """A summary is a derived retelling: archiving it would bury the real text."""
     monkeypatch.setattr(CFG, "LLM_HISTORY_DIR", str(tmp_path), raising=False)
     summary = ModelRequest(
-        parts=[UserPromptPart(content=f"# {SUMMARY_HEADER}\nold summary")]
+        parts=[
+            UserPromptPart(
+                content=f"# {SUMMARY_HEADER}\nold summary\n"
+                "<!-- end of automated summary -->"
+            )
+        ]
     )
 
     await _compact([summary, *_conversation()], "s")
@@ -78,7 +83,9 @@ async def test_a_previous_compactions_rendered_tail_is_not_archived(
     stale = "PREVIOUS-TAIL-MARKER " * 50
     previous = ModelRequest(
         parts=[
-            UserPromptPart(content=f"# {SUMMARY_HEADER}\nold"),
+            UserPromptPart(
+                content=f"# {SUMMARY_HEADER}\nold\n<!-- end of automated summary -->"
+            ),
             UserPromptPart(content=f"# {TAIL_HEADER}\n{stale}"),
         ]
     )

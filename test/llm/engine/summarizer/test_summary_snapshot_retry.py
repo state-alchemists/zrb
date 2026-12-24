@@ -181,7 +181,10 @@ async def test_a_compaction_with_nothing_to_archive_points_nowhere():
     prior = [
         ModelRequest(
             parts=[
-                UserPromptPart(content="# SYSTEM: Automated Context Restoration\nold")
+                UserPromptPart(
+                    content="# SYSTEM: Automated Context Restoration\nold\n"
+                    "<!-- end of automated summary -->"
+                )
             ]
         )
         for _ in range(3)

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from zrb.llm.contracts.shared.message_text import is_synthetic_user_part
 from zrb.llm.contracts.util.history_formatter import (
     format_args,
     format_timestamp,
@@ -16,6 +15,7 @@ from zrb.llm.contracts.util.history_formatter import (
 from zrb.llm.contracts.util.live_context_block import split_live_context
 from zrb.llm.contracts.util.spoken import shown_text
 from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME, render_output_call
+from zrb.llm.contracts.util.synthetic_part import is_synthetic_user_part
 from zrb.llm.presentation.ui.base.user_echo import echo_user_message
 
 if TYPE_CHECKING:

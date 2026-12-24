@@ -245,7 +245,8 @@ def _compacted_message():
         parts=[
             SimpleNamespace(
                 part_kind="user-prompt",
-                content="# SYSTEM: Automated Context Restoration\nSummarized at: now",
+                content="# SYSTEM: Automated Context Restoration\nSummarized at: now\n"
+                "<!-- end of automated summary -->",
             ),
             SimpleNamespace(
                 part_kind="user-prompt",
@@ -272,6 +273,35 @@ def test_replay_leaves_out_the_turns_a_compaction_wrote():
 
 
 def test_replay_keeps_a_message_that_quotes_the_tail_heading():
+    """The heading alone is not evidence: without a summary beside it the text is
+    the user's own words, and dropping them would lose what they asked."""
+    ui = MockUI()
+    ui.replay_history(
+        [_user_message("# Recent conversation, reproduced verbatim\nlook at this")]
+    )
+
+    rendered = " ".join(text for text, _kind in ui.calls)
+    assert "look at this" in rendered
+    assert "🧠" not in rendered
+
+
+def test_replay_keeps_a_summary_heading_without_the_end_marker():
+    """A user may type the summary heading to ask what it means. Only the whole
+    generated block — the heading and the marker `render_summary_content` closes
+    it with — is compaction's; a heading on its own is theirs."""
+    ui = MockUI()
+    ui.replay_history(
+        [
+            _user_message(
+                "# SYSTEM: Automated Context Restoration\n"
+                "Please explain what this heading means."
+            )
+        ]
+    )
+
+    rendered = " ".join(text for text, _kind in ui.calls)
+    assert "Please explain what this heading means." in rendered
+    assert "🧠" not in rendered
     """The heading alone is not evidence: without a summary beside it the text is
     the user's own words, and dropping them would lose what they asked."""
     ui = MockUI()

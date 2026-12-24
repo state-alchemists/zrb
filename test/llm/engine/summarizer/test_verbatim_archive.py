@@ -184,7 +184,8 @@ async def test_a_section_counts_the_messages_it_archived(tmp_path, monkeypatch):
     prior_summary = ModelRequest(
         parts=[
             UserPromptPart(
-                content="# SYSTEM: Automated Context Restoration\nold summary"
+                content="# SYSTEM: Automated Context Restoration\nold summary\n"
+                "<!-- end of automated summary -->"
             )
         ]
     )

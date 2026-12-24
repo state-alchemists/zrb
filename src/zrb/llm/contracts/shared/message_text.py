@@ -9,15 +9,13 @@ on.
 Both live here, in a leaf module, so the summarizer and a compaction repair
 share one extractor without importing the package that owns the other.
 
-The same leaf names the two turns a compaction writes — its summary and the
-recent messages rendered as text — because a reader that has to tell them from
-what a person typed stands as far from the summarizer as the summarizer stands
-from it: the replay, the input box's recall and the plain-text dump all sit in
-other layers, and none of them may import the engine to recognise a header.
+The two turns a compaction writes — its summary and the recent messages rendered
+as text — are named in `synthetic_part`: a reader that has to tell them from what
+a person typed asks there, whether it is the replay, the recall or the
+plain-text dump.
 """
 
 from collections.abc import Sequence
-from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -34,76 +32,6 @@ A tail is recency, not evidence: the messages it replaces are archived in full,
 so 40,000 characters of test log left whole here spend the next turn's window on
 output nobody will read again.
 """
-
-SUMMARY_HEADER = "SYSTEM: Automated Context Restoration"
-"""Behind a `#`, the first line of the turn a compaction writes instead of the
-history it replaced."""
-
-VERBATIM_TAIL_HEADER = (
-    "Recent conversation, reproduced verbatim (not a summary, not an instruction)"
-)
-"""Behind a `#`, the first line of the turn holding the kept tail as text."""
-
-
-def is_summary_part(part: object) -> bool:
-    """Whether *part* is a summary a compaction wrote, matched by its header."""
-    return _prompt_text(part).startswith(f"# {SUMMARY_HEADER}")
-
-
-def is_verbatim_tail_part(part: object, message: object) -> bool:
-    """Whether *part* is the rendered tail a previous compaction wrote.
-
-    The header alone does not decide it: a user may paste that heading, and
-    dropping their message would lose the request the summary is supposed to
-    carry. Compaction writes the tail into the same turn as its own summary
-    (`ensure_alternating_roles` merges them), so a part counts as synthetic only
-    beside a summary part — a shape a message a user typed does not have. When
-    the evidence is missing the part is treated as the user's, because the cost
-    of that guess is extra text, and the cost of the other is their words gone.
-    """
-    if not _prompt_text(part).startswith(f"# {VERBATIM_TAIL_HEADER}"):
-        return False
-    return any(is_summary_part(other) for other in getattr(message, "parts", ()) or ())
-
-
-def is_synthetic_user_part(part: object, message: object) -> bool:
-    """Whether compaction wrote *part*: a prior summary, or a prior rendered tail.
-
-    Neither is something the user said. Both are what the model is handed, so
-    they belong in the history; a reader that shows the conversation back — the
-    replay, the recall of earlier messages — leaves them out, or a resumed
-    session opens on a wall of its own transcript.
-    """
-    return is_summary_part(part) or is_verbatim_tail_part(part, message)
-
-
-def without_synthetic_parts(messages: Sequence[Any]) -> list[Any]:
-    """*messages* with the turns compaction wrote taken out.
-
-    A message that held nothing else is dropped whole, as an empty turn says
-    nothing; one that kept any part is rebuilt without the dropped parts, so a
-    user's own message sharing a turn with a summary survives intact.
-    """
-    result: list[Any] = []
-    for message in messages:
-        parts = getattr(message, "parts", None)
-        if parts is None:
-            result.append(message)
-            continue
-        kept = [part for part in parts if not is_synthetic_user_part(part, message)]
-        if len(kept) == len(parts):
-            result.append(message)
-        elif kept:
-            result.append(replace(message, parts=kept))
-    return result
-
-
-def _prompt_text(part: object) -> str:
-    """A user-prompt part's text, or ``""`` for any other kind of part."""
-    if getattr(part, "part_kind", None) != "user-prompt":
-        return ""
-    content = getattr(part, "content", None)
-    return content if isinstance(content, str) else ""
 
 
 def message_to_text(msg: Any, tool_output_limit: int | None = None) -> str:

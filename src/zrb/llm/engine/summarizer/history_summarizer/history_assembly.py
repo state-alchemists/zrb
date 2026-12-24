@@ -12,10 +12,10 @@ from zrb.llm.contracts.shared.message import (
     strip_orphaned_returns,
     validate_tool_pair_integrity,
 )
-from zrb.llm.contracts.shared.message_text import (
+from zrb.llm.contracts.shared.message_text import render_verbatim_messages
+from zrb.llm.contracts.util.synthetic_part import (
     VERBATIM_TAIL_HEADER,
     is_synthetic_user_part,
-    render_verbatim_messages,
 )
 from zrb.llm.engine.summarizer.verbatim_archive import (
     conversation_key,
