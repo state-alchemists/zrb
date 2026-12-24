@@ -12,10 +12,11 @@ from typing import TYPE_CHECKING, Any
 
 from zrb.llm.contracts.util.spoken import SpokenSplitter
 from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME, SpokenReply
-from zrb.llm.contracts.util.tool_args import (
-    is_empty_tool_args,
-    parse_tool_args_value,
-    truncate_tool_args_values,
+from zrb.llm.contracts.util.stream_event_fields import (
+    format_usage_line,
+    get_event_part_args,
+    get_event_part_content,
+    last_request_usage,
 )
 
 if TYPE_CHECKING:
@@ -312,22 +313,8 @@ class StreamEventHandler:
         self._text.close()
         usage = event.result.usage
         if self._usage_callback is not None:
-            self._usage_callback(usage, _last_request_usage(event.result))
-        usage_msg = " ".join(
-            [
-                "💸",
-                f"(Requests: {usage.requests} |",
-                f"Tool Calls: {usage.tool_calls} |",
-                f"Total: {usage.total_tokens})",
-                f"Input: {usage.input_tokens} |",
-                f"Audio Input: {usage.input_audio_tokens} |",
-                f"Output: {usage.output_tokens} |",
-                f"Audio Output: {usage.output_audio_tokens} |",
-                f"Cache Read: {usage.cache_read_tokens} |",
-                f"Cache Write: {usage.cache_write_tokens} |",
-                f"Details: {usage.details}",
-            ]
-        )
+            self._usage_callback(usage, last_request_usage(event.result))
+        usage_msg = format_usage_line(usage)
         self.fprint(
             f"{self._event_prefix}{usage_msg}",
             preserve_leading_newline=True,
@@ -622,42 +609,3 @@ def create_event_handler(
         on_tool_call_start=on_tool_call_start,
         on_tool_call_end=on_tool_call_end,
     )
-
-
-def get_event_part_args(
-    event: "AgentStreamEvent | ToolCallEvent", full: bool = False
-) -> Any:
-    """The event part's tool-call args, values truncated unless `full`."""
-    if not hasattr(event, "part"):
-        return {}
-    part = getattr(event, "part")
-    if not hasattr(part, "args"):
-        return {}
-    args = getattr(part, "args")
-    if is_empty_tool_args(args):
-        return {}
-    parsed = parse_tool_args_value(args)
-    if parsed is not None:
-        return truncate_tool_args_values(parsed, full=full)
-    return args
-
-
-def get_event_part_content(event: "AgentStreamEvent") -> str:
-    if not hasattr(event, "part"):
-        return ""
-    part = getattr(event, "part")
-    if hasattr(part, "content"):
-        return getattr(part, "content")
-    return ""
-
-
-def _last_request_usage(result: Any) -> Any:
-    """The last `ModelResponse`'s per-request usage = current context size.
-
-    `RunUsage` sums the whole run, so it cannot report window occupancy.
-    """
-    for message in reversed(result.all_messages()):
-        usage = getattr(message, "usage", None)
-        if usage is not None:
-            return usage
-    return None
