@@ -10,106 +10,26 @@ import asyncio
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, replace
-from typing import Any, TypeVar
+from typing import Any
 
 from zrb.config.config import CFG
+from zrb.llm.contracts.config.limiter_text import (  # noqa: F401
+    ATTACHMENT_TOKEN_ESTIMATE,
+    flatten_content,
+)
+from zrb.llm.contracts.config.limiter_turns import (
+    HistoryTokenCosts,
+    is_turn_start,
+    remove_leading_output_returns,
+)
 from zrb.llm.contracts.shared.agent_state import get_current_llm_limiter
 from zrb.llm.contracts.util.capabilities import model_capabilities
 from zrb.util.cli.style import stylize_info
-
-# What one binary attachment (an image, after `scale_image_bytes`) is counted
-# as: roughly Anthropic's ~1.15-megapixel image. Its bytes are never counted
-# as text, which would spend the whole budget on one screenshot.
-ATTACHMENT_TOKEN_ESTIMATE = 1600
-# One token under tiktoken and four characters under the char/4 fallback, so
-# both counters see ATTACHMENT_TOKEN_ESTIMATE tokens.
-_ATTACHMENT_STAND_IN = " the" * ATTACHMENT_TOKEN_ESTIMATE
 
 
 def is_pinned(value: int | None, env_key: str) -> bool:
     """Whether a value was explicitly chosen: set directly, or pinned by its own env var."""
     return value is not None or CFG.is_env_set(env_key)
-
-
-_MessageT = TypeVar("_MessageT")
-
-
-def is_turn_start(msg: Any) -> bool:
-    """Identify start of a new user interaction (User Prompt without non-output Tool Return).
-
-    A voice turn ends with the `final_result` acknowledgement request, so the
-    next turn's prompt is merged into that request to keep roles alternating.
-    That acknowledgement closes the prior turn rather than carrying a mid-turn
-    tool result, so a request holding only output-tool returns beside a user
-    prompt still starts a turn.
-    """
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.contracts.types import ModelRequest, ToolReturnPart, UserPromptPart
-    from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME
-
-    if not isinstance(msg, ModelRequest):
-        return False
-    has_user = any(isinstance(p, UserPromptPart) for p in msg.parts)
-    has_non_output_return = any(
-        isinstance(p, ToolReturnPart)
-        and getattr(p, "tool_name", None) != OUTPUT_TOOL_NAME
-        for p in msg.parts
-    )
-    return has_user and not has_non_output_return
-
-
-def remove_leading_output_returns(messages: list[_MessageT]) -> list[_MessageT]:
-    """Strip output-tool acknowledgements from the opening message of a sliced history.
-
-    When trimming or dropping oldest turns lands on a merged voice-turn
-    boundary, the new opening request still carries the dropped turn's
-    `final_result` return ahead of the kept turn's prompt. Removing it keeps
-    the slice free of an orphaned tool return before any sanitizer runs.
-    """
-    if not messages:
-        return messages
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.contracts.types import ModelRequest, ToolReturnPart
-    from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME
-
-    head = messages[0]
-    if not isinstance(head, ModelRequest):
-        return messages
-    kept = [
-        part
-        for part in head.parts
-        if not (
-            isinstance(part, ToolReturnPart)
-            and getattr(part, "tool_name", None) == OUTPUT_TOOL_NAME
-        )
-    ]
-    if not kept or len(kept) == len(head.parts):
-        return messages
-    return [replace(head, parts=kept), *messages[1:]]
-
-
-@dataclass(frozen=True)
-class _HistoryTokenCosts:
-    """Per-message token costs of a history, plus its movable instruction window.
-
-    ``last_instruction[i]`` is the index of the instruction a request at ``i``
-    would carry, or -1 when none is left; the active instruction's cost moves
-    as old messages are pruned from the front.
-    """
-
-    body: list[int]
-    instruction: list[int]
-    last_instruction: list[int]
-
-    def body_total(self, start: int) -> int:
-        """Body cost of every message from *start* on."""
-        return sum(self.body[start:])
-
-    def instruction_cost_at(self, from_index: int) -> int:
-        """Cost of the instruction window that is active from *from_index* on."""
-        last = self.last_instruction[from_index]
-        return self.instruction[last] if last >= 0 else 0
 
 
 class LLMLimiter:
@@ -274,27 +194,12 @@ class LLMLimiter:
         """
         if not self.pacing_enabled:
             return
-        # A non-positive budget never admits a request, so `can_proceed` would
-        # stay False forever: the wait loop hangs and floods the notifier.
-        if self.max_request_per_minute <= 0:
-            raise RuntimeError(
-                "LLM_MAX_REQUEST_PER_MINUTE must be positive, got "
-                f"{self.max_request_per_minute}; a non-positive per-minute "
-                "request budget admits no request."
-            )
-        if self.max_token_per_minute <= 0:
-            raise RuntimeError(
-                "LLM_MAX_TOKEN_PER_MINUTE must be positive, got "
-                f"{self.max_token_per_minute}; a non-positive per-minute "
-                "token budget admits no request."
-            )
+        self._refuse_non_positive_budgets()
         if estimated_tokens is None:
             estimated_tokens = self._count_tokens(content)
         # A request over the whole per-minute budget can never fit: waiting
         # for an empty window is all that helps, so it goes then, never hangs.
-        # A non-positive budget is refused above, before the wait loop.
-        budget = self.max_token_per_minute
-        needed = min(estimated_tokens, budget) if budget > 0 else estimated_tokens
+        needed = min(estimated_tokens, self.max_token_per_minute)
 
         self.prune_logs()
 
@@ -359,17 +264,7 @@ class LLMLimiter:
 
     def to_str(self, content: Any, skip_instructions: bool = False) -> str:
         """Flatten arbitrary message content into a string for token counting."""
-        if isinstance(content, str):
-            return content
-        if isinstance(content, (int, float, bool)) or content is None:
-            return str(content)
-        # Collections are walked directly rather than via json.dumps/str(),
-        # which are slow on large message lists.
-        if isinstance(content, list):
-            return self._list_to_str(content, skip_instructions)
-        if isinstance(content, dict):
-            return self._dict_to_str(content, skip_instructions)
-        return self._object_to_str(content, skip_instructions)
+        return flatten_content(content, skip_instructions)
 
     def prune_logs(self):
         """Drop request/token log entries older than the 60s rate window."""
@@ -423,10 +318,26 @@ class LLMLimiter:
 
         return wait
 
+    def _refuse_non_positive_budgets(self) -> None:
+        # A non-positive budget never admits a request, so `can_proceed` would
+        # stay False forever: the wait loop hangs and floods the notifier.
+        if self.max_request_per_minute <= 0:
+            raise RuntimeError(
+                "LLM_MAX_REQUEST_PER_MINUTE must be positive, got "
+                f"{self.max_request_per_minute}; a non-positive per-minute "
+                "request budget admits no request."
+            )
+        if self.max_token_per_minute <= 0:
+            raise RuntimeError(
+                "LLM_MAX_TOKEN_PER_MINUTE must be positive, got "
+                f"{self.max_token_per_minute}; a non-positive per-minute "
+                "token budget admits no request."
+            )
+
     def _first_fitting_turn(
         self,
         history: list[object],
-        costs: _HistoryTokenCosts,
+        costs: HistoryTokenCosts,
         new_msg_tokens: int,
         available: int,
     ) -> int:
@@ -436,71 +347,62 @@ class LLMLimiter:
         dropped whole from the front, so the running total is recomputed whenever
         a drop crosses the usage anchor or moves the active instruction window.
         """
-        n = len(history)
-
-        usage_anchor = self._usage_anchor(history)
-        if usage_anchor is not None:
-            anchor_index, anchor_tokens = usage_anchor
-            total_tokens = (
-                anchor_tokens
-                + costs.body_total(anchor_index + 1)
-                + costs.instruction_cost_at(anchor_index + 1)
-            )
+        anchor = self._usage_anchor(history)
+        if anchor is None:
+            total_tokens = costs.total_from(0)
         else:
-            total_tokens = costs.body_total(0) + costs.instruction_cost_at(0)
-
-        if total_tokens + new_msg_tokens <= available:
-            return 0
+            total_tokens = anchor[1] + costs.total_from(anchor[0] + 1)
 
         start = 0
-        while start < n:
-            if total_tokens + new_msg_tokens <= available:
-                break
-
-            next_turn = -1
-            for i in range(start + 1, n):
-                if is_turn_start(history[i]):
-                    next_turn = i
-                    break
-
-            if next_turn == -1:
-                if usage_anchor is not None:
-                    # The anchor is in the final turn. It cannot shrink while
-                    # retained, so assess that turn locally before dropping it.
-                    usage_anchor = None
-                    total_tokens = costs.body_total(start) + costs.instruction_cost_at(
-                        start
-                    )
-                    if total_tokens + new_msg_tokens <= available:
-                        break
-                # No remaining safe turn boundary can make this fit.
-                return n
-
-            if usage_anchor is not None and next_turn > usage_anchor[0]:
+        while start < len(history) and total_tokens + new_msg_tokens > available:
+            next_turn = self._next_turn_start(history, start)
+            if next_turn is None:
+                return self._fits_without_anchor(
+                    anchor, costs, start, new_msg_tokens, available, len(history)
+                )
+            if anchor is not None and next_turn > anchor[0]:
                 # The anchor's provider-reported input covered the older slice.
                 # Once that response is dropped, resume local accounting for the
                 # remaining messages rather than treating stale usage as current.
-                usage_anchor = None
-                total_tokens = costs.body_total(next_turn) + costs.instruction_cost_at(
-                    next_turn
-                )
+                anchor = None
+                total_tokens = costs.total_from(next_turn)
             else:
                 # Dropped turns precede any usage anchor, so their per-message
-                # estimate is the only measure of the saving.
-                for i in range(start, next_turn):
-                    total_tokens -= costs.body[i]
-
-                # Adjust for the instruction-window shift: the "active last instruction"
-                # may change as old messages are pruned from the front.
+                # estimate is the only measure of the saving. The active
+                # instruction may change as old messages leave the front.
+                total_tokens -= sum(costs.body[start:next_turn])
                 total_tokens += costs.instruction_cost_at(
                     next_turn
                 ) - costs.instruction_cost_at(start)
-
             start = next_turn
-
         return start
 
-    def _history_token_costs(self, history: list[Any]) -> _HistoryTokenCosts:
+    def _next_turn_start(self, history: list[object], after: int) -> int | None:
+        for index in range(after + 1, len(history)):
+            if is_turn_start(history[index]):
+                return index
+        return None
+
+    def _fits_without_anchor(
+        self,
+        anchor: tuple[int, int] | None,
+        costs: HistoryTokenCosts,
+        start: int,
+        new_msg_tokens: int,
+        available: int,
+        history_size: int,
+    ) -> int:
+        """Where to cut when no later turn boundary exists.
+
+        The anchor is in the final turn and cannot shrink while retained, so
+        that turn is assessed locally before it is dropped. With nothing left
+        to drop, `history_size` means no cut makes it fit.
+        """
+        if anchor is not None and costs.total_from(start) + new_msg_tokens <= available:
+            return start
+        return history_size
+
+    def _history_token_costs(self, history: list[Any]) -> HistoryTokenCosts:
         """Precompute body and active-instruction costs for each history suffix."""
         body_tokens = [
             self._count_tokens(self.to_str(message, skip_instructions=True))
@@ -514,7 +416,7 @@ class LLMLimiter:
                 if last_instruction[index + 1] >= 0
                 else (index if instruction_tokens[index] > 0 else -1)
             )
-        return _HistoryTokenCosts(body_tokens, instruction_tokens, last_instruction)
+        return HistoryTokenCosts(body_tokens, instruction_tokens, last_instruction)
 
     def _instruction_tokens(self, message: Any) -> int:
         """Return *message*'s instruction cost, excluding it when absent."""
@@ -555,63 +457,6 @@ class LLMLimiter:
                 output_tokens = getattr(usage, "output_tokens", 0) or 0
                 return index, input_tokens + output_tokens
         return None
-
-    def _list_to_str(self, content: list[Any], skip_instructions: bool) -> str:
-        """Flatten a list, appending only the newest `instructions` it carries.
-
-        Pydantic AI sends the current instructions and does not replay
-        historical ones, so counting every element's instructions would bill
-        the caller for text the model never sees.
-        """
-        res = "".join(self.to_str(item, skip_instructions=True) for item in content)
-        if skip_instructions:
-            return res
-        for item in reversed(content):
-            instructions = getattr(item, "instructions", None)
-            if instructions:
-                return res + self.to_str(instructions, skip_instructions=True)
-        return res
-
-    def _dict_to_str(self, content: dict[Any, Any], skip_instructions: bool) -> str:
-        """Flatten a mapping as space-separated `key: value` pairs."""
-        return " ".join(
-            f"{self.to_str(key, skip_instructions=skip_instructions)}: "
-            f"{self.to_str(value, skip_instructions=skip_instructions)}"
-            for key, value in content.items()
-        )
-
-    def _object_to_str(self, content: Any, skip_instructions: bool) -> str:
-        """Flatten a message object by the content-bearing fields it exposes.
-
-        Covers `ModelRequest`/`ModelResponse` (`parts`, `instructions`) and the
-        part types (`content` on `UserPromptPart`/`TextPart`/`ToolReturnPart`/
-        `SystemPromptPart`, `args` on `ToolCallPart`). `instructions` counts
-        only when this object is the latest context, and only when set;
-        the other three count whenever the attribute is present, so a field
-        explicitly set to `None` still contributes, as it always has.
-        """
-        if isinstance(getattr(content, "data", None), bytes):
-            return _ATTACHMENT_STAND_IN  # `BinaryContent`
-        fields = ["parts", "content", "args"]
-        if not skip_instructions and getattr(content, "instructions", None):
-            fields.insert(1, "instructions")
-        res = ""
-        for field in fields:
-            if not hasattr(content, field):
-                continue
-            res += self.to_str(
-                getattr(content, field),
-                # `instructions` is already the newest by the time it is here.
-                skip_instructions=(
-                    True if field == "instructions" else skip_instructions
-                ),
-            )
-        if res:
-            return res
-        try:
-            return str(content)
-        except Exception:
-            return ""
 
 
 llm_limiter = LLMLimiter()

@@ -55,7 +55,7 @@ class ToolRegistry:
 
     def get_tools(self) -> list[ToolLike]:
         """The resolved static tools, in order, filtered by ``CFG.LLM_TOOLS``."""
-        tools, _, _ = self._resolved()
+        tools, _, _ = self._resolve_seed()
         allowed = self._configured_names()
         if allowed:
             tools = [t for t in tools if tool_name(t) in allowed]
@@ -63,12 +63,12 @@ class ToolRegistry:
 
     def get_tool_factories(self) -> list[ToolFactory]:
         """The resolved per-run tool factories, in order."""
-        _, factories, _ = self._resolved()
+        _, factories, _ = self._resolve_seed()
         return list(factories)
 
     def get_toolset_factories(self) -> list[ToolsetFactory]:
         """The resolved per-run toolset factories, in order."""
-        _, _, toolsets = self._resolved()
+        _, _, toolsets = self._resolve_seed()
         return list(toolsets)
 
     def tools_by_name(self) -> dict[str, ToolLike]:
@@ -87,60 +87,59 @@ class ToolRegistry:
 
     def append_tool(self, *tool: ToolLike) -> None:
         """Append *tool* after everything currently registered (runs last)."""
-        self._resolved()
+        self._resolve_seed()
         self._tools.extend(tool)
 
     def prepend_tool(self, *tool: ToolLike) -> None:
         """Prepend *tool* before everything currently registered (runs first)."""
-        self._resolved()
+        self._resolve_seed()
         self._tools[0:0] = tool
         if not self._materialized:
             self._head_count += len(tool)
 
     def set_tools(self, tools: list[ToolLike]) -> None:
         """Replace the static tool list wholesale; factories/toolsets kept."""
-        self._resolved()
+        self._resolve_seed()
         self._tools = list(tools)
         if not self._materialized:
             self._tools_replaced = True
 
     def remove_tool(self, tool: ToolLike | str) -> None:
         """Drop every static tool matching *tool* by identity or registered name."""
-        tools, _, _ = self._resolved()
+        tools, _, _ = self._resolve_seed()
         name = tool if isinstance(tool, str) else tool_name(tool)
         self._tools = [t for t in tools if not (t is tool or tool_name(t) == name)]
         if not self._materialized:
             # The seed has not arrived, so the built-ins are not in the list
             # yet: remember the removal and apply it to them when they land.
             self._removed.append(tool)
-            # A prepended tool that is now gone no longer sits ahead of the
-            # seed.
+            # The head count follows the removal of a prepended tool.
             self._head_count = self._head_after_removal(
                 tools, self._tools, self._head_count
             )
 
     def append_tool_factory(self, *factory: ToolFactory) -> None:
         """Append a per-run tool factory."""
-        self._resolved()
+        self._resolve_seed()
         self._tool_factories.extend(factory)
 
     def prepend_tool_factory(self, *factory: ToolFactory) -> None:
         """Prepend a per-run tool factory."""
-        self._resolved()
+        self._resolve_seed()
         self._tool_factories[0:0] = factory
         if not self._materialized:
             self._factory_head_count += len(factory)
 
     def set_tool_factories(self, factories: list[ToolFactory]) -> None:
         """Replace the per-run tool-factory list wholesale."""
-        self._resolved()
+        self._resolve_seed()
         self._tool_factories = list(factories)
         if not self._materialized:
             self._factories_replaced = True
 
     def remove_tool_factory(self, factory: ToolFactory) -> None:
         """Drop a per-run tool factory by identity."""
-        self._resolved()
+        self._resolve_seed()
         before = self._tool_factories
         self._tool_factories = [f for f in before if f is not factory]
         if not self._materialized:
@@ -150,26 +149,26 @@ class ToolRegistry:
 
     def append_toolset_factory(self, *factory: ToolsetFactory) -> None:
         """Append a per-run toolset factory."""
-        self._resolved()
+        self._resolve_seed()
         self._toolset_factories.extend(factory)
 
     def prepend_toolset_factory(self, *factory: ToolsetFactory) -> None:
         """Prepend a per-run toolset factory."""
-        self._resolved()
+        self._resolve_seed()
         self._toolset_factories[0:0] = factory
         if not self._materialized:
             self._toolset_head_count += len(factory)
 
     def set_toolset_factories(self, factories: list[ToolsetFactory]) -> None:
         """Replace the per-run toolset-factory list wholesale."""
-        self._resolved()
+        self._resolve_seed()
         self._toolset_factories = list(factories)
         if not self._materialized:
             self._toolsets_replaced = True
 
     def remove_toolset_factory(self, factory: ToolsetFactory) -> None:
         """Drop a per-run toolset factory by identity."""
-        self._resolved()
+        self._resolve_seed()
         before = self._toolset_factories
         self._toolset_factories = [f for f in before if f is not factory]
         if not self._materialized:
@@ -193,7 +192,7 @@ class ToolRegistry:
         host.append_tool_factory(*self.get_tool_factories())
         host.append_toolset_factory(*self.get_toolset_factories())
 
-    def _resolved(self) -> ToolSeed:
+    def _resolve_seed(self) -> ToolSeed:
         """Materialize the lazy seed once, returning the three lists.
 
         Only a seed closes the door. A registry read before any seed exists
