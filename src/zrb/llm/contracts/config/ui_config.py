@@ -158,8 +158,7 @@ _MODEL_VISIBILITY_FIELDS = {
 def model_visibility_field(env_name: str) -> str | None:
     """The `UIConfig` field mirroring the `CFG.<env_name>` boolean, or None.
 
-    Only the current name resolves. A name the setting used to have is retired,
-    so `/set` never reaches this lookup with one: the retired-setting report
-    answers that name first.
+    Only the current name resolves. A retired setting name never reaches this
+    lookup: `/set` answers it with the retired-setting report first.
     """
     return _MODEL_VISIBILITY_FIELDS.get(env_name)

@@ -113,8 +113,7 @@ class ToolRegistry:
             # The seed has not arrived, so the built-ins are not in the list
             # yet: remember the removal and apply it to them when they land.
             self._removed.append(tool)
-            # A prepended tool that is now gone no longer sits ahead of the
-            # seed.
+            # The head count follows the removal of a prepended tool.
             self._head_count = self._head_after_removal(
                 tools, self._tools, self._head_count
             )

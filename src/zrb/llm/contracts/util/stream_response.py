@@ -88,21 +88,11 @@ class StreamEventHandler:
         # mid-turn and its first line needs the separator too.
         self._event_prefix = f"\n{self._indentation}"
         self._printed_tool_ids = set()
-        self._thinking = StreamedBlock(
-            "thinking",
-            "🧠 Thought",
-            on_thinking_start,
-            on_thinking_collapse,
-            self._format_content,
-            print_fn,
+        self._thinking = self._new_block(
+            "thinking", "🧠 Thought", on_thinking_start, on_thinking_collapse
         )
-        self._text = StreamedBlock(
-            "streaming",
-            TEXT_BLOCK_LABEL,
-            on_text_start,
-            on_text_collapse,
-            self._format_content,
-            print_fn,
+        self._text = self._new_block(
+            "streaming", TEXT_BLOCK_LABEL, on_text_start, on_text_collapse
         )
         # What the model wrote, with the `<spoken>` markers taken out: the
         # screen shows the whole reply, but never a marker, which belongs to
@@ -396,6 +386,17 @@ class StreamEventHandler:
                 f"\r{self._indentation}🔄 Prepare tool parameters {progress_char}",
                 "progress",
             )
+
+    def _new_block(
+        self,
+        kind: PrintKind,
+        label: str,
+        on_start: Callable[[], None] | None,
+        on_collapse: Callable[[str, str], None] | None,
+    ) -> StreamedBlock:
+        return StreamedBlock(
+            kind, label, on_start, on_collapse, self._format_content, self._print_fn
+        )
 
     def _next_progress_char(self) -> str | None:
         now = time.monotonic()
