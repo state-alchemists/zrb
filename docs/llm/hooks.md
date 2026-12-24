@@ -370,7 +370,7 @@ After every completed turn, a small sub-agent reads that turn and writes what is
 - **Model:** the small model (`ZRB_LLM_SMALL_MODEL`, or a `/model small …` override), unless `ZRB_LLM_HOOK_MEMORY_REVIEWER_MODEL` names another, which gives the reviewer a model and `ZRB_LLM_HOOK_MEMORY_REVIEWER_THINKING` a thinking level of its own. Set one — an unset small model falls back to your main model, which defeats the point of a cheap reviewer.
 - **Tools:** `SearchMemory`, `Remember`, `Forget` (it searches before adding, so it revises a subject rather than inventing a second one), and `Read`, because the transcript's returns are cut at both ends and the file itself is the evidence; timeout 90 seconds, or `ZRB_LLM_HOOK_MEMORY_REVIEWER_TIMEOUT`.
 - **Claim shape:** one sentence, at most 160 characters, carrying what is true or what was decided, and the reason the turn gave. The pronoun follows the subject: `I keep the log hook outside the reviewer, so stopping the reviewer does not stop the record.` for a decision of the assistant's, and a plain statement for a project fact or a preference the user stated. The pronoun bends and the reason does not. The block has no room for evidence, so the sentence carries the reason; the quote or the command's output goes in `body`, which is never injected.
-- **One pen.** A turn that called `Remember` or `Forget` leaves that call in the transcript, and the reviewer treats it as the priority item rather than a second claim to file beside it: it searches the subject and revises **that id**. Filing beside it is how one subject came to hold two files, which a later search cannot repair. The flagged turn may still show nothing durable — the reviewer answers `skip`, and that is the outside check the flag cannot buy.
+- **One pen.** A turn that called `Remember` or `Forget` leaves that call in the transcript, and the reviewer treats it as the priority item rather than a second claim to file beside it: it searches the subject and revises **that id**. Filing beside it would leave one subject in two files. The flagged turn may still show nothing durable — the reviewer answers `skip`, and that is the outside check the flag cannot buy.
 - **The prompt holds the judgment; the note and the tools hold the mechanics.** The reviewer runs on the small model, so its prompt says what to record and what never to, and stops there. The page's room and the full-day rewrite arrive in the note on the turn they apply to, and the claim cap, the one-line handover and the digest are stated in `Remember`'s description and enforced by its refusals.
 - **The log line is not the reviewer's.** It is written by `memory-event-log`, a separate hook with no model behind it — see below. The diary stays the reviewer's to author.
 - **A day is compacted before it is full, and the page is handed over when it is due.** Every turn opens with today's date, the clock and how much room the day's page has left below `ZRB_LLM_MEMORY_DIARY_COMPACT_AT` (10,000 of the 12,000 it may hold), because past that point an append is refused: a paragraph does not fit a page that has already filled, however comfortable it looks. Once 600 characters or fewer remain below the threshold, the reviewer is given the body and its digest and asked to write the whole day back (`body_mode="w"`) under the threshold — not under the cap, because a rewrite that lands on the ceiling has freed nothing and the next paragraph is refused against the same wall. The digest makes that rewrite refusable: a rewrite whose digest no longer matches the day is refused with the day as it is now, so two sessions compacting the same day merge instead of overwriting each other's paragraph.
@@ -391,13 +391,13 @@ How an agent-type hook like this one is wired internally is traced in [LLM Chat 
 
 ### The interrupt log
 
-A cancelled turn has no completed transcript, so the reviewer — whose premise is one — stays out. A third hook, `memory-interrupt-log`, matches the `Stop` payload's `turn_cancelled` and writes the single line `the turn was cancelled`, with no model call. It covers Esc, Ctrl+C and Ctrl+D while a turn is running — and a send-now that has to fall back to cancelling the turn, because that turn is cut the same way and leaves no other line. It announces a cut turn once however many keys were pressed, and fires through a `MultiUI` parent's turn too. Without it, a session ended mid-turn left the day's log reading as if nothing had happened.
+A cancelled turn has no completed transcript, so the reviewer — whose premise is one — stays out. A third hook, `memory-interrupt-log`, matches the `Stop` payload's `turn_cancelled` and writes the single line `the turn was cancelled`, with no model call. It covers Esc, Ctrl+C and Ctrl+D while a turn is running — and a send-now that has to fall back to cancelling the turn, because that turn is cut the same way and leaves no other line. It announces a cut turn once however many keys were pressed, and fires through a `MultiUI` parent's turn too.
 
 Both log hooks are registered whenever memory is on, independent of the reviewer's switch. The day's record is not the reviewer's business: a turn's line is written even with `ZRB_LLM_MEMORY_REVIEWER_ENABLED=off`; only the per-turn model call stops. Neither hook carries a timeout.
 
 ### The week note
 
-A day has a claim and a handover, and a month of days cannot fit in `## Recent` — so the rung between them was the one nothing wrote. `memory-week` writes it: one sentence saying what a finished week was, compressed from that week's day claims, and the block a session opens with carries it as the first line under `## Recent`.
+`memory-week` writes one sentence saying what a finished week was, compressed from that week's day claims. The block a session opens with carries it as the first line under `## Recent`, because a month of daily claims cannot fit there.
 
 ```
 ## Recent
@@ -415,9 +415,7 @@ A day has a claim and a handover, and a month of days cannot fit in `## Recent` 
 
 ### Recall by cue
 
-Most forgetting is retrieval failure, not loss: the trace is still on disk and the cue is missing. A session starts with the core and can call `SearchMemory`, but nothing reached for the store on the model's behalf, so a session that never thought to search answered from the core alone and re-derived what it already knew.
-
-`memory-recall` is that reach. On every user prompt it runs the same lexical index `SearchMemory` reads, in-process and with no model call, and puts the two or three stored claims the prompt names in front of the turn as `additionalContext`:
+A session starts with the core and can call `SearchMemory`, but a session that never thinks to search answers from the core alone. `memory-recall` searches for it. On every user prompt it runs the same lexical index `SearchMemory` reads, in-process and with no model call, and puts the two or three stored claims the prompt names in front of the turn as `additionalContext`:
 
 ```
 Stored claims this prompt may be reaching for (recalled by its words; nothing was written now):
@@ -490,7 +488,7 @@ Built-in tools use Claude-compatible names (`Read`, `Write`, `Edit`, `Grep`, `Gl
 
 Aliases apply to positive operators (`equals`, `regex`, `contains`, …); a `not_equals` matcher compares against the literal name only, so an exclusion is never silently widened.
 
-`DelegateToAgentBackground` was a separate tool until 3.32.0 and is now `DelegateToAgent(background=true)`. A hook config keyed on the old name matches nothing: use `DelegateToAgent`, or the `Task` alias that covers both this harness and Claude Code.
+Background delegation is `DelegateToAgent(background=true)`, so match `DelegateToAgent` (or its `Task` alias).
 
 ### Case Sensitivity
 
@@ -547,23 +545,15 @@ Hooks run sequentially, higher `priority` first (default `0`), so critical hooks
 ]
 ```
 
-Equal priorities keep the order they were registered in, and a hook registered from code can ask
-for the front of that order with `index=0` — the only place a hook without a `HookConfig` can
-ask for. Leaving `index` out appends, so one verb covers both ends:
+Equal priorities keep their registration order. A hook registered from code can take the front of that order with `index=0`; leaving `index` out appends:
 
 ```python
 hook_manager.add_hook(queue_the_line, events=[HookEvent.STOP], index=0)
 ```
 
-A place, not a promise: a higher `priority` still runs first, and every global hook runs ahead of
-every event hook. An index is honest about that; a `first=True` flag would not be. Because the
-index is a parameter of the one verb, there is no `append_hook` beside `add_hook` — and no pair
-of verbs whose names the collection cannot keep (see R6 in
-[framework conventions](../contributing/framework-conventions.md)):
+`index` is a place, not a promise: a higher `priority` still runs first, and every global hook runs ahead of every event hook. There is no separate `append_hook` (see R6 in [framework conventions](../contributing/framework-conventions.md)).
 
-Speech uses `index=0`. Its Stop hook only queues a sentence and returns, while a Stop judge reads
-the whole turn with a model call; registered behind the judge, the voice began seconds after the
-answer it was saying was already on screen.
+Speech uses `index=0`: its Stop hook only queues a sentence, so it runs ahead of a Stop judge that spends a model call reading the whole turn.
 
 ---
 

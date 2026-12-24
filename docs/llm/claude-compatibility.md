@@ -89,6 +89,10 @@ Detailed instructions for the LLM on how to perform this skill.
 | `disable-model-invocation` | `true` stops the model from activating it on its own (user-invocable only) |
 | `argument-hint` | Shown in autocomplete, e.g. `[filename]` |
 | `allowed-tools` | Tools usable without a permission prompt while the skill is active (list or comma-separated string) |
+| `model` | Model override applied while the skill runs |
+| `context` | `fork` runs the skill in a sub-agent instead of the current context |
+| `agent` | Sub-agent type to use when `context` is `fork` |
+| `preload` | Skill names whose bodies render with this one, ahead of it (list or comma-separated string) |
 
 ### Companion Files
 
@@ -157,6 +161,7 @@ Tool names are zrb's tool names (`Read`, `Write`, `Edit`, `Grep`, `Glob`, `Shell
 | `model` | LLM model for this agent |
 | `tools` | Allowlist of available tools. Accepts a YAML list (`[Read, Glob]`) or a comma-separated string (`Read, Glob, Grep`) |
 | `disallowedTools` | Denylist of tools to remove. Accepts the same formats as `tools`. Applied after `tools` |
+| `inherit_sections` | Prompt sections copied from the delegating task (list or comma-separated string); omitted inherits the default set, `[]` inherits none |
 
 ---
 

@@ -106,22 +106,7 @@ zrb llm chat
 
 Add `ZRB_LLM_DICTATION_WAKE_WORDS` in a shared room. Add a language hint with `ZRB_LLM_DICTATION_LANGUAGE` when the transcription service supports it.
 
-### Fully local speech and transcription
-
-The exact model packages depend on the selected services. For example, a Moonshine/Piper setup keeps both speech directions on the machine after the models are downloaded:
-
-```bash
-pip install 'zrb[voice]'
-pip install 'pipecat-ai[moonshine]' 'pipecat-ai[piper]'
-
-ZRB_LLM_VOICE=conversation \
-ZRB_LLM_DICTATION_BACKEND=moonshine \
-ZRB_LLM_DICTATION_STT_MODEL=medium-streaming \
-ZRB_LLM_SPEECH_BACKEND=piper \
-zrb llm chat
-```
-
-See [Voice and Camera → Your own backend](voice-camera.md#your-own-backend) for the available local services and their package names.
+For a fully local setup (no cloud calls once the models are downloaded), use [A local conversation](#a-local-conversation). [Voice and Camera → Your own backend](voice-camera.md#your-own-backend) lists the local services and their package names.
 
 ## The three programming layers
 
