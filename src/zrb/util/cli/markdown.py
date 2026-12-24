@@ -22,6 +22,8 @@ if TYPE_CHECKING:
     from rich.console import Console, ConsoleOptions, RenderResult
     from rich.theme import Theme
 
+    from zrb.config.config import Config
+
 # The swap below is one value on the `rich.markdown` module, so a render
 # entering while another is inside it would see the other's class.
 _TABLE_SWAP_LOCK = threading.RLock()
@@ -36,7 +38,6 @@ def render_markdown(
     # lazy: heavy third-party
     from rich.console import Console
     from rich.markdown import Markdown
-    from rich.theme import Theme
 
     from zrb.config.config import (
         CFG,  # lazy: zrb internal (heavy via transitive — CFG composes 15 mixins)
@@ -46,19 +47,11 @@ def render_markdown(
         markdown_text = convert_math_to_unicode(markdown_text)
     if CFG.LLM_UI_MARKDOWN_MERMAID_ENABLED:
         markdown_text = convert_mermaid_to_art(markdown_text, width=width)
-
-    if theme is None:
-        theme = Theme(
-            {
-                "markdown.link": CFG.LLM_UI_STYLE_MARKDOWN_LINK,
-                "markdown.link_url": CFG.LLM_UI_STYLE_MARKDOWN_LINK_URL,
-                # Headers/code blocks are themeable too (see config/theme.py).
-                "markdown.h1": CFG.LLM_UI_STYLE_MARKDOWN_H1,
-                "markdown.code": CFG.LLM_UI_STYLE_MARKDOWN_CODE,
-            }
-        )
-
-    console = Console(width=width, theme=theme, force_terminal=True)
+    console = Console(
+        width=width,
+        theme=theme if theme is not None else _create_default_theme(CFG),
+        force_terminal=True,
+    )
     markdown = Markdown(markdown_text, hyperlinks=False)
     table_lines = (
         _row_lined_tables()
@@ -68,13 +61,24 @@ def render_markdown(
     with table_lines:
         with console.capture() as capture:
             console.print(markdown)
-
-    output = capture.get()
     # Strip RGB background colors (`;48;2;...` or `[48;2;...`) so the terminal
     # background shows through.
-    output = re.sub(r"(?:(?<=\[)|;)48;2;\d+;\d+;\d+", "", output)
-
+    output = re.sub(r"(?:(?<=\[)|;)48;2;\d+;\d+;\d+", "", capture.get())
     return strip_trailing_padding(output)
+
+
+def _create_default_theme(cfg: "Config") -> "Theme":
+    # lazy: heavy third-party
+    from rich.theme import Theme
+
+    return Theme(
+        {
+            "markdown.link": cfg.LLM_UI_STYLE_MARKDOWN_LINK,
+            "markdown.link_url": cfg.LLM_UI_STYLE_MARKDOWN_LINK_URL,
+            "markdown.h1": cfg.LLM_UI_STYLE_MARKDOWN_H1,
+            "markdown.code": cfg.LLM_UI_STYLE_MARKDOWN_CODE,
+        }
+    )
 
 
 @contextmanager
