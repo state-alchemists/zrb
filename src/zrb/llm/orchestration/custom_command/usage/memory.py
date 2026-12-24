@@ -83,22 +83,22 @@ def render_memory_section(
     if not CFG.LLM_MEMORY_ENABLED:
         return []
     state = read_snapshot() if snapshot is None else snapshot
-    lines = _state_lines(state) + _window_lines(records)
+    lines = _get_state_lines(state) + _get_window_lines(records)
     if not lines:
         return []
     return ["  Memory", *(f"    {line}" for line in lines)]
 
 
-def _state_lines(state: MemorySnapshot) -> list[str]:
+def _get_state_lines(state: MemorySnapshot) -> list[str]:
     """What is on disk now; absent when the store holds nothing at all."""
     if not (state.active or state.retired or state.diary_days):
         return []
-    return [_core_line(state), _store_line(state)]
+    return [_format_core_line(state), _format_store_line(state)]
 
 
-def _core_line(state: MemorySnapshot) -> str:
+def _format_core_line(state: MemorySnapshot) -> str:
     ratio = state.core_chars / state.core_cap if state.core_cap else 0.0
-    return _line(
+    return _format_line(
         "core",
         f"{state.core_chars} of {state.core_cap} chars ({ratio:.0%})",
         f"{state.pinned} pinned",
@@ -106,8 +106,8 @@ def _core_line(state: MemorySnapshot) -> str:
     )
 
 
-def _store_line(state: MemorySnapshot) -> str:
-    return _line(
+def _format_store_line(state: MemorySnapshot) -> str:
+    return _format_line(
         "store",
         f"{state.active} fact(s)",
         f"{state.retired} retired",
@@ -115,19 +115,19 @@ def _store_line(state: MemorySnapshot) -> str:
     )
 
 
-def _window_lines(records: list[UsageRecord]) -> list[str]:
+def _get_window_lines(records: list[UsageRecord]) -> list[str]:
     """What the window did to the store, from the usage log's tool counts.
 
     A window that wrote nothing has no `writes` line rather than a `0 written`,
     the way the Memory section omits a line whose events it does not hold.
     """
-    written = _calls(records, REMEMBER)
-    forgotten = _calls(records, FORGET)
-    searched = _calls(records, SEARCH)
+    written = _count_tool_calls(records, REMEMBER)
+    forgotten = _count_tool_calls(records, FORGET)
+    searched = _count_tool_calls(records, SEARCH)
     lines: list[str] = []
     if written or forgotten or searched:
         lines.append(
-            _line(
+            _format_line(
                 "writes",
                 f"{written} written",
                 f"{forgotten} forgotten",
@@ -136,7 +136,7 @@ def _window_lines(records: list[UsageRecord]) -> list[str]:
         )
     if searched and records:
         lines.append(
-            _line(
+            _format_line(
                 "recall",
                 f"{searched / len(records):.1f} search(es) per run over "
                 f"{len(records)} run(s)",
@@ -145,9 +145,9 @@ def _window_lines(records: list[UsageRecord]) -> list[str]:
     return lines
 
 
-def _calls(records: list[UsageRecord], name: str) -> int:
+def _count_tool_calls(records: list[UsageRecord], name: str) -> int:
     return sum(record.tool_counts.get(name, 0) for record in records)
 
 
-def _line(label: str, *parts: str) -> str:
+def _format_line(label: str, *parts: str) -> str:
     return f"{label:<{_LABEL_WIDTH}}" + " · ".join(parts)

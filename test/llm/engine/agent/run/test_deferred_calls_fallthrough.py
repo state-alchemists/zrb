@@ -32,7 +32,7 @@ async def test_a_call_with_no_approval_mechanism_stores_a_real_verdict():
             "zrb.llm.capabilities.permission.get_effective_policy", return_value=None
         ),
         patch(
-            "zrb.llm.engine.agent.run.deferred_calls.get_interactive_mode",
+            "zrb.llm.engine.agent.run.deferred_calls_cascade.get_interactive_mode",
             return_value=True,
         ),
         patch(
@@ -72,7 +72,7 @@ async def test_a_call_with_no_approval_mechanism_announces_the_denial_it_stores(
             "zrb.llm.capabilities.permission.get_effective_policy", return_value=None
         ),
         patch(
-            "zrb.llm.engine.agent.run.deferred_calls.get_interactive_mode",
+            "zrb.llm.engine.agent.run.deferred_calls_cascade.get_interactive_mode",
             return_value=True,
         ),
         patch(

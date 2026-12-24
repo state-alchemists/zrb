@@ -69,7 +69,7 @@ def read_resume(ui: "AnyUI | None") -> ResumeReading | None:
     session = ui.session
     if session.is_turn_running:
         return None
-    messages = _saved_history(session)
+    messages = _load_saved_history(session)
     ended_at = _last_activity_at(messages)
     if ended_at is None:
         return None
@@ -82,7 +82,7 @@ def read_resume(ui: "AnyUI | None") -> ResumeReading | None:
     return ResumeReading(idle_seconds=idle_seconds, history_tokens=history_tokens)
 
 
-def _saved_history(session: "AnyUISession") -> list:
+def _load_saved_history(session: "AnyUISession") -> list:
     """This session's saved messages, or an empty list when it has none.
 
     The conversation's own name, not the usage log's stable key: the history

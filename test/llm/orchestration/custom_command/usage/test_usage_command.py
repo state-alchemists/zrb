@@ -13,10 +13,10 @@ from zrb.llm.contracts.shared.usage_log import (
     record_usage,
 )
 from zrb.llm.orchestration.custom_command.usage.command import (
-    _duration,
     create_usage_commands,
     render_usage,
 )
+from zrb.llm.orchestration.custom_command.usage.format import format_duration
 from zrb.util.string.name import get_random_name
 
 NOW = datetime.now(timezone.utc)
@@ -279,7 +279,7 @@ def test_the_longest_models_are_listed_first(usage_dir, command):
     [(500, "0s"), (45_000, "45s"), (90_000, "1m 30s"), (3_900_000, "1h 5m")],
 )
 def test_durations_read_as_durations(milliseconds, expected):
-    assert _duration(milliseconds) == expected
+    assert format_duration(milliseconds) == expected
 
 
 def test_render_is_quiet_about_a_window_with_no_records(usage_dir):

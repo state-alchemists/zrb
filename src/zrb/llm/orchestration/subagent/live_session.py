@@ -247,12 +247,10 @@ class LiveSubAgentSessionRegistry:
     def get_parent_ui(self, session_id: str, agent_id: str) -> AnyUIMessageSink | None:
         """The parent UI that can take a message from *agent_id*, if any.
 
-        Only a UI that declares an input side has somewhere to put a message; a
-        parent that does not is reported as absent, so the sender answers with
-        the documented refusal instead of failing on a missing attribute. The
-        check is structural — the question is what the parent can do, not which
-        class built it — and keeping it that way is what lets the sub-agent
-        package name the capability instead of the UI above it.
+        Only a UI that declares an input side has somewhere to put a message; any
+        other parent is reported as absent, so the sender answers with the
+        documented refusal. The check is structural, which lets this package name
+        the capability instead of the UI above it.
         """
         entry = self.get(session_id, agent_id)
         parent = entry.buffered_ui.parent_ui if entry else None
@@ -265,10 +263,8 @@ class LiveSubAgentSessionRegistry:
         Returns False when no such session is tracked, or when it had nothing
         in flight to cancel — the caller decides whether to report it.
 
-        The run task's own code (``run_agent_task``) swallows the resulting
-        CancelledError and returns a "cancelled" result, so cancelling one
-        sub-agent of a fan-out does not take down the main agent's turn that
-        is awaiting the delegation.
+        `run_agent_task` swallows the resulting CancelledError, so cancelling
+        one sub-agent of a fan-out does not take down the main agent's turn.
         """
         entry = self.get(session_id, agent_id)
         if entry is None:
@@ -292,17 +288,10 @@ class LiveSubAgentSessionRegistry:
     def clear(self, session_id: str | None = None) -> None:
         """Clear one session's entries, or every session's when *session_id*
         is omitted (e.g. process-lifetime teardown)."""
-        if session_id is None:
-            for bucket in self._sessions.values():
-                for entry in bucket.values():
-                    self._cancel_entry_for_clear(entry)
-            self._sessions.clear()
-        else:
-            bucket = self._sessions.get(session_id)
-            if bucket is not None:
-                for entry in bucket.values():
-                    self._cancel_entry_for_clear(entry)
-                self._sessions.pop(session_id, None)
+        session_ids = list(self._sessions) if session_id is None else [session_id]
+        for each_id in session_ids:
+            for entry in self._sessions.pop(each_id, {}).values():
+                self._cancel_entry_for_clear(entry)
 
     def tracked_session_count(self) -> int:
         """How many distinct session_ids this registry currently holds a
@@ -385,78 +374,95 @@ async def _continue_live_session(entry: LiveSubAgentSession) -> None:
     """
     try:
         while entry.pending_queue:
-            text = entry.pending_queue.pop(0)
-            try:
-                agent = entry.sub_agent_manager.create_agent(entry.agent_name)
-            except Exception as e:  # noqa: BLE001
-                # A factory-only definition reports a failed factory instead of
-                # falling back to an empty agent; nothing sane to continue
-                # with, so drop this message like a missing definition.
-                CFG.LOGGER.debug(
-                    f"Cannot continue live session for '{entry.agent_name}': {e}"
-                )
-                continue
-            if agent is None:
-                # The definition disappeared mid-session (reload, removal) --
-                # nothing sane to continue with. Drop this message and keep
-                # draining the rest rather than looping forever on it.
-                CFG.LOGGER.debug(
-                    f"Cannot continue live session for '{entry.agent_name}': "
-                    "its definition no longer resolves."
-                )
-                continue
-            # Reflected in the compact main-view activity line while this
-            # continuation runs, same as the sub-agent's original turn was.
-            agent_activity_registry.start(
-                entry.agent_id, entry.agent_name, task=text, session_id=entry.session_id
-            )
-            try:
-                # The human watches the reply stream via `entry.buffered_ui`, and
-                # no run is bound here: this turn resumes under the authority the
-                # delegation was granted, which the turn rebinds around the call.
-                _result, history = await run_subagent_turn(
-                    SubAgentTurn(
-                        agent=agent,
-                        message=text,
-                        ui=entry.buffered_ui,
-                        name=entry.agent_name,
-                        run_scope=entry.run_scope,
-                        limiter=get_run_llm_limiter(),
-                        history=entry.history,
-                        authority=entry.authority,
-                        nested=True,
-                    )
-                )
-                entry.history = history
-                if entry.persist_history is not None:
-                    entry.persist_history(history)
-            except Exception as e:  # noqa: BLE001
-                CFG.LOGGER.debug(
-                    f"Live sub-agent continuation for '{entry.agent_name}' failed: {e}"
-                )
-            finally:
-                agent_activity_registry.finish(
-                    entry.agent_id, session_id=entry.session_id
-                )
+            await _run_queued_message(entry, entry.pending_queue.pop(0))
     finally:
-        # Only the task that still owns the session may finish it. `cancel`
-        # hands ownership to no one, and `send_message` can start a
-        # replacement turn before the cancelled one handles its
-        # CancelledError: that cancelled turn must not idle the replacement,
-        # mark <Done> in its view, or report its stale reply to the main agent.
-        if entry.is_turn_owner():
-            entry.active_task = None
-            # Always back to idle, even on CancelledError (not an
-            # `Exception`), or a later message would queue forever behind
-            # "running".
-            entry.state = "idle"
-            # Mark the end in the live view, unless a human cancelled it (the
-            # TUI already wrote "<Esc> Canceled"). A cancelled-then-continued
-            # session also reports its latest response to the main agent.
-            if not entry.cancelled_by_human:
-                entry.buffered_ui.append_to_output("<Done>")
-                if entry.notify_parent_on_end:
-                    _report_latest_response_to_parent(entry)
+        _finish_continuation(entry)
+
+
+async def _run_queued_message(entry: LiveSubAgentSession, text: str) -> None:
+    agent = _create_continuation_agent(entry)
+    if agent is None:
+        return
+    # Reflected in the compact main-view activity line while this continuation
+    # runs, same as the sub-agent's original turn was.
+    agent_activity_registry.start(
+        entry.agent_id, entry.agent_name, task=text, session_id=entry.session_id
+    )
+    try:
+        await _run_continuation_turn(entry, agent, text)
+    except Exception as e:  # noqa: BLE001
+        CFG.LOGGER.debug(
+            f"Live sub-agent continuation for '{entry.agent_name}' failed: {e}"
+        )
+    finally:
+        agent_activity_registry.finish(entry.agent_id, session_id=entry.session_id)
+
+
+def _create_continuation_agent(entry: LiveSubAgentSession) -> object | None:
+    """The agent for the next turn, or None to drop the message.
+
+    A factory-only definition reports a failed factory, and a definition can
+    disappear mid-session (reload, removal); either way there is nothing to
+    continue with. The message is dropped and the rest keep draining instead of
+    looping forever on it.
+    """
+    try:
+        agent = entry.sub_agent_manager.create_agent(entry.agent_name)
+    except Exception as e:  # noqa: BLE001
+        CFG.LOGGER.debug(f"Cannot continue live session for '{entry.agent_name}': {e}")
+        return None
+    if agent is None:
+        CFG.LOGGER.debug(
+            f"Cannot continue live session for '{entry.agent_name}': "
+            "its definition no longer resolves."
+        )
+    return agent
+
+
+async def _run_continuation_turn(
+    entry: LiveSubAgentSession, agent: object, text: str
+) -> None:
+    # The human watches the reply stream via `entry.buffered_ui`, and no run is
+    # bound here: this turn resumes under the authority the delegation was
+    # granted, which the turn rebinds around the call.
+    _result, history = await run_subagent_turn(
+        SubAgentTurn(
+            agent=agent,
+            message=text,
+            ui=entry.buffered_ui,
+            name=entry.agent_name,
+            run_scope=entry.run_scope,
+            limiter=get_run_llm_limiter(),
+            history=entry.history,
+            authority=entry.authority,
+            nested=True,
+        )
+    )
+    entry.history = history
+    if entry.persist_history is not None:
+        entry.persist_history(history)
+
+
+def _finish_continuation(entry: LiveSubAgentSession) -> None:
+    # Only the task that still owns the session may finish it. `cancel` hands
+    # ownership to no one, and `send_message` can start a replacement turn
+    # before the cancelled one handles its CancelledError: that cancelled turn
+    # must not idle the replacement, mark <Done> in its view, or report its
+    # stale reply to the main agent.
+    if not entry.is_turn_owner():
+        return
+    entry.active_task = None
+    # Always back to idle, even on CancelledError (not an `Exception`), or a
+    # later message would queue forever behind "running".
+    entry.state = "idle"
+    # A human cancel already wrote "<Esc> Canceled" in the TUI. A
+    # cancelled-then-continued session reports its latest response to the main
+    # agent on its natural end.
+    if entry.cancelled_by_human:
+        return
+    entry.buffered_ui.append_to_output("<Done>")
+    if entry.notify_parent_on_end:
+        _report_latest_response_to_parent(entry)
 
 
 def _report_latest_response_to_parent(entry: LiveSubAgentSession) -> None:

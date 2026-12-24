@@ -76,7 +76,7 @@ def is_memory_due_for_turn() -> bool:
 
 
 def _record_run_usage(
-    model_name: str,
+    model_name: str | None,
     usage: "RunUsage",
     effective_ui: "AnyUI | None",
     started_at: float,
@@ -178,27 +178,6 @@ async def _recover_from_stream_error(
         cursor.results = None
 
 
-def _commit_executed_deferred_results(
-    cursor: TurnCursor, partial_run: PartialRunAccumulator
-) -> None:
-    """Commit a resumed round through its tool returns and drop the results.
-
-    pydantic-ai runs approved tools before the model call that failed, so
-    resending the results would run them again.
-    """
-    if cursor.results is None or partial_run.latest_history is None:
-        return
-    executed = history_through_deferred_returns(
-        partial_run.latest_history, cursor.results
-    )
-    if executed is None:
-        return
-    cursor.run_history = executed
-    cursor.commit_round()
-    cursor.carry_forward()
-    cursor.results = None
-
-
 async def _has_resolved_deferred_requests(
     cursor: TurnCursor,
     effective_tool_confirmation: AnyToolConfirmation,
@@ -271,6 +250,81 @@ def _retry_empty_completion(
     cursor.output = None
 
 
+async def _finish_turn(
+    cursor: TurnCursor,
+    extension_state: ExtensionState,
+    effective_hook_manager: HookManager,
+    print_fn: PrintFn,
+    nested_run: bool = False,
+) -> AgentRunOutput | None:
+    """Fire STOP and settle the turn, or set up the round a hook asked for.
+
+    A blocking STOP hook re-runs the agent with its reason; a systemMessage
+    hook runs one more turn. Manual interrupts never reach here (the TUI fires
+    its own Stop). Returns `(output, history)`, or `None` for another round.
+    """
+    # Before the hooks: they run inside the run, so a slow Stop judge would
+    # otherwise hold the answer off the screen until it finished.
+    _present_answer(cursor, nested_run, extension_state)
+    stop_results = await effective_hook_manager.execute_hooks(
+        HookEvent.STOP,
+        _create_stop_payload(cursor, nested_run),
+        stop_hook_active=extension_state.block_count > 0,
+        last_assistant_message=(
+            cursor.output if isinstance(cursor.output, str) else None
+        ),
+    )
+    stop_outcome = apply_turn_end_extension(
+        stop_results,
+        extension_state,
+        cursor.output,
+        cursor.run_history,
+        print_fn,
+    )
+    if stop_outcome.should_continue:
+        cursor.message = stop_outcome.new_message
+        cursor.history = stop_outcome.new_history or cursor.history
+        cursor.output = None
+        cursor.results = None
+        return None
+    return resolve_extended_return(extension_state, cursor.output, cursor.run_history)
+
+
+def _resolve_crash_history(
+    partial_run: PartialRunAccumulator, run_history: History
+) -> History:
+    """The best history to attach to an unhandled run exception.
+
+    `run_history` only updates when `agent.run()` returns; the live
+    `ctx.messages` covers the whole turn, dangling tool call included (the
+    caller closes it via `close_dangling_tool_calls`).
+    """
+    if partial_run.latest_history is not None:
+        return list(partial_run.latest_history)
+    return run_history
+
+
+def _commit_executed_deferred_results(
+    cursor: TurnCursor, partial_run: PartialRunAccumulator
+) -> None:
+    """Commit a resumed round through its tool returns and drop the results.
+
+    pydantic-ai runs approved tools before the model call that failed, so
+    resending the results would run them again.
+    """
+    if cursor.results is None or partial_run.latest_history is None:
+        return
+    executed = history_through_deferred_returns(
+        partial_run.latest_history, cursor.results
+    )
+    if executed is None:
+        return
+    cursor.run_history = executed
+    cursor.commit_round()
+    cursor.carry_forward()
+    cursor.results = None
+
+
 def _present_answer(
     cursor: TurnCursor, nested_run: bool, extension_state: ExtensionState
 ) -> None:
@@ -312,89 +366,34 @@ def _has_queued_message() -> bool:
     return ui.input.has_queued_message()
 
 
-async def _finish_turn(
-    cursor: TurnCursor,
-    extension_state: ExtensionState,
-    effective_hook_manager: HookManager,
-    print_fn: PrintFn,
-    nested_run: bool = False,
-) -> AgentRunOutput | None:
-    """Fire STOP and settle the turn, or set up the round a hook asked for.
-
-    A blocking STOP hook re-runs the agent with its reason; a systemMessage
-    hook runs one more turn. Manual interrupts never reach here (the TUI fires
-    its own Stop). Returns `(output, history)`, or `None` for another round.
-    """
-    wrote_files = has_turn_written_files(cursor.accumulated)
-    # Before the hooks, not after: they run inside the run, so the caller's
-    # append happens only once every one of them has finished. A Stop judge
-    # reading the turn for forty seconds otherwise holds the answer off the
-    # screen for forty seconds, with the voice already finished.
-    _present_answer(cursor, nested_run, extension_state)
-    stop_results = await effective_hook_manager.execute_hooks(
-        HookEvent.STOP,
-        {
-            # The answer as a reader that is not the screen gets it: a structured
-            # reply is the `final_result` call it was sent as, a text turn its
-            # text. The rendered quote and rule belong to the screen alone.
-            "output": cursor.answer or cursor.output,
-            # The voice turn's fields: the Stop speech hook reads these instead
-            # of parsing a marker. Both are absent on a plain text turn.
-            "spoken": cursor.spoken,
-            "emotion": cursor.emotion,
-            "spoken_from_body": cursor.spoken_from_body,
-            "history": cursor.run_history,
-            "turn": cursor.accumulated,
-            "wrote_files": wrote_files,
-            "changed_paths": turn_changed_paths(cursor.accumulated),
-            "run_scope": get_current_agent_run_scope(),
-            "turn_id": cursor.turn_id,
-            # The turn's last request and its answer, for a judge or reviewer to
-            # fork from the provider's cache instead of rereading the turn as
-            # text (ADR-0042). `None` when no request was answered.
-            "last_request": cursor.last_request,
-            "turn_started_at": cursor.started_at.isoformat(),
-            # Read here, where the turn ends, rather than by whoever reads the payload:
-            # the memory reviewer's hook is asynchronous, so a Stop at 23:59 can be
-            # reviewed at 00:01 and a date taken then files the turn under the next day.
-            "turn_ended_at": datetime.now().astimezone().isoformat(),
-            "nested_run": nested_run,
-            "memory_due": is_memory_due_for_turn(),
-            # Read here, where the UI is still in context: the finish gate runs
-            # in a pool thread whose context carries no UI on purpose, so a gate
-            # that asked the UI itself would always answer "nothing queued".
-            "queued_message": _has_queued_message(),
-        },
-        stop_hook_active=extension_state.block_count > 0,
-        last_assistant_message=(
-            cursor.output if isinstance(cursor.output, str) else None
-        ),
-    )
-    stop_outcome = apply_turn_end_extension(
-        stop_results,
-        extension_state,
-        cursor.output,
-        cursor.run_history,
-        print_fn,
-    )
-    if stop_outcome.should_continue:
-        cursor.message = stop_outcome.new_message
-        cursor.history = stop_outcome.new_history or cursor.history
-        cursor.output = None
-        cursor.results = None
-        return None
-    return resolve_extended_return(extension_state, cursor.output, cursor.run_history)
-
-
-def _resolve_crash_history(
-    partial_run: PartialRunAccumulator, run_history: History
-) -> History:
-    """The best history to attach to an unhandled run exception.
-
-    `run_history` only updates when `agent.run()` returns; the live
-    `ctx.messages` covers the whole turn, dangling tool call included (the
-    caller closes it via `close_dangling_tool_calls`).
-    """
-    if partial_run.latest_history is not None:
-        return list(partial_run.latest_history)
-    return run_history
+def _create_stop_payload(cursor: TurnCursor, nested_run: bool) -> dict[str, object]:
+    return {
+        # The answer as a reader that is not the screen gets it: a structured
+        # reply is the `final_result` call it was sent as, a text turn its
+        # text. The rendered quote and rule belong to the screen alone.
+        "output": cursor.answer or cursor.output,
+        # The voice turn's fields; absent on a plain text turn.
+        "spoken": cursor.spoken,
+        "emotion": cursor.emotion,
+        "spoken_from_body": cursor.spoken_from_body,
+        "history": cursor.run_history,
+        "turn": cursor.accumulated,
+        "wrote_files": has_turn_written_files(cursor.accumulated),
+        "changed_paths": turn_changed_paths(cursor.accumulated),
+        "run_scope": get_current_agent_run_scope(),
+        "turn_id": cursor.turn_id,
+        # The turn's last request and its answer, for a judge or reviewer to
+        # fork from the provider's cache (ADR-0042). `None` when no request was
+        # answered.
+        "last_request": cursor.last_request,
+        "turn_started_at": cursor.started_at.isoformat(),
+        # Read where the turn ends: the memory reviewer's hook is asynchronous,
+        # so a Stop at 23:59 reviewed at 00:01 would otherwise file the turn
+        # under the next day.
+        "turn_ended_at": datetime.now().astimezone().isoformat(),
+        "nested_run": nested_run,
+        "memory_due": is_memory_due_for_turn(),
+        # Read where the UI is still in context: the finish gate runs in a pool
+        # thread whose context carries no UI on purpose.
+        "queued_message": _has_queued_message(),
+    }

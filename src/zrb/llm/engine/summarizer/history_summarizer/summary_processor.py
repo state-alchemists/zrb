@@ -23,7 +23,7 @@ from zrb.llm.engine.summarizer.history_splitter import (
     split_history,
 )
 from zrb.llm.engine.summarizer.history_summarizer.history_assembly import (
-    _resolve_session_name,
+    resolve_session_name,
 )
 from zrb.llm.engine.summarizer.history_summarizer.summary_flow import (
     summarize_history,
@@ -32,6 +32,7 @@ from zrb.llm.engine.summarizer.history_summarizer.summary_flow import (
 from zrb.util.cli.style import stylize_error, stylize_warning
 
 if TYPE_CHECKING:
+    from pydantic_ai import Agent
 
     from zrb.llm.contracts.types import ModelMessage
 else:
@@ -62,67 +63,45 @@ def create_summarizer_history_processor(
     beside them.
     """
     llm_limiter = limiter or default_llm_limiter
-    # A threshold passed in, pinned by its own env var, or set as a project
-    # default in `zrb_init.py` is a deliberate choice and stays fixed.
-    # Otherwise the trigger is recomputed on every call against the run's
-    # actual model (`/model` included) rather than baked in once here from a
-    # model-blind CFG default.
+    # A deliberately chosen threshold stays fixed; otherwise the trigger is
+    # recomputed on every call against the run's actual model (`/model`
+    # included) rather than baked in from a model-blind CFG default.
     auto_conversational_threshold = not _is_conversational_trigger_configured(
         conversational_token_threshold
     )
-    if conversational_token_threshold is None:
-        conversational_token_threshold = (
-            CFG.LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD
+    conversational_token_threshold, message_token_threshold, summary_window = (
+        _resolve_default_limits(
+            conversational_token_threshold, message_token_threshold, summary_window
         )
-    if message_token_threshold is None:
-        message_token_threshold = CFG.LLM_MESSAGE_SUMMARIZATION_TOKEN_THRESHOLD
-    if summary_window is None:
-        summary_window = CFG.LLM_HISTORY_SUMMARIZATION_WINDOW
+    )
 
     async def process_history(
         messages: "list[ModelMessage]", system_prompt_overhead: int = 0
     ) -> "list[ModelMessage]":
-        # Pruning is deterministic and needs no agent; only compaction does.
-        # A fresh conversational agent per call lets `/model small` take effect
-        # immediately, and a construction failure (e.g. a provider with no
-        # credentials) costs the summary, not the pruning.
-        active_conversational_agent = conversational_agent
-        if active_conversational_agent is None:
-            try:
-                active_conversational_agent = create_conversational_summarizer_agent()
-            except Exception as e:
-                zrb_print(
-                    stylize_error(
-                        "  Conversation summarizer unavailable; tool results are "
-                        f"still pruned and the history is not compacted: {e}"
-                    ),
-                    plain=True,
-                )
-
+        active_conversational_agent = (
+            conversational_agent or _create_summarizer_agent_or_none()
+        )
         active_conversational_threshold = (
             _computed_conversational_threshold(llm_limiter)
             if auto_conversational_threshold
             else conversational_token_threshold
         )
-
-        # Snapshot first: fat tool results are pruned in the pass below, and an
-        # archive of those would record the pruned head and tail where the tool
-        # wrote its output. This is the text the conversation had.
+        # Snapshot before pruning: the archive must hold the text the
+        # conversation had, not the pruned head and tail.
         verbatim_source: "list[ModelMessage]" = list(messages)
-        messages = await summarize_messages(
+        pruned = await summarize_messages(
             messages,
             agent=message_agent,
             limiter=llm_limiter,
             message_token_threshold=message_token_threshold,
             conversational_token_threshold=active_conversational_threshold,
-            session_name=_resolve_session_name(session_name, messages),
+            session_name=resolve_session_name(session_name, messages),
             history_dir=history_dir,
         )
-
         if active_conversational_agent is None:
-            return messages
+            return pruned
         return await _maybe_compress_history(
-            messages,
+            pruned,
             agent=active_conversational_agent,
             summary_window=summary_window,
             limiter=llm_limiter,
@@ -192,66 +171,47 @@ async def compact_idle_history(
     )
 
 
-def _clamp_idle_ratio(ratio: float) -> float:
-    """*ratio* inside 0-1: below 0 means every quiet spell, as 0 does, and a
-    gate past the trigger is one only the trigger's own turn would reach."""
-    return min(1.0, max(0.0, ratio))
-
-
-def _computed_conversational_threshold(llm_limiter: "LLMLimiter") -> int:
-    """The trigger for the run's model when no one configured one."""
-    model = get_current_model() or CFG.LLM_MODEL
-    context_window = llm_limiter.get_effective_context_window(model)
-    # The same ceiling `LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD`
-    # applies to its own default: this recomputation is the one the chat
-    # path uses, so leaving it uncapped would let a 500,000-token model
-    # compact at 375,000 while the configured default said 200,000.
-    return min(
-        CONVERSATIONAL_TRIGGER_DEFAULT_CEILING,
-        get_max_token_threshold(
-            _CONVERSATIONAL_TRIGGER_RATIO,
-            llm_limiter.max_token_per_minute,
-            context_window,
+def _resolve_default_limits(
+    conversational_token_threshold: int | None,
+    message_token_threshold: int | None,
+    summary_window: int | None,
+) -> tuple[int, int, int]:
+    return (
+        (
+            CFG.LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD
+            if conversational_token_threshold is None
+            else conversational_token_threshold
+        ),
+        (
+            CFG.LLM_MESSAGE_SUMMARIZATION_TOKEN_THRESHOLD
+            if message_token_threshold is None
+            else message_token_threshold
+        ),
+        (
+            CFG.LLM_HISTORY_SUMMARIZATION_WINDOW
+            if summary_window is None
+            else summary_window
         ),
     )
 
 
-def _report_idle_compaction_start(
-    current_tokens: int, gate_tokens: int, threshold: int
-) -> None:
-    zrb_print(
-        stylize_warning(
-            f"\n  Quiet with {current_tokens}/{threshold} tokens of history "
-            f"(idle gate {gate_tokens}). Compressing conversation before the "
-            "provider's cache lapses..."
-        ),
-        plain=True,
-    )
-    CFG.LOGGER.warning(
-        "Compaction fired on the idle gate: %d tokens against a %d gate "
-        "(%d trigger)",
-        current_tokens,
-        gate_tokens,
-        threshold,
-    )
+def _create_summarizer_agent_or_none() -> "Agent[None, str] | None":
+    """A fresh conversational agent, so `/model small` takes effect at once.
 
-
-def _is_conversational_trigger_configured(passed_threshold: int | None) -> bool:
-    """Whether the trigger was chosen rather than computed.
-
-    Three ways it is chosen: passed in by the caller, pinned by its own env
-    var, or set as `DEFAULT_LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD` —
-    a `zrb_init.py` default, which `CFG.LLM_...` already reflects. The third is
-    why `is_pinned` alone is not enough: recomputing over a project default
-    would answer with what the model's window allows instead of the number the
-    project asked for, and `explain-config` would go on printing the other one.
+    Pruning needs no agent; only compaction does, so a construction failure
+    (a provider with no credentials) costs the summary, not the pruning.
     """
-    env_key = "LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD"
-    if is_pinned(passed_threshold, env_key):
-        return True
-    return bool(
-        getattr(CFG, "DEFAULT_LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD", "")
-    )
+    try:
+        return create_conversational_summarizer_agent()
+    except Exception as e:
+        zrb_print(
+            stylize_error(
+                "  Conversation summarizer unavailable; tool results are "
+                f"still pruned and the history is not compacted: {e}"
+            ),
+            plain=True,
+        )
+        return None
 
 
 async def _maybe_compress_history(
@@ -273,73 +233,131 @@ async def _maybe_compress_history(
     it into a range that still leaves a tail and still leaves headroom.
     """
     try:
-        adjusted_threshold = max(
-            1, conversational_token_threshold - system_prompt_overhead
-        )
-
-        current_tokens = limiter.count_tokens(messages)
-        is_short_enough = len(messages) <= summary_window
-        is_within_tokens = current_tokens <= adjusted_threshold
-        if is_short_enough and is_within_tokens:
-            return messages
-        to_summarize, _ = split_history(
+        return await _compress_over_limit_history(
             messages,
+            agent,
             summary_window,
             limiter,
-            adjusted_threshold,
-            tail_budget_ratio=tail_budget_ratio,
-            tail_max_tokens=CFG.LLM_HISTORY_TAIL_MAX_TOKENS,
+            conversational_token_threshold,
+            system_prompt_overhead,
+            tail_budget_ratio,
+            session_name,
+            history_dir,
+            verbatim_source,
         )
-        if (
-            is_within_tokens
-            and limiter.count_tokens(to_summarize) < 0.3 * adjusted_threshold
-        ):
-            # Not worth it unless it frees at least 30% of the window.
-            return messages
-
-        reason = _limit_reached(is_short_enough, is_within_tokens)
-        _report_compaction_start(
-            reason=reason,
-            current_tokens=current_tokens,
-            adjusted_threshold=adjusted_threshold,
-            conversational_token_threshold=conversational_token_threshold,
-            system_prompt_overhead=system_prompt_overhead,
-            message_count=len(messages),
-            summary_window=summary_window,
-        )
-        result = await summarize_history(
-            messages,
-            agent=agent,
-            summary_window=summary_window,
-            limiter=limiter,
-            conversational_token_threshold=adjusted_threshold,
-            session_name=session_name,
-            history_dir=history_dir,
-            tail_budget_ratio=tail_budget_ratio,
-            verbatim_source=verbatim_source,
-            compaction=CompactionDetail(
-                reason=reason,
-                history_tokens=current_tokens,
-                allowed_tokens=adjusted_threshold,
-                prompt_tokens=system_prompt_overhead,
-                messages=len(messages),
-                window=summary_window,
-            ),
-        )
-        _report_compaction_outcome(
-            result=result,
-            original_messages=messages,
-            limiter=limiter,
-            current_tokens=current_tokens,
-            conversational_token_threshold=conversational_token_threshold,
-        )
-        return result
     except Exception as e:
         zrb_print(
             stylize_error(f"  Error processing history in history processor: {e}"),
             plain=True,
         )
         return messages
+
+
+async def _compress_over_limit_history(
+    messages: "list[ModelMessage]",
+    agent: object,
+    summary_window: int,
+    limiter: "LLMLimiter",
+    conversational_token_threshold: int,
+    system_prompt_overhead: int,
+    tail_budget_ratio: float,
+    session_name: "str | Callable[[], str | None] | None",
+    history_dir: str | None,
+    verbatim_source: "list[ModelMessage] | None",
+) -> "list[ModelMessage]":
+    adjusted_threshold = max(1, conversational_token_threshold - system_prompt_overhead)
+    current_tokens = limiter.count_tokens(messages)
+    is_short_enough = len(messages) <= summary_window
+    is_within_tokens = current_tokens <= adjusted_threshold
+    if is_short_enough and is_within_tokens:
+        return messages
+    if not _is_compaction_worthwhile(
+        messages,
+        is_within_tokens,
+        summary_window,
+        limiter,
+        adjusted_threshold,
+        tail_budget_ratio,
+    ):
+        return messages
+
+    reason = _limit_reached(is_short_enough, is_within_tokens)
+    _report_compaction_start(
+        reason=reason,
+        current_tokens=current_tokens,
+        adjusted_threshold=adjusted_threshold,
+        conversational_token_threshold=conversational_token_threshold,
+        system_prompt_overhead=system_prompt_overhead,
+        message_count=len(messages),
+        summary_window=summary_window,
+    )
+    result = await summarize_history(
+        messages,
+        agent=agent,
+        summary_window=summary_window,
+        limiter=limiter,
+        conversational_token_threshold=adjusted_threshold,
+        session_name=session_name,
+        history_dir=history_dir,
+        tail_budget_ratio=tail_budget_ratio,
+        verbatim_source=verbatim_source,
+        compaction=CompactionDetail(
+            reason=reason,
+            history_tokens=current_tokens,
+            allowed_tokens=adjusted_threshold,
+            prompt_tokens=system_prompt_overhead,
+            messages=len(messages),
+            window=summary_window,
+        ),
+    )
+    _report_compaction_outcome(
+        result=result,
+        original_messages=messages,
+        limiter=limiter,
+        current_tokens=current_tokens,
+        conversational_token_threshold=conversational_token_threshold,
+    )
+    return result
+
+
+def _is_compaction_worthwhile(
+    messages: "list[ModelMessage]",
+    is_within_tokens: bool,
+    summary_window: int,
+    limiter: "LLMLimiter",
+    adjusted_threshold: int,
+    tail_budget_ratio: float,
+) -> bool:
+    """Whether compacting frees enough; a history over its tokens always does.
+
+    A history over only its message window must free at least 30% of the token
+    threshold to be worth a summary call.
+    """
+    to_summarize, _ = split_history(
+        messages,
+        summary_window,
+        limiter,
+        adjusted_threshold,
+        tail_budget_ratio=tail_budget_ratio,
+        tail_max_tokens=CFG.LLM_HISTORY_TAIL_MAX_TOKENS,
+    )
+    return (
+        not is_within_tokens
+        or limiter.count_tokens(to_summarize) >= 0.3 * adjusted_threshold
+    )
+
+
+def _limit_reached(is_short_enough: bool, is_within_tokens: bool) -> str:
+    """Which limit a compaction is answering, named for the log line.
+
+    Both checks run on every fire, and a history can cross the two at once, so
+    the line says which rather than leaving a reader to guess from the numbers.
+    """
+    if is_short_enough:
+        return LIMIT_TOKEN
+    if is_within_tokens:
+        return LIMIT_MESSAGE
+    return LIMIT_BOTH
 
 
 def _report_compaction_start(
@@ -406,14 +424,61 @@ def _report_compaction_outcome(
         )
 
 
-def _limit_reached(is_short_enough: bool, is_within_tokens: bool) -> str:
-    """Which limit a compaction is answering, named for the log line.
+def _clamp_idle_ratio(ratio: float) -> float:
+    """*ratio* inside 0-1: below 0 means every quiet spell, as 0 does, and a
+    gate past the trigger is one only the trigger's own turn would reach."""
+    return min(1.0, max(0.0, ratio))
 
-    Both checks run on every fire, and a history can cross the two at once, so
-    the line says which rather than leaving a reader to guess from the numbers.
+
+def _report_idle_compaction_start(
+    current_tokens: int, gate_tokens: int, threshold: int
+) -> None:
+    zrb_print(
+        stylize_warning(
+            f"\n  Quiet with {current_tokens}/{threshold} tokens of history "
+            f"(idle gate {gate_tokens}). Compressing conversation before the "
+            "provider's cache lapses..."
+        ),
+        plain=True,
+    )
+    CFG.LOGGER.warning(
+        "Compaction fired on the idle gate: %d tokens against a %d gate "
+        "(%d trigger)",
+        current_tokens,
+        gate_tokens,
+        threshold,
+    )
+
+
+def _computed_conversational_threshold(llm_limiter: "LLMLimiter") -> int:
+    """The trigger for the run's model when no one configured one."""
+    model = get_current_model() or CFG.LLM_MODEL
+    context_window = llm_limiter.get_effective_context_window(model)
+    # Capped like `LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD`'s own
+    # default, so a very large window does not raise the trigger above it.
+    return min(
+        CONVERSATIONAL_TRIGGER_DEFAULT_CEILING,
+        get_max_token_threshold(
+            _CONVERSATIONAL_TRIGGER_RATIO,
+            llm_limiter.max_token_per_minute,
+            context_window,
+        ),
+    )
+
+
+def _is_conversational_trigger_configured(passed_threshold: int | None) -> bool:
+    """Whether the trigger was chosen rather than computed.
+
+    Three ways it is chosen: passed in by the caller, pinned by its own env
+    var, or set as `DEFAULT_LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD` —
+    a `zrb_init.py` default, which `CFG.LLM_...` already reflects. The third is
+    why `is_pinned` alone is not enough: recomputing over a project default
+    would answer with what the model's window allows instead of the number the
+    project asked for, and `explain-config` would go on printing the other one.
     """
-    if is_short_enough:
-        return LIMIT_TOKEN
-    if is_within_tokens:
-        return LIMIT_MESSAGE
-    return LIMIT_BOTH
+    env_key = "LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD"
+    if is_pinned(passed_threshold, env_key):
+        return True
+    return bool(
+        getattr(CFG, "DEFAULT_LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD", "")
+    )

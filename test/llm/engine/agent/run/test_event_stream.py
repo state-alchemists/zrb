@@ -1,6 +1,6 @@
 """The queue meets the run loop: a checkpoint hands the ready messages over.
 
-`_create_event_stream_handler` registers the live run and, on a history that ends
+`create_event_stream_handler` registers the live run and, on a history that ends
 in a `ModelRequest`, lets the UI deliver what the queue calls ready. What those
 entries are is the queue's business (see `test_message_queue_delivery`); this
 pins that the run loop asks, and asks at the right moment.
@@ -11,16 +11,16 @@ from unittest.mock import MagicMock
 import pytest
 from pydantic_ai.messages import ModelRequest, ModelResponse
 
-from zrb.llm.engine.agent.run.execution import (
-    _create_event_stream_handler,
-    _deliver_queued_messages,
+from zrb.llm.engine.agent.run.event_stream import (
+    create_event_stream_handler,
+    deliver_queued_messages,
 )
 from zrb.llm.engine.agent.run.partial_run import PartialRunAccumulator
 from zrb.llm.presentation.ui.fallback.std_ui import StdUI
 
 
 def _handler(ui):
-    return _create_event_stream_handler(
+    return create_event_stream_handler(
         effective_ui=ui,
         effective_event_handler=None,
         partial_run=PartialRunAccumulator(),
@@ -41,14 +41,14 @@ async def _drive(handler, messages):
 def test_a_ui_that_cannot_deliver_is_skipped():
     """A UI with no queue moves nothing, and no UI at all is skipped: the run
     goes on."""
-    _deliver_queued_messages(StdUI())
-    _deliver_queued_messages(None)
+    deliver_queued_messages(StdUI())
+    deliver_queued_messages(None)
 
 
 def test_delivery_asks_the_ui_to_take_what_is_ready():
     ui = MagicMock()
     ui.input = ui.tools = ui
-    _deliver_queued_messages(ui)
+    deliver_queued_messages(ui)
 
     ui.deliver_queued_messages_early.assert_called_once_with()
 

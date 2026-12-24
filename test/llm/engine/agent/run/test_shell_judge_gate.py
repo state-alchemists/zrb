@@ -16,9 +16,9 @@ from zrb.llm.capabilities.tool_call.judge_note import (
     read_judge_note,
     remove_judge_note,
 )
-from zrb.llm.engine.agent.run.deferred_calls import (
-    _apply_shell_judge,
-    _resolve_approval,
+from zrb.llm.engine.agent.run.deferred_calls_cascade import (
+    apply_shell_judge,
+    resolve_approval,
 )
 from zrb.llm.engine.agent.shell_judge import ShellVerdict
 
@@ -44,7 +44,7 @@ def _knobs(monkeypatch, *, judge: bool, auto_approve: bool = False):
 
 def _judging(verdict: ShellVerdict):
     return patch(
-        "zrb.llm.engine.agent.run.deferred_calls.judge_or_unknown",
+        "zrb.llm.engine.agent.run.deferred_calls_cascade.judge_or_unknown",
         AsyncMock(return_value=verdict),
     )
 
@@ -58,7 +58,7 @@ def _shell_args(sandbox_off: bool = False) -> dict[str, object]:
 
 def _is_shell(value: bool = True, sandbox_off: bool = False):
     return patch(
-        "zrb.llm.engine.agent.run.deferred_calls.shell_command_args",
+        "zrb.llm.engine.agent.run.deferred_calls_cascade.shell_command_args",
         MagicMock(return_value=_shell_args(sandbox_off) if value else None),
     )
 
@@ -74,7 +74,7 @@ def _release_call():
 async def test_the_knob_being_off_means_no_call_and_no_line(monkeypatch):
     _knobs(monkeypatch, judge=False)
     with _judging(ShellVerdict(JUDGE_SAFE, "read-only")) as judge, _is_shell():
-        verdict = await _apply_shell_judge(_call(), None, False)
+        verdict = await apply_shell_judge(_call(), None, False)
     assert verdict is None
     judge.assert_not_called()
     assert read_judge_note(_CALL_ID) is None
@@ -84,7 +84,7 @@ async def test_the_knob_being_off_means_no_call_and_no_line(monkeypatch):
 async def test_a_tool_that_is_not_a_shell_command_is_not_judged(monkeypatch):
     _knobs(monkeypatch, judge=True, auto_approve=True)
     with _judging(ShellVerdict(JUDGE_SAFE, "read-only")) as judge, _is_shell(False):
-        verdict = await _apply_shell_judge(_call(), None, False)
+        verdict = await apply_shell_judge(_call(), None, False)
     assert verdict is None
     judge.assert_not_called()
 
@@ -96,7 +96,7 @@ async def test_an_enabled_judge_alone_only_annotates_the_prompt(monkeypatch):
         JUDGE_SAFE, "rebuilds build/ from source", facts="12 uncommitted"
     )
     with _judging(judged), _is_shell():
-        verdict = await _apply_shell_judge(_call(), None, False)
+        verdict = await apply_shell_judge(_call(), None, False)
     assert verdict is None
     assert read_judge_note(_CALL_ID) == (
         JUDGE_SAFE,
@@ -112,7 +112,7 @@ async def test_an_enabled_judge_alone_only_annotates_the_prompt(monkeypatch):
 async def test_a_safe_verdict_is_approved_when_the_second_knob_is_on(monkeypatch):
     _knobs(monkeypatch, judge=True, auto_approve=True)
     with _judging(ShellVerdict(JUDGE_SAFE, "read-only listing")), _is_shell():
-        verdict = await _apply_shell_judge(_call(), None, False)
+        verdict = await apply_shell_judge(_call(), None, False)
     assert verdict is not None
     assert read_judge_note(_CALL_ID) is None
 
@@ -123,7 +123,7 @@ async def test_only_a_safe_verdict_may_skip_the_prompt(monkeypatch, level):
     """Caution, danger and a judge that failed all still ask."""
     _knobs(monkeypatch, judge=True, auto_approve=True)
     with _judging(ShellVerdict(level, "something to weigh")), _is_shell():
-        verdict = await _apply_shell_judge(_call(), None, False)
+        verdict = await apply_shell_judge(_call(), None, False)
     assert verdict is None
     assert read_judge_note(_CALL_ID) == (level, "something to weigh", "")
 
@@ -132,7 +132,7 @@ async def test_only_a_safe_verdict_may_skip_the_prompt(monkeypatch, level):
 async def test_a_rule_that_says_ask_outranks_the_judge(monkeypatch):
     _knobs(monkeypatch, judge=True, auto_approve=True)
     with _judging(ShellVerdict(JUDGE_SAFE, "read-only")), _is_shell():
-        verdict = await _apply_shell_judge(_call(), ASK, False)
+        verdict = await apply_shell_judge(_call(), ASK, False)
     assert verdict is None
     assert read_judge_note(_CALL_ID) is not None
 
@@ -141,7 +141,7 @@ async def test_a_rule_that_says_ask_outranks_the_judge(monkeypatch):
 async def test_a_hook_that_forces_the_prompt_outranks_the_judge(monkeypatch):
     _knobs(monkeypatch, judge=True, auto_approve=True)
     with _judging(ShellVerdict(JUDGE_SAFE, "read-only")), _is_shell():
-        verdict = await _apply_shell_judge(_call(), ALLOW, True)
+        verdict = await apply_shell_judge(_call(), ALLOW, True)
     assert verdict is None
     assert read_judge_note(_CALL_ID) is not None
 
@@ -155,7 +155,7 @@ async def test_a_sandbox_escape_is_never_auto_approved(monkeypatch):
         _judging(ShellVerdict(JUDGE_SAFE, "read-only listing")),
         _is_shell(sandbox_off=True),
     ):
-        verdict = await _apply_shell_judge(_call(), None, False)
+        verdict = await apply_shell_judge(_call(), None, False)
     assert verdict is None
     assert read_judge_note(_CALL_ID) is not None
 
@@ -170,10 +170,12 @@ async def test_the_judge_is_told_the_sandbox_is_off_for_such_a_call(monkeypatch)
         return ShellVerdict(JUDGE_CAUTION, "leaves the sandbox")
 
     with (
-        patch("zrb.llm.engine.agent.run.deferred_calls.judge_or_unknown", _judge),
+        patch(
+            "zrb.llm.engine.agent.run.deferred_calls_cascade.judge_or_unknown", _judge
+        ),
         _is_shell(sandbox_off=True),
     ):
-        await _apply_shell_judge(_call(), None, False)
+        await apply_shell_judge(_call(), None, False)
     assert seen["sandbox_off"] is True
 
 
@@ -202,7 +204,7 @@ async def test_a_cancelled_approval_does_not_leave_the_line_behind(monkeypatch):
                 )
             ),
         ),
-        patch.object(deferred_calls, "_resolve_approval", _cancel),
+        patch.object(deferred_calls, "resolve_approval", _cancel),
     ):
         with pytest.raises(asyncio.CancelledError):
             await deferred_calls.process_deferred_requests(
@@ -224,14 +226,14 @@ async def test_the_judge_is_the_last_stage_before_the_prompt(monkeypatch):
         _judging(ShellVerdict(JUDGE_SAFE, "read-only")),
         _is_shell(),
         patch(
-            "zrb.llm.engine.agent.run.deferred_calls.get_interactive_mode",
+            "zrb.llm.engine.agent.run.deferred_calls_cascade.get_interactive_mode",
             return_value=True,
         ),
         patch(
             "zrb.llm.contracts.shared.agent_state.get_current_yolo", return_value=False
         ),
     ):
-        verdict = await _resolve_approval(
+        verdict = await resolve_approval(
             _call(), MagicMock(), None, channel, None, force_ask=False
         )
     assert verdict is not None
@@ -265,14 +267,14 @@ async def test_the_hook_is_not_told_about_a_prompt_the_judge_skips(monkeypatch):
         _judging(ShellVerdict(JUDGE_SAFE, "read-only")),
         _is_shell(),
         patch(
-            "zrb.llm.engine.agent.run.deferred_calls.get_interactive_mode",
+            "zrb.llm.engine.agent.run.deferred_calls_cascade.get_interactive_mode",
             return_value=True,
         ),
         patch(
             "zrb.llm.contracts.shared.agent_state.get_current_yolo", return_value=False
         ),
     ):
-        verdict = await _resolve_approval(
+        verdict = await resolve_approval(
             _call(), MagicMock(), None, None, hook_manager, force_ask=False
         )
     assert verdict is not None
@@ -292,14 +294,14 @@ async def test_the_hook_hears_about_a_prompt_that_will_happen(monkeypatch):
         _judging(ShellVerdict(JUDGE_SAFE, "read-only")),
         _is_shell(),
         patch(
-            "zrb.llm.engine.agent.run.deferred_calls.get_interactive_mode",
+            "zrb.llm.engine.agent.run.deferred_calls_cascade.get_interactive_mode",
             return_value=True,
         ),
         patch(
             "zrb.llm.contracts.shared.agent_state.get_current_yolo", return_value=False
         ),
     ):
-        await _resolve_approval(
+        await resolve_approval(
             _call(), MagicMock(), None, channel, hook_manager, force_ask=False
         )
     assert HookEvent.PERMISSION_REQUEST in _hook_events(hook_manager)

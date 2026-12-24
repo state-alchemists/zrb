@@ -88,35 +88,36 @@ def get_custom_command_match(
     """The command *message* names and its parsed arguments, or ``None``."""
     if not message.startswith("/"):
         return None
-
-    try:
-        parts = shlex.split(message.strip())
-    except ValueError:
-        # Unbalanced quote (shlex's only failure mode here). Fall back to
-        # whitespace splitting so `/my-command "oops` still dispatches to
-        # `/my-command` instead of silently reaching the model as a plain
-        # message, which reads to the user as the command being ignored.
-        parts = message.strip().split()
-
+    parts = _split_command_line(message)
     if not parts:
         return None
-
-    cmd_name = parts[0]
     for custom_cmd in custom_commands:
-        if cmd_name == custom_cmd.command:
-            provided_args = parts[1:]
-            # Fold residue arguments into the last one when more were provided
-            # than the command declares.
-            if len(provided_args) > len(custom_cmd.args):
-                num_args = len(custom_cmd.args)
-                if num_args > 0:
-                    args_to_keep = provided_args[: num_args - 1]
-                    residue = provided_args[num_args - 1 :]
-                    provided_args = args_to_keep + [" ".join(residue)]
-
-            args_dict = {
-                custom_cmd.args[i]: (provided_args[i] if i < len(provided_args) else "")
-                for i in range(len(custom_cmd.args))
-            }
-            return custom_cmd, args_dict
+        if parts[0] == custom_cmd.command:
+            return custom_cmd, _bind_arguments(custom_cmd, parts[1:])
     return None
+
+
+def _split_command_line(message: str) -> list[str]:
+    try:
+        return shlex.split(message.strip())
+    except ValueError:
+        # Unbalanced quote (shlex's only failure mode here). Whitespace
+        # splitting keeps `/my-command "oops` dispatching to `/my-command`
+        # instead of reaching the model as a plain message, which reads to the
+        # user as the command being ignored.
+        return message.strip().split()
+
+
+def _bind_arguments(
+    custom_cmd: AnyCustomCommand, provided_args: list[str]
+) -> dict[str, str]:
+    """Name each provided word after the declared argument it fills, folding
+    surplus words into the last declared argument."""
+    declared = custom_cmd.args
+    if declared and len(provided_args) > len(declared):
+        residue = provided_args[len(declared) - 1 :]
+        provided_args = provided_args[: len(declared) - 1] + [" ".join(residue)]
+    return {
+        name: (provided_args[i] if i < len(provided_args) else "")
+        for i, name in enumerate(declared)
+    }

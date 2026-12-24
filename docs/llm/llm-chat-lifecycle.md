@@ -131,7 +131,7 @@ flowchart LR
     Tool -->|execution| Exec["pydantic_ai runs the tool → ToolReturnPart back to history"]
 ```
 
-Tool approval flow (the cascade in `agent/run/deferred_calls.py::_resolve_approval`; the first stage with a verdict wins):
+Tool approval flow (the cascade in `agent/run/deferred_calls_cascade.py::resolve_approval`; the first stage with a verdict wins):
 - If the tool is intrinsically interactive (e.g. `AskUserQuestion`, registered via `register_always_auto_approve`), it is auto-approved first — a separate prompt would render before the question itself.
 - Tool policies (e.g. `auto_approve(...)`, the shell-safety policy) and then the permission policy may approve or deny.
 - If the permission policy had no rule for the call, a tool the harness approves by default (the memory verbs, `ReadToolResult`, the sub-agent messages, `EnterWorktree` — `register_default_auto_approve`, populated by `apply_common_tools`) runs here. A rule that says `ask` or `deny` was already final above, so this only removes prompts nobody asked for.

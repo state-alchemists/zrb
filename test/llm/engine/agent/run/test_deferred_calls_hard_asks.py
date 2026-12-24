@@ -13,7 +13,7 @@ from pydantic_ai import ToolApproved, ToolDenied
 
 from zrb.llm.capabilities.permission import Capability, resolve_policy
 from zrb.llm.capabilities.tool_call.handler import ToolCallHandler
-from zrb.llm.engine.agent.run.deferred_calls import _resolve_approval
+from zrb.llm.engine.agent.run.deferred_calls_cascade import resolve_approval
 from zrb.llm.engine.agent.run.tool_capabilities import register_tool_capabilities
 from zrb.llm.engine.agent.types import ToolCallPart
 
@@ -50,7 +50,7 @@ async def test_the_sandbox_escape_flag_is_not_approved_under_yolo():
             "zrb.llm.contracts.shared.agent_state.get_current_yolo", return_value=True
         ),
     ):
-        verdict = await _resolve_approval(call, MagicMock(), confirm, None, None)
+        verdict = await resolve_approval(call, MagicMock(), confirm, None, None)
     assert not isinstance(verdict, ToolApproved)
     assert asked == ["Shell"]
 
@@ -74,11 +74,11 @@ async def test_a_capability_keyed_ask_still_asks_after_deferral():
             return_value=resolve_policy("read:allow,edit:ask,*:allow"),
         ),
         patch(
-            "zrb.llm.engine.agent.run.deferred_calls.get_interactive_mode",
+            "zrb.llm.engine.agent.run.deferred_calls_cascade.get_interactive_mode",
             return_value=True,
         ),
     ):
-        verdict = await _resolve_approval(call, MagicMock(), confirm, None, None)
+        verdict = await resolve_approval(call, MagicMock(), confirm, None, None)
     assert not isinstance(verdict, ToolApproved)
     assert asked == ["Write"]
 
@@ -114,14 +114,14 @@ async def test_a_tool_policy_cannot_approve_a_write_to_the_mcp_config(
             "zrb.llm.capabilities.permission.get_effective_policy", return_value=None
         ),
         patch(
-            "zrb.llm.engine.agent.run.deferred_calls.get_interactive_mode",
+            "zrb.llm.engine.agent.run.deferred_calls_cascade.get_interactive_mode",
             return_value=True,
         ),
         patch(
             "zrb.llm.contracts.shared.agent_state.get_current_yolo", return_value=True
         ),
     ):
-        verdict = await _resolve_approval(call, MagicMock(), handler, None, None)
+        verdict = await resolve_approval(call, MagicMock(), handler, None, None)
     assert not isinstance(verdict, ToolApproved)
     assert asked == ["Write"]
 
@@ -143,13 +143,13 @@ async def test_a_write_to_the_mcp_config_asks_even_under_yolo(tmp_path, monkeypa
             "zrb.llm.capabilities.permission.get_effective_policy", return_value=None
         ),
         patch(
-            "zrb.llm.engine.agent.run.deferred_calls.get_interactive_mode",
+            "zrb.llm.engine.agent.run.deferred_calls_cascade.get_interactive_mode",
             return_value=True,
         ),
         patch(
             "zrb.llm.contracts.shared.agent_state.get_current_yolo", return_value=True
         ),
     ):
-        verdict = await _resolve_approval(call, MagicMock(), confirm, None, None)
+        verdict = await resolve_approval(call, MagicMock(), confirm, None, None)
     assert not isinstance(verdict, ToolApproved)
     assert asked == ["Write"]

@@ -34,7 +34,10 @@ from zrb.llm.orchestration.task.llm_execution import (
     LLMExecutionConfig,
     execute_llm_task_turn,
 )
-from zrb.llm.orchestration.task.shared_getters import set_default_retry_if
+from zrb.llm.orchestration.task.shared_getters import (
+    create_default_prompt_manager,
+    set_default_retry_if,
+)
 from zrb.llm.orchestration.task.surface_mixin import LLMTaskSurfaceMixin
 from zrb.task.base.base_task import BaseTask
 from zrb.task.base.params import BaseTaskParams
@@ -187,23 +190,7 @@ class LLMTask(LLMTaskSurfaceMixin, BaseTask):
         identically; see `BaseTask` for those.
         """
         set_default_retry_if(kwargs)
-        super().__init__(
-            name=name,
-            **kwargs,
-        )
-        self._llm_limiter = default_llm_limiter if llm_limiter is None else llm_limiter
-        if prompt_manager is None:
-            prompt_manager = PromptManager(
-                prompts=[system_prompt] if system_prompt else None,
-                active_skills=active_skills,
-                include_sections=[],
-            )
-        self._system_prompt = system_prompt
-        self._prompt_manager = prompt_manager
-        self._hook_manager = (
-            default_hook_manager if hook_manager is None else hook_manager
-        )
-        self._active_skills = active_skills
+        super().__init__(name=name, **kwargs)
         self._init_llm_surface(
             owner_name=self.name,
             tools=tools,
@@ -221,14 +208,25 @@ class LLMTask(LLMTaskSurfaceMixin, BaseTask):
             model_getter=model_getter,
             model_renderer=model_renderer,
         )
+        self._system_prompt = system_prompt
+        self._active_skills = active_skills
+        self._prompt_manager = (
+            create_default_prompt_manager(system_prompt, active_skills)
+            if prompt_manager is None
+            else prompt_manager
+        )
         self._message = message
         self._attachment = attachment
-        self._capabilities = capabilities or []
         self._model = model
         self._model_settings = model_settings
+        self._capabilities = capabilities or []
+        self._llm_limiter = default_llm_limiter if llm_limiter is None else llm_limiter
+        self._hook_manager = (
+            default_hook_manager if hook_manager is None else hook_manager
+        )
         self._yolo = yolo
-        self._ui_factories: list[Callable[..., AnyUI]] = []
         self._dynamic_yolo = dynamic_yolo
+        self._ui_factories: list[Callable[..., AnyUI]] = []
         self._approval_channel = approval_channel
         self._summarize_commands = summarize_commands or []
         self._building = LLMTaskBuilding(self)
