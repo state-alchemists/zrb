@@ -13,7 +13,7 @@ from zrb.llm.contracts.shared.message import (
     validate_tool_pair_integrity,
 )
 from zrb.llm.contracts.shared.message_text import render_verbatim_messages
-from zrb.llm.engine.summarizer.history_summarizer.summary_fitting import _SUMMARY_HEADER
+from zrb.llm.engine.summarizer.history_summarizer.summary_fitting import SUMMARY_HEADER
 from zrb.llm.engine.summarizer.verbatim_archive import (
     conversation_key,
 )
@@ -31,7 +31,7 @@ _VERBATIM_TAIL_HEADER = (
 )
 
 
-def _resolve_session_name(
+def resolve_session_name(
     session_name: "str | Callable[[], str | None] | None",
     messages: "list[ModelMessage]",
 ) -> str:
@@ -49,19 +49,80 @@ def _resolve_session_name(
     return conversation_key(_opening_text(opening) if opening is not None else "")
 
 
-def _opening_text(message: object) -> str:
-    """The text of the first real user prompt in a request, or ``""``."""
+def assemble_summarized_history(
+    summary_message: Any,
+    messages: list[Any],
+    to_keep: list[Any],
+    verbatim_tail_message: "ModelMessage | None",
+    structured_tail: "list[ModelMessage]",
+    limiter: "LLMLimiter",
+) -> list[Any]:
+    """Join the summary, the opening user turn, the re-attached skills, the
+    rendered recent tail, and any still-unresolved tool call.
+
+    The opening user turn is kept verbatim (it holds the original goal);
+    `to_keep` only decides whether that turn already appears further down.
+    Skill bodies the summarized messages carried do not survive as messages, so
+    the newest block per skill is re-attached (see
+    `zrb.llm.capabilities.skill.reattach`), measured with the run's own
+    *limiter*. `structured_tail` stays in native message form, because a
+    trailing deferred tool call must stay resumable; the rest of the kept
+    messages were rendered into `verbatim_tail_message` by the caller.
+    """
+    first_user_message = _find_first_user_message(messages)
+    result: list[Any] = [summary_message]
+    # The opening turn is re-appended on its own, so it survives even when the
+    # split left it outside `to_keep`. It therefore counts as present for the
+    # re-attach scan: a skill block inside it is still in the history, and
+    # re-attaching it would send the same instructions twice.
+    kept = list(to_keep)
+    if first_user_message is not None and all(
+        m is not first_user_message for m in to_keep
+    ):
+        result.append(first_user_message)
+        kept.append(first_user_message)
+    dropped = [m for m in messages if all(m is not surviving for surviving in kept)]
+    reattached = create_reattach_message(dropped, kept, limiter)
+    if reattached is not None:
+        result.append(reattached)
+    if verbatim_tail_message is not None:
+        result.append(verbatim_tail_message)
+    if structured_tail:
+        result.extend(_without_orphaned_returns(structured_tail))
+    return ensure_alternating_roles(result)
+
+
+def create_summary_model_request(summary_content: str) -> "ModelMessage":
+    """Wrap the finished summary block in the user turn that carries it.
+
+    The framing — header, derived-data preamble, end marker — is written by
+    `render_summary_content`, which measures it against the cap as well;
+    rebuilding it here would count it twice and change the text the cap approved.
+    """
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.contracts.types import UserPromptPart
+    from zrb.llm.contracts.types import ModelRequest, UserPromptPart
 
-    for part in getattr(message, "parts", []):
-        if isinstance(part, UserPromptPart):
-            content = getattr(part, "content", "")
-            return content if isinstance(content, str) else str(content)
-    return ""
+    return ModelRequest(parts=[UserPromptPart(content=summary_content)])
 
 
-def _verbatim_prefix(
+def create_verbatim_tail_model_request(text: str) -> "ModelMessage":
+    """Wrap the rendered recent tail in the user turn that carries it.
+
+    Unlike the summary block, this text is not capped: it is held to the tail
+    budget (`LLM_HISTORY_TAIL_BUDGET_RATIO` of the trigger threshold) by the
+    split, not by a cap on the rendered text.
+    """
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.contracts.types import ModelRequest, UserPromptPart
+
+    return ModelRequest(
+        parts=[
+            UserPromptPart(content=create_markdown_section(_VERBATIM_TAIL_HEADER, text))
+        ]
+    )
+
+
+def verbatim_prefix(
     to_summarize: "list[ModelMessage]",
     messages: "list[ModelMessage]",
     verbatim_source: "list[ModelMessage] | None",
@@ -78,7 +139,7 @@ def _verbatim_prefix(
     return verbatim_source[: len(to_summarize)]
 
 
-def _clipped_tail(
+def clipped_tail(
     kept_verbatim: "list[ModelMessage]",
     tail_size: int,
     messages: "list[ModelMessage]",
@@ -107,7 +168,7 @@ def _clipped_tail(
     alignment and the archive records the wrong turns. The tail is the suffix of
     `messages`, so the same suffix of `verbatim_source` is the same turns before
     fat tool results were pruned. A source that does not line up is ignored, as
-    in `_verbatim_prefix`.
+    in `verbatim_prefix`.
     """
     if not kept_verbatim:
         return []
@@ -121,24 +182,13 @@ def _clipped_tail(
     ]
 
 
-def _is_render_lossy(message: "ModelMessage") -> bool:
-    """Whether the text this message is sent as holds less than the message.
-
-    Asked of the renderer in both forms rather than of a size rule written here,
-    so the answer cannot drift from what the tail actually sends.
-    """
-    return render_verbatim_messages([message]) != render_verbatim_messages(
-        [message], tool_output_limit=None
-    )
-
-
-def _without_prior_summaries(messages: "list[ModelMessage]") -> "list[ModelMessage]":
+def without_prior_summaries(messages: "list[ModelMessage]") -> "list[ModelMessage]":
     """Drop earlier compactions' synthetic parts from an archive section.
 
     The archive records what the conversation actually said. A summary is a
     derived retelling that the next summary already folds in, and a rendered
     tail is a handover of turns an earlier section already holds word for word
-    (`_clipped_tail`); archiving either would leave the reader sifting model
+    (`clipped_tail`); archiving either would leave the reader sifting model
     prose out of verbatim text, and a second compaction would append the first
     one's tail again.
     """
@@ -153,135 +203,16 @@ def _without_prior_summaries(messages: "list[ModelMessage]") -> "list[ModelMessa
     return result
 
 
-def _assemble_summarized_history(
-    summary_message: Any,
-    messages: list[Any],
-    to_keep: list[Any],
-    verbatim_tail_message: "ModelMessage | None",
-    structured_tail: "list[ModelMessage]",
-    limiter: "LLMLimiter",
-) -> list[Any]:
-    """Join the summary, the opening user turn, the re-attached skills, the
-    rendered recent tail, and any still-unresolved tool call.
-
-    The opening user turn is kept verbatim (it holds the original goal);
-    `to_keep` is only consulted here to decide whether that turn already
-    appears further down, in `verbatim_tail_message` or `structured_tail`.
-    Skill bodies that `to_summarize` carried do not survive as messages, and a
-    summary that only names them is not the instructions, so the newest block
-    per skill is re-attached (see `zrb.llm.capabilities.skill.reattach`). *limiter* is the
-    run's own, so the caps are measured with the tokenizer the caller budgeted
-    against.
-    `structured_tail` stays in native message form — a trailing deferred tool
-    call pydantic-ai must still be able to resume — everything else that
-    `split_history` chose to keep was already rendered into
-    `verbatim_tail_message` by the caller.
-    """
-    first_user_message = _find_first_user_message(messages)
-    result: list[Any] = [summary_message]
-    # The opening turn is re-appended on its own, so it survives even when the
-    # split left it outside `to_keep`. It therefore counts as present for the
-    # re-attach scan: a skill block inside it is still in the history, and
-    # re-attaching it would send the same instructions twice.
-    kept = list(to_keep)
-    if first_user_message is not None and all(
-        m is not first_user_message for m in to_keep
-    ):
-        result.append(first_user_message)
-        kept.append(first_user_message)
-    dropped = [m for m in messages if all(m is not surviving for surviving in kept)]
-    reattached = create_reattach_message(dropped, kept, limiter)
-    if reattached is not None:
-        result.append(reattached)
-    if verbatim_tail_message is not None:
-        result.append(verbatim_tail_message)
-    if structured_tail:
-        result.extend(_without_orphaned_returns(structured_tail))
-    return ensure_alternating_roles(result)
-
-
-def _create_verbatim_tail_model_request(text: str) -> "ModelMessage":
-    """Wrap the rendered recent tail in the user turn that carries it.
-
-    Unlike the summary block, this text is not capped: it is held to the tail
-    budget (`LLM_HISTORY_TAIL_BUDGET_RATIO` of the trigger threshold) by the
-    split, not by a cap on the rendered text.
-    """
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.contracts.types import ModelRequest, UserPromptPart
-
-    return ModelRequest(
-        parts=[
-            UserPromptPart(content=create_markdown_section(_VERBATIM_TAIL_HEADER, text))
-        ]
-    )
-
-
-def _without_orphaned_returns(to_keep: list[Any]) -> list[Any]:
-    """Drop tool returns in `to_keep` whose call was summarised away (Bedrock rejects them).
-
-    Orphaned calls are kept: they may be pending deferred results.
-    """
-    is_valid, problems = validate_tool_pair_integrity(to_keep)
-    if is_valid or not problems:
-        return to_keep
-    zrb_print(
-        stylize_warning(
-            f"  Warning: Kept messages have tool pair issues: {', '.join(problems[:3])}"
-            + ("..." if len(problems) > 3 else "")
-            + " — sanitizing..."
-        ),
-        plain=True,
-    )
-    return strip_orphaned_returns(to_keep)
-
-
-def _is_summary_part(part: Any) -> bool:
-    """Whether *part* is a prior round's synthetic summary, matched by its header."""
+def _opening_text(message: object) -> str:
+    """The text of the first real user prompt in a request, or ``""``."""
     # lazy: zrb internal (heavy via transitive)
     from zrb.llm.contracts.types import UserPromptPart
 
-    return (
-        isinstance(part, UserPromptPart)
-        and isinstance(part.content, str)
-        and part.content.startswith(f"# {_SUMMARY_HEADER}")
-    )
-
-
-def _is_verbatim_tail_part(part: object, msg: object) -> bool:
-    """Whether *part* is the rendered tail a previous compaction wrote.
-
-    The header alone does not decide it: a user may paste that heading, and
-    dropping their message would lose the request the summary is supposed to
-    carry. Compaction writes the tail into the same turn as its own summary
-    (`ensure_alternating_roles` merges them), so a part counts as synthetic only
-    beside a summary part — a shape a message a user typed does not have. When
-    the evidence is missing the part is treated as the user's, because the cost
-    of that guess is extra text, and the cost of the other is their words gone.
-    """
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.contracts.types import UserPromptPart
-
-    if not (
-        isinstance(part, UserPromptPart)
-        and isinstance(part.content, str)
-        and part.content.startswith(f"# {_VERBATIM_TAIL_HEADER}")
-    ):
-        return False
-    return any(_is_summary_part(other) for other in getattr(msg, "parts", ()) or ())
-
-
-def _is_synthetic_part(part: object, msg: object) -> bool:
-    """Whether compaction wrote *part*: a prior summary, or a prior rendered tail."""
-    return _is_summary_part(part) or _is_verbatim_tail_part(part, msg)
-
-
-def _remove_synthetic_parts(msg: "ModelMessage") -> "ModelMessage":
-    """*msg* without the parts compaction wrote."""
-    parts = [part for part in msg.parts if not _is_synthetic_part(part, msg)]
-    if len(parts) == len(msg.parts):
-        return msg
-    return replace(msg, parts=parts)
+    for part in getattr(message, "parts", []):
+        if isinstance(part, UserPromptPart):
+            content = getattr(part, "content", "")
+            return content if isinstance(content, str) else str(content)
+    return ""
 
 
 def _find_first_user_message(messages: "list[ModelMessage]") -> Any:
@@ -307,14 +238,79 @@ def _find_first_user_message(messages: "list[ModelMessage]") -> Any:
     return None
 
 
-def _create_summary_model_request(summary_content: str) -> "ModelMessage":
-    """Wrap the finished summary block in the user turn that carries it.
+def _is_render_lossy(message: "ModelMessage") -> bool:
+    """Whether the text this message is sent as holds less than the message.
 
-    The framing — header, derived-data preamble, end marker — is written by
-    `_render_summary_content`, which measures it against the cap as well;
-    rebuilding it here would count it twice and change the text the cap approved.
+    Asked of the renderer in both forms rather than of a size rule written here,
+    so the answer cannot drift from what the tail actually sends.
+    """
+    return render_verbatim_messages([message]) != render_verbatim_messages(
+        [message], tool_output_limit=None
+    )
+
+
+def _without_orphaned_returns(to_keep: list[Any]) -> list[Any]:
+    """Drop tool returns in `to_keep` whose call was summarised away (Bedrock rejects them).
+
+    Orphaned calls are kept: they may be pending deferred results.
+    """
+    is_valid, problems = validate_tool_pair_integrity(to_keep)
+    if is_valid or not problems:
+        return to_keep
+    zrb_print(
+        stylize_warning(
+            f"  Warning: Kept messages have tool pair issues: {', '.join(problems[:3])}"
+            + ("..." if len(problems) > 3 else "")
+            + " — sanitizing..."
+        ),
+        plain=True,
+    )
+    return strip_orphaned_returns(to_keep)
+
+
+def _remove_synthetic_parts(msg: "ModelMessage") -> "ModelMessage":
+    """*msg* without the parts compaction wrote."""
+    parts = [part for part in msg.parts if not _is_synthetic_part(part, msg)]
+    if len(parts) == len(msg.parts):
+        return msg
+    return replace(msg, parts=parts)
+
+
+def _is_synthetic_part(part: object, msg: object) -> bool:
+    """Whether compaction wrote *part*: a prior summary, or a prior rendered tail."""
+    return _is_summary_part(part) or _is_verbatim_tail_part(part, msg)
+
+
+def _is_summary_part(part: Any) -> bool:
+    """Whether *part* is a prior round's synthetic summary, matched by its header."""
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.contracts.types import UserPromptPart
+
+    return (
+        isinstance(part, UserPromptPart)
+        and isinstance(part.content, str)
+        and part.content.startswith(f"# {SUMMARY_HEADER}")
+    )
+
+
+def _is_verbatim_tail_part(part: object, msg: object) -> bool:
+    """Whether *part* is the rendered tail a previous compaction wrote.
+
+    The header alone does not decide it: a user may paste that heading, and
+    dropping their message would lose the request the summary is supposed to
+    carry. Compaction writes the tail into the same turn as its own summary
+    (`ensure_alternating_roles` merges them), so a part counts as synthetic only
+    beside a summary part — a shape a message a user typed does not have. When
+    the evidence is missing the part is treated as the user's, because the cost
+    of that guess is extra text, and the cost of the other is their words gone.
     """
     # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.contracts.types import ModelRequest, UserPromptPart
+    from zrb.llm.contracts.types import UserPromptPart
 
-    return ModelRequest(parts=[UserPromptPart(content=summary_content)])
+    if not (
+        isinstance(part, UserPromptPart)
+        and isinstance(part.content, str)
+        and part.content.startswith(f"# {_VERBATIM_TAIL_HEADER}")
+    ):
+        return False
+    return any(_is_summary_part(other) for other in getattr(msg, "parts", ()) or ())

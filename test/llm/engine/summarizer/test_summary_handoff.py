@@ -33,10 +33,12 @@ from zrb.llm.engine.summarizer.history_summarizer.history_assembly import (
     _VERBATIM_TAIL_HEADER,
 )
 from zrb.llm.engine.summarizer.history_summarizer.summary_fitting import (
-    _SUMMARY_HEADER,
-    _render_summary_content,
-    _truncate_snapshot,
+    SUMMARY_HEADER,
+    render_summary_content,
     summary_cap,
+)
+from zrb.llm.engine.summarizer.history_summarizer.summary_snapshot import (
+    truncate_snapshot,
 )
 from zrb.llm.engine.summarizer.verbatim_archive import render_archive_pointer
 
@@ -165,7 +167,7 @@ async def test_a_previous_compactions_turn_is_not_the_users_opening_message():
     stale = "PREVIOUS-TAIL-MARKER " * 200
     previous = ModelRequest(
         parts=[
-            UserPromptPart(content=f"# {_SUMMARY_HEADER}\nold summary\n"),
+            UserPromptPart(content=f"# {SUMMARY_HEADER}\nold summary\n"),
             UserPromptPart(content=f"# {_VERBATIM_TAIL_HEADER}\n{stale}"),
         ]
     )
@@ -259,14 +261,14 @@ def test_the_cut_is_measured_on_the_block_after_every_cut(monkeypatch):
     text = "hello world " * 10
 
     def size(candidate: str) -> int:
-        return limiter.count_tokens(_render_summary_content(candidate, "", note))
+        return limiter.count_tokens(render_summary_content(candidate, "", note))
 
     # The framing grows with the fields zrb writes into the block (the
     # timestamp is one), so the cap is measured from it instead of hard-coded:
     # this test is about where the cut lands, not about the framing's size.
     cap = size("") + 40
 
-    truncated = _truncate_snapshot(text, limiter, cap, size)
+    truncated = truncate_snapshot(text, limiter, cap, size)
 
     assert size(truncated) <= cap
 
