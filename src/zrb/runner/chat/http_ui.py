@@ -22,77 +22,13 @@ if TYPE_CHECKING:
     from zrb.llm.presentation.ui.any_ui import AnyUI
 
 
-# mccabe sums the nested `HTTPUI` methods and the `http_ui_factory` closure into
-# this line; radon scores each separately (each is trivial on its own).
-def create_http_ui_factory(  # noqa: C901 -- factory fn; nested handlers are trivial
+def create_http_ui_factory(
     session_manager: ChatSessionManager,
     session_id: str,
     session_name: str,
     approval_channel: HTTPChatApprovalChannel,
 ) -> "Callable[..., AnyUI]":
     """Build a UI factory closed over per-session HTTP collaborators."""
-
-    class HTTPUI(EventDrivenUI):
-        # Server shutdown must see the cancellation.
-        propagates_cancellation = True
-
-        def __init__(self, **kwargs):
-            self._session_manager = session_manager
-            self._session_id = session_id
-            self._approval_channel = approval_channel
-            super().__init__(**kwargs)
-            self._input_queue: asyncio.Queue[str] = asyncio.Queue()
-
-        async def print(self, text: str, kind: str = "text") -> None:
-            clean = remove_style(text)
-            if clean.strip():
-                await self._session_manager.broadcast(
-                    self._session_id, clean, kind=kind
-                )
-
-        def append_markdown(self, markdown_text: str) -> None:
-            """Send raw markdown for the browser to render, skipping the CLI renderer."""
-            self.append_to_output(markdown_text, kind="markdown")
-
-        def handle_incoming_message(
-            self, text: str, source: InputProvenance | None = None
-        ) -> None:
-            """Queue an ask-user answer; user turns use the session queue."""
-            del source
-            self._input_queue.put_nowait(text)
-
-        async def get_input(self, prompt: str) -> str:
-            if prompt:
-                clean_prompt = remove_style(prompt).strip()
-                if clean_prompt:
-                    await self._session_manager.broadcast(
-                        self._session_id, f"❓ {clean_prompt}"
-                    )
-            self.waiting_for_input = True
-            try:
-                return await self._input_queue.get()
-            finally:
-                self.waiting_for_input = False
-
-        async def confirm_tool_execution(
-            self, call: "ToolCallPart"
-        ) -> "ToolApproved | ToolDenied | None":
-            context = ApprovalContext(
-                tool_name=call.tool_name,
-                tool_args=call.args if isinstance(call.args, dict) else {},
-                tool_call_id=call.tool_call_id,
-            )
-            result = await self._approval_channel.request_approval(context)
-            return result.to_pydantic_result()
-
-        async def start_event_loop(self) -> None:
-            pass
-
-        async def _run_loop(  # pyright: ignore[reportIncompatibleMethodOverride]
-            self,
-        ) -> None:
-            """Process one message then return; multi-turn handled by session runner."""
-            await self.message_queue.join()
 
     def http_ui_factory(
         ctx,
@@ -111,7 +47,10 @@ def create_http_ui_factory(  # noqa: C901 -- factory fn; nested handlers are tri
         cfg.is_yolo = initial_yolo
         cfg.conversation_session_name = session_name
 
-        ui = HTTPUI(
+        ui = _HTTPUI(
+            session_manager=session_manager,
+            session_id=session_id,
+            approval_channel=approval_channel,
             ctx=ctx,
             llm_task=llm_task,
             history_manager=history_manager,
@@ -127,3 +66,70 @@ def create_http_ui_factory(  # noqa: C901 -- factory fn; nested handlers are tri
         return ui
 
     return http_ui_factory
+
+
+class _HTTPUI(EventDrivenUI):
+    # Server shutdown must see the cancellation.
+    propagates_cancellation = True
+
+    def __init__(
+        self,
+        session_manager: ChatSessionManager,
+        session_id: str,
+        approval_channel: HTTPChatApprovalChannel,
+        **kwargs,
+    ):
+        self._session_manager = session_manager
+        self._session_id = session_id
+        self._approval_channel = approval_channel
+        super().__init__(**kwargs)
+        self._input_queue: asyncio.Queue[str] = asyncio.Queue()
+
+    async def print(self, text: str, kind: str = "text") -> None:
+        clean = remove_style(text)
+        if clean.strip():
+            await self._session_manager.broadcast(self._session_id, clean, kind=kind)
+
+    def append_markdown(self, markdown_text: str) -> None:
+        """Send raw markdown for the browser to render, skipping the CLI renderer."""
+        self.append_to_output(markdown_text, kind="markdown")
+
+    def handle_incoming_message(
+        self, text: str, source: InputProvenance | None = None
+    ) -> None:
+        """Queue an ask-user answer; user turns use the session queue."""
+        del source
+        self._input_queue.put_nowait(text)
+
+    async def get_input(self, prompt: str) -> str:
+        if prompt:
+            clean_prompt = remove_style(prompt).strip()
+            if clean_prompt:
+                await self._session_manager.broadcast(
+                    self._session_id, f"❓ {clean_prompt}"
+                )
+        self.waiting_for_input = True
+        try:
+            return await self._input_queue.get()
+        finally:
+            self.waiting_for_input = False
+
+    async def confirm_tool_execution(
+        self, call: "ToolCallPart"
+    ) -> "ToolApproved | ToolDenied | None":
+        context = ApprovalContext(
+            tool_name=call.tool_name,
+            tool_args=call.args if isinstance(call.args, dict) else {},
+            tool_call_id=call.tool_call_id,
+        )
+        result = await self._approval_channel.request_approval(context)
+        return result.to_pydantic_result()
+
+    async def start_event_loop(self) -> None:
+        pass
+
+    async def _run_loop(  # pyright: ignore[reportIncompatibleMethodOverride]
+        self,
+    ) -> None:
+        """Process one message then return; multi-turn handled by session runner."""
+        await self.message_queue.join()

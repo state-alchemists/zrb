@@ -19,10 +19,8 @@ from zrb.llm.capabilities.approval.any_approval_channel import (
 )
 
 if TYPE_CHECKING:
-    from zrb.runner.chat.chat_session_manager import (
-        ChatSessionManager,
-        PendingApproval,
-    )
+    from zrb.runner.chat.chat_session import PendingApproval
+    from zrb.runner.chat.chat_session_manager import ChatSessionManager
 
 
 class HTTPChatApprovalChannel(AnyApprovalChannel):
