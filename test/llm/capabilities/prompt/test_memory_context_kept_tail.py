@@ -46,3 +46,22 @@ def test_a_sub_agent_keeps_what_its_parent_still_holds(store_dir):
     _an_older_claim()
     render_inherited_context()
     assert "older-claim" in memory_context.shown_claim_ids()
+
+
+def test_a_claim_recalled_turns_before_a_compaction_is_freed_by_it(store_dir):
+    """The turns between the first block and a compaction run the delta, not the
+    block, so `fresh` has to be emptied by each new prompt or it gathers every
+    recall since the conversation began, and the compaction frees none of them."""
+    memory_context.render_memory_block()
+    memory_context.begin_recall_turn()
+    memory_context.note_claims_shown(["early-claim"])
+    memory_context.render_memory_delta()
+    for _ in range(3):
+        memory_context.begin_recall_turn()
+        memory_context.render_memory_delta()
+    memory_context.begin_recall_turn()
+    memory_context.note_claims_shown(["late-claim"])
+    render_carried_context()
+    shown = memory_context.shown_claim_ids()
+    assert "early-claim" not in shown
+    assert "late-claim" in shown

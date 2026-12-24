@@ -34,6 +34,7 @@ from datetime import date, datetime, timedelta
 
 from zrb.llm.contracts.memory import paths
 from zrb.llm.contracts.shared.ambient_state import get_session_ownership_key
+from zrb.util.file_lock import FileLockCancelled, FileLockTimeout, hold_file_lock
 from zrb.util.owner_only import makedirs_owner_only
 
 SURFACE_FILE = "surface.jsonl"
@@ -47,6 +48,15 @@ SOURCE_RECALL = "recall"
 # this is months of history; halving rather than dropping one keeps the rewrite
 # rare, and the oldest lines are the ones a recent window no longer reads.
 _MAX_LINES = 4000
+
+# Below this size the ledger cannot hold `_MAX_LINES` lines, so an append skips
+# reading it back. A line is a stamp, a session key and an id or two: never under
+# this many bytes.
+_MIN_LINE_BYTES = 40
+
+# How long an append waits for another writer before giving the measurement up.
+# A turn's path is not the place to wait on bookkeeping.
+_LOCK_TIMEOUT_SECONDS = 2.0
 
 # The window a summary reads when the caller names none: long enough to see a
 # claim that was surfaced a fortnight ago and answered nothing.
@@ -113,13 +123,19 @@ def record_cited(
     cited, so a reply that happens to contain a slug-like word is not evidence of
     anything, and a claim already counted is not counted again until it is
     surfaced afresh.
+
+    A reply that names none of them is written down too, with an empty list: it
+    is the boundary that ends what was pending. Without it a claim surfaced and
+    ignored would stay pending, and a later reply naming it for another reason
+    would be counted as citing the old surface. Nothing is written when nothing
+    was pending, so a turn the ledger has no stake in costs no line.
     """
-    if not text:
-        return
     key = _session_key(session)
-    cited = sorted(cited_ids(text, _pending_ids(key)))
-    if cited:
-        _append({"at": _stamp(at), "session": key, "cited": cited})
+    pending = _pending_ids(key)
+    if not pending:
+        return
+    cited = sorted(cited_ids(text or "", pending))
+    _append({"at": _stamp(at), "session": key, "cited": cited})
 
 
 def cited_ids(
@@ -144,26 +160,55 @@ def summarize(
 ) -> SurfaceSummary:
     """Surfaced and cited counts over the last *days*, and per source.
 
-    *source* restricts the surfaced side to one layer, which is what a report of
-    the cue's own hit rate needs: the block re-shows the same claims every turn
-    and would otherwise drown it. *session* restricts the whole summary to one
-    conversation.
+    *source* restricts the summary to one layer, which is what a report of the
+    cue's own hit rate needs: the block re-shows the same claims every turn and
+    would otherwise drown it. *session* restricts it to one conversation.
+
+    A citation is credited to the surface it answered, not to the id: the ledger
+    is replayed per conversation, the way `record_cited` read it, so a claim one
+    conversation recalled is not counted as cited because another conversation,
+    or another layer, named it.
     """
     since = (today or date.today()) - timedelta(days=max(days, 0))
     surfaced: dict[str, str] = {}
     cited: set[str] = set()
+    pending: dict[str, dict[str, str | None]] = {}
     for entry in _read_entries():
         if not _is_counted(entry, since, session):
             continue
+        waiting = pending.setdefault(str(entry.get("session") or ""), {})
         if isinstance(entry.get("cited"), list):
-            cited.update(item for item in entry["cited"] if isinstance(item, str))
-        entry_source = str(entry.get("source") or "")
-        if source is not None and entry_source != source:
-            continue
-        for claim_id in entry.get("ids") or ():
-            if isinstance(claim_id, str):
-                surfaced.setdefault(claim_id, entry_source)
+            cited.update(
+                claim_id for claim_id in entry["cited"] if waiting.get(claim_id)
+            )
+            waiting.clear()
+        else:
+            _replay_surfaced(entry, source, surfaced, waiting)
     return _summary_of(surfaced, cited)
+
+
+def _replay_surfaced(
+    entry: dict,
+    source: str | None,
+    surfaced: "dict[str, str]",
+    waiting: "dict[str, str | None]",
+) -> None:
+    """Add a surfaced line's ids to the summary and to its session's pending set.
+
+    An id from another layer than *source* is pending all the same, so the next
+    reply still clears it, but under ``None``: a citation of it belongs to that
+    layer, not this one.
+    """
+    entry_source = str(entry.get("source") or "")
+    is_wanted = source is None or entry_source == source
+    for claim_id in entry.get("ids") or ():
+        if not isinstance(claim_id, str):
+            continue
+        if is_wanted:
+            surfaced.setdefault(claim_id, entry_source)
+            waiting[claim_id] = entry_source
+        else:
+            waiting.setdefault(claim_id, None)
 
 
 def _is_counted(entry: dict, since: date, session: str | None) -> bool:
@@ -224,30 +269,34 @@ def _stamp(at: datetime | None) -> str:
 
 
 def _append(entry: dict) -> None:
-    """One JSON line, under the store's own lock-free append rule.
+    """One JSON line, appended under the ledger's own lock.
 
-    The ledger is written from a hook thread on every turn and read by `/usage`
-    beside it; a torn line is skipped by the reader rather than repaired, because
-    the alternative is a lock on every turn for a measurement. A line left
-    unterminated by a crash is closed before this one starts, so the torn line
-    does not swallow the good line after it.
+    The lock is for the trim: it reads the ledger and replaces it, and an append
+    landing between the two would go to the file being replaced and be lost. A
+    writer that cannot get the lock in `_LOCK_TIMEOUT_SECONDS` drops the line,
+    because a turn does not wait on a measurement. Readers take no lock: a torn
+    line is skipped rather than repaired. A line left unterminated by a crash is
+    closed before this one starts, so it does not swallow the good line after it.
     """
     path = surface_path()
     try:
         makedirs_owner_only(os.path.dirname(path))
-        _trim(path)
-        with open(path, "a+b") as f:
-            f.seek(0, os.SEEK_END)
-            prefix = b""
-            if f.tell():
-                f.seek(-1, os.SEEK_END)
-                if f.read(1) != b"\n":
-                    prefix = b"\n"
-            f.write(
-                prefix + json.dumps(entry, ensure_ascii=False).encode("utf-8") + b"\n"
-            )
-    except OSError:
+        with hold_file_lock(f"{path}.lock", timeout=_LOCK_TIMEOUT_SECONDS):
+            _trim(path)
+            _write_line(path, entry)
+    except (OSError, FileLockTimeout, FileLockCancelled):
         return
+
+
+def _write_line(path: str, entry: dict) -> None:
+    with open(path, "a+b") as f:
+        f.seek(0, os.SEEK_END)
+        prefix = b""
+        if f.tell():
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                prefix = b"\n"
+        f.write(prefix + json.dumps(entry, ensure_ascii=False).encode("utf-8") + b"\n")
 
 
 def _trim(path: str) -> None:
@@ -255,9 +304,12 @@ def _trim(path: str) -> None:
 
     Written to a temporary file and moved into place: truncating in the middle of
     another process's append would lose that line, and a reader during the
-    truncation would see an empty ledger.
+    truncation would see an empty ledger. The caller holds the ledger's lock, so
+    no append lands between the read and the replace.
     """
     try:
+        if os.path.getsize(path) < _MAX_LINES * _MIN_LINE_BYTES:
+            return
         with open(path, encoding="utf-8") as f:
             lines = f.readlines()
     except OSError:

@@ -190,6 +190,23 @@ def shown_claim_ids() -> frozenset[str]:
     return frozenset(state[1]) if state is not None else frozenset()
 
 
+def begin_recall_turn() -> None:
+    """Empty `fresh`: a new prompt has arrived, and the last one's recall is old.
+
+    `fresh` is what a compaction keeps as still in front of the reader, because
+    this turn's recall rides in the tail the compaction keeps. Only the block
+    consumes it, and the block runs on the first turn and at a compaction, not on
+    the turns between; left alone, `fresh` would gather every claim recalled since
+    the conversation began and the compaction would keep all of them buried.
+    Called on every prompt, recalled or not, so it never holds more than one turn.
+    """
+    state = _read_state()
+    if state is None or not state[4]:
+        return
+    known, shown, ever_shown, diary, _fresh = state
+    _write_state(known, shown, diary, ever_shown, fresh=[])
+
+
 def note_claims_shown(claim_ids: "list[str]") -> None:
     """Record claims shown outside the block, so a later turn does not repeat them.
 
