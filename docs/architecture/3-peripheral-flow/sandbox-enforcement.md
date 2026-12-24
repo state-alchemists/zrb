@@ -67,7 +67,7 @@ flowchart TD
 | Part | Where | What it is responsible for |
 | --- | --- | --- |
 | `SandboxPolicy` | `src/zrb/llm/capabilities/sandbox/policy.py` | The frozen policy: on or off, writable paths, deny-read paths, OS mode, fallback, whether escape is allowed |
-| `resolved_writable_roots`, `resolved_deny_read_roots` | `src/zrb/llm/capabilities/sandbox/policy.py` | Turning the policy into real paths. Automatic roots are the working directory plus the temp directory; the temp directory is always writable |
+| `resolved_writable_roots`, `resolved_deny_read_roots` | `src/zrb/llm/capabilities/sandbox/policy.py` | Turning the policy into real paths. Without an explicit writable list, the automatic roots are the working directory and `LLM_WORKTREE_DIR`; the temp directory is writable either way |
 | `get_effective_sandbox_policy` | `src/zrb/llm/capabilities/sandbox/state.py` | The policy in force: the one bound for this run, else the session's own `/sandbox` switch, else built from `CFG.LLM_SANDBOX_*` |
 | `sandbox_gate` | `src/zrb/llm/engine/agent/gates.py` | The Python layer: picks the path arguments of a call and checks them |
 | `check_read`, `check_write`, `is_read_within`, `is_write_within` | `src/zrb/llm/capabilities/sandbox/fs_policy.py` | Comparing a real path against the roots: case-folded spellings, confirmed by device and inode, with the read and write directions erring in opposite ways |
