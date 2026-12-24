@@ -152,29 +152,6 @@ class MultiUIFanout(MultiUIState):
             lambda ui: ui.display.set_stream_indentation(indent),
         )
 
-    def start_tool_call(self, tool_name: str, tool_call_id: str) -> None:
-        """Forward a tool call's start to children tracking the running-tool timer."""
-        self._fanout(
-            "start_tool_call",
-            lambda ui: ui.tools.start_tool_call(tool_name, tool_call_id),
-        )
-
-    def end_tool_call(self, tool_call_id: str | None = None) -> None:
-        """Forward a tool call's end to children tracking the running-tool timer."""
-        self._fanout("end_tool_call", lambda ui: ui.tools.end_tool_call(tool_call_id))
-
-    def update_tool_prepare(self, key: str, text: str) -> None:
-        """Forward a "Prepare tool parameters" update to children that support it."""
-        self._fanout_if_offered("update_tool_prepare", key, text)
-
-    def update_shell_output(self, key: str, text: str) -> None:
-        """Forward a live shell-output update to children that support it."""
-        self._fanout_if_offered("update_shell_output", key, text)
-
-    def finish_shell_output(self, key: str, collapsed: str, full: str) -> None:
-        """Collapse `key`'s live shell-output line on children that support it."""
-        self._fanout_if_offered("finish_shell_output", key, collapsed, full)
-
     def replay_history(self, messages: list) -> None:
         """Replay loaded history on every child UI that supports it."""
         self._fanout("replay_history", lambda ui: ui.display.replay_history(messages))

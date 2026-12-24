@@ -93,8 +93,3 @@ class MultiUITurnControl(MultiUIFanout):
         the queue calls ready, and no interruption.
         """
         return self.send_queued_messages_now(may_interrupt=False, only_ready=True)
-
-    def is_prompt_answered_since(self, asked_at: float) -> bool:
-        """Whether any child has answered the first prompt asked at or after
-        *asked_at*: an answer from any of them settles it."""
-        return any(ui.input.is_prompt_answered_since(asked_at) for ui in self._uis)
