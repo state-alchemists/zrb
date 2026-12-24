@@ -72,7 +72,7 @@ In the web chat or on Telegram, `/screenshot` refuses: it would capture the scre
 
 ## Dictation
 
-**On-demand.** Type `/voice` and talk. A pause of about a second, or `/voice` again, stops the recording. The transcript is submitted like a typed message, so it queues the way typing does and `↑` recalls it while it waits. `/voice` works while the model is still answering. `/voice start` and `/voice stop` only start or only stop, for a page that holds the microphone by a tap: given the same tap id (`/voice start 7`, `/voice stop 7`), a stop that arrives before its start makes that start do nothing, so letting go early never leaves the microphone open.
+**On-demand.** Type `/voice` and talk. A pause of about a second, or `/voice` again, stops the recording. The transcript is submitted like a typed message, so it queues the way typing does and `↑` recalls it while it waits. `/voice` works while the model is still answering. `/voice start` and `/voice stop` only start or only stop, for a page that holds the microphone by a tap: given the same tap id (`/voice start 7`, `/voice stop 7`), a stop ends only a recording its tap started or joined, and one that arrives before its start makes that start do nothing, so letting go early never leaves the microphone open and a late stop never cuts off the next recording.
 
 **Hands-free.** `/handsfree` keeps the microphone open. Every utterance is sent as a turn, and while zrb waits for a tool approval, what you say answers it:
 

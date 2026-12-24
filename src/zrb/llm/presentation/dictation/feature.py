@@ -151,6 +151,9 @@ class DictationSession:
         self._is_closed = False
         self._stop_recording: asyncio.Event | None = None
         self._stopped_taps: deque[str] = deque(maxlen=MAX_STOPPED_TAPS)
+        # The taps that started or joined the recording in progress: a tap's
+        # stop ends only a recording it is one of.
+        self._recording_taps: set[str] = set()
         self._hands_free_off = asyncio.Event()
         self._ui: "AnyUI | None" = None
         self._resting_badge = get_listening_badge(self._config)
@@ -227,9 +230,11 @@ class DictationSession:
         """Stop the recording in progress, else start one.
 
         ``start`` and ``stop`` do only that, for a caller that holds the
-        microphone by a tap: ``start`` joins a recording already running, and
-        a ``stop`` that arrives before its tap's ``start`` makes that start a
+        microphone by a tap: ``start`` joins a recording already running, a
+        tap's ``stop`` ends only a recording that tap started or joined, and a
+        ``stop`` that arrives before its tap's ``start`` makes that start a
         no-op, so a page that let go early never leaves the microphone open.
+        ``stop`` with no tap ends any recording, as the bare command does.
         """
         action = (kwargs.get("action") or "").strip().lower()
         tap = (kwargs.get("tap") or "").strip()
@@ -240,8 +245,12 @@ class DictationSession:
                 self._stopped_taps.remove(tap)
                 return "🎤 That tap already ended."
             if self._stop_recording is not None:
+                self._join_recording(tap)
                 return "🎤 Already recording."
-            return self._start_recording(ui)
+            started = self._start_recording(ui)
+            if not isinstance(started, str):
+                self._join_recording(tap)
+            return started
         if action:
             return f"🎤 Unknown action {action!r}; use start or stop."
         if self._stop_recording is not None:
@@ -249,8 +258,13 @@ class DictationSession:
             return "🎤 Stopping..."
         return self._start_recording(ui)
 
+    def _join_recording(self, tap: str) -> None:
+        if tap:
+            self._recording_taps.add(tap)
+
     def _stop_tap(self, tap: str) -> str:
-        if self._stop_recording is not None:
+        is_ours = not tap or tap in self._recording_taps
+        if self._stop_recording is not None and is_ours:
             self._stop_recording.set()
             return "🎤 Stopping..."
         if tap:
@@ -337,6 +351,7 @@ class DictationSession:
     def _release_recording(self, stop: asyncio.Event) -> None:
         if self._stop_recording is stop:
             self._stop_recording = None
+            self._recording_taps.clear()
 
     async def _record_into(
         self, ui: "BaseUI", stop: asyncio.Event, started_at: float

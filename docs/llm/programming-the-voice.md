@@ -273,7 +273,7 @@ from zrb.llm.presentation.dictation import HANDS_FREE, get_dictation_mode
 listens_on_its_own = get_dictation_mode() == HANDS_FREE
 ```
 
-Such a page starts and stops a recording with the dictation command's `start` and `stop` and an id of its own for the tap, rather than the bare toggle: `/voice start 7` joins a recording already running, and `/voice stop 7` sent before the start reached zrb makes that start do nothing. A page closing mid-tap can therefore send its stop without knowing whether its start has landed.
+Such a page starts and stops a recording with the dictation command's `start` and `stop` and an id of its own for the tap, rather than the bare toggle: `/voice start 7` joins a recording already running, `/voice stop 7` ends only a recording tap 7 started or joined, and one sent before the start reached zrb makes that start do nothing. A page closing mid-tap can therefore send its stop without knowing whether its start has landed.
 
 ## Use any Pipecat STT or TTS service
 

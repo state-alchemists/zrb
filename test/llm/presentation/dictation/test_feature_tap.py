@@ -119,3 +119,45 @@ def test_the_command_takes_an_action_and_a_tap_and_completes_the_action():
     assert command.get_arg_completions("st") == ["start", "stop"]
     assert command.get_arg_completions("Sto") == ["stop"]
     assert command.get_arg_completions("x") == []
+
+
+@pytest.mark.asyncio
+async def test_a_stale_stop_leaves_another_taps_recording_alone(monkeypatch):
+    """Tap 7's stop, late, must not cut off tap 8, nor a recording started
+    from the keyboard: it only marks tap 7 ended."""
+    _hold_microphone(monkeypatch)
+    session = _session()
+    ui = FakeUI()
+
+    _voice(session).handle({"action": "start", "tap": "8"}, ui)
+    reply = _voice(session).handle({"action": "stop", "tap": "7"}, ui)
+
+    assert session.is_recording
+    assert reply == "🎤 Not recording."
+    assert _voice(session).handle({"action": "start", "tap": "7"}, ui) == (
+        "🎤 That tap already ended."
+    )
+    _voice(session).handle({"action": "stop", "tap": "8"}, ui)
+    await asyncio.gather(*ui.background_tasks)
+    assert not session.is_recording
+
+    _voice(session).handle({}, ui)
+    _voice(session).handle({"action": "stop", "tap": "9"}, ui)
+    assert session.is_recording
+    _voice(session).handle({}, ui)
+    await asyncio.gather(*ui.background_tasks)
+
+
+@pytest.mark.asyncio
+async def test_a_tap_that_joined_a_recording_may_stop_it(monkeypatch):
+    _hold_microphone(monkeypatch)
+    session = _session()
+    ui = FakeUI()
+
+    _voice(session).handle({}, ui)
+    _voice(session).handle({"action": "start", "tap": "8"}, ui)
+    reply = _voice(session).handle({"action": "stop", "tap": "8"}, ui)
+    await asyncio.gather(*ui.background_tasks)
+
+    assert reply == "🎤 Stopping..."
+    assert not session.is_recording
