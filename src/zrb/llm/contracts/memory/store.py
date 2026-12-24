@@ -13,7 +13,9 @@ document or the new one and never half of either.
 
 from __future__ import annotations
 
+import copy
 import os
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
@@ -162,30 +164,94 @@ def save_fact(fact: Fact) -> None:
 
 
 def load_facts(include_retired: bool = False) -> list[Fact]:
-    """Every fact, ordered by id, so a rendered core is the same bytes twice."""
-    facts: list[Fact] = []
+    """Every fact, ordered by id, so a rendered core is the same bytes twice.
+
+    Each is a copy of the parse `_FactCache` keeps, so a caller that edits one
+    edits its own.
+    """
     directory = paths.facts_dir()
     try:
-        names = sorted(os.listdir(directory))
+        parsed = _fact_cache.read(directory)
     except OSError:
+        return []
+    # Shallow is whole: every field is a string, a bool or a tuple.
+    return [copy.copy(fact) for fact in parsed if include_retired or fact.is_active]
+
+
+# What identifies one version of a fact file: a replace gives it a new inode, an
+# edit in place a new modification time or size.
+_FileStamp = tuple[int, int, int]
+
+
+class _FactCache:
+    """The parsed facts of one directory, re-read only where a file changed.
+
+    A turn reads the whole store three or four times (the recall hook twice, the
+    memory block once more), and a store of thousands of notes takes most of a
+    second to read and parse each time. A `stat` per file is what tells a changed
+    note from an unchanged one, so a note written by another session, or edited
+    by hand, is read again on the next call and an unchanged one never is.
+
+    Only the last directory is kept: a process reads one store, and a test that
+    points at another one replaces it rather than growing beside it.
+    """
+
+    def __init__(self) -> None:
+        self._directory = ""
+        self._entries: dict[str, tuple[_FileStamp, Fact | None]] = {}
+        self._lock = threading.Lock()
+
+    def read(self, directory: str) -> list[Fact]:
+        """Every valid fact in *directory*, ordered by id, or `OSError`."""
+        with os.scandir(directory) as scan:
+            files = [
+                entry
+                for entry in scan
+                if entry.name.endswith(".md") and not entry.name.startswith(".")
+            ]
+        with self._lock:
+            known = self._entries if self._directory == directory else {}
+        entries: dict[str, tuple[_FileStamp, Fact | None]] = {}
+        for entry in files:
+            stamp = _stamp(entry)
+            if stamp is None:
+                continue
+            cached = known.get(entry.name)
+            if cached is not None and cached[0] == stamp:
+                entries[entry.name] = cached
+                continue
+            entries[entry.name] = (stamp, _parse_fact_file(entry.path, entry.name))
+        with self._lock:
+            self._directory, self._entries = directory, entries
+        facts = [fact for _, fact in entries.values() if fact is not None]
+        facts.sort(key=lambda item: item.id)
         return facts
-    for name in names:
-        if not name.endswith(".md") or name.startswith("."):
-            continue
-        fact = Fact.from_markdown(read_document(os.path.join(directory, name)))
-        # The file name *is* the id, and an id that is not a subject id was not
-        # written by this store. A mismatch is skipped rather than reported: a
-        # pointer that names a file the store does not hold is worse than no
-        # pointer, because the reader believes it.
-        if fact is None or id_error(fact.id) is not None:
-            continue
-        if name.removesuffix(".md") != fact.id:
-            continue
-        if not include_retired and not fact.is_active:
-            continue
-        facts.append(fact)
-    facts.sort(key=lambda item: item.id)
-    return facts
+
+
+def _stamp(entry: os.DirEntry[str]) -> _FileStamp | None:
+    """The file's identity and version, or ``None`` when it vanished meanwhile."""
+    try:
+        status = entry.stat()
+    except OSError:
+        return None
+    return (status.st_ino, status.st_mtime_ns, status.st_size)
+
+
+def _parse_fact_file(path: str, name: str) -> Fact | None:
+    """The fact *path* holds, or ``None`` when it is not one this store wrote."""
+    fact = Fact.from_markdown(read_document(path))
+    # The file name *is* the id, and an id that is not a subject id was not
+    # written by this store. A mismatch is skipped rather than reported: a
+    # pointer that names a file the store does not hold is worse than no
+    # pointer, because the reader believes it.
+    if fact is None or id_error(fact.id) is not None:
+        return None
+    if name.removesuffix(".md") != fact.id:
+        return None
+    return fact
+
+
+_fact_cache = _FactCache()
 
 
 def load_diary(day: str, include_retired: bool = True) -> Diary | None:

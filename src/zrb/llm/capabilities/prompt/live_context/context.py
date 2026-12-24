@@ -86,7 +86,7 @@ def render_live_context(
         git_lines,
         todos_data,
         interactive_bool,
-        inject_memory,
+        _memory_parts(inject_memory),
         previous_live_context,
     )
 
@@ -103,14 +103,17 @@ async def render_live_context_async(
     caller's context.
     """
     session_name, interactive_bool = _wire_ambient_state(ctx)
-    git_lines, todos_data = await asyncio.to_thread(
-        _collect_git_info, _todo_manager(), session_name
+    # The memory block reads every note in the store, so it is fetched off the
+    # loop beside git and the todos; it only reads ContextVars, never sets them.
+    (git_lines, todos_data), memory_lines = await asyncio.gather(
+        asyncio.to_thread(_collect_git_info, _todo_manager(), session_name),
+        asyncio.to_thread(_memory_parts, inject_memory),
     )
     return _render_parts(
         git_lines,
         todos_data,
         interactive_bool,
-        inject_memory,
+        memory_lines,
         previous_live_context,
     )
 
@@ -184,7 +187,7 @@ def _render_parts(
     git_lines: list[str],
     todos_data: "dict[str, Any] | None",
     interactive_bool: bool,
-    inject_memory: bool,
+    memory_lines: list[str],
     previous_live_context: str | None = None,
 ) -> str:
     """Assemble the live-context lines (ContextVar reads stay on the caller)."""
@@ -202,7 +205,7 @@ def _render_parts(
     if todos_data:
         parts.extend(_format_todo_lines_safely(todos_data))
     parts.extend(render_background_process_lines())
-    parts.extend(_memory_parts(inject_memory))
+    parts.extend(memory_lines)
     return "\n".join(parts)
 
 

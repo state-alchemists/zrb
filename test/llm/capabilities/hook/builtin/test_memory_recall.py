@@ -5,6 +5,7 @@ a session starts with, `SearchMemory` is what it has to think to call, and a
 prompt that names something stored is the cue both wait for.
 """
 
+import threading
 from unittest.mock import MagicMock
 
 import pytest
@@ -140,6 +141,27 @@ async def test_the_hook_hands_the_recall_over_as_additional_context(store_dir):
     )
 
     assert "port 2222" in str(result.modifications["additionalContext"])
+
+
+@pytest.mark.asyncio
+async def test_the_hook_reads_the_store_off_the_chat_loop(store_dir, monkeypatch):
+    """The pass reads every note; on the loop it would freeze the input box."""
+    loop_thread = threading.get_ident()
+    seen: list[int] = []
+    monkeypatch.setattr(
+        "zrb.llm.capabilities.hook.builtin.memory_recall.recall_text",
+        lambda prompt: seen.append(threading.get_ident()) or "",
+    )
+
+    await create_recall_hook()(
+        HookContext(
+            event=HookEvent.USER_PROMPT_SUBMIT,
+            event_data={},
+            prompt="how do I reach staging ssh?",
+        )
+    )
+
+    assert seen and seen[0] != loop_thread
 
 
 @pytest.mark.asyncio
