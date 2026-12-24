@@ -50,7 +50,7 @@ Fallback content
 
     with (
         patch.object(Path, "home", return_value=tmp_path / "home"),
-        patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg,
+        patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg,
     ):
         mock_cfg.ROOT_GROUP_NAME = "zrb"
         mock_cfg.LLM_SEARCH_HOME_ENABLED = True
@@ -343,7 +343,7 @@ def test_skill_manager_get_search_directories_project_hierarchy(tmp_path):
     (leaf / ".zrb" / "skills").mkdir(parents=True)
 
     manager = SkillManager(root_dir=str(leaf))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         mock_cfg.ROOT_GROUP_NAME = "zrb"
         mock_cfg.LLM_SEARCH_HOME_ENABLED = True
         mock_cfg.LLM_SEARCH_PROJECT_ENABLED = True
@@ -360,7 +360,7 @@ def test_skill_manager_get_search_directories_plugins(skill_manager, tmp_path):
     (skill_dir / "test-skill").mkdir(parents=True)
     (skill_dir / "test-skill" / "SKILL.md").write_text("# Test Skill")
 
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         mock_cfg.ROOT_GROUP_NAME = "zrb"
         mock_cfg.LLM_SEARCH_HOME_ENABLED = True
         mock_cfg.LLM_SEARCH_PROJECT_ENABLED = True
@@ -379,7 +379,7 @@ def test_skill_manager_get_search_directories_with_plugins(skill_manager, tmp_pa
     (plugin_dir / "skills" / "plugin-skill").mkdir(parents=True)
     (plugin_dir / "skills" / "plugin-skill" / "SKILL.md").write_text("# Plugin Skill")
 
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         mock_cfg.ROOT_GROUP_NAME = "zrb"
         mock_cfg.LLM_SEARCH_HOME_ENABLED = True
         mock_cfg.LLM_SEARCH_PROJECT_ENABLED = True
@@ -399,7 +399,7 @@ def test_skill_manager_scan_permission_error(skill_manager, tmp_path):
 def test_builtin_core_skills_dir_always_in_search_dirs(tmp_path):
     "core_skills/ is searched even when builtin utility skills are disabled."
     manager = SkillManager(root_dir=str(tmp_path))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         _builtin_mock_cfg(mock_cfg, enable_builtin_skills=False)
         dirs = [str(d).replace("\\", "/") for d in manager.search_dirs]
     assert any(d.endswith("llm_plugin/core_skills") for d in dirs)
@@ -408,7 +408,7 @@ def test_builtin_core_skills_dir_always_in_search_dirs(tmp_path):
 
 def test_builtin_skills_dir_present_when_enabled(tmp_path):
     manager = SkillManager(root_dir=str(tmp_path))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         _builtin_mock_cfg(mock_cfg, enable_builtin_skills=True)
         dirs = [str(d).replace("\\", "/") for d in manager.search_dirs]
     assert any(d.endswith("llm_plugin/core_skills") for d in dirs)
@@ -424,7 +424,7 @@ def test_builtin_skills_toggle_off_keeps_core_drops_utility(tmp_path):
         encoding="utf-8",
     )
     manager = SkillManager(root_dir=str(tmp_path))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         _builtin_mock_cfg(
             mock_cfg, enable_builtin_skills=False, extra_skill_dirs=[str(extra)]
         )
@@ -436,7 +436,7 @@ def test_builtin_skills_toggle_off_keeps_core_drops_utility(tmp_path):
 
 def test_builtin_skills_toggle_on_loads_core_and_utility(tmp_path):
     manager = SkillManager(root_dir=str(tmp_path))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         _builtin_mock_cfg(mock_cfg, enable_builtin_skills=True)
         names = [s.name for s in manager.scan()]
     assert "core-coding" in names
