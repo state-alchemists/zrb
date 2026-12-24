@@ -2,6 +2,7 @@
 
 import json
 import os
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -60,9 +61,26 @@ def test_a_citation_of_the_block_does_not_credit_an_earlier_recall(store_dir):
 def test_a_trim_keeps_the_newer_half_and_the_line_that_triggered_it(
     store_dir, monkeypatch
 ):
-    monkeypatch.setattr(surface, "_MAX_LINES", 4)
-    monkeypatch.setattr(surface, "_MIN_LINE_BYTES", 0)
+    # Four lines' worth: the fifth append finds the cap reached and halves.
+    surface.record_surfaced(["claim-0"], surface.SOURCE_RECALL, session="a")
+    line_bytes = os.path.getsize(surface.surface_path())
+    os.remove(surface.surface_path())
+    monkeypatch.setattr(surface, "_MAX_BYTES", line_bytes * 4)
     for index in range(5):
         surface.record_surfaced([f"claim-{index}"], surface.SOURCE_RECALL, session="a")
     assert [line["ids"] for line in _lines()] == [["claim-2"], ["claim-3"], ["claim-4"]]
     assert not os.path.exists(f"{surface.surface_path()}.trim")
+
+
+def test_a_boundary_written_late_is_replayed_at_its_own_time(store_dir):
+    """File order is append order, not turn order; the stamp is the turn order."""
+    start = datetime(2026, 12, 24, 10, 0, 0).astimezone()
+    surface.record_surfaced(["first"], surface.SOURCE_RECALL, at=start, session="a")
+    surface.record_surfaced(
+        ["second"], surface.SOURCE_RECALL, at=start + timedelta(minutes=2), session="a"
+    )
+    surface.record_cited("first", at=start + timedelta(minutes=1), session="a")
+    surface.record_cited("second", at=start + timedelta(minutes=3), session="a")
+    summary = surface.summarize(today=start.date(), session="a")
+    assert summary.surfaced == 2
+    assert summary.cited == 2

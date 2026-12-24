@@ -30,7 +30,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from zrb.llm.contracts.memory import paths
 from zrb.llm.contracts.shared.ambient_state import get_session_ownership_key
@@ -44,15 +44,12 @@ SOURCE_CORE = "core"
 SOURCE_DELTA = "delta"
 SOURCE_RECALL = "recall"
 
-# Lines kept before the ledger is halved. A turn surfaces at most a handful, so
-# this is months of history; halving rather than dropping one keeps the rewrite
-# rare, and the oldest lines are the ones a recent window no longer reads.
-_MAX_LINES = 4000
-
-# Below this size the ledger cannot hold `_MAX_LINES` lines, so an append skips
-# reading it back. A line is a stamp, a session key and an id or two: never under
-# this many bytes.
-_MIN_LINE_BYTES = 40
+# Bytes kept before the ledger is halved: about four thousand lines, weeks of
+# heavy use. A size, not a line count, so an append decides with one `stat` and
+# never reads the ledger back; halving rather than dropping one keeps the rewrite
+# rare, and the oldest lines are the ones a recent window no longer reads. The
+# cap also bounds what each reply's boundary and `/usage` read.
+_MAX_BYTES = 512 * 1024
 
 # How long an append waits for another writer before giving the measurement up.
 # A turn's path is not the place to wait on bookkeeping.
@@ -129,13 +126,19 @@ def record_cited(
     ignored would stay pending, and a later reply naming it for another reason
     would be counted as citing the old surface. Nothing is written when nothing
     was pending, so a turn the ledger has no stake in costs no line.
+
+    *at* is when the turn ended, and the ledger is read in time order rather than
+    file order. The hook that calls this runs in the background, so the next
+    prompt's recall can write its line first; read by time, that later surface
+    is neither a candidate for this reply nor cleared by its boundary.
     """
     key = _session_key(session)
-    pending = _pending_ids(key)
+    stamp = _stamp(at)
+    pending = _pending_ids(key, until=_parse_time(stamp))
     if not pending:
         return
     cited = sorted(cited_ids(text or "", pending))
-    _append({"at": _stamp(at), "session": key, "cited": cited})
+    _append({"at": stamp, "session": key, "cited": cited})
 
 
 def cited_ids(
@@ -173,7 +176,7 @@ def summarize(
     surfaced: dict[str, str] = {}
     cited: set[str] = set()
     pending: dict[str, dict[str, str | None]] = {}
-    for entry in _read_entries():
+    for entry in _read_in_time_order(session):
         if not _is_counted(entry, since, session):
             continue
         waiting = pending.setdefault(str(entry.get("session") or ""), {})
@@ -229,7 +232,7 @@ def _summary_of(surfaced: "dict[str, str]", cited: "set[str]") -> SurfaceSummary
     )
 
 
-def _pending_ids(session: str) -> set[str]:
+def _pending_ids(session: str, until: datetime | None = None) -> set[str]:
     """The ids *session* was shown since it last replied.
 
     Reading forward, a `surfaced` line adds and a `cited` line clears: what a
@@ -237,9 +240,12 @@ def _pending_ids(session: str) -> set[str]:
     written before this rule names no session, and belongs to nobody's set.
     """
     pending: set[str] = set()
-    for entry in _read_entries():
+    for entry in _read_in_time_order(session):
         if entry.get("session") != session:
             continue
+        moment = _parse_time(entry.get("at"))
+        if until is not None and moment is not None and moment > until:
+            break
         if isinstance(entry.get("cited"), list):
             pending.clear()
             continue
@@ -265,7 +271,35 @@ def _is_within(entry: dict, since: date) -> bool:
 
 
 def _stamp(at: datetime | None) -> str:
-    return (at or datetime.now().astimezone()).replace(microsecond=0).isoformat()
+    """The line's time, to the microsecond: the ledger is replayed in this order,
+    and a reply's boundary and the next prompt's recall can share a second."""
+    return _aware(at or datetime.now()).isoformat()
+
+
+def _aware(moment: datetime) -> datetime:
+    """*moment* with a zone; a naive one is read as local time."""
+    return moment if moment.tzinfo is not None else moment.astimezone()
+
+
+def _parse_time(raw: object) -> datetime | None:
+    if not isinstance(raw, str):
+        return None
+    try:
+        return _aware(datetime.fromisoformat(raw))
+    except ValueError:
+        return None
+
+
+def _read_in_time_order(session: str | None = None) -> "list[dict]":
+    """Every readable line, ordered by its stamp; file order breaks a tie.
+
+    A line without a readable stamp keeps its place at the front: it cannot be
+    placed, and the window drops it anyway. *session* keeps that conversation's
+    lines only.
+    """
+    entries = _read_entries(session)
+    floor = datetime.min.replace(tzinfo=timezone.utc)
+    return sorted(entries, key=lambda entry: _parse_time(entry.get("at")) or floor)
 
 
 def _append(entry: dict) -> None:
@@ -308,13 +342,11 @@ def _trim(path: str) -> None:
     no append lands between the read and the replace.
     """
     try:
-        if os.path.getsize(path) < _MAX_LINES * _MIN_LINE_BYTES:
+        if os.path.getsize(path) < _MAX_BYTES:
             return
         with open(path, encoding="utf-8") as f:
             lines = f.readlines()
     except OSError:
-        return
-    if len(lines) < _MAX_LINES:
         return
     temporary = f"{path}.trim"
     try:
@@ -328,17 +360,32 @@ def _trim(path: str) -> None:
             pass
 
 
-def _read_entries() -> "list[dict]":
-    """Every readable line. A half-written one is skipped, not repaired."""
+def _read_entries(session: str | None = None) -> "list[dict]":
+    """Every readable line. A half-written one is skipped, not repaired.
+
+    With *session*, a line that does not carry that conversation's key is skipped
+    before it is parsed: a reply's boundary runs on every turn, and parsing every
+    other conversation's lines to discard them was most of its cost. The key is
+    matched as `_append` writes it, and the parsed line is checked again.
+    """
+    marker = (
+        None
+        if session is None
+        else f'"session": {json.dumps(session, ensure_ascii=False)}'
+    )
     entries: list[dict] = []
     try:
         with open(surface_path(), encoding="utf-8") as f:
             for line in f:
+                if marker is not None and marker not in line:
+                    continue
                 try:
                     entry = json.loads(line)
                 except ValueError:
                     continue
-                if isinstance(entry, dict):
+                if isinstance(entry, dict) and (
+                    session is None or entry.get("session") == session
+                ):
                     entries.append(entry)
     except OSError:
         return []

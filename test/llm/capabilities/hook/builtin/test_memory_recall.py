@@ -12,6 +12,7 @@ import pytest
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.builtin.memory_recall import (
+    RECALL_CITE_HINT,
     RECALL_LIMIT,
     create_recall_hook,
     create_recall_hook_config,
@@ -62,6 +63,8 @@ def test_a_prompt_naming_a_stored_subject_recalls_its_claim(store_dir):
     assert "port 2222" in text
     # A recalled claim is a prompt as much as the user's words are: it says so.
     assert RESULT_CONTRACT in text
+    # And it asks to be named when it is used, so the ledger can see it was.
+    assert RECALL_CITE_HINT in text
 
 
 def test_a_body_mention_alone_is_not_a_cue(store_dir):

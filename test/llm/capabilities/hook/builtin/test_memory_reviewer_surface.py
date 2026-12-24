@@ -1,5 +1,7 @@
 """Every turn that ends, completed or cancelled, ends what its recall surfaced."""
 
+from datetime import datetime, timedelta
+
 import pytest
 
 from zrb.config.config import CFG
@@ -30,21 +32,53 @@ def _context(event_data: dict, reply: str) -> HookContext:
     return context
 
 
+def _completed(reply: str, **extra) -> HookContext:
+    return _context({"memory_due": True, **extra}, reply)
+
+
 @pytest.mark.asyncio
 async def test_a_cancelled_turn_ends_what_its_recall_surfaced(store_dir):
     """Without the boundary, a later reply naming the claim is credited to it."""
     surface.record_surfaced(["deploy-api"], surface.SOURCE_RECALL)
     await create_interrupt_log_hook()(_context({"turn_cancelled": True}, ""))
-    await create_completed_log_hook()(
-        _context({"memory_due": True}, "Now deploy-api, for another reason.")
-    )
+    await create_completed_log_hook()(_completed("Now deploy-api, for another reason."))
     assert surface.summarize().cited == 0
 
 
 @pytest.mark.asyncio
 async def test_a_completed_turn_credits_the_claim_its_reply_named(store_dir):
     surface.record_surfaced(["deploy-api"], surface.SOURCE_RECALL)
-    await create_completed_log_hook()(
-        _context({"memory_due": True}, "Per deploy-api, the port is 2222.")
-    )
+    await create_completed_log_hook()(_completed("Per deploy-api, the port is 2222."))
     assert surface.summarize().cited == 1
+
+
+@pytest.mark.asyncio
+async def test_a_sub_agent_reply_leaves_the_parent_surface_pending(store_dir):
+    """The sub-agent shares the conversation key; its reply is not the parent's."""
+    surface.record_surfaced(["deploy-api"], surface.SOURCE_RECALL)
+    await create_completed_log_hook()(_completed("unrelated", nested_run=True))
+    await create_completed_log_hook()(_completed("Per deploy-api, port 2222."))
+    assert surface.summarize().cited == 1
+
+
+@pytest.mark.asyncio
+async def test_a_late_boundary_leaves_the_next_prompts_recall_alone(store_dir):
+    """The background hook can land after the next prompt's recall has written.
+
+    Stamped with the turn's end, it neither credits nor clears that recall.
+    """
+    ended = datetime.now().astimezone()
+    surface.record_surfaced(
+        ["deploy-api"], surface.SOURCE_RECALL, at=ended - timedelta(seconds=5)
+    )
+    surface.record_surfaced(
+        ["staging-port"], surface.SOURCE_RECALL, at=ended + timedelta(seconds=1)
+    )
+    await create_completed_log_hook()(
+        _completed("Per deploy-api, done.", turn_ended_at=ended.isoformat())
+    )
+    later = (ended + timedelta(seconds=30)).isoformat()
+    await create_completed_log_hook()(
+        _completed("staging-port, as recalled.", turn_ended_at=later)
+    )
+    assert surface.summarize().cited == 2

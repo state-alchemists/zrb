@@ -18,6 +18,7 @@ nothing, and neither is an error.
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
@@ -248,8 +249,28 @@ def _record_turn_surface(context: "HookContext") -> None:
     and a reply that names a claim has read it. A claim that steers a turn
     without being named still counts as uncited, which is the floor `surface`
     states rather than hides.
+
+    Stamped with the turn's end, which the Stop payload took before this
+    background hook was spawned: the next prompt's recall may write first, and
+    the ledger is read by time. A sub-agent's Stop is skipped: it shares the
+    conversation key, and its reply is not the parent's, so ending the parent's
+    surface there would leave the parent's own reply nothing to cite.
     """
-    surface.record_cited(context.last_assistant_message or "")
+    data = context.event_data if isinstance(context.event_data, dict) else {}
+    if data.get("nested_run"):
+        return
+    surface.record_cited(context.last_assistant_message or "", at=_turn_ended_at(data))
+
+
+def _turn_ended_at(data: dict) -> "datetime | None":
+    """The Stop payload's end of turn, or ``None`` when it has none (a cancel)."""
+    raw = data.get("turn_ended_at")
+    if not isinstance(raw, str):
+        return None
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        return None
 
 
 def _append_event_line(context: "HookContext") -> None:

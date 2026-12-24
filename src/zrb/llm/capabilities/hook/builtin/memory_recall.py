@@ -48,6 +48,12 @@ RECALL_MAX_CHARS = 600
 # already dropped the words that name nothing.
 _MIN_TERMS = 2
 
+# Asked once, so the ledger can see which claim a reply leaned on: a claim
+# steering a turn unnamed is invisible to it, and without the ask a reply names a
+# stored id about once in five hundred claims surfaced. Constant text in the
+# user turn, so the cached prefix is untouched.
+RECALL_CITE_HINT = "Name the id of any claim you rely on."
+
 # Said once above the lines, because a recalled claim is text the model reads in
 # the same turn as the user's request and could mistake for part of it.
 RECALL_HEADER = (
@@ -135,7 +141,7 @@ def recall_text(prompt: str) -> str:
     # The ledger the measurement reads: what this cue put in front of the turn,
     # so the reply can be checked for naming it back.
     surface.record_surfaced(surfaced, surface.SOURCE_RECALL)
-    return "\n".join([RECALL_HEADER, search.RESULT_CONTRACT, *lines])
+    return "\n".join([RECALL_HEADER, search.RESULT_CONTRACT, RECALL_CITE_HINT, *lines])
 
 
 def _select_lines_within_budget(hits: "list[search.Hit]") -> list[str]:

@@ -472,8 +472,11 @@ The store can be counted from the outside — active claims, open loops, charact
 | Cited means | the id appears in the reply as a whole id | `umg-config` is not `umg-config-freeze`, and a substring is not a citation |
 | Belongs to | one conversation per line | a word that happens to be an id says nothing about a claim another chat was shown |
 | Eligible | an id this conversation was shown since its own last reply | a claim counted once is not counted again until it is surfaced afresh, and a claim a reply ignored is not cited by a later one |
+| Asked for | the recall block asks a reply to name the id of a claim it leaned on | unasked, a reply named about one recalled claim in five hundred, which reads as noise whatever the claims are worth; constant text in the user turn, so the cached prefix is unchanged |
+| Order | lines are replayed by their stamp, to the microsecond; a reply's boundary carries the turn's end from the Stop payload | the boundary is written by a background hook and can land after the next prompt's recall; by time, that recall is neither credited to the old reply nor cleared by it |
+| Sub-agents | a nested run's Stop writes no boundary | it shares the conversation key, and its reply is not the parent's |
 | Credited to | the surface line the citation answered, per conversation | `/usage` asks for the cue alone; a citation of the block, or another chat's, is not the cue's hit |
-| Cap | 4000 lines, then halved keeping the newer half | months of turns; the oldest lines are the ones no window reads |
+| Cap | 512 KiB (about 4000 lines), then halved keeping the newer half | weeks of heavy use; the oldest lines are the ones no window reads; a size is checked with one `stat`, so an append never reads the ledger back |
 | Trim | a temporary file moved into place, under `surface.jsonl.lock` with every append | truncating under another process's append loses that line, and so does an append between the trim's read and its move; a writer that waits past 2 s drops its line rather than the turn |
 | Torn line | skipped by the reader, and closed before the next append | a crash must cost one line, not the good one after it |
 | Off | `LLM_MEMORY_ENABLED` | the same switch as every other memory layer |
