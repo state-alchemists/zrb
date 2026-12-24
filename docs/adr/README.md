@@ -113,6 +113,7 @@ Delete a record when its decision no longer applies anywhere — do not leave a 
 
 - **ADR-0051** — [Claude-compatible skills and agents: directory precedence, core vs extras, capped live catalogue, and declarative preloading](adr-0051.md)
 - **ADR-0052** — [Memory is one claim per file, two verbs, and a cap that refuses](adr-0052.md)
+- **ADR-0092** — [The ledger records what was surfaced, and counts cited as a floor of used](adr-0092.md)
 
 ### Tools
 
