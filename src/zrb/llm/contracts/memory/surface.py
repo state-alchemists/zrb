@@ -69,13 +69,17 @@ _ID_AFTER = r"(?![0-9a-z-])"
 class SurfaceSummary:
     """What a window surfaced, and how much of it came back.
 
-    `by_source` counts surfaced ids per layer, so a block that shows the same
-    claims every turn cannot be read as the cue's own doing.
+    Counted per showing, not per claim: a claim surfaced on ten turns and named
+    on one is ten surfaced and one cited, which is the evidence the sweep reads
+    ("surfaced fifty times and never cited"). `by_source` counts showings per
+    layer, so a block that shows the same claims every turn cannot be read as
+    the cue's own doing; `by_claim` is each claim's (surfaced, cited).
     """
 
     surfaced: int
     cited: int
     by_source: dict[str, int] = field(default_factory=dict)
+    by_claim: dict[str, tuple[int, int]] = field(default_factory=dict)
 
     @property
     def share(self) -> float:
@@ -161,7 +165,7 @@ def summarize(
     source: str | None = None,
     session: str | None = None,
 ) -> SurfaceSummary:
-    """Surfaced and cited counts over the last *days*, and per source.
+    """Surfaced and cited counts over the last *days*, per showing and per source.
 
     *source* restricts the summary to one layer, which is what a report of the
     cue's own hit rate needs: the block re-shows the same claims every turn and
@@ -173,45 +177,67 @@ def summarize(
     or another layer, named it.
     """
     since = (today or date.today()) - timedelta(days=max(days, 0))
-    surfaced: dict[str, str] = {}
-    cited: set[str] = set()
-    pending: dict[str, dict[str, str | None]] = {}
+    tally = _Tally()
+    pending: dict[str, dict[str, list[str | None]]] = {}
     for entry in _read_in_time_order(session):
         if not _is_counted(entry, since, session):
             continue
         waiting = pending.setdefault(str(entry.get("session") or ""), {})
         if isinstance(entry.get("cited"), list):
-            cited.update(
-                claim_id for claim_id in entry["cited"] if waiting.get(claim_id)
-            )
+            tally.credit(entry["cited"], waiting)
             waiting.clear()
         else:
-            _replay_surfaced(entry, source, surfaced, waiting)
-    return _summary_of(surfaced, cited)
+            tally.show(entry, source, waiting)
+    return tally.summary()
 
 
-def _replay_surfaced(
-    entry: dict,
-    source: str | None,
-    surfaced: "dict[str, str]",
-    waiting: "dict[str, str | None]",
-) -> None:
-    """Add a surfaced line's ids to the summary and to its session's pending set.
+class _Tally:
+    """The running counts of one summary, per showing.
 
-    An id from another layer than *source* is pending all the same, so the next
-    reply still clears it, but under ``None``: a citation of it belongs to that
-    layer, not this one.
+    A showing waits in its conversation's pending set until the next reply; the
+    reply credits the showings of each id it named. A showing by another layer
+    than the one asked for waits under ``None``: the reply still clears it, but a
+    citation of it belongs to that layer, not this one.
     """
-    entry_source = str(entry.get("source") or "")
-    is_wanted = source is None or entry_source == source
-    for claim_id in entry.get("ids") or ():
-        if not isinstance(claim_id, str):
-            continue
-        if is_wanted:
-            surfaced.setdefault(claim_id, entry_source)
-            waiting[claim_id] = entry_source
-        else:
-            waiting.setdefault(claim_id, None)
+
+    def __init__(self) -> None:
+        self.by_source: dict[str, int] = {}
+        self.shown: dict[str, int] = {}
+        self.cited: dict[str, int] = {}
+
+    def show(
+        self, entry: dict, source: str | None, waiting: "dict[str, list[str | None]]"
+    ) -> None:
+        entry_source = str(entry.get("source") or "")
+        is_wanted = source is None or entry_source == source
+        for claim_id in entry.get("ids") or ():
+            if not isinstance(claim_id, str):
+                continue
+            waiting.setdefault(claim_id, []).append(entry_source if is_wanted else None)
+            if is_wanted:
+                self.shown[claim_id] = self.shown.get(claim_id, 0) + 1
+                self.by_source[entry_source] = self.by_source.get(entry_source, 0) + 1
+
+    def credit(
+        self, claim_ids: "list[object]", waiting: "dict[str, list[str | None]]"
+    ) -> None:
+        for claim_id in claim_ids:
+            if not isinstance(claim_id, str):
+                continue
+            showings = sum(1 for item in waiting.get(claim_id, ()) if item is not None)
+            if showings:
+                self.cited[claim_id] = self.cited.get(claim_id, 0) + showings
+
+    def summary(self) -> SurfaceSummary:
+        return SurfaceSummary(
+            surfaced=sum(self.shown.values()),
+            cited=sum(self.cited.values()),
+            by_source=dict(self.by_source),
+            by_claim={
+                claim_id: (count, self.cited.get(claim_id, 0))
+                for claim_id, count in self.shown.items()
+            },
+        )
 
 
 def _is_counted(entry: dict, since: date, session: str | None) -> bool:
@@ -219,17 +245,6 @@ def _is_counted(entry: dict, since: date, session: str | None) -> bool:
     if session is not None and entry.get("session") != session:
         return False
     return _is_within(entry, since)
-
-
-def _summary_of(surfaced: "dict[str, str]", cited: "set[str]") -> SurfaceSummary:
-    by_source: dict[str, int] = {}
-    for entry_source in surfaced.values():
-        by_source[entry_source] = by_source.get(entry_source, 0) + 1
-    return SurfaceSummary(
-        surfaced=len(surfaced),
-        cited=len(cited & set(surfaced)),
-        by_source=by_source,
-    )
 
 
 def _pending_ids(session: str, until: datetime | None = None) -> set[str]:

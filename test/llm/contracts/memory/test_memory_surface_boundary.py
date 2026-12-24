@@ -84,3 +84,15 @@ def test_a_boundary_written_late_is_replayed_at_its_own_time(store_dir):
     summary = surface.summarize(today=start.date(), session="a")
     assert summary.surfaced == 2
     assert summary.cited == 2
+
+
+def test_a_claim_shown_ten_times_and_named_once_is_one_in_ten(store_dir):
+    """Counted per showing: the sweep needs "surfaced many times, never cited"."""
+    for turn in range(10):
+        surface.record_surfaced(["deploy-api"], surface.SOURCE_CORE, session="a")
+        reply = "Per deploy-api, port 2222." if turn == 3 else "Done."
+        surface.record_cited(reply, session="a")
+    summary = surface.summarize(session="a")
+    assert (summary.surfaced, summary.cited) == (10, 1)
+    assert summary.by_claim == {"deploy-api": (10, 1)}
+    assert summary.share == 0.1
