@@ -12,6 +12,7 @@ instructions" contract the tool returns.
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
@@ -93,7 +94,9 @@ def create_recall_hook() -> "HookCallable":
     """Return the hook: the prompt's own words, matched against the store."""
 
     async def recall(context: "HookContext") -> "HookResult":
-        text = recall_text(context.prompt or "")
+        # A built-in hook runs on the chat's own loop, and the pass reads every
+        # note in the store: on a thread, so the input box keeps taking keys.
+        text = await asyncio.to_thread(recall_text, context.prompt or "")
         if not text:
             return HookResult()
         return HookResult(modifications={"additionalContext": text})
