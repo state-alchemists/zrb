@@ -480,7 +480,9 @@ async def _do_nothing() -> None:
     """What `copy_history` returns when there is nothing to copy."""
 
 
-def _report_init_done(on_progress: SnapshotProgressFn | None, commit: CommitResult) -> None:
+def _report_init_done(
+    on_progress: SnapshotProgressFn | None, commit: CommitResult
+) -> None:
     if "" not in commit.repositories:
         _report_progress(
             on_progress, SnapshotProgress("notice", reason=LOOSE_SNAPSHOT_REASON)

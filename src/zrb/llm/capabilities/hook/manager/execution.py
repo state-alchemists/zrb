@@ -145,7 +145,9 @@ class HookManagerExecution:
         scope = get_current_agent_run_scope()
         active_scopes = _active_hook_scopes.get()
         report_state = (
-            self._report_hook_state if scope not in active_scopes else _ignore_hook_state
+            self._report_hook_state
+            if scope not in active_scopes
+            else _ignore_hook_state
         )
         results: list[HookExecutionResult] = []
         token = _active_hook_scopes.set(active_scopes | {scope})

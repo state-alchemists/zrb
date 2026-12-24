@@ -65,7 +65,9 @@ def _scan(skill_dir: Path, canonical: HookManager) -> None:
 
 def _scan_isolated(skill_dir: Path, canonical: HookManager) -> None:
     "Scan *skill_dir* with a manager over a registry of its own"
-    with patch("zrb.llm.capabilities.skill.manager_frontmatter.hook_manager", canonical):
+    with patch(
+        "zrb.llm.capabilities.skill.manager_frontmatter.hook_manager", canonical
+    ):
         SkillManager(root_dir=str(skill_dir)).scan(search_dirs=[skill_dir])
 
 
@@ -217,7 +219,9 @@ def test_a_config_already_on_the_registry_is_not_registered_twice(tmp_path):
         type=HookType.COMMAND,
         config=CommandHookConfig(command="true"),
     )
-    with patch("zrb.llm.capabilities.skill.manager_frontmatter.hook_manager", canonical):
+    with patch(
+        "zrb.llm.capabilities.skill.manager_frontmatter.hook_manager", canonical
+    ):
         canonical.register_hook_config(config, source="test")
         apply_skill_hook_configs(canonical, "some/SKILL.md", [config])
         register_skill_frontmatter_hooks(canonical)

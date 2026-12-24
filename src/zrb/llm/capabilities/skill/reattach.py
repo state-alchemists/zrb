@@ -50,7 +50,9 @@ def create_reattach_message(
     compacts exactly as it did before.
     """
     present = {
-        name for message in kept for name, _ in _find_blocks(message_content_text(message))
+        name
+        for message in kept
+        for name, _ in _find_blocks(message_content_text(message))
     }
     candidates, unknown = _pick_newest_blocks(dropped, present)
     rendered, total = _apply_token_caps(candidates, limiter)
