@@ -79,56 +79,9 @@ class SubAgentBuilding:
             try:
                 return definition.agent_factory()
             except Exception as e:
-                if not _has_fallback_configuration(definition):
-                    # Nothing but the factory can build this definition: no
-                    # prompt, no tools, no inherited sections. Falling through
-                    # would build an agent with no instructions and no tools,
-                    # turning a transient factory failure into confident,
-                    # broken delegation. Report it instead.
-                    raise RuntimeError(
-                        f"Sub-agent '{name}' could not be built: its agent "
-                        f"factory failed: {e}"
-                    ) from e
-                # A definition with a prompt, declared tools or inherited
-                # sections keeps them as a fallback when the factory, an
-                # override, fails.
-                CFG.LOGGER.debug(f"Sub-agent factory '{name}' failed: {e}")
-
+                _handle_factory_failure(name, definition, e)
         resolved = self.resolve_agent_build(definition, ctx, yolo)
-
-        # The inheritance checker reads the ambient map by name, and the cascade
-        # reads it again after a call is deferred, so the tools this agent is
-        # built with are registered before it is built — everything actually
-        # supplied, `send_message_to_parent` included. A sub-agent built without
-        # this registers nothing: a delegated `Edit` reads as UNKNOWN, an
-        # `edit:ask` rule misses it, and a later `*:allow` answers.
-        tools = [*resolved.tools, send_message_to_parent]
-        register_tool_capabilities(create_capability_map(tools))
-
-        # resolve_model=False: resolved.model was already resolved (so section
-        # factories could use it). Re-resolving inside create_agent would
-        # double-fire model_getter/model_renderer.
-        return create_agent(
-            model=resolved.model,
-            system_prompt=resolved.system_prompt,
-            tools=tools,
-            toolsets=resolved.toolsets,
-            history_processors=[
-                create_summarizer_history_processor(
-                    # Resolved per request and per delegation: two runs of the
-                    # same sub-agent are different conversations and must not
-                    # share an archive. No session to name means no name at
-                    # all, so the archive is keyed by the opening message
-                    # instead of every run sharing one.
-                    session_name=_subagent_archive_name(name)
-                ),
-                # A delegated run spends the same tokens on a serial streak as
-                # the parent does, so it gets the same reminder.
-                create_batch_nudge_processor(),
-            ],
-            yolo=resolved.yolo,
-            resolve_model=False,
-        )
+        return _create_agent_from_build(name, resolved)
 
     def create_llm_chat_task(
         self, name: str, ctx: AnyContext | None = None
@@ -143,12 +96,9 @@ class SubAgentBuilding:
             return None
 
         resolved = self.resolve_agent_build(definition, ctx, yolo=None)
-
-        # `resumed_session.py` is the third unit of this layer: it names the
-        # chat task, this package names it, and `task/` names neither back —
-        # importing the task here would close the `subagent <-> task` cycle,
-        # since the chat task reaches this manager for its roster and its
-        # `@mentions`.
+        # `resumed_session.py` names the chat task so that this package need not
+        # import `task/`, which reaches this manager for its roster and
+        # `@mentions`: importing it here would close a `subagent <-> task` cycle.
         return create_resumed_chat_task(
             resolved, definition.name, definition.description
         )
@@ -161,63 +111,24 @@ class SubAgentBuilding:
     ) -> "SubAgentBuild":
         """Resolve tools, toolsets, model, and system prompt for a definition."""
         if ctx is None:
-            ctx = Context(
-                shared_ctx=SharedContext(),
-                task_name="sub-agent-task",
-                color=0,
-                icon="🤖",
-            )
-
-        resolved_tools = resolve_tools_by_name(
+            ctx = _create_default_context()
+        tools = resolve_tools_by_name(
             definition.tools,
             self.get_tool_registry(),
             self._owner.tool_factory_overrides,
             ctx,
         )
-
-        if definition.disallowed_tools:
-            disallowed = {
-                canonical_tool_name(name) for name in definition.disallowed_tools
-            }
-            resolved_tools = [
-                t for t in resolved_tools if resolved_tool_name(t) not in disallowed
-            ]
-
-        resolved_toolsets = self.get_all_toolsets(ctx)
-
-        # YOLO: an explicit True/False wins; None (or anything else) returns a
-        # checker that reads the live parent state on each invocation (so
-        # toggles propagate). Checked as `is True`/`is False`, not truthiness,
-        # so an explicit False stays distinguishable from unset.
-        effective_yolo: bool | Callable[..., bool]
-        if yolo is True:
-            effective_yolo = True
-        elif yolo is False:
-            effective_yolo = False
-        else:
-            effective_yolo = create_yolo_inheritance_checker()
-
-        final_model = resolve_configured_model(definition.model)
-
-        # Sections named in the agent's ``inherit_sections`` frontmatter come
-        # from the main agent's PromptManager; without it, only its own prompt.
+        toolsets = self.get_all_toolsets(ctx)
+        model = resolve_configured_model(definition.model)
         inherited_prompt = self._create_inherited_prompt(
-            ctx, definition.inherit_sections, final_model
+            ctx, definition.inherit_sections, model
         )
-
-        parts: list[str] = []
-        if inherited_prompt:
-            parts.append(inherited_prompt)
-        if definition.system_prompt:
-            parts.append(definition.system_prompt)
-        effective_system_prompt = "\n\n".join(parts).strip()
-
         return SubAgentBuild(
-            model=final_model,
-            system_prompt=effective_system_prompt,
-            tools=resolved_tools,
-            toolsets=resolved_toolsets,
-            yolo=effective_yolo,
+            model=model,
+            system_prompt=_join_prompts(inherited_prompt, definition.system_prompt),
+            tools=_remove_disallowed_tools(tools, definition.disallowed_tools),
+            toolsets=toolsets,
+            yolo=_resolve_yolo(yolo),
         )
 
     def get_tool_registry(self) -> "dict[str, Callable | Tool]":
@@ -258,13 +169,11 @@ class SubAgentBuilding:
         ``None`` → return ``""`` (no-inheritance sub-agent). ``[]`` → return
         ``""`` (explicit opt-out). A non-empty list builds a temporary
         PromptManager scoped to those sections.
-
         """
         if not inherit_sections:
             return ""
         # lazy: zrb internal (heavy via transitive) — PromptManager pulls in
-        # skill_manager which pulls in hook_manager; not a cycle, verified
-        # empirically.
+        # skill_manager which pulls in hook_manager.
         from zrb.llm.capabilities.prompt.manager import PromptManager
 
         sections = list(inherit_sections)
@@ -272,28 +181,99 @@ class SubAgentBuilding:
         pm.model = model
         try:
             composed = pm.compose_prompt()(ctx).strip()
-            # Sub-agents are single-turn, so prompt caching gives no reason to
-            # keep volatile state out of the system prompt: fold <live-context>
-            # and the memory block in here (the main chat puts them in the user
-            # turn).
+            # Sub-agents are single-turn, so volatile state costs no prompt-cache
+            # hit: <live-context> and the memory block go in the system prompt
+            # (the main chat puts them in the user turn).
             if "system_context" in sections:
                 live = pm.create_live_context(ctx, inject_memory=True)
                 if live:
                     composed = f"{composed}\n\n{live}".strip()
             else:
-                # No system_context to carry it: inject the memory block alone,
-                # not the per-turn state that system_context owns.
+                # The memory block alone: per-turn state belongs to system_context.
                 memory_block = render_carried_context()
                 if memory_block:
                     composed = f"{composed}\n\n{memory_block}".strip()
             return composed
         except Exception:
-            # Don't fail agent creation on inheritance issues — surface as no
-            # inheritance so the sub-agent still runs.
+            # An inheritance failure means no inheritance, not no sub-agent.
             return ""
 
 
-def _subagent_archive_name(name: str) -> "Callable[[], str | None]":
+def _create_agent_from_build(name: str, resolved: SubAgentBuild) -> "Agent[None, Any]":
+    # The tools are registered before the agent is built: the permission
+    # inheritance checker reads the ambient map by name, and the cascade reads it
+    # again after a call is deferred. An unregistered tool reads as UNKNOWN, so
+    # an `edit:ask` rule misses it and a later `*:allow` answers.
+    tools = [*resolved.tools, send_message_to_parent]
+    register_tool_capabilities(create_capability_map(tools))
+    # resolve_model=False: `resolved.model` is already resolved, and resolving it
+    # again would fire model_getter/model_renderer twice.
+    return create_agent(
+        model=resolved.model,
+        system_prompt=resolved.system_prompt,
+        tools=tools,
+        toolsets=resolved.toolsets,
+        history_processors=[
+            create_summarizer_history_processor(
+                session_name=_create_archive_name_getter(name)
+            ),
+            # A delegated run spends the same tokens on a serial streak as the
+            # parent does, so it gets the same reminder.
+            create_batch_nudge_processor(),
+        ],
+        yolo=resolved.yolo,
+        resolve_model=False,
+    )
+
+
+def _handle_factory_failure(
+    name: str, definition: SubAgentDefinition, error: Exception
+) -> None:
+    """Raise when only the factory could build *definition*; otherwise log and
+    let the caller fall back to the definition's own prompt, tools and sections.
+
+    Falling back from a factory-only definition would build an agent with no
+    instructions and no tools, turning a transient factory failure into
+    confident, broken delegation.
+    """
+    if not _has_fallback_configuration(definition):
+        raise RuntimeError(
+            f"Sub-agent '{name}' could not be built: its agent factory failed: "
+            f"{error}"
+        ) from error
+    CFG.LOGGER.debug(f"Sub-agent factory '{name}' failed: {error}")
+
+
+def _create_default_context() -> Context:
+    return Context(
+        shared_ctx=SharedContext(),
+        task_name="sub-agent-task",
+        color=0,
+        icon="🤖",
+    )
+
+
+def _remove_disallowed_tools(tools: list, disallowed_names: list[str] | None) -> list:
+    if not disallowed_names:
+        return tools
+    disallowed = {canonical_tool_name(name) for name in disallowed_names}
+    return [tool for tool in tools if resolved_tool_name(tool) not in disallowed]
+
+
+def _resolve_yolo(yolo: bool | None) -> "bool | Callable[..., bool]":
+    """An explicit True/False wins; None reads the live parent state on each
+    check, so toggles propagate. Compared with `is`, so an explicit False stays
+    distinguishable from unset."""
+    if yolo is True or yolo is False:
+        return yolo
+    return create_yolo_inheritance_checker()
+
+
+def _join_prompts(*prompts: str) -> str:
+    return "\n\n".join(prompt for prompt in prompts if prompt).strip()
+
+
+def _create_archive_name_getter(name: str) -> "Callable[[], str | None]":
     """The archive key of a sub-agent run, resolved when compaction runs.
 
     Keyed by the delegation it belongs to, so a resumed roster entry is a new
@@ -302,11 +282,11 @@ def _subagent_archive_name(name: str) -> "Callable[[], str | None]":
     than making every run of `name` append to one file.
     """
 
-    def resolve() -> str | None:
+    def get_archive_name() -> str | None:
         session = get_current_tool_session()
         return f"subagent-{session}-{name}" if session else None
 
-    return resolve
+    return get_archive_name
 
 
 def _has_fallback_configuration(definition: SubAgentDefinition) -> bool:
