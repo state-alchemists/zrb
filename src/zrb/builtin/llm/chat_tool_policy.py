@@ -108,11 +108,9 @@ def approve_if_path_inside_skill_or_plugin_dir(args: dict[str, Any]) -> bool:
     from zrb.llm.capabilities.skill.manager import skill_manager
 
     abs_path = os.path.abspath(os.path.expanduser(str(path)))
-    # Resolved skill search directories (builtin + home + project + extras)
     for search_dir in skill_manager.search_dirs:
         if is_path_inside_parent(abs_path, str(search_dir)):
             return True
-    # Explicit plugin directories (both env-var and programmatically set)
     if is_path_inside_any_parent(abs_path, list(CFG.LLM_PLUGIN_DIRS)):
         return True
     return False

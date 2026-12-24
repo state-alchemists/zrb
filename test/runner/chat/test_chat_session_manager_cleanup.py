@@ -391,9 +391,10 @@ class TestSessionRetention:
 
     @pytest.mark.asyncio
     async def test_an_unread_output_queue_keeps_only_the_newest_chunks(self):
-        from zrb.runner.chat import chat_session_manager as module
+        from zrb.runner.chat import chat_session as module
+        from zrb.runner.chat.chat_session_manager import ChatSessionManager
 
-        manager = module.ChatSessionManager()
+        manager = ChatSessionManager()
         session = await manager.create_session(session_id="unread")
         total = module.OUTPUT_QUEUE_MAXSIZE + 5
 
@@ -405,9 +406,10 @@ class TestSessionRetention:
 
     @pytest.mark.asyncio
     async def test_a_full_input_queue_refuses_more_input(self):
-        from zrb.runner.chat import chat_session_manager as module
+        from zrb.runner.chat import chat_session as module
+        from zrb.runner.chat.chat_session_manager import ChatSessionManager
 
-        manager = module.ChatSessionManager()
+        manager = ChatSessionManager()
         await manager.create_session(session_id="flooded")
         for _ in range(module.INPUT_QUEUE_MAXSIZE):
             await manager.send_input("flooded", "msg")

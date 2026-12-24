@@ -77,15 +77,7 @@ def tighten_once(
     if _has_marker(directory):
         return
     try:
-        if owned_entries is None:
-            _narrow_tree(directory)
-        else:
-            owns_entry = (
-                owned_entries
-                if callable(owned_entries)
-                else frozenset(owned_entries).__contains__
-            )
-            _narrow_owned_entries(directory, owns_entry)
+        _narrow_directory(directory, owned_entries)
         _write_marker(directory)
     except OSError as e:
         # A partial pass leaves no marker, so the next call tries again. The
@@ -219,6 +211,21 @@ def _has_marker(directory: str) -> bool:
     if not stat.S_ISREG(info.st_mode):
         return False
     return info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == FILE_MODE
+
+
+def _narrow_directory(
+    directory: str,
+    owned_entries: "Collection[str] | Callable[[str], bool] | None",
+) -> None:
+    if owned_entries is None:
+        _narrow_tree(directory)
+        return
+    owns_entry = (
+        owned_entries
+        if callable(owned_entries)
+        else frozenset(owned_entries).__contains__
+    )
+    _narrow_owned_entries(directory, owns_entry)
 
 
 def _narrow_tree(directory: str) -> None:

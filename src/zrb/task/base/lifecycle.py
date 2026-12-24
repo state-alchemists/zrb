@@ -16,6 +16,10 @@ if TYPE_CHECKING:
     from zrb.task.base.context import BaseTaskContext
 
 
+# Grace period a cancelled leftover task gets before the run reports it.
+_CLEANUP_GRACE_PERIOD = 1.0
+
+
 class BaseTaskLifecycle:
     """Drives a `BaseTask` run from process entry to session termination."""
 
@@ -181,10 +185,6 @@ class BaseTaskLifecycle:
         except RuntimeError as cleanup_exc:
             if ctx is not None:
                 ctx.log_warning(f"Error during task cleanup: {cleanup_exc}")
-
-
-# Grace period a cancelled leftover task gets before the run reports it.
-_CLEANUP_GRACE_PERIOD = 1.0
 
 
 async def _wait_state_log_interval(wakeup: asyncio.Event | None) -> None:

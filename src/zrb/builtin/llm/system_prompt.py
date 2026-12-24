@@ -21,6 +21,7 @@ from typing import cast
 
 from zrb.builtin.group import llm_group
 from zrb.context.any_context import AnyContext
+from zrb.dot_dict.dot_dict import DotDict
 from zrb.input.str_input import StrInput
 from zrb.task.make_task import make_task
 
@@ -47,70 +48,70 @@ def system_prompt(ctx: AnyContext) -> None:
     )
 
     # The chat task's own manager, not a fresh one: an init script that appends a
-    # prompt to it (`llm_chat.prompt_manager.append_prompt(...)`) is part of what
-    # a turn sends, and a manager built here would miss it.
+    # prompt to it is part of what a turn sends.
     manager = llm_chat.prompt_manager
-    # Resolved the way a chat resolves it — `resolve_model` runs the configured
-    # renderer and getter hooks — because the profile section and the
-    # model-specific system context follow the resolved model, not the name typed
-    # on the command line. It is the chat task's manager, so the model goes back
-    # afterwards: a chat in the same process must not inherit this inspection's.
+    # The profile section and model-specific system context follow the resolved
+    # model, so it is resolved the way a chat resolves it (`--model`, else the
+    # task's own model, else the configured default) and put back afterwards: a
+    # chat in the same process must not inherit it.
     previous_model = manager.model
-    # `--model` if given, else the chat task's own model attribute — the field a
-    # chat run resolves, which a deployment may have pinned. Only when that is
-    # empty too does the configured default answer.
     manager.model = resolve_model(ctx, ctx.input.model or llm_chat.model)
     try:
-        prompt = resolve_system_prompt(_inspection_context(ctx), manager)
+        prompt = resolve_system_prompt(
+            cast(AnyContext, _InspectionContext(ctx)), manager
+        )
     finally:
         manager.model = previous_model
     sys.stdout.write(prompt if prompt.endswith("\n") else f"{prompt}\n")
     sys.stdout.flush()
 
 
-def _inspection_context(ctx: AnyContext) -> AnyContext:
+class _InspectionInput:
+    """Reads and attribute lookups behave like the real input; unknowns read empty."""
+
+    def __init__(self, source: DotDict):
+        self._source = source
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._source, name, "")
+
+    def __getitem__(self, key: str) -> object:
+        try:
+            return self._source[key]
+        except (KeyError, IndexError, TypeError):
+            return ""
+
+    def get(self, key: str, default: object = "") -> object:
+        try:
+            return self[key]
+        except (KeyError, IndexError, TypeError):
+            return default
+
+    def __iter__(self):
+        return iter(self._keys())
+
+    def __contains__(self, key: object) -> bool:
+        return key in self._keys()
+
+    def __len__(self) -> int:
+        return len(self._keys())
+
+    def _keys(self) -> list[object]:
+        return list(getattr(self._source, "keys", list)())
+
+
+class _InspectionContext:
     """The live context with an `input` that answers any name with an empty string.
 
     A middleware appended to the chat manager may read the turn's inputs
     (`ctx.input.message`). There is no turn here, so such a read answers empty
-    instead of raising `AttributeError` and taking the command down. Everything
-    else — `log`, `print`, `env` — is the task's own context, unchanged.
+    instead of raising `AttributeError`. Everything else is the task's own
+    context, unchanged.
     """
 
-    class InspectionInput:
-        """Reads and attribute lookups behave like the real input; unknowns read empty."""
+    def __init__(self, ctx: AnyContext):
+        self._ctx = ctx
+        self.input = _InspectionInput(ctx.input)
 
-        def __getattr__(self, name: str) -> object:
-            return getattr(ctx.input, name, "")
-
-        def __getitem__(self, key: str) -> object:
-            try:
-                return ctx.input[key]
-            except (KeyError, IndexError, TypeError):
-                return ""
-
-        def get(self, key: str, default: object = "") -> object:
-            try:
-                return self[key]
-            except (KeyError, IndexError, TypeError):
-                return default
-
-        def __iter__(self):
-            return iter(self._keys())
-
-        def __contains__(self, key: object) -> bool:
-            return key in self._keys()
-
-        def __len__(self) -> int:
-            return len(self._keys())
-
-        def _keys(self) -> list[object]:
-            return list(getattr(ctx.input, "keys", list)())
-
-    class InspectionContext:
-        input = InspectionInput()
-
-        def __getattr__(self, name: str) -> object:
-            return getattr(ctx, name)
-
-    return cast(AnyContext, InspectionContext())
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._ctx, name)

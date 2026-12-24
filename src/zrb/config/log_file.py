@@ -18,16 +18,11 @@ _FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 _DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
-class _LogFileHandler(logging.handlers.RotatingFileHandler):
-    """The handler this module adds; its type is how a second call recognizes it."""
-
-
 def install_file_log_handler(logger: logging.Logger | None = None) -> None:
     """Write logs to `CFG.LOGGING_FILE` as well, when one is configured.
 
     Asking twice adds nothing, so a CLI that configures logging twice does not
-    write every line twice. The file's
-    directory is created when missing.
+    write every line twice. The file's directory is created when missing.
 
     A file that cannot be opened is reported and left alone rather than
     raised: a chat that cannot log is still a chat that runs.
@@ -54,6 +49,10 @@ def has_file_log_handler(logger: logging.Logger | None = None) -> bool:
     """Whether *logger* — `CFG.LOGGER` left out — is writing a log file."""
     target = CFG.LOGGER if logger is None else logger
     return _file_handler(target) is not None
+
+
+class _LogFileHandler(logging.handlers.RotatingFileHandler):
+    """The handler this module adds; its type is how a second call recognizes it."""
 
 
 def _lower_root_log_level(logger: logging.Logger, terminal_level: int) -> None:

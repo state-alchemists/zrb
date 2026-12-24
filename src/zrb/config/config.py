@@ -59,10 +59,8 @@ from zrb.config.mixins.web import WebMixin
 from zrb.config.retired import RETIRED_SETTINGS
 from zrb.util.string.suggestion import suggest_name
 
-# How alike a set variable must be to a setting's name to be called a typo of
-# it: `BARGEIN` for `BARGE_IN` scores 0.99, `MAX_TOKEN_PER_MINUTE` for
-# `LLM_MAX_TOKEN_PER_MINUTE` 0.92, while a project's own `USE_BORG_*` under
-# `ENV_PREFIX` scores 0.6 against its nearest setting.
+# Similarity a set variable needs to count as a typo of a setting's name; a
+# project's own variables under `ENV_PREFIX` must stay below it.
 _TYPO_CUTOFF = 0.85
 
 

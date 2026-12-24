@@ -8,6 +8,10 @@ word boundary scores better. Ranking candidates by the score is the caller's.
 import os
 import re
 
+_BOUNDARY_BONUS = 20.0
+_SUBSEQUENCE_PENALTY = 10.0
+_SEPARATORS = {os.path.sep, "/", "_", "-", ".", " "}
+
 
 def fuzzy_match(text: str, pattern: str) -> tuple[bool, float]:
     """
@@ -25,48 +29,42 @@ def fuzzy_match(text: str, pattern: str) -> tuple[bool, float]:
         - matched: True if the pattern matches the text.
         - score: A float representing the match quality (lower is better).
     """
+    tokens = _split_pattern(pattern)
+    if not tokens:
+        return True, 0.0
     text_cmp = text.lower()
-    tokens = [
+    last_pos = 0
+    score = 0.0
+    for token in tokens:
+        token_match = _score_token(text_cmp, token, last_pos)
+        if token_match is None:
+            return False, 0.0
+        token_score, last_pos = token_match
+        score += token_score
+    # Tie-breaker: prefer shorter text
+    return True, score + 0.01 * len(text)
+
+
+def _split_pattern(pattern: str) -> list[str]:
+    return [
         t.lower()
         for t in re.split(rf"[{re.escape(os.path.sep)}/\s]+", pattern.strip())
         if t
     ]
-    if not tokens:
-        return True, 0.0
 
-    last_pos = 0
-    score = 0.0
 
-    BOUNDARY_BONUS = 20.0
-    SUBSEQUENCE_PENALTY = 10.0
-    SEPARATORS = {os.path.sep, "/", "_", "-", ".", " "}
-
-    for token in tokens:
-        idx = text_cmp.find(token, last_pos)
-
-        if idx != -1:
-            is_boundary = (idx == 0) or (text_cmp[idx - 1] in SEPARATORS)
-
-            token_score = float(idx)
-
-            if is_boundary:
-                token_score -= BOUNDARY_BONUS
-
-            score += token_score
-            last_pos = idx + len(token)
-        else:
-            res = _find_subsequence_range(text_cmp, token, last_pos)
-            if res is None:
-                return False, 0.0
-
-            pos, end_pos = res
-
-            score += float(pos) + SUBSEQUENCE_PENALTY + (0.1 * len(token))
-            last_pos = end_pos
-
-    # Tie-breaker: prefer shorter text
-    score += 0.01 * len(text)
-    return True, score
+def _score_token(text_cmp: str, token: str, last_pos: int) -> tuple[float, int] | None:
+    """The token's score and the position after it, or `None` if it is absent."""
+    idx = text_cmp.find(token, last_pos)
+    if idx != -1:
+        is_boundary = idx == 0 or text_cmp[idx - 1] in _SEPARATORS
+        token_score = float(idx) - (_BOUNDARY_BONUS if is_boundary else 0.0)
+        return token_score, idx + len(token)
+    subsequence_range = _find_subsequence_range(text_cmp, token, last_pos)
+    if subsequence_range is None:
+        return None
+    pos, end_pos = subsequence_range
+    return float(pos) + _SUBSEQUENCE_PENALTY + (0.1 * len(token)), end_pos
 
 
 def _find_subsequence_range(

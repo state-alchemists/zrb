@@ -41,20 +41,13 @@ async def run_command(
     get a short grace to drain and are then dropped. Whatever the child wrote
     past that grace is reported as not fully captured.
     """
-    actual_print_method = print_method if print_method is not None else print
-    if max_display_line is None:
-        max_display_line = max(max_output_line, max_error_line)
+    print_output = print_method if print_method is not None else print
     cmd_process = await spawn_process(cmd, cwd, env_map, is_interactive)
     if register_pid_method is not None:
         register_pid_method(cmd_process.pid)
-    if cmd_process.stdout is None or cmd_process.stderr is None:
-        raise RuntimeError(
-            "the command started without the pipes its output is read from"
-        )
-    output = CommandOutput(
-        cmd_process.stdout,
-        cmd_process.stderr,
-        actual_print_method,
+    output = _create_output(
+        cmd_process,
+        print_output,
         max_output_line,
         max_error_line,
         max_display_line,
@@ -65,19 +58,41 @@ async def run_command(
             # waits for every holder of them, so a background child held the
             # run open until the timeout killed the child the task left running.
             return_code = await wait_for_exit_and_drain(
-                cmd_process, output.reader, reporter=actual_print_method
+                cmd_process, output.reader, reporter=print_output
             )
         output.report_loss()
-        return (
-            CmdResult(
-                output.get_stdout(),
-                output.get_stderr(),
-                display=output.get_display(),
-            ),
-            return_code,
-        )
+        return _to_result(output), return_code
     except (KeyboardInterrupt, asyncio.CancelledError, asyncio.TimeoutError):
-        await terminate_on_cancel(cmd_process, is_interactive, actual_print_method)
+        await terminate_on_cancel(cmd_process, is_interactive, print_output)
         raise
     finally:
         await release_process(cmd_process, [output.reader])
+
+
+def _create_output(
+    cmd_process: asyncio.subprocess.Process,
+    print_output: Callable[..., None],
+    max_output_line: int,
+    max_error_line: int,
+    max_display_line: int | None,
+) -> CommandOutput:
+    if cmd_process.stdout is None or cmd_process.stderr is None:
+        raise RuntimeError(
+            "the command started without the pipes its output is read from"
+        )
+    if max_display_line is None:
+        max_display_line = max(max_output_line, max_error_line)
+    return CommandOutput(
+        cmd_process.stdout,
+        cmd_process.stderr,
+        print_output,
+        max_output_line,
+        max_error_line,
+        max_display_line,
+    )
+
+
+def _to_result(output: CommandOutput) -> CmdResult:
+    return CmdResult(
+        output.get_stdout(), output.get_stderr(), display=output.get_display()
+    )

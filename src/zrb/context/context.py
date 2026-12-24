@@ -163,25 +163,9 @@ class Context(AnyContext):
             self.shared_print(message, sep=sep, end=end, file=file, flush=flush)
             self.append_to_shared_log(remove_style(f"{message}{end}"))
             return
-        color = self._color
-        icon = self._icon
-        if self.session is None:
-            max_name_length = len(self._task_name) + len(icon)
-        else:
-            max_name_length = max(
-                len(name) + len(icon) for name in self.session.task_names
-            )
-        styled_task_name = f"{icon} {self._task_name}"
-        padded_styled_task_name = styled_task_name.rjust(max_name_length + 1)
-        if self._attempt == 0:
-            attempt_status = "".ljust(5)
-        else:
-            attempt_status = f"{self._attempt}/{self._max_attempt}".ljust(5)
-        now = datetime.datetime.now()
-        formatted_time = now.strftime("%y%m%d %H:%M:%S.%f")[:19] + " "
-        prefix = f"{formatted_time}{attempt_status} {padded_styled_task_name} ⬤ "
+        prefix = self._create_line_prefix()
         self.append_to_shared_log(remove_style(f"{prefix} {message}{end}"))
-        stylized_prefix = stylize(prefix, color=color)
+        stylized_prefix = stylize(prefix, color=self._color)
         self.shared_print(
             f"{stylized_prefix} {message}", sep=sep, end=end, file=file, flush=flush
         )
@@ -308,3 +292,21 @@ class Context(AnyContext):
             message = sep.join([f"{value}" for value in values])
             stylized_message = style_fn(f"[{label}] {message}")
             self.print(stylized_message, sep=sep, end=end, file=file, flush=flush)
+
+    def _create_line_prefix(self) -> str:
+        icon = self._icon
+        if self.session is None:
+            max_name_length = len(self._task_name) + len(icon)
+        else:
+            max_name_length = max(
+                len(name) + len(icon) for name in self.session.task_names
+            )
+        styled_task_name = f"{icon} {self._task_name}"
+        padded_styled_task_name = styled_task_name.rjust(max_name_length + 1)
+        if self._attempt == 0:
+            attempt_status = "".ljust(5)
+        else:
+            attempt_status = f"{self._attempt}/{self._max_attempt}".ljust(5)
+        now = datetime.datetime.now()
+        formatted_time = now.strftime("%y%m%d %H:%M:%S.%f")[:19] + " "
+        return f"{formatted_time}{attempt_status} {padded_styled_task_name} ⬤ "

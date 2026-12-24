@@ -19,17 +19,6 @@ from importlib.abc import Loader
 from types import ModuleType
 from typing import cast
 
-_error_printer: Callable[[str], None] = lambda message: print(
-    message, file=sys.stderr, flush=True
-)
-
-
-def register_load_error_printer(printer: Callable[[str], None]) -> None:
-    """Register how load failures are reported; called by `zrb.context.any_context`."""
-    global _error_printer
-    _error_printer = printer
-
-
 # A loaded file's declarations need a stable `__module__` for pickle, typing and
 # `inspect`, but its bare stem must not answer later imports. The identity below
 # is the name those declarations carry instead: unique, and kept in `sys.modules`
@@ -49,6 +38,16 @@ _NOT_USER_DIRS = tuple(
         sys.exec_prefix,
     }
 )
+
+_error_printer: Callable[[str], None] = lambda message: print(
+    message, file=sys.stderr, flush=True
+)
+
+
+def register_load_error_printer(printer: Callable[[str], None]) -> None:
+    """Register how load failures are reported; called by `zrb.context.any_context`."""
+    global _error_printer
+    _error_printer = printer
 
 
 def get_user_frames(

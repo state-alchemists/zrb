@@ -10,7 +10,7 @@ import logging
 import os
 import signal
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from types import ModuleType
 from typing import Any
 
@@ -35,10 +35,11 @@ from zrb.util.load import (
     load_module_with_result,
 )
 
-# `import zrb` does not import `zrb.builtin` (see `zrb/__init__.py`), so the
-# entry point does, above. The snapshot runs once the built-ins exist and before
-# `serve_cli` loads any init source: a task an earlier run registered on the
-# process-wide `cli` tree must not be frozen as a built-in.
+SourceLoader = Callable[[], tuple[ModuleType | None, Exception | None]]
+
+# Runs once the built-ins exist and before any init source loads: a task an
+# earlier run registered on the process-wide `cli` tree must not be frozen as a
+# built-in.
 snapshot_builtin_task_ids(cli)
 
 
@@ -58,49 +59,12 @@ def serve_cli():
     _configure_logging()
     stop_signals = _register_sigterm_handler()
     try:
-        loaded_cleanly = True
-        loaded_sources: list[tuple[str, ModuleType]] = []
         builtin_task_ids = get_builtin_task_ids()
         # `cli` outlives `serve_cli`.
         reset_task_replacements(cli)
-        for init_module in CFG.INIT_MODULES:
-            CFG.LOGGER.info(f"Loading {init_module}")
-            loaded_cleanly &= _has_loaded_module(
-                f"init module {init_module}",
-                lambda m=init_module: load_module_with_result(m),
-                loaded_sources,
-            )
-        zrb_init_path_list = get_init_path_list()
-        for init_script in CFG.INIT_SCRIPTS:
-            abs_init_script = os.path.abspath(os.path.expanduser(init_script))
-            if abs_init_script not in zrb_init_path_list:
-                CFG.LOGGER.info(f"Loading {abs_init_script}")
-                loaded_cleanly &= _has_loaded_module(
-                    f"init script {abs_init_script}",
-                    lambda p=abs_init_script: load_file_with_result(p),
-                    loaded_sources,
-                )
-        for zrb_init_path in zrb_init_path_list:
-            CFG.LOGGER.info(f"Loading {zrb_init_path}")
-            loaded_cleanly &= _has_loaded_module(
-                f"{zrb_init_path}",
-                lambda p=zrb_init_path: load_file_with_result(p),
-                loaded_sources,
-            )
-        # Apply the configuration once more now that every source has loaded:
-        # a `zrb_init.py` that sets `LOGGING_LEVEL` or `LOGGING_FILE` must win
-        # over the defaults the first pass used for startup warnings.
+        loaded_sources, loaded_cleanly = _load_init_sources()
         _configure_logging()
-        # Checked after every source so one run reports every failure.
-        if not loaded_cleanly and CFG.INIT_STRICT:
-            print(
-                stylize_error(
-                    f"Aborting: an init source failed and {CFG.ENV_PREFIX}"
-                    "_INIT_STRICT is on."
-                ),
-                file=sys.stderr,
-            )
-            sys.exit(1)
+        _abort_if_strict_load_failed(loaded_cleanly)
         _warn_mistyped_env_keys()
         _warn_task_diagnostics(loaded_sources, builtin_task_ids)
         cli.run(sys.argv[1:])
@@ -117,6 +81,54 @@ def serve_cli():
         sys.exit(1)
     except Exception as e:
         _handle_uncaught(e)
+
+
+def _load_init_sources() -> tuple[list[tuple[str, ModuleType]], bool]:
+    loaded_sources: list[tuple[str, ModuleType]] = []
+    loaded_cleanly = True
+    for label, load in _iter_init_loaders():
+        loaded_cleanly &= _has_loaded_module(label, load, loaded_sources)
+    return loaded_sources, loaded_cleanly
+
+
+def _iter_init_loaders() -> Iterator[tuple[str, SourceLoader]]:
+    """Yield each init source's label and loader, in load order.
+
+    Lazy on purpose: an init module may change `INIT_SCRIPTS` or the working
+    directory before the later sources are listed.
+    """
+    for init_module in CFG.INIT_MODULES:
+        CFG.LOGGER.info(f"Loading {init_module}")
+        yield (
+            f"init module {init_module}",
+            lambda m=init_module: load_module_with_result(m),
+        )
+    zrb_init_path_list = get_init_path_list()
+    for init_script in CFG.INIT_SCRIPTS:
+        abs_init_script = os.path.abspath(os.path.expanduser(init_script))
+        if abs_init_script not in zrb_init_path_list:
+            CFG.LOGGER.info(f"Loading {abs_init_script}")
+            yield (
+                f"init script {abs_init_script}",
+                lambda p=abs_init_script: load_file_with_result(p),
+            )
+    for zrb_init_path in zrb_init_path_list:
+        CFG.LOGGER.info(f"Loading {zrb_init_path}")
+        yield zrb_init_path, lambda p=zrb_init_path: load_file_with_result(p)
+
+
+def _abort_if_strict_load_failed(loaded_cleanly: bool) -> None:
+    """Exit after every source loaded, so one run reports every failure."""
+    if loaded_cleanly or not CFG.INIT_STRICT:
+        return
+    print(
+        stylize_error(
+            f"Aborting: an init source failed and {CFG.ENV_PREFIX}"
+            "_INIT_STRICT is on."
+        ),
+        file=sys.stderr,
+    )
+    sys.exit(1)
 
 
 def _register_sigterm_handler() -> list[int]:
@@ -141,7 +153,7 @@ def _register_sigterm_handler() -> list[int]:
 
 def _has_loaded_module(
     label: str,
-    load: Callable[[], tuple[ModuleType | None, Exception | None]],
+    load: SourceLoader,
     loaded_sources: list[tuple[str, ModuleType]],
 ) -> bool:
     """Load one init module/script, or report the failure and move on.

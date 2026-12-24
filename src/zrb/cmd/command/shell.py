@@ -6,6 +6,23 @@ import shutil
 from zrb.config.config import CFG
 from zrb.config.helper import get_shell_name, get_windows_posix_shell
 
+_ZSH_PRELUDE = "setopt NO_NOMATCH NO_EQUALS"
+
+_SHELL_FLAGS = {
+    "node": "-e",
+    "ruby": "-e",
+    "php": "-r",
+    "pwsh": "-Command",
+    "powershell": "-Command",
+    "cmd": "/c",
+}
+
+# The redirect fails quietly where /proc does not exist (macOS); `exec` keeps
+# the pid, so the process group the caller kills is still this one.
+_YIELD_TO_PARENT = (
+    '{ echo 1000 > /proc/self/oom_score_adj; } 2>/dev/null; exec nice -n 10 "$@"'
+)
+
 
 def resolve_shell(shell: str = "") -> tuple[str, str]:
     """Resolve a shell name (empty means ``CFG.SHELL``) into ``(shell, flag)``.
@@ -55,21 +72,3 @@ def create_yielding_argv(argv: list[str]) -> list[str]:
     if os.name == "nt" or not all(shutil.which(p) for p in ("sh", "nice", argv[0])):
         return argv
     return ["sh", "-c", _YIELD_TO_PARENT, "sh", *argv]
-
-
-_ZSH_PRELUDE = "setopt NO_NOMATCH NO_EQUALS"
-
-_SHELL_FLAGS = {
-    "node": "-e",
-    "ruby": "-e",
-    "php": "-r",
-    "pwsh": "-Command",
-    "powershell": "-Command",
-    "cmd": "/c",
-}
-
-# The redirect fails quietly where /proc does not exist (macOS); `exec` keeps
-# the pid, so the process group the caller kills is still this one.
-_YIELD_TO_PARENT = (
-    '{ echo 1000 > /proc/self/oom_score_adj; } 2>/dev/null; exec nice -n 10 "$@"'
-)
