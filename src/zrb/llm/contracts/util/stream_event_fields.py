@@ -9,7 +9,7 @@ from zrb.llm.contracts.util.tool_args import (
 )
 
 if TYPE_CHECKING:
-    from zrb.llm.contracts.types import AgentStreamEvent, ToolCallEvent
+    from zrb.llm.contracts.types import AgentStreamEvent, RunUsage, ToolCallEvent
 
 
 def get_event_part_args(
@@ -51,7 +51,7 @@ def last_request_usage(result: Any) -> Any:
     return None
 
 
-def format_usage_line(usage: Any) -> str:
+def format_usage_line(usage: "RunUsage") -> str:
     """The one-line summary of a run's `RunUsage` the transcript ends with."""
     return " ".join(
         [

@@ -12,7 +12,7 @@ which would spend the whole budget on one screenshot."""
 _ATTACHMENT_STAND_IN = " the" * ATTACHMENT_TOKEN_ESTIMATE
 
 
-def flatten_content(content: Any, skip_instructions: bool = False) -> str:
+def flatten_content(content: object, skip_instructions: bool = False) -> str:
     """Flatten arbitrary message content into a string for token counting."""
     if isinstance(content, str):
         return content
