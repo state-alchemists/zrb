@@ -117,46 +117,21 @@ async def execute_llm_task_turn(
     effective_message, effective_attachments = task.get_effective_prompt(
         ctx, user_message, user_attachments, message_history
     )
-
-    async def checkpoint(snapshot: list[ModelMessage]) -> None:
-        history_manager.update(conversation_name, snapshot)
-        await asyncio.to_thread(
-            history_manager.save, conversation_name, write_backup=False
-        )
-
-    try:
-        output, new_history = await _run_configured_agent(
-            ctx=ctx,
-            config=config,
-            agent=agent,
-            effective_message=effective_message,
-            message_history=message_history,
-            effective_attachments=effective_attachments,
-            system_prompt=system_prompt,
-            live_context=live_context,
-            checkpoint_fn=checkpoint,
-            conversation_name=conversation_name,
-            run_agent_fn=run_agent_fn,
-        )
-    except asyncio.CancelledError as ce:
-        task.save_cancelled_history(
-            history_manager,
-            conversation_name,
-            message_history,
-            user_message,
-            partial_run=getattr(ce, "zrb_partial_run", None),
-        )
-        raise
-    except Exception as e:
-        task.handle_run_error(
-            ctx,
-            history_manager,
-            conversation_name,
-            e,
-            partial_run=getattr(e, "zrb_partial_run", None),
-        )
-        raise e
-
+    output, new_history = await _run_agent_guarding_history(
+        task=task,
+        ctx=ctx,
+        config=config,
+        agent=agent,
+        history_manager=history_manager,
+        conversation_name=conversation_name,
+        message_history=message_history,
+        user_message=user_message,
+        effective_message=effective_message,
+        effective_attachments=effective_attachments,
+        system_prompt=system_prompt,
+        live_context=live_context,
+        run_agent_fn=run_agent_fn,
+    )
     history_manager.update(conversation_name, new_history)
     await asyncio.to_thread(history_manager.save, conversation_name)
     ctx.log_debug(f"All messages: {new_history}")
@@ -246,6 +221,64 @@ def create_task_agent(
         yolo=should_skip_approval,
         resolve_model=False,
     )
+
+
+async def _run_agent_guarding_history(
+    *,
+    task: LLMTask,
+    ctx: AnyContext,
+    config: LLMExecutionConfig,
+    agent: object,
+    history_manager: AnyHistoryManager,
+    conversation_name: str,
+    message_history: list[ModelMessage],
+    user_message: str,
+    effective_message: str,
+    effective_attachments: list[UserContent] | None,
+    system_prompt: str,
+    live_context: str,
+    run_agent_fn: Callable[..., Awaitable[tuple[object, list[ModelMessage]]]],
+) -> tuple[object, list[ModelMessage]]:
+    """Run the agent, checkpointing history as it goes and saving it on failure."""
+
+    async def checkpoint(snapshot: list[ModelMessage]) -> None:
+        history_manager.update(conversation_name, snapshot)
+        await asyncio.to_thread(
+            history_manager.save, conversation_name, write_backup=False
+        )
+
+    try:
+        return await _run_configured_agent(
+            ctx=ctx,
+            config=config,
+            agent=agent,
+            effective_message=effective_message,
+            message_history=message_history,
+            effective_attachments=effective_attachments,
+            system_prompt=system_prompt,
+            live_context=live_context,
+            checkpoint_fn=checkpoint,
+            conversation_name=conversation_name,
+            run_agent_fn=run_agent_fn,
+        )
+    except asyncio.CancelledError as ce:
+        task.save_cancelled_history(
+            history_manager,
+            conversation_name,
+            message_history,
+            user_message,
+            partial_run=getattr(ce, "zrb_partial_run", None),
+        )
+        raise
+    except Exception as e:
+        task.handle_run_error(
+            ctx,
+            history_manager,
+            conversation_name,
+            e,
+            partial_run=getattr(e, "zrb_partial_run", None),
+        )
+        raise e
 
 
 async def _run_configured_agent(
