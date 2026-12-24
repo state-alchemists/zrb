@@ -56,19 +56,6 @@ _STOP_WORDS = frozenset("""
 # A term shorter than this is a letter or a preposition fragment.
 _MIN_TERM_CHARS = 2
 
-# The shortest root worth searching for. Below this the stem of a word is a
-# fragment of it: stripping the ending off `us` leaves one letter, and matching
-# that would put the word inside every surface containing it.
-_MIN_STEM_CHARS = 3
-
-# The endings a word takes without changing the subject it names, longest first
-# so `merging` loses `ing` and not `s`.
-_ENDINGS = ("ing", "ed", "es", "s")
-
-# The endings that take a final `e` with them: `merge` becomes `merging`,
-# `note` becomes `notes`, `file` becomes `files` but keeps its last letter.
-_E_DROPPING_ENDINGS = ("ing", "ed", "es")
-
 
 # What a result says instead of a claim that reads as an instruction. Search is a
 # read path: a hand-edited or synced file can hold text the write path would have
@@ -190,58 +177,13 @@ def suggest(query: str, limit: int = MAX_SUGGESTIONS) -> list[str]:
 
 
 def _word_pattern(word: str) -> re.Pattern[str]:
-    """*word* as a pattern that matches it whole, in the forms it takes.
+    """*word* as a pattern that matches it whole, for reuse across a scoring pass.
 
     Compiling once and searching many times is what lets the ranker hold the same
     rule as the filter below without making a search slower than the turn it
     serves: a store of a thousand facts is a thousand surfaces per term.
-
-    The pattern carries the word's regular endings, because a claim is prose: a
-    prompt that asks about a *merge* has to reach a claim that says *merged*, and
-    an exact match spends the turn on a tense. Irregular forms are not covered —
-    `run` still does not reach `ran` — and `suggest` is what answers for those.
     """
-    return re.compile(rf"(?<![0-9a-z])(?:{_inflected(word)})(?![0-9a-z])")
-
-
-def _inflected(word: str) -> str:
-    """*word*, its regular endings, and the same set for the stem they leave.
-
-    Both directions in one alternation, because a prompt may name the act and a
-    claim the result: `merge` reaches `merged`, and `merging` reaches `merge`.
-
-    A stem that dropped a final `e` gets it back — `merg` alone would reach only
-    its own endings and never the word it was cut from — and the bare stem of a
-    stripped word is not offered, or `notes` would match every claim that says
-    `not`.
-    """
-    forms: set[str] = {word}
-    base = _stem_of(word)
-    if base != word:
-        suffix = word[len(base) :]
-        # `merging`, `merged` and `notes` lost a final e with their ending;
-        # `files` lost only the s, so the stem already is the word.
-        forms.add(f"{base}e" if suffix in _E_DROPPING_ENDINGS else base)
-    for stem in dict.fromkeys((word, base)):
-        forms |= {
-            f"{stem}s",
-            f"{stem}es",
-            f"{stem}d",
-            f"{stem}ed",
-            f"{stem}ing",
-        }
-        if stem.endswith("e"):
-            # `merge` -> `merging`: the final e goes when the ending starts with i.
-            forms.add(f"{stem[:-1]}ing")
-    return "|".join(re.escape(form) for form in sorted(forms, key=len, reverse=True))
-
-
-def _stem_of(word: str) -> str:
-    """*word* with one regular ending removed, or *word* when it carries none."""
-    for ending in _ENDINGS:
-        if word.endswith(ending) and len(word) - len(ending) >= _MIN_STEM_CHARS:
-            return word[: -len(ending)]
-    return word
+    return re.compile(rf"(?<![0-9a-z]){re.escape(word)}(?![0-9a-z])")
 
 
 def _is_word_in(word: str, surface: str) -> bool:
@@ -288,16 +230,14 @@ def _fact_score(
     score = 0
     for word in wanted:
         pattern = patterns[word]
-        # The pattern is the whole rule, with no substring test in front of it:
-        # the pattern carries the forms the word takes, so `word in claim` would
-        # answer for the word alone and drop a claim saying `merged` for a query
-        # asking about `merging`. That pre-check is cheap and wrong, and wrong
-        # wins — it skipped the very match this rule exists to make.
-        if pattern.search(claim):
+        # The substring test is the cheap pre-check: most terms are not in most
+        # claims at all, and only a term that is gets the pattern that decides
+        # whether it was a whole word.
+        if word in claim and pattern.search(claim):
             score += CLAIM_TERM
-        if pattern.search(tags):
+        if word in tags and pattern.search(tags):
             score += TAG_TERM
-        if pattern.search(body):
+        if word in body and pattern.search(body):
             score += BODY_TERM
     return score
 
@@ -341,8 +281,8 @@ def _diary_score(
     claim = entry.claim.lower()
     body = entry.body.lower()
     return sum(
-        (CLAIM_TERM if patterns[word].search(claim) else 0)
-        + (BODY_TERM if patterns[word].search(body) else 0)
+        (CLAIM_TERM if word in claim and patterns[word].search(claim) else 0)
+        + (BODY_TERM if word in body and patterns[word].search(body) else 0)
         for word in wanted
     )
 
@@ -364,7 +304,11 @@ def _log_hits(wanted: list[str]) -> list[Hit]:
     for day in _log_days():
         for line in store.log_lines(day):
             folded = line.lower()
-            score = sum(LOG_TERM for word in wanted if patterns[word].search(folded))
+            score = sum(
+                LOG_TERM
+                for word in wanted
+                if word in folded and patterns[word].search(folded)
+            )
             if not score:
                 continue
             hits.append(

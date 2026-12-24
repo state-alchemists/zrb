@@ -52,26 +52,6 @@ def test_a_term_matches_a_word_and_not_a_slice_of_one():
     assert not search.is_matching_subject("api", unrelated)
 
 
-def test_a_term_reaches_the_form_the_claim_was_written_in():
-    """A claim is prose, so the tense a prompt uses is rarely the one it stored.
-
-    Asking about a *merge* has to reach a claim that says *merged*, or the cue
-    spends the turn on a tense. The word boundary still holds: a shorter word
-    does not reach the longer one that contains it.
-    """
-    hit = search.Hit(
-        kind="fact",
-        id="release-merge",
-        claim="The release merged after the macOS job went green.",
-        path="facts/release-merge.md",
-        updated="2026-12-24T10:00:00",
-        score=1,
-    )
-    assert search.is_matching_subject("when did the merge land", hit)
-    assert search.is_matching_subject("what is merging", hit)
-    assert not search.is_matching_subject("merger", hit)
-
-
 def test_the_ranker_matches_a_word_and_not_a_slice_of_one(store_dir):
     """Scoring holds the same rule the filter does.
 
