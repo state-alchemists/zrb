@@ -112,7 +112,7 @@ class LSPServer(LSPServerOperations):
             # A full stderr pipe would block a verbose server and stall requests.
             self._stderr_task = asyncio.create_task(self._drain_stderr())
 
-            await self._initialize()
+            await self._has_initialized()
 
             zrb_print(
                 f"  ✓ LSP server '{self.config.name}' started for {self.root_path}",
@@ -150,7 +150,7 @@ class LSPServer(LSPServerOperations):
         return LSPProtocol.create_text_document_identifier(path)["uri"]
 
     async def _stop_after_failed_start(self) -> None:
-        # _initialize() may fail after spawn; don't leak the process.
+        # _has_initialized() may fail after spawn; don't leak the process.
         if self.process is None:
             return
         try:
@@ -215,7 +215,7 @@ class LSPServer(LSPServerOperations):
             except OSError as e:
                 CFG.LOGGER.debug(f"LSP writer close failed: {e}")
 
-    async def _initialize(self) -> bool:
+    async def _has_initialized(self) -> bool:
         """Send initialize request to the server."""
         params = JSONRPCMessage.create_request(
             "initialize",

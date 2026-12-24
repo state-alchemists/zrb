@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable
+from typing import TYPE_CHECKING
 
 from zrb.llm.capabilities.snapshot.command import SnapshotError
 from zrb.llm.capabilities.snapshot.git_plumbing import parse_index_entries
@@ -17,11 +18,13 @@ from zrb.llm.capabilities.snapshot.restore import (
 )
 from zrb.llm.capabilities.snapshot.store_index import (
     DirectoryIndexer,
-    IndexedStore,
     operation_index,
 )
 from zrb.llm.capabilities.snapshot.store_snapshot import Snapshot
 from zrb.llm.capabilities.snapshot.store_tree import TreeEditor
+
+if TYPE_CHECKING:
+    from zrb.llm.capabilities.snapshot.store import SnapshotStore
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +34,7 @@ class TreeRestorer:
 
     def __init__(
         self,
-        store: IndexedStore,
+        store: SnapshotStore,
         indexer: DirectoryIndexer,
         trees: TreeEditor,
         ignore_dirs: frozenset[str],

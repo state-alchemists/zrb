@@ -70,7 +70,7 @@ class HookManagerExecution:
 
         def _ensure_loaded(self) -> None: ...
 
-        def _try_spawn_background_hook(
+        def _has_spawned_background_hook(
             self, hook: HookCallable, context: HookContext
         ) -> bool: ...
 
@@ -218,7 +218,7 @@ class HookManagerExecution:
             return False
         if not evaluate_matchers(config.matchers, context):
             return True
-        return self._try_spawn_background_hook(hook, context)
+        return self._has_spawned_background_hook(hook, context)
 
     def _report_hook_state(self, name: str, running: bool) -> None:
         """Tell the run's observer a hook started (*running*) or finished.

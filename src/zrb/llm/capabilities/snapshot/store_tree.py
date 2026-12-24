@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import TYPE_CHECKING
 
 from zrb.llm.capabilities.snapshot.git_plumbing import parse_tree_paths
-from zrb.llm.capabilities.snapshot.store_index import IndexedStore, operation_index
+from zrb.llm.capabilities.snapshot.store_index import operation_index
+
+if TYPE_CHECKING:
+    from zrb.llm.capabilities.snapshot.store import SnapshotStore
 
 
 class TreeEditor:
     """Reads trees of *store* and writes new ones derived from them."""
 
-    def __init__(self, store: IndexedStore):
+    def __init__(self, store: SnapshotStore):
         self._store = store
 
     def write_tree(self, index: str, deadline: float | None) -> str:

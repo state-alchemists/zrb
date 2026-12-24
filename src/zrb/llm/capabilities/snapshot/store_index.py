@@ -11,7 +11,7 @@ import subprocess
 import uuid
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
-from typing import Protocol
+from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.snapshot.command import SnapshotError, get_git_output
@@ -22,40 +22,10 @@ from zrb.llm.capabilities.snapshot.git_plumbing import (
 )
 from zrb.llm.capabilities.snapshot.listing import Listing, list_snapshot_paths
 
+if TYPE_CHECKING:
+    from zrb.llm.capabilities.snapshot.store import SnapshotStore
+
 logger = logging.getLogger(__name__)
-
-
-class IndexedStore(Protocol):
-    """What the indexer asks of the store whose index it fills."""
-
-    @property
-    def git_dir(self) -> str: ...
-
-    @property
-    def work_tree(self) -> str: ...
-
-    @property
-    def index(self) -> str: ...
-
-    def ensure(self, deadline: float | None = None) -> None: ...
-
-    def git(
-        self,
-        args: list[str],
-        index: str | None = None,
-        stdin: str | None = None,
-        deadline: float | None = None,
-        errors: str = "surrogateescape",
-    ) -> str: ...
-
-    def run_git(
-        self,
-        args: list[str],
-        index: str | None = None,
-        stdin: str | None = None,
-        deadline: float | None = None,
-        errors: str = "surrogateescape",
-    ) -> subprocess.CompletedProcess[str]: ...
 
 
 @contextmanager
@@ -87,7 +57,7 @@ class DirectoryIndexer:
 
     def __init__(
         self,
-        store: IndexedStore,
+        store: SnapshotStore,
         ignore_dirs: frozenset[str],
         exclude_paths: list[str],
         borrow_objects: bool,

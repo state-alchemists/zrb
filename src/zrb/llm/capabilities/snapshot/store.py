@@ -93,7 +93,7 @@ class SnapshotStore:
         # Absolute: git runs with the work tree as its cwd.
         self._git_dir = plain_path(os.path.realpath(git_dir))
         self._workdir = plain_path(os.path.realpath(workdir))
-        if _holds_workdir(self._git_dir, self._workdir):
+        if _is_workdir_inside_git_dir(self._git_dir, self._workdir):
             # Deleting the store would delete the work tree with it.
             raise ValueError(
                 f"A snapshot store cannot hold its own work tree: {self._git_dir}"
@@ -415,7 +415,7 @@ class SnapshotStore:
         return argv, env
 
 
-def _holds_workdir(git_dir: str, workdir: str) -> bool:
+def _is_workdir_inside_git_dir(git_dir: str, workdir: str) -> bool:
     try:
         return os.path.commonpath([git_dir, workdir]) == git_dir
     except ValueError:  # another drive on Windows

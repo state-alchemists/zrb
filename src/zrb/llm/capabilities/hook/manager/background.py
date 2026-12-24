@@ -78,7 +78,7 @@ class HookManagerBackground:
         # The semaphore is bound to its loop; a later session builds its own.
         self._bg_semaphore = None
 
-    def _try_spawn_background_hook(
+    def _has_spawned_background_hook(
         self, hook: HookCallable, context: HookContext
     ) -> bool:
         """Spawn *hook* as a background task; return False without a running loop."""

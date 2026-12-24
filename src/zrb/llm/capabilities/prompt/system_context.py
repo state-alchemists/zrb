@@ -94,7 +94,7 @@ def system_context(
     return next_handler(ctx, f"{current_prompt}\n\n{context_block}")
 
 
-def _render_context_lines(model: "Any") -> list[str]:
+def _render_context_lines(model: object) -> list[str]:
     cwd = os.getcwd()
     home = os.path.expanduser("~")
 
