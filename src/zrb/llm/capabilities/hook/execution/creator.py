@@ -73,54 +73,9 @@ def create_command_hook(
         stdin_payload = encode_stdin_payload(context)
         hook_cwd = resolve_hook_cwd(config, context)
         try:
-            process = await run_detached(
-                lambda: subprocess.Popen(
-                    config.command,
-                    shell=True,
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    cwd=hook_cwd,
-                    env=env,
-                    start_new_session=True,
-                ),
-                name="zrb-hook-spawn",
-                on_orphan=abandon_spawned_process,
-            )
-            hook_pgid = read_process_group(process)
-            try:
-                stdout, stderr = await asyncio.wait_for(
-                    run_detached(
-                        lambda: read_hook_output(process, stdin_payload),
-                        name="zrb-hook-io",
-                    ),
-                    timeout=timeout,
-                )
-            except asyncio.TimeoutError:
-                kill_process_tree(process, hook_pgid)
-                await run_detached(
-                    lambda: reap_killed_process(process, hook_pgid),
-                    name="zrb-hook-reap",
-                )
-                logger.warning(
-                    f"Command hook timed out after {timeout}s and was killed: "
-                    f"{config.command[:60]}"
-                )
-                return HookResult(
-                    success=False,
-                    output=f"Command hook timed out after {timeout}s",
-                )
-            except asyncio.CancelledError:
-                kill_and_reap_off_loop(process, hook_pgid)
-                raise
-            process.wait()
-            return interpret_exit(
-                exit_code=process.returncode,
-                output=stdout.decode("utf-8", errors="replace").strip(),
-                stderr_output=stderr.decode("utf-8", errors="replace").strip(),
-                context=context,
-                command=config.command,
-                log=logger,
+            process = await _spawn_hook_process(config.command, hook_cwd, env)
+            return await _collect_command_result(
+                process, config, context, stdin_payload, timeout
             )
         except Exception as e:
             logger.error(f"Error executing command hook: {e}")
@@ -163,16 +118,9 @@ async def run_llm_hook(
             logger.error(f"No LLM model configured for {kind} hook")
             return HookResult(success=False, output="No LLM model configured")
 
-        escaping = find_read_boundary_escape(tools, read_paths)
-        if escaping is not None:
-            message = (
-                f"'{escaping}' reaches past this hook's read boundary: a command, "
-                "a delegate, or a tool that declares no capability reads what the "
-                "allow-list does not cover. Drop it, or drop `read_paths` and let "
-                "the deployment's sandbox decide."
-            )
-            logger.error(f"Refusing {kind} hook: {message}")
-            return HookResult(success=False, output=message)
+        refusal = _refuse_read_boundary_escape(kind, tools, read_paths)
+        if refusal is not None:
+            return refusal
 
         resolved_model = resolve_configured_model(model_name)
         capabilities, user_prompt, system_prompt, fork_error = prepare_fork_capability(
@@ -198,26 +146,108 @@ async def run_llm_hook(
         started_at, result = await _execute_scoped_hook_agent(
             agent, user_prompt, read_paths, hook_name
         )
-
-        output_text, shaped = parse_hook_output(result.output)
-        record_agent_usage(
-            result,
-            component=COMPONENT_HOOK,
-            hook=hook_name,
-            duration_ms=get_elapsed_ms(started_at),
-        )
-        record_standalone_requests(
-            result, REASON_HOOK, component=COMPONENT_HOOK, hook=hook_name
-        )
-        return HookResult(
-            success=True,
-            output=output_text,
-            modifications=shaped,
-            tool_calls=count_tool_calls(result),
-        )
+        return _create_llm_hook_result(result, started_at, hook_name)
     except Exception as e:
         logger.error(f"Error executing {kind} hook: {e}", exc_info=True)
         return HookResult(success=False, output=str(e))
+
+
+def _refuse_read_boundary_escape(
+    kind: str, tools: list | None, read_paths: tuple[str, ...]
+) -> HookResult | None:
+    escaping = find_read_boundary_escape(tools, read_paths)
+    if escaping is None:
+        return None
+    message = (
+        f"'{escaping}' reaches past this hook's read boundary: a command, "
+        "a delegate, or a tool that declares no capability reads what the "
+        "allow-list does not cover. Drop it, or drop `read_paths` and let "
+        "the deployment's sandbox decide."
+    )
+    logger.error(f"Refusing {kind} hook: {message}")
+    return HookResult(success=False, output=message)
+
+
+def _create_llm_hook_result(result, started_at: float, hook_name: str) -> HookResult:
+    output_text, shaped = parse_hook_output(result.output)
+    record_agent_usage(
+        result,
+        component=COMPONENT_HOOK,
+        hook=hook_name,
+        duration_ms=get_elapsed_ms(started_at),
+    )
+    record_standalone_requests(
+        result, REASON_HOOK, component=COMPONENT_HOOK, hook=hook_name
+    )
+    return HookResult(
+        success=True,
+        output=output_text,
+        modifications=shaped,
+        tool_calls=count_tool_calls(result),
+    )
+
+
+async def _spawn_hook_process(
+    command: str, hook_cwd: str | None, env: dict[str, str]
+) -> subprocess.Popen:
+    return await run_detached(
+        lambda: subprocess.Popen(
+            command,
+            shell=True,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=hook_cwd,
+            env=env,
+            start_new_session=True,
+        ),
+        name="zrb-hook-spawn",
+        on_orphan=abandon_spawned_process,
+    )
+
+
+async def _collect_command_result(
+    process: subprocess.Popen,
+    config: CommandHookConfig,
+    context: HookContext,
+    stdin_payload: bytes,
+    timeout: float | None,
+) -> HookResult:
+    hook_pgid = read_process_group(process)
+    try:
+        stdout, stderr = await asyncio.wait_for(
+            run_detached(
+                lambda: read_hook_output(process, stdin_payload),
+                name="zrb-hook-io",
+            ),
+            timeout=timeout,
+        )
+    except asyncio.TimeoutError:
+        kill_process_tree(process, hook_pgid)
+        await run_detached(
+            lambda: reap_killed_process(process, hook_pgid),
+            name="zrb-hook-reap",
+        )
+        logger.warning(
+            f"Command hook timed out after {timeout}s and was killed: "
+            f"{config.command[:60]}"
+        )
+        return HookResult(
+            success=False,
+            output=f"Command hook timed out after {timeout}s",
+        )
+    except asyncio.CancelledError:
+        kill_and_reap_off_loop(process, hook_pgid)
+        raise
+    process.wait()
+    return interpret_exit(
+        exit_code=process.returncode,
+        output=stdout.decode("utf-8", errors="replace").strip(),
+        stderr_output=stderr.decode("utf-8", errors="replace").strip(),
+        context=context,
+        command=config.command,
+        log=logger,
+    )
 
 
 async def _execute_scoped_hook_agent(
