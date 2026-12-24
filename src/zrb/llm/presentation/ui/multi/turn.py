@@ -14,7 +14,10 @@ from zrb.llm.presentation.ui.base.queue_delivery import (
     send_queued_messages_now,
 )
 from zrb.llm.presentation.ui.multi.fanout import MultiUIFanout
-from zrb.llm.presentation.ui.turn_hooks import get_turn_hook_manager
+from zrb.llm.presentation.ui.turn_hooks import (
+    create_cancel_stop_payload,
+    get_turn_hook_manager,
+)
 
 
 class MultiUITurnControl(MultiUIFanout):
@@ -47,11 +50,11 @@ class MultiUITurnControl(MultiUIFanout):
         main_ui = self.main_ui
         stop = get_turn_hook_manager(self._llm_task).execute_hooks(
             HookEvent.STOP,
-            {
-                "reason": reason,
-                "session": main_ui.conversation_session_name if main_ui else "",
-                **({"turn_cancelled": True} if first_announcement else {}),
-            },
+            create_cancel_stop_payload(
+                reason,
+                main_ui.conversation_session_name if main_ui else "",
+                first_announcement,
+            ),
         )
         task = asyncio.get_running_loop().create_task(stop)
         self.background_tasks.add(task)

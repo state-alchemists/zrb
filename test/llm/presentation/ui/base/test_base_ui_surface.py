@@ -2,6 +2,7 @@
 part delegators forward."""
 
 import asyncio
+from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -258,6 +259,10 @@ def test_cancel_current_turn_cancels_the_running_turn_and_fires_stop(surface_ui)
     assert event.value == "Stop"
     # `turn_cancelled` is what tells the memory hooks that no completed
     # transcript exists: the reviewer stays out and only the log line is written.
+    # `turn_ended_at` is taken at the cut, so the surface ledger can tell the
+    # cancelled turn from the next prompt's recall when the hook lands late.
+    ended_at = data.pop("turn_ended_at")
+    assert datetime.fromisoformat(ended_at).tzinfo is not None
     assert data == {"reason": "barge_in", "session": "s1", "turn_cancelled": True}
 
 

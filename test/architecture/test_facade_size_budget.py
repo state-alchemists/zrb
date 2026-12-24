@@ -28,7 +28,7 @@ SRC = REPO_ROOT / "src" / "zrb"
 # exactly, with no headroom, because slack silently absorbs the next few
 # additions, which is the drift this file exists to make visible.
 FACADE_BUDGETS = {
-    "llm/presentation/ui/base/ui.py": 828,
+    "llm/presentation/ui/base/ui.py": 827,
     "llm/presentation/ui/default/ui.py": 688,
     "llm/orchestration/task/chat/task.py": 463,
     "llm/orchestration/task/llm_task.py": 507,

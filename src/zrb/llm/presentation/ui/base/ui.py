@@ -71,7 +71,10 @@ from zrb.llm.presentation.ui.fallback.echo_broadcast import broadcast_echo
 from zrb.llm.presentation.ui.fallback.resolution import create_combined_ui
 from zrb.llm.presentation.ui.fallback.state_defaults import UIStateDefaultsMixin
 from zrb.llm.presentation.ui.turn_execution import run_turn
-from zrb.llm.presentation.ui.turn_hooks import get_turn_hook_manager
+from zrb.llm.presentation.ui.turn_hooks import (
+    create_cancel_stop_payload,
+    get_turn_hook_manager,
+)
 from zrb.task.any_task import AnyTask
 from zrb.util.string.name import get_random_name
 from zrb.xcom.xcom import Xcom
@@ -431,13 +434,9 @@ class BaseUI(
         self._announced_cancel_task = running
         self.execute_hook(
             HookEvent.STOP,
-            {
-                "reason": reason,
-                "session": self.conversation_session_name,
-                # No completed transcript exists, so the reviewer stays out and a
-                # log-only hook writes the event line.
-                **({"turn_cancelled": True} if first_announcement else {}),
-            },
+            create_cancel_stop_payload(
+                reason, self.conversation_session_name, first_announcement
+            ),
         )
 
     async def confirm_tool_execution(

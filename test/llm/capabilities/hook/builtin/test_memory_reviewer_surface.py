@@ -82,3 +82,23 @@ async def test_a_late_boundary_leaves_the_next_prompts_recall_alone(store_dir):
         _completed("staging-port, as recalled.", turn_ended_at=later)
     )
     assert surface.summarize().cited == 2
+
+
+@pytest.mark.asyncio
+async def test_a_late_cancel_leaves_the_next_prompts_recall_alone(store_dir):
+    """The cancel's Stop carries the moment of the cut, as a completed turn's does."""
+    cut = datetime.now().astimezone()
+    surface.record_surfaced(
+        ["deploy-api"], surface.SOURCE_RECALL, at=cut - timedelta(seconds=5)
+    )
+    surface.record_surfaced(
+        ["staging-port"], surface.SOURCE_RECALL, at=cut + timedelta(seconds=1)
+    )
+    await create_interrupt_log_hook()(
+        _context({"turn_cancelled": True, "turn_ended_at": cut.isoformat()}, "")
+    )
+    later = (cut + timedelta(seconds=30)).isoformat()
+    await create_completed_log_hook()(
+        _completed("staging-port, as recalled.", turn_ended_at=later)
+    )
+    assert surface.summarize().cited == 1
