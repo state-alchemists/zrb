@@ -7,13 +7,11 @@ from typing import TYPE_CHECKING
 
 from zrb.attr.type import BoolAttr, StrAttr, StrListAttr
 from zrb.context.any_context import AnyContext
-from zrb.llm.capabilities.history_manager.any_history_manager import AnyHistoryManager
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.capabilities.prompt.manager import PromptManager
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.config.ui_config import UIConfig
 from zrb.llm.orchestration.task.shared_getters import create_default_prompt_manager
-from zrb.llm.orchestration.task.surface_mixin import LLMTaskSurfaceMixin
 
 if TYPE_CHECKING:
     from rich.theme import Theme
@@ -26,12 +24,8 @@ if TYPE_CHECKING:
     )
 
 
-class ChatConfigMixin(LLMTaskSurfaceMixin):
-    """Read accessors, and the few validated setters, over a chat task's settings.
-
-    Holds only state `_init_chat_config` and `LLMTaskSurfaceMixin` set, so it
-    reads nothing from the task it is mixed into.
-    """
+class ChatConfigMixin:
+    """Owns the chat task's settings, prompt manager, hook managers and UI config."""
 
     @property
     def prompt_manager(self) -> PromptManager:
@@ -42,7 +36,7 @@ class ChatConfigMixin(LLMTaskSurfaceMixin):
     def prompt_manager(self, value: PromptManager) -> None:
         if not isinstance(value, PromptManager):
             raise TypeError(
-                f"{self._surface_owner_name}.prompt_manager must be a PromptManager, "
+                f"{self._chat_config_owner_name}.prompt_manager must be a PromptManager, "
                 f"got {type(value).__name__}."
             )
         self._prompt_manager = value
@@ -57,26 +51,10 @@ class ChatConfigMixin(LLMTaskSurfaceMixin):
         """Replace the rate/token limiter, or None to use the shared default."""
         if value is not None and not isinstance(value, LLMLimiter):
             raise TypeError(
-                f"{self._surface_owner_name}.llm_limiter must be an LLMLimiter or None, "
+                f"{self._chat_config_owner_name}.llm_limiter must be an LLMLimiter or None, "
                 f"got {type(value).__name__}."
             )
         self._llm_limiter = value
-
-    @property
-    def history_manager(self) -> AnyHistoryManager | None:
-        """The history manager, or None for the default file-backed store."""
-        return self._history_manager
-
-    @history_manager.setter
-    def history_manager(self, value: AnyHistoryManager | None) -> None:
-        """Set the history manager, or None for the default file-backed store."""
-        if value is not None and not isinstance(value, AnyHistoryManager):
-            raise TypeError(
-                f"{self._surface_owner_name}.history_manager must be an AnyHistoryManager or "
-                f"None, got {type(value).__name__}. Subclass "
-                f"zrb.llm.capabilities.history_manager.any_history_manager.AnyHistoryManager."
-            )
-        self._history_manager = value
 
     @property
     def include_default_ui(self) -> bool:
@@ -98,7 +76,7 @@ class ChatConfigMixin(LLMTaskSurfaceMixin):
         """Replace the hook manager, or None to go back to "fresh per run"."""
         if value is not None and not isinstance(value, HookManager):
             raise TypeError(
-                f"{self._surface_owner_name}.hook_manager must be a HookManager or None, "
+                f"{self._chat_config_owner_name}.hook_manager must be a HookManager or None, "
                 f"got {type(value).__name__}."
             )
         self._hook_manager = value
@@ -131,7 +109,7 @@ class ChatConfigMixin(LLMTaskSurfaceMixin):
         """Replace the pre-session callable, or None to run nothing."""
         if value is not None and not callable(value):
             raise TypeError(
-                f"{self._surface_owner_name}.before_session must be callable or None, "
+                f"{self._chat_config_owner_name}.before_session must be callable or None, "
                 f"got {type(value).__name__}."
             )
         self._before_session = value
@@ -182,11 +160,6 @@ class ChatConfigMixin(LLMTaskSurfaceMixin):
         return self._capabilities
 
     @property
-    def conversation_name(self) -> "StrAttr | None":
-        """The raw `conversation_name` attribute."""
-        return self._conversation_name
-
-    @property
     def model(self):
         """The raw `model` attribute."""
         return self._model
@@ -208,7 +181,7 @@ class ChatConfigMixin(LLMTaskSurfaceMixin):
         """Replace the UI config wholesale."""
         if not isinstance(value, UIConfig):
             raise TypeError(
-                f"{self._surface_owner_name}.ui_config must be a UIConfig, "
+                f"{self._chat_config_owner_name}.ui_config must be a UIConfig, "
                 f"got {type(value).__name__}."
             )
         self._ui_config = value
@@ -229,6 +202,7 @@ class ChatConfigMixin(LLMTaskSurfaceMixin):
     def _init_chat_config(
         self,
         *,
+        owner_name: str,
         system_prompt: "Callable[[AnyContext], str | None] | str | None",
         prompt_manager: "PromptManager | None",
         active_skills: "StrListAttr | None",
@@ -247,6 +221,7 @@ class ChatConfigMixin(LLMTaskSurfaceMixin):
         enable_rewind: "bool | None",
         snapshot_dir: "StrAttr | None",
     ) -> None:
+        self._chat_config_owner_name = owner_name
         self._system_prompt = system_prompt
         self._active_skills = active_skills
         self._prompt_manager = (

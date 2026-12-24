@@ -40,6 +40,7 @@ from zrb.llm.orchestration.task.chat.teardown import (
     settle_background_hooks,
 )
 from zrb.llm.orchestration.task.shared_getters import set_default_retry_if
+from zrb.llm.orchestration.task.surface_mixin import LLMTaskSurfaceMixin, remove_first
 from zrb.task.base.base_task import BaseTask
 from zrb.task.base.params import BaseTaskParams
 
@@ -67,7 +68,7 @@ if TYPE_CHECKING:
     from zrb.llm.presentation.ui.any_ui import AnyUI
 
 
-class LLMChatTask(ChatConfigMixin, ChatCollectionsMixin, BaseTask):
+class LLMChatTask(ChatConfigMixin, ChatCollectionsMixin, LLMTaskSurfaceMixin, BaseTask):
 
     def __init__(
         self,
@@ -260,6 +261,7 @@ class LLMChatTask(ChatConfigMixin, ChatCollectionsMixin, BaseTask):
             argument_formatters=argument_formatters,
         )
         self._init_chat_config(
+            owner_name=self.name,
             system_prompt=system_prompt,
             prompt_manager=prompt_manager,
             active_skills=active_skills,
@@ -280,6 +282,143 @@ class LLMChatTask(ChatConfigMixin, ChatCollectionsMixin, BaseTask):
         )
         self._running = ChatRunning(self)
         self._execution = ChatExecution(self)
+
+    def append_ui(self, ui: "AnyUI") -> None:
+        """Append a UI, keeping those already attached."""
+        self._uis.append(ui)
+
+    def prepend_ui(self, ui: "AnyUI") -> None:
+        """Attach *ui* ahead of those already attached."""
+        self._uis.insert(0, ui)
+
+    def set_uis(self, uis: "list[AnyUI]") -> None:
+        """Replace every attached UI wholesale."""
+        self._uis = list(uis)
+
+    def remove_ui(self, ui: "AnyUI") -> None:
+        """Detach *ui*. A no-op if it is not attached."""
+        remove_first(self._uis, ui)
+
+    def append_toolset(self, *toolset: "AbstractToolset[None]") -> None:
+        """Add pydantic-ai toolsets whose tools the agent may call."""
+        self._toolsets += list(toolset)
+
+    def prepend_toolset(self, *toolset: "AbstractToolset[None]") -> None:
+        """Add toolsets ahead of those already registered."""
+        self._toolsets[0:0] = toolset
+
+    def set_toolsets(self, toolsets: "list[AbstractToolset[None]]") -> None:
+        """Replace the toolset list wholesale."""
+        self._toolsets = list(toolsets)
+
+    def remove_toolset(self, toolset: "AbstractToolset[None]") -> None:
+        """Drop *toolset*. A no-op if it is not registered."""
+        remove_first(self._toolsets, toolset)
+
+    def append_toolset_factory(
+        self, *factory: "Callable[[AnyContext], AbstractToolset[None]]"
+    ) -> None:
+        """Add factories building toolsets per run, from the task context."""
+        self._toolset_factories += list(factory)
+
+    def prepend_toolset_factory(
+        self, *factory: "Callable[[AnyContext], AbstractToolset[None]]"
+    ) -> None:
+        """Add toolset factories ahead of those already registered."""
+        self._toolset_factories[0:0] = factory
+
+    def set_toolset_factories(
+        self, factories: "list[Callable[[AnyContext], AbstractToolset[None]]]"
+    ) -> None:
+        """Replace the toolset-factory list wholesale."""
+        self._toolset_factories = list(factories)
+
+    def remove_toolset_factory(
+        self, factory: "Callable[[AnyContext], AbstractToolset[None]]"
+    ) -> None:
+        """Drop *factory*. A no-op if it is not registered."""
+        remove_first(self._toolset_factories, factory)
+
+    def append_tool(self, *tool: "Tool | ToolFuncEither") -> None:
+        """Add tools the agent may call."""
+        self._tools += list(tool)
+
+    def prepend_tool(self, *tool: "Tool | ToolFuncEither") -> None:
+        """Add tools ahead of those already registered."""
+        self._tools[0:0] = tool
+
+    def set_tools(self, tools: "list[Tool | ToolFuncEither]") -> None:
+        """Replace the tool list wholesale."""
+        self._tools = list(tools)
+
+    def remove_tool(self, tool: "Tool | ToolFuncEither") -> None:
+        """Drop *tool*. A no-op if it is not registered."""
+        remove_first(self._tools, tool)
+
+    def append_tool_factory(
+        self,
+        *factory: "Callable[[AnyContext], Tool | ToolFuncEither | list[Tool | ToolFuncEither]]",
+    ) -> None:
+        """Add factories building tools per run, from the task context."""
+        self._tool_factories += list(factory)
+
+    def prepend_tool_factory(
+        self,
+        *factory: "Callable[[AnyContext], Tool | ToolFuncEither | list[Tool | ToolFuncEither]]",
+    ) -> None:
+        """Add tool factories ahead of those already registered."""
+        self._tool_factories[0:0] = factory
+
+    def set_tool_factories(
+        self,
+        factories: "list[Callable[[AnyContext], Tool | ToolFuncEither | list[Tool | ToolFuncEither]]]",
+    ) -> None:
+        """Replace the tool-factory list wholesale."""
+        self._tool_factories = list(factories)
+
+    def remove_tool_factory(
+        self,
+        factory: "Callable[[AnyContext], Tool | ToolFuncEither | list[Tool | ToolFuncEither]]",
+    ) -> None:
+        """Drop *factory*. A no-op if it is not registered."""
+        remove_first(self._tool_factories, factory)
+
+    def append_history_processor(self, *processor: "HistoryProcessor") -> None:
+        """Add processors that rewrite conversation history before each request."""
+        self._history_processors += list(processor)
+
+    def prepend_history_processor(self, *processor: "HistoryProcessor") -> None:
+        """Add processors ahead of those already registered."""
+        self._history_processors[0:0] = processor
+
+    def set_history_processors(self, processors: "list[HistoryProcessor]") -> None:
+        """Replace the history-processor list wholesale."""
+        self._history_processors = list(processors)
+
+    def remove_history_processor(self, processor: "HistoryProcessor") -> None:
+        """Drop *processor*. A no-op if it is not registered."""
+        remove_first(self._history_processors, processor)
+
+    @property
+    def history_manager(self) -> AnyHistoryManager | None:
+        """The history manager, or None for the default file-backed store."""
+        return self._history_manager
+
+    @history_manager.setter
+    def history_manager(self, value: AnyHistoryManager | None) -> None:
+        """Set the history manager, or None for the default file-backed store."""
+        if value is not None and not isinstance(value, AnyHistoryManager):
+            raise TypeError(
+                f"{self.name}.history_manager must be an AnyHistoryManager or "
+                f"None, got {type(value).__name__}. Subclass "
+                f"zrb.llm.capabilities.history_manager.any_history_manager.AnyHistoryManager."
+            )
+        self._history_manager = value
+
+    @property
+    def conversation_name(self) -> "StrAttr | None":
+        """The raw `conversation_name` attribute."""
+        return self._conversation_name
 
     async def run_non_interactive_session(
         self, **kwargs: Unpack["SessionRunArgs"]

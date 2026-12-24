@@ -24,6 +24,7 @@ import asyncio
 import logging
 import os
 from collections.abc import AsyncIterable, Callable
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from zrb.context.any_context import AnyContext
@@ -44,6 +45,7 @@ from zrb.llm.contracts.shared.input_source import (
     KEYBOARD_INPUT,
     InputProvenance,
 )
+from zrb.llm.contracts.util.spoken import shown_text
 from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand
 from zrb.llm.presentation.ui.any_ui import AnyUI
 from zrb.llm.presentation.ui.any_ui.display import AnyUIDisplay
@@ -768,6 +770,16 @@ class BaseUI(
 
     async def stream_btw_response(self, llm_task: LLMTask, question: str) -> None:
         await self._base_commands.stream_btw_response(llm_task, question)
+
+    def end_side_question(self, answer: str, request: object | None = None) -> None:
+        """[OPTIONAL] Show the answer. Default: render it into the transcript."""
+        timestamp = datetime.now().strftime("%H:%M")
+        self.append_to_output(f"\n🤖 {timestamp} >>\n")
+        self.append_to_output("\n")
+        # A side answer is a screen: history is not involved, and the markers
+        # belong to the ear alone. It is run prose, so it takes the column the
+        # run's lines stream at.
+        self.display.append_answer(shown_text(answer))
 
     def handle_custom_command(self, text: str) -> bool:
         return self._exec.handle_custom_command(text)

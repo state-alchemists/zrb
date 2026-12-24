@@ -1,9 +1,4 @@
-"""Collections `LLMChatTask` owns: UIs, tools, hooks, policies, triggers and commands.
-
-Each collection has a read accessor and `append_`/`prepend_`/`set_`/`remove_`
-mutators. The tool, toolset, history-processor and UI lists come from
-`LLMTaskSurfaceMixin`; the rest are seeded here.
-"""
+"""Collections only `LLMChatTask` owns, each with an accessor and its mutators."""
 
 from __future__ import annotations
 
@@ -21,13 +16,11 @@ from zrb.llm.capabilities.tool_call import (
     write_file_formatter,
 )
 from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand
-from zrb.llm.orchestration.task.surface_mixin import LLMTaskSurfaceMixin, remove_first
+from zrb.llm.orchestration.task.surface_mixin import remove_first
 
 if TYPE_CHECKING:
     from zrb.llm.capabilities.approval.any_approval_channel import AnyApprovalChannel
     from zrb.llm.contracts.types import AbstractCapability  # noqa: F401
-    from zrb.llm.contracts.types import AbstractToolset, Tool, ToolFuncEither
-    from zrb.llm.engine.agent.common import HistoryProcessor
     from zrb.llm.presentation.ui.any_ui import AnyUI
 
 #: Builds pydantic-ai capabilities for one run from the task context; an
@@ -37,28 +30,8 @@ CapabilityFactory = Callable[
 ]
 
 
-class ChatCollectionsMixin(LLMTaskSurfaceMixin):
-    """The collections of an `LLMChatTask`, with their accessors and mutators.
-
-    Holds only state `_init_chat_collections` and `LLMTaskSurfaceMixin` set, so
-    it reads nothing from the task it is mixed into.
-    """
-
-    def append_ui(self, ui: "AnyUI") -> None:
-        """Append a UI, keeping those already attached."""
-        self._uis.append(ui)
-
-    def prepend_ui(self, ui: "AnyUI") -> None:
-        """Attach *ui* ahead of those already attached."""
-        self._uis.insert(0, ui)
-
-    def set_uis(self, uis: "list[AnyUI]") -> None:
-        """Replace every attached UI wholesale."""
-        self._uis = list(uis)
-
-    def remove_ui(self, ui: "AnyUI") -> None:
-        """Detach *ui*. A no-op if it is not attached."""
-        remove_first(self._uis, ui)
+class ChatCollectionsMixin:
+    """Owns the UI-factory, approval-channel, hook, capability, policy, trigger and command lists."""
 
     def append_ui_factory(self, factory: "Callable[..., AnyUI]") -> None:
         """Append a factory building a UI once the run's context is known."""
@@ -84,90 +57,6 @@ class ChatCollectionsMixin(LLMTaskSurfaceMixin):
         """Drop *channel*. A no-op if it is not registered."""
         remove_first(self._approval_channels, channel)
 
-    def append_toolset(self, *toolset: "AbstractToolset[None]") -> None:
-        """Add pydantic-ai toolsets whose tools the agent may call."""
-        self._toolsets += list(toolset)
-
-    def prepend_toolset(self, *toolset: "AbstractToolset[None]") -> None:
-        """Add toolsets ahead of those already registered."""
-        self._toolsets[0:0] = toolset
-
-    def set_toolsets(self, toolsets: "list[AbstractToolset[None]]") -> None:
-        """Replace the toolset list wholesale."""
-        self._toolsets = list(toolsets)
-
-    def remove_toolset(self, toolset: "AbstractToolset[None]") -> None:
-        """Drop *toolset*. A no-op if it is not registered."""
-        remove_first(self._toolsets, toolset)
-
-    def append_toolset_factory(
-        self, *factory: "Callable[[AnyContext], AbstractToolset[None]]"
-    ) -> None:
-        """Add factories building toolsets per run, from the task context."""
-        self._toolset_factories += list(factory)
-
-    def prepend_toolset_factory(
-        self, *factory: "Callable[[AnyContext], AbstractToolset[None]]"
-    ) -> None:
-        """Add toolset factories ahead of those already registered."""
-        self._toolset_factories[0:0] = factory
-
-    def set_toolset_factories(
-        self, factories: "list[Callable[[AnyContext], AbstractToolset[None]]]"
-    ) -> None:
-        """Replace the toolset-factory list wholesale."""
-        self._toolset_factories = list(factories)
-
-    def remove_toolset_factory(
-        self, factory: "Callable[[AnyContext], AbstractToolset[None]]"
-    ) -> None:
-        """Drop *factory*. A no-op if it is not registered."""
-        remove_first(self._toolset_factories, factory)
-
-    def append_tool(self, *tool: "Tool | ToolFuncEither") -> None:
-        """Add tools the agent may call."""
-        self._tools += list(tool)
-
-    def prepend_tool(self, *tool: "Tool | ToolFuncEither") -> None:
-        """Add tools ahead of those already registered."""
-        self._tools[0:0] = tool
-
-    def set_tools(self, tools: "list[Tool | ToolFuncEither]") -> None:
-        """Replace the tool list wholesale."""
-        self._tools = list(tools)
-
-    def remove_tool(self, tool: "Tool | ToolFuncEither") -> None:
-        """Drop *tool*. A no-op if it is not registered."""
-        remove_first(self._tools, tool)
-
-    def append_tool_factory(
-        self,
-        *factory: "Callable[[AnyContext], Tool | ToolFuncEither | list[Tool | ToolFuncEither]]",
-    ) -> None:
-        """Add factories building tools per run, from the task context."""
-        self._tool_factories += list(factory)
-
-    def prepend_tool_factory(
-        self,
-        *factory: "Callable[[AnyContext], Tool | ToolFuncEither | list[Tool | ToolFuncEither]]",
-    ) -> None:
-        """Add tool factories ahead of those already registered."""
-        self._tool_factories[0:0] = factory
-
-    def set_tool_factories(
-        self,
-        factories: "list[Callable[[AnyContext], Tool | ToolFuncEither | list[Tool | ToolFuncEither]]]",
-    ) -> None:
-        """Replace the tool-factory list wholesale."""
-        self._tool_factories = list(factories)
-
-    def remove_tool_factory(
-        self,
-        factory: "Callable[[AnyContext], Tool | ToolFuncEither | list[Tool | ToolFuncEither]]",
-    ) -> None:
-        """Drop *factory*. A no-op if it is not registered."""
-        remove_first(self._tool_factories, factory)
-
     def append_hook_factory(self, *factory: Callable[[HookManager], None]) -> None:
         """Add factories registering hooks on this task's hook manager."""
         self._hook_factories += list(factory)
@@ -185,22 +74,6 @@ class ChatCollectionsMixin(LLMTaskSurfaceMixin):
     def remove_hook_factory(self, factory: Callable[[HookManager], None]) -> None:
         """Drop *factory*. A no-op if it is not registered."""
         remove_first(self._hook_factories, factory)
-
-    def append_history_processor(self, *processor: "HistoryProcessor") -> None:
-        """Add processors that rewrite conversation history before each request."""
-        self._history_processors += list(processor)
-
-    def prepend_history_processor(self, *processor: "HistoryProcessor") -> None:
-        """Add processors ahead of those already registered."""
-        self._history_processors[0:0] = processor
-
-    def set_history_processors(self, processors: "list[HistoryProcessor]") -> None:
-        """Replace the history-processor list wholesale."""
-        self._history_processors = list(processors)
-
-    def remove_history_processor(self, processor: "HistoryProcessor") -> None:
-        """Drop *processor*. A no-op if it is not registered."""
-        remove_first(self._history_processors, processor)
 
     def append_response_handler(self, *handler: ResponseHandler) -> None:
         """Add handlers after those already registered."""

@@ -9,26 +9,13 @@ somewhere other than the transcript.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, TextIO
+from typing import Any, TextIO
 
-from zrb.llm.contracts.util.spoken import shown_text
 from zrb.util.cli.style import stylize_muted
-
-if TYPE_CHECKING:
-    from zrb.llm.presentation.ui.any_ui.display import AnyUIDisplay
 
 
 class UIBackendHooksMixin:
-    """Defaults for the members a backend replaces; `BaseUI` inherits them.
-
-    Holds no state. Besides its own members it reads one thing, the `display`
-    accessor every `AnyUI` provides, so any `AnyUI` can mix it in.
-    """
-
-    if TYPE_CHECKING:
-
-        @property
-        def display(self) -> AnyUIDisplay: ...
+    """Defaults for the members a backend replaces; owns no state."""
 
     def append_to_output(
         self,
@@ -204,16 +191,6 @@ class UIBackendHooksMixin:
             stylize_muted("  (side question — not saved to history)\n")
         )
         return object()
-
-    def end_side_question(self, answer: str, request: object | None = None) -> None:
-        """[OPTIONAL] Show the answer. Default: render it into the transcript."""
-        timestamp = datetime.now().strftime("%H:%M")
-        self.append_to_output(f"\n🤖 {timestamp} >>\n")
-        self.append_to_output("\n")
-        # A side answer is a screen: history is not involved, and the markers
-        # belong to the ear alone. It is run prose, so it takes the column the
-        # run's lines stream at.
-        self.display.append_answer(shown_text(answer))
 
     def fail_side_question(self, message: str, request: object | None = None) -> None:
         """[OPTIONAL] Report a side question that could not be answered."""
