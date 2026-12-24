@@ -102,15 +102,12 @@ async def list_available_servers() -> dict:
     tools fail for a language.
     """
     servers = lsp_manager.list_available_servers()
-    language_support = {}
-    for name, path in servers.items():
-
+    language_support: dict[str, list[str]] = {}
+    for name in servers:
         config = lsp_server_configs.get(name)
         if config:
             for lang in config.language_ids:
-                if lang not in language_support:
-                    language_support[lang] = []
-                language_support[lang].append(name)
+                language_support.setdefault(lang, []).append(name)
 
     return {
         "servers": servers,

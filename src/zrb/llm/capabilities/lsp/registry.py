@@ -5,7 +5,7 @@ import shutil
 from pathlib import Path
 
 from zrb.llm.capabilities.lsp.builtin_servers import LSP_SERVER_CONFIGS
-from zrb.llm.capabilities.lsp.path_probe import _names_on_path
+from zrb.llm.capabilities.lsp.path_probe import find_names_on_path
 from zrb.llm.capabilities.lsp.server_config import LSPServerConfig
 
 
@@ -57,24 +57,7 @@ class LSPServerConfigRegistry:
         or ``register()``.
         """
         if self._detected is None:
-            configs = self.all()
-            candidates = _names_on_path(
-                {
-                    config.command[0]
-                    for config in configs.values()
-                    if not os.path.dirname(config.command[0])
-                }
-            )
-            available = {}
-            for name, config in configs.items():
-                cmd = config.command[0]
-                # A path-qualified command is outside any $PATH listing.
-                if not os.path.dirname(cmd) and os.path.normcase(cmd) not in candidates:
-                    continue
-                path = shutil.which(cmd)
-                if path:
-                    available[name] = path
-            self._detected = available
+            self._detected = self._probe_installed_servers()
         # Copy so a caller's mutation cannot corrupt the cache.
         return dict(self._detected)
 
@@ -105,6 +88,26 @@ class LSPServerConfigRegistry:
             if ext in config.file_extensions:
                 return config.language_id_for(file_path)
         return None
+
+    def _probe_installed_servers(self) -> dict[str, str]:
+        configs = self.all()
+        candidates = find_names_on_path(
+            {
+                config.command[0]
+                for config in configs.values()
+                if not os.path.dirname(config.command[0])
+            }
+        )
+        available = {}
+        for name, config in configs.items():
+            cmd = config.command[0]
+            # A path-qualified command is outside any $PATH listing.
+            if not os.path.dirname(cmd) and os.path.normcase(cmd) not in candidates:
+                continue
+            path = shutil.which(cmd)
+            if path:
+                available[name] = path
+        return available
 
 
 lsp_server_configs = LSPServerConfigRegistry()
