@@ -401,14 +401,37 @@ def test_a_claim_recalled_before_the_block_stays_shown(store_dir):
     assert "staging-ssh-port" in shown_claim_ids()
 
 
-def test_a_compaction_keeps_what_the_cue_showed(store_dir):
-    """`render_carried_context` re-renders the block; it must not reset the ledger."""
+def test_a_compaction_lets_a_claim_lost_with_it_be_offered_again(store_dir):
+    """The messages that carried the cue are gone, so the claim is news again.
+
+    `shown` is what the reader still holds. A compaction replaces the messages
+    that held it, and a ledger that never forgot kept every claim the
+    conversation had once seen out of reach for the rest of that conversation.
+    """
     remember("anchor", "An anchor claim.", pin=True)
     remember("staging-ssh-port", "Staging SSH is port 2222.")
     note_claims_shown(["staging-ssh-port"])
     assert render_memory_block() is not None
-    assert live_context.render_carried_context()
     assert "staging-ssh-port" in shown_claim_ids()
+    assert live_context.render_carried_context()
+    assert "staging-ssh-port" not in shown_claim_ids()
+
+
+def test_a_claim_retired_after_a_compaction_is_still_tombstoned(store_dir):
+    """`ever_shown` survives the reset, or the forget goes unsaid.
+
+    The session was answering from the claim. A compaction that dropped it from
+    the ledger without keeping that it was ever given would let it retire in
+    silence, which is the failure the ledger exists to prevent.
+    """
+    remember("anchor", "An anchor claim.", pin=True)
+    remember("staging-ssh-port", "Staging SSH is port 2222.")
+    note_claims_shown(["staging-ssh-port"])
+    assert live_context.render_carried_context()
+    forget("staging-ssh-port", "stale")
+    delta = render_memory_delta()
+    assert delta is not None
+    assert "Forget this claim: Staging SSH is port 2222. [staging-ssh-port]" in delta
 
 
 def test_a_recalled_claim_retired_afterwards_is_tombstoned(store_dir):

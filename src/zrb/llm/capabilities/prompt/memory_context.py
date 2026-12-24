@@ -40,8 +40,16 @@ def is_memory_on() -> bool:
     return bool(CFG.LLM_MEMORY_ENABLED)
 
 
-def render_memory_block() -> str | None:
-    """The injected block, or ``None`` when there is nothing to remember yet."""
+def render_memory_block(for_lost_context: bool = False) -> str | None:
+    """The injected block, or ``None`` when there is nothing to remember yet.
+
+    *for_lost_context* is a compaction or a sub-agent: the messages that carried
+    the last block are gone, so the claims it showed are gone with them and a cue
+    may offer one again. The ledger keeps two lists for that reason: `shown` is
+    what the reader still holds and resets here, `ever_shown` is what it was ever
+    given and does not — a claim retired after the compaction still has to be
+    said out loud, because the session was answering from it.
+    """
     if not is_memory_on():
         return None
     try:
@@ -59,7 +67,7 @@ def render_memory_block() -> str | None:
     today_entry = store.load_diary(today_day, include_retired=False)
     core = render.cut_lines(render.render_core(facts, today_day), core_cap)
     recent = _render_recent(today_day, today_entry)
-    _record_block_baseline(facts, core, today_day, today_entry)
+    _record_block_baseline(facts, core, today_day, today_entry, for_lost_context)
     if not core.strip() and not recent.strip():
         return None
     # The block carries its own address and budget: it tells the model to read
@@ -79,18 +87,21 @@ def render_memory_delta() -> str | None:
         # a restart, or one whose state was never written. It gets the block, which
         # also converts a notes directory the store has not read yet.
         return render_memory_block()
-    known, shown, diary = state
+    known, shown, ever_shown, diary = state
     # Retired included: this is the path that has to be able to report a forget.
     today_entry = store.load_diary(store.today(), include_retired=True)
     try:
         facts = store.load_facts(include_retired=True)
     except OSError:
         return None
-    plan = delta.plan_delta(facts, known, shown, today_entry, diary)
+    # `ever_shown`, not `shown`: a compaction resets what the reader holds, and a
+    # claim retired in the same breath still has to earn its tombstone. The wider
+    # list also keeps a re-delivered core line out of the delta.
+    plan = delta.plan_delta(facts, known, ever_shown, today_entry, diary)
     if not plan.text:
         # Today's entry may still have advanced; keep the baseline current so it
         # is not re-emitted on the next turn.
-        _write_state(known, shown, plan.diary_key)
+        _write_state(known, shown, plan.diary_key, ever_shown)
         return None
     # Advance the baseline only by what this delta actually said: a fact left out
     # by the three-line cap stays unseen and appears on the next turn.
@@ -98,10 +109,12 @@ def render_memory_delta() -> str | None:
     replaced = set(plan.forgotten) | set(emitted_ids)
     kept = [key for key in known if render.id_of(key) not in replaced]
     still_shown = [fact_id for fact_id in shown if fact_id not in plan.forgotten]
+    still_ever = [fact_id for fact_id in ever_shown if fact_id not in plan.forgotten]
     _write_state(
         kept + list(plan.emitted),
         still_shown + [item for item in emitted_ids if item not in still_shown],
         plan.diary_key,
+        still_ever + [item for item in emitted_ids if item not in still_ever],
     )
     return plan.text
 
@@ -147,10 +160,13 @@ def note_claims_shown(claim_ids: "list[str]") -> None:
     # No state yet is a conversation's first turn, and the hooks run before the
     # block is written: starting from an empty baseline instead of returning keeps
     # the claim out of the next cue, and the block unions it in a moment later.
-    known, shown, diary = state if state is not None else ([], [], "")
+    known, shown, ever_shown, diary = state if state is not None else ([], [], [], "")
     added = [claim_id for claim_id in claim_ids if claim_id and claim_id not in shown]
     if added:
-        _write_state(known, shown + added, diary)
+        still_ever = ever_shown + [
+            claim_id for claim_id in added if claim_id not in ever_shown
+        ]
+        _write_state(known, shown + added, diary, still_ever)
 
 
 def _render_recent(today_day: str, today_entry) -> str:
@@ -167,7 +183,11 @@ def _render_recent(today_day: str, today_entry) -> str:
 
 
 def _record_block_baseline(
-    facts: "list[Fact]", core: str, today_day: str, today_entry
+    facts: "list[Fact]",
+    core: str,
+    today_day: str,
+    today_entry,
+    for_lost_context: bool,
 ) -> None:
     """Write the state a later delta diffs against.
 
@@ -182,17 +202,30 @@ def _record_block_baseline(
     overflow is not in `shown`; an ordinary unpinned fact never earns a
     tombstone because it was never in the block either.
 
+    *for_lost_context* drops `shown` back to what this block itself carries: a
+    compaction replaced the messages that held the earlier claims, so a cue may
+    offer one again. `ever_shown` keeps them across the reset, so a claim retired
+    afterwards is still announced rather than dropped in silence.
+
     The diary key is the version the block could show, so a day already retired
     leaves none. The delta's `Forget the day` is for a day the model was told
     about; recording a retired one here would announce a forget of a line the
     block had just printed, which contradicts the block beside it.
     """
     rendered = set(core.splitlines())
-    shown = _merge_shown_claim_ids(_get_core_claim_ids(facts, rendered, today_day))
+    core_ids = _get_core_claim_ids(facts, rendered, today_day)
+    shown = list(core_ids) if for_lost_context else _merge_shown_claim_ids(core_ids)
+    ever_shown = list(core_ids)
+    state = _read_state()
+    if state is not None:
+        for claim_id in (*state[1], *state[2]):
+            if claim_id not in ever_shown:
+                ever_shown.append(claim_id)
     _write_state(
         [render.claim_key(fact) for fact in facts],
         shown,
         render.diary_key(today_entry),
+        ever_shown,
     )
 
 
@@ -230,7 +263,15 @@ def _merge_shown_claim_ids(core_ids: list[str]) -> list[str]:
     return shown
 
 
-def _read_state() -> tuple[list[str], list[str], str] | None:
+def _read_state() -> tuple[list[str], list[str], list[str], str] | None:
+    """The ledger: known versions, shown, ever shown, then the diary key.
+
+    `shown` is what the reader still holds, and a compaction resets it because
+    the messages carrying those claims went with it. `ever_shown` survives the
+    reset: a claim retired after the compaction still has to be announced, since
+    the session was answering from it. A state file written before the split has
+    `shown` only, and there the two lists are the same.
+    """
     try:
         with open(paths.state_path(_get_session_key()), encoding="utf-8") as f:
             payload = json.load(f)
@@ -247,14 +288,20 @@ def _read_state() -> tuple[list[str], list[str], str] | None:
     if not isinstance(shown, list):
         shown = [render.id_of(item) for item in known if isinstance(item, str)]
     diary = payload.get("diary")
+    ever_shown = payload.get("ever_shown")
+    if not isinstance(ever_shown, list):
+        ever_shown = shown
     return (
         [item for item in known if isinstance(item, str)],
         [item for item in shown if isinstance(item, str)],
+        [item for item in ever_shown if isinstance(item, str)],
         diary if isinstance(diary, str) else "",
     )
 
 
-def _write_state(known, shown, diary_key: str = "") -> None:
+def _write_state(
+    known, shown, diary_key: str = "", ever_shown: list[str] | None = None
+) -> None:
     """Remember which versions the block knew, and which claims it showed.
 
     Versions, not a timestamp: a fact recorded in the same second as the block is
@@ -267,7 +314,12 @@ def _write_state(known, shown, diary_key: str = "") -> None:
         write_text_owner_only(
             path,
             json.dumps(
-                {"known": list(known), "shown": list(shown), "diary": diary_key}
+                {
+                    "known": list(known),
+                    "shown": list(shown),
+                    "ever_shown": list(shown if ever_shown is None else ever_shown),
+                    "diary": diary_key,
+                }
             ),
         )
     except OSError:

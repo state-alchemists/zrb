@@ -122,10 +122,16 @@ def render_carried_context() -> str:
     """The block that rides along with a compacted or inherited context.
 
     A compaction replaces the messages that carried the block, and a sub-agent
-    inherits the conversation without the turn it arrived in, so both have to be
-    given it again. The memory block is the only store, so there is one answer.
+    inherits the conversation without the turn it arrived in, so both have to
+    be given it again. The memory block is the only store, so there is one
+    answer.
+
+    It is rendered as a context that lost what it held: the claims the earlier
+    block showed are no longer in front of the reader, so a cue may offer one
+    again. `ever_shown` survives that, which is what keeps a claim retired
+    afterwards from slipping away unannounced.
     """
-    return render_memory_block() or ""
+    return render_memory_block(for_lost_context=True) or ""
 
 
 def _wire_ambient_state(ctx: AnyContext) -> tuple[str, bool]:
