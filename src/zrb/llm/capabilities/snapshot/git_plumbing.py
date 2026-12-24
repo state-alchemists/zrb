@@ -8,6 +8,9 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
+#: The mode of a tree entry that is a repository of its own: a submodule.
+GITLINK_MODE = "160000"
+
 _HEAD_PREFIX = "ref: "
 _OBJECT_ID_LENGTHS = (40, 64)
 _HEX = frozenset("0123456789abcdef")
@@ -77,6 +80,11 @@ def remove_if_present(path: str) -> None:
         os.remove(path)
     except FileNotFoundError:
         pass
+
+
+def resolve_workdir_path(workdir: str, rel: str) -> str:
+    """*rel*, a `/`-separated snapshot path, as a path on this filesystem."""
+    return os.path.join(workdir, *rel.split("/"))
 
 
 def write_lf_file(path: str, content: str) -> None:
