@@ -14,6 +14,7 @@ import asyncio
 import logging
 import time
 from collections.abc import AsyncGenerator, Callable
+from contextlib import aclosing
 from functools import partial
 from typing import Any
 
@@ -100,33 +101,44 @@ async def listen(
     microphone stays open until the generator is finalized.
     """
     np, sd = import_audio()
-    block_seconds = get_block_seconds(config)
-    source = _create_microphone_source(config, sd, block_seconds)
+    source = _create_microphone_source(config, sd, get_block_seconds(config))
     blocks = BlockHandler(
         np,
         config,
         BlockReports(on_state, on_barge_in, on_barge_in_dropped),
         UtteranceStreamer(np, create_stream, on_partial, on_partial_over_zrb),
     )
-
     await source.open()
     try:
-        try:
-            while should_listen():
-                captured = await source.read()
-                if captured is None:
-                    continue
-                utterance = await blocks.handle(captured)
-                if utterance is not None:
-                    yield utterance
-        finally:
-            await source.close()
-        if keep_partial:
-            utterance = await blocks.flush(time.monotonic())
-            if utterance is not None:
+        async with aclosing(
+            _read_utterances(source, blocks, should_listen, keep_partial)
+        ) as utterances:
+            async for utterance in utterances:
                 yield utterance
     finally:
         await blocks.close()
+
+
+async def _read_utterances(
+    source: MicrophoneSource,
+    blocks: BlockHandler,
+    should_listen: Callable[[], bool],
+    keep_partial: bool,
+) -> AsyncGenerator[Utterance, None]:
+    try:
+        while should_listen():
+            captured = await source.read()
+            if captured is None:
+                continue
+            utterance = await blocks.handle(captured)
+            if utterance is not None:
+                yield utterance
+    finally:
+        await source.close()
+    if keep_partial:
+        utterance = await blocks.flush(time.monotonic())
+        if utterance is not None:
+            yield utterance
 
 
 async def record(
