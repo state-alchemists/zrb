@@ -11,7 +11,7 @@ from zrb.config.config import CFG
 from zrb.context.any_context import AnyContext
 from zrb.context.context import Context
 from zrb.context.shared_context import SharedContext
-from zrb.llm.capabilities.prompt.live_context.context import render_carried_context
+from zrb.llm.capabilities.prompt.live_context.context import render_inherited_context
 from zrb.llm.capabilities.tool_call.batch_nudge import create_batch_nudge_processor
 from zrb.llm.contracts.config.model_resolver import resolve_configured_model
 from zrb.llm.contracts.shared.ambient_state import get_current_tool_session
@@ -192,9 +192,9 @@ class SubAgentBuilding:
                     composed = f"{composed}\n\n{live}".strip()
             else:
                 # The memory block alone: per-turn state belongs to system_context.
-                # Not a lost context: the parent still carries its own messages,
-                # and clearing `shown` here would hand it claims it already holds.
-                memory_block = render_carried_context(lost_context=False)
+                # An inherited context lost nothing, so this keeps the parent's
+                # shown list as it stands.
+                memory_block = render_inherited_context()
                 if memory_block:
                     composed = f"{composed}\n\n{memory_block}".strip()
             return composed

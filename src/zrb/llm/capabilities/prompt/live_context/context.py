@@ -118,22 +118,25 @@ async def render_live_context_async(
     )
 
 
-def render_carried_context(lost_context: bool = True) -> str:
-    """The block that rides along with a compacted or inherited context.
+def render_carried_context() -> str:
+    """The block that rides along with a compacted context.
 
-    A compaction replaces the messages that carried the block, and a sub-agent
-    inherits the conversation without the turn it arrived in, so both have to
-    be given it again. The memory block is the only store, so there is one
-    answer.
-
-    Only a compaction lost the claims: it replaced the messages that held them,
-    so `shown` is reset and a cue may offer one again. `ever_shown` survives
-    that, which is what keeps a claim retired afterwards from slipping away
-    unannounced. A sub-agent has lost nothing of its parent's — the parent still
-    carries its own messages — so it passes `lost_context=False` and the list is
-    left as it stands.
+    A compaction replaces the messages that carried the block, so it has to be
+    given again, and the claims it showed are gone with those messages: `shown`
+    is reset and a cue may offer one again. `ever_shown` survives that, which is
+    what keeps a claim retired afterwards from slipping away unannounced.
     """
-    return render_memory_block(for_lost_context=lost_context) or ""
+    return render_memory_block(for_lost_context=True) or ""
+
+
+def render_inherited_context() -> str:
+    """The block a sub-agent is handed: the same block, with nothing cleared.
+
+    An inherited context lost nothing — the parent still carries every message it
+    had — so resetting `shown` here would hand the parent claims it can still read
+    a few messages above.
+    """
+    return render_memory_block() or ""
 
 
 def _wire_ambient_state(ctx: AnyContext) -> tuple[str, bool]:

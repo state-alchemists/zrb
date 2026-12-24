@@ -4,7 +4,10 @@ import pytest
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.prompt import memory_context
-from zrb.llm.capabilities.prompt.live_context.context import render_carried_context
+from zrb.llm.capabilities.prompt.live_context.context import (
+    render_carried_context,
+    render_inherited_context,
+)
 from zrb.llm.contracts.memory import paths
 
 
@@ -20,7 +23,7 @@ def store_dir(tmp_path, monkeypatch):
 def _an_older_claim():
     """Put a claim in the list and let a normal block write it down as shown."""
     memory_context.note_claims_shown(["older-claim"])
-    render_carried_context(lost_context=False)
+    render_inherited_context()
 
 
 def test_a_compaction_keeps_this_turn_and_drops_what_the_summary_replaced(store_dir):
@@ -41,5 +44,5 @@ def test_a_compaction_keeps_this_turn_and_drops_what_the_summary_replaced(store_
 def test_a_sub_agent_keeps_what_its_parent_still_holds(store_dir):
     """A sub-agent was given the block; it took nothing away from its parent."""
     _an_older_claim()
-    render_carried_context(lost_context=False)
+    render_inherited_context()
     assert "older-claim" in memory_context.shown_claim_ids()
