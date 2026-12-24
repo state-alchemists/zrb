@@ -36,6 +36,7 @@ For when you already know what you want. The [tier pages](README.md) teach the s
 | Change history persistence or summarization | `src/zrb/llm/capabilities/history_manager/`, `src/zrb/llm/engine/summarizer/` | [History & Compaction](3-peripheral-flow/history-and-compaction.md) |
 | Change how skills are found or activated, or add a slash command | `src/zrb/llm/capabilities/skill/`, `src/zrb/llm/orchestration/custom_command/` | [Skills & Commands](2-extension-surface/skills-and-commands.md) |
 | Change how a model name becomes a model, or the rate limits | `src/zrb/llm/contracts/config/model_resolver.py`, `src/zrb/llm/contracts/config/limiter.py` | [The LLM Turn](1-spine/llm-turn.md) |
+| Change how chat sessions message each other | `src/zrb/llm/capabilities/session_message/`, `src/zrb/llm/capabilities/tool/session_message.py` | [Session messaging](../llm/session-messaging.md) |
 | Add a speech or dictation backend | `src/zrb/llm/presentation/voice/`, `src/zrb/llm/presentation/dictation/backend/`, `src/zrb/llm/presentation/speech/backend/` | [Voice on Pipecat](3-peripheral-flow/voice-on-pipecat.md) |
 
 ## By symptom
@@ -83,9 +84,9 @@ Read the test before changing an area; it is the precise statement of what the c
 
 | Command | What it guards |
 | --- | --- |
-| `python3 -m pytest test/architecture/ -q` | Every architecture and doc guard: this section's shape, its diagrams, and that every path, name and link it mentions still exists |
-| `python3 -m pytest test -q` | Everything; the gate before a commit |
-| `./zrb-test.sh` | The repository's full gate, including lint and typing |
+| `./zrb-test.sh ratchet` | Every architecture and doc guard: this section's shape, its diagrams, and that every path, name and link it mentions still exists |
+| `./zrb-test.sh [path]` | One file, directory or `file::test`, without pyright or the coverage floor |
+| `./zrb-test.sh` | The full gate: flake8, format check, pyright, pytest and coverage ≥ 95% |
 
 ## See Also
 

@@ -32,13 +32,10 @@ First time only:
 
 ```bash
 python -m venv .venv
-```
-
-Every session:
-
-```bash
 source .venv/bin/activate && poetry install
 ```
+
+Every later session: `source .venv/bin/activate`.
 
 Run `poetry lock` only after editing dependencies in `pyproject.toml`; it re-resolves and rewrites `poetry.lock`.
 
@@ -58,11 +55,12 @@ The loop to use while changing code is `./zrb-test.sh ratchet`: a name for `test
 
 `./zrb-test.sh eval` is the other side of that coin: 16 fixture repositories, each one a real `zrb llm chat` turn judged by behavior — does the module import, does the suite pass, did an out-of-scope file change. It is opt-in (it spends money and minutes) and it is the only suite here that measures the agent's *results* rather than its components. Use it before and after a prompt, tool, or loop change; `LLM_EVAL_MODEL=deepseek:deepseek-chat` picks the model it runs. Details: [`test/eval/README.md`](../../test/eval/README.md) and [Evaluating the Agent](evaluating-the-agent.md).
 
-`zrb-test.sh` runs three steps, in this order:
+`zrb-test.sh` runs these steps, in this order:
 
 | Step | What it checks | If it fails |
 |------|-----------------|-------------|
 | `flake8 src/zrb --select=F` | Unused imports/vars, redefinitions (`src/` only) | Remove the dead import/var, or add the required `# lazy: <reason>` comment (see [Coding Conventions → Imports and lazy loading](coding-conventions.md#imports-and-lazy-loading)) |
+| `isort . --check-only` and `black --check .` | The house format, the same flags `zrb code format` runs | Run `zrb code format` |
 | `pyright src/zrb` (full run only) | Static types: `standard` for the tree, `strict` for the packages listed in `pyrightconfig.json` | Fix the reported type error |
 | `pytest -n auto ...` (`--cov-fail-under=95` on a full run only) | The suite, including every architecture fitness test under `test/architecture/`, and ≥95% coverage | Fix the test, or add a test for the uncovered branch |
 
