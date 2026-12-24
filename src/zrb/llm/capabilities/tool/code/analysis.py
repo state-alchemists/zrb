@@ -284,7 +284,7 @@ async def _get_file_metadatas_with_lsp(
     if lsp_paths:
         metadata_list.extend(await _get_lsp_or_content_metadatas(dir_path, lsp_paths))
 
-    metadata_list.sort(key=lambda m: m["path"])
+    metadata_list.sort(key=lambda m: str(m["path"]))
     return metadata_list
 
 

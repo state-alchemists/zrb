@@ -6,7 +6,7 @@ import os
 import platform
 import shlex
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Set
 from typing import TypeVar
 
 from zrb.cmd.command import close_transport, terminate_process, wait_for_exit_and_drain
@@ -308,7 +308,7 @@ def _start_drain(
     stderr_cap: StreamCapture,
     on_chunk: "Callable[[], None] | None",
     report_notice: Callable[[str], None],
-) -> "asyncio.Future[None]":
+) -> "asyncio.Future[int]":
     """Start reading both pipes and waiting for the process to exit."""
     if process.stdout is None or process.stderr is None:
         raise RuntimeError(
@@ -337,10 +337,10 @@ def _start_cut_wait() -> "asyncio.Future[None] | None":
 
 
 async def _wait_for_first(
-    drain: "asyncio.Future[None]",
+    drain: "asyncio.Future[int]",
     cut_wait: "asyncio.Future[None] | None",
     deadline: float,
-) -> "set[asyncio.Future[None]]":
+) -> "Set[asyncio.Future[int] | asyncio.Future[None]]":
     """The waiters that finished first; empty when the deadline came first."""
     remaining = deadline - asyncio.get_running_loop().time()
     waiters = {drain} if cut_wait is None else {drain, cut_wait}

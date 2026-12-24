@@ -263,13 +263,18 @@ class _ShellBackgroundRegistry:
         now = time.monotonic()
         rows: "list[FinishedBackgroundProcessRow]" = []
         for handle, bp in self._procs.items():
-            if not _is_unannounced_ending(bp) or not _is_owned_by(bp, session_id):
+            returncode = bp.returncode
+            if (
+                returncode is None
+                or not _is_unannounced_ending(bp)
+                or not _is_owned_by(bp, session_id)
+            ):
                 continue
             bp.ending_announced = True
             rows.append(
                 {
                     "handle": handle,
-                    "returncode": bp.returncode,
+                    "returncode": returncode,
                     "seconds": max(now - bp.started_at, 0.0),
                     "output_tail": format_output_tail(bp),
                 }
