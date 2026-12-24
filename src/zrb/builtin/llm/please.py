@@ -80,15 +80,7 @@ async def please(ctx: AnyContext) -> str:
     if command == "":
         ctx.print(stylize_red("❌ No single command does that; try a narrower request"))
         return ""
-    ctx.print(stylize_yellow(command))
-    if copy_text(command):
-        ctx.print(stylize_green("📋 Copied to clipboard"))
-    else:
-        ctx.print(
-            stylize_red(
-                "❗ Could not access clipboard, please copy the command manually"
-            )
-        )
+    _show_and_copy(ctx, command)
     return command
 
 
@@ -126,5 +118,17 @@ def get_platform_description() -> str:
     return "Linux"
 
 
-# Register top-level alias so both `zrb llm please` and `zrb please` work
+def _show_and_copy(ctx: AnyContext, command: str) -> None:
+    ctx.print(stylize_yellow(command))
+    if copy_text(command):
+        ctx.print(stylize_green("📋 Copied to clipboard"))
+    else:
+        ctx.print(
+            stylize_red(
+                "❗ Could not access clipboard, please copy the command manually"
+            )
+        )
+
+
+# Both `zrb llm please` and `zrb please` work.
 cli.add_task(please)

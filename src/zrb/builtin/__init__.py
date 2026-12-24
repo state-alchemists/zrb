@@ -62,11 +62,7 @@ from zrb.builtin.git.commands import (
     git_push,
     prune_local_branches,
 )
-from zrb.builtin.git.subtree import (
-    git_add_subtree,
-    git_pull_subtree,
-    git_push_subtree,
-)
+from zrb.builtin.git.subtree import git_add_subtree, git_pull_subtree, git_push_subtree
 from zrb.builtin.http import generate_curl, http_request
 from zrb.builtin.llm.please import please
 from zrb.builtin.llm.system_prompt import system_prompt

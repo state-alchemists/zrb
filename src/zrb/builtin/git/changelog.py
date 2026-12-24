@@ -17,8 +17,7 @@ from zrb.input.str_input import StrInput
 from zrb.task.make_task import make_task
 from zrb.util.cli.style import stylize_green, stylize_muted, stylize_yellow
 
-# Optional `v`/`v-` prefix, then major.minor.patch, then an optional
-# rc/alpha/beta pre-release suffix. Matches v1.2.3, 1.2.3, v-1.2.3, 1.2.3-rc1...
+# Optional `v`/`v-` prefix, major.minor.patch, optional rc/alpha/beta suffix.
 _DEFAULT_PATTERN = r"^(v-?)?\d+\.\d+\.\d+([.-]?(rc|alpha|beta|a|b)\d*)?$"
 
 _DEFAULT_TEMPLATE_PATH = os.path.join(
@@ -114,9 +113,8 @@ async def _matching_tags(ctx, repo_dir, sort, regex):
             f"`sort` key it accepts (got {sort!r}; e.g. creatordate or "
             "version:refname)."
         )
-    # splitlines(), not split("\n"): run_command yields CRLF, and a trailing
-    # \r both breaks the `$`-anchored regex and produces "ambiguous argument"
-    # if it leaks into a `tag..tag` range.
+    # splitlines(), not split("\n"): run_command yields CRLF, and a trailing \r
+    # breaks the `$`-anchored regex and the `tag..tag` range.
     return [t.strip() for t in result.output.splitlines() if regex.match(t.strip())]
 
 
@@ -133,13 +131,28 @@ async def _summarize(ctx, repo_dir, template, tag, previous, model):
     from zrb.llm.engine.agent import create_agent  # lazy: pydantic_ai is a heavy extra
 
     log, stat, date = await _collect_log(ctx, repo_dir, tag, previous)
-    # Pre-fill the values already known; the LLM fills the section details.
+    instruction = _create_instruction(template, tag, previous, log, stat, date)
+    agent = create_agent(
+        model=model, tools=[_create_git_tool(ctx, repo_dir)], yolo=True
+    )
+    started_at = time.monotonic()
+    result = await agent.run(instruction)
+    record_agent_usage(
+        result,
+        component=COMPONENT_OTHER,
+        duration_ms=get_elapsed_ms(started_at),
+    )
+    record_standalone_requests(result, REASON_CHANGELOG, component=COMPONENT_OTHER)
+    return result.output
+
+
+def _create_instruction(template, tag, previous, log, stat, date) -> str:
     skeleton = (
         template.replace("{tag}", tag)
         .replace("{previous_tag}", previous or "(initial release)")
         .replace("{date}", date)
     )
-    instruction = (
+    return (
         f"Write the changelog for release {tag} "
         f"(previous release: {previous or 'none — this is the initial release'}).\n\n"
         f"Commit log:\n{log}\n\n"
@@ -155,18 +168,6 @@ async def _summarize(ctx, repo_dir, template, tag, previous, model):
         f"{skeleton}\n\n"
         "Output only the resulting changelog markdown, nothing else."
     )
-    agent = create_agent(
-        model=model, tools=[_create_git_tool(ctx, repo_dir)], yolo=True
-    )
-    started_at = time.monotonic()
-    result = await agent.run(instruction)
-    record_agent_usage(
-        result,
-        component=COMPONENT_OTHER,
-        duration_ms=get_elapsed_ms(started_at),
-    )
-    record_standalone_requests(result, REASON_CHANGELOG, component=COMPONENT_OTHER)
-    return result.output
 
 
 async def _collect_log(ctx, repo_dir, tag, previous):
@@ -182,8 +183,7 @@ async def _collect_log(ctx, repo_dir, tag, previous):
         # Initial release: _EMPTY_TREE is a tree object, not a commit.
         # Space-separated (not `..`) lets git diff two tree-ish objects directly.
         stat_args = ["diff", "--stat", _EMPTY_TREE, tag, "--"]
-    # Stat is non-fatal: a failed run yields an "[git error..." string, which
-    # the check below replaces with "", so its output is suppressed.
+    # Stat is non-fatal: a failed run is dropped, its output suppressed.
     stat = await _git(ctx, repo_dir, stat_args, silent=True)
     if stat.startswith("[git error"):
         stat = ""

@@ -21,15 +21,6 @@ _INDENT = "    "
 _MIN_WIDTH = 60
 
 
-class _ConfigEntry(NamedTuple):
-    env_var: str
-    value: str
-    default: str
-    is_set: bool
-    is_secret: bool
-    description: str
-
-
 @make_task(
     name="explain",
     description="📖 Show configuration reference",
@@ -53,6 +44,15 @@ def explain_config(ctx: AnyContext) -> None:
         ctx.print(_render_detail(entries[0]), plain=True)
         return
     ctx.print(_render_entries(entries), plain=True)
+
+
+class _ConfigEntry(NamedTuple):
+    env_var: str
+    value: str
+    default: str
+    is_set: bool
+    is_secret: bool
+    description: str
 
 
 def _get_entries(keyword: str) -> list[_ConfigEntry]:
