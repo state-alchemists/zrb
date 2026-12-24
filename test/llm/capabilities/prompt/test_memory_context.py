@@ -7,6 +7,7 @@ import pytest
 from zrb.config.config import CFG
 from zrb.llm.capabilities.prompt import live_context
 from zrb.llm.capabilities.prompt.memory_context import (
+    begin_recall_turn,
     note_claims_shown,
     render_memory_block,
     render_memory_delta,
@@ -414,6 +415,7 @@ def test_a_compaction_lets_a_claim_lost_with_it_be_offered_again(store_dir):
     assert render_memory_block() is not None
     assert "staging-ssh-port" in shown_claim_ids()
     assert live_context.render_carried_context()
+    live_context.commit_carried_context()
     assert "staging-ssh-port" not in shown_claim_ids()
 
 
@@ -427,7 +429,11 @@ def test_a_claim_retired_after_a_compaction_is_still_tombstoned(store_dir):
     remember("anchor", "An anchor claim.", pin=True)
     remember("staging-ssh-port", "Staging SSH is port 2222.")
     note_claims_shown(["staging-ssh-port"])
+    # A later prompt, so the compaction replaces the message that carried it.
+    begin_recall_turn()
     assert live_context.render_carried_context()
+    live_context.commit_carried_context()
+    assert "staging-ssh-port" not in shown_claim_ids()
     forget("staging-ssh-port", "stale")
     delta = render_memory_delta()
     assert delta is not None

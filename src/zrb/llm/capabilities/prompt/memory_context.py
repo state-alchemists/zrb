@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+from collections.abc import Callable
 from datetime import datetime
 
 from zrb.config.config import CFG
@@ -40,7 +42,29 @@ def is_memory_on() -> bool:
     return bool(CFG.LLM_MEMORY_ENABLED)
 
 
-def render_memory_block(for_lost_context: bool = False) -> str | None:
+# A compaction's block, rendered but not yet written down, per conversation. The
+# summary it rides in can still be refused by the cap or come back empty, and then
+# the history is kept as it was: resetting `shown` for a compaction that did not
+# happen would offer the model claims it can still read.
+_staged_commits: dict[str, Callable[[], None]] = {}
+_staged_lock = threading.Lock()
+
+
+def commit_lost_context_block() -> None:
+    """Write down the compaction block this conversation last rendered, if any.
+
+    Called once the summary has replaced the history; a refused summary never
+    calls it, and its staged write is replaced by the next compaction's.
+    """
+    with _staged_lock:
+        commit = _staged_commits.pop(_get_session_key(), None)
+    if commit is not None:
+        commit()
+
+
+def render_memory_block(
+    for_lost_context: bool = False, defer_commit: bool = False
+) -> str | None:
     """The injected block, or ``None`` when there is nothing to remember yet.
 
     *for_lost_context* is a compaction or a sub-agent: the messages that carried
@@ -54,6 +78,10 @@ def render_memory_block(for_lost_context: bool = False) -> str | None:
     `SOURCE_CORE`. A pinned claim is in front of every turn of every conversation,
     so leaving it out of the ledger made `/usage` a report on the cue alone while
     reading as the store's.
+
+    *defer_commit* renders without writing either: the baseline and the ledger
+    line wait for `commit_lost_context_block`, which a compaction calls only once
+    its summary is in place.
     """
     if not is_memory_on():
         return None
@@ -72,14 +100,18 @@ def render_memory_block(for_lost_context: bool = False) -> str | None:
     today_entry = store.load_diary(today_day, include_retired=False)
     core = render.cut_lines(render.render_core(facts, today_day), core_cap)
     recent = _render_recent(today_day, today_entry)
-    core_ids = _record_block_baseline(
-        facts, core, today_day, today_entry, for_lost_context
-    )
-    # What the block put in front of the turn. The cue has written this since the
-    # ledger existed; without the block, a pinned claim is in every prompt of every
-    # conversation and could never be counted as cited, so `/usage` reported one
-    # layer's hit rate as though it were the store's.
-    surface.record_surfaced(core_ids, surface.SOURCE_CORE)
+
+    def commit() -> None:
+        core_ids = _record_block_baseline(
+            facts, core, today_day, today_entry, for_lost_context
+        )
+        # What the block put in front of the turn. Without the block, a pinned
+        # claim is in every prompt of every conversation and could never be
+        # counted as cited, so `/usage` would report one layer's hit rate as
+        # though it were the store's.
+        surface.record_surfaced(core_ids, surface.SOURCE_CORE)
+
+    _commit_or_stage(commit, defer_commit)
     if not core.strip() and not recent.strip():
         return None
     # The block carries its own address and budget: it tells the model to read
@@ -87,6 +119,14 @@ def render_memory_block(for_lost_context: bool = False) -> str | None:
     return render.compose_memory(
         core, recent, store_root, render.core_budget(facts, core_cap, today_day)
     )
+
+
+def _commit_or_stage(commit: Callable[[], None], defer_commit: bool) -> None:
+    if not defer_commit:
+        commit()
+        return
+    with _staged_lock:
+        _staged_commits[_get_session_key()] = commit
 
 
 def render_memory_delta() -> str | None:

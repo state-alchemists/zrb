@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from zrb.config.config import CFG
 from zrb.context.any_context import zrb_print
+from zrb.llm.capabilities.prompt.live_context.context import commit_carried_context
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.config.limiter import llm_limiter as default_llm_limiter
 from zrb.llm.contracts.shared.usage_log import (
@@ -283,6 +284,9 @@ async def _replace_with_summary(
     replacement = _assemble_replacement(
         create_summary_model_request(fitted.render()), messages, split, limiter
     )
+    # The summary is in: the claims the replaced messages carried are gone with
+    # them, so the reset the carried block staged is applied now and not before.
+    commit_carried_context()
     return _archive_replaced_messages(
         replacement,
         fitted,

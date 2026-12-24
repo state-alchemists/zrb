@@ -426,7 +426,7 @@ A recalled claim that is retired afterwards earns its "Forget this claim" line, 
 
 **Two lists, not one.** `shown` is what the reader still holds, and a compaction empties it: the claims the summary replaced are no longer in front of the model, so the cue may offer them again. `ever_shown` is what the conversation was ever given, and it survives the compaction. The two are kept apart because clearing everything would also free the claims retired after a compaction, and those owe the model a "Forget this claim" line — the guarantee is that anything retired was shown to someone, not that it was shown most recently.
 
-A compaction keeps the tail of the conversation, and the turn's own recall rides in the message it keeps, so that turn's claims stay in `shown`; only the ids the summary replaced are freed. A sub-agent is not a compaction: it was handed the block, and its parent still carries every message it had, so it keeps the list as it stands.
+A compaction keeps the tail of the conversation, and the turn's own recall rides in the message it keeps, so that turn's claims stay in `shown`; only the ids the summary replaced are freed. "That turn" is the latest prompt's: the recall hook empties `fresh` on every prompt, recalled or not, so a claim recalled several turns before the compaction is freed with the rest. The reset is staged when the carried block is rendered and applied only once the summary has replaced the history; a summary the cap refuses or that comes back empty leaves the history as it was, and `shown` with it. A sub-agent is not a compaction: it was handed the block, and its parent still carries every message it had, so it keeps the list as it stands.
 
 ---
 
@@ -468,7 +468,7 @@ The store can be counted from the outside — active claims, open loops, charact
 
 | Rule | Value | Why |
 |---|---|---|
-| Writer | the layers that show a claim — the block, the delta, the cue — and never a tool | nothing for a model to invent, and no round trip to pay for |
+| Writer | the layers that show a claim — the block, the delta, the cue — for `surfaced`; the hooks that end a turn, completed or cancelled, for `cited`; never a tool | nothing for a model to invent, no round trip to pay for, and a cancelled turn still ends what its recall surfaced |
 | Cited means | the id appears in the reply as a whole id | `umg-config` is not `umg-config-freeze`, and a substring is not a citation |
 | Belongs to | one conversation per line | a word that happens to be an id says nothing about a claim another chat was shown |
 | Eligible | an id this conversation was shown since its own last reply | a claim counted once is not counted again until it is surfaced afresh, and a claim a reply ignored is not cited by a later one |

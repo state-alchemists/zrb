@@ -222,6 +222,9 @@ def create_interrupt_log_hook() -> "HookCallable":
     async def interrupt_log(context: "HookContext") -> "HookResult":
         # Off the loop: a quit must not hold the event loop on the store's lock
         # polls or the git commit while it is torn down.
+        # A cancelled turn still ends what its recall surfaced: without the
+        # boundary, a later reply naming the claim is credited to this surface.
+        await asyncio.to_thread(_record_turn_surface, context)
         await asyncio.to_thread(_write_log_line, context, INTERRUPTED_LOG_TEXT)
         return HookResult()
 

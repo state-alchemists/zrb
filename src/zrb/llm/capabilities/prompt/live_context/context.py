@@ -28,6 +28,7 @@ from zrb.llm.capabilities.prompt.live_context.context_git import (
     submit_git_queries,
 )
 from zrb.llm.capabilities.prompt.memory_context import (
+    commit_lost_context_block,
     render_memory_block,
     render_memory_delta,
 )
@@ -125,8 +126,17 @@ def render_carried_context() -> str:
     given again, and the claims it showed are gone with those messages: `shown`
     is reset and a cue may offer one again. `ever_shown` survives that, which is
     what keeps a claim retired afterwards from slipping away unannounced.
+
+    Rendered only: nothing is reset until `commit_carried_context`, because the
+    summary this block rides in can still be refused, and a compaction that did
+    not happen must not free claims the model can still read.
     """
-    return render_memory_block(for_lost_context=True) or ""
+    return render_memory_block(for_lost_context=True, defer_commit=True) or ""
+
+
+def commit_carried_context() -> None:
+    """Apply the reset the last `render_carried_context` staged: the summary is in."""
+    commit_lost_context_block()
 
 
 def render_inherited_context() -> str:

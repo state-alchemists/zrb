@@ -5,6 +5,7 @@ import pytest
 from zrb.config.config import CFG
 from zrb.llm.capabilities.prompt import memory_context
 from zrb.llm.capabilities.prompt.live_context.context import (
+    commit_carried_context,
     render_carried_context,
     render_inherited_context,
 )
@@ -36,6 +37,7 @@ def test_a_compaction_keeps_this_turn_and_drops_what_the_summary_replaced(store_
     _an_older_claim()
     memory_context.note_claims_shown(["fresh-claim"])
     render_carried_context()
+    commit_carried_context()
     shown = memory_context.shown_claim_ids()
     assert "fresh-claim" in shown
     assert "older-claim" not in shown
@@ -62,6 +64,28 @@ def test_a_claim_recalled_turns_before_a_compaction_is_freed_by_it(store_dir):
     memory_context.begin_recall_turn()
     memory_context.note_claims_shown(["late-claim"])
     render_carried_context()
+    commit_carried_context()
     shown = memory_context.shown_claim_ids()
     assert "early-claim" not in shown
     assert "late-claim" in shown
+
+
+def test_a_compaction_whose_summary_was_refused_frees_nothing(store_dir):
+    """The history was kept as it was, so the model can still read every claim."""
+    _an_older_claim()
+    render_carried_context()
+    assert "older-claim" in memory_context.shown_claim_ids()
+
+
+def test_only_the_last_staged_compaction_is_applied(store_dir):
+    """A refused attempt's staged reset is replaced, not run, by the next one."""
+    _an_older_claim()
+    render_carried_context()
+    memory_context.begin_recall_turn()
+    memory_context.note_claims_shown(["fresh-claim"])
+    render_carried_context()
+    commit_carried_context()
+    commit_carried_context()
+    shown = memory_context.shown_claim_ids()
+    assert "fresh-claim" in shown
+    assert "older-claim" not in shown

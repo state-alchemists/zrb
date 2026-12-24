@@ -430,3 +430,27 @@ async def test_a_later_compaction_records_its_own_time(monkeypatch):
     second = await _compress(_agent(_snapshot("two")), first, force=True)
     assert "2026-11-02T22:30:00+07:00" in _block(second)
     assert _block(second).count("Summarized at: ") == 1
+
+
+COMMIT_PATCH = (
+    "zrb.llm.engine.summarizer.history_summarizer.summary_flow.commit_carried_context"
+)
+
+
+@pytest.mark.asyncio
+async def test_a_summary_that_replaced_the_history_applies_the_memory_reset():
+    """The claims the replaced messages carried are gone, so `shown` resets now."""
+    with patch(COMMIT_PATCH) as commit:
+        result = await _compress(_agent(_snapshot("1")), _history())
+    assert result != _history()
+    commit.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_an_empty_summary_keeps_the_history_and_the_memory_state():
+    """No compaction happened, so the model can still read every claim it had."""
+    history = _history()
+    with patch(COMMIT_PATCH) as commit:
+        result = await _compress(_agent("", "", ""), history)
+    assert result is history
+    commit.assert_not_called()
