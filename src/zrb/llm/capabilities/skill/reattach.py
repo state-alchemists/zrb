@@ -50,10 +50,10 @@ def create_reattach_message(
     compacts exactly as it did before.
     """
     present = {
-        name for message in kept for name, _ in _blocks(message_content_text(message))
+        name for message in kept for name, _ in _find_blocks(message_content_text(message))
     }
-    candidates, unknown = _newest_per_skill(dropped, present)
-    rendered, total = _within_caps(candidates, limiter)
+    candidates, unknown = _pick_newest_blocks(dropped, present)
+    rendered, total = _apply_token_caps(candidates, limiter)
     _log_decision(dropped, present, candidates, rendered, total, unknown)
     if not rendered:
         return None
@@ -68,12 +68,7 @@ def create_reattach_message(
     return ModelRequest(parts=[UserPromptPart(content=content)])
 
 
-def _is_line_start(text: str, position: int) -> bool:
-    """True when *position* opens a line, which is where a real block starts."""
-    return position == 0 or text[position - 1] == "\n"
-
-
-def _blocks(text: str) -> list[tuple[str, str]]:
+def _find_blocks(text: str) -> list[tuple[str, str]]:
     """`(name, block)` for every activation block in *text*, in text order.
 
     A body is model-authored and may quote this markup, so the tags cannot be
@@ -113,6 +108,35 @@ def _blocks(text: str) -> list[tuple[str, str]]:
     return found
 
 
+def _is_line_start(text: str, position: int) -> bool:
+    """True when *position* opens a line, which is where a real block starts."""
+    return position == 0 or text[position - 1] == "\n"
+
+
+def _pick_newest_blocks(
+    messages: "Sequence[ModelMessage]", already_present: set[str]
+) -> "tuple[list[tuple[str, str]], set[str]]":
+    """The newest block for each real skill, newest first, and the names no
+    skill answers to.
+
+    Names in *already_present* are skipped: when a block survives in the kept
+    tail, re-attaching it would send the same instructions twice.
+    """
+    seen = set(already_present)
+    ordered: list[tuple[str, str]] = []
+    unknown: set[str] = set()
+    for message in reversed(list(messages)):
+        for name, block in reversed(_find_blocks(message_content_text(message))):
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            if not _is_real_skill(name):
+                unknown.add(name)
+                continue
+            ordered.append((name, block))
+    return ordered, unknown
+
+
 def _is_real_skill(name: str) -> bool:
     """True when *name* is a skill this process can activate.
 
@@ -134,28 +158,20 @@ def _is_real_skill(name: str) -> bool:
     return has_skill(name)
 
 
-def _newest_per_skill(
-    messages: "Sequence[ModelMessage]", already_present: set[str]
-) -> "tuple[list[tuple[str, str]], set[str]]":
-    """The newest block for each real skill, newest first, and the names no
-    skill answers to.
-
-    Names in *already_present* are skipped: when a block survives in the kept
-    tail, re-attaching it would send the same instructions twice.
-    """
-    seen = set(already_present)
-    ordered: list[tuple[str, str]] = []
-    unknown: set[str] = set()
-    for message in reversed(list(messages)):
-        for name, block in reversed(_blocks(message_content_text(message))):
-            if not name or name in seen:
-                continue
-            seen.add(name)
-            if not _is_real_skill(name):
-                unknown.add(name)
-                continue
-            ordered.append((name, block))
-    return ordered, unknown
+def _apply_token_caps(
+    blocks: list[tuple[str, str]], limiter: LLMLimiter
+) -> "tuple[list[tuple[str, str]], int]":
+    """Blocks rendered within the per-skill and total token caps, and their cost."""
+    rendered: list[tuple[str, str]] = []
+    total = 0
+    for name, block in blocks:
+        text = _truncate_block(block, limiter)
+        tokens = limiter.count_tokens(text)
+        if total + tokens > TOTAL_TOKEN_CAP:
+            break
+        rendered.append((name, text))
+        total += tokens
+    return rendered, total
 
 
 def _truncate_block(block: str, limiter: LLMLimiter) -> str:
@@ -176,22 +192,6 @@ def _truncate_block(block: str, limiter: LLMLimiter) -> str:
     return f"{opening}{limiter.truncate_text(body, budget)}{_CLOSING_TAG}"
 
 
-def _within_caps(
-    blocks: list[tuple[str, str]], limiter: LLMLimiter
-) -> "tuple[list[tuple[str, str]], int]":
-    """Blocks rendered within the per-skill and total token caps, and their cost."""
-    rendered: list[tuple[str, str]] = []
-    total = 0
-    for name, block in blocks:
-        text = _truncate_block(block, limiter)
-        tokens = limiter.count_tokens(text)
-        if total + tokens > TOTAL_TOKEN_CAP:
-            break
-        rendered.append((name, text))
-        total += tokens
-    return rendered, total
-
-
 def _log_decision(
     dropped: "Sequence[ModelMessage]",
     present: set[str],
@@ -210,7 +210,7 @@ def _log_decision(
     dropped_names = {
         name
         for message in dropped
-        for name, _ in _blocks(message_content_text(message))
+        for name, _ in _find_blocks(message_content_text(message))
     }
     if not dropped_names and not present:
         return
