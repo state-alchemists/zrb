@@ -6,7 +6,7 @@ import asyncio
 import uuid
 from dataclasses import dataclass
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
@@ -61,65 +61,20 @@ async def run_agent_task(
     yolo: bool | None = None,
 ) -> AgentTaskResult:
     """Run one sub-agent task. `yolo=None` inherits the parent's setting."""
-    full_message = _format_envelope(deliverable, non_goals, task, additional_context)
-    agent_id = uuid.uuid4().hex[:8]
-    activity_session_id = get_session_ownership_key(get_current_tool_session())
-    session = None
-    tracks_activity = False
-    started = False
+    envelope = _format_envelope(deliverable, non_goals, task, additional_context)
+    run = _TaskRun(
+        agent_name=agent_name,
+        agent_id=uuid.uuid4().hex[:8],
+        activity_session_id=get_session_ownership_key(get_current_tool_session()),
+        sub_agent_manager=sub_agent_manager,
+        ui=ui,
+        yolo=yolo,
+        task_label=deliverable or task,
+    )
     try:
-        sub_agent = sub_agent_manager.create_agent(agent_name, yolo=yolo)
-        if not sub_agent:
-            return AgentTaskResult(
-                agent_name,
-                None,
-                agent_not_found_message(agent_name, sub_agent_manager),
-            )
-        if isinstance(ui, HasActivityTracking):
-            _start_activity_tracking(
-                ui, agent_id, agent_name, deliverable or task, activity_session_id
-            )
-            tracks_activity = True
-        session = _register_live_session(
-            ui,
-            activity_session_id,
-            agent_id,
-            agent_name,
-            sub_agent_manager,
-            yolo,
-            deliverable or task,
-        )
-        started = True
-        await fire_subagent_hook(HookEvent.SUBAGENT_START, agent_name, agent_id)
-        result, history = await run_subagent_turn(
-            SubAgentTurn(
-                agent=sub_agent,
-                message=full_message,
-                ui=ui,
-                name=agent_name,
-                # Own scope so read-before-overwrite tracking does not credit the
-                # parent's reads; empty string mints a fresh unique scope.
-                run_scope=session.run_scope if session is not None else "",
-                limiter=get_run_llm_limiter(),
-                yolo=yolo,
-                # Delegated turns are never the user's own turn, so listeners
-                # (speech, self-review, sandbox publishing) see `nested_run: true`.
-                nested=True,
-            )
-        )
-        final_result = _finalize_successful_run(
-            ui,
-            session,
-            flush_ui,
-            activity_session_id,
-            agent_id,
-            agent_name,
-            history,
-            result,
-        )
-        return AgentTaskResult(agent_name, _format_transcript(final_result), None)
+        return await _execute_run(run, envelope, flush_ui)
     except asyncio.CancelledError:
-        if session is not None and session.consume_cancelled_flag():
+        if run.session is not None and run.session.consume_cancelled_flag():
             return AgentTaskResult(agent_name, None, "Cancelled by user")
         raise
     except RecursionError:
@@ -132,11 +87,7 @@ async def run_agent_task(
     except Exception as e:  # noqa: BLE001
         return AgentTaskResult(agent_name, None, str(e))
     finally:
-        _release_live_session_turn(session, agent_id)
-        if tracks_activity:
-            agent_activity_registry.finish(agent_id, session_id=activity_session_id)
-        if started:
-            await fire_subagent_hook(HookEvent.SUBAGENT_STOP, agent_name, agent_id)
+        await _release_run(run)
 
 
 async def fire_subagent_hook(event: HookEvent, agent_name: str, agent_id: str) -> None:
@@ -155,6 +106,63 @@ async def fire_subagent_hook(event: HookEvent, agent_name: str, agent_id: str) -
         CFG.LOGGER.debug(f"Delegation hook '{event}' cancelled")
     except Exception as e:
         CFG.LOGGER.debug(f"Delegation hook '{event}' failed: {e}")
+
+
+@dataclass
+class _TaskRun:
+    """One delegated run: its identity, and what it must release however it ends."""
+
+    agent_name: str
+    agent_id: str
+    activity_session_id: str
+    sub_agent_manager: SubAgentManagerAPI
+    ui: AnyUI
+    yolo: bool | None
+    task_label: str
+    session: Any = None
+    tracks_activity: bool = False
+    started: bool = False
+
+
+async def _execute_run(run: _TaskRun, envelope: str, flush_ui: bool) -> AgentTaskResult:
+    sub_agent = run.sub_agent_manager.create_agent(run.agent_name, yolo=run.yolo)
+    if not sub_agent:
+        return AgentTaskResult(
+            run.agent_name,
+            None,
+            agent_not_found_message(run.agent_name, run.sub_agent_manager),
+        )
+    _start_activity_tracking(run)
+    run.session = _register_live_session(run)
+    run.started = True
+    await fire_subagent_hook(HookEvent.SUBAGENT_START, run.agent_name, run.agent_id)
+    result, history = await run_subagent_turn(
+        SubAgentTurn(
+            agent=sub_agent,
+            message=envelope,
+            ui=run.ui,
+            name=run.agent_name,
+            # Own scope so read-before-overwrite tracking does not credit the
+            # parent's reads; empty string mints a fresh unique scope.
+            run_scope=run.session.run_scope if run.session is not None else "",
+            limiter=get_run_llm_limiter(),
+            yolo=run.yolo,
+            # Delegated turns are never the user's own turn, so listeners
+            # (speech, self-review, sandbox publishing) see `nested_run: true`.
+            nested=True,
+        )
+    )
+    final_result = _finalize_successful_run(run, flush_ui, history, result)
+    transcript = None if final_result is None else str(final_result)
+    return AgentTaskResult(run.agent_name, transcript, None)
+
+
+async def _release_run(run: _TaskRun) -> None:
+    _release_live_session_turn(run.session, run.agent_id)
+    if run.tracks_activity:
+        agent_activity_registry.finish(run.agent_id, session_id=run.activity_session_id)
+    if run.started:
+        await fire_subagent_hook(HookEvent.SUBAGENT_STOP, run.agent_name, run.agent_id)
 
 
 def _format_envelope(
@@ -189,68 +197,55 @@ def _format_envelope(
     )
 
 
-def _start_activity_tracking(
-    ui: HasActivityTracking,
-    agent_id: str,
-    agent_name: str,
-    task_label: str,
-    activity_session_id: str,
-) -> None:
+def _start_activity_tracking(run: _TaskRun) -> None:
     """Register this run in the activity panel and label its output stream."""
-    ui.set_activity_id(agent_id)
+    ui = run.ui
+    if not isinstance(ui, HasActivityTracking):
+        return
+    ui.set_activity_id(run.agent_id)
     ordinal = agent_activity_registry.start(
-        agent_id, agent_name, task=task_label, session_id=activity_session_id
+        run.agent_id,
+        run.agent_name,
+        task=run.task_label,
+        session_id=run.activity_session_id,
     )
+    run.tracks_activity = True
     if not ui.label:
-        ui.set_label(f"[{agent_name} #{ordinal}] ")
+        ui.set_label(f"[{run.agent_name} #{ordinal}] ")
 
 
-def _register_live_session(
-    ui: AnyUI,
-    activity_session_id: str,
-    agent_id: str,
-    agent_name: str,
-    sub_agent_manager: SubAgentManagerAPI,
-    yolo: bool | None,
-    task_text: str,
-):
+def _register_live_session(run: _TaskRun):
     """Register a `BufferedUI` run so a human can steer or cancel it while it works."""
-    if not isinstance(ui, BufferedUI):
+    if not isinstance(run.ui, BufferedUI):
         return None
     session = get_live_session_registry().add_session(
-        activity_session_id,
-        agent_id,
-        agent_name,
-        sub_agent_manager,
-        ui,
-        yolo_override=yolo,
+        run.activity_session_id,
+        run.agent_id,
+        run.agent_name,
+        run.sub_agent_manager,
+        run.ui,
+        yolo_override=run.yolo,
     )
     session.cancelled_by_human = False
     session.active_task = asyncio.current_task()
-    start_titling(session, task_text)
+    start_titling(session, run.task_label)
     return session
 
 
 def _finalize_successful_run(
-    ui: AnyUI,
-    session,
-    flush_ui: bool,
-    activity_session_id: str,
-    agent_id: str,
-    agent_name: str,
-    history: list[object],
-    result: object,
+    run: _TaskRun, flush_ui: bool, history: list[object], result: object
 ) -> object:
     """Close out a finished delegation and note where its transcript was saved."""
     if flush_ui:
-        ui.display.flush_to_parent()
+        run.ui.display.flush_to_parent()
     get_live_session_registry().mark_turn_finished(
-        activity_session_id, agent_id, history
+        run.activity_session_id, run.agent_id, history
     )
+    session = run.session
     if session is not None:
         session.buffered_ui.append_to_output("<Done>")
     conversation_name = format_delegated_session_name(
-        get_current_tool_session(), agent_name, agent_id
+        get_current_tool_session(), run.agent_name, run.agent_id
     )
     persist_subagent_history(conversation_name, history)
     if session is not None:
@@ -269,8 +264,3 @@ def _release_live_session_turn(session, agent_id: str) -> None:
             session.history,
             drain_pending=False,
         )
-
-
-def _format_transcript(result: object) -> str | None:
-    """Render a finished delegation's output as text, or ``None`` when empty."""
-    return None if result is None else str(result)

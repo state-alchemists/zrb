@@ -163,12 +163,8 @@ def remember(
     nothing is written and the refusal names the deficit. Forget something first
     rather than shortening the claim to fit.
     """
-    wanted_kind = kind.strip().lower() if kind is not None else None
     id = id.strip()
-    if wanted_kind is None and date_error(id) is None:
-        # A date names a diary entry and nothing else, so a revision that omits
-        # `kind` lands on the day rather than being refused as a fact id.
-        wanted_kind = KIND_DIARY
+    wanted_kind = _resolve_kind(kind, id)
     if wanted_kind is not None and wanted_kind not in KINDS:
         return f"{_NOT_A_KIND} [SYSTEM SUGGESTION]: retry with one of them."
     problem = _not_a_diary_error(wanted_kind, body_mode, body_digest)
@@ -193,10 +189,8 @@ def remember(
 def _remember_description() -> str:
     """`remember`'s description with the lengths this run actually enforces.
 
-    A description is text a model reads, and a number typed into it has to be
-    maintained twice: a page length is a setting, not a constant. It is read here
-    rather than at import because `zrb_init.py` loads after the modules do
-    (R3, ADR-0071).
+    Read at call time rather than import because `zrb_init.py` loads after the
+    modules do (R3, ADR-0071).
     """
     return (
         f"{remember.__doc__ or ''}\n\n"
@@ -210,16 +204,25 @@ def _remember_description() -> str:
 setattr(remember, "__description__", _remember_description)
 
 
+def _resolve_kind(kind: str | None, id: str) -> str | None:
+    """The kind asked for; an omitted one on a date lands on the diary.
+
+    A date names a diary entry and nothing else, so a revision that omits `kind`
+    lands on the day rather than being refused as a fact id.
+    """
+    if kind is not None:
+        return kind.strip().lower()
+    return KIND_DIARY if date_error(id) is None else None
+
+
 def _not_a_diary_error(
     wanted_kind: str | None, body_mode: str | None, body_digest: str | None
 ) -> str | None:
     """Why a diary-only argument was sent to something that is not a diary.
 
-    Both arguments describe a page — one how it is written, the other which page
-    it replaces — and a fact has neither: its body is evidence about one subject,
-    replaced as a whole, so there is nothing for either to act on. Refusing is the
-    only honest answer, because ignoring one in silence would tell the caller its
-    write happened the way it asked.
+    A fact's body is evidence about one subject, replaced as a whole, so neither
+    argument has anything to act on; ignoring one in silence would tell the caller
+    its write happened the way it asked.
     """
     if wanted_kind == KIND_DIARY:
         return None

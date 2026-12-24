@@ -1,6 +1,6 @@
 """A rewrite names the body it read, so a day that moved refuses it.
 
-Split from `test_memory_tools.py` by feature group: the two verbs and the search
+Split from `test_tools.py` by feature group: the two verbs and the search
 live there, the diary rewrite's digest lives here — with the rule that a rewrite
 has to name a page at all, and the one that keeps the hour the day opened at.
 """
