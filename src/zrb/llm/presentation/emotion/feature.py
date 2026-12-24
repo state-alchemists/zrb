@@ -150,11 +150,11 @@ class EmotionSession:
         if self._starts_turn:
             self._starts_turn = False
             current_reply_emotion.set("")
-        await _fire(pending)
+        await _fire_emotion_hooks(pending)
 
     async def handle_reply_emotion(self, emotion: str) -> None:
         """Fire the emotion the reply opens with."""
-        await _fire([("assistant", emotion)])
+        await _fire_emotion_hooks([("assistant", emotion)])
 
     async def handle_structured_emotion(self, context: HookContext) -> HookResult:
         """Fire the tone a voice reply names in its `emotion` field.
@@ -173,7 +173,7 @@ class EmotionSession:
         return HookResult()
 
 
-async def _fire(emotions: list[tuple[str, str]]) -> None:
+async def _fire_emotion_hooks(emotions: list[tuple[str, str]]) -> None:
     manager = get_run_hook_manager()
     for source, emotion in emotions:
         await manager.execute_hooks(

@@ -1,30 +1,23 @@
 """Key bindings for the default `UI`.
 
 `setup_app_keybindings` is a registration table: it wires each
-prompt-toolkit key to a thin closure that delegates to a named `_on_*`
-handler method. The involved handlers (Enter dispatch, clipboard and bracketed
-paste) live in those methods rather than as nested closures, so each is a
-reviewable, individually testable unit.
+prompt-toolkit key to a thin closure that delegates to a named `_handle_*`
+method, so each involved handler (Enter dispatch, copy or exit) is a reviewable
+unit rather than a nested closure. Paste handling lives in `keybindings_paste`.
 """
 
 from __future__ import annotations
 
 import asyncio
-import os
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.contracts.interface import HookEvent
 from zrb.llm.contracts.shared.ambient_state import get_session_ownership_key
-from zrb.llm.contracts.util.attachment import (
-    get_media_type,
-    get_pasted_attachment_paths,
-    normalize_attachments,
-)
-from zrb.llm.contracts.util.image_scale import scale_image_bytes
 from zrb.llm.presentation.ui.base.queue_delivery import describe_delivery
 from zrb.llm.presentation.ui.default.app.keybinding import page_output
-from zrb.util.cli.style import remove_selection_style, stylize_error, stylize_muted
+from zrb.llm.presentation.ui.default.keybindings_paste import UIPaste
+from zrb.util.cli.style import remove_selection_style, stylize_muted
 
 if TYPE_CHECKING:
     from typing import Any
@@ -41,6 +34,7 @@ class UIKeybindings:
 
     def __init__(self, ui: "UI") -> None:
         self._ui = ui
+        self._paste = UIPaste(ui)
 
     def setup_app_keybindings(
         self, app_keybindings: "KeyBindings", llm_task: "AnyTask"
@@ -138,13 +132,13 @@ class UIKeybindings:
         @app_keybindings.add("escape", "v")
         def _(event):
             clipboard = event.app.clipboard
-            task = asyncio.create_task(self._handle_clipboard_paste(clipboard))
+            task = asyncio.create_task(self._paste.paste_from_clipboard(clipboard))
             ui.background_tasks.add(task)
             task.add_done_callback(ui.background_tasks.discard)
 
         @app_keybindings.add(Keys.BracketedPaste)
         def _(event):
-            self._handle_bracketed_paste(event)
+            self._paste.paste_bracketed(event)
 
         @app_keybindings.add("escape")
         def _(event):
@@ -278,101 +272,6 @@ class UIKeybindings:
             ui.cancel_current_turn("ctrl_d", flush=False)
         event.app.exit()
 
-    async def _handle_clipboard_paste(self, clipboard: Any) -> None:
-        """Paste an image from the clipboard, or fall back to text."""
-        # lazy: tests patch `zrb.util.clipboard.get_clipboard_image`
-        # at the source path; hoisting would bind the name at
-        # module-load and bypass the mock.
-        from zrb.util.clipboard import get_clipboard_image, missing_tool_hint
-
-        ui = self._ui
-        img_bytes = await get_clipboard_image()
-        if img_bytes is not None:
-            # lazy: zrb internal (heavy via transitive)
-            from zrb.llm.contracts.types import BinaryContent
-
-            scaled = scale_image_bytes(img_bytes, media_type="image/png")
-            if scaled.rejected is not None:
-                ui.append_to_output(
-                    stylize_error(f"\n  ❌ Clipboard image {scaled.rejected}.\n")
-                )
-                ui.invalidate_ui()
-                return
-            attachment = BinaryContent(data=scaled.data, media_type=scaled.media_type)
-            ui.pending_attachments.append(attachment)
-            size_kb = scaled.final_bytes / 1024
-            if scaled.scaled:
-                saved_kb = scaled.saved_bytes / 1024
-                msg = (
-                    f"\n  📸 Image pasted from clipboard ({size_kb:.1f} KB, "
-                    f"scaled — saved {saved_kb:.1f} KB)\n"
-                )
-            else:
-                msg = f"\n  📸 Image pasted from clipboard ({size_kb:.1f} KB)\n"
-            ui.append_to_output(stylize_muted(msg))
-            ui.invalidate_ui()
-        else:
-            hint = missing_tool_hint()
-            if hint:
-                ui.append_to_output(
-                    stylize_error(f"\n  ❌ No image in clipboard.\n{hint}")
-                )
-                ui.invalidate_ui()
-            elif clipboard:
-                # Target input_field: focus may be on the read-only output pane.
-                # lazy: heavy third-party
-                from prompt_toolkit.application import get_app as _get_app
-
-                _get_app().layout.focus(ui.input_field)
-                ui.input_field.buffer.paste_clipboard_data(clipboard.get_data())
-
-    def _handle_bracketed_paste(self, event: "KeyPressEvent") -> None:
-        """Attach a paste of file paths; insert any other paste as text.
-
-        iTerm2 answers Cmd+V on a clipboard image with "Save to Temp File and
-        Paste Path", and dragging a file into a terminal pastes its path.
-        """
-        # The line-ending normalization prompt_toolkit's own binding does.
-        data = event.data.replace("\r\n", "\n").replace("\r", "\n")
-        paths = get_pasted_attachment_paths(data)
-        if paths is None:
-            # Target input_field: focus may be on the read-only output pane.
-            event.app.layout.focus(self._ui.input_field)
-            self._ui.input_field.buffer.insert_text(data)
-            return
-        for path in paths:
-            self._attach_pasted_path(path)
-        self._ui.display.invalidate_ui()
-
-    def _attach_pasted_path(self, path: str) -> None:
-        """Queue one pasted file the way `/attach` does.
-
-        An image is read now, not at submit: iTerm2's pasted image is a temp
-        file that may be cleaned up first. Anything else stays a path, since
-        submit normalizes again and would read a PDF's extracted text as one.
-        """
-        ui = self._ui
-        media_type = get_media_type(path) or ""
-        if not media_type.startswith("image/"):
-            ui.submit_attachment(path)
-            return
-
-        def report_error(message: str) -> None:
-            ui.append_to_output(stylize_error(f"\n  ❌ {message}\n"))
-
-        name = os.path.basename(path)
-        # `/attach` queues the path itself; a paste of it is the same file.
-        if path in ui.pending_attachments:
-            ui.append_to_output(stylize_error(f"\n  📎 Already attached: {name}\n"))
-            return
-        for attachment in normalize_attachments([path], print_fn=report_error):
-            # Same bytes, same image: rejected like `/attach`'s repeated path.
-            if attachment in ui.pending_attachments:
-                ui.append_to_output(stylize_error(f"\n  📎 Already attached: {name}\n"))
-                continue
-            ui.pending_attachments.append(attachment)
-            ui.append_to_output(stylize_muted(f"\n  📎 Attached: {name}\n"))
-
     def _handle_delete_queued(self, event: "KeyPressEvent") -> None:
         """Ctrl+X drops the queued message Up Arrow has recalled, if any.
 
@@ -486,31 +385,9 @@ class UIKeybindings:
         # In agent view every Enter is a message to the sub-agent, never a command.
         viewing_agent_id = getattr(ui, "viewing_agent_id", None)
         if viewing_agent_id is not None:
-            session_id = get_session_ownership_key(ui.conversation_session_name)
-            agent_id = viewing_agent_id
-            message = text
             buff.reset()
             ui.reset_previous_recall()
-
-            async def _send_to_sub_agent():
-                # lazy: transitively heavy via internal — live_session.py
-                # imports run_agent (zrb.llm.engine.agent.run.runner), which pulls
-                # in pydantic_ai.
-                from zrb.llm.orchestration.subagent.live_session import (
-                    live_subagent_session_registry,
-                )
-
-                await live_subagent_session_registry.send_message(
-                    session_id, agent_id, message
-                )
-                # Echo into the sub-agent's buffer so its live view reads as a chat.
-                entry = live_subagent_session_registry.get(session_id, agent_id)
-                if entry is not None:
-                    entry.buffered_ui.append_to_output(f"\n💬 {message.strip()}\n")
-
-            task = asyncio.create_task(_send_to_sub_agent())
-            ui.background_tasks.add(task)
-            task.add_done_callback(ui.background_tasks.discard)
+            self._send_to_sub_agent(viewing_agent_id, text)
             return
 
         # Classify by recognition, not "/" prefix: command tokens are
@@ -533,3 +410,27 @@ class UIKeybindings:
         ui.submit_user_message(llm_task, text)
         buff.reset()
         ui.reset_previous_recall()
+
+    def _send_to_sub_agent(self, agent_id: str, message: str) -> None:
+        ui = self._ui
+        session_id = get_session_ownership_key(ui.conversation_session_name)
+
+        async def send() -> None:
+            # lazy: transitively heavy via internal — live_session.py
+            # imports run_agent (zrb.llm.engine.agent.run.runner), which pulls
+            # in pydantic_ai.
+            from zrb.llm.orchestration.subagent.live_session import (
+                live_subagent_session_registry,
+            )
+
+            await live_subagent_session_registry.send_message(
+                session_id, agent_id, message
+            )
+            # Echo into the sub-agent's buffer so its live view reads as a chat.
+            entry = live_subagent_session_registry.get(session_id, agent_id)
+            if entry is not None:
+                entry.buffered_ui.append_to_output(f"\n💬 {message.strip()}\n")
+
+        task = asyncio.create_task(send())
+        ui.background_tasks.add(task)
+        task.add_done_callback(ui.background_tasks.discard)

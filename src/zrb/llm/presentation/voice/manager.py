@@ -41,6 +41,9 @@ ServiceConfig: TypeAlias = "DictationConfig | SpeechConfig"
 #: Either registry: a manager reads one kind, and knows which by its spec type.
 AnyServiceRegistry: TypeAlias = Union[STTServiceRegistry, TTSServiceRegistry]
 
+#: The id loguru gives the stderr sink it starts with.
+_LOGURU_DEFAULT_SINK = 0
+
 
 class SpeechServiceManager(Generic[T]):
     """Builds the speech service a name resolves to, and reports the choices."""
@@ -178,7 +181,3 @@ def route_pipecat_logs() -> None:
 
 def _get_logger(record: "Record") -> logging.Logger:
     return logging.getLogger(record["name"] or "pipecat")
-
-
-#: The id loguru gives the stderr sink it starts with.
-_LOGURU_DEFAULT_SINK = 0

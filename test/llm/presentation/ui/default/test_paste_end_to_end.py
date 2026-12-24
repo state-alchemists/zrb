@@ -29,6 +29,9 @@ from prompt_toolkit.output.vt100 import Vt100_Output
 from zrb.context.context import Context
 from zrb.context.shared_context import SharedContext
 from zrb.llm.presentation.ui.base import message_queue as message_queue_module
+from zrb.llm.presentation.ui.base import (
+    message_queue_submission as message_queue_submission_module,
+)
 from zrb.llm.presentation.ui.default.ui import UI
 
 
@@ -92,6 +95,7 @@ async def test_a_pasted_block_reaches_the_model_as_one_message():
     with (
         patch("prompt_toolkit.output.create_output", return_value=output),
         patch.object(message_queue_module, "datetime", clock),
+        patch.object(message_queue_submission_module, "datetime", clock),
         create_pipe_input() as terminal,
     ):
         app = Application(

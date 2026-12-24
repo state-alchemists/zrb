@@ -37,27 +37,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class MultiUIPicker(AnyUIPicker):
-    """Ask every child UI's picker and take the first answer."""
-
-    def __init__(self, host: "MultiUIInput") -> None:
-        self._host = host
-
-    async def ask_user_choice(
-        self, spec: "ChoiceSpec", agent_id: str | None = None
-    ) -> str:
-        """Race the children, with the same rules as `ask_user`."""
-        return await self._host.race_children(
-            lambda ui: ui.picker.ask_user_choice(spec, agent_id=agent_id),
-            "ask_user_choice",
-        )
-
-
-def is_shutdown_requested() -> bool:
-    """Whether the process is going down, and no prompt should be waited on."""
-    return getattr(sys, "zrb_shutdown_requested", False)
-
-
 class MultiUIInput(MultiUIStreaming, MultiUITurnControl):
     """Queue what a child submits, and race what a child asks."""
 
@@ -283,3 +262,24 @@ class MultiUIInput(MultiUIStreaming, MultiUITurnControl):
         finally:
             self._running_llm_task = None
         raise_if_cancelling()
+
+
+class MultiUIPicker(AnyUIPicker):
+    """Ask every child UI's picker and take the first answer."""
+
+    def __init__(self, host: "MultiUIInput") -> None:
+        self._host = host
+
+    async def ask_user_choice(
+        self, spec: "ChoiceSpec", agent_id: str | None = None
+    ) -> str:
+        """Race the children, with the same rules as `ask_user`."""
+        return await self._host.race_children(
+            lambda ui: ui.picker.ask_user_choice(spec, agent_id=agent_id),
+            "ask_user_choice",
+        )
+
+
+def is_shutdown_requested() -> bool:
+    """Whether the process is going down, and no prompt should be waited on."""
+    return getattr(sys, "zrb_shutdown_requested", False)

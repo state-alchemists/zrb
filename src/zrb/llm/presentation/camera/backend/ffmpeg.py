@@ -144,7 +144,8 @@ class FfmpegCameraBackend(AnyCameraBackend):
             name = await self._get_dshow_device(dshow_ffmpeg, device, deadline)
             if name is not None:
                 return await self._run(
-                    _ffmpeg_cmd(dshow_ffmpeg, "dshow", [], f"video={name}"), deadline
+                    _build_capture_command(dshow_ffmpeg, "dshow", [], f"video={name}"),
+                    deadline,
                 )
             # A camera attached to WSL through usbipd is gone from Windows'
             # listing but present as /dev/video*. Only an unnamed device with an
@@ -159,7 +160,7 @@ class FfmpegCameraBackend(AnyCameraBackend):
             # avfoundation defaults to 29.97fps, which many macOS cameras don't
             # support (they list only exact 15 or 30fps modes) -- ffmpeg then
             # fails to open the device with a bare "Input/output error".
-            cmd = _ffmpeg_cmd(
+            cmd = _build_capture_command(
                 "ffmpeg", "avfoundation", ["-framerate", "30"], device or "0"
             )
             return await self._run(cmd, deadline)
@@ -169,11 +170,13 @@ class FfmpegCameraBackend(AnyCameraBackend):
         # Cameras without MJPEG fall back to the raw default.
         mjpeg_args = ["-input_format", "mjpeg", "-video_size", "640x480"]
         data = await self._run(
-            _ffmpeg_cmd("ffmpeg", "v4l2", mjpeg_args, input_arg), deadline
+            _build_capture_command("ffmpeg", "v4l2", mjpeg_args, input_arg), deadline
         )
         if data is not None:
             return data
-        return await self._run(_ffmpeg_cmd("ffmpeg", "v4l2", [], input_arg), deadline)
+        return await self._run(
+            _build_capture_command("ffmpeg", "v4l2", [], input_arg), deadline
+        )
 
     async def _get_dshow_device(
         self, ffmpeg: str, device: str | None, deadline: float | None
@@ -240,7 +243,7 @@ def _get_dshow_ffmpeg(device: str | None) -> str | None:
     return None
 
 
-def _ffmpeg_cmd(
+def _build_capture_command(
     ffmpeg: str, input_fmt: str, extra_args: list[str], input_arg: str
 ) -> list[str]:
     return [

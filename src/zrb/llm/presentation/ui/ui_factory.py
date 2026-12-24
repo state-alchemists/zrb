@@ -50,7 +50,7 @@ def create_ui_factory(
         ]
     """
 
-    def factory(
+    def create_ui(
         ctx: AnyContext,
         llm_task: LLMTask,
         history_manager: AnyHistoryManager,
@@ -61,16 +61,9 @@ def create_ui_factory(
         initial_attachments: list[Any],
         custom_commands: list[Any] | None = None,
     ) -> BaseUI:
-        cfg = ui_config or UIConfig.default()
-        if ui_commands:
-            cfg = cfg.merge_commands(ui_commands)
-        else:
-            # Copy: `ui_config` may be shared across invocations.
-            cfg = dataclasses.replace(cfg)
-
-        cfg.is_yolo = initial_yolo
-        cfg.conversation_session_name = initial_conversation_name
-
+        cfg = _create_session_config(
+            ui_config, ui_commands, initial_yolo, initial_conversation_name
+        )
         return ui_class(
             ctx=ctx,
             llm_task=llm_task,
@@ -82,4 +75,21 @@ def create_ui_factory(
             **extra_kwargs,
         )
 
-    return factory
+    return create_ui
+
+
+def _create_session_config(
+    ui_config: UIConfig | None,
+    ui_commands: dict[str, list[str]],
+    is_yolo: bool,
+    conversation_session_name: str,
+) -> UIConfig:
+    cfg = ui_config or UIConfig.default()
+    if ui_commands:
+        cfg = cfg.merge_commands(ui_commands)
+    else:
+        # Copy: `ui_config` may be shared across invocations.
+        cfg = dataclasses.replace(cfg)
+    cfg.is_yolo = is_yolo
+    cfg.conversation_session_name = conversation_session_name
+    return cfg

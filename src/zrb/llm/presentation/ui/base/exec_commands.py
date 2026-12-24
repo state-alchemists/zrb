@@ -63,14 +63,15 @@ class BaseUIExecCommands:
         return False
 
     async def run_shell_command(self, cmd: str):
-        self._base_ui.is_thinking = True
-        self._base_ui.display.invalidate_ui()
+        ui = self._base_ui
+        ui.is_thinking = True
+        ui.display.invalidate_ui()
         timestamp = datetime.now().strftime("%H:%M")
         process = None
 
         try:
-            self._base_ui.append_to_output(f"\n💻 {timestamp} >> {cmd}\n")
-            self._base_ui.append_to_output(stylize_muted("\n  🔢 Executing...\n"))
+            ui.append_to_output(f"\n💻 {timestamp} >> {cmd}\n")
+            ui.append_to_output(stylize_muted("\n  🔢 Executing...\n"))
 
             # Shell on purpose: cmd is what the user typed into /exec. Its own
             # session so whatever it backgrounds is stopped with it.
@@ -80,60 +81,24 @@ class BaseUIExecCommands:
                 stderr=asyncio.subprocess.PIPE,
                 start_new_session=True,
             )
-
-            async def read_stream(stream):
-                # Read bounded chunks, not lines: readline() clears its buffer
-                # when a line overruns the reader limit, losing the prefix of a
-                # command that writes megabytes without a newline.
-                decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-                while True:
-                    chunk = await stream.read(65536)
-                    if not chunk:
-                        tail = decoder.decode(b"", final=True)
-                        if tail:
-                            self._base_ui.append_to_output(tail, end="")
-                        break
-                    text = decoder.decode(chunk)
-                    if text:
-                        self._base_ui.append_to_output(text, end="")
-
-            readers = asyncio.gather(
-                read_stream(process.stdout),
-                read_stream(process.stderr),
-            )
-            return_code = await wait_for_exit_and_drain(
-                process,
-                readers,
-                reporter=self._base_ui.append_to_output,
-            )
+            return_code = await self._wait_for_shell(process)
             # `cmd &` is not left running: /exec ends with everything it started.
             await _stop_process(process)
-
-            if return_code == 0:
-                self._base_ui.append_to_output(
-                    stylize_muted("\n  ✅ Command finished successfully.\n")
-                )
-            else:
-                self._base_ui.append_to_output(
-                    stylize_error(
-                        f"\n  ❌ Command failed with exit code {return_code}.\n"
-                    )
-                )
-
+            self._report_shell_exit(return_code)
         except asyncio.CancelledError:
             # Reap the child before touching the UI, so an output failure
             # during teardown cannot orphan the process.
             await _stop_process(process)
-            self._base_ui.append_to_output("\n[Cancelled]\n")
+            ui.append_to_output("\n[Cancelled]\n")
             raise
         except Exception as e:
             await _stop_process(process)
-            self._base_ui.append_to_output(f"\n[Error: {exception_summary(e)}]\n")
+            ui.append_to_output(f"\n[Error: {exception_summary(e)}]\n")
         finally:
-            self._base_ui.is_thinking = False
-            self._base_ui.running_llm_task = None
-            await self._base_ui.update_system_info()
-            self._base_ui.display.invalidate_ui()
+            ui.is_thinking = False
+            ui.running_llm_task = None
+            await ui.update_system_info()
+            ui.display.invalidate_ui()
 
     # /btw side question
 
@@ -172,45 +137,10 @@ class BaseUIExecCommands:
         # one tells the UI it no longer belongs to what is on screen.
         request = self._base_ui.begin_side_question(question)
         try:
-            # lazy: heavy transitive (pydantic_ai) via zrb.llm.engine.agent
-            from zrb.llm.contracts.types import ModelRequest, SystemPromptPart
-            from zrb.llm.engine.agent import create_agent
-
-            # Strip SystemPromptParts so the main agent's system prompt doesn't
-            # conflict with the btw agent's own.
-            raw_history = self._base_ui.history_manager.load(
-                self._base_ui.conversation_session_name
-            )
-            btw_history = []
-            for msg in raw_history:
-                if isinstance(msg, ModelRequest):
-                    clean_parts = [
-                        p for p in msg.parts if not isinstance(p, SystemPromptPart)
-                    ]
-                    if clean_parts:
-                        btw_history.append(ModelRequest(parts=clean_parts))
-                else:
-                    btw_history.append(msg)
-
-            # The main prompt instructs tool use; this agent has no tools.
-            _sys_prompt = get_prompt("side_question")
-            # `/model` stores the typed name, so resolve it against the
-            # configured credentials (falling back to CFG's model).
-            model = resolve_configured_model(self._base_ui.model or None)
-            final_model = apply_model_hooks(
-                model, llm_task.model_getter, llm_task.model_renderer
-            )
-            agent = create_agent(
-                model=final_model,
-                system_prompt=_sys_prompt,
-                # No tools on this path; yolo=True keeps the output type
-                # plain `str` instead of widening to `str | DeferredToolRequests`.
-                yolo=True,
-                resolve_model=False,
-            )
-
+            history = self._load_side_question_history()
+            agent = self._create_side_question_agent(llm_task)
             started_at = time.monotonic()
-            result = await agent.run(question, message_history=btw_history)
+            result = await agent.run(question, message_history=history)
             record_agent_usage(
                 result,
                 component=COMPONENT_OTHER,
@@ -220,11 +150,10 @@ class BaseUIExecCommands:
                 result,
                 REASON_SIDE_QUESTION,
                 component=COMPONENT_OTHER,
-                history=btw_history,
+                history=history,
             )
             answer = result.output if hasattr(result, "output") else str(result)
             self._base_ui.end_side_question(answer, request)
-
         except asyncio.CancelledError:
             self._base_ui.cancel_side_question(request)
             raise
@@ -268,6 +197,82 @@ class BaseUIExecCommands:
             run=lambda: self.run_shell_command(entry.text),
         )
         self._base_ui.effective_message_queue.put_nowait(entry)
+
+    async def _wait_for_shell(self, process: "asyncio.subprocess.Process") -> int:
+        """Stream the process's output to the UI; return its exit code."""
+        readers = asyncio.gather(
+            self._stream_output(process.stdout),
+            self._stream_output(process.stderr),
+        )
+        return await wait_for_exit_and_drain(
+            process, readers, reporter=self._base_ui.append_to_output
+        )
+
+    async def _stream_output(self, stream: "asyncio.StreamReader | None") -> None:
+        # Read bounded chunks, not lines: readline() clears its buffer when a
+        # line overruns the reader limit, losing the prefix of a command that
+        # writes megabytes without a newline.
+        if stream is None:
+            return
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        while True:
+            chunk = await stream.read(65536)
+            text = decoder.decode(chunk, final=not chunk)
+            if text:
+                self._base_ui.append_to_output(text, end="")
+            if not chunk:
+                return
+
+    def _report_shell_exit(self, return_code: int) -> None:
+        if return_code == 0:
+            self._base_ui.append_to_output(
+                stylize_muted("\n  ✅ Command finished successfully.\n")
+            )
+        else:
+            self._base_ui.append_to_output(
+                stylize_error(f"\n  ❌ Command failed with exit code {return_code}.\n")
+            )
+
+    def _load_side_question_history(self) -> list:
+        """The conversation so far, minus system prompts.
+
+        A `SystemPromptPart` would conflict with the side-question agent's own.
+        """
+        # lazy: heavy transitive (pydantic_ai) via zrb.llm.contracts.types
+        from zrb.llm.contracts.types import ModelRequest, SystemPromptPart
+
+        raw_history = self._base_ui.history_manager.load(
+            self._base_ui.conversation_session_name
+        )
+        history = []
+        for msg in raw_history:
+            if not isinstance(msg, ModelRequest):
+                history.append(msg)
+                continue
+            clean_parts = [p for p in msg.parts if not isinstance(p, SystemPromptPart)]
+            if clean_parts:
+                history.append(ModelRequest(parts=clean_parts))
+        return history
+
+    def _create_side_question_agent(self, llm_task: "LLMTask"):
+        # lazy: heavy transitive (pydantic_ai) via zrb.llm.engine.agent
+        from zrb.llm.engine.agent import create_agent
+
+        # `/model` stores the typed name, so resolve it against the
+        # configured credentials (falling back to CFG's model).
+        model = resolve_configured_model(self._base_ui.model or None)
+        final_model = apply_model_hooks(
+            model, llm_task.model_getter, llm_task.model_renderer
+        )
+        return create_agent(
+            model=final_model,
+            # The main prompt instructs tool use; this agent has no tools.
+            system_prompt=get_prompt("side_question"),
+            # No tools on this path; yolo=True keeps the output type
+            # plain `str` instead of widening to `str | DeferredToolRequests`.
+            yolo=True,
+            resolve_model=False,
+        )
 
 
 async def _stop_process(process: "asyncio.subprocess.Process | None") -> None:

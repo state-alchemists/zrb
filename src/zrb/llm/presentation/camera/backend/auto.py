@@ -28,7 +28,7 @@ class AutoCameraBackend(AnyCameraBackend):
     photo rather than the local camera's, which is the rule the rest of this
     package keeps — a named camera does not become another camera's picture.
     Nothing is asked of a page for a capture that names no device: the default
-    is this machine's, as it always was.
+    is this machine's.
 
     A name is only called absent once this machine's list has settled: the slow
     platform listings land behind the fast one, so a camera that is about to
@@ -56,11 +56,11 @@ class AutoCameraBackend(AnyCameraBackend):
 
     async def capture(self, device: str | None) -> bytes | None:
         deadline = create_deadline(self._timeout)
-        page = await self._page_holding(device, deadline)
+        page = await self._find_remote_for(device, deadline)
         if page is not None:
             self._last_attempt = page
             return await page.capture_by(device, deadline)
-        self._last_attempt = self._local()
+        self._last_attempt = self._get_local_backend()
         if is_termux() and self._termux.is_available:
             data = await self._termux.capture_by(device, deadline)
             if data is not None:
@@ -68,11 +68,11 @@ class AutoCameraBackend(AnyCameraBackend):
         return await self._ffmpeg.capture_by(device, deadline)
 
     def list_devices(self) -> list[str]:
-        local = self._local_device_names()
+        local = self._list_local_devices()
         if self._remote is None:
             return local
         # The page's own, after this machine's: a name both answer to stays the
-        # local camera's, since that is what it meant before a page existed.
+        # local camera's.
         page = self._remote.list_devices()
         return local + [name for name in page if name not in local]
 
@@ -86,15 +86,15 @@ class AutoCameraBackend(AnyCameraBackend):
         asked = self._remote
         if asked is not None and self._last_attempt is asked:
             return asked.get_failure_hint()
-        return self._local_hint()
+        return self._get_local_failure_hint()
 
-    def _local(self) -> AnyCameraBackend:
+    def _get_local_backend(self) -> AnyCameraBackend:
         return self._termux if is_termux() else self._ffmpeg
 
-    def _local_device_names(self) -> list[str]:
-        return self._local().list_devices()
+    def _list_local_devices(self) -> list[str]:
+        return self._get_local_backend().list_devices()
 
-    async def _page_holding(
+    async def _find_remote_for(
         self, device: str | None, deadline: float | None
     ) -> RemoteCameraBackend | None:
         """The page, when *device* is a name this machine does not have.
@@ -107,18 +107,18 @@ class AutoCameraBackend(AnyCameraBackend):
         """
         if self._remote is None or not device:
             return None
-        if device in self._local_device_names():
+        if device in self._list_local_devices():
             return None
         # The page's names come from a cache this backend keeps warm, and a name it already
         # claims needs no local probe at all: that is what keeps a slow Windows listing from
         # spending the deadline the page needs to answer.
         if device in self._remote.list_devices():
             return self._remote
-        if device in await self._settled_device_names(deadline):
+        if device in await self._list_settled_local_devices(deadline):
             return None
         return self._remote
 
-    async def _settled_device_names(self, deadline: float | None) -> list[str]:
+    async def _list_settled_local_devices(self, deadline: float | None) -> list[str]:
         """This machine's names once its slow listing has landed; the names it had if that could
         not finish in time.
 
@@ -129,12 +129,12 @@ class AutoCameraBackend(AnyCameraBackend):
         budget = None if remaining is None else remaining / 2
         try:
             return await asyncio.wait_for(
-                self._local().refresh_devices(), timeout=budget
+                self._get_local_backend().refresh_devices(), timeout=budget
             )
         except (OSError, RuntimeError, ValueError, asyncio.TimeoutError):
-            return self._local_device_names()
+            return self._list_local_devices()
 
-    def _local_hint(self) -> str:
+    def _get_local_failure_hint(self) -> str:
         if not is_termux():
             return self._ffmpeg.get_failure_hint()
         hint = self._termux.get_failure_hint()
