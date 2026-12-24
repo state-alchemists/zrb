@@ -25,8 +25,10 @@ from zrb.task.any_task import AnyTask
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
+_TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
 
-def serve_task_session_api(  # noqa: C901 -- closure-inflated factory; radon score <= 4
+
+def serve_task_session_api(
     app: "FastAPI",
     root_group: AnyGroup,
     web_auth_config: WebAuthConfig,
@@ -56,12 +58,7 @@ def serve_task_session_api(  # noqa: C901 -- closure-inflated factory; radon sco
             return create_error_response(403)  # pyright: ignore[reportReturnType]
         if residual_args and residual_args[0]:
             return create_error_response(404)  # pyright: ignore[reportReturnType]
-        shared_ctx = SharedContext(is_web_mode=True)
-        session = Session(shared_ctx=shared_ctx, root_group=root_group)
-        coro = asyncio.create_task(task.async_run(session, str_kwargs=inputs))
-        coroutines.append(coro)
-        coro.add_done_callback(lambda done: _settle_task_run(coroutines, done))
-        return NewSessionResponse(session_name=session.name)
+        return _start_task_session(root_group, coroutines, task, inputs)
 
     @app.get(
         "/api/v1/task-sessions/{path:path}",
@@ -88,27 +85,12 @@ def serve_task_session_api(  # noqa: C901 -- closure-inflated factory; radon sco
         if not user.can_access_task(task):
             return create_error_response(403)  # pyright: ignore[reportReturnType]
         if residual_args[0] == "list":
-            task_path = root_group.get_node_path(task)
-            try:
-                max_start_time = (
-                    datetime.now()
-                    if max_start_query is None
-                    else datetime.strptime(max_start_query, "%Y-%m-%d %H:%M:%S")
-                )
-                min_start_time = (
-                    max_start_time - timedelta(hours=1)
-                    if min_start_query is None
-                    else datetime.strptime(min_start_query, "%Y-%m-%d %H:%M:%S")
-                )
-            except ValueError:
-                return create_error_response(
-                    400, "Invalid 'from'/'to' timestamp; expected 'YYYY-MM-DD HH:MM:SS'"
-                )  # pyright: ignore[reportReturnType]
-            return sanitize_session_state_log_list(
+            return _list_task_sessions(  # pyright: ignore[reportReturnType]
+                root_group,
+                session_state_logger,
                 task,
-                session_state_logger.list(
-                    task_path or [], min_start_time, max_start_time, page, limit
-                ),
+                (min_start_query, max_start_query),
+                (page, limit),
             )
         session_state_log = read_task_session_state_log(
             session_state_logger, residual_args[0]
@@ -141,7 +123,6 @@ def is_session_for_task(
 def sanitize_session_state_log_list(
     task: AnyTask, session_state_log_list: "SessionStateLogList"
 ) -> "SessionStateLogList":
-
     return SessionStateLogList(
         total=session_state_log_list.total,
         data=[
@@ -155,7 +136,6 @@ def sanitize_session_state_log(
     task: AnyTask, session_state_log: "SessionStateLog"
 ) -> "SessionStateLog":
     """Drop the session's snake_case input aliases, keeping the original names."""
-
     enhanced_inputs = session_state_log.input
     real_inputs = {}
     for real_input in task.inputs:
@@ -184,3 +164,48 @@ def _settle_task_run(coroutines: list, done: "asyncio.Task") -> None:
         coroutines.remove(done)
     if not done.cancelled() and done.exception() is not None:
         CFG.LOGGER.warning(f"Task session run failed: {done.exception()!r}")
+
+
+def _start_task_session(
+    root_group: AnyGroup, coroutines: list, task: AnyTask, inputs: dict[str, str]
+) -> "NewSessionResponse":
+    shared_ctx = SharedContext(is_web_mode=True)
+    session = Session(shared_ctx=shared_ctx, root_group=root_group)
+    coro = asyncio.create_task(task.async_run(session, str_kwargs=inputs))
+    coroutines.append(coro)
+    coro.add_done_callback(lambda done: _settle_task_run(coroutines, done))
+    return NewSessionResponse(session_name=session.name)
+
+
+def _list_task_sessions(
+    root_group: AnyGroup,
+    session_state_logger: AnySessionStateLogger,
+    task: AnyTask,
+    start_range: tuple[str | None, str | None],
+    page_window: tuple[int, int],
+):
+    """The task's sessions started inside the time range, or a 400 for a bad range."""
+    min_start_query, max_start_query = start_range
+    page, limit = page_window
+    try:
+        max_start_time = (
+            datetime.now()
+            if max_start_query is None
+            else datetime.strptime(max_start_query, _TIMESTAMP_FORMAT)
+        )
+        min_start_time = (
+            max_start_time - timedelta(hours=1)
+            if min_start_query is None
+            else datetime.strptime(min_start_query, _TIMESTAMP_FORMAT)
+        )
+    except ValueError:
+        return create_error_response(
+            400, "Invalid 'from'/'to' timestamp; expected 'YYYY-MM-DD HH:MM:SS'"
+        )
+    task_path = root_group.get_node_path(task)
+    return sanitize_session_state_log_list(
+        task,
+        session_state_logger.list(
+            task_path or [], min_start_time, max_start_time, page, limit
+        ),
+    )
