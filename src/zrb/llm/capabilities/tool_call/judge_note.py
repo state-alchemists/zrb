@@ -1,6 +1,6 @@
 """The shell judge's one line, carried from the cascade to the prompt (ADR-0062).
 
-A verdict is decided in ``agent/run/deferred_calls.py`` and drawn by
+A verdict is decided in ``agent/run/deferred_calls_cascade.py`` and drawn by
 ``handler.py::format_approval_message``, which is handed only the
 ``ToolCallPart``. The line travels keyed by the per-call-unique
 ``tool_call_id``, the same shape ``override_registry`` uses for the same

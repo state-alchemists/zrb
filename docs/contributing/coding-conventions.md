@@ -69,7 +69,7 @@ A name is **short**, **intuitive** and **descriptive**: `get_task_status`, `is_y
 - Singular for one value, plural for a collection: `task` / `tasks`.
 - One casing: `snake_case` for functions and variables, `PascalCase` for classes, `_ENABLED` for switches.
 
-Two exceptions are fixed public surface, not drift: `ctx` (the first parameter of every task a user writes) and `CFG` (the config singleton). Existing names are corrected when a file is touched for another reason; there is no rename sweep.
+Two exceptions are fixed public surface, not drift: `ctx` (the first parameter of every task a user writes) and `CFG` (the config singleton). Existing names are corrected when a file is touched for another reason; a private name may also be corrected in a dedicated sweep that changes no behaviour.
 
 ### One verb per meaning (ADR-0034)
 

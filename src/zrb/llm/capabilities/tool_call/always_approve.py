@@ -2,7 +2,7 @@
 
 Some tools *are* the user interaction (``AskUserQuestion``). An approval prompt
 before one would ask the user to approve talking to the user, so they register
-as always-approved: the approval cascade (``agent/run/deferred_calls.py``)
+as always-approved: the approval cascade (``agent/run/deferred_calls_cascade.py``)
 checks that set first, above every rule, and no rule can stop it.
 
 Others are the harness's own bounded defaults — memory writes, re-reading a
