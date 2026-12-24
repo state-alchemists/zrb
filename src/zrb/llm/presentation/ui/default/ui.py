@@ -125,84 +125,22 @@ class UI(BaseUI, AnyUIDisplay):
             enable_rewind=enable_rewind,
             snapshot_dir=snapshot_dir,
         )
-        self._lifecycle = UILifecycle(self)
-        self._output = UIOutput(self)
-        self._confirmation = UIConfirmation(self)
-        self._selection = UISelection(self, confirmation=self._confirmation)
-        self._message_editing = UIMessageEditing(self)
-        self._agent_picker = UIAgentPicker(self)
-        self._side_question = UISideQuestion(self)
-        self._keybindings = UIKeybindings(self)
-
+        self._create_parts()
         self._refresh_task: asyncio.Task | None = None
         self._application: "Application | None" = None
-
         self._capture = GlobalStreamCapture()
         self._style = create_style()
-
-        # The input box's cross-session history: submitted messages persist
-        # here, and a loaded conversation's user messages are seeded ahead of
-        # them so Up walks the conversation before the cross-session history.
         self.previous_messages = PreviousMessageHistory(
             history_dir=CFG.LLM_PREVIOUS_MESSAGE_HISTORY_DIR,
             max_entries=CFG.LLM_PREVIOUS_MESSAGE_HISTORY_MAX_ENTRIES,
         )
-        # `_ui_config` backs every `self.<x>_commands` property, so it holds
-        # the current aliases. The completer offers all of them; a command
-        # that cannot run reports that from its own handler.
-        self._input_field = create_input_field(
-            history_manager=self._history_manager,
-            ui_config=self._ui_config,
-            custom_commands=self._custom_commands,
-            history=self.previous_messages,
-            custom_model_names=custom_model_names,
-            up_arrow_handler=self._message_editing.handle_up_arrow,
-            down_arrow_handler=self._message_editing.handle_down_arrow,
-            recall_active=self.recall_navigation_active,
-            choice=self._selection,
-            edit_in_editor=self._message_editing.edit_in_editor,
-        )
-
-        # Whether the transcript keeps up with the newest line; see the
-        # `output_follow` property.
-        self._output_field = create_output_field(
-            "",
-            output_lexer,
-            input_field=self._input_field,
-            choice=self._selection,
-            follow=self.output_follow,
-        )
-        # Resolved once: an unknown art name falls back to a *random* file, so
-        # re-resolving per render would reshuffle the image on every resize.
-        greeting_panel = self.get_help_panel(
-            art=get_ascii_art(self.ui_config.ascii_art),
-            header=self.ui_config.greeting,
-            max_commands=GREETING_COMMAND_LIMIT,
-        )
-        self.append_rendered(greeting_panel, render_help_panel)
-        self.append_to_output("")
-
+        self._input_field = self._create_input_field(custom_model_names)
+        self._output_field = self._create_output_field(output_lexer)
+        self._print_greeting()
         self._selection.init_selection_state()
         self._agent_picker.init_agent_picker_state()
         self._side_question.init_side_question_state()
-
-        self._layout = create_layout(
-            title=self._assistant_name,
-            jargon=self.ui_config.jargon,
-            input_field=self._input_field,
-            output_field=self._output_field,
-            info_bar_text=self._output.get_info_bar_text,
-            status_bar_text=self._output.get_status_bar_text,
-            badge_bar_text=self._output.get_badge_bar_text,
-            dock_panels=create_dock_panels(self._side_question),
-            input_panel=create_input_panel(self._selection, self._agent_picker),
-            input_panel_active=create_input_panel_active_filter(
-                self, self._selection, self._agent_picker
-            ),
-            agent_activity_text=self._output.get_agent_activity_text,
-            queued_messages_text=self._output.get_queued_messages_text,
-        )
-
+        self._layout = self._create_layout()
         # lazy: heavy third-party
         from prompt_toolkit.key_binding import KeyBindings
 
@@ -243,6 +181,40 @@ class UI(BaseUI, AnyUIDisplay):
         `append_string` updates both prompt_toolkit's loaded strings and the
         persisted list."""
         self.previous_messages.append_string(text)
+
+    def submit_user_message(
+        self,
+        llm_task: "AnyTask",
+        user_message: str,
+        source: InputProvenance | None = KEYBOARD_INPUT,
+    ) -> None:
+        """Queue *user_message*; the transcript follows its tail again from here."""
+        self._lifecycle.resume_output_follow(source)
+        super().submit_user_message(llm_task, user_message, source)
+
+    def submit_answer(self, text: str) -> None:
+        if not self._confirmation.submit_user_answer(text):
+            self.submit_message(text)
+
+    def insert_input_text(self, text: str) -> None:
+        self._input_field.buffer.insert_text(text)
+        self.invalidate_ui()
+
+    @property
+    def display(self) -> AnyUIDisplay:
+        """This UI is its own display: the transcript pane is the surface."""
+        return self
+
+    @property
+    def last_output(self) -> str:
+        """The last turn's answer, or "" before any turn has completed."""
+        data = self.last_result_data
+        return "" if data is None else data
+
+    @property
+    def picker(self) -> AnyUIPicker:
+        """Ask a choice in the selection widget this UI already owns."""
+        return UIPicker(self._confirmation)
 
     @property
     def application(self) -> "Application":
@@ -322,6 +294,51 @@ class UI(BaseUI, AnyUIDisplay):
     @invalidate_task.setter
     def invalidate_task(self, value: "asyncio.Task | None") -> None:
         self._invalidate_task = value
+
+    @property
+    def input_field(self) -> Any:
+        """The prompt-toolkit input-field widget (own field, TUI-specific)."""
+        return self._input_field
+
+    @property
+    def output_field(self) -> Any:
+        """The prompt-toolkit output-field widget (own field, TUI-specific)."""
+        return self._output_field
+
+    @property
+    def output_part(self) -> "UIOutput":
+        """The composed `UIOutput` part (public seam for tests)."""
+        return self._output
+
+    @property
+    def selection_part(self) -> "UISelection":
+        """The composed `UISelection` part (public seam for tests)."""
+        return self._selection
+
+    @property
+    def confirmation_part(self) -> "UIConfirmation":
+        """The composed `UIConfirmation` part (public seam for tests)."""
+        return self._confirmation
+
+    @property
+    def message_editing_part(self) -> "UIMessageEditing":
+        """The composed `UIMessageEditing` part (public seam for tests)."""
+        return self._message_editing
+
+    @property
+    def agent_picker_part(self) -> "UIAgentPicker":
+        """The composed `UIAgentPicker` part (public seam for tests)."""
+        return self._agent_picker
+
+    @property
+    def lifecycle_part(self) -> "UILifecycle":
+        """The composed `UILifecycle` part (public seam for tests)."""
+        return self._lifecycle
+
+    @property
+    def keybindings_part(self) -> "UIKeybindings":
+        """The composed `UIKeybindings` part (public seam for tests)."""
+        return self._keybindings
 
     # UILifecycle delegators
 
@@ -413,48 +430,8 @@ class UI(BaseUI, AnyUIDisplay):
     # UIOutput delegators
 
     @property
-    def output_part(self) -> "UIOutput":
-        """The composed `UIOutput` part (public seam for tests)."""
-        return self._output
-
-    @property
-    def selection_part(self) -> "UISelection":
-        """The composed `UISelection` part (public seam for tests)."""
-        return self._selection
-
-    @property
-    def confirmation_part(self) -> "UIConfirmation":
-        """The composed `UIConfirmation` part (public seam for tests)."""
-        return self._confirmation
-
-    @property
-    def message_editing_part(self) -> "UIMessageEditing":
-        """The composed `UIMessageEditing` part (public seam for tests)."""
-        return self._message_editing
-
-    @property
-    def agent_picker_part(self) -> "UIAgentPicker":
-        """The composed `UIAgentPicker` part (public seam for tests)."""
-        return self._agent_picker
-
-    @property
-    def lifecycle_part(self) -> "UILifecycle":
-        """The composed `UILifecycle` part (public seam for tests)."""
-        return self._lifecycle
-
-    @property
-    def keybindings_part(self) -> "UIKeybindings":
-        """The composed `UIKeybindings` part (public seam for tests)."""
-        return self._keybindings
-
-    @property
     def output_text(self) -> str:
         return self._output.output_text
-
-    @property
-    def output_field(self) -> Any:
-        """The prompt-toolkit output-field widget (own field, TUI-specific)."""
-        return self._output_field
 
     @property
     def output_follow(self) -> OutputFollow:
@@ -467,9 +444,8 @@ class UI(BaseUI, AnyUIDisplay):
         return self._output.output_follow
 
     @property
-    def input_field(self) -> Any:
-        """The prompt-toolkit input-field widget (own field, TUI-specific)."""
-        return self._input_field
+    def output_field_width(self) -> int | None:
+        return self._output.output_field_width
 
     def append_to_output(
         self,
@@ -558,14 +534,10 @@ class UI(BaseUI, AnyUIDisplay):
     def set_output_text(self, text: str) -> None:
         self._output.set_output_text(text)
 
-    @property
-    def output_field_width(self) -> int | None:
-        return self._output.output_field_width
-
     def schedule_invalidate(self) -> None:
         self._output.schedule_invalidate()
 
-    # UIConfirmation delegators
+    # UIConfirmation and UISelection delegators
 
     async def ask_user(
         self,
@@ -574,27 +546,6 @@ class UI(BaseUI, AnyUIDisplay):
         agent_id: str | None = None,
     ) -> str:
         return await self._confirmation.ask_user(prompt, output_to_parent, agent_id)
-
-    @property
-    def display(self) -> AnyUIDisplay:
-        """This UI is its own display: the transcript pane is the surface."""
-        return self
-
-    @property
-    def last_output(self) -> str:
-        """The last turn's answer, or "" before any turn has completed."""
-        data = self.last_result_data
-        return "" if data is None else data
-
-    def set_status_badge(self, key: str, text: str | None) -> None:
-        """Show `text` under `key` in the status bar, then repaint."""
-        self.status_bar.set_badge(key, text)
-        self.invalidate_ui()
-
-    @property
-    def picker(self) -> AnyUIPicker:
-        """Ask a choice in the selection widget this UI already owns."""
-        return UIPicker(self._confirmation)
 
     def cancel_pending_confirmations(self, flush: bool = True) -> None:
         self._confirmation.cancel_pending_confirmations(flush=flush)
@@ -621,26 +572,18 @@ class UI(BaseUI, AnyUIDisplay):
     def is_waiting_for_choice(self) -> bool:
         return self.confirmation.current_spec is not None
 
-    def submit_user_message(
-        self,
-        llm_task: "AnyTask",
-        user_message: str,
-        source: InputProvenance | None = KEYBOARD_INPUT,
-    ) -> None:
-        """Queue *user_message*; the transcript follows its tail again from here."""
-        self._lifecycle.resume_output_follow(source)
-        super().submit_user_message(llm_task, user_message, source)
-
-    def submit_answer(self, text: str) -> None:
-        if not self._confirmation.submit_user_answer(text):
-            self.submit_message(text)
-
-    def insert_input_text(self, text: str) -> None:
-        self._input_field.buffer.insert_text(text)
-        self.invalidate_ui()
-
     def begin_choice(self, spec: Any) -> None:
         self._selection.begin_choice(spec)
+
+    def end_choice(self) -> None:
+        self._selection.end_choice()
+
+    def handle_confirmation(self, event: Any) -> bool:
+        # `UISelection` is the front: it handles the pending-free-text case
+        # and falls through to `UIConfirmation`'s base case otherwise.
+        return self._selection.handle_confirmation(event)
+
+    # UISideQuestion delegators
 
     @property
     def is_side_question_active(self) -> bool:
@@ -689,10 +632,64 @@ class UI(BaseUI, AnyUIDisplay):
         """Type *data* into the input while the `/btw` panel has focus."""
         self._side_question.handle_typed_text(data)
 
-    def end_choice(self) -> None:
-        self._selection.end_choice()
+    def _create_parts(self) -> None:
+        self._lifecycle = UILifecycle(self)
+        self._output = UIOutput(self)
+        self._confirmation = UIConfirmation(self)
+        self._selection = UISelection(self, confirmation=self._confirmation)
+        self._message_editing = UIMessageEditing(self)
+        self._agent_picker = UIAgentPicker(self)
+        self._side_question = UISideQuestion(self)
+        self._keybindings = UIKeybindings(self)
 
-    def handle_confirmation(self, event: Any) -> bool:
-        # `UISelection` is the front: it handles the pending-free-text case
-        # and falls through to `UIConfirmation`'s base case otherwise.
-        return self._selection.handle_confirmation(event)
+    def _create_input_field(self, custom_model_names: list[str] | None) -> Any:
+        return create_input_field(
+            history_manager=self._history_manager,
+            ui_config=self._ui_config,
+            custom_commands=self._custom_commands,
+            history=self.previous_messages,
+            custom_model_names=custom_model_names,
+            up_arrow_handler=self._message_editing.handle_up_arrow,
+            down_arrow_handler=self._message_editing.handle_down_arrow,
+            recall_active=self.recall_navigation_active,
+            choice=self._selection,
+            edit_in_editor=self._message_editing.edit_in_editor,
+        )
+
+    def _create_output_field(self, output_lexer: Lexer) -> Any:
+        return create_output_field(
+            "",
+            output_lexer,
+            input_field=self._input_field,
+            choice=self._selection,
+            follow=self.output_follow,
+        )
+
+    def _print_greeting(self) -> None:
+        # Resolved once: an unknown art name falls back to a *random* file, so
+        # re-resolving per render would reshuffle the image on every resize.
+        greeting_panel = self.get_help_panel(
+            art=get_ascii_art(self.ui_config.ascii_art),
+            header=self.ui_config.greeting,
+            max_commands=GREETING_COMMAND_LIMIT,
+        )
+        self.append_rendered(greeting_panel, render_help_panel)
+        self.append_to_output("")
+
+    def _create_layout(self) -> Any:
+        return create_layout(
+            title=self._assistant_name,
+            jargon=self.ui_config.jargon,
+            input_field=self._input_field,
+            output_field=self._output_field,
+            info_bar_text=self._output.get_info_bar_text,
+            status_bar_text=self._output.get_status_bar_text,
+            badge_bar_text=self._output.get_badge_bar_text,
+            dock_panels=create_dock_panels(self._side_question),
+            input_panel=create_input_panel(self._selection, self._agent_picker),
+            input_panel_active=create_input_panel_active_filter(
+                self, self._selection, self._agent_picker
+            ),
+            agent_activity_text=self._output.get_agent_activity_text,
+            queued_messages_text=self._output.get_queued_messages_text,
+        )
