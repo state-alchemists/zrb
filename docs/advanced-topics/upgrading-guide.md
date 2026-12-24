@@ -93,13 +93,9 @@ Two of those are worth spelling out because they are what a custom UI or a plugi
 
 `zrb`'s own public surface is unchanged: `from zrb import ...` names the same objects, and the lazy export map inside `src/zrb/__init__.py` was repointed in the same change.
 
-### The tables below
-
-Each section after this one records the layout **at the release it describes** — an "After" column from 3.12 says where a path went at 3.12, and rewriting it would claim that release shipped a path that did not exist until 4.0. They are history and are left as they were written. This table is the one to follow when upgrading now.
-
 ### For a plugin or a `zrb_init.py`
 
-Search for `zrb.llm.` and check every hit against the table above. The two shapes that are easy to miss:
+Search for `zrb.llm.` and check every hit against the Paths table above. The two shapes that are easy to miss:
 
 - A path built from parts — `"zrb", "llm", "task"` in a list, or `"llm" / "ui"` in a `pathlib` expression — never appears as a dotted name, so no search for `zrb.llm.task` will find it.
 - A file that walks the source tree, e.g. `Path(__file__).parents[2] / "llm" / "ui"`. Test files of zrb's own needed one more level for each directory the move added.
