@@ -5,19 +5,18 @@ deduplicated by ``(line, message)``. The static check always runs because
 servers differ in severity (pylsp may report undefined names as warnings).
 
 The two kinds of LSP error are read differently. A **parse or syntax error** is
-about the file itself, so it counts wherever the file sits — and for a language
+about the file itself, so it counts wherever the file sits, and for a language
 with no static fallback here (JavaScript, TypeScript, C++) it is the only signal
 that exists. A **resolution error** is about the file's surroundings: outside a
-project there is no import graph to resolve against, so ``Import
-"zrb.llm.capabilities.tool" could not be resolved`` describes ``/tmp`` rather than what was
-written, and would frame a correct write as a failed edit. Outside a project
-those are dropped. Inside one, in Python, they count only on a line the write
-added: a server started without the project's interpreter cannot resolve any of
-its imports, and an edit that left those lines alone did not break them. Other
-languages keep them all, since a C `#include HEADER` can break when only the
-`#define` above it changed. Everything
-else is kept, including a message this module does not recognise, because
-noise is recoverable and a hidden syntax error is not.
+project there is no import graph to resolve against, so ``Import "x" could not
+be resolved`` describes ``/tmp`` rather than what was written, and would frame a
+correct write as a failed edit. Outside a project those are dropped. Inside one,
+in Python, they count only on a line the write added: a server started without
+the project's interpreter cannot resolve any of its imports, and an edit that
+left those lines alone did not break them. Other languages keep them all, since
+a C `#include HEADER` can break when only the `#define` above it changed.
+Everything else is kept, including a message this module does not recognise,
+because noise is recoverable and a hidden syntax error is not.
 """
 
 from __future__ import annotations
@@ -68,12 +67,6 @@ _PROJECT_DEPENDENT_PHRASES = (
 _SELF_CONTAINED_IMPORT_SUFFIXES = (".py", ".pyi", ".pyw")
 
 
-class _LspDiagnostic(NamedTuple):
-    line: int
-    message: str
-    code: str
-
-
 async def format_post_write_diagnostics(
     abs_path: str, previous_content: str | None = None
 ) -> str:
@@ -86,29 +79,51 @@ async def format_post_write_diagnostics(
     """
     if not os.path.isfile(abs_path):
         return ""
+    errors = _dedupe_errors(await _collect_errors(abs_path, previous_content))
+    if not errors:
+        return ""
+    return _format_failure(abs_path, errors)
 
-    lsp_errors = await _query_lsp_errors(abs_path)
-    untouched_lines = _untouched_lines(abs_path, previous_content)
+
+def compose_write_result(outcome: str, diagnostics: str) -> str:
+    """Join a write tool's *outcome* line to its post-write *diagnostics*.
+
+    Diagnostics lead: a result opening with "Successfully updated" reads as
+    success to the model however the body contradicts it.
+    """
+    if not diagnostics:
+        return outcome
+    return f"{diagnostics}\n\nWhat landed: {outcome}"
+
+
+async def _collect_errors(
+    abs_path: str, previous_content: str | None
+) -> list[tuple[int, str]]:
+    """LSP errors that are the write's doing, then the static check's errors."""
+    untouched_lines = _get_untouched_lines(abs_path, previous_content)
     is_in_project = lsp_manager.has_project_context(abs_path)
     lsp_errors = [
-        error
-        for error in lsp_errors
+        (error.line, error.message)
+        for error in await _query_lsp_errors(abs_path)
         if not _is_project_dependent(error)
         or (is_in_project and error.line not in untouched_lines)
     ]
-    static_errors = _static_check_errors(abs_path)
-    merged = [(error.line, error.message) for error in lsp_errors] + static_errors
+    return lsp_errors + _get_static_check_errors(abs_path)
+
+
+def _dedupe_errors(errors: list[tuple[int, str]]) -> list[tuple[int, str]]:
     seen: set[tuple[int, str]] = set()
-    errors: list[tuple[int, str]] = []
-    for line, msg in merged:
-        key = (line, msg.strip())
+    unique: list[tuple[int, str]] = []
+    for line, message in errors:
+        key = (line, message.strip())
         if key in seen:
             continue
         seen.add(key)
-        errors.append((line, msg))
-    if not errors:
-        return ""
+        unique.append((line, message))
+    return unique
 
+
+def _format_failure(abs_path: str, errors: list[tuple[int, str]]) -> str:
     preview = "\n".join(
         f"  L{line}: {msg.strip()}" for line, msg in errors[:_MAX_ERRORS_SHOWN]
     )
@@ -130,15 +145,10 @@ async def format_post_write_diagnostics(
     )
 
 
-def compose_write_result(outcome: str, diagnostics: str) -> str:
-    """Join a write tool's *outcome* line to its post-write *diagnostics*.
-
-    Diagnostics lead: a result opening with "Successfully updated" reads as
-    success to the model however the body contradicts it.
-    """
-    if not diagnostics:
-        return outcome
-    return f"{diagnostics}\n\nWhat landed: {outcome}"
+class _LspDiagnostic(NamedTuple):
+    line: int
+    message: str
+    code: str
 
 
 async def _query_lsp_errors(abs_path: str) -> list[_LspDiagnostic]:
@@ -158,7 +168,7 @@ async def _query_lsp_errors(abs_path: str) -> list[_LspDiagnostic]:
     ]
 
 
-def _untouched_lines(abs_path: str, previous_content: str | None) -> set[int]:
+def _get_untouched_lines(abs_path: str, previous_content: str | None) -> set[int]:
     """1-based numbers of the lines of *abs_path* a diff against *previous_content* keeps.
 
     A diff rather than text membership: a second copy of an existing line is
@@ -197,13 +207,13 @@ def _is_project_dependent(diagnostic: _LspDiagnostic) -> bool:
     return any(phrase in message for phrase in _PROJECT_DEPENDENT_PHRASES)
 
 
-def _static_check_errors(abs_path: str) -> list[tuple[int, str]]:
+def _get_static_check_errors(abs_path: str) -> list[tuple[int, str]]:
     if abs_path.endswith(".py"):
-        return _python_static_errors(abs_path)
+        return _get_python_static_errors(abs_path)
     return []
 
 
-def _python_static_errors(abs_path: str) -> list[tuple[int, str]]:
+def _get_python_static_errors(abs_path: str) -> list[tuple[int, str]]:
     """Syntax errors and undefined names only; unused-name warnings are mid-edit noise."""
     try:
         with open(abs_path, "r", encoding="utf-8") as f:

@@ -14,8 +14,11 @@ from zrb.llm.capabilities.tool.web.search.http_errors import (
     BROWSER_USER_AGENT,
     SearchToolError,
     raise_http_error,
+    require_api_key,
 )
 
+_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
+_MAX_PAGE = 10
 _MAX_RATE_LIMIT_RETRIES = 1
 _DEFAULT_RETRY_AFTER_SECONDS = 1.0
 
@@ -31,52 +34,28 @@ def search_internet(
     Searches the web via Brave Search. Use for current information, news, documentation,
     and resources not in the local codebase.
     """
-    if not safe_search:
-        safe_search = CFG.BRAVE_API_SAFE
-    if not language:
-        language = CFG.BRAVE_API_LANG
-
-    effective_api_key = api_key or CFG.BRAVE_API_KEY
-
-    if not effective_api_key:
-        raise SearchToolError(
-            "Error: Brave API key not configured. "
-            "[SYSTEM SUGGESTION]: Ask the user to provide their Brave API key. Pass it via the 'api_key' parameter in your next search_internet call."
-        )
-
-    user_agent = BROWSER_USER_AGENT
+    effective_api_key = require_api_key(api_key or CFG.BRAVE_API_KEY, "Brave API key")
     page = max(1, page)
-    if page > 10:
+    if page > _MAX_PAGE:
         raise SearchToolError(
             "Error: Brave Search supports at most 10 result pages. "
             "[SYSTEM SUGGESTION]: Retry with a page number from 1 through 10."
         )
-
-    request_kwargs = {
-        "headers": {
-            "User-Agent": user_agent,
+    response = _get_with_rate_limit_retry(
+        headers={
+            "User-Agent": BROWSER_USER_AGENT,
             "Accept": "application/json",
             "x-subscription-token": effective_api_key,
         },
-        "params": {
+        params={
             "q": query,
             "count": "10",
             "offset": page - 1,
-            "safesearch": safe_search,
-            "search_lang": language,
+            "safesearch": safe_search or CFG.BRAVE_API_SAFE,
+            "search_lang": language or CFG.BRAVE_API_LANG,
             "summary": "true",
         },
-        "timeout": CFG.LLM_WEB_HTTP_TIMEOUT / 1000,
-    }
-    attempt = 0
-    while True:
-        response = requests.get(
-            "https://api.search.brave.com/res/v1/web/search", **request_kwargs
-        )
-        if response.status_code != 429 or attempt >= _MAX_RATE_LIMIT_RETRIES:
-            break
-        attempt += 1
-        time.sleep(_retry_after_seconds(response))
+    )
     if response.status_code != 200:
         raise_http_error(
             response,
@@ -85,6 +64,22 @@ def search_internet(
             key_label="Brave API key",
         )
     return response.json()
+
+
+def _get_with_rate_limit_retry(headers: dict, params: dict) -> requests.Response:
+    """GET the search URL, retrying a rate-limited answer up to the retry limit."""
+    attempt = 0
+    while True:
+        response = requests.get(
+            _SEARCH_URL,
+            headers=headers,
+            params=params,
+            timeout=CFG.LLM_WEB_HTTP_TIMEOUT / 1000,
+        )
+        if response.status_code != 429 or attempt >= _MAX_RATE_LIMIT_RETRIES:
+            return response
+        attempt += 1
+        time.sleep(_retry_after_seconds(response))
 
 
 def _retry_after_seconds(response: requests.Response) -> float:

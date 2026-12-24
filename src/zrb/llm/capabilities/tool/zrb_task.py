@@ -12,13 +12,14 @@ from typing import Annotated
 from pydantic import Field
 
 from zrb.config.config import CFG
+from zrb.group.any_group import AnyGroup
 from zrb.group.root_group import get_root_group
 from zrb.llm.capabilities.permission import Capability, tag
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
 from zrb.llm.capabilities.tool.shell import run_shell_command
 
 
-def create_list_zrb_task_tool():  # noqa: C901 -- closure-inflated factory; radon score <= 4
+def create_list_zrb_task_tool():
     @requires_purpose
     def list_zrb_tasks_impl(
         group_name: Annotated[
@@ -36,35 +37,25 @@ def create_list_zrb_task_tool():  # noqa: C901 -- closure-inflated factory; rado
         # that creates it. The engine cannot reach it through `zrb.runner`: the CLI
         # is built on the engine, so importing it from here closes the loop and
         # drags the server stack into every process that builds an agent.
-        target_group = get_root_group()
-        if target_group is None:
+        root_group = get_root_group()
+        if root_group is None:
             return (
                 "Error: this process has no zrb root group registered, so there "
                 "are no tasks to list. [SYSTEM SUGGESTION]: Do not retry — the "
                 "automation tree is not available in this context."
             )
-        if group_name:
-            parts = group_name.split()
-            for part in parts:
-                next_group = target_group.get_group_by_alias(part)
-                if not next_group:
-                    return (
-                        f"Error: Group '{part}' not found in '{group_name}'. "
-                        "[SYSTEM SUGGESTION]: List available groups first (call "
-                        "this tool with an empty group_name) to discover valid "
-                        "group aliases, then retry."
-                    )
-                target_group = next_group
-        output = [f"Tasks in '{target_group.name}':"]
-        if target_group.subgroups:
-            output.append("\n  Groups:")
-            for alias, grp in target_group.subgroups.items():
-                output.append(f"    - {alias}: {grp.description}")
-        if target_group.subtasks:
-            output.append("\n  Tasks:")
-            for alias, task in target_group.subtasks.items():
-                output.append(f"    - {alias}: {task.description}")
-        return "\n".join(output)
+        target_group = root_group
+        for part in group_name.split():
+            next_group = target_group.get_group_by_alias(part)
+            if not next_group:
+                return (
+                    f"Error: Group '{part}' not found in '{group_name}'. "
+                    "[SYSTEM SUGGESTION]: List available groups first (call "
+                    "this tool with an empty group_name) to discover valid "
+                    "group aliases, then retry."
+                )
+            target_group = next_group
+        return _format_group_listing(target_group)
 
     zrb_cmd = CFG.ROOT_GROUP_NAME
     list_zrb_tasks_impl.__name__ = f"List{zrb_cmd.capitalize()}Tasks"
@@ -120,3 +111,16 @@ def create_run_zrb_task_tool():
         "or the required flags are unknown."
     )
     return tag(run_zrb_task, Capability.EXECUTE)
+
+
+def _format_group_listing(group: AnyGroup) -> str:
+    output = [f"Tasks in '{group.name}':"]
+    if group.subgroups:
+        output.append("\n  Groups:")
+        for alias, subgroup in group.subgroups.items():
+            output.append(f"    - {alias}: {subgroup.description}")
+    if group.subtasks:
+        output.append("\n  Tasks:")
+        for alias, task in group.subtasks.items():
+            output.append(f"    - {alias}: {task.description}")
+    return "\n".join(output)

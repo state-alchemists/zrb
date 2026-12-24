@@ -18,6 +18,7 @@ from zrb.llm.contracts.shared.ambient_state import get_current_tool_session
 from zrb.llm.contracts.shared.goal_badge import refresh_goal_badge
 from zrb.llm.contracts.shared.goal_store import (
     DEFAULT_GOAL_ROUNDS,
+    Goal,
     GoalManager,
     GoalUpdate,
     goal_manager,
@@ -101,23 +102,9 @@ def create_create_goal_tool(goal_manager: GoalManager | None = None):
         session_name = normalize_goal_session(get_current_tool_session())
         objective = objective.strip()
         done_when = done_when.strip()
-        if not objective or not done_when:
-            return (
-                "Error: CreateGoal needs a non-empty objective and done_when. "
-                "[SYSTEM SUGGESTION]: say what the job must accomplish, and the "
-                "observable condition that says it is done — a test that "
-                "passes, a file that exists, a command that exits 0. Nothing "
-                "was written."
-            )
-        open_goal = manager.get_open_goal(session_name)
-        if open_goal is not None:
-            return (
-                f"Error: session '{session_name}' already has an open goal: "
-                f"{open_goal['objective']}\n"
-                "[SYSTEM SUGGESTION]: call UpdateGoal first — status `complete` "
-                "when `done_when` is met, or `blocked` with the reason — then "
-                "create the new goal."
-            )
+        refusal = _find_create_refusal(manager, session_name, objective, done_when)
+        if refusal is not None:
+            return refusal
         try:
             goal = manager.create_goal(session_name, objective, done_when, max_rounds)
         except OSError as e:
@@ -174,30 +161,10 @@ def create_update_goal_tool(goal_manager: GoalManager | None = None):
         session_name = normalize_goal_session(get_current_tool_session())
         goal = manager.get_goal(session_name)
         if goal is None:
-            return (
-                f"No goal for session '{session_name}'. "
-                "[SYSTEM SUGGESTION]: call CreateGoal to write down what this "
-                "job must achieve and how you will know it is done."
-            )
-        if status == "resume":
-            if goal["status"] == "open":
-                return (
-                    f"The goal for session '{session_name}' is already open. "
-                    "[SYSTEM SUGGESTION]: continue the work, then call "
-                    "UpdateGoal with `complete` when done_when is met."
-                )
-        elif goal["status"] != "open":
-            return (
-                f"The goal for session '{session_name}' is already "
-                f"{goal['status']}. [SYSTEM SUGGESTION]: call CreateGoal to "
-                "state a new one, or UpdateGoal with `resume` to reopen it."
-            )
-        elif status == "blocked" and not reason.strip():
-            return (
-                "Error: UpdateGoal(status='blocked') needs a reason. "
-                "[SYSTEM SUGGESTION]: name what stopped the work, e.g. "
-                "reason='the upstream API returns 403, and the key is missing'."
-            )
+            return _no_goal_message(session_name)
+        refusal = _find_update_refusal(goal, session_name, status, reason)
+        if refusal is not None:
+            return refusal
         try:
             updated = manager.update_goal(session_name, status, reason)
         except OSError as e:
@@ -209,21 +176,7 @@ def create_update_goal_tool(goal_manager: GoalManager | None = None):
                 "current state."
             )
         refresh_goal_badge(session_name, manager=manager)
-        if updated["status"] == "open":
-            return (
-                f"[{session_name}] Goal open again: {updated['objective']}\n"
-                f"Done when: {updated['done_when']}\n"
-                f"Rounds: 0/{updated['max_rounds']} used"
-            )
-        if updated["status"] == "blocked":
-            return (
-                f"[{session_name}] Goal blocked: {updated['objective']}\n"
-                f"Reason: {updated['blocked_reason']}"
-            )
-        return (
-            f"[{session_name}] Goal complete: {updated['objective']}\n"
-            "Call CreateGoal if the job has another criterion to meet."
-        )
+        return _format_updated_goal(session_name, updated)
 
     update_goal.__name__ = "UpdateGoal"
     return tag(update_goal, Capability.META)
@@ -247,11 +200,7 @@ def create_read_goal_tool(goal_manager: GoalManager | None = None):
         session_name = normalize_goal_session(get_current_tool_session())
         goal = manager.get_goal(session_name)
         if goal is None:
-            return (
-                f"No goal for session '{session_name}'. "
-                "[SYSTEM SUGGESTION]: call CreateGoal to write down what this "
-                "job must achieve and how you will know it is done."
-            )
+            return _no_goal_message(session_name)
         if goal["status"] != "open":
             reason = (
                 f"\nBlocked reason: {goal['blocked_reason']}"
@@ -287,6 +236,80 @@ def create_goal_tools(goal_manager: GoalManager | None = None) -> list:
         create_update_goal_tool(goal_manager),
         create_read_goal_tool(goal_manager),
     ]
+
+
+def _no_goal_message(session_name: str) -> str:
+    return (
+        f"No goal for session '{session_name}'. "
+        "[SYSTEM SUGGESTION]: call CreateGoal to write down what this "
+        "job must achieve and how you will know it is done."
+    )
+
+
+def _find_create_refusal(
+    manager: GoalManager, session_name: str, objective: str, done_when: str
+) -> str | None:
+    if not objective or not done_when:
+        return (
+            "Error: CreateGoal needs a non-empty objective and done_when. "
+            "[SYSTEM SUGGESTION]: say what the job must accomplish, and the "
+            "observable condition that says it is done — a test that "
+            "passes, a file that exists, a command that exits 0. Nothing "
+            "was written."
+        )
+    open_goal = manager.get_open_goal(session_name)
+    if open_goal is not None:
+        return (
+            f"Error: session '{session_name}' already has an open goal: "
+            f"{open_goal['objective']}\n"
+            "[SYSTEM SUGGESTION]: call UpdateGoal first — status `complete` "
+            "when `done_when` is met, or `blocked` with the reason — then "
+            "create the new goal."
+        )
+    return None
+
+
+def _find_update_refusal(
+    goal: Goal, session_name: str, status: GoalUpdate, reason: str
+) -> str | None:
+    if status == "resume":
+        if goal["status"] == "open":
+            return (
+                f"The goal for session '{session_name}' is already open. "
+                "[SYSTEM SUGGESTION]: continue the work, then call "
+                "UpdateGoal with `complete` when done_when is met."
+            )
+    elif goal["status"] != "open":
+        return (
+            f"The goal for session '{session_name}' is already "
+            f"{goal['status']}. [SYSTEM SUGGESTION]: call CreateGoal to "
+            "state a new one, or UpdateGoal with `resume` to reopen it."
+        )
+    elif status == "blocked" and not reason.strip():
+        return (
+            "Error: UpdateGoal(status='blocked') needs a reason. "
+            "[SYSTEM SUGGESTION]: name what stopped the work, e.g. "
+            "reason='the upstream API returns 403, and the key is missing'."
+        )
+    return None
+
+
+def _format_updated_goal(session_name: str, updated: Goal) -> str:
+    if updated["status"] == "open":
+        return (
+            f"[{session_name}] Goal open again: {updated['objective']}\n"
+            f"Done when: {updated['done_when']}\n"
+            f"Rounds: 0/{updated['max_rounds']} used"
+        )
+    if updated["status"] == "blocked":
+        return (
+            f"[{session_name}] Goal blocked: {updated['objective']}\n"
+            f"Reason: {updated['blocked_reason']}"
+        )
+    return (
+        f"[{session_name}] Goal complete: {updated['objective']}\n"
+        "Call CreateGoal if the job has another criterion to meet."
+    )
 
 
 def _unwritable(error: OSError) -> str:

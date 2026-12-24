@@ -64,14 +64,12 @@ def _write_fact_locked(
     source: str | None,
     body: str | None,
 ) -> str:
-    # The read is inside the lock: two sessions revising one subject must not
-    # each read the old claim.
+    # Read under the lock: two sessions revising one subject must not each read
+    # the old claim.
     old = store.load_fact(fact_id, include_retired=True)
-    fact = _merged_fact(
-        old, fact_id, claim, kind, pin, tags, applies_when, source, body
-    )
+    fact = _merge_fact(old, fact_id, claim, kind, pin, tags, applies_when, source, body)
     fact.updated = store.now()
-    active = _with_fact(fact)
+    active = _collect_active_facts(fact)
     occupied = fact.pin or fact.kind == KIND_LOOP
     # Capped on the widest render, not today's: a claim only grows a date marker
     # with age, so room kept now is still there when it has one. `write_core`
@@ -79,7 +77,7 @@ def _write_fact_locked(
     # reports its age.
     core = render.render_widest_core(active)
     if occupied and len(core) > CFG.LLM_MEMORY_CORE_MAX_CHARS:
-        return _over_core(fact, core)
+        return _core_overflow_refusal(fact, core)
     path = paths.fact_path(fact.id)
     previous = store.read_document(path)
     store.save_fact(fact)
@@ -91,10 +89,10 @@ def _write_fact_locked(
         restore_document(path, previous)
         raise
     store.git_commit(f"remember: {fact.id}")
-    return _remembered(fact, len(core))
+    return _describe_write(fact, len(core))
 
 
-def _merged_fact(
+def _merge_fact(
     old: Fact | None,
     fact_id: str,
     claim: str,
@@ -130,12 +128,12 @@ def _merged_fact(
     )
 
 
-def _with_fact(fact: Fact) -> list[Fact]:
+def _collect_active_facts(fact: Fact) -> list[Fact]:
     others = [item for item in store.load_facts() if item.id != fact.id]
     return [*others, fact] if fact.is_active else others
 
 
-def _over_core(fact: Fact, core: str) -> str:
+def _core_overflow_refusal(fact: Fact, core: str) -> str:
     """The refusal: what did not fit, by how much, and what to do about it.
 
     The core shown is the one *before* this write. Showing the rejected render
@@ -162,7 +160,7 @@ def _over_core(fact: Fact, core: str) -> str:
     )
 
 
-def _remembered(fact: Fact, core_chars: int) -> str:
+def _describe_write(fact: Fact, core_chars: int) -> str:
     where = (
         "in the core" if fact.pin or fact.kind == KIND_LOOP else "reachable by search"
     )

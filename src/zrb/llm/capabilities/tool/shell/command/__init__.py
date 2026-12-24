@@ -1,8 +1,8 @@
 """The Shell tool: one command, the process it keeps, and the output it shows.
 
 The package splits the job by path: `run` owns the public tool, `process` starts,
-reads, waits for and stops the command, and `output` renders the live line and
-the report the model reads back. The package re-exports the public names callers
+waits for and stops the command, `output` renders the live line and the report
+the model reads back, and `suggestion` picks the next step it is told to take. The package re-exports the public names callers
 import from `zrb.llm.capabilities.tool.shell.command`.
 """
 

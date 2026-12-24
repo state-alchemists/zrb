@@ -45,6 +45,122 @@ if TYPE_CHECKING:
     from zrb.context.any_context import AnyContext
 
 
+# Each chat session runs in its own asyncio task, so the ContextVar isolates them.
+_own_background_handles: contextvars.ContextVar[set[str] | None] = (
+    contextvars.ContextVar("own_background_handles", default=None)
+)
+
+
+def get_background_registry() -> _BackgroundRegistry:
+    """Public accessor for the background-delegation registry."""
+    return _registry
+
+
+def get_own_background_handles() -> set[str]:
+    """Handles this session's own background delegations minted so far."""
+    return _own_background_handles.get() or set()
+
+
+def register_background_handle(handle: str) -> None:
+    """Record *handle* as one this session started, for the live-context notice."""
+    handles = _own_background_handles.get()
+    if handles is None:
+        handles = set()
+        _own_background_handles.set(handles)
+    handles.add(handle)
+
+
+def background_delegation_live_context(ctx: "AnyContext") -> str | None:
+    """Live-context provider: surface newly-finished background delegations.
+
+    *ctx* is unused; it matches the ``SimplePrompt`` signature.
+    """
+    done = _registry.peek_done(get_own_background_handles())
+    if not done:
+        return None
+    return "\n".join(
+        f'Background delegation "{handle}" (agent: {agent_name}) has '
+        f'completed — call GetDelegationResult(handle="{handle}") to '
+        "retrieve it."
+        for handle, agent_name in done
+    )
+
+
+def start_background_run(
+    label: str,
+    create_coro: Callable[[BufferedUI], Awaitable[object]],
+) -> str:
+    """Start a delegation in the background under a fresh handle and return it.
+
+    *create_coro* receives the run's buffered UI because the UI has to carry the
+    handle in its prefix, and the handle does not exist until here. *label* names
+    the run in that prefix, in the completion notice, and in the start message.
+    """
+    handle = get_random_name(separator="-", add_random_digit=True)
+    buffered_ui = BufferedUI(
+        resolve_ui(get_current_ui()),
+        prefix=f"[{label}:{handle}] ",
+        session_id=get_session_ownership_key(get_current_tool_session()),
+    )
+    # The buffer's session owns the run, so teardown cancels only its own.
+    _registry.start(
+        handle, label, create_coro(buffered_ui), buffered_ui, buffered_ui.session_id
+    )
+    register_background_handle(handle)
+    return (
+        f"Started background agent '{label}'. Handle: {handle}. "
+        "Call GetDelegationResult with this handle to collect the result."
+    )
+
+
+def create_get_delegation_result_tool():
+    async def get_delegation_result(
+        handle: Annotated[
+            str,
+            Field(
+                description=(
+                    "The handle returned by DelegateToAgent(background=true) "
+                    "for the background run to check."
+                )
+            ),
+        ],
+        wait: Annotated[
+            float,
+            Field(
+                description=(
+                    "Block up to this many seconds (capped by "
+                    "LLM_BACKGROUND_WAIT_MAX), returning the instant the agent "
+                    "finishes; on timeout, returns a 'still running' status "
+                    "instead. 0 (default) returns immediately."
+                )
+            ),
+        ] = 0,
+        kill: Annotated[
+            bool,
+            Field(
+                description=(
+                    "True cancels the background agent instead of collecting "
+                    "its result."
+                )
+            ),
+        ] = False,
+        purpose: Purpose = "",
+    ) -> str:
+        """Return the result of a background delegation, or a 'still running'
+        status. Once a completed result is collected, the handle is consumed.
+
+        Call it with the handle a background delegation returned, and poll while
+        the status says running; pass `kill=True` to cancel instead.
+        """
+        if kill:
+            return await _registry.cancel(handle)
+        return await _registry.collect(handle, wait)
+
+    get_delegation_result.__name__ = "GetDelegationResult"
+    tag(get_delegation_result, Capability.META)
+    return get_delegation_result
+
+
 class _BackgroundRegistry:
     """Process-lifetime registry of background delegation tasks keyed by handle."""
 
@@ -52,9 +168,8 @@ class _BackgroundRegistry:
         self._tasks: dict[str, asyncio.Task] = {}
         self._buffers: dict[str, BufferedUI] = {}
         self._agent_names: dict[str, str] = {}
-        # The chat session that started each task. The registry is process-wide,
-        # the work in it is not: one session's teardown must not cancel another
-        # session's delegation (see `cancel_all`).
+        # The registry is process-wide, the work in it is not: one session's
+        # teardown must not cancel another session's delegation (`cancel_all`).
         self._owners: dict[str, str] = {}
         self._notified: set[str] = set()
 
@@ -115,12 +230,9 @@ class _BackgroundRegistry:
             ui = get_current_ui()
             queued = ui.input.wait_for_queued_message() if ui is not None else None
             ending = await wait_for_ending({task}, capped, queued)
-            # The sub-agent can settle as the wait ends, or while the wait's own
-            # tasks are reaped: `poll` below consumes a finished handle, so the
-            # notice must not send the model back to this one.
+            # The sub-agent can settle as the wait ends: `poll` consumes a
+            # finished handle, so a notice must not send the model back to it.
             if ending is WaitEnding.CEILING and not task.done():
-                # The poll alone leaves the model believing it waited the time
-                # it asked for; the notice says what the wait actually held.
                 return f"{self.poll(handle)}\n{wait_notice(wait, capped)}"
             if ending is not WaitEnding.EXITED and not task.done():
                 return (
@@ -134,7 +246,7 @@ class _BackgroundRegistry:
 
     async def cancel(self, handle: str) -> str:
         """Cancel an outstanding background agent and consume its handle."""
-        task, _ = self._consume(handle)
+        task, _ = self._remove_handle(handle)
         if task is None:
             return (
                 f"Unknown handle '{handle}'. [SYSTEM SUGGESTION]: it may have "
@@ -159,8 +271,7 @@ class _BackgroundRegistry:
                 "or kill=True to stop it."
             )
 
-        _, buffered = self._consume(handle)
-        # The model doesn't render ANSI styling.
+        _, buffered = self._remove_handle(handle)
         output = (
             strip_ansi(buffered.get_buffered_output()) if buffered is not None else ""
         )
@@ -201,11 +312,13 @@ class _BackgroundRegistry:
             if not owner or self._owners.get(handle, "") == owner
         ]
         for handle in mine:
-            task, _ = self._consume(handle)
+            task, _ = self._remove_handle(handle)
             if task is not None and not task.done():
                 task.cancel()
 
-    def _consume(self, handle: str) -> tuple[asyncio.Task | None, BufferedUI | None]:
+    def _remove_handle(
+        self, handle: str
+    ) -> tuple[asyncio.Task | None, BufferedUI | None]:
         """Drop every record of *handle*; return its task and buffer."""
         self._agent_names.pop(handle, None)
         self._owners.pop(handle, None)
@@ -215,127 +328,9 @@ class _BackgroundRegistry:
 
 _registry = _BackgroundRegistry()
 
-
-def get_background_registry() -> _BackgroundRegistry:
-    """Public accessor for the background-delegation registry."""
-    return _registry
-
-
 register_in_flight_checker(
     "delegate_background",
     lambda: get_background_registry().has_live_handle(
         get_session_ownership_key(get_current_tool_session())
     ),
 )
-
-
-# A ContextVar isolates sessions: each chat session runs its own asyncio task.
-_own_background_handles: contextvars.ContextVar[set[str] | None] = (
-    contextvars.ContextVar("own_background_handles", default=None)
-)
-
-
-def get_own_background_handles() -> set[str]:
-    """Handles this session's own background delegations minted so far."""
-    return _own_background_handles.get() or set()
-
-
-def register_background_handle(handle: str) -> None:
-    """Record *handle* as one this session started, for the live-context notice."""
-    handles = _own_background_handles.get()
-    if handles is None:
-        handles = set()
-        _own_background_handles.set(handles)
-    handles.add(handle)
-
-
-def background_delegation_live_context(ctx: "AnyContext") -> str | None:
-    """Live-context provider: surface newly-finished background delegations.
-
-    *ctx* is unused; it matches the ``SimplePrompt`` signature.
-    """
-    done = _registry.peek_done(get_own_background_handles())
-    if not done:
-        return None
-    return "\n".join(
-        f'Background delegation "{handle}" (agent: {agent_name}) has '
-        f'completed — call GetDelegationResult(handle="{handle}") to '
-        "retrieve it."
-        for handle, agent_name in done
-    )
-
-
-def start_background_run(
-    label: str,
-    create_coro: Callable[[BufferedUI], Awaitable[object]],
-) -> str:
-    """Start a delegation in the background under a fresh handle and return it.
-
-    *create_coro* receives the run's buffered UI because the UI has to carry the
-    handle in its prefix, and the handle does not exist until here. *label* names
-    the run in that prefix, in the completion notice, and in the start message.
-    """
-    handle = get_random_name(separator="-", add_random_digit=True)
-    buffered_ui = BufferedUI(
-        resolve_ui(get_current_ui()),
-        prefix=f"[{label}:{handle}] ",
-        session_id=get_session_ownership_key(get_current_tool_session()),
-    )
-
-    # The buffer's own session is the owner: teardown cancels only its own.
-    _registry.start(
-        handle, label, create_coro(buffered_ui), buffered_ui, buffered_ui.session_id
-    )
-    register_background_handle(handle)
-    return (
-        f"Started background agent '{label}'. Handle: {handle}. "
-        "Call GetDelegationResult with this handle to collect the result."
-    )
-
-
-def create_get_delegation_result_tool():
-    async def get_delegation_result(
-        handle: Annotated[
-            str,
-            Field(
-                description=(
-                    "The handle returned by DelegateToAgent(background=true) "
-                    "for the background run to check."
-                )
-            ),
-        ],
-        wait: Annotated[
-            float,
-            Field(
-                description=(
-                    "Block up to this many seconds (capped by "
-                    "LLM_BACKGROUND_WAIT_MAX), returning the instant the agent "
-                    "finishes; on timeout, returns a 'still running' status "
-                    "instead. 0 (default) returns immediately."
-                )
-            ),
-        ] = 0,
-        kill: Annotated[
-            bool,
-            Field(
-                description=(
-                    "True cancels the background agent instead of collecting "
-                    "its result."
-                )
-            ),
-        ] = False,
-        purpose: Purpose = "",
-    ) -> str:
-        """Return the result of a background delegation, or a 'still running'
-        status. Once a completed result is collected, the handle is consumed.
-
-        Call it with the handle a background delegation returned, and poll while
-        the status says running; pass `kill=True` to cancel instead.
-        """
-        if kill:
-            return await _registry.cancel(handle)
-        return await _registry.collect(handle, wait)
-
-    get_delegation_result.__name__ = "GetDelegationResult"
-    tag(get_delegation_result, Capability.META)
-    return get_delegation_result

@@ -97,7 +97,7 @@ async def test_a_read_only_repository_names_both_writable_paths(
         "zrb.llm.capabilities.tool.delegate.worktree.get_effective_sandbox_policy",
         lambda: SandboxPolicy(enabled=True, writable_paths=(worktree_home,)),
     )
-    monkeypatch.setattr(worktree, "_worktree_root", lambda: worktree_home)
+    monkeypatch.setattr(worktree, "_get_worktree_root", lambda: worktree_home)
     mock_subprocess.side_effect = [
         create_mock_process(returncode=0, stdout=repo.encode()),
     ]
@@ -152,7 +152,9 @@ async def test_a_writable_repository_still_creates_a_worktree(
         "get_effective_sandbox_policy",
         lambda: SandboxPolicy(enabled=True, writable_paths=(str(repo),)),
     )
-    monkeypatch.setattr(worktree, "_worktree_parent", lambda _root: str(repo / "wt"))
+    monkeypatch.setattr(
+        worktree, "_get_worktree_parent", lambda _root: str(repo / "wt")
+    )
     mock_subprocess.side_effect = [
         create_mock_process(returncode=0, stdout=str(repo).encode()),
         create_mock_process(returncode=0),
@@ -201,7 +203,7 @@ async def test_enter_worktree_refuses_a_destination_outside_the_sandbox(
             lambda: SandboxPolicy(enabled=True, writable_paths=(project,)),
         )
         monkeypatch.setattr(
-            worktree, "_worktree_parent", lambda _root: str(outside_root / "wt")
+            worktree, "_get_worktree_parent", lambda _root: str(outside_root / "wt")
         )
         mock_subprocess.side_effect = [
             create_mock_process(returncode=0, stdout=repo.encode()),
@@ -223,7 +225,7 @@ async def test_enter_worktree_refuses_a_branch_name_that_leaves_the_sandbox(
         "zrb.llm.capabilities.tool.delegate.worktree.get_effective_sandbox_policy",
         lambda: SandboxPolicy(enabled=True, writable_paths=(project,)),
     )
-    monkeypatch.setattr(worktree, "_worktree_parent", lambda _root: project)
+    monkeypatch.setattr(worktree, "_get_worktree_parent", lambda _root: project)
     mock_subprocess.side_effect = [
         create_mock_process(returncode=0, stdout=project.encode()),
     ]

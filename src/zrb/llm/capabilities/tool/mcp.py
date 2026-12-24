@@ -12,6 +12,7 @@ import os
 import re
 import threading
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 
 from zrb.config.config import CFG
@@ -93,8 +94,6 @@ def add_purpose_to_mcp_tools(toolset: "AbstractToolset") -> "AbstractToolset":
     meaning rather than the narrator's line.
     """
     # lazy: heavy third-party
-    from dataclasses import replace
-
     from pydantic_ai.toolsets import WrapperToolset
 
     class PurposeToolset(WrapperToolset[None]):
@@ -108,27 +107,7 @@ def add_purpose_to_mcp_tools(toolset: "AbstractToolset") -> "AbstractToolset":
             self, ctx: "RunContext[None]"
         ) -> "dict[str, ToolsetTool[None]]":
             tools = await super().get_tools(ctx)
-            declared: "dict[str, ToolsetTool[None]]" = {}
-            for name, tool in tools.items():
-                schema = with_declared_purpose(
-                    tool.tool_def.parameters_json_schema or {}
-                )
-                if schema is None:
-                    declared[name] = tool
-                    continue
-                metadata = {
-                    **(tool.tool_def.metadata or {}),
-                    DECLARED_PURPOSE_KEY: True,
-                }
-                declared[name] = replace(
-                    tool,
-                    tool_def=replace(
-                        tool.tool_def,
-                        parameters_json_schema=schema,
-                        metadata=metadata,
-                    ),
-                )
-            return declared
+            return {name: _declare_purpose(tool) for name, tool in tools.items()}
 
         async def call_tool(
             self,
@@ -169,6 +148,20 @@ def frame_mcp_result(result: "ToolResult") -> "ToolResult":
     if isinstance(result, list):
         return [frame_mcp_result(item) for item in result]
     return result
+
+
+def _declare_purpose(tool: "ToolsetTool[None]") -> "ToolsetTool[None]":
+    """*tool* with a `purpose` parameter added to its schema, unless it declares one."""
+    schema = with_declared_purpose(tool.tool_def.parameters_json_schema or {})
+    if schema is None:
+        return tool
+    metadata = {**(tool.tool_def.metadata or {}), DECLARED_PURPOSE_KEY: True}
+    return replace(
+        tool,
+        tool_def=replace(
+            tool.tool_def, parameters_json_schema=schema, metadata=metadata
+        ),
+    )
 
 
 def _get_config_files(config_file_name: str) -> list[str]:
@@ -280,50 +273,57 @@ def _merge_mcp_servers_config(
 def _create_mcp_toolsets(
     merged_servers: dict[str, dict[str, object]],
 ) -> "list[AbstractToolset]":
+    toolsets: "list[AbstractToolset]" = []
+    for server_name, config in merged_servers.items():
+        try:
+            toolset = _create_mcp_toolset(server_name, config)
+        except Exception as e:
+            zrb_print(
+                f"Warning: Failed to create MCP server '{server_name}': {e}", plain=True
+            )
+            continue
+        if toolset is not None:
+            toolsets.append(toolset)
+    return toolsets
+
+
+def _create_mcp_toolset(
+    server_name: str, config: dict[str, object]
+) -> "AbstractToolset | None":
     # lazy: heavy third-party
     from fastmcp.client.transports import StdioTransport
 
     # lazy: zrb internal (heavy via transitive)
     from zrb.llm.contracts.types import MCPToolset
 
-    toolsets: "list[AbstractToolset]" = []
-
-    for server_name, config in merged_servers.items():
-        try:
-            if "command" in config:
-                target = StdioTransport(
-                    command=_expanded_text(config["command"], "'command'"),
-                    args=_expanded_text_list(config.get("args", []), "'args'"),
-                    env=_expanded_env(config.get("env", {})) or None,
-                )
-            elif "url" in config:
-                target = _expanded_text(config["url"], "'url'")
-            else:
-                continue
-            toolset: "AbstractToolset" = add_purpose_to_mcp_tools(
-                MCPToolset(
-                    target,
-                    id=server_name,
-                    max_retries=CFG.LLM_MCP_MAX_RETRIES,
-                    process_tool_call=_truncating_process_tool_call,
-                )
+    if "command" in config:
+        target = StdioTransport(
+            command=_expanded_text(config["command"], "'command'"),
+            args=_expanded_text_list(config.get("args", []), "'args'"),
+            env=_expanded_env(config.get("env", {})) or None,
+        )
+    elif "url" in config:
+        target = _expanded_text(config["url"], "'url'")
+    else:
+        return None
+    toolset: "AbstractToolset" = add_purpose_to_mcp_tools(
+        MCPToolset(
+            target,
+            id=server_name,
+            max_retries=CFG.LLM_MCP_MAX_RETRIES,
+            process_tool_call=_truncating_process_tool_call,
+        )
+    )
+    # Two servers exposing the same tool name abort the whole run.
+    if (prefix := config.get("prefix")) is not None:
+        if not isinstance(prefix, str) or not _PREFIX_PATTERN.fullmatch(prefix):
+            raise ValueError(
+                f"prefix must be 1-62 letters, digits, '_' or '-', got {prefix!r}"
             )
-            # Two servers exposing the same tool name abort the whole run.
-            if (prefix := config.get("prefix")) is not None:
-                if not isinstance(prefix, str) or not _PREFIX_PATTERN.fullmatch(prefix):
-                    raise ValueError(
-                        f"prefix must be 1-62 letters, digits, '_' or '-', got {prefix!r}"
-                    )
-                toolset = toolset.prefixed(prefix).filtered(
-                    _create_tool_name_length_filter(server_name)
-                )
-            toolsets.append(toolset)
-        except Exception as e:
-            zrb_print(
-                f"Warning: Failed to create MCP server '{server_name}': {e}", plain=True
-            )
-
-    return toolsets
+        toolset = toolset.prefixed(prefix).filtered(
+            _create_tool_name_length_filter(server_name)
+        )
+    return toolset
 
 
 def _expanded_text(value: object, field: str) -> str:

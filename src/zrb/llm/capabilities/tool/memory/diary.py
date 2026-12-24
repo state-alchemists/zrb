@@ -37,8 +37,8 @@ def write_diary(
     append: bool,
     expected_digest: str | None,
 ) -> str:
-    """Write a day. *claim* may be ``None``, which keeps the stored sentence
-    (see `_claim_to_store`), and *expected_digest* is the body a rewrite read.
+    """Write a day. *claim* may be ``None``, which keeps the stored sentence, and
+    *expected_digest* is the body a rewrite read.
     """
     for problem in (
         date_error(day),
@@ -65,47 +65,69 @@ def _write_diary_locked(
     expected_digest: str | None,
 ) -> str:
     old = store.load_diary(day)
+    claim = _resolve_claim(claim, old)
+    refused = _entry_refusal(day, old, claim, body, append, expected_digest)
+    if refused:
+        return refused
+    body_text = _resolve_body(old, body, append)
+    refused = _body_refusal(old, body, body_text, append)
+    if refused:
+        return refused
+    entry = _create_diary_entry(old, day, claim or "", handover, source, body_text)
+    store.save_diary(entry)
+    store.git_commit(f"diary: {entry.id}")
+    return _describe_write(entry, body, append)
+
+
+def _entry_refusal(
+    day: str,
+    old: Diary | None,
+    claim: str | None,
+    body: str | None,
+    append: bool,
+    expected_digest: str | None,
+) -> str | None:
+    """Why the day cannot be written at all, before its body is measured."""
     if old is None and not body:
         return (
             "A new diary entry needs a `body`: the day in the first person, what "
             "it was rather than what happened (the log holds that). "
             "[SYSTEM SUGGESTION]: nothing was written."
         )
-    refused = _rewrite_digest_refusal(
+    refused = _digest_refusal(
         day, old, expected_digest, body is not None and not append
     )
     if refused:
         return refused
-    claim = _claim_to_store(claim, old)
     if claim is None:
         return (
             "A new diary entry needs a `claim`: the day in one line, at most "
             "160 characters. [SYSTEM SUGGESTION]: nothing was written."
         )
-    body_text = _body_after(old, body, append)
-    # Only an append needs the whole: the fragment the caller sent passed
-    # `body_error` already, and the cap is a question about what the day becomes.
-    problem = body_overflow(body_text) if append else None
-    if problem:
-        return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
-    # An append has to fit the page it joins, and a rewrite has to free something.
-    # A write that supplies no body is neither: the claim, the handover or the
-    # source changed and the body is carried over as it was, so there is nothing
-    # to measure and nothing to free.
+    return None
+
+
+def _body_refusal(
+    old: Diary | None, body: str | None, body_text: str, append: bool
+) -> str | None:
+    """Why the body this write leaves behind may not be stored, or ``None``.
+
+    An append is measured as the whole day it becomes; a rewrite has to free
+    something; a write that sends no body carries the stored one over unchanged,
+    so there is nothing to measure.
+    """
     if append:
-        refused = _append_to_a_full_page(old, body_text)
-    elif body is None:
-        refused = None
-    else:
-        refused = _rewrite_refusal(old, body_text)
-    if refused:
-        return refused
-    entry = _diary_entry_after(old, day, claim, handover, source, body_text)
-    store.save_diary(entry)
-    store.git_commit(f"diary: {entry.id}")
+        problem = body_overflow(body_text)
+        if problem:
+            return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
+        return _full_page_refusal(old, body_text)
+    if body is None:
+        return None
+    return _rewrite_refusal(old, body_text)
+
+
+def _describe_write(entry: Diary, body: str | None, append: bool) -> str:
     if append:
-        # The paragraph as it was stored: padding is trimmed on the way in, and the
-        # blank line that separates it is not part of what the caller wrote.
         added = len((body or "").strip())
         return (
             f"Appended {added} characters to the day {entry.id} (body "
@@ -114,35 +136,27 @@ def _write_diary_locked(
     return f"Remembered the day {entry.id} ({len(entry.body)} characters of body)."
 
 
-def _claim_to_store(claim: str | None, old: "Diary | None") -> str | None:
-    """The sentence a diary write stores, or ``None`` when a new day has none.
+def _digest_refusal(
+    day: str, old: Diary | None, expected_digest: str | None, replaces: bool
+) -> str | None:
+    """Why this write may not replace the day, or ``None``.
 
-    Omitted keeps the stored one, the rule every other field follows: a handover
-    that moved is not a new answer to what the day was, and a reviewer that never
-    read the day must not rewrite its `Today` line.
+    Two questions about one danger, asked in the order the caller can answer them.
+    A digest that no longer matches means the day moved while it was being read.
+    No digest at all on a replace means the page was never read: a session's first
+    write of a day has nothing to name, and the optional digest must not read the
+    silence as permission.
     """
-    if claim is not None:
-        return claim
-    return old.claim if old is not None else None
+    if expected_digest is not None:
+        return _stale_digest_refusal(day, old, expected_digest)
+    if replaces and old is not None:
+        return _unread_rewrite_refusal(old)
+    return None
 
 
-def _body_after(old: Diary | None, body: str | None, append: bool) -> str:
-    """The body this call leaves behind: added to, replaced, or left as it was."""
-    if append:
-        return _appended_body(old.body if old else "", body or "")
-    if body is None and old:
-        return old.body
-    return body or ""
-
-
-def _appended_body(previous: str, paragraph: str) -> str:
-    """*paragraph* after *previous*, one blank line apart."""
-    if not previous.strip():
-        return paragraph.strip()
-    return f"{previous.rstrip()}\n\n{paragraph.strip()}"
-
-
-def _stale_rewrite(day: str, old: "Diary | None", expected_digest: str) -> str | None:
+def _stale_digest_refusal(
+    day: str, old: Diary | None, expected_digest: str
+) -> str | None:
     """Why a rewrite read a body the day no longer holds, or ``None``.
 
     A rewrite replaces the whole page, so the gap between reading the day and
@@ -171,7 +185,7 @@ def _stale_rewrite(day: str, old: "Diary | None", expected_digest: str) -> str |
     )
 
 
-def _unread_rewrite_refusal(old: "Diary") -> str:
+def _unread_rewrite_refusal(old: Diary) -> str:
     """Why a rewrite must name the page it read, with the day it would replace.
 
     A session's first write of a day has read nothing, so it has no digest to send,
@@ -190,7 +204,7 @@ def _unread_rewrite_refusal(old: "Diary") -> str:
     )
 
 
-def _append_to_a_full_page(old: "Diary | None", body: str) -> str | None:
+def _full_page_refusal(old: Diary | None, body: str) -> str | None:
     """Why this paragraph has to wait for the day to be compacted, or ``None``.
 
     Only an existing day can be too full to grow: a new entry has no page to
@@ -208,7 +222,21 @@ def _append_to_a_full_page(old: "Diary | None", body: str) -> str | None:
     )
 
 
-def _rewrite_that_frees_nothing(old: "Diary | None", body: str) -> str | None:
+def _rewrite_refusal(old: Diary | None, body: str) -> str | None:
+    """Why this rewrite may not replace the day, or ``None``.
+
+    Two shapes of one loss: a rewrite that frees nothing leaves the page as stuck
+    as it was, and one that opens the day later has dropped the morning instead of
+    compressing it. Both are asked here because a rewrite is the one diary write
+    that can lose another writer's paragraph.
+    """
+    refused = _uncompacted_rewrite_refusal(old, body)
+    if refused is not None:
+        return refused
+    return _late_opening_refusal(old, body)
+
+
+def _uncompacted_rewrite_refusal(old: Diary | None, body: str) -> str | None:
     """Why this rewrite has to land under the threshold, or ``None``."""
     if old is None:
         return None
@@ -224,7 +252,7 @@ def _rewrite_that_frees_nothing(old: "Diary | None", body: str) -> str | None:
     )
 
 
-def _rewrite_that_opens_later(old: "Diary | None", body: str) -> str | None:
+def _late_opening_refusal(old: Diary | None, body: str) -> str | None:
     """Why this rewrite has kept less of the day than a compaction, or ``None``."""
     if old is None:
         return None
@@ -239,21 +267,7 @@ def _rewrite_that_opens_later(old: "Diary | None", body: str) -> str | None:
     )
 
 
-def _rewrite_refusal(old: "Diary | None", body: str) -> str | None:
-    """Why this rewrite may not replace the day, or ``None``.
-
-    Two shapes of one loss: a rewrite that frees nothing leaves the page as stuck
-    as it was, and one that opens the day later has dropped the morning instead of
-    compressing it. Both are asked here because a rewrite is the one diary write
-    that can lose another writer's paragraph.
-    """
-    refused = _rewrite_that_frees_nothing(old, body)
-    if refused is not None:
-        return refused
-    return _rewrite_that_opens_later(old, body)
-
-
-def _compaction_refusal(old: "Diary", problem: str, next_step: str) -> str:
+def _compaction_refusal(old: Diary, problem: str, next_step: str) -> str:
     """*problem*, with the day it is about and the call that would answer it.
 
     The writer holds its own paragraph and never the page, so a refusal that says
@@ -271,7 +285,35 @@ def _compaction_refusal(old: "Diary", problem: str, next_step: str) -> str:
     )
 
 
-def _diary_entry_after(
+def _resolve_claim(claim: str | None, old: Diary | None) -> str | None:
+    """The sentence a diary write stores, or ``None`` when a new day has none.
+
+    Omitted keeps the stored one, the rule every other field follows: a handover
+    that moved is not a new answer to what the day was, and a reviewer that never
+    read the day must not rewrite its `Today` line.
+    """
+    if claim is not None:
+        return claim
+    return old.claim if old is not None else None
+
+
+def _resolve_body(old: Diary | None, body: str | None, append: bool) -> str:
+    """The body this call leaves behind: added to, replaced, or left as it was."""
+    if append:
+        return _append_paragraph(old.body if old else "", body or "")
+    if body is None and old:
+        return old.body
+    return body or ""
+
+
+def _append_paragraph(previous: str, paragraph: str) -> str:
+    """*paragraph* after *previous*, one blank line apart."""
+    if not previous.strip():
+        return paragraph.strip()
+    return f"{previous.rstrip()}\n\n{paragraph.strip()}"
+
+
+def _create_diary_entry(
     old: Diary | None,
     day: str,
     claim: str,
@@ -293,21 +335,3 @@ def _diary_entry_after(
         updated=store.now(),
         body=body_text,
     )
-
-
-def _rewrite_digest_refusal(
-    day: str, old: "Diary | None", expected_digest: str | None, replaces: bool
-) -> str | None:
-    """Why this write may not replace the day, or ``None``.
-
-    Two questions about one danger, asked in the order the caller can answer them.
-    A digest that no longer matches means the day moved while it was being read.
-    No digest at all on a replace means the page was never read: a session's first
-    write of a day has nothing to name, and the optional digest must not read the
-    silence as permission.
-    """
-    if expected_digest is not None:
-        return _stale_rewrite(day, old, expected_digest)
-    if replaces and old is not None:
-        return _unread_rewrite_refusal(old)
-    return None

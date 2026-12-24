@@ -22,7 +22,7 @@ from zrb.llm.contracts.shared.ambient_state import get_interactive_mode
 from zrb.llm.contracts.util.choice_spec_format import get_option_label
 
 if TYPE_CHECKING:
-    from zrb.llm.presentation.ui.any_ui import ChoiceOption, ChoiceSpec
+    from zrb.llm.presentation.ui.any_ui import AnyUI, ChoiceOption, ChoiceSpec
 
 
 @tool_safe_async
@@ -78,7 +78,6 @@ async def ask_user_question(
             "[SYSTEM SUGGESTION]: provide at least one question with `question` "
             "and `options` keys, or do not call this tool."
         )
-
     ui = get_current_ui()
     if ui is None:
         return (
@@ -87,10 +86,35 @@ async def ask_user_question(
             "name the assumption, and continue, or stop and report the choice "
             "you could not make."
         )
+    invalid_message = _find_invalid_question_message(questions)
+    if invalid_message is not None:
+        return invalid_message
+    # Auto-approved, so this is the only "needs your input" signal hooks get.
+    await _notify_question_pending(questions)
+    return await _collect_answers(ui, questions)
 
-    required = ("question", "options")
+
+def create_choice_spec(idx: int, total: int, q: dict[str, object]) -> "ChoiceSpec":
+    """Build the widget spec for question *q*.
+
+    `ask_user_question` has already checked both keys are present and that
+    `options` is non-empty, so they are read directly here.
+    """
+    return {
+        "question": cast(str, q["question"]),
+        # Options go through verbatim: a UI may render any per-option key.
+        "options": cast("list[ChoiceOption]", q["options"]),
+        "context": str(q.get("context") or ""),
+        "multi_select": bool(q.get("multi_select")),
+        "header": _question_header(q),
+        "index": idx,
+        "total": total,
+    }
+
+
+def _find_invalid_question_message(questions: list[dict[str, object]]) -> str | None:
     for idx, q in enumerate(questions):
-        missing = [k for k in required if k not in q]
+        missing = [key for key in ("question", "options") if key not in q]
         if missing:
             return (
                 f"Error: questions[{idx}] missing required keys: {missing}. "
@@ -101,10 +125,10 @@ async def ask_user_question(
                 f"Error: questions[{idx}].options is empty. "
                 "[SYSTEM SUGGESTION]: provide at least two options or do not ask."
             )
+    return None
 
-    # Auto-approved, so this is the only "needs your input" signal hooks get.
-    await _notify_question_pending(questions)
 
+async def _collect_answers(ui: "AnyUI", questions: list[dict[str, object]]) -> str:
     total = len(questions)
     answers: list[str] = []
     for idx, q in enumerate(questions, start=1):
@@ -119,25 +143,6 @@ async def ask_user_question(
         resolved = _resolve_answer(q, raw)
         answers.append(f"Q{idx} ({_question_header(q)}): {resolved}")
     return "\n".join(answers)
-
-
-def create_choice_spec(idx: int, total: int, q: dict[str, object]) -> "ChoiceSpec":
-    """Build the widget spec for question *q*.
-
-    `ask_user_question` has already checked both keys are present and that
-    `options` is non-empty, so they are read directly here.
-    """
-    return {
-        "question": cast(str, q["question"]),
-        # Options go through verbatim: a UI may render any per-option key
-        # (`recommended`, and whatever it grows next), so nothing is dropped.
-        "options": cast("list[ChoiceOption]", q["options"]),
-        "context": str(q.get("context") or ""),
-        "multi_select": bool(q.get("multi_select")),
-        "header": _question_header(q),
-        "index": idx,
-        "total": total,
-    }
 
 
 async def _notify_question_pending(questions: list[dict[str, object]]) -> None:

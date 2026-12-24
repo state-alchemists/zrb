@@ -165,11 +165,6 @@ async def _execute_delegation(
             additional_context,
             sub_agent_manager,
         )
-    parent_ui = resolve_ui(get_current_ui())
-    buffered_ui = BufferedUI(
-        parent_ui,
-        session_id=get_session_ownership_key(get_current_tool_session()),
-    )
     return await run_single_delegation(
         agent_name=agent_name,
         deliverable=deliverable,
@@ -177,7 +172,14 @@ async def _execute_delegation(
         task=task,
         additional_context=additional_context,
         sub_agent_manager=sub_agent_manager,
-        buffered_ui=buffered_ui,
+        buffered_ui=_create_buffered_ui(),
+    )
+
+
+def _create_buffered_ui() -> BufferedUI:
+    return BufferedUI(
+        resolve_ui(get_current_ui()),
+        session_id=get_session_ownership_key(get_current_tool_session()),
     )
 
 
