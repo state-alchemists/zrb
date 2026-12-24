@@ -27,10 +27,11 @@ import concurrent.futures
 import threading
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.web.pinned_proxy import PinnedProxy
+from zrb.llm.capabilities.tool.web.runtime import LOCAL_PROCESSING_TIMEOUT_SECONDS
 from zrb.llm.capabilities.tool.web.url_guard import (
     install_request_guard,
     resolve_proxy_addresses,
@@ -42,9 +43,10 @@ if TYPE_CHECKING:
 # A launch plus a page action can outlast a page load; the loop thread is joined
 # on this budget so a wedged browser cannot hold the process open.
 _CLOSE_TIMEOUT_SECONDS = 10
-_LOCAL_PROCESSING_TIMEOUT_SECONDS = 30
 
 PageAction = Callable[["Page"], Awaitable[dict]]
+
+_SESSION: Optional["BrowserSession"] = None
 
 
 class BrowserUnavailableError(RuntimeError):
@@ -179,6 +181,19 @@ class BrowserSession:
         if thread is not None:
             thread.join(_CLOSE_TIMEOUT_SECONDS)
 
+    def _ensure_loop(self) -> asyncio.AbstractEventLoop:
+        """The session's event loop, started on its own daemon thread once."""
+        with self._loop_lock:
+            if (
+                self._loop is not None
+                and self._thread is not None
+                and self._thread.is_alive()
+                and self._loop.is_running()
+            ):
+                return self._loop
+            self._loop, self._thread = _start_loop_thread()
+            return self._loop
+
     async def _run_action(self, action: PageAction) -> dict:
         """Serialize *action* against the other calls, then run it on the page.
 
@@ -186,16 +201,16 @@ class BrowserSession:
         only after this one has finished or been cancelled, so two tool calls
         cannot drive one page at the same time. A driver failure becomes
         `BrowserActionError`, which the tool reports as a sentence; a defect in
-        the action itself is not in `_browser_errors()` and still raises.
+        the action itself is not in `_get_browser_errors()` and still raises.
         """
-        async with self._action_lock_for_loop():
+        async with self._get_action_lock():
             page = await self._get_page()
             try:
                 return await action(page)
-            except _browser_errors() as error:
+            except _get_browser_errors() as error:
                 raise BrowserActionError(str(error)) from error
 
-    def _action_lock_for_loop(self) -> asyncio.Lock:
+    def _get_action_lock(self) -> asyncio.Lock:
         """The action lock, created on the loop that will await it."""
         if self._action_lock is None:
             self._action_lock = asyncio.Lock()
@@ -208,35 +223,44 @@ class BrowserSession:
         the page under the handle is checked before it is handed out, so the next
         action opens a browser of its own instead of driving a closed one forever.
         """
-        handle = self._live_handle()
+        handle = self._get_live_handle()
         if handle is not None:
             return handle.page
         if self._launch_lock is None:
             self._launch_lock = asyncio.Lock()
         async with self._launch_lock:
-            handle = self._live_handle()
+            handle = self._get_live_handle()
             if handle is None:
-                await self._forget_dead_handle()
+                await self._close_dead_handle()
                 handle = await self._open_page()
                 self._handle = handle
         return handle.page
 
-    def _live_handle(self) -> BrowserPageHandle | None:
+    def _get_live_handle(self) -> BrowserPageHandle | None:
         """The handle whose page can still be driven, or `None`."""
         handle = self._handle
         if handle is None or _is_page_closed(handle.page):
             return None
         return handle
 
-    async def _forget_dead_handle(self) -> None:
+    async def _close_dead_handle(self) -> None:
         """Close what a dead browser left behind, then let go of it."""
         handle, self._handle = self._handle, None
         if handle is None:
             return
         try:
             await handle.close()
-        except (*_browser_errors(), RuntimeError):
+        except (*_get_browser_errors(), RuntimeError):
             CFG.LOGGER.debug("A closed browser did not close again", exc_info=True)
+
+    def _close_after_timeout(self) -> None:
+        """Drop a browser whose action outlived its budget, without masking it."""
+        try:
+            self.close()
+        except (OSError, RuntimeError):
+            CFG.LOGGER.debug(
+                "Browser session did not close after a timeout", exc_info=True
+            )
 
     def _join_close(self, loop: asyncio.AbstractEventLoop, handle: BrowserPageHandle):
         """Close *handle* on *loop*, and give up rather than wedge on exit."""
@@ -258,28 +282,6 @@ class BrowserSession:
                 "In-flight browser tasks did not drain cleanly", exc_info=True
             )
 
-    def _close_after_timeout(self) -> None:
-        """Drop a browser whose action outlived its budget, without masking it."""
-        try:
-            self.close()
-        except (OSError, RuntimeError):
-            CFG.LOGGER.debug(
-                "Browser session did not close after a timeout", exc_info=True
-            )
-
-    def _ensure_loop(self) -> asyncio.AbstractEventLoop:
-        """The session's event loop, started on its own daemon thread once."""
-        with self._loop_lock:
-            if (
-                self._loop is not None
-                and self._thread is not None
-                and self._thread.is_alive()
-                and self._loop.is_running()
-            ):
-                return self._loop
-            self._loop, self._thread = _start_loop_thread()
-            return self._loop
-
 
 async def open_browser_page() -> BrowserPageHandle:
     """Launch the browser this session drives: Chromium with the persistent profile."""
@@ -299,9 +301,6 @@ async def open_browser_page() -> BrowserPageHandle:
     except BaseException:
         await playwright.stop()
         raise
-
-
-_SESSION: BrowserSession | None = None
 
 
 def get_browser_session() -> BrowserSession:
@@ -329,7 +328,7 @@ def close_browser_session() -> None:
         _SESSION.close()
 
 
-def _browser_errors() -> tuple[type[BaseException], ...]:
+def _get_browser_errors() -> tuple[type[BaseException], ...]:
     """The driver failures an action reports back instead of raising.
 
     Playwright's own error type covers a timeout, a selector that never
@@ -357,7 +356,7 @@ def _is_page_closed(page: "Page") -> bool:
         return False
     try:
         return bool(is_closed())
-    except _browser_errors():
+    except _get_browser_errors():
         return True
 
 
@@ -366,7 +365,7 @@ def _start_loop_thread() -> tuple[asyncio.AbstractEventLoop, threading.Thread]:
     loop = asyncio.new_event_loop()
     ready = threading.Event()
 
-    def _serve() -> None:
+    def _run_loop() -> None:
         asyncio.set_event_loop(loop)
         loop.call_soon(ready.set)
         try:
@@ -375,9 +374,9 @@ def _start_loop_thread() -> tuple[asyncio.AbstractEventLoop, threading.Thread]:
             loop.close()
 
     # Daemon: a browser that never answers must not hold the process open.
-    thread = threading.Thread(target=_serve, name="zrb-browser", daemon=True)
+    thread = threading.Thread(target=_run_loop, name="zrb-browser", daemon=True)
     thread.start()
-    ready.wait(_LOCAL_PROCESSING_TIMEOUT_SECONDS)
+    ready.wait(LOCAL_PROCESSING_TIMEOUT_SECONDS)
     return loop, thread
 
 
@@ -413,13 +412,13 @@ async def _launch_browser_page(playwright: "Playwright") -> BrowserPageHandle:
         )
         await install_request_guard(context)
         return BrowserPageHandle(
-            await _first_page(context), _owned_close(context, proxy, playwright)
+            await _first_page(context), _create_owned_closer(context, proxy, playwright)
         )
-    except _browser_errors() as error:
+    except _get_browser_errors() as error:
         if context is not None:
             await context.close()
         await proxy.close()
-        raise BrowserUnavailableError(_unavailable_browser_message(error)) from error
+        raise BrowserUnavailableError(_create_unavailable_message(error)) from error
     except BaseException:
         if context is not None:
             await context.close()
@@ -427,7 +426,7 @@ async def _launch_browser_page(playwright: "Playwright") -> BrowserPageHandle:
         raise
 
 
-def _unavailable_browser_message(error: BaseException) -> str:
+def _create_unavailable_message(error: BaseException) -> str:
     """What to tell the model when Chromium itself would not start."""
     return (
         f"Could not open the browser: {error}. [SYSTEM SUGGESTION]: Tell the "
@@ -436,7 +435,7 @@ def _unavailable_browser_message(error: BaseException) -> str:
     )
 
 
-def _owned_close(
+def _create_owned_closer(
     context: "BrowserContext", proxy: PinnedProxy, playwright: "Playwright"
 ) -> Callable[[], Awaitable[None]]:
     """How the agent's own browser is closed: the profile, the proxy, the driver."""
@@ -458,7 +457,7 @@ async def _close_all(*closers: Callable[[], Awaitable[None]]) -> None:
     for close in closers:
         try:
             await close()
-        except (*_browser_errors(), RuntimeError) as error:
+        except (*_get_browser_errors(), RuntimeError) as error:
             failure = failure or error
     if failure is not None:
         raise failure

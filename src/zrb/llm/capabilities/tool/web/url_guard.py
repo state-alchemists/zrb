@@ -43,7 +43,7 @@ def refuse_unsafe_web_url(url: str) -> None:
     hostname = _get_validated_hostname(url)
     if CFG.LLM_WEB_ALLOW_PRIVATE_HOSTS:
         return
-    _assert_public_addresses(hostname)
+    _resolve_public_addresses(hostname)
 
 
 def resolve_validated_addresses(
@@ -56,7 +56,7 @@ def resolve_validated_addresses(
     non-public answer still refuses the name. The caller pins each socket to
     one of these addresses, so no second lookup can move it after validation.
     """
-    return _assert_public_addresses(_get_validated_hostname(url))
+    return _resolve_public_addresses(_get_validated_hostname(url))
 
 
 def is_public_address(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -84,7 +84,7 @@ async def resolve_proxy_addresses(host: str, port: int) -> list[str]:
     lookup = (
         _get_host_addresses
         if CFG.LLM_WEB_ALLOW_PRIVATE_HOSTS
-        else _assert_public_addresses
+        else _resolve_public_addresses
     )
     addresses = await run_blocking(
         lookup, host, timeout=LOCAL_PROCESSING_TIMEOUT_SECONDS
@@ -192,6 +192,41 @@ def refuse_oversized_web_body(declared_size: int | str | None) -> None:
         )
 
 
+def _get_pinned_response(
+    session: requests.Session,
+    url: str,
+    user_agent: str,
+    addresses: list[ipaddress.IPv4Address | ipaddress.IPv6Address],
+) -> requests.Response:
+    """GET one hop on *session*, trying each validated *address* until one connects.
+
+    Handles dual-stack hosts whose first address family is unreachable without
+    ever trying an unvalidated address.
+    """
+    last_error: Exception | None = None
+    for address in addresses:
+        adapter = _PinnedAddressAdapter(str(address))
+        session.mount("http://", adapter)
+        session.mount("https://", adapter)
+        try:
+            return session.get(
+                url,
+                # Set Host explicitly so urllib3 does not send the pinned IP as
+                # the virtual host.
+                headers={"User-Agent": user_agent, "Host": _get_host_header(url)},
+                timeout=CFG.LLM_WEB_HTTP_TIMEOUT / 1000,
+                allow_redirects=False,
+                stream=True,
+            )
+        except requests.exceptions.ConnectionError as e:
+            last_error = e
+    if last_error is not None:
+        raise last_error
+    raise UnsafeWebUrlError(
+        f"Refusing to open {url}: it has no validated address to connect to."
+    )
+
+
 class _PinnedAddressAdapter(HTTPAdapter):
     """Connect to one validated address, keeping the URL's host identity.
 
@@ -233,41 +268,6 @@ class _PinnedAddressAdapter(HTTPAdapter):
             scheme=scheme,
             pool_kwargs=pool_kwargs,
         )
-
-
-def _get_pinned_response(
-    session: requests.Session,
-    url: str,
-    user_agent: str,
-    addresses: list[ipaddress.IPv4Address | ipaddress.IPv6Address],
-) -> requests.Response:
-    """GET one hop on *session*, trying each validated *address* until one connects.
-
-    Handles dual-stack hosts whose first address family is unreachable without
-    ever trying an unvalidated address.
-    """
-    last_error: Exception | None = None
-    for address in addresses:
-        adapter = _PinnedAddressAdapter(str(address))
-        session.mount("http://", adapter)
-        session.mount("https://", adapter)
-        try:
-            return session.get(
-                url,
-                # Set Host explicitly so urllib3 does not send the pinned IP as
-                # the virtual host.
-                headers={"User-Agent": user_agent, "Host": _get_host_header(url)},
-                timeout=CFG.LLM_WEB_HTTP_TIMEOUT / 1000,
-                allow_redirects=False,
-                stream=True,
-            )
-        except requests.exceptions.ConnectionError as e:
-            last_error = e
-    if last_error is not None:
-        raise last_error
-    raise UnsafeWebUrlError(
-        f"Refusing to open {url}: it has no validated address to connect to."
-    )
 
 
 def _read_bounded_body(response: requests.Response, deadline: float) -> None:
@@ -325,7 +325,7 @@ def _get_validated_hostname(url: str) -> str:
     return hostname
 
 
-def _assert_public_addresses(
+def _resolve_public_addresses(
     hostname: str,
 ) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
     """Return every address *hostname* resolves to, refusing any non-public one."""

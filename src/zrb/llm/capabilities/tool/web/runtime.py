@@ -20,7 +20,7 @@ def run_blocking(func, *args, timeout: float):
     """
     future: "concurrent.futures.Future" = concurrent.futures.Future()
 
-    def _target():
+    def _complete_future():
         if not future.set_running_or_notify_cancel():
             return
         try:
@@ -28,7 +28,7 @@ def run_blocking(func, *args, timeout: float):
         except BaseException as e:  # noqa: BLE001
             future.set_exception(e)
 
-    threading.Thread(target=_target, daemon=True).start()
+    threading.Thread(target=_complete_future, daemon=True).start()
     return asyncio.wait_for(asyncio.wrap_future(future), timeout=timeout)
 
 

@@ -97,10 +97,10 @@ class PinnedProxy:
         if task is not None:
             self._tasks.add(task)
         try:
-            await self._serve(client_reader, client_writer)
+            await self._route_request(client_reader, client_writer)
         except (asyncio.IncompleteReadError, ConnectionError, ValueError, OSError):
             # The client went away, sent a malformed target, or no validated
-            # address accepted the connection. `_serve` sends its own error
+            # address accepted the connection. `_route_request` sends its own error
             # response where one is still possible.
             pass
         finally:
@@ -110,7 +110,7 @@ class PinnedProxy:
             with contextlib.suppress(OSError):
                 await client_writer.wait_closed()
 
-    async def _serve(
+    async def _route_request(
         self, client_reader: asyncio.StreamReader, client_writer: asyncio.StreamWriter
     ) -> None:
         head, extra = await _read_head(client_reader)
@@ -121,16 +121,16 @@ class PinnedProxy:
             await _send_error(client_writer, 400)
             return
         if method.upper() == "CONNECT":
-            await self._serve_connect(client_reader, client_writer, target, extra)
+            await self._proxy_connect(client_reader, client_writer, target, extra)
             return
         if method.upper() not in _HTTP_METHODS:
             await _send_error(client_writer, 400)
             return
-        await self._serve_http(
+        await self._proxy_http(
             client_reader, client_writer, method, target, version, lines[1:], extra
         )
 
-    async def _serve_connect(
+    async def _proxy_connect(
         self,
         client_reader: asyncio.StreamReader,
         client_writer: asyncio.StreamWriter,
@@ -155,7 +155,7 @@ class PinnedProxy:
         finally:
             await _close_pair(remote_writer)
 
-    async def _serve_http(
+    async def _proxy_http(
         self,
         client_reader: asyncio.StreamReader,
         client_writer: asyncio.StreamWriter,
@@ -222,6 +222,19 @@ async def _read_head(
     return head.decode("latin-1"), extra
 
 
+async def _send_error(writer: asyncio.StreamWriter, status: int) -> None:
+    reason = {400: "Bad Request", 502: "Bad Gateway"}.get(status, "Error")
+    writer.write(
+        (
+            f"HTTP/1.1 {status} {reason}\r\n"
+            "Content-Length: 0\r\n"
+            "Connection: close\r\n\r\n"
+        ).encode("ascii")
+    )
+    with contextlib.suppress(OSError):
+        await writer.drain()
+
+
 def _parse_authority(target: str) -> tuple[str, int]:
     parsed = urlsplit(f"//{target}")
     if not parsed.hostname:
@@ -266,19 +279,6 @@ async def _pipe(
     finally:
         with contextlib.suppress(OSError):
             destination.write_eof()
-
-
-async def _send_error(writer: asyncio.StreamWriter, status: int) -> None:
-    reason = {400: "Bad Request", 502: "Bad Gateway"}.get(status, "Error")
-    writer.write(
-        (
-            f"HTTP/1.1 {status} {reason}\r\n"
-            "Content-Length: 0\r\n"
-            "Connection: close\r\n\r\n"
-        ).encode("ascii")
-    )
-    with contextlib.suppress(OSError):
-        await writer.drain()
 
 
 async def _close_pair(writer: asyncio.StreamWriter) -> None:

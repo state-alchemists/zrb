@@ -42,6 +42,14 @@ from zrb.util.truncate import truncate_text
 # budget is a few bodies, not one.
 BROWSER_BUDGET_FACTOR = 4
 
+# 408 and 429 ask the client to come back later; every other 4xx is a verdict.
+_RETRYABLE_CLIENT_ERRORS = (408, 429)
+
+# Links are navigation aids; a link farm must not flood the tool result.
+MAX_LINKS_ON_PAGE = 200
+
+_PAGE_LINKS_SCRIPT = "(elements, baseUrl) => elements.map(el => { const href = el.getAttribute('href'); if (!href || href.startsWith('#')) return null; try { return new URL(href, baseUrl).href; } catch (e) { return null; } }).filter(href => href !== null)"
+
 
 @requires_purpose
 async def open_web_page(
@@ -81,24 +89,10 @@ async def open_web_page(
             "url": url,
         }
 
-    # PDF text is already plain: the HTML converter would strip `<...>`-looking
-    # sequences (code, generics, emails) as tags. Conversion is blocking CPU, so
-    # it runs off-loop.
-    markdown_content = (
-        content
-        if is_pdf
-        else await run_blocking(
-            convert_html_to_markdown,
-            content,
-            timeout=LOCAL_PROCESSING_TIMEOUT_SECONDS,
-        )
-    )
-    # Cap oversized pages so the rate limiter can always admit the request.
-    # Keep the head, where web pages front-load their content.
+    markdown_content = await _get_markdown_content(content, is_pdf)
     markdown_content, truncated = truncate_text(
         markdown_content, CFG.LLM_MAX_OUTPUT_CHARS, keep="head"
     )
-
     if summarize:
         markdown_content = await _summarize_web_content(markdown_content, url)
     # Summaries can echo page text through preserved quotes, so both paths carry
@@ -134,67 +128,47 @@ def convert_html_to_markdown(html_text: str) -> str:
     return md(str(soup))
 
 
-# 408 and 429 ask the client to come back later; every other 4xx is a verdict.
-_RETRYABLE_CLIENT_ERRORS = (408, 429)
-# Links are navigation aids; a link farm must not flood the tool result.
-MAX_LINKS_ON_PAGE = 200
-
-
-def _get_fetch_failure_hint(error: Exception) -> str:
-    """What to do about a failed fetch, by what the server said.
-
-    A 4xx answer (404, 410, 403...) means the URL is wrong or the page is
-    closed to us, so retrying it repeats the answer. Anything else — a timeout,
-    a 5xx, a dropped connection — may pass.
-    """
-    response = getattr(error, "response", None)
-    status = getattr(response, "status_code", None)
-    if isinstance(status, int) and 400 <= status < 500:
-        if status not in _RETRYABLE_CLIENT_ERRORS:
-            return (
-                f"The server answered {status}: this URL is wrong or closed "
-                "to us, and retrying it will not change that. Find the "
-                "right URL with WebSearch, or try a different source."
-            )
-    return (
-        "The page may be temporarily unreachable, blocked, or slow — retry "
-        "once, try a different URL, or use WebSearch instead."
-    )
-
-
 async def _get_page_content(url: str) -> tuple:
     """Fetch *url* and return ``(content, links, is_pdf)`` with blocking work off-loop."""
     user_agent = BROWSER_USER_AGENT
     fetch_timeout = CFG.LLM_WEB_HTTP_TIMEOUT / 1000 + TIMEOUT_MARGIN_SECONDS
-    if CFG.LLM_WEB_ALLOW_PRIVATE_HOSTS:
-        # Opting in accepts private hosts, so Chromium is allowed for JS pages.
-        # Validate the URL before either path opens it.
-        await run_blocking(refuse_unsafe_web_url, url, timeout=fetch_timeout)
-        # Skip the browser for `.pdf` URLs; fall through to it if plain HTTP is
-        # blocked by a JS/cookie wall.
-        if _is_pdf_url(url):
-            try:
-                return await run_blocking(
-                    _get_pdf_content, url, user_agent, timeout=fetch_timeout
-                )
-            except Exception as e:
-                CFG.LOGGER.debug(
-                    f"Direct PDF fetch failed for {url}, trying browser: {e}"
-                )
-        try:
-            # Bound Playwright with `wait_for` so a crashed driver pipe cannot hang.
-            page_timeout = CFG.LLM_WEB_PAGE_TIMEOUT / 1000 + TIMEOUT_MARGIN_SECONDS
-            return await asyncio.wait_for(
-                _get_page_via_browser(url, user_agent), timeout=page_timeout
-            )
-        except Exception:
-            notify(f"🔁 Browser fetch failed for {url}, retrying via plain HTTP...")
-            return await run_blocking(
-                get_page_fallback, url, user_agent, timeout=fetch_timeout
-            )
-    # Default public-only path: use IP-pinned HTTP so every hop connects only to
-    # its validated address, preventing DNS rebinding.
-    return await run_blocking(_get_pinned_page, url, user_agent, timeout=fetch_timeout)
+    if not CFG.LLM_WEB_ALLOW_PRIVATE_HOSTS:
+        # IP-pinned HTTP: every hop connects only to its validated address,
+        # which prevents DNS rebinding.
+        return await run_blocking(
+            _get_pinned_page, url, user_agent, timeout=fetch_timeout
+        )
+    # Opting in accepts private hosts, so Chromium is allowed for JS pages.
+    # Validate the URL before either path opens it.
+    await run_blocking(refuse_unsafe_web_url, url, timeout=fetch_timeout)
+    if _is_pdf_url(url):
+        pdf_content = await _try_get_pdf_content(url, user_agent, fetch_timeout)
+        if pdf_content is not None:
+            return pdf_content
+    try:
+        # Bound Playwright with `wait_for` so a crashed driver pipe cannot hang.
+        page_timeout = CFG.LLM_WEB_PAGE_TIMEOUT / 1000 + TIMEOUT_MARGIN_SECONDS
+        return await asyncio.wait_for(
+            _get_page_via_browser(url, user_agent), timeout=page_timeout
+        )
+    except Exception:
+        notify(f"🔁 Browser fetch failed for {url}, retrying via plain HTTP...")
+        return await run_blocking(
+            get_page_fallback, url, user_agent, timeout=fetch_timeout
+        )
+
+
+async def _try_get_pdf_content(
+    url: str, user_agent: str, fetch_timeout: float
+) -> tuple | None:
+    """A `.pdf` URL's content over plain HTTP, or None to fall through to the browser."""
+    try:
+        return await run_blocking(
+            _get_pdf_content, url, user_agent, timeout=fetch_timeout
+        )
+    except Exception as e:
+        CFG.LOGGER.debug(f"Direct PDF fetch failed for {url}, trying browser: {e}")
+        return None
 
 
 async def _get_page_via_browser(url: str, user_agent: str) -> tuple:
@@ -223,28 +197,7 @@ async def _get_page_via_browser(url: str, user_agent: str) -> tuple:
             response = await page.goto(
                 url, wait_until="networkidle", timeout=CFG.LLM_WEB_PAGE_TIMEOUT
             )
-            # Detect extensionless PDF responses via Content-Type and read the
-            # raw bytes directly without an extra round-trip.
-            if response and "application/pdf" in (
-                response.headers.get("content-type", "").lower()
-            ):
-                refuse_oversized_web_body(response.headers.get("content-length"))
-                data = await response.body()
-                refuse_oversized_web_body(len(data))
-                text = await run_blocking(
-                    _extract_pdf_text, data, timeout=LOCAL_PROCESSING_TIMEOUT_SECONDS
-                )
-                return text, [], True
-            if response:
-                refuse_oversized_web_body(response.headers.get("content-length"))
-            content = await page.content()
-            refuse_oversized_web_body(len(content.encode("utf-8", errors="ignore")))
-            links = await page.eval_on_selector_all(
-                "a[href]",
-                "(elements, baseUrl) => elements.map(el => { const href = el.getAttribute('href'); if (!href || href.startsWith('#')) return null; try { return new URL(href, baseUrl).href; } catch (e) { return null; } }).filter(href => href !== null)",
-                url,
-            )
-            return content, _cap_links(links), False
+            return await _read_browser_page(page, response, url)
     except Exception:
         if proxy.download_limit_exceeded:
             raise ValueError(
@@ -256,6 +209,28 @@ async def _get_page_via_browser(url: str, user_agent: str) -> tuple:
         if browser is not None:
             await browser.close()
         await proxy.close()
+
+
+async def _read_browser_page(page, response, url: str) -> tuple:
+    """Read the loaded *page* as ``(content, links, is_pdf)``, within the body cap."""
+    # An extensionless PDF is spotted by Content-Type, and its raw bytes are
+    # read directly without an extra round-trip.
+    if response and "application/pdf" in (
+        response.headers.get("content-type", "").lower()
+    ):
+        refuse_oversized_web_body(response.headers.get("content-length"))
+        data = await response.body()
+        refuse_oversized_web_body(len(data))
+        text = await run_blocking(
+            _extract_pdf_text, data, timeout=LOCAL_PROCESSING_TIMEOUT_SECONDS
+        )
+        return text, [], True
+    if response:
+        refuse_oversized_web_body(response.headers.get("content-length"))
+    content = await page.content()
+    refuse_oversized_web_body(len(content.encode("utf-8", errors="ignore")))
+    links = await page.eval_on_selector_all("a[href]", _PAGE_LINKS_SCRIPT, url)
+    return content, _cap_links(links), False
 
 
 def _get_pinned_page(url: str, user_agent: str) -> tuple:
@@ -324,6 +299,39 @@ def _extract_pdf_text(data: bytes) -> str:
         return "\n".join(t for t in texts if t)
 
 
+def _get_fetch_failure_hint(error: Exception) -> str:
+    """What to do about a failed fetch, by what the server said.
+
+    A 4xx answer (404, 410, 403...) means the URL is wrong or the page is
+    closed to us, so retrying it repeats the answer. Anything else — a timeout,
+    a 5xx, a dropped connection — may pass.
+    """
+    response = getattr(error, "response", None)
+    status = getattr(response, "status_code", None)
+    if isinstance(status, int) and 400 <= status < 500:
+        if status not in _RETRYABLE_CLIENT_ERRORS:
+            return (
+                f"The server answered {status}: this URL is wrong or closed "
+                "to us, and retrying it will not change that. Find the "
+                "right URL with WebSearch, or try a different source."
+            )
+    return (
+        "The page may be temporarily unreachable, blocked, or slow — retry "
+        "once, try a different URL, or use WebSearch instead."
+    )
+
+
+async def _get_markdown_content(content: str, is_pdf: bool) -> str:
+    # PDF text is already plain: the HTML converter would strip `<...>`-looking
+    # sequences (code, generics, emails) as tags. Conversion is blocking CPU, so
+    # it runs off-loop.
+    if is_pdf:
+        return content
+    return await run_blocking(
+        convert_html_to_markdown, content, timeout=LOCAL_PROCESSING_TIMEOUT_SECONDS
+    )
+
+
 async def _summarize_web_content(markdown_content: str, url: str) -> str:
     """Summarize web content using an agent while preserving references."""
     agent = create_agent(
@@ -339,13 +347,12 @@ async def _summarize_web_content(markdown_content: str, url: str) -> str:
     }
 
     message = json.dumps(prompt_data)
-    # Tag the summarizer run so `/usage` bills it to WebFetch rather than the
-    # calling conversation turn.
+    # `/usage` bills the summarizer run to WebFetch, not to the calling turn.
     with usage_component(COMPONENT_WEB_FETCH):
         result, _ = await run_agent(
             agent=agent,
             message=message,
-            message_history=[],  # Stateless
+            message_history=[],
             limiter=get_run_llm_limiter(),
         )
 
