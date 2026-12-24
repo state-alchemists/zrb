@@ -13,6 +13,11 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.orchestration.custom_command.resolver import get_custom_command_match
+from zrb.llm.presentation.ui.base.commands_help import (
+    KEYBOARD_SHORTCUTS,
+    get_command_help_entries,
+    get_default_help_width,
+)
 from zrb.llm.presentation.ui.base.conversation_commands import (
     BaseUIConversationCommands,
 )
@@ -20,7 +25,6 @@ from zrb.llm.presentation.ui.base.exec_commands import BaseUIExecCommands
 from zrb.llm.presentation.ui.base.model_commands import BaseUIModelCommands
 from zrb.util.cli.help_panel import HelpPanel, render_help_panel
 from zrb.util.cli.style import stylize_muted
-from zrb.util.cli.terminal import get_terminal_size
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -86,79 +90,7 @@ class BaseUICommands:
         ``prefix=False`` → exact-match toggle; ``accepts`` → which arguments a
         prefix command really takes.
         """
-        base_ui = self._base_ui
-        return [
-            CommandRoute(base_ui.handle_btw_command, base_ui.btw_commands, True, True),
-            # `/plan` takes no argument, so an exact match: `/plan xyz` is a
-            # message, not a command that refuses once it arrives.
-            CommandRoute(
-                base_ui.handle_toggle_plan, base_ui.plan_commands, False, True
-            ),
-            # prefix=True: `/yolo` toggles, `/yolo Write,Edit` sets selective yolo.
-            CommandRoute(
-                base_ui.handle_toggle_yolo, base_ui.yolo_toggle_commands, True, True
-            ),
-            # prefix=True: `/sandbox` toggles, `/sandbox on|off` names the state.
-            # `accepts` keeps `/sandbox maybe` a message rather than a refusal.
-            CommandRoute(
-                base_ui.handle_toggle_sandbox,
-                base_ui.sandbox_commands,
-                True,
-                True,
-                accepts=self._models.is_sandbox_request,
-            ),
-            # prefix=True: `/judge` toggles, `/judge on|off` names the state.
-            CommandRoute(
-                base_ui.handle_toggle_judge,
-                base_ui.judge_commands,
-                True,
-                True,
-                accepts=self._models.is_judge_request,
-            ),
-            CommandRoute(
-                base_ui.handle_exit_command, base_ui.exit_commands, False, False
-            ),
-            CommandRoute(
-                base_ui.handle_info_command, base_ui.info_commands, False, False
-            ),
-            CommandRoute(
-                base_ui.is_clear_handled,
-                base_ui.clear_commands,
-                False,
-                False,
-            ),
-            CommandRoute(
-                base_ui.handle_save_command, base_ui.save_commands, True, False
-            ),
-            CommandRoute(
-                base_ui.handle_load_command, base_ui.load_commands, True, False
-            ),
-            CommandRoute(
-                base_ui.handle_rewind_command, base_ui.rewind_commands, True, False
-            ),
-            CommandRoute(
-                base_ui.handle_redirect_command,
-                base_ui.redirect_output_commands,
-                True,
-                False,
-            ),
-            CommandRoute(
-                base_ui.handle_attach_command, base_ui.attach_commands, True, False
-            ),
-            CommandRoute(
-                base_ui.handle_set_model_command,
-                base_ui.set_model_commands,
-                True,
-                False,
-            ),
-            CommandRoute(base_ui.handle_set_command, base_ui.set_commands, True, False),
-            CommandRoute(
-                base_ui.handle_exec_command, base_ui.exec_commands, True, False
-            ),
-            CommandRoute(
-                base_ui.handle_copy_command, base_ui.copy_commands, True, False
-            ),
-        ]
+        return [*self._thinking_routes(), *self._idle_routes()]
 
     def classify_input(self, text: str) -> str:
         """Classify Enter input for routing — by recognition, not by prefix.
@@ -304,8 +236,8 @@ class BaseUICommands:
     ) -> "HelpPanel":
         """The help content as data, re-renderable at any width."""
         return HelpPanel(
-            commands=self._get_command_help_entries(),
-            shortcuts=list(_KEYBOARD_SHORTCUTS),
+            commands=get_command_help_entries(self._base_ui),
+            shortcuts=list(KEYBOARD_SHORTCUTS),
             art=art,
             header=header,
             max_commands=max_commands,
@@ -316,10 +248,10 @@ class BaseUICommands:
         self._base_ui.append_to_output(self.get_help_text())
 
     def get_help_text(self, width: int | None = None) -> str:
-        if not self._get_command_help_entries():
+        if not get_command_help_entries(self._base_ui):
             return ""
         if width is None:
-            width = _get_default_help_width()
+            width = get_default_help_width()
         return render_help_panel(self.get_help_panel(), width)
 
     def _handle_command_done(self, task: "asyncio.Task") -> None:
@@ -331,6 +263,85 @@ class BaseUICommands:
             return
         if exc is not None:
             logger.error("Command dispatch failed: %s", exc, exc_info=exc)
+
+    def _thinking_routes(self) -> "list[CommandRoute]":
+        """Routes that also run while the model is thinking."""
+        base_ui = self._base_ui
+        return [
+            CommandRoute(base_ui.handle_btw_command, base_ui.btw_commands, True, True),
+            # `/plan` takes no argument, so an exact match: `/plan xyz` is a
+            # message, not a command that refuses once it arrives.
+            CommandRoute(
+                base_ui.handle_toggle_plan, base_ui.plan_commands, False, True
+            ),
+            # prefix=True: `/yolo` toggles, `/yolo Write,Edit` sets selective yolo.
+            CommandRoute(
+                base_ui.handle_toggle_yolo, base_ui.yolo_toggle_commands, True, True
+            ),
+            # prefix=True: `/sandbox` toggles, `/sandbox on|off` names the state.
+            # `accepts` keeps `/sandbox maybe` a message rather than a refusal.
+            CommandRoute(
+                base_ui.handle_toggle_sandbox,
+                base_ui.sandbox_commands,
+                True,
+                True,
+                accepts=self._models.is_sandbox_request,
+            ),
+            # prefix=True: `/judge` toggles, `/judge on|off` names the state.
+            CommandRoute(
+                base_ui.handle_toggle_judge,
+                base_ui.judge_commands,
+                True,
+                True,
+                accepts=self._models.is_judge_request,
+            ),
+        ]
+
+    def _idle_routes(self) -> "list[CommandRoute]":
+        """Routes that wait for the turn to finish."""
+        base_ui = self._base_ui
+        return [
+            CommandRoute(
+                base_ui.handle_exit_command, base_ui.exit_commands, False, False
+            ),
+            CommandRoute(
+                base_ui.handle_info_command, base_ui.info_commands, False, False
+            ),
+            CommandRoute(
+                base_ui.is_clear_handled, base_ui.clear_commands, False, False
+            ),
+            CommandRoute(
+                base_ui.handle_save_command, base_ui.save_commands, True, False
+            ),
+            CommandRoute(
+                base_ui.handle_load_command, base_ui.load_commands, True, False
+            ),
+            CommandRoute(
+                base_ui.handle_rewind_command, base_ui.rewind_commands, True, False
+            ),
+            CommandRoute(
+                base_ui.handle_redirect_command,
+                base_ui.redirect_output_commands,
+                True,
+                False,
+            ),
+            CommandRoute(
+                base_ui.handle_attach_command, base_ui.attach_commands, True, False
+            ),
+            CommandRoute(
+                base_ui.handle_set_model_command,
+                base_ui.set_model_commands,
+                True,
+                False,
+            ),
+            CommandRoute(base_ui.handle_set_command, base_ui.set_commands, True, False),
+            CommandRoute(
+                base_ui.handle_exec_command, base_ui.exec_commands, True, False
+            ),
+            CommandRoute(
+                base_ui.handle_copy_command, base_ui.copy_commands, True, False
+            ),
+        ]
 
     def _has_handled_command_chain(self, text: str) -> bool:
         """Run the command handlers in :meth:`command_table` order.
@@ -344,98 +355,6 @@ class BaseUICommands:
             if route.handler(text):
                 return True
         return self._base_ui.handle_custom_command(text)
-
-    def _get_command_help_entries(self) -> list[tuple[str, str]]:
-        base_ui = self._base_ui
-        raw_lines: list[tuple[str, str]] = []
-
-        def add_cmd_help(commands: list[str], description: str):
-            if commands:
-                cmd = commands[0]
-                raw_lines.append((cmd, description.replace("{cmd}", cmd)))
-
-        add_cmd_help(base_ui.exit_commands, "Exit the application")
-        add_cmd_help(base_ui.info_commands, "Show this help message")
-        add_cmd_help(base_ui.attach_commands, "Attach file (usage: {cmd} <path>)")
-        add_cmd_help(base_ui.save_commands, "Save conversation (usage: {cmd} <name>)")
-        add_cmd_help(base_ui.load_commands, "Load conversation (usage: {cmd} <name>)")
-        add_cmd_help(
-            base_ui.rewind_commands,
-            "List snapshots or restore one (usage: {cmd} [<n>|<sha>])",
-        )
-        add_cmd_help(
-            base_ui.redirect_output_commands,
-            "Copy last output to clipboard (bare), or save to file (usage: {cmd} <file>)",
-        )
-        add_cmd_help(
-            base_ui.copy_commands,
-            "Copy full transcript to clipboard (bare), or save to file (usage: {cmd} <file>)",
-        )
-        add_cmd_help(base_ui.summarize_commands, "Summarize conversation history")
-        add_cmd_help(
-            base_ui.clear_commands,
-            "Start a new session; the previous one stays saved ({cmd})",
-        )
-        add_cmd_help(base_ui.yolo_toggle_commands, "Toggle YOLO mode")
-        add_cmd_help(
-            base_ui.sandbox_commands,
-            "Toggle the tool sandbox on/off (usage: {cmd} [on|off])",
-        )
-        add_cmd_help(
-            base_ui.judge_commands,
-            "Toggle the shell judge on/off (usage: {cmd} [on|off])",
-        )
-        add_cmd_help(
-            base_ui.set_model_commands,
-            "Set model (usage: {cmd} <model-name>, {cmd} small <model-name>, {cmd} multimodal <model-name>)",
-        )
-        add_cmd_help(
-            base_ui.set_commands,
-            "Set a config value or live model (usage: {cmd} <name> <value>, e.g. {cmd} LLM_MODEL gpt-4o or {cmd} model gpt-4o)",
-        )
-        add_cmd_help(
-            base_ui.exec_commands, "Execute shell command (usage: {cmd} <command>)"
-        )
-        add_cmd_help(
-            base_ui.btw_commands,
-            "Ask a side question without saving to history (usage: {cmd} <question>)",
-        )
-        add_cmd_help(base_ui.plan_commands, "Toggle PLAN mode (read-only) on/off")
-        seen_descriptions: set[str] = set()
-        for custom_cmd in base_ui.custom_commands:
-            if custom_cmd.description in seen_descriptions:
-                continue
-            seen_descriptions.add(custom_cmd.description)
-            raw_lines.append((custom_cmd.command, custom_cmd.description))
-
-        return raw_lines
-
-
-_KEYBOARD_SHORTCUTS: list[tuple[str, str]] = [
-    ("Ctrl+J", "Insert a newline (multi-line input)"),
-    # Some terminals claim Ctrl+V for their own text-only paste.
-    (
-        "Ctrl+V / Alt+V",
-        "Paste text or image from clipboard (Alt+V if your terminal captures Ctrl+V)",
-    ),
-    ("Shift+Tab", "Cycle mode: normal -> accept-edits -> plan"),
-    ("Ctrl+K", "Toggle focus between input and output"),
-    ("Esc", "Cancel running task or clear input"),
-    ("Ctrl+Y", "Toggle YOLO mode"),
-    ("Ctrl+O", "Expand/collapse tool call/thinking at cursor"),
-    ("Ctrl+X", "Drop the queued message recalled with ↑"),
-    ("Ctrl+G", "Send the queued messages into the running turn now"),
-    ("Ctrl+C", "Copy selection, clear input, or exit"),
-    ("↑ / ↓", "Navigate input history, or the queued messages it recalls"),
-]
-
-
-def _get_default_help_width() -> int | None:
-    """Terminal width for UIs that print straight to the terminal."""
-    try:
-        return get_terminal_size().columns
-    except Exception:
-        return None
 
 
 def _is_command_match(text: str, tokens: list[str], prefix: bool) -> bool:
