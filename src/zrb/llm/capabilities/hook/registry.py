@@ -10,12 +10,11 @@ from collections import defaultdict
 from typing import TYPE_CHECKING, overload
 
 from zrb.config.config import CFG
+from zrb.llm.capabilities.hook.contracts.schema import HookConfig
+from zrb.llm.capabilities.hook.contracts.types import HookEvent
 
 if TYPE_CHECKING:
     from zrb.llm.capabilities.hook.contracts.interface import HookCallable
-
-from zrb.llm.capabilities.hook.contracts.schema import HookConfig
-from zrb.llm.capabilities.hook.contracts.types import HookEvent
 
 
 class HookRegistry:
@@ -41,12 +40,14 @@ class HookRegistry:
         A place, not a promise: a higher `priority` still runs first, and every global hook
         still runs ahead of every event hook. That is why it is an index and not a `first`
         flag — `first` would claim a run order this cannot give.
-
-        Speech asks for `index=0`. Its Stop hook only queues a sentence and returns, while a
-        Stop judge can read the whole turn with a model call; behind the judge, the voice
-        began seconds after the answer it was saying was already on screen.
         """
-        self._register(hook, events, config, index)
+        if config:
+            self._hook_to_config[hook] = config
+        if events:
+            for event in events:
+                self._insert_hook(self._hooks[event], hook, index)
+        else:
+            self._insert_hook(self._global_hooks, hook, index)
 
     def remove_hook(self, hook: HookCallable) -> None:
         """Drop *hook* from every event and the global list."""
@@ -117,22 +118,6 @@ class HookRegistry:
         By identity: a re-parse mints a fresh `HookConfig` that must still register.
         """
         return any(existing is config for existing in self._hook_to_config.values())
-
-    def _register(
-        self,
-        hook: HookCallable,
-        events: list[HookEvent] | None,
-        config: HookConfig | None,
-        index: int | None,
-    ) -> None:
-        """Record *config* and put *hook* in the list for each event, or the global one."""
-        if config:
-            self._hook_to_config[hook] = config
-        if events:
-            for event in events:
-                self._insert_hook(self._hooks[event], hook, index)
-        else:
-            self._insert_hook(self._global_hooks, hook, index)
 
     @staticmethod
     def _insert_hook(

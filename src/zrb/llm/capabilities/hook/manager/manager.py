@@ -37,9 +37,7 @@ from zrb.llm.capabilities.hook.execution.executor import (
     get_hook_executor,
 )
 from zrb.llm.capabilities.hook.execution.matcher import evaluate_matchers
-from zrb.llm.capabilities.hook.hook_loader import (
-    get_search_directories as _get_search_directories,
-)
+from zrb.llm.capabilities.hook.hook_loader import get_search_directories
 from zrb.llm.capabilities.hook.manager.background import HookManagerBackground
 from zrb.llm.capabilities.hook.manager.execution import HookManagerExecution
 from zrb.llm.capabilities.hook.manager.loading import HookManagerLoading
@@ -109,7 +107,7 @@ class HookManager(HookManagerLoading, HookManagerExecution, HookManagerBackgroun
         """
         if self._search_dirs is not None:
             return list(self._search_dirs)
-        return self._default_search_dirs()
+        return get_search_directories()
 
     @search_dirs.setter
     def search_dirs(self, value: list[str | Path] | None) -> None:
@@ -186,21 +184,13 @@ class HookManager(HookManagerLoading, HookManagerExecution, HookManagerBackgroun
         for search_dir in self.search_dirs if search_dirs is None else search_dirs:
             self._load_from_path(search_dir)
 
-    def _default_search_dirs(self) -> list[str | Path]:
-        """Directories searched for hook definitions, in precedence order.
-
-        Project-level locations come before user-level ones, so a project hook
-        overrides a home-directory hook of the same name.
-        """
-        return _get_search_directories()
-
     def _hydrate_hook(self, config: HookConfig) -> HookCallable:
         """Convert a `HookConfig` into a matcher-aware callable."""
-        inner_hook = self._select_inner_hook(config)
+        inner_hook = self._create_inner_hook(config)
         self._registry.record_config(config.name, config)
         return self._wrap_with_matchers(inner_hook, config)
 
-    def _select_inner_hook(self, config: HookConfig) -> HookCallable:
+    def _create_inner_hook(self, config: HookConfig) -> HookCallable:
         """Build the callable for `config.type` (command/prompt/agent), or a
         logging placeholder for anything else."""
         # lazy: zrb internal (heavy via transitive). Deferring this and
@@ -223,23 +213,9 @@ class HookManager(HookManagerLoading, HookManagerExecution, HookManagerBackgroun
             builder = get_agent_hook_builder()
             if builder is not None:
                 return builder(cast("AgentHookConfig", config.config), config.name)
+            return _create_unavailable_agent_hook(config.name)
 
-            async def unavailable_hook(context: HookContext) -> HookResult:
-                logger.warning(
-                    f"Agent-type hook '{config.name}' skipped: zrb.llm.engine.agent was "
-                    "never imported in this process."
-                )
-                return HookResult(success=False, output="Agent hooks unavailable")
-
-            return unavailable_hook
-
-        async def placeholder_hook(context: HookContext) -> HookResult:
-            logger.warning(
-                f"Executing placeholder for hook '{config.name}' (Type: {config.type})."
-            )
-            return HookResult(success=True, output=f"Placeholder for {config.name}")
-
-        return placeholder_hook
+        return _create_placeholder_hook(config)
 
     def _wrap_with_matchers(
         self, inner_hook: HookCallable, config: HookConfig
@@ -265,3 +241,24 @@ hook_manager = HookManager(registry=hook_registry)
 def get_run_hook_manager() -> HookManager:
     """Return the current run's hook manager, or the process-wide manager."""
     return get_current_hook_manager() or hook_manager
+
+
+def _create_unavailable_agent_hook(name: str) -> HookCallable:
+    async def unavailable_hook(context: HookContext) -> HookResult:
+        logger.warning(
+            f"Agent-type hook '{name}' skipped: zrb.llm.engine.agent was "
+            "never imported in this process."
+        )
+        return HookResult(success=False, output="Agent hooks unavailable")
+
+    return unavailable_hook
+
+
+def _create_placeholder_hook(config: HookConfig) -> HookCallable:
+    async def placeholder_hook(context: HookContext) -> HookResult:
+        logger.warning(
+            f"Executing placeholder for hook '{config.name}' (Type: {config.type})."
+        )
+        return HookResult(success=True, output=f"Placeholder for {config.name}")
+
+    return placeholder_hook

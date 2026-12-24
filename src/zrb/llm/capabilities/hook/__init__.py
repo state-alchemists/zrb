@@ -2,7 +2,7 @@
 
 The package's parts live in four packages of their own — `contracts` (what a
 hook declaration and a call are made of), `execution` (building a hook and
-running it safely), `builtin` (the two hooks zrb ships) and `manager` (where
+running it safely), `builtin` (the hooks zrb ships) and `manager` (where
 hooks come from, which one applies, and the stop rules). `registry`,
 `hook_loader`, `skill_frontmatter` and `turn_evidence` stay single modules here,
 because each is one job with no parts. The names below are the package's

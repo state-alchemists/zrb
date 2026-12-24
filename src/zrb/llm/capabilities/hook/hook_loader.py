@@ -57,86 +57,6 @@ def get_plugin_root_for_path(path: str | Path) -> str | None:
     return None
 
 
-def _zrb_dir_name() -> str:
-    """The Zrb config directory name, read lazily from CFG."""
-    return f".{CFG.ROOT_GROUP_NAME}"
-
-
-def _dedup_paths(paths: list[str | Path]) -> list[str | Path]:
-    """Drop duplicate paths (by resolved path), keeping the first occurrence.
-
-    ``$HOME`` is reached by both the home tier and the project upward-walk.
-    """
-    seen: set[str] = set()
-    unique: list[str | Path] = []
-    for path in paths:
-        try:
-            key = str(Path(path).resolve())
-        except Exception:
-            # Broken symlink or permission error: dedup on the literal.
-            key = str(path)
-        if key not in seen:
-            seen.add(key)
-            unique.append(path)
-    return unique
-
-
-def _collect_hook_paths(base_dir: Path) -> list[str | Path]:
-    """Hook config under *base_dir*, for every configured config dir name.
-
-    A name in ``LLM_CONFIG_DIR_NAMES`` is looked for under *base_dir*: the Zrb
-    one is read as ``hooks.json`` / ``hooks/``, every other as Claude Code's
-    config directory. The Zrb directory is always read, listed or not — it is
-    zrb's own, not the user's to switch off.
-    """
-    names, _ = split_config_dir_patterns(CFG.LLM_CONFIG_DIR_NAMES)
-    zrb_name = _zrb_dir_name()
-    paths: list[str | Path] = []
-    for name in names:
-        root = base_dir / name
-        if name == zrb_name:
-            paths.extend(_collect_zrb_hook_paths(root))
-        else:
-            paths.extend(_collect_claude_hook_paths(root))
-    if zrb_name not in names:
-        paths.extend(_collect_zrb_hook_paths(base_dir / zrb_name))
-    return paths
-
-
-def _collect_claude_hook_paths(root: Path) -> list[str | Path]:
-    """Claude Code's hook config directly under *root*.
-
-    *root* is the Claude config directory itself — ``~/.claude``, or whatever
-    ``$CLAUDE_CONFIG_DIR`` points at.
-    """
-    paths: list[str | Path] = []
-    hooks_file = root / "hooks.json"
-    if hooks_file.is_file():
-        paths.append(hooks_file)
-    hooks_dir = root / "hooks"
-    if hooks_dir.is_dir():
-        paths.append(hooks_dir)
-    # Claude Code also registers hooks under a "hooks" key in settings*.json
-    # (where tools like peon-ping install themselves); other keys are ignored.
-    for settings_name in ("settings.json", "settings.local.json"):
-        settings_file = root / settings_name
-        if settings_file.is_file():
-            paths.append(settings_file)
-    return paths
-
-
-def _collect_zrb_hook_paths(root: Path) -> list[str | Path]:
-    """Zrb's own ``hooks.json`` and ``hooks/`` directly under *root*."""
-    paths: list[str | Path] = []
-    hooks_file = root / "hooks.json"
-    if hooks_file.is_file():
-        paths.append(hooks_file)
-    hooks_dir = root / "hooks"
-    if hooks_dir.is_dir():
-        paths.append(hooks_dir)
-    return paths
-
-
 def _get_plugin_hook_dirs() -> list[str | Path]:
     """Default plugin (llm_plugin) and user plugin hook directories."""
     paths: list[str | Path] = []
@@ -182,3 +102,76 @@ def _get_project_hook_dirs() -> list[str | Path]:
 def _get_custom_hook_dirs() -> list[str | Path]:
     """Custom directories from ``CFG.HOOKS_DIRS``."""
     return [Path(d) for d in CFG.HOOKS_DIRS]
+
+
+def _dedup_paths(paths: list[str | Path]) -> list[str | Path]:
+    """Drop duplicate paths (by resolved path), keeping the first occurrence.
+
+    ``$HOME`` is reached by both the home tier and the project upward-walk.
+    """
+    seen: set[str] = set()
+    unique: list[str | Path] = []
+    for path in paths:
+        try:
+            key = str(Path(path).resolve())
+        except Exception:
+            # Broken symlink or permission error: dedup on the literal.
+            key = str(path)
+        if key not in seen:
+            seen.add(key)
+            unique.append(path)
+    return unique
+
+
+def _collect_hook_paths(base_dir: Path) -> list[str | Path]:
+    """Hook config under *base_dir*, for every configured config dir name.
+
+    A name in ``LLM_CONFIG_DIR_NAMES`` is looked for under *base_dir*: the Zrb
+    one is read as ``hooks.json`` / ``hooks/``, every other as Claude Code's
+    config directory. The Zrb directory is always read, listed or not — it is
+    zrb's own, not the user's to switch off.
+    """
+    names, _ = split_config_dir_patterns(CFG.LLM_CONFIG_DIR_NAMES)
+    zrb_name = _zrb_dir_name()
+    paths: list[str | Path] = []
+    for name in names:
+        root = base_dir / name
+        if name == zrb_name:
+            paths.extend(_collect_zrb_hook_paths(root))
+        else:
+            paths.extend(_collect_claude_hook_paths(root))
+    if zrb_name not in names:
+        paths.extend(_collect_zrb_hook_paths(base_dir / zrb_name))
+    return paths
+
+
+def _zrb_dir_name() -> str:
+    """The Zrb config directory name, read lazily from CFG."""
+    return f".{CFG.ROOT_GROUP_NAME}"
+
+
+def _collect_claude_hook_paths(root: Path) -> list[str | Path]:
+    """Claude Code's hook config directly under *root*.
+
+    *root* is the Claude config directory itself — ``~/.claude``, or whatever
+    ``$CLAUDE_CONFIG_DIR`` points at. Claude Code also registers hooks under a
+    "hooks" key in settings*.json; other keys are ignored.
+    """
+    paths = _collect_zrb_hook_paths(root)
+    for settings_name in ("settings.json", "settings.local.json"):
+        settings_file = root / settings_name
+        if settings_file.is_file():
+            paths.append(settings_file)
+    return paths
+
+
+def _collect_zrb_hook_paths(root: Path) -> list[str | Path]:
+    """Zrb's own ``hooks.json`` and ``hooks/`` directly under *root*."""
+    paths: list[str | Path] = []
+    hooks_file = root / "hooks.json"
+    if hooks_file.is_file():
+        paths.append(hooks_file)
+    hooks_dir = root / "hooks"
+    if hooks_dir.is_dir():
+        paths.append(hooks_dir)
+    return paths

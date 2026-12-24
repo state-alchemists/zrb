@@ -17,8 +17,8 @@ if TYPE_CHECKING:
 # The builder takes the config and the name the hook is registered under, so the
 # usage line it files can say which hook spent the tokens.
 AgentHookBuilder = Callable[["AgentHookConfig", str], "HookCallable"]
-# The shape the seam had before the name was passed. Still accepted: a
-# registration made outside zrb is not something this module can rewrite.
+# A builder that takes the config alone is still accepted: a registration made
+# outside zrb is not something this module can rewrite.
 LegacyAgentHookBuilder = Callable[["AgentHookConfig"], "HookCallable"]
 
 _builder: "AgentHookBuilder | None" = None

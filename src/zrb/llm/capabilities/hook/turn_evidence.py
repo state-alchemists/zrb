@@ -17,6 +17,10 @@ if TYPE_CHECKING:
 # Not imported from `llm.tool`, which transitively loads `pydantic_ai`.
 FILE_MUTATING_TOOL_NAMES = frozenset({"Write", "Edit", "RM", "MV"})
 
+# Argument names carrying a filesystem path on the mutating tools: `path` for
+# Write/Edit/RM, `src`/`dst` for MV.
+_PATH_ARG_NAMES = ("path", "src", "dst")
+
 # Precision over recall: a false positive costs only one cheap async judge call.
 _PREFERENCE_SIGNAL_RE = re.compile(
     r"\b(i prefer|please remember|remember that|from now on|going forward|"
@@ -31,11 +35,6 @@ def has_turn_written_files(
 ) -> bool:
     """Whether *turn_messages* contains a call to a file-mutating tool."""
     return _has_call_to(turn_messages, tool_names)
-
-
-# Argument names carrying a filesystem path on the mutating tools: `path` for
-# Write/Edit/RM, `src`/`dst` for MV.
-_PATH_ARG_NAMES = ("path", "src", "dst")
 
 
 def turn_changed_paths(
