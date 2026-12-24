@@ -231,7 +231,7 @@ def test_fuzzy_walk_too_many_files_falls_back_to_path_completer(
     """When the recursive walk hits the file cap, completion defers to
     PathCompleter instead of fuzzy matching."""
     from zrb.llm.presentation.ui.default.app.completion import (
-        completer as completer_mod,
+        file_completion as completer_mod,
     )
 
     (tmp_path / "gamma.txt").write_text("x")

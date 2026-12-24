@@ -98,8 +98,7 @@ def create_output_field(
     def get_line_prefix(line_number: int, wrap_number: int) -> AnyFormattedText:
         return " "
 
-    # An empty greeting adds no padding: the default UI appends its own
-    # re-renderable greeting panel afterwards.
+    # An empty greeting adds no padding: the default UI appends its own panel.
     initial_text = greeting.rstrip() + "\n\n" if greeting.strip() != "" else ""
     text_area = TextArea(
         text=initial_text,
@@ -124,18 +123,12 @@ def create_output_field(
 
     _bind_scroll_to_cursor(text_area, follow=follow)
     # The transcript repaints through `UIOutput.schedule_invalidate`, which
-    # coalesces a stream's chunks. Left on its own, the buffer would repaint
-    # the whole screen for every chunk it is given, ahead of that coalescing.
-    # Keys and the mouse still repaint after being handled, so scrolling it is
-    # unaffected; the input and the panels keep every invalidation they had.
+    # coalesces a stream's chunks; the buffer must not repaint per chunk ahead
+    # of that. Keys and the mouse still repaint after being handled.
     text_area.control.get_invalidate_events = _no_invalidate_events
 
     text_area.buffer.cursor_position = len(text_area.text)
     return text_area
-
-
-def _no_invalidate_events() -> Iterable[Event[object]]:
-    return ()
 
 
 def create_layout(
@@ -152,57 +145,55 @@ def create_layout(
     input_panel: AnyContainer | None = None,
     input_panel_active: Filter | None = None,
 ) -> Layout:
-    title_bar_text = HTML(
-        " <title-text><b> {} </b></title-text> <faint>| {}</faint>"
-    ).format(title, jargon)
-    extra_children = _build_bottom_panels(agent_activity_text, badge_bar_text)
-    queued_panel = _build_queued_panel(queued_messages_text)
-
-    return Layout(
-        FloatContainer(
-            content=HSplit(
-                [
-                    Window(
-                        height=2,
-                        content=FormattedTextControl(title_bar_text),
-                        style="class:title-bar",
-                        align=WindowAlign.CENTER,
-                    ),
-                    Window(
-                        height=_info_bar_height(info_bar_text),
-                        content=FormattedTextControl(info_bar_text),
-                        style="class:info-bar",
-                    ),
-                    Window(height=1),
-                    output_field,
-                    Window(height=1),
-                    *queued_panel,
-                    *(dock_panels or []),
-                    *_input_slot(input_field, input_panel, input_panel_active),
-                    Window(
-                        height=1,
-                        content=FormattedTextControl(
-                            HTML("<faint> Ctrl+O expand/collapse · /help</faint>")
-                        ),
-                        align=WindowAlign.CENTER,
-                    ),
-                    *extra_children,
-                    Window(
-                        height=2,
-                        content=FormattedTextControl(status_bar_text),
-                        style="class:bottom-toolbar",
-                    ),
-                ],
-            ),
-            floats=[
-                Float(
-                    xcursor=True,
-                    ycursor=True,
-                    content=CompletionsMenu(max_height=16, scroll_offset=1),
-                ),
-            ],
+    rows = [
+        _create_title_bar(title, jargon),
+        Window(
+            height=_info_bar_height(info_bar_text),
+            content=FormattedTextControl(info_bar_text),
+            style="class:info-bar",
         ),
+        Window(height=1),
+        output_field,
+        Window(height=1),
+        *_build_queued_panel(queued_messages_text),
+        *(dock_panels or []),
+        *_input_slot(input_field, input_panel, input_panel_active),
+        _create_help_hint(),
+        *_build_bottom_panels(agent_activity_text, badge_bar_text),
+        Window(
+            height=2,
+            content=FormattedTextControl(status_bar_text),
+            style="class:bottom-toolbar",
+        ),
+    ]
+    completion_menu = Float(
+        xcursor=True,
+        ycursor=True,
+        content=CompletionsMenu(max_height=16, scroll_offset=1),
+    )
+    return Layout(
+        FloatContainer(content=HSplit(rows), floats=[completion_menu]),
         focused_element=input_field,
+    )
+
+
+def _create_title_bar(title: str, jargon: str) -> Window:
+    title_text = HTML(" <title-text><b> {} </b></title-text> <faint>| {}</faint>")
+    return Window(
+        height=2,
+        content=FormattedTextControl(title_text.format(title, jargon)),
+        style="class:title-bar",
+        align=WindowAlign.CENTER,
+    )
+
+
+def _create_help_hint() -> Window:
+    return Window(
+        height=1,
+        content=FormattedTextControl(
+            HTML("<faint> Ctrl+O expand/collapse · /help</faint>")
+        ),
+        align=WindowAlign.CENTER,
     )
 
 
@@ -288,50 +279,6 @@ def _bind_input_keybindings(
     bind_choice_navigation(kb, choice, is_choice_active)
 
 
-def _build_bottom_panels(
-    agent_activity_text: Callable[[], AnyFormattedText] | None,
-    badge_bar_text: Callable[[], AnyFormattedText] | None,
-) -> list[AnyContainer]:
-    panels: list[AnyContainer] = []
-    if agent_activity_text is not None:
-        panels.append(
-            ConditionalContainer(
-                Window(
-                    content=FormattedTextControl(agent_activity_text),
-                    dont_extend_height=True,
-                    style="class:bottom-toolbar",
-                ),
-                filter=Condition(lambda: bool(agent_activity_text())),
-            )
-        )
-    if badge_bar_text is not None:
-        panels.append(
-            Window(
-                height=1,
-                content=FormattedTextControl(badge_bar_text),
-                style="class:bottom-toolbar",
-            )
-        )
-    return panels
-
-
-def _build_queued_panel(
-    queued_messages_text: Callable[[], AnyFormattedText] | None,
-) -> list[AnyContainer]:
-    if queued_messages_text is None:
-        return []
-    return [
-        ConditionalContainer(
-            Window(
-                content=FormattedTextControl(queued_messages_text),
-                dont_extend_height=True,
-                style="class:bottom-toolbar",
-            ),
-            filter=Condition(lambda: bool(queued_messages_text())),
-        )
-    ]
-
-
 def _bind_scroll_to_cursor(
     text_area: TextArea, lines: int = 3, follow: "OutputFollow | None" = None
 ) -> None:
@@ -370,13 +317,56 @@ def _note_follow(follow: "OutputFollow | None", text_area: TextArea) -> None:
         follow.note(text_area)
 
 
-def _info_bar_height(info_bar_text: Callable[[], AnyFormattedText]) -> int:
-    """The lines the info bar draws, counted from the text it is handed.
+def _no_invalidate_events() -> Iterable[Event[object]]:
+    return ()
 
-    A fixed number here drifts in silence: the bar grew a fourth row when the
-    switches got their own line, and kept a three-line window, so `Dir:` and
-    `Git:` were clipped off the bottom of the screen.
-    """
+
+def _build_queued_panel(
+    queued_messages_text: Callable[[], AnyFormattedText] | None,
+) -> list[AnyContainer]:
+    if queued_messages_text is None:
+        return []
+    return [
+        ConditionalContainer(
+            Window(
+                content=FormattedTextControl(queued_messages_text),
+                dont_extend_height=True,
+                style="class:bottom-toolbar",
+            ),
+            filter=Condition(lambda: bool(queued_messages_text())),
+        )
+    ]
+
+
+def _build_bottom_panels(
+    agent_activity_text: Callable[[], AnyFormattedText] | None,
+    badge_bar_text: Callable[[], AnyFormattedText] | None,
+) -> list[AnyContainer]:
+    panels: list[AnyContainer] = []
+    if agent_activity_text is not None:
+        panels.append(
+            ConditionalContainer(
+                Window(
+                    content=FormattedTextControl(agent_activity_text),
+                    dont_extend_height=True,
+                    style="class:bottom-toolbar",
+                ),
+                filter=Condition(lambda: bool(agent_activity_text())),
+            )
+        )
+    if badge_bar_text is not None:
+        panels.append(
+            Window(
+                height=1,
+                content=FormattedTextControl(badge_bar_text),
+                style="class:bottom-toolbar",
+            )
+        )
+    return panels
+
+
+def _info_bar_height(info_bar_text: Callable[[], AnyFormattedText]) -> int:
+    """The lines the info bar draws, counted from the text it is handed."""
     fragments = to_formatted_text(info_bar_text())
     return "".join(fragment[1] for fragment in fragments).count("\n") + 1
 
