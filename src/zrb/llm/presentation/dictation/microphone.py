@@ -155,7 +155,7 @@ def is_echo_cancel_usable(config: DictationConfig) -> bool:
 
 @cache
 def _warn_once(message: str) -> None:
-    """Log *message* the first time only; push-to-talk opens the microphone
+    """Log *message* the first time only; on-demand opens the microphone
     on every press."""
     logger.warning(message)
 

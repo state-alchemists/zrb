@@ -27,8 +27,8 @@ Most sessions need only one setting. `ZRB_LLM_VOICE` sets how a session talks wi
 
 | `ZRB_LLM_VOICE` | Replies read aloud (`ZRB_LLM_SPEECH_ENABLED`) | Always listening (`ZRB_LLM_DICTATION_MODE`) | Talk over zrb (`ZRB_LLM_DICTATION_BARGE_IN_ENABLED`) | zrb's voice out of the microphone, macOS (`ZRB_LLM_DICTATION_ECHO_CANCEL_ENABLED`) |
 |---|---|---|---|---|
-| `off` (default) | `off` | `ptt` | `off` | `off` |
-| `speak` | `on` | `ptt` | `off` | `off` |
+| `off` (default) | `off` | `on_demand` | `off` | `off` |
+| `speak` | `on` | `on_demand` | `off` | `off` |
 | `turns` | `on` | `hands_free` | `off` | `off` |
 | `conversation` | `on` | `hands_free` | `on` | `on` |
 
@@ -63,8 +63,8 @@ Every duration below is in **seconds** (a `float`), unlike the millisecond knobs
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `ZRB_LLM_DICTATION_MODE` | Mode a session starts in: `ptt` or `hands_free` | `ptt`, or as `ZRB_LLM_VOICE` sets it |
-| `ZRB_LLM_DICTATION_COMMANDS` | Aliases that start and stop a push-to-talk recording | `/voice, /v` |
+| `ZRB_LLM_DICTATION_MODE` | Mode a session starts in: `on_demand` or `hands_free` | `on_demand`, or as `ZRB_LLM_VOICE` sets it |
+| `ZRB_LLM_DICTATION_COMMANDS` | Aliases that start and stop an on-demand recording | `/voice, /v` |
 | `ZRB_LLM_DICTATION_HANDS_FREE_COMMANDS` | Aliases that switch hands-free on and off | `/handsfree` |
 | `ZRB_LLM_DICTATION_BACKEND` | Speech-to-text service: `vosk` (offline, and the only one that transcribes while you speak), `whisper` / `moonshine` / `funasr` (local, on Pipecat), `sensevoice` (local, on sherpa-onnx), `openai`, `google`, or `multimodal` (uses `ZRB_LLM_MULTIMODAL_MODEL`) | `vosk` |
 | `ZRB_LLM_DICTATION_STT_MODEL` | Which model of the named local service to run, e.g. `small` for `whisper` or `medium-streaming` for `moonshine`; empty uses the service's own default. Ignored by `vosk`, `openai`, `google` and `multimodal` | (empty) |
@@ -107,7 +107,7 @@ Each backend uses only its own variables:
 | `openai` | `ZRB_LLM_DICTATION_LANGUAGE` | Optional ISO-639-1 language hint, such as `en` or `id`; empty lets OpenAI detect the language | (empty) |
 | `google` | `ZRB_LLM_DICTATION_GOOGLE_MODEL` | Gemini model | `gemini-2.5-flash` |
 | `google`, `multimodal` | `ZRB_LLM_DICTATION_TRANSCRIBE_PROMPT` | Instruction sent with the audio; the default preserves the spoken language and does not translate | `Transcribe exactly what is spoken. Do not translate or paraphrase. Return only the transcription.` |
-| all | `ZRB_LLM_DICTATION_DETECT_EMOTION_ENABLED` | `on` has emotion2vec+ hear the tone of each hands-free utterance while it is transcribed, with any backend, streaming ones included. A confident happy, sad, angry or surprised rides on the turn, not in your words: the model reads `Input: user via microphone/dictation, sounding sad (0.82)` in its live context, and [emotion](#emotion) fires the `Emotion` hook with it. Needs `pip install funasr torch`; without them dictation goes on without the tone and says why. Push-to-talk text is submitted as typed text, so it carries none | `off` |
+| all | `ZRB_LLM_DICTATION_DETECT_EMOTION_ENABLED` | `on` has emotion2vec+ hear the tone of each hands-free utterance while it is transcribed, with any backend, streaming ones included. A confident happy, sad, angry or surprised rides on the turn, not in your words: the model reads `Input: user via microphone/dictation, sounding sad (0.82)` in its live context, and [emotion](#emotion) fires the `Emotion` hook with it. Needs `pip install funasr torch`; without them dictation goes on without the tone and says why. On-demand text is submitted as typed text, so it carries none | `off` |
 | all | `ZRB_LLM_DICTATION_EMOTION_MODEL` | Hugging Face repo of the emotion2vec+ model, downloaded on first use. On RAVDESS (actors, 180 clips) `emotion2vec_plus_base` was right 97% of the time at ~0.3 s a clip on a CPU; `emotion2vec_plus_large` is larger | `emotion2vec/emotion2vec_plus_base` |
 | all | `ZRB_LLM_DICTATION_EMOTION_MIN_SCORE` | Lowest score (0–1) a tone needs to be reported | `0.5` |
 | all | `ZRB_LLM_DICTATION_EMOTION_OUT_OF_PROCESS_ENABLED` | `on` loads emotion2vec+ in a child process instead of the chat's own. funasr copies the 1.1 GB checkpoint into the model, so the load peaks ~2 GB above what the model keeps; beside the transcriber and the speech model that peak is often what the kernel's OOM killer picks. In a child the spike is the child's, and the child asks to be killed first: a machine that runs out loses the tone, not the conversation. The tone is heard from the second utterance on, and the chat costs one process while it is loaded | `off` |
@@ -120,7 +120,7 @@ Each backend uses only its own variables:
 | `vosk` | `ZRB_LLM_DICTATION_VOSK_MAX_UNCOMPRESSED_MB` | Megabytes the model may take once extracted, every file summed (bounds a decompression bomb); `0` means no limit | `8192` |
 | `vosk` | `ZRB_LLM_DICTATION_VOSK_MAX_FILE_MB` | Megabytes for any one file in the archive; `0` means no limit | `4096` |
 | `vosk` | `ZRB_LLM_DICTATION_VOSK_MAX_FILES` | Files the archive may hold; `0` means no limit | `10000` |
-| `vosk` | `ZRB_LLM_DICTATION_VOSK_CONFIDENCE` | Lowest average word confidence (0–1) a hands-free transcript may have and still reach the model; vosk scores the words it makes out of noise low. Push-to-talk keeps every word. `0` uses no floor | `0` |
+| `vosk` | `ZRB_LLM_DICTATION_VOSK_CONFIDENCE` | Lowest average word confidence (0–1) a hands-free transcript may have and still reach the model; vosk scores the words it makes out of noise low. On-demand keeps every word. `0` uses no floor | `0` |
 
 The `multimodal` backend's system prompt is the `multimodal_audio` prompt file, overridable like any prompt through `ZRB_LLM_PROMPT_DIR`.
 

@@ -55,7 +55,7 @@ logger = logging.getLogger(__name__)
 # How often the device list is re-read while listening, to follow a microphone
 # or speakers being plugged, unplugged or made the default.
 DEVICE_WATCH_SECONDS = 2.0
-# How often a push-to-talk recording checks whether to stop.
+# How often an on-demand recording checks whether to stop.
 _RECORD_POLL_SECONDS = 0.1
 
 

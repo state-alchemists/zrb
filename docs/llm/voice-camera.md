@@ -72,7 +72,7 @@ In the web chat or on Telegram, `/screenshot` refuses: it would capture the scre
 
 ## Dictation
 
-**Push-to-talk.** Type `/voice` and talk. A pause of about a second, or `/voice` again, stops the recording. The transcript is submitted like a typed message, so it queues the way typing does and `↑` recalls it while it waits. `/voice` works while the model is still answering.
+**On-demand.** Type `/voice` and talk. A pause of about a second, or `/voice` again, stops the recording. The transcript is submitted like a typed message, so it queues the way typing does and `↑` recalls it while it waits. `/voice` works while the model is still answering. `/voice start` and `/voice stop` only start or only stop, for a page that holds the microphone by a tap: given the same tap id (`/voice start 7`, `/voice stop 7`), a stop ends only a recording its tap started or joined, and one that arrives before its start makes that start do nothing, so letting go early never leaves the microphone open and a late stop never cuts off the next recording.
 
 **Hands-free.** `/handsfree` keeps the microphone open. Every utterance is sent as a turn, and while zrb waits for a tool approval, what you say answers it:
 
@@ -109,7 +109,7 @@ That is why the same "stop" sometimes cancels and sometimes only hushes: the fir
 
 With wake words, zrb stops only once it has heard one. Talk in the room holds its voice like anything else heard over it, on loudness alone, and the words give that hold back when they turn out not to be the user's.
 
-**zrb's own voice.** On speakers the microphone hears zrb too. The operating system can take it out ([Hearing zrb in what you say](#hearing-zrb-in-what-you-say)); zrb does not subtract it itself, since what an echo canceller leaves on laptop speakers, transcribed, would become turns zrb answers itself. Either way, what hands-free hears has to pass the checks below before it reaches the model. None of them compares the words heard against what zrb was saying, so a word of zrb's own reply, loud enough to clear the bar, can still open a turn — keep the volume down, or wear headphones. Push-to-talk keeps every word and stops at the first pause: its transcript is submitted like typed text, so a pause mid-sentence queues what it heard and the rest arrives as a follow-up, and `↑` recalls the queued message to fix a misheard word.
+**zrb's own voice.** On speakers the microphone hears zrb too. The operating system can take it out ([Hearing zrb in what you say](#hearing-zrb-in-what-you-say)); zrb does not subtract it itself, since what an echo canceller leaves on laptop speakers, transcribed, would become turns zrb answers itself. Either way, what hands-free hears has to pass the checks below before it reaches the model. None of them compares the words heard against what zrb was saying, so a word of zrb's own reply, loud enough to clear the bar, can still open a turn — keep the volume down, or wear headphones. On-demand keeps every word and stops at the first pause: its transcript is submitted like typed text, so a pause mid-sentence queues what it heard and the rest arrives as a follow-up, and `↑` recalls the queued message to fix a misheard word.
 
 | Check | What it keeps out | Setting |
 |---|---|---|
@@ -179,7 +179,7 @@ A line above the status bar shows what the microphone is doing, while hands-free
 | `🎤 ignored "…" (the transcriber guessing at noise)` | Words the transcriber made up from noise |
 | `🎤 ignored "…" (too few words to interrupt)` | One word over zrb, or over a running turn, that was not a stop word or an answer |
 
-Push-to-talk shows `🔴 recording…` and `📝 transcribing…` the same way.
+On-demand shows `🔴 recording…` and `📝 transcribing…` the same way.
 
 Available transcribers (each downloads its model once and reads from local cache afterward, showing `✅ <name> ready` or `❗ <name> failed to load`):
 

@@ -57,7 +57,7 @@ class AnyCustomCommand(ABC):
         """Whether a line from a trigger (a page's text box) may run it.
 
         ``False`` by default: a remote line is a message unless the command is
-        as harmless from there as from the keyboard. A push-to-talk recording
+        as harmless from there as from the keyboard. An on-demand recording
         is: the page that sends it is the microphone it records.
         """
         return False

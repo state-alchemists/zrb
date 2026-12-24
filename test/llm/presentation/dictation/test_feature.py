@@ -11,7 +11,7 @@ from zrb.llm.contracts.shared.input_source import DICTATION_INPUT
 from zrb.llm.presentation.dictation import (
     DICTATION_OFF,
     HANDS_FREE,
-    PUSH_TO_TALK,
+    ON_DEMAND,
     AnyDictationBackend,
     DictationConfig,
     enable_dictation,
@@ -422,11 +422,11 @@ def test_the_mode_follows_the_hands_free_command(monkeypatch):
     _fake_listen(monkeypatch)
     with _as_session("mode-follows"):
         session = _session(hands_free_commands=["/handsfree"])
-        assert get_dictation_mode() == PUSH_TO_TALK
+        assert get_dictation_mode() == ON_DEMAND
         session.toggle_hands_free({}, None)
         assert get_dictation_mode() == HANDS_FREE
         session.toggle_hands_free({}, None)
-        assert get_dictation_mode() == PUSH_TO_TALK
+        assert get_dictation_mode() == ON_DEMAND
 
 
 def test_a_session_started_hands_free_says_so():
@@ -442,7 +442,7 @@ def test_each_chat_session_has_its_own_mode(monkeypatch):
         first.toggle_hands_free({}, None)
     with _as_session("second-mode"):
         _session()
-        assert get_dictation_mode() == PUSH_TO_TALK
+        assert get_dictation_mode() == ON_DEMAND
     assert get_dictation_mode("first-mode") == HANDS_FREE
 
 

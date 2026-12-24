@@ -1,7 +1,8 @@
 """`enable_dictation`: speech-to-text input for chat sessions.
 
-``ptt`` mode: the dictation command starts recording, and the same command
-or a pause stops it; the transcript is submitted through the path a typed
+``on_demand`` mode: the dictation command starts recording, and the same command
+or a pause stops it — or, given ``start``/``stop`` and a tap id, a page's tap and
+its release start and stop exactly one recording; the transcript is submitted through the path a typed
 message takes, so it queues as typed words do — with no change of delivery
 policy for having been spoken. ``hands_free`` mode: the microphone stays open
 and each utterance becomes a turn, or answers the approval or question being
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import weakref
+from collections import deque
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from typing import TYPE_CHECKING
@@ -66,9 +68,14 @@ if TYPE_CHECKING:
     from zrb.llm.presentation.ui.base.ui import BaseUI
 
 HANDS_FREE = "hands_free"
-PUSH_TO_TALK = "ptt"
+ON_DEMAND = "on_demand"
 DICTATION_OFF = "off"
 BADGE_KEY = "dictation"
+START_RECORDING = "start"
+STOP_RECORDING = "stop"
+# How many taps stopped before their start arrived are remembered, so the late
+# start is refused; a page has at most a few taps in flight.
+MAX_STOPPED_TAPS = 32
 
 # The live dictation session of each chat session, held weakly, so a page that
 # holds the microphone can ask which way it is listening without a handle on
@@ -81,17 +88,17 @@ _sessions_by_key: "weakref.WeakValueDictionary[str, DictationSession]" = (
 def get_dictation_mode(session_key: str | None = None) -> str:
     """How the chat session *session_key* (default: the one asking) listens.
 
-    `HANDS_FREE` while hands-free is on, `PUSH_TO_TALK` while dictation is
+    `HANDS_FREE` while hands-free is on, `ON_DEMAND` while dictation is
     enabled and waits for its command, and `DICTATION_OFF` for a session with
     no dictation at all, or one that has ended. A recording in progress is
-    still `PUSH_TO_TALK`: what changes there is whether the microphone is open,
+    still `ON_DEMAND`: what changes there is whether the microphone is open,
     which the microphone itself says.
     """
     key = current_session_key() if session_key is None else session_key
     session = _sessions_by_key.get(key)
     if session is None or session.is_closed:
         return DICTATION_OFF
-    return HANDS_FREE if session.is_hands_free else PUSH_TO_TALK
+    return HANDS_FREE if session.is_hands_free else ON_DEMAND
 
 
 def enable_dictation(
@@ -124,7 +131,7 @@ def enable_dictation(
 
 
 class DictationSession:
-    """Push-to-talk and hands-free state for one resolved *config*."""
+    """On-demand and hands-free state for one resolved *config*."""
 
     def __init__(self, config: DictationConfig) -> None:
         self._config = config
@@ -143,6 +150,10 @@ class DictationSession:
         self._backend: AnyDictationBackend | None = None
         self._is_closed = False
         self._stop_recording: asyncio.Event | None = None
+        self._stopped_taps: deque[str] = deque(maxlen=MAX_STOPPED_TAPS)
+        # The taps that started or joined the recording in progress: a tap's
+        # stop ends only a recording it is one of.
+        self._recording_taps: set[str] = set()
         self._hands_free_off = asyncio.Event()
         self._ui: "AnyUI | None" = None
         self._resting_badge = get_listening_badge(self._config)
@@ -192,12 +203,14 @@ class DictationSession:
         self._show(None)
 
     def create_commands(self) -> "list[AnyCustomCommand]":
-        push_to_talk: "list[AnyCustomCommand]" = [
+        on_demand: "list[AnyCustomCommand]" = [
             ActionCommand(
                 command,
                 self.toggle_recording,
-                description="Start or stop a voice recording",
+                args=["action", "tap"],
+                description=f"Start or stop a voice recording ({command} [start|stop])",
                 can_run_while_thinking=True,
+                complete_arg=_complete_recording_action,
                 can_run_from_remote=True,
             )
             for command in self._config.commands or []
@@ -211,13 +224,54 @@ class DictationSession:
             )
             for command in self._config.hands_free_commands or []
         ]
-        return push_to_talk + hands_free
+        return on_demand + hands_free
 
     def toggle_recording(self, kwargs: dict[str, str], ui: "BaseUI | None"):
-        """Stop the recording in progress, else start one."""
+        """Stop the recording in progress, else start one.
+
+        ``start`` and ``stop`` do only that, for a caller that holds the
+        microphone by a tap: ``start`` joins a recording already running, a
+        tap's ``stop`` ends only a recording that tap started or joined, and a
+        ``stop`` that arrives before its tap's ``start`` makes that start a
+        no-op, so a page that let go early never leaves the microphone open.
+        ``stop`` with no tap ends any recording, as the bare command does.
+        """
+        action = (kwargs.get("action") or "").strip().lower()
+        tap = (kwargs.get("tap") or "").strip()
+        if action == STOP_RECORDING:
+            return self._stop_tap(tap)
+        if action == START_RECORDING:
+            if tap and tap in self._stopped_taps:
+                self._stopped_taps.remove(tap)
+                return "🎤 That tap already ended."
+            if self._stop_recording is not None:
+                self._join_recording(tap)
+                return "🎤 Already recording."
+            started = self._start_recording(ui)
+            if not isinstance(started, str):
+                self._join_recording(tap)
+            return started
+        if action:
+            return f"🎤 Unknown action {action!r}; use start or stop."
         if self._stop_recording is not None:
             self._stop_recording.set()
             return "🎤 Stopping..."
+        return self._start_recording(ui)
+
+    def _join_recording(self, tap: str) -> None:
+        if tap:
+            self._recording_taps.add(tap)
+
+    def _stop_tap(self, tap: str) -> str:
+        is_ours = not tap or tap in self._recording_taps
+        if self._stop_recording is not None and is_ours:
+            self._stop_recording.set()
+            return "🎤 Stopping..."
+        if tap:
+            self._stopped_taps.append(tap)
+        return "🎤 Not recording."
+
+    def _start_recording(self, ui: "BaseUI | None"):
         if ui is None:
             return "🎤 Recording needs an interactive chat session."
         if self.is_hands_free:
@@ -297,6 +351,7 @@ class DictationSession:
     def _release_recording(self, stop: asyncio.Event) -> None:
         if self._stop_recording is stop:
             self._stop_recording = None
+            self._recording_taps.clear()
 
     async def _record_into(
         self, ui: "BaseUI", stop: asyncio.Event, started_at: float
@@ -461,3 +516,11 @@ class DictationSession:
         if self._is_closed:
             return None
         return await transcribe_or_drop(self.backend, utterance, self._hands_free_off)
+
+
+def _complete_recording_action(typed: str) -> list[str]:
+    return [
+        action
+        for action in (START_RECORDING, STOP_RECORDING)
+        if action.startswith(typed.lower())
+    ]

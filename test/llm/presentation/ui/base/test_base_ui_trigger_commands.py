@@ -6,6 +6,7 @@ command dispatcher instead; every other command stays a message, because a
 remote source may not run a shell command or loosen an approval.
 """
 
+import asyncio
 from unittest.mock import MagicMock
 
 import pytest
@@ -116,14 +117,62 @@ async def test_a_reply_naming_clear_runs_as_a_command(remote_ui):
 
 @pytest.mark.asyncio
 async def test_a_custom_command_that_says_so_runs_from_a_trigger(remote_ui):
-    """Push-to-talk from the page that holds the microphone: `/voice` starts
-    the recording that page feeds, instead of reaching the model as a word."""
+    """On-demand dictation from the page that holds the microphone: `/voice`
+    starts the recording that page feeds, with or without its arguments,
+    instead of reaching the model as a word."""
     remote_ui.custom_commands = [
-        ActionCommand("/voice", lambda kwargs, ui: "", can_run_from_remote=True),
+        ActionCommand(
+            "/voice",
+            lambda kwargs, ui: "",
+            args=["action", "tap"],
+            can_run_from_remote=True,
+        ),
         ActionCommand("/handsfree", lambda kwargs, ui: ""),
     ]
     await remote_ui.trigger_loop(
-        _yielding(TriggerInput(text="/voice"), TriggerInput(text="/handsfree"))
+        _yielding(
+            TriggerInput(text="/voice"),
+            TriggerInput(text="/voice stop 7"),
+            TriggerInput(text="/handsfree"),
+        )
     )
-    assert [text for text, _ in remote_ui.scheduled] == ["/voice"]
+    assert [text for text, _ in remote_ui.scheduled] == ["/voice", "/voice stop 7"]
     assert remote_ui.sent == ["/handsfree"]
+
+
+@pytest.mark.asyncio
+async def test_a_tap_release_is_not_refused_while_its_press_dispatches():
+    """A page sends `/voice stop 7` right behind `/voice start 7`. A command
+    that runs while thinking is not guarded, so the stop is scheduled while the
+    start is still dispatching instead of meeting "a command is already
+    running"."""
+    ui = _UI(
+        ctx=Context(SharedContext(), "test", 0, ""),
+        llm_task=MagicMock(),
+        history_manager=MagicMock(),
+    )
+    ui.custom_commands = [
+        ActionCommand(
+            "/voice",
+            lambda kwargs, ui: "",
+            args=["action", "tap"],
+            can_run_while_thinking=True,
+            can_run_from_remote=True,
+        )
+    ]
+    dispatched = []
+    release = asyncio.Event()
+
+    async def dispatch_command(text, *, guarded=True):
+        dispatched.append((text, guarded))
+        await release.wait()
+
+    ui.dispatch_command = dispatch_command
+
+    assert ui.commands.is_remote_command_scheduled("/voice start 7")
+    assert ui.commands.is_remote_command_scheduled("/voice stop 7")
+    await asyncio.sleep(0)
+    release.set()
+    await asyncio.gather(*ui.background_tasks)
+
+    assert dispatched == [("/voice start 7", False), ("/voice stop 7", False)]

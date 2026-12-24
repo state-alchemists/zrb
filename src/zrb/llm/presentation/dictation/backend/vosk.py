@@ -65,7 +65,7 @@ class VoskDictationBackend(AnyDictationBackend):
         await self._download()
 
     async def transcribe(self, audio: bytes) -> str:
-        """Everything spoken in *audio*: push-to-talk submits this like typed
+        """Everything spoken in *audio*: on-demand submits this like typed
         text, so no word of it is dropped as doubtful."""
         return (await self._recognize(audio)).get("text", "")
 
