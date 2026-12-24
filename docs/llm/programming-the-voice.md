@@ -265,6 +265,14 @@ enable_speech(
 
 `enable_dictation()` adds the recording commands and microphone trigger. `enable_speech()` adds speech hooks, response streaming, and the speech-live context. Both functions can also be used on task objects built by an application; they do not require the built-in `llm_chat` task.
 
+`get_dictation_mode()` says how the asking chat session listens right now: `HANDS_FREE` while hands-free is on, `PUSH_TO_TALK` while dictation is enabled and waits for its command, and `DICTATION_OFF` when the session has no dictation. A page that holds the microphone reads it to decide whether to listen on its own or offer a tap to talk; pass a session key to ask about another chat session.
+
+```python
+from zrb.llm.presentation.dictation import HANDS_FREE, get_dictation_mode
+
+listens_on_its_own = get_dictation_mode() == HANDS_FREE
+```
+
 ## Use any Pipecat STT or TTS service
 
 zrb's speech and dictation run on [Pipecat](https://docs.pipecat.ai) services, so any provider Pipecat supports can be used: see Pipecat's lists of [speech-to-text](https://docs.pipecat.ai/api-reference/server/services/supported-services#speech-to-text) and [text-to-speech](https://docs.pipecat.ai/api-reference/server/services/supported-services#text-to-speech) services, plus community packages such as Floe. Three steps:

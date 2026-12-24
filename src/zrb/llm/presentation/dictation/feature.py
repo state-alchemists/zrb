@@ -12,6 +12,7 @@ request. The hands-free command switches between the two.
 from __future__ import annotations
 
 import asyncio
+import weakref
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from typing import TYPE_CHECKING
@@ -65,7 +66,32 @@ if TYPE_CHECKING:
     from zrb.llm.presentation.ui.base.ui import BaseUI
 
 HANDS_FREE = "hands_free"
+PUSH_TO_TALK = "ptt"
+DICTATION_OFF = "off"
 BADGE_KEY = "dictation"
+
+# The live dictation session of each chat session, held weakly, so a page that
+# holds the microphone can ask which way it is listening without a handle on
+# the chat task.
+_sessions_by_key: "weakref.WeakValueDictionary[str, DictationSession]" = (
+    weakref.WeakValueDictionary()
+)
+
+
+def get_dictation_mode(session_key: str | None = None) -> str:
+    """How the chat session *session_key* (default: the one asking) listens.
+
+    `HANDS_FREE` while hands-free is on, `PUSH_TO_TALK` while dictation is
+    enabled and waits for its command, and `DICTATION_OFF` for a session with
+    no dictation at all, or one that has ended. A recording in progress is
+    still `PUSH_TO_TALK`: what changes there is whether the microphone is open,
+    which the microphone itself says.
+    """
+    key = current_session_key() if session_key is None else session_key
+    session = _sessions_by_key.get(key)
+    if session is None or session.is_closed:
+        return DICTATION_OFF
+    return HANDS_FREE if session.is_hands_free else PUSH_TO_TALK
 
 
 def enable_dictation(
@@ -132,6 +158,7 @@ class DictationSession:
             interrupt_speech=lambda key: interrupt_speech(key),
         )
         self.is_hands_free = (config.mode or "").strip().lower() == HANDS_FREE
+        _sessions_by_key[current_session_key()] = self
 
     @property
     def backend(self) -> AnyDictationBackend:
@@ -146,6 +173,10 @@ class DictationSession:
     @property
     def is_recording(self) -> bool:
         return self._stop_recording is not None
+
+    @property
+    def is_closed(self) -> bool:
+        return self._is_closed
 
     def close(self) -> None:
         """Switch hands-free off, release a recording in progress, and let the
