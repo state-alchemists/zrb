@@ -61,6 +61,7 @@ from zrb.util.cli.help_panel import render_help_panel
 if TYPE_CHECKING:
     from prompt_toolkit import Application
     from prompt_toolkit.key_binding import KeyPressEvent
+    from prompt_toolkit.layout import Layout
     from prompt_toolkit.lexers import Lexer
     from prompt_toolkit.widgets import TextArea
     from rich.theme import Theme
@@ -296,12 +297,12 @@ class UI(BaseUI, AnyUIDisplay):
         self._invalidate_task = value
 
     @property
-    def input_field(self) -> Any:
+    def input_field(self) -> TextArea:
         """The prompt-toolkit input-field widget (own field, TUI-specific)."""
         return self._input_field
 
     @property
-    def output_field(self) -> Any:
+    def output_field(self) -> TextArea:
         """The prompt-toolkit output-field widget (own field, TUI-specific)."""
         return self._output_field
 
@@ -405,7 +406,7 @@ class UI(BaseUI, AnyUIDisplay):
         """Drop in-progress previous-message recall after a submit or command."""
         self._message_editing.reset_previous_recall()
 
-    def handle_enter_queued_edit(self, event: Any) -> bool:
+    def handle_enter_queued_edit(self, event: KeyPressEvent) -> bool:
         return self._message_editing.handle_enter_queued_edit(event)
 
     def handle_delete_queued(self, event: "KeyPressEvent") -> None:
@@ -578,7 +579,7 @@ class UI(BaseUI, AnyUIDisplay):
     def end_choice(self) -> None:
         self._selection.end_choice()
 
-    def handle_confirmation(self, event: Any) -> bool:
+    def handle_confirmation(self, event: KeyPressEvent) -> bool:
         # `UISelection` is the front: it handles the pending-free-text case
         # and falls through to `UIConfirmation`'s base case otherwise.
         return self._selection.handle_confirmation(event)
@@ -642,7 +643,7 @@ class UI(BaseUI, AnyUIDisplay):
         self._side_question = UISideQuestion(self)
         self._keybindings = UIKeybindings(self)
 
-    def _create_input_field(self, custom_model_names: list[str] | None) -> Any:
+    def _create_input_field(self, custom_model_names: list[str] | None) -> TextArea:
         return create_input_field(
             history_manager=self._history_manager,
             ui_config=self._ui_config,
@@ -656,7 +657,7 @@ class UI(BaseUI, AnyUIDisplay):
             edit_in_editor=self._message_editing.edit_in_editor,
         )
 
-    def _create_output_field(self, output_lexer: Lexer) -> Any:
+    def _create_output_field(self, output_lexer: Lexer) -> TextArea:
         return create_output_field(
             "",
             output_lexer,
@@ -676,7 +677,7 @@ class UI(BaseUI, AnyUIDisplay):
         self.append_rendered(greeting_panel, render_help_panel)
         self.append_to_output("")
 
-    def _create_layout(self) -> Any:
+    def _create_layout(self) -> Layout:
         return create_layout(
             title=self._assistant_name,
             jargon=self.ui_config.jargon,

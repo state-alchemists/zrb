@@ -6,14 +6,17 @@ Every field has a default here, so the mixin owns the state it reads.
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from zrb.llm.contracts.types import Model
 
 
 class BaseUISessionState:
     """Models, mode flags, system info and run handles of one chat session."""
 
-    _small_model: Any = None
-    _multimodal_model: Any = None
+    _small_model: Model | str | None = None
+    _multimodal_model: Model | str | None = None
     _plan_mode_active: bool = False
     # Kept on the session rather than written into `CFG`: the config is the
     # deployment's, shared by every session in this process.
@@ -30,22 +33,22 @@ class BaseUISessionState:
     _last_result_data: str | None = None
 
     @property
-    def small_model(self) -> Any:
+    def small_model(self) -> Model | str | None:
         """Get the current small model."""
         return self._small_model
 
     @small_model.setter
-    def small_model(self, value: Any):
+    def small_model(self, value: Model | str | None):
         """Set the small model."""
         self._small_model = value
 
     @property
-    def multimodal_model(self) -> Any:
+    def multimodal_model(self) -> Model | str | None:
         """Get the current multimodal model."""
         return self._multimodal_model
 
     @multimodal_model.setter
-    def multimodal_model(self, value: Any):
+    def multimodal_model(self, value: Model | str | None):
         """Set the multimodal model."""
         self._multimodal_model = value
 

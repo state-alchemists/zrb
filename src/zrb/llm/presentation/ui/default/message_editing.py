@@ -7,7 +7,7 @@ transcript is tracked by `UIMessageEcho`.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from zrb.llm.presentation.ui.base.message_queue import QueuedMessage
 from zrb.llm.presentation.ui.default.message_editing_echo import (
@@ -17,6 +17,7 @@ from zrb.llm.presentation.ui.default.message_editing_echo import (
 from zrb.util.cli.style import stylize_warning
 
 if TYPE_CHECKING:
+    from prompt_toolkit.buffer import Buffer
     from prompt_toolkit.key_binding import KeyPressEvent
 
     from zrb.llm.presentation.ui.default.previous_message_history import (
@@ -100,7 +101,7 @@ class UIMessageEditing:
         buffer = self._ui.input_field.buffer
         return buffer.text == entry.text and buffer.cursor_position == len(buffer.text)
 
-    def handle_up_arrow(self, event: Any) -> bool:
+    def handle_up_arrow(self, event: KeyPressEvent) -> bool:
         """Recall a message into the input field for editing.
 
         Prefers a still-queued message; with none queued it walks the
@@ -112,12 +113,12 @@ class UIMessageEditing:
         buffer = event.current_buffer
         entry = self._queued_edit_entry
         if entry is not None:
-            return self._recall_older_queued(buffer, entry)
-        if self._recall_latest_queued(buffer, save_draft=True):
+            return self._has_recalled_older_queued(buffer, entry)
+        if self._has_recalled_latest_queued(buffer, save_draft=True):
             return True
-        return self._recall_older_previous(buffer)
+        return self._has_recalled_older_previous(buffer)
 
-    def handle_down_arrow(self, event: Any) -> bool:
+    def handle_down_arrow(self, event: KeyPressEvent) -> bool:
         """Step toward the newest queued message, then exit edit mode.
 
         Returns ``True`` when the keypress was consumed; ``False`` lets the
@@ -134,10 +135,10 @@ class UIMessageEditing:
             return True
         entry = self._queued_edit_entry
         if entry is None:
-            return self._recall_newer_previous(buffer)
-        return self._recall_newer_queued(buffer, entry)
+            return self._has_recalled_newer_previous(buffer)
+        return self._has_recalled_newer_queued(buffer, entry)
 
-    def handle_enter_queued_edit(self, event: Any) -> bool:
+    def handle_enter_queued_edit(self, event: KeyPressEvent) -> bool:
         """Handle Enter after recalling a still-queued message.
 
         Replaces a still-queued message's text in place. An empty edit cancels
@@ -199,7 +200,7 @@ class UIMessageEditing:
         """Render a queued message's whole echo — header, body, separator."""
         return self._echo.render_echo(source, width)
 
-    def _load_edit_text(self, buffer: Any, text: str) -> None:
+    def _load_edit_text(self, buffer: Buffer, text: str) -> None:
         """Put `text` in the input buffer with the cursor at its end.
 
         `Buffer.text` keeps the cursor where it was, which would strand it
@@ -228,7 +229,7 @@ class UIMessageEditing:
         recalled = strings[index]
         return buffer.text == recalled and buffer.cursor_position == len(buffer.text)
 
-    def _recall_older_queued(self, buffer: Any, entry: QueuedMessage) -> bool:
+    def _has_recalled_older_queued(self, buffer: Buffer, entry: QueuedMessage) -> bool:
         if not self.recall_navigation_active():
             # The user edited since the recall; navigating would clobber the
             # edit, which the saved (pre-recall) draft cannot restore.
@@ -238,14 +239,14 @@ class UIMessageEditing:
             # The recalled message's turn started: recall afresh, keeping the
             # saved pre-recall draft.
             self.queued_edit_entry = None
-            return self._recall_latest_queued(buffer)
+            return self._has_recalled_latest_queued(buffer)
         older = queue.editable_before(entry)
         if older is not None:
             self.queued_edit_entry = older
             self._load_edit_text(buffer, older.text)
         return True
 
-    def _recall_newer_queued(self, buffer: Any, entry: QueuedMessage) -> bool:
+    def _has_recalled_newer_queued(self, buffer: Buffer, entry: QueuedMessage) -> bool:
         # Same guard as Up: never restore the draft over an in-progress edit.
         if not self.recall_navigation_active():
             return False
@@ -263,7 +264,7 @@ class UIMessageEditing:
         self._load_edit_text(buffer, self._queued_edit_draft)
         return True
 
-    def _recall_older_previous(self, buffer: Any) -> bool:
+    def _has_recalled_older_previous(self, buffer: Buffer) -> bool:
         history = self._previous_history
         if history is None:
             return False
@@ -287,7 +288,7 @@ class UIMessageEditing:
         self._load_edit_text(buffer, strings[self._previous_recall_index])
         return True
 
-    def _recall_newer_previous(self, buffer: Any) -> bool:
+    def _has_recalled_newer_previous(self, buffer: Buffer) -> bool:
         history = self._previous_history
         if history is None or self._previous_recall_index is None:
             return False
@@ -304,7 +305,9 @@ class UIMessageEditing:
         self._load_edit_text(buffer, self._previous_recall_draft)
         return True
 
-    def _recall_latest_queued(self, buffer: Any, save_draft: bool = False) -> bool:
+    def _has_recalled_latest_queued(
+        self, buffer: Buffer, save_draft: bool = False
+    ) -> bool:
         """Load the newest queued message into the input field.
 
         On the first recall (`save_draft=True`), save the in-progress text for

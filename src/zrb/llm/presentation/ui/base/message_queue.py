@@ -32,9 +32,9 @@ from zrb.llm.contracts.shared.input_source import (
 )
 from zrb.llm.presentation.ui.any_ui import AnyUI
 from zrb.llm.presentation.ui.base.message_queue_submission import (
-    admit_source,
     collect_attachments,
     find_merge_candidate,
+    is_source_admitted,
     merge_paste_line,
     run_queued_message,
     source_with_idle,
@@ -367,7 +367,7 @@ def submit_user_message_via_queue(
     sentence in flight is cut. It is the hush a barge-in does from the
     microphone, reached from the keyboard too; the turn itself is untouched.
     """
-    if not admit_source(queue, source, append_to_output):
+    if not is_source_admitted(queue, source, append_to_output):
         return
     now = datetime.now()
     submission = _Submission(

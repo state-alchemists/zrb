@@ -12,11 +12,14 @@ import shutil
 import tempfile
 from collections.abc import Callable
 from functools import partial
-from typing import Any, BinaryIO
+from typing import TYPE_CHECKING, BinaryIO
 
 from zrb.config.config import CFG
 from zrb.util.async_thread import run_in_daemon
 from zrb.util.file import delete_file_quietly
+
+if TYPE_CHECKING:
+    import zipfile
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +122,7 @@ async def download_vosk_model(
 
 async def _open_response(
     url: str, timeout: float | None, fail: Callable[[Exception], RuntimeError]
-) -> Any:
+) -> BinaryIO:
     # lazy: heavy (stdlib) — urllib.request drags in ssl/http, for a one-shot
     # download path.
     import urllib.request as _urllib
@@ -135,7 +138,7 @@ async def _open_response(
 
 
 async def _save_archive(
-    response: Any,
+    response: BinaryIO,
     cache: str,
     model_name: str,
     limits: VoskDownloadLimits,
@@ -159,7 +162,7 @@ async def _save_archive(
 
 
 async def _stream_response_to_file(
-    response: Any,
+    response: BinaryIO,
     download_fd: int,
     model_name: str,
     limits: VoskDownloadLimits,
@@ -176,7 +179,7 @@ async def _stream_response_to_file(
 
 
 async def _copy_within_limit(
-    response: Any, download_fd: int, model_name: str, limits: VoskDownloadLimits
+    response: BinaryIO, download_fd: int, model_name: str, limits: VoskDownloadLimits
 ) -> None:
     downloaded = 0
     with os.fdopen(download_fd, "wb") as sink:
@@ -238,7 +241,10 @@ def _extract_model(
 
 
 def _check_archive(
-    members: "list[Any]", staging: str, real_staging: str, limits: VoskDownloadLimits
+    members: "list[zipfile.ZipInfo]",
+    staging: str,
+    real_staging: str,
+    limits: VoskDownloadLimits,
 ) -> None:
     """Reject an archive that escapes *staging* or costs too much, before
     anything is written.

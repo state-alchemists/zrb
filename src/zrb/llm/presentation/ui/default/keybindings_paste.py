@@ -7,7 +7,7 @@ types any other paste into the input field.
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from zrb.llm.contracts.util.attachment import (
     get_media_type,
@@ -18,6 +18,7 @@ from zrb.llm.contracts.util.image_scale import scale_image_bytes
 from zrb.util.cli.style import stylize_error, stylize_muted
 
 if TYPE_CHECKING:
+    from prompt_toolkit.clipboard import Clipboard
     from prompt_toolkit.key_binding import KeyPressEvent
 
     from zrb.llm.presentation.ui.default.ui import UI
@@ -29,7 +30,7 @@ class UIPaste:
     def __init__(self, ui: "UI") -> None:
         self._ui = ui
 
-    async def paste_from_clipboard(self, clipboard: Any) -> None:
+    async def paste_from_clipboard(self, clipboard: Clipboard) -> None:
         """Paste an image from the clipboard, or fall back to text."""
         # lazy: tests patch `zrb.util.clipboard.get_clipboard_image`
         # at the source path; hoisting would bind the name at

@@ -30,14 +30,14 @@ if TYPE_CHECKING:
     from zrb.llm.presentation.ui.base.message_queue import MessageQueue, QueuedMessage
 
 
-def admit_source(
+def is_source_admitted(
     queue: MessageQueue,
     source: InputProvenance | None,
     append_to_output: AppendOutputFunc,
 ) -> bool:
     """Count *source* against the unattended limits; False when it must wait."""
     if source == BACKGROUND_INPUT:
-        return _admit_background_wake(queue, append_to_output)
+        return _is_background_wake_admitted(queue, append_to_output)
     if source == SESSION_INPUT:
         # Another session's message: not the user moving on either. The inbox
         # reader holds back the one over the limit, so it is counted, not cut.
@@ -134,7 +134,7 @@ def merge_paste_line(
     entry.queued_at = time.monotonic()
 
 
-def _admit_background_wake(
+def _is_background_wake_admitted(
     queue: MessageQueue, append_to_output: AppendOutputFunc
 ) -> bool:
     # Not the user moving on: nothing here cuts the voice, and a wake-up

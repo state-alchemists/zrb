@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, Any
+from types import ModuleType
+from typing import TYPE_CHECKING
 
 from zrb.llm.presentation.dictation.config import DictationConfig
 from zrb.llm.presentation.dictation.cutter import (
@@ -40,7 +41,7 @@ class BlockHandler:
 
     def __init__(
         self,
-        np: Any,
+        np: ModuleType,
         config: DictationConfig,
         reports: "BlockReports",
         streamer: "UtteranceStreamer",
@@ -82,7 +83,7 @@ class BlockHandler:
 
     async def _continue(
         self, captured_at: float, is_deaf: bool
-    ) -> "tuple[list[Any], float, float] | None":
+    ) -> "tuple[list[object], float, float] | None":
         """After a block that did not finish an utterance: report it, stream
         it, and end the utterance early if it sounds finished."""
         cutter = self._cutter
@@ -97,7 +98,7 @@ class BlockHandler:
         return finished
 
     async def _to_utterance(
-        self, finished: "tuple[list[Any], float, float]", is_deaf: bool
+        self, finished: "tuple[list[object], float, float]", is_deaf: bool
     ) -> Utterance:
         """The finished utterance, handed to the caller. A barge-in it
         reported goes with it, never reported dropped: the caller settles it
@@ -166,7 +167,7 @@ class UtteranceStreamer:
 
     def __init__(
         self,
-        np: Any,
+        np: ModuleType,
         create_stream: "CreateStream | None",
         on_partial: Callable[[str], None] | None,
         on_partial_over_zrb: Callable[[bool], None] | None,
@@ -203,7 +204,7 @@ class UtteranceStreamer:
             return False
         return count_words(self._stream.partial) > 0
 
-    async def take(self, blocks: list[Any]) -> "AnyTranscriptionStream | None":
+    async def take(self, blocks: list[object]) -> "AnyTranscriptionStream | None":
         """Hand over the stream of an utterance that ended with *blocks*."""
         stream = self._stream
         if stream is not None:
@@ -220,7 +221,7 @@ class UtteranceStreamer:
         if stream is not None:
             await stream.close()
 
-    async def _stream_blocks(self, blocks: list[Any], is_over_speech: bool) -> None:
+    async def _stream_blocks(self, blocks: list[object], is_over_speech: bool) -> None:
         if self._create_stream is None:
             return
         if self._stream is None:
@@ -246,7 +247,7 @@ class UtteranceStreamer:
         except Exception as close_exc:
             logger.warning(f"Closing a transcription stream failed: {close_exc}")
 
-    async def _feed(self, blocks: list[Any]) -> None:
+    async def _feed(self, blocks: list[object]) -> None:
         new_blocks, self._fed = blocks[self._fed :], len(blocks)
         if new_blocks and self._stream is not None:
             await self._stream.feed(to_pcm(self._np, new_blocks))
