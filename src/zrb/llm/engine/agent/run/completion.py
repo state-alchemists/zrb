@@ -76,7 +76,7 @@ def is_memory_due_for_turn() -> bool:
 
 
 def _record_run_usage(
-    model_name: str,
+    model_name: str | None,
     usage: "RunUsage",
     effective_ui: "AnyUI | None",
     started_at: float,
@@ -366,7 +366,7 @@ def _has_queued_message() -> bool:
     return ui.input.has_queued_message()
 
 
-def _create_stop_payload(cursor: TurnCursor, nested_run: bool) -> dict[str, Any]:
+def _create_stop_payload(cursor: TurnCursor, nested_run: bool) -> dict[str, object]:
     return {
         # The answer as a reader that is not the screen gets it: a structured
         # reply is the `final_result` call it was sent as, a text turn its

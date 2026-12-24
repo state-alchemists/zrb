@@ -79,7 +79,9 @@ class SubAgentBuilding:
             try:
                 return definition.agent_factory()
             except Exception as e:
-                _handle_factory_failure(name, definition, e)
+                if not _has_fallback_configuration(definition):
+                    raise _create_factory_failure(name, e) from e
+                CFG.LOGGER.debug(f"Sub-agent factory '{name}' failed: {e}")
         resolved = self.resolve_agent_build(definition, ctx, yolo)
         return _create_agent_from_build(name, resolved)
 
@@ -226,22 +228,16 @@ def _create_agent_from_build(name: str, resolved: SubAgentBuild) -> "Agent[None,
     )
 
 
-def _handle_factory_failure(
-    name: str, definition: SubAgentDefinition, error: Exception
-) -> None:
-    """Raise when only the factory could build *definition*; otherwise log and
-    let the caller fall back to the definition's own prompt, tools and sections.
+def _create_factory_failure(name: str, error: Exception) -> RuntimeError:
+    """The error for a definition only its factory could build.
 
     Falling back from a factory-only definition would build an agent with no
     instructions and no tools, turning a transient factory failure into
     confident, broken delegation.
     """
-    if not _has_fallback_configuration(definition):
-        raise RuntimeError(
-            f"Sub-agent '{name}' could not be built: its agent factory failed: "
-            f"{error}"
-        ) from error
-    CFG.LOGGER.debug(f"Sub-agent factory '{name}' failed: {error}")
+    return RuntimeError(
+        f"Sub-agent '{name}' could not be built: its agent factory failed: {error}"
+    )
 
 
 def _create_default_context() -> Context:

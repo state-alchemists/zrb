@@ -32,6 +32,7 @@ from zrb.llm.engine.summarizer.history_summarizer.summary_flow import (
 from zrb.util.cli.style import stylize_error, stylize_warning
 
 if TYPE_CHECKING:
+    from pydantic_ai import Agent
 
     from zrb.llm.contracts.types import ModelMessage
 else:
@@ -120,7 +121,7 @@ def create_summarizer_history_processor(
     return process_history
 
 
-def _create_summarizer_agent_or_none() -> Any:
+def _create_summarizer_agent_or_none() -> "Agent[None, str] | None":
     """A fresh conversational agent, so `/model small` takes effect at once.
 
     Pruning needs no agent; only compaction does, so a construction failure

@@ -56,7 +56,7 @@ class ExtensionState:
         self.answer_history = None
         self.answer_captured = False
 
-    def freeze_answer(self, output: Any, history: History) -> None:
+    def freeze_answer(self, output: object, history: History) -> None:
         self.answer_output = output
         self.answer_history = history
         self.answer_captured = True
@@ -156,7 +156,7 @@ def _extend_on_block(
 def _extend_on_system_message(
     stop_results: list[HookExecutionResult],
     state: ExtensionState,
-    result_output: Any,
+    result_output: object,
     run_history: History,
     print_fn: PrintFn,
 ) -> ExtensionOutcome:

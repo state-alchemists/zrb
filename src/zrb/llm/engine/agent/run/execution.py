@@ -62,7 +62,7 @@ from zrb.llm.engine.agent.run.turn_output import (
 )
 
 if TYPE_CHECKING:
-    from pydantic_ai import Agent
+    from pydantic_ai import Agent, AgentRunResult
     from pydantic_ai.agent import EventStreamHandler
     from pydantic_ai.models import Model
     from zrb.llm.capabilities.sandbox.policy import SandboxPolicy
@@ -288,7 +288,7 @@ async def _stream_one_round(
 
 
 async def _record_round_result(
-    result: Any,
+    result: "AgentRunResult[object]",
     cursor: TurnCursor,
     agent: "Agent[None, Any]",
     unflatten_prefix: "tuple[History, int] | None",
