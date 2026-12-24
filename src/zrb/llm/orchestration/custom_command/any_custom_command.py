@@ -52,6 +52,16 @@ class AnyCustomCommand(ABC):
         """
         return False
 
+    @property
+    def can_run_from_remote(self) -> bool:
+        """Whether a line from a trigger (a page's text box) may run it.
+
+        ``False`` by default: a remote line is a message unless the command is
+        as harmless from there as from the keyboard. A push-to-talk recording
+        is: the page that sends it is the microphone it records.
+        """
+        return False
+
     def get_arg_completions(self, arg_prefix: str) -> list[str]:
         """Values to offer while the user types the first argument."""
         return []

@@ -198,6 +198,7 @@ class DictationSession:
                 self.toggle_recording,
                 description="Start or stop a voice recording",
                 can_run_while_thinking=True,
+                can_run_from_remote=True,
             )
             for command in self._config.commands or []
         ]

@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from zrb.llm.capabilities.hook.execution.executor import HookExecutionResult
+    from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand
     from zrb.llm.presentation.ui.base.ui import BaseUI
 
 logger = logging.getLogger(__name__)
@@ -208,7 +209,9 @@ class BaseUICommands:
         source may not answer a tool approval — `!`/`/exec` runs a shell
         command, and `/yolo`, `/sandbox` and `/judge` loosen the checks on one.
         `/compress` is not listed because it already works: it is read from the
-        turn's own text, not from this table.
+        turn's own text, not from this table. A custom command joins the list by
+        saying `can_run_from_remote` — dictation's push-to-talk does, so a page
+        that holds the microphone can start the recording it feeds.
 
         Returns whether the line was taken; a line that is anything but exactly
         a listed command is left for the caller to send as a message.
@@ -216,7 +219,7 @@ class BaseUICommands:
         base_ui = self._base_ui
         if not _is_command_match(
             text, base_ui.clear_commands + base_ui.plan_commands, False
-        ):
+        ) and not _is_remote_custom_command(text, base_ui.custom_commands):
             return False
         self.schedule_command(text, guarded=self.classify_input(text) == "command")
         return True
@@ -355,6 +358,12 @@ class BaseUICommands:
             if route.handler(text):
                 return True
         return self._base_ui.handle_custom_command(text)
+
+
+def _is_remote_custom_command(text: str, commands: "list[AnyCustomCommand]") -> bool:
+    """Whether *text* names a custom command a remote line may run."""
+    match = get_custom_command_match(text.strip(), commands)
+    return match is not None and match[0].can_run_from_remote
 
 
 def _is_command_match(text: str, tokens: list[str], prefix: bool) -> bool:
