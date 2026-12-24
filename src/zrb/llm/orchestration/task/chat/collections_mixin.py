@@ -38,7 +38,11 @@ CapabilityFactory = Callable[
 
 
 class ChatCollectionsMixin(LLMTaskSurfaceMixin):
-    """The collections of an `LLMChatTask`, with their accessors and mutators."""
+    """The collections of an `LLMChatTask`, with their accessors and mutators.
+
+    Holds only state `_init_chat_collections` and `LLMTaskSurfaceMixin` set, so
+    it reads nothing from the task it is mixed into.
+    """
 
     def append_ui(self, ui: "AnyUI") -> None:
         """Append a UI, keeping those already attached."""
