@@ -88,6 +88,20 @@ def render_memory_delta() -> str | None:
         # also converts a notes directory the store has not read yet.
         return render_memory_block()
     known, shown, ever_shown, diary = state
+    plan = _plan_delta(known, ever_shown, diary)
+    if plan is None:
+        return None
+    if not plan.text:
+        # Today's entry may still have advanced; keep the baseline current so it
+        # is not re-emitted on the next turn.
+        _write_state(known, shown, plan.diary_key, ever_shown)
+        return None
+    _advance_baseline(known, shown, ever_shown, plan)
+    return plan.text
+
+
+def _plan_delta(known, ever_shown, diary):
+    """The turn's delta, or ``None`` when the store cannot be read."""
     # Retired included: this is the path that has to be able to report a forget.
     today_entry = store.load_diary(store.today(), include_retired=True)
     try:
@@ -97,26 +111,33 @@ def render_memory_delta() -> str | None:
     # `ever_shown`, not `shown`: a compaction resets what the reader holds, and a
     # claim retired in the same breath still has to earn its tombstone. The wider
     # list also keeps a re-delivered core line out of the delta.
-    plan = delta.plan_delta(facts, known, ever_shown, today_entry, diary)
-    if not plan.text:
-        # Today's entry may still have advanced; keep the baseline current so it
-        # is not re-emitted on the next turn.
-        _write_state(known, shown, plan.diary_key, ever_shown)
-        return None
-    # Advance the baseline only by what this delta actually said: a fact left out
-    # by the three-line cap stays unseen and appears on the next turn.
+    return delta.plan_delta(facts, known, ever_shown, today_entry, diary)
+
+
+def _advance_baseline(known, shown, ever_shown, plan) -> None:
+    """Move the baseline on by what this delta said, and no further.
+
+    A fact left out by the three-line cap stays unseen and appears on the next
+    turn, which is why the emitted ids rather than the planned ones are recorded.
+    """
     emitted_ids = [render.id_of(key) for key in plan.emitted]
-    replaced = set(plan.forgotten) | set(emitted_ids)
-    kept = [key for key in known if render.id_of(key) not in replaced]
-    still_shown = [fact_id for fact_id in shown if fact_id not in plan.forgotten]
-    still_ever = [fact_id for fact_id in ever_shown if fact_id not in plan.forgotten]
+    kept = [
+        key
+        for key in known
+        if render.id_of(key) not in set(plan.forgotten) | set(emitted_ids)
+    ]
     _write_state(
         kept + list(plan.emitted),
-        still_shown + [item for item in emitted_ids if item not in still_shown],
+        _extended(shown, plan.forgotten, emitted_ids),
         plan.diary_key,
-        still_ever + [item for item in emitted_ids if item not in still_ever],
+        _extended(ever_shown, plan.forgotten, emitted_ids),
     )
-    return plan.text
+
+
+def _extended(claim_ids, forgotten, emitted_ids) -> list[str]:
+    """Drop the forgotten ids, then add the ones just emitted, once each."""
+    kept = [claim_id for claim_id in claim_ids if claim_id not in set(forgotten)]
+    return kept + [item for item in emitted_ids if item not in kept]
 
 
 def get_core_claims() -> frozenset[str]:
@@ -263,6 +284,28 @@ def _merge_shown_claim_ids(core_ids: list[str]) -> list[str]:
     return shown
 
 
+def _load_state() -> dict | None:
+    """The state file as a dict, or ``None`` when it is absent or unreadable."""
+    try:
+        with open(paths.state_path(_get_session_key()), encoding="utf-8") as f:
+            payload = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _string_list(payload: dict, key: str, fallback: list[str]) -> list[str]:
+    """A list of ids from *payload*, or *fallback* when the key is not a list.
+
+    An empty list is a value, not a miss: a compaction writes `shown: []` and that
+    is precisely what it means, so only a missing or wrong-typed key falls back.
+    """
+    value = payload.get(key)
+    if not isinstance(value, list):
+        return fallback
+    return [item for item in value if isinstance(item, str)]
+
+
 def _read_state() -> tuple[list[str], list[str], list[str], str] | None:
     """The ledger: known versions, shown, ever shown, then the diary key.
 
@@ -272,31 +315,20 @@ def _read_state() -> tuple[list[str], list[str], list[str], str] | None:
     the session was answering from it. A state file written before the split has
     `shown` only, and there the two lists are the same.
     """
-    try:
-        with open(paths.state_path(_get_session_key()), encoding="utf-8") as f:
-            payload = json.load(f)
-    except (OSError, ValueError):
-        return None
-    if not isinstance(payload, dict):
+    payload = _load_state()
+    if payload is None:
         return None
     known = payload.get("known")
     if not isinstance(known, list):
         return None
-    shown = payload.get("shown")
+    known_ids = [item for item in known if isinstance(item, str)]
     # A state file without `shown` names its known ids only, so every fact the
     # store held counts as shown.
-    if not isinstance(shown, list):
-        shown = [render.id_of(item) for item in known if isinstance(item, str)]
+    known_as_shown = [render.id_of(item) for item in known_ids]
+    shown = _string_list(payload, "shown", known_as_shown)
+    ever_shown = _string_list(payload, "ever_shown", shown)
     diary = payload.get("diary")
-    ever_shown = payload.get("ever_shown")
-    if not isinstance(ever_shown, list):
-        ever_shown = shown
-    return (
-        [item for item in known if isinstance(item, str)],
-        [item for item in shown if isinstance(item, str)],
-        [item for item in ever_shown if isinstance(item, str)],
-        diary if isinstance(diary, str) else "",
-    )
+    return known_ids, shown, ever_shown, diary if isinstance(diary, str) else ""
 
 
 def _write_state(
