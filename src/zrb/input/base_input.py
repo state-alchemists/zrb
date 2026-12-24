@@ -99,18 +99,7 @@ class BaseInput(AnyInput):
         if value is None:
             if str_value is None:
                 str_value = self.get_default_str(shared_ctx)
-            try:
-                value = self._parse_str_value(str_value)
-            except (ValueError, TypeError, AttributeError):
-                # Every CLI value is parsed here, so one message names the input.
-                # `TypeError` and `AttributeError` are what a caller that passed a
-                # non-string (a JSON `true`, a number) provokes further down --
-                # `to_boolean` calls `.lower()` -- and they are the same mistake
-                # as a bad string, so they get the same answer.
-                raise ValueError(
-                    f"Invalid value for input '{self.name}': {str_value!r}. "
-                    f"Expected {self._expected_value_description()}."
-                ) from None
+            value = self._parse_cli_value(str_value)
         if self.name in shared_ctx.input:
             raise ValueError(f"Input already defined in the context: {self.name}")
         shared_ctx.input[self.name] = value
@@ -149,6 +138,20 @@ class BaseInput(AnyInput):
         if not isinstance(default_value, str):
             return str(default_value)
         return default_value
+
+    def _parse_cli_value(self, str_value: str) -> Any:
+        try:
+            return self._parse_str_value(str_value)
+        except (ValueError, TypeError, AttributeError):
+            # Every CLI value is parsed here, so one message names the input.
+            # `TypeError` and `AttributeError` are what a caller that passed a
+            # non-string (a JSON `true`, a number) provokes further down --
+            # `to_boolean` calls `.lower()` -- and they are the same mistake
+            # as a bad string, so they get the same answer.
+            raise ValueError(
+                f"Invalid value for input '{self.name}': {str_value!r}. "
+                f"Expected {self._expected_value_description()}."
+            ) from None
 
     def _parse_str_value(self, str_value: str) -> Any:
         """Override to transform the raw string value."""

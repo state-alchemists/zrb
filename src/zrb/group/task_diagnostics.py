@@ -26,6 +26,9 @@ if TYPE_CHECKING:
     from zrb.callback.any_callback import AnyCallback
 
 
+_builtin_task_ids: frozenset[int] = frozenset()
+
+
 class TaskDiagnostic(NamedTuple):
     """One declared task, and why the CLI will not offer it as expected."""
 
@@ -49,9 +52,6 @@ def collect_declared_tasks(
             if isinstance(value, AnyTask):
                 declared.append((origin, symbol, value))
     return declared
-
-
-_builtin_task_ids: frozenset[int] = frozenset()
 
 
 def snapshot_builtin_task_ids(root: AnyGroup) -> None:
@@ -108,39 +108,39 @@ def find_task_diagnostics(
     collisions, replaced_ids = _collisions(root, builtin_ids, declared_by_id)
     diagnostics = list(collisions)
     for origin, symbol, task in declared:
-        # A displaced task is already named by its collision diagnostic.
         if id(task) in reachable or id(task) in replaced_ids:
             continue
-        # A built-in registration, frozen in the snapshot before any init source
-        # ran. `zrb.builtin.llm.deferred` registers the chat stand-in that way,
-        # and a dispatch replaces it with the real task, so an init module that
-        # imported the stand-in holds an object the tree no longer does
-        # (ADR-0031). It was registered by zrb, not declared by the project --
-        # unlike a project's own `LazyTask`, whose id the snapshot never saw.
+        # A built-in registration frozen in the snapshot, such as the chat
+        # stand-in `zrb.builtin.llm.deferred` registers (ADR-0031): a dispatch
+        # swaps it for the real task, so an init module importing the stand-in
+        # holds an object the tree no longer does. zrb registered it, not the
+        # project.
         if id(task) in builtin_ids:
             continue
-        diagnostics.append(
-            TaskDiagnostic(
-                symbol=symbol,
-                origin=origin,
-                task=task,
-                problem="unregistered",
-                detail=(
-                    f"task {task.name!r} (declared as {symbol!r}) is not registered "
-                    f"and no task references it, so "
-                    f"`{CFG.ROOT_GROUP_NAME} {task.name}` cannot reach it. Register "
-                    f"it with cli.add_task(...), or make it an "
-                    f"upstream, fallback, successor, readiness check, or a "
-                    f"trigger's callback."
-                ),
-            )
-        )
+        diagnostics.append(_unregistered_diagnostic(origin, symbol, task))
     return diagnostics
 
 
 def format_diagnostic(diagnostic: TaskDiagnostic) -> str:
     """One warning line, pointing at the source that has to change."""
     return f"{diagnostic.origin}: {diagnostic.detail}"
+
+
+def _unregistered_diagnostic(origin: str, symbol: str, task: AnyTask) -> TaskDiagnostic:
+    return TaskDiagnostic(
+        symbol=symbol,
+        origin=origin,
+        task=task,
+        problem="unregistered",
+        detail=(
+            f"task {task.name!r} (declared as {symbol!r}) is not registered "
+            f"and no task references it, so "
+            f"`{CFG.ROOT_GROUP_NAME} {task.name}` cannot reach it. Register "
+            f"it with cli.add_task(...), or make it an "
+            f"upstream, fallback, successor, readiness check, or a "
+            f"trigger's callback."
+        ),
+    )
 
 
 def _collisions(
@@ -216,17 +216,15 @@ def _describe_task(task: AnyTask, declared_by_id: dict[int, tuple[str, str]]) ->
     return f"{task.name!r} (declared as {symbol!r} in {origin})"
 
 
-def _collect_groups(root: Group) -> Iterator[tuple[str, Group]]:
-    """Every `Group` below *root* with a readable path; other `AnyGroup`s are skipped."""
-    yield from _walk_groups(root, [])
-
-
-def _walk_groups(group: Group, path: list[str]) -> Iterator[tuple[str, Group]]:
+def _collect_groups(
+    group: Group, path: tuple[str, ...] = ()
+) -> Iterator[tuple[str, Group]]:
+    """Every `Group` below *group* with a readable path; other `AnyGroup`s are skipped."""
     label = "the root group" if not path else f"group {' '.join(path)}"
     yield label, group
     for alias, subgroup in group.subgroups.items():
         if isinstance(subgroup, Group):
-            yield from _walk_groups(subgroup, path + [alias])
+            yield from _collect_groups(subgroup, (*path, alias))
 
 
 def _reachable_tasks(root: AnyGroup) -> set[int]:

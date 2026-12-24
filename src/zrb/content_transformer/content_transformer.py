@@ -60,24 +60,9 @@ class ContentTransformer(AnyContentTransformer):
             patterns = [self._match]
         else:
             patterns = self._match
-        for pattern in patterns:
-            if self._match_mode != "glob":
-                try:
-                    if re.fullmatch(pattern, file_path):
-                        return True
-                except re.error:
-                    pass
-            if self._match_mode == "regex":
-                continue
-            if os.sep not in pattern and (
-                os.altsep is None or os.altsep not in pattern
-            ):
-                # No separator: match the basename only.
-                if fnmatch.fnmatch(os.path.basename(file_path), pattern):
-                    return True
-            elif fnmatch.fnmatch(file_path, pattern):
-                return True
-        return False
+        return any(
+            self._is_pattern_matching(pattern, file_path) for pattern in patterns
+        )
 
     def transform_file(self, ctx: AnyContext, file_path: str):
         if callable(self._transform_file):
@@ -90,3 +75,17 @@ class ContentTransformer(AnyContentTransformer):
         for keyword, replacement in transform_map.items():
             content = content.replace(keyword, replacement)
         write_file(file_path, content)
+
+    def _is_pattern_matching(self, pattern: str, file_path: str) -> bool:
+        if self._match_mode != "glob":
+            try:
+                if re.fullmatch(pattern, file_path):
+                    return True
+            except re.error:
+                pass
+        if self._match_mode == "regex":
+            return False
+        if os.sep not in pattern and (os.altsep is None or os.altsep not in pattern):
+            # No separator: match the basename only.
+            return fnmatch.fnmatch(os.path.basename(file_path), pattern)
+        return fnmatch.fnmatch(file_path, pattern)

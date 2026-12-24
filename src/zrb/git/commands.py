@@ -11,6 +11,19 @@ from typing import Any
 from zrb.cmd.command import run_command
 from zrb.git.diff_model import DiffResult
 
+_OCTAL_DIGITS = "01234567"
+_GIT_PATH_ESCAPES = {
+    "a": 0x07,
+    "b": 0x08,
+    "t": 0x09,
+    "n": 0x0A,
+    "v": 0x0B,
+    "f": 0x0C,
+    "r": 0x0D,
+    "\\": 0x5C,
+    '"': 0x22,
+}
+
 
 def ensure_success(exit_code: int) -> None:
     """Raise `RuntimeError` unless a command exited with 0."""
@@ -245,40 +258,31 @@ def _parse_git_path(path: str) -> str:
         return path
     if len(path) < 2 or not path.endswith('"'):
         raise ValueError(f"Invalid Git path: {path}")
-
     escaped = path[1:-1]
     decoded = bytearray()
     index = 0
-    escapes = {
-        "a": 0x07,
-        "b": 0x08,
-        "t": 0x09,
-        "n": 0x0A,
-        "v": 0x0B,
-        "f": 0x0C,
-        "r": 0x0D,
-        "\\": 0x5C,
-        '"': 0x22,
-    }
     while index < len(escaped):
-        char = escaped[index]
-        if char != "\\":
-            decoded.extend(char.encode("utf-8"))
+        if escaped[index] != "\\":
+            decoded.extend(escaped[index].encode("utf-8"))
             index += 1
-            continue
-        index += 1
-        if index >= len(escaped):
-            raise ValueError(f"Invalid Git path: {path}")
-        char = escaped[index]
-        if char in escapes:
-            decoded.append(escapes[char])
-            index += 1
-            continue
-        if char not in "01234567":
-            raise ValueError(f"Invalid Git path: {path}")
-        end = index
-        while end < len(escaped) and end < index + 3 and escaped[end] in "01234567":
-            end += 1
-        decoded.append(int(escaped[index:end], 8))
-        index = end
+        else:
+            index = _decode_git_escape(escaped, index + 1, decoded, path)
     return decoded.decode("utf-8")
+
+
+def _decode_git_escape(escaped: str, index: int, decoded: bytearray, path: str) -> int:
+    """Decode the escape whose first character after the backslash is at *index*
+    into *decoded*, and return the index just past it."""
+    if index >= len(escaped):
+        raise ValueError(f"Invalid Git path: {path}")
+    char = escaped[index]
+    if char in _GIT_PATH_ESCAPES:
+        decoded.append(_GIT_PATH_ESCAPES[char])
+        return index + 1
+    if char not in _OCTAL_DIGITS:
+        raise ValueError(f"Invalid Git path: {path}")
+    end = index
+    while end < len(escaped) and end < index + 3 and escaped[end] in _OCTAL_DIGITS:
+        end += 1
+    decoded.append(int(escaped[index:end], 8))
+    return end

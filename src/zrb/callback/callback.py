@@ -72,17 +72,8 @@ class Callback(AnyCallback):
         self._maybe_publish_session_name_to_parent_session(
             parent_session=parent_session, session=session
         )
-        inputs = get_str_dict_attr(
-            session.shared_ctx,
-            self._input_mapping,
-        )
-        for name, value in inputs.items():
-            session.shared_ctx.input[name] = value
-            session.shared_ctx.input[to_snake_case(name)] = value
-        if self._xcom_mapping is not None:
-            for parent_xcom_name, current_xcom_name in self._xcom_mapping.items():
-                parent_xcom = parent_session.shared_ctx.xcom[parent_xcom_name]
-                session.shared_ctx.xcom[current_xcom_name] = parent_xcom
+        self._set_session_inputs(session)
+        self._link_xcom_to_session(parent_session, session)
         try:
             result = await self._task.async_run(session)
             self._maybe_publish_result_to_parent_session(parent_session, result)
@@ -101,6 +92,21 @@ class Callback(AnyCallback):
             self._maybe_publish_error_to_parent_session(parent_session, e)
             # Not re-raised: that would cancel sibling callbacks in the fan-out.
             CFG.LOGGER.error(f"Callback task '{self._task.name}' failed: {e!r}")
+
+    def _set_session_inputs(self, session: AnySession) -> None:
+        inputs = get_str_dict_attr(session.shared_ctx, self._input_mapping)
+        for name, value in inputs.items():
+            session.shared_ctx.input[name] = value
+            session.shared_ctx.input[to_snake_case(name)] = value
+
+    def _link_xcom_to_session(
+        self, parent_session: AnySession, session: AnySession
+    ) -> None:
+        if self._xcom_mapping is None:
+            return
+        for parent_xcom_name, current_xcom_name in self._xcom_mapping.items():
+            parent_xcom = parent_session.shared_ctx.xcom[parent_xcom_name]
+            session.shared_ctx.xcom[current_xcom_name] = parent_xcom
 
     def _maybe_publish_session_name_to_parent_session(
         self, parent_session: AnySession, session: AnySession

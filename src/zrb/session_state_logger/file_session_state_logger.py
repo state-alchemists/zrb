@@ -25,6 +25,8 @@ if TYPE_CHECKING:
         SessionStateLogList,
     )
 
+_StartedSessions = list[tuple[datetime.datetime, "SessionStateLog"]]
+
 #: The longest an unchanged snapshot may go untouched before its file's mtime is
 #: refreshed. Retention pruning reads that mtime, so a live but idle session
 #: must keep it current — far above 10 Hz, and cut to half the retention window
@@ -35,16 +37,8 @@ HEARTBEAT_SECONDS = 60.0
 #: forgotten session is simply written again on its next snapshot.
 REMEMBERED_SESSIONS = 64
 
-
-@dataclass
-class _Written:
-    """What a logger knows of one session file it wrote: a digest of the
-    content (not the content), when the file was last touched, and whether the
-    timeline entry is made."""
-
-    digest: bytes
-    touched_at: float
-    is_timeline_made: bool = False
+#: Touched when a directory is pruned; its age says when that last happened.
+_PRUNE_MARKER = ".last-pruned"
 
 
 class FileSessionStateLogger(AnySessionStateLogger):
@@ -67,7 +61,7 @@ class FileSessionStateLogger(AnySessionStateLogger):
         # The memory that lets `write` skip an unchanged snapshot, bounded to
         # `REMEMBERED_SESSIONS` so a long-lived server does not grow with every
         # session it has ever logged.
-        self._written: OrderedDict[str, _Written] = OrderedDict()
+        self._written: OrderedDict[str, "_Written"] = OrderedDict()
 
     def get_session_log_dir(self) -> str:
         """The session log directory, calling `session_log_dir` if callable.
@@ -103,17 +97,11 @@ class FileSessionStateLogger(AnySessionStateLogger):
             self._pruned_dirs.add(session_log_dir)
             self._delete_expired(session_log_dir, keep=session_log.name)
         session_file_path = self.get_session_file_path(session_log.name)
-        content = session_log.model_dump_json()
-        written = self._write_session_file(session_file_path, content)
-        start_time = session_log.start_time
-        if start_time == "":
-            return
-        timeline_dir_path = self._get_timeline_dir_path(session_log)
-        timeline_path = os.path.join(timeline_dir_path, session_log.name)
-        if written.is_timeline_made and os.path.exists(timeline_path):
-            return
-        write_file(timeline_path, "")
-        written.is_timeline_made = True
+        written = self._write_session_file(
+            session_file_path, session_log.model_dump_json()
+        )
+        if session_log.start_time != "":
+            self._ensure_timeline_entry(session_log, written)
 
     def heartbeat_seconds(self) -> float:
         """How long an unchanged snapshot may go untouched: `HEARTBEAT_SECONDS`,
@@ -127,37 +115,7 @@ class FileSessionStateLogger(AnySessionStateLogger):
             return HEARTBEAT_SECONDS
         return min(HEARTBEAT_SECONDS, retention / 2)
 
-    def _write_session_file(self, session_file_path: str, content: str) -> _Written:
-        digest = hashlib.blake2b(content.encode("utf-8"), digest_size=16).digest()
-        now = time.monotonic()
-        written = self._written.get(session_file_path)
-        if (
-            written is not None
-            and written.digest == digest
-            and _is_regular_file(session_file_path)
-        ):
-            self._written.move_to_end(session_file_path)
-            if now - written.touched_at >= self.heartbeat_seconds():
-                try:
-                    os.utime(session_file_path)
-                except OSError:
-                    pass  # pruned between the check and the touch
-                written.touched_at = now
-            return written
-        session_dir_path = os.path.dirname(session_file_path)
-        if not os.path.isdir(session_dir_path):
-            os.makedirs(session_dir_path, exist_ok=True)
-        _write_json_atomically(session_file_path, content)
-        is_timeline_made = written.is_timeline_made if written else False
-        written = _Written(digest, now, is_timeline_made)
-        self._written[session_file_path] = written
-        self._written.move_to_end(session_file_path)
-        while len(self._written) > REMEMBERED_SESSIONS:
-            self._written.popitem(last=False)
-        return written
-
     def read(self, session_name: str) -> "SessionStateLog":
-
         session_file_path = self.get_session_file_path(session_name)
         return _state_log_models().SessionStateLog.model_validate_json(
             read_file(session_file_path)
@@ -171,11 +129,30 @@ class FileSessionStateLogger(AnySessionStateLogger):
         page: int = 0,
         limit: int = 10,
     ) -> "SessionStateLogList":
-
-        matching_sessions: list[tuple[datetime.datetime, "SessionStateLog"]] = []
         timeline_dir = os.path.join(self.get_session_log_dir(), "_timeline", *task_path)
         if not os.path.exists(timeline_dir):
             return _state_log_models().SessionStateLogList(total=0, data=[])
+        matching_sessions = self._find_sessions_started_between(
+            timeline_dir, min_start_time, max_start_time
+        )
+        matching_sessions.sort(key=lambda x: x[0], reverse=True)
+        start_index = page * limit
+        paginated_sessions = matching_sessions[start_index : start_index + limit]
+        return _state_log_models().SessionStateLogList(
+            total=len(matching_sessions),
+            data=[session_log for _, session_log in paginated_sessions],
+        )
+
+    def get_session_file_path(self, session_name: str) -> str:
+        return os.path.join(self.get_session_log_dir(), f"{session_name}.json")
+
+    def _find_sessions_started_between(
+        self,
+        timeline_dir: str,
+        min_start_time: datetime.datetime,
+        max_start_time: datetime.datetime,
+    ) -> _StartedSessions:
+        matching_sessions: _StartedSessions = []
         for _, _, files in os.walk(timeline_dir):
             for file_name in files:
                 session_name = os.path.splitext(file_name)[0]
@@ -188,18 +165,19 @@ class FileSessionStateLogger(AnySessionStateLogger):
                     # `ValidationError`. One unreadable entry must not turn the
                     # whole listing into a 500.
                     continue
-                if start_time and min_start_time <= start_time <= max_start_time:
+                if min_start_time <= start_time <= max_start_time:
                     matching_sessions.append((start_time, session_log))
-        matching_sessions.sort(key=lambda x: x[0], reverse=True)
-        total = len(matching_sessions)
-        start_index = page * limit
-        end_index = start_index + limit
-        paginated_sessions = matching_sessions[start_index:end_index]
-        data = [session_log for _, session_log in paginated_sessions]
-        return _state_log_models().SessionStateLogList(total=total, data=data)
+        return matching_sessions
 
-    def get_session_file_path(self, session_name: str) -> str:
-        return os.path.join(self.get_session_log_dir(), f"{session_name}.json")
+    def _ensure_timeline_entry(
+        self, session_log: "SessionStateLog", written: "_Written"
+    ) -> None:
+        timeline_dir_path = self._get_timeline_dir_path(session_log)
+        timeline_path = os.path.join(timeline_dir_path, session_log.name)
+        if written.is_timeline_made and os.path.exists(timeline_path):
+            return
+        write_file(timeline_path, "")
+        written.is_timeline_made = True
 
     def _delete_expired(self, session_log_dir: str, keep: str) -> None:
         """Delete expired logs and their timeline entries, except *keep*.
@@ -259,23 +237,51 @@ class FileSessionStateLogger(AnySessionStateLogger):
             zrb_print(f"Error: Skipping session-log retention: {e}", plain=True)
             return (0, 0)
 
+    def _write_session_file(self, session_file_path: str, content: str) -> "_Written":
+        digest = hashlib.blake2b(content.encode("utf-8"), digest_size=16).digest()
+        now = time.monotonic()
+        written = self._written.get(session_file_path)
+        if (
+            written is not None
+            and written.digest == digest
+            and _is_regular_file(session_file_path)
+        ):
+            self._written.move_to_end(session_file_path)
+            if now - written.touched_at >= self.heartbeat_seconds():
+                try:
+                    os.utime(session_file_path)
+                except OSError:
+                    pass  # pruned between the check and the touch
+                written.touched_at = now
+            return written
+        session_dir_path = os.path.dirname(session_file_path)
+        if not os.path.isdir(session_dir_path):
+            os.makedirs(session_dir_path, exist_ok=True)
+        _write_json_atomically(session_file_path, content)
+        is_timeline_made = written.is_timeline_made if written else False
+        written = _Written(digest, now, is_timeline_made)
+        self._written[session_file_path] = written
+        self._written.move_to_end(session_file_path)
+        while len(self._written) > REMEMBERED_SESSIONS:
+            self._written.popitem(last=False)
+        return written
+
     def _get_timeline_dir_path(self, session_log: "SessionStateLog") -> str:
         start_time = self._get_start_time(session_log)
-        year = start_time.year
-        month = start_time.month
-        day = start_time.day
-        hour = start_time.hour
-        minute = start_time.minute
-        second = start_time.second
-        paths = session_log.path + [
-            f"{year}",
-            f"{month}",
-            f"{day}",
-            f"{hour}",
-            f"{minute}",
-            f"{second}",
+        time_parts = [
+            start_time.year,
+            start_time.month,
+            start_time.day,
+            start_time.hour,
+            start_time.minute,
+            start_time.second,
         ]
-        return os.path.join(self.get_session_log_dir(), "_timeline", *paths)
+        return os.path.join(
+            self.get_session_log_dir(),
+            "_timeline",
+            *session_log.path,
+            *(str(part) for part in time_parts),
+        )
 
     def _get_start_time(self, session_log: "SessionStateLog") -> datetime.datetime:
         return datetime.datetime.strptime(
@@ -283,8 +289,15 @@ class FileSessionStateLogger(AnySessionStateLogger):
         )
 
 
-#: Touched when a directory is pruned; its age says when that last happened.
-_PRUNE_MARKER = ".last-pruned"
+@dataclass
+class _Written:
+    """What a logger knows of one session file it wrote: a digest of the
+    content (not the content), when the file was last touched, and whether the
+    timeline entry is made."""
+
+    digest: bytes
+    touched_at: float
+    is_timeline_made: bool = False
 
 
 def _resolve(value: int | Callable[[], int]) -> int:
