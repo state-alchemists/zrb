@@ -288,14 +288,16 @@ def _fact_score(
     score = 0
     for word in wanted:
         pattern = patterns[word]
-        # The substring test is the cheap pre-check: most terms are not in most
-        # claims at all, and only a term that is gets the pattern that decides
-        # whether it was a whole word.
-        if word in claim and pattern.search(claim):
+        # The pattern is the whole rule, with no substring test in front of it:
+        # the pattern carries the forms the word takes, so `word in claim` would
+        # answer for the word alone and drop a claim saying `merged` for a query
+        # asking about `merging`. That pre-check is cheap and wrong, and wrong
+        # wins — it skipped the very match this rule exists to make.
+        if pattern.search(claim):
             score += CLAIM_TERM
-        if word in tags and pattern.search(tags):
+        if pattern.search(tags):
             score += TAG_TERM
-        if word in body and pattern.search(body):
+        if pattern.search(body):
             score += BODY_TERM
     return score
 
@@ -339,8 +341,8 @@ def _diary_score(
     claim = entry.claim.lower()
     body = entry.body.lower()
     return sum(
-        (CLAIM_TERM if word in claim and patterns[word].search(claim) else 0)
-        + (BODY_TERM if word in body and patterns[word].search(body) else 0)
+        (CLAIM_TERM if patterns[word].search(claim) else 0)
+        + (BODY_TERM if patterns[word].search(body) else 0)
         for word in wanted
     )
 
@@ -362,11 +364,7 @@ def _log_hits(wanted: list[str]) -> list[Hit]:
     for day in _log_days():
         for line in store.log_lines(day):
             folded = line.lower()
-            score = sum(
-                LOG_TERM
-                for word in wanted
-                if word in folded and patterns[word].search(folded)
-            )
+            score = sum(LOG_TERM for word in wanted if patterns[word].search(folded))
             if not score:
                 continue
             hits.append(

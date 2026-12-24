@@ -24,7 +24,7 @@ import os
 from datetime import datetime
 
 from zrb.config.config import CFG
-from zrb.llm.contracts.memory import delta, paths, render, store
+from zrb.llm.contracts.memory import delta, paths, render, store, surface
 from zrb.llm.contracts.memory.model import Fact
 from zrb.llm.contracts.shared.ambient_state import get_session_ownership_key
 from zrb.util.owner_only import makedirs_owner_only, write_text_owner_only
@@ -49,6 +49,11 @@ def render_memory_block(for_lost_context: bool = False) -> str | None:
     what the reader still holds and resets here, `ever_shown` is what it was ever
     given and does not — a claim retired after the compaction still has to be
     said out loud, because the session was answering from it.
+
+    The claims whose line reached the block are recorded as surfaced, under
+    `SOURCE_CORE`. A pinned claim is in front of every turn of every conversation,
+    so leaving it out of the ledger made `/usage` a report on the cue alone while
+    reading as the store's.
     """
     if not is_memory_on():
         return None
@@ -67,7 +72,14 @@ def render_memory_block(for_lost_context: bool = False) -> str | None:
     today_entry = store.load_diary(today_day, include_retired=False)
     core = render.cut_lines(render.render_core(facts, today_day), core_cap)
     recent = _render_recent(today_day, today_entry)
-    _record_block_baseline(facts, core, today_day, today_entry, for_lost_context)
+    core_ids = _record_block_baseline(
+        facts, core, today_day, today_entry, for_lost_context
+    )
+    # What the block put in front of the turn. The cue has written this since the
+    # ledger existed; without the block, a pinned claim is in every prompt of every
+    # conversation and could never be counted as cited, so `/usage` reported one
+    # layer's hit rate as though it were the store's.
+    surface.record_surfaced(core_ids, surface.SOURCE_CORE)
     if not core.strip() and not recent.strip():
         return None
     # The block carries its own address and budget: it tells the model to read
@@ -96,7 +108,11 @@ def render_memory_delta() -> str | None:
         # is not re-emitted on the next turn.
         _write_state(known, shown, plan.diary_key, ever_shown)
         return None
-    _advance_baseline(known, shown, ever_shown, plan)
+    emitted_ids = _advance_baseline(known, shown, ever_shown, plan)
+    # The delta's own claims, recorded the way the cue's are. A claim revised at
+    # turn four is in front of the model; until the ledger knew, the only layer
+    # that ever wrote was the cue, and the store's hit rate was one layer's.
+    surface.record_surfaced(emitted_ids, surface.SOURCE_DELTA)
     return plan.text
 
 
@@ -114,11 +130,14 @@ def _plan_delta(known, ever_shown, diary):
     return delta.plan_delta(facts, known, ever_shown, today_entry, diary)
 
 
-def _advance_baseline(known, shown, ever_shown, plan) -> None:
+def _advance_baseline(known, shown, ever_shown, plan) -> list[str]:
     """Move the baseline on by what this delta said, and no further.
 
     A fact left out by the three-line cap stays unseen and appears on the next
     turn, which is why the emitted ids rather than the planned ones are recorded.
+    The same ids are returned, because they are exactly what this turn's reader
+    was shown and the ledger has to hear it from the list that was written, not
+    from the one that was planned.
     """
     emitted_ids = [render.id_of(key) for key in plan.emitted]
     kept = [
@@ -132,6 +151,7 @@ def _advance_baseline(known, shown, ever_shown, plan) -> None:
         plan.diary_key,
         _extended(ever_shown, plan.forgotten, emitted_ids),
     )
+    return emitted_ids
 
 
 def _extended(claim_ids, forgotten, emitted_ids) -> list[str]:
@@ -217,7 +237,7 @@ def _record_block_baseline(
     today_day: str,
     today_entry,
     for_lost_context: bool,
-) -> None:
+) -> list[str]:
     """Write the state a later delta diffs against.
 
     The baseline is recorded whether or not the block has content. An empty
@@ -240,6 +260,9 @@ def _record_block_baseline(
     leaves none. The delta's `Forget the day` is for a day the model was told
     about; recording a retired one here would announce a forget of a line the
     block had just printed, which contradicts the block beside it.
+
+    The ids whose line reached the block are returned: they are what the caller
+    records as surfaced, and a pinned claim that reached nothing is not.
     """
     rendered = set(core.splitlines())
     core_ids = _get_core_claim_ids(facts, rendered, today_day)
@@ -265,6 +288,7 @@ def _record_block_baseline(
         ever_shown,
         fresh=[],
     )
+    return core_ids
 
 
 def _get_core_claim_ids(

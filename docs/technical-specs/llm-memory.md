@@ -468,7 +468,7 @@ The store can be counted from the outside — active claims, open loops, charact
 
 | Rule | Value | Why |
 |---|---|---|
-| Writer | the hooks, never a tool | nothing for a model to invent, and no round trip to pay for |
+| Writer | the layers that show a claim — the block, the delta, the cue — and never a tool | nothing for a model to invent, and no round trip to pay for |
 | Cited means | the id appears in the reply as a whole id | `umg-config` is not `umg-config-freeze`, and a substring is not a citation |
 | Belongs to | one conversation per line | a word that happens to be an id says nothing about a claim another chat was shown |
 | Eligible | an id this conversation was shown since its own last reply | a claim counted once is not counted again until it is surfaced afresh |
