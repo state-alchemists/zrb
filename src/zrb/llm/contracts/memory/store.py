@@ -14,13 +14,13 @@ document or the new one and never half of either.
 from __future__ import annotations
 
 import os
-import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.memory import paths
+from zrb.llm.contracts.memory.audit_trail import git_commit  # noqa: F401
 from zrb.llm.contracts.memory.model import (
     Diary,
     Fact,
@@ -31,22 +31,9 @@ from zrb.llm.contracts.memory.model import (
     week_error,
     week_span,
 )
-from zrb.llm.contracts.memory.paths import (
-    CORE_FILE,
-    DIARY_DIR,
-    FACTS_DIR,
-    GITIGNORE_FILE,
-    LOG_DIR,
-    WEEK_DIR,
-)
 from zrb.llm.contracts.memory.render import render_core
 from zrb.util.file_lock import hold_file_lock
 from zrb.util.owner_only import makedirs_owner_only, write_text_owner_only
-
-# How long a git call may take before the commit is abandoned. A commit is an
-# audit trail, never a prerequisite: a store on a slow or full disk must still
-# accept a claim.
-_GIT_TIMEOUT_SECONDS = 20
 
 # The handover a first turn reads is the newest one, but only while it is recent:
 # a two-month-old "ask for the DNS credentials" is a thread that ended.
@@ -440,131 +427,6 @@ def write_core(facts: list[Fact] | None = None) -> str:
     if read_document(path) != content:
         write_document(path, content)
     return content
-
-
-# What the audit trail owns. A commit stages *and names* only these, because
-# `LLM_MEMORY_DIR` may point at a directory holding something else — a checkout, a
-# scratch note, a credential — and a store that commits its neighbour's files is a
-# store that leaks them. Naming them at the commit matters as much as staging them:
-# the index is shared with whoever else works in the repository, and a bare commit
-# takes along everything they had staged.
-_MANAGED_PATHS = (CORE_FILE, FACTS_DIR, DIARY_DIR, WEEK_DIR, LOG_DIR, GITIGNORE_FILE)
-
-# Written inside `.git` when *this* store created the repository. A `.git` without
-# it belongs to somebody else, and this store must not add its commits to that
-# history.
-_OWNED_MARKER = os.path.join(".git", "zrb-memory")
-
-
-def git_commit(message: str) -> None:
-    """Commit the store's own files, and only those. Best effort: a failure never
-    fails a write."""
-    if not CFG.LLM_MEMORY_GIT_ENABLED:
-        return
-    root = paths.memory_dir()
-    if _repository_for(root) is None:
-        return
-    managed = [
-        name for name in _MANAGED_PATHS if os.path.exists(os.path.join(root, name))
-    ]
-    if not managed:
-        return
-    if _git(root, "add", "-A", "--", *managed) is None:
-        return
-    staged = _staged_paths(root, managed)
-    if not staged:
-        return
-    _git(
-        root,
-        "-c",
-        "user.name=zrb-memory",
-        "-c",
-        "user.email=zrb-memory@localhost",
-        "commit",
-        "-q",
-        "-m",
-        message,
-        "--",
-        *staged,
-    )
-
-
-def _staged_paths(root: str, managed: list[str]) -> list[str]:
-    """The files this store staged, as names the commit accepts.
-
-    Directories are not paths to git: a `diary` with no entry in it yet matches
-    nothing, and one unmatched name makes git refuse the whole commit — so the
-    list comes from the index instead. `--relative` keeps each name resolvable
-    from the store's directory, which is where the commit runs.
-    """
-    changed = _git(
-        root, "diff", "--cached", "--name-only", "--relative", "--", *managed
-    )
-    if changed is None:
-        return []
-    return [line for line in changed.splitlines() if line]
-
-
-def _repository_for(root: str) -> str | None:
-    """The repository this store commits into, or ``None`` if it has none to use.
-
-    Two of them are ours. The store's own: a directory zrb created and marked,
-    which is what `LLM_MEMORY_DIR` pointing somewhere else leaves behind. And the
-    notes directory, when the store sits inside it and that directory *is* the
-    repository — the default layout, where notes and memory share one history.
-
-    A repository that merely contains the notes directory is not ours. A project
-    checkout with the notes under it, or a dotfiles repository holding `$HOME`,
-    would get memory commits in its history, and its staged work inside them: the
-    notes are a guest there, and a guest does not commit.
-    """
-    if os.path.isdir(os.path.join(root, ".git")):
-        marker = os.path.join(root, _OWNED_MARKER)
-        return root if os.path.isfile(marker) else None
-    if paths.is_store_within_notes():
-        enclosing = _enclosing_repository(root)
-        if enclosing is not None:
-            return enclosing if _is_notes_root(enclosing) else None
-    return _init_owned_repository(root)
-
-
-def _is_notes_root(toplevel: str) -> bool:
-    """Whether *toplevel* is the notes directory itself, not a directory above it."""
-    return os.path.realpath(toplevel) == os.path.realpath(paths.notes_dir())
-
-
-def _enclosing_repository(root: str) -> str | None:
-    """The working tree *root* sits inside, if there is one."""
-    top = _git(root, "rev-parse", "--show-toplevel")
-    if top is None:
-        return None
-    return top.strip() or None
-
-
-def _init_owned_repository(root: str) -> str | None:
-    """Create this store's own repository and mark it as ours: the root, or None."""
-    if _git(root, "init", "-q") is None:
-        return None
-    try:
-        with open(os.path.join(root, _OWNED_MARKER), "w", encoding="utf-8") as f:
-            f.write("this repository is the memory store's audit trail\n")
-    except OSError:
-        return None
-    return root
-
-
-def _git(root: str, *args: str) -> str | None:
-    try:
-        done = subprocess.run(
-            ["git", *args],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            timeout=_GIT_TIMEOUT_SECONDS,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return done.stdout if done.returncode == 0 else None
 
 
 def _as_date(value: str | None) -> date | None:
