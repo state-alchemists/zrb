@@ -161,3 +161,12 @@ async def test_a_tap_that_joined_a_recording_may_stop_it(monkeypatch):
 
     assert reply == "🎤 Stopping..."
     assert not session.is_recording
+
+
+def test_the_recording_command_is_never_held_behind_another_command():
+    """It runs while thinking, which also keeps it out of the one-command
+    guard: a tap's stop sent right behind its start is never refused."""
+    command = _voice(_session())
+
+    assert command.can_run_while_thinking
+    assert command.can_run_from_remote
