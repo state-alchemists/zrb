@@ -41,6 +41,21 @@ if TYPE_CHECKING:
     from zrb.llm.engine.agent.run.typing_aliases import PrintFn, PromptMessage
 
 
+# The least an outage retry waits, so every one spends some of the outage clock.
+_MIN_OUTAGE_WAIT_SECONDS = 1.0
+
+_INVALID_TOOL_NAME_PATTERNS = (
+    re.compile(
+        r"unknown\s+(?:tool|function)(?:\s+name)?[:\s]+['\"`]?([A-Za-z_][A-Za-z0-9_]*)['\"`]?",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"(?:tool|function)\s+['\"`]?([A-Za-z_][A-Za-z0-9_]*)['\"`]?\s+(?:not\s+(?:found|defined)|is\s+(?:not\s+)?invalid)",
+        re.IGNORECASE,
+    ),
+)
+
+
 @dataclass
 class RetryState:
     """Counters and one-shot flags carried across stream-error retries."""
@@ -118,10 +133,6 @@ async def handle_stream_error(
         if outcome is not None:
             return outcome
     return RetryOutcome(should_retry=False)
-
-
-# The least an outage retry waits, so every one spends some of the outage clock.
-_MIN_OUTAGE_WAIT_SECONDS = 1.0
 
 
 async def _retry_unreachable(
@@ -272,33 +283,8 @@ def _retry_with_tool_call_correction(
     if not (is_invalid_tool_call_error(exc) and not state.invalid_tool_retry_done):
         return None
     state.invalid_tool_retry_done = True
-    bad_name = _extract_invalid_tool_name(exc, current_history)
-    if bad_name:
-        lead = (
-            "[SYSTEM] ⛔ STOP. Your last response is BROKEN.\n\n"
-            f"You called: `{bad_name}` — this is NOT a real tool. "
-            "It does not exist in the tool registry.\n"
-        )
-    else:
-        lead = (
-            "[SYSTEM] ⛔ STOP. Your last response is BROKEN — "
-            "you called a tool name that does NOT exist.\n"
-        )
-    corrective = lead + (
-        "\nYou likely glued multiple tool names together (e.g., "
-        "`ReadRead`, `ReadReadRead`, `ActivateSkillRead`, `EditEdit`) "
-        "or invented/abbreviated a name. BOTH are INVALID. Concatenated "
-        "names will ALWAYS be rejected. There is no `ReadRead` in any "
-        "tool registry, anywhere.\n\n"
-        "RULES — non-negotiable:\n"
-        "- ONE tool call per response. ONE name. ONE JSON arguments object.\n"
-        "- To do N actions, send N separate responses. Wait for each result.\n"
-        "- Example: reading 3 files = 3 separate responses, ONE `Read` "
-        "each, NEVER one response with `ReadReadRead`.\n"
-        "- Tool names come from the available list — verbatim, "
-        "case-sensitive. Do NOT invent, abbreviate, modify, or combine.\n\n"
-        "Now: emit exactly ONE valid tool call. Pick the single most "
-        "useful next action."
+    corrective = _create_tool_call_correction(
+        _extract_invalid_tool_name(exc, current_history)
     )
     print_fn("\n[SYSTEM] Invalid tool call detected, asking model to retry...")
     CFG.LOGGER.debug(f"Invalid tool call error: {exc}. Injecting corrective message.")
@@ -403,16 +389,34 @@ def _retry_without_stale_deferred_results(
     return RetryOutcome(should_retry=True, new_history=run_history, clear_results=True)
 
 
-_INVALID_TOOL_NAME_PATTERNS = (
-    re.compile(
-        r"unknown\s+(?:tool|function)(?:\s+name)?[:\s]+['\"`]?([A-Za-z_][A-Za-z0-9_]*)['\"`]?",
-        re.IGNORECASE,
-    ),
-    re.compile(
-        r"(?:tool|function)\s+['\"`]?([A-Za-z_][A-Za-z0-9_]*)['\"`]?\s+(?:not\s+(?:found|defined)|is\s+(?:not\s+)?invalid)",
-        re.IGNORECASE,
-    ),
-)
+def _create_tool_call_correction(bad_name: str | None) -> str:
+    if bad_name:
+        lead = (
+            "[SYSTEM] ⛔ STOP. Your last response is BROKEN.\n\n"
+            f"You called: `{bad_name}` — this is NOT a real tool. "
+            "It does not exist in the tool registry.\n"
+        )
+    else:
+        lead = (
+            "[SYSTEM] ⛔ STOP. Your last response is BROKEN — "
+            "you called a tool name that does NOT exist.\n"
+        )
+    return lead + (
+        "\nYou likely glued multiple tool names together (e.g., "
+        "`ReadRead`, `ReadReadRead`, `ActivateSkillRead`, `EditEdit`) "
+        "or invented/abbreviated a name. BOTH are INVALID. Concatenated "
+        "names will ALWAYS be rejected. There is no `ReadRead` in any "
+        "tool registry, anywhere.\n\n"
+        "RULES — non-negotiable:\n"
+        "- ONE tool call per response. ONE name. ONE JSON arguments object.\n"
+        "- To do N actions, send N separate responses. Wait for each result.\n"
+        "- Example: reading 3 files = 3 separate responses, ONE `Read` "
+        "each, NEVER one response with `ReadReadRead`.\n"
+        "- Tool names come from the available list — verbatim, "
+        "case-sensitive. Do NOT invent, abbreviate, modify, or combine.\n\n"
+        "Now: emit exactly ONE valid tool call. Pick the single most "
+        "useful next action."
+    )
 
 
 def _extract_invalid_tool_name(

@@ -14,6 +14,7 @@ from zrb.config.config import CFG
 
 # pydantic-ai's missing-key wording (names the vendor variable).
 _MISSING_KEY_MESSAGE = re.compile(r"Set the `\w+` environment variable")
+
 # The OpenAI SDK's wording, raised when its client is built before pydantic-ai checks.
 _OPENAI_SDK_MISSING_KEY_MESSAGE = re.compile(r"Missing credentials")
 
@@ -22,7 +23,9 @@ _OPENAI_SDK_MISSING_KEY_MESSAGE = re.compile(r"Missing credentials")
 # malformed request, not a call to a nonexistent tool, and telling the model it
 # invented a tool name would send it chasing the wrong fix.
 _TOOL_WORD = r"(?:tool|function)"
+
 _TOOL_NAME = r"['\"`]?([A-Za-z_][A-Za-z0-9_.-]*)['\"`]?"
+
 _INVALID_TOOL_PATTERNS = (
     re.compile(
         rf"\b(?:unknown|unrecognized|unrecognised)\s+{_TOOL_WORD}"
@@ -57,6 +60,7 @@ _CONTEXT_OVERFLOW_PHRASES = (
     "history too long",
     "messages too long",
 )
+
 _TOKEN_LIMIT_PHRASES = (
     "max tokens",
     "maximum tokens",
@@ -64,7 +68,30 @@ _TOKEN_LIMIT_PHRASES = (
     "too many tokens",
     "too many input tokens",
 )
+
 _REQUEST_CONTEXT_WORDS = ("context", "message", "history", "prompt", "input")
+
+# What a failure says when the provider could not be reached at all, as the
+# socket, the resolver, or a gateway relaying either puts it. A local gateway
+# (ollama) answers 502 with the upstream's own words, so the status alone cannot
+# tell an outage from a provider's bad moment.
+_UNREACHABLE_PHRASES = (
+    "no such host",
+    "name or service not known",
+    "nodename nor servname",
+    "temporary failure in name resolution",
+    "getaddrinfo failed",
+    "connection refused",
+    "connection reset",
+    "network is unreachable",
+    "dial tcp",
+)
+
+# Categories `classify_error_type` returns that no amount of retrying can fix:
+# the credentials, the model name, or the request itself is wrong.
+_PERMANENT_ERROR_TYPES = frozenset(
+    {"authentication_failed", "model_not_found", "invalid_request", "context_length"}
+)
 
 # How much of the provider's message fits inside a retry notice beside the
 # countdown, which is the part a reader is waiting on.
@@ -108,21 +135,6 @@ def get_body_message(e: Exception) -> str:
             if isinstance(message, str) and message:
                 return message
     return str(e)
-
-
-def _get_status_code(e: Exception) -> int | None:
-    """The HTTP status, from the exception itself or from the response it carries.
-
-    pydantic-ai's `ModelHTTPError` keeps the status on the exception; a raw SDK or
-    httpx error keeps it only on `response`. Reading both is what lets the retry
-    decision and the retry notice agree on whether there is a status at all.
-    """
-    status_code = getattr(e, "status_code", None)
-    if isinstance(status_code, int):
-        return status_code
-    response = getattr(e, "response", None)
-    response_status = getattr(response, "status_code", None)
-    return response_status if isinstance(response_status, int) else None
 
 
 def brief_error_message(e: Exception) -> str:
@@ -184,23 +196,6 @@ def is_missing_reasoning_content_error(e: Exception) -> bool:
     return False
 
 
-# What a failure says when the provider could not be reached at all, as the
-# socket, the resolver, or a gateway relaying either puts it. A local gateway
-# (ollama) answers 502 with the upstream's own words, so the status alone cannot
-# tell an outage from a provider's bad moment.
-_UNREACHABLE_PHRASES = (
-    "no such host",
-    "name or service not known",
-    "nodename nor servname",
-    "temporary failure in name resolution",
-    "getaddrinfo failed",
-    "connection refused",
-    "connection reset",
-    "network is unreachable",
-    "dial tcp",
-)
-
-
 def is_provider_unreachable_error(e: BaseException) -> bool:
     """True when the request never reached a provider that could answer it.
 
@@ -245,13 +240,6 @@ def is_retryable_error(e: Exception) -> bool:
         k in msg
         for k in ("rate limit", "rate_limit", "529", "503", "502", "overloaded")
     )
-
-
-# Categories `classify_error_type` returns that no amount of retrying can fix:
-# the credentials, the model name, or the request itself is wrong.
-_PERMANENT_ERROR_TYPES = frozenset(
-    {"authentication_failed", "model_not_found", "invalid_request", "context_length"}
-)
 
 
 def is_permanent_error(e: BaseException) -> bool:
@@ -353,6 +341,21 @@ def add_credential_hint(e: Exception) -> Exception:
     return hinted
 
 
+def _get_status_code(e: Exception) -> int | None:
+    """The HTTP status, from the exception itself or from the response it carries.
+
+    pydantic-ai's `ModelHTTPError` keeps the status on the exception; a raw SDK or
+    httpx error keeps it only on `response`. Reading both is what lets the retry
+    decision and the retry notice agree on whether there is a status at all.
+    """
+    status_code = getattr(e, "status_code", None)
+    if isinstance(status_code, int):
+        return status_code
+    response = getattr(e, "response", None)
+    response_status = getattr(response, "status_code", None)
+    return response_status if isinstance(response_status, int) else None
+
+
 def _typed_model_errors() -> dict[str, type[Exception]]:
     """pydantic-ai's typed model errors, imported on first use.
 
@@ -403,12 +406,8 @@ def _classify_typed_model_error(e: Exception) -> str | None:
 
 def _classify_untyped_error(e: Exception) -> str:
     """The status-code and keyword branches, for an error pydantic-ai did not classify."""
-    status_code = getattr(e, "status_code", None)
-    if status_code is None:
-        response = getattr(e, "response", None)
-        status_code = getattr(response, "status_code", None)
     msg = str(e).lower()
-    token = _token_for_status(e, status_code, msg)
+    token = _token_for_status(e, _get_status_code(e), msg)
     if token is not None:
         return token
     return _token_for_keywords(msg) or "unknown"
