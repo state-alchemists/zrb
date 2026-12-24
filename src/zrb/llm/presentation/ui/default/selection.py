@@ -24,8 +24,6 @@ out of view.
 
 from __future__ import annotations
 
-import textwrap
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from zrb.llm.contracts.util.choice_spec_format import get_option_label
@@ -37,6 +35,11 @@ from zrb.llm.presentation.ui.default.app.docking import (
 )
 from zrb.llm.presentation.ui.default.app.focus import focus_widget, invalidate_app
 from zrb.llm.presentation.ui.default.app.notice import append_notice
+from zrb.llm.presentation.ui.default.selection_panel import (
+    HINT_ROWS,
+    count_choice_rows,
+    render_choice_panel,
+)
 
 if TYPE_CHECKING:
     from prompt_toolkit.formatted_text import StyleAndTextTuples
@@ -45,31 +48,6 @@ if TYPE_CHECKING:
 
     from zrb.llm.presentation.ui.default.confirmation import UIConfirmation
     from zrb.llm.presentation.ui.default.ui import UI
-
-
-FREE_TEXT_LABEL = "✎ Type my own answer…"
-
-# Gutter glyph on a row whose option is the one the model advises.
-RECOMMENDED_MARK = "★"
-
-# What a truncated context ends on.
-ELLIPSIS = "…"
-
-# Rows the key hint takes at the bottom of the panel: a blank line and the hint
-# itself. They stay painted however short the panel gets — the hint carries the
-# ★ legend, and an unexplained marker is worse than a scrolled option.
-HINT_ROWS = 2
-
-
-@dataclass(frozen=True)
-class _Row:
-    """One selectable row: an option, or the synthetic free-text one."""
-
-    index: int
-    label: str
-    description: str = ""
-    recommended: bool = False
-    is_free_text: bool = False
 
 
 class UISelection:
@@ -124,8 +102,6 @@ class UISelection:
         """The choice widget's window (None before `init_selection_state`)."""
         return getattr(self, "_choice_window", None)
 
-    # hooks called by UIConfirmation
-
     def begin_choice(self, spec: dict) -> None:
         self._active_choice = spec
         self._choice_cursor = 0
@@ -137,7 +113,6 @@ class UISelection:
         if panel_row_cap(self._ui) <= 0:
             self._start_unpaintable_choice(spec)
             return
-        # The question is echoed into scrollback with the answer on resolve.
         focus_widget(self._choice_window, "Choice-window")
 
     def fall_back_when_unpaintable(self) -> None:
@@ -158,17 +133,13 @@ class UISelection:
         self._start_unpaintable_choice(self._active_choice)
 
     def end_choice(self) -> None:
-        self._choice_freetext_prefix = None
-        self._choice_freetext_question = ""
-        self._choice_freetext_context = ""
+        self._set_freetext_capture(None)
         if self._active_choice is None:
             return
         self._active_choice = None
         self._choice_cursor = 0
         self._choice_selected = set()
         focus_widget(self._ui.input_field, "Input-field")
-
-    # widget construction
 
     def choice_panel(self) -> "AnyContainer":
         """The framed panel, standing in the input frame's place while it runs.
@@ -198,21 +169,38 @@ class UISelection:
         if spec is None:
             return 0
         frags, _ = self._render_panel(spec)
-        return min(rendered_row_count(frags), panel_row_cap(self._ui))
-
-    # state transitions
+        return self._cap_panel_rows(frags)
 
     def move_choice_cursor(self, delta: int) -> None:
         """Move the selection cursor by `delta`, clamped."""
-        self._move_cursor(delta)
+        if self._active_choice is None:
+            return
+        count = count_choice_rows(self._active_choice)
+        self._choice_cursor = max(0, min(count - 1, self._choice_cursor + delta))
+        self._invalidate()
 
     def toggle_choice_current(self) -> None:
         """Toggle the highlighted option in multi-select."""
-        self._toggle_current()
+        spec = self._active_choice
+        if spec is None or not spec.get("multi_select"):
+            return
+        if self._choice_cursor == self._free_text_row(spec):
+            return
+        if self._choice_cursor in self._choice_selected:
+            self._choice_selected.discard(self._choice_cursor)
+        else:
+            self._choice_selected.add(self._choice_cursor)
+        self._invalidate()
 
     def confirm_choice(self) -> None:
         """Confirm the current selection, resolving the future."""
-        self._confirm_choice()
+        spec = self._active_choice
+        if spec is None:
+            return
+        if self._choice_cursor == self._free_text_row(spec):
+            self._start_free_text_answer(spec)
+        else:
+            self._resolve_choice(spec)
 
     def handle_confirmation(self, event) -> bool:
         """Resolve a pending free-text capture, combining any checked options.
@@ -228,9 +216,7 @@ class UISelection:
         typed = buff.text.strip()
         question = self._choice_freetext_question
         context = self._choice_freetext_context
-        self._choice_freetext_prefix = None
-        self._choice_freetext_question = ""
-        self._choice_freetext_context = ""
+        self._set_freetext_capture(None)
         combined = ", ".join(part for part in (prefix, typed) if part)
         # Clear the typed answer before resolving so the restored draft (stashed
         # when the confirmation activated) is not wiped afterwards.
@@ -239,8 +225,6 @@ class UISelection:
         self._ui.resolve_current(combined, echo=echo)
         return True
 
-    # rendering
-
     def get_choice_text(self) -> "StyleAndTextTuples":
         """The rows the panel paints: at most the cap, scrolled to the cursor."""
         spec = self._active_choice
@@ -248,8 +232,18 @@ class UISelection:
             return []
         frags, cursor_row = self._render_panel(spec)
         return self._row_window.slice(
-            frags, cursor_row, self.panel_rows(), footer=HINT_ROWS
+            frags, cursor_row, self._cap_panel_rows(frags), footer=HINT_ROWS
         )
+
+    def _set_freetext_capture(
+        self, prefix: str | None, question: str = "", context: str = ""
+    ) -> None:
+        self._choice_freetext_prefix = prefix
+        self._choice_freetext_question = question
+        self._choice_freetext_context = context
+
+    def _free_text_row(self, spec: dict) -> int:
+        return count_choice_rows(spec) - 1
 
     def _start_unpaintable_choice(self, spec: dict) -> None:
         """Ask in the transcript, and take the answer as typed free text.
@@ -260,13 +254,11 @@ class UISelection:
         instead of what was typed. What stays is the pending free-text capture
         the synthetic row uses, so the next Enter resolves this as typed text.
         """
-        question = spec.get("question", "")
-        context = spec.get("context", "")
         self._echo_unpaintable_choice(spec)
         self.end_choice()
-        self._choice_freetext_prefix = ""
-        self._choice_freetext_question = question
-        self._choice_freetext_context = context
+        self._set_freetext_capture(
+            "", spec.get("question", ""), spec.get("context", "")
+        )
         self._invalidate()
 
     def _echo_unpaintable_choice(self, spec: dict) -> None:
@@ -291,19 +283,19 @@ class UISelection:
 
         @kb.add("up")
         def _(event):
-            self._move_cursor(-1)
+            self.move_choice_cursor(-1)
 
         @kb.add("down")
         def _(event):
-            self._move_cursor(1)
+            self.move_choice_cursor(1)
 
         @kb.add("space")
         def _(event):
-            self._toggle_current()
+            self.toggle_choice_current()
 
         @kb.add("enter")
         def _(event):
-            self._confirm_choice()
+            self.confirm_choice()
 
         control = FormattedTextControl(
             self.get_choice_text, focusable=True, key_bindings=kb
@@ -317,72 +309,35 @@ class UISelection:
             wrap_lines=True,
         )
 
-    def _row_count(self) -> int:
-        # options + the synthetic free-text row
-        return (
-            len(self._active_choice.get("options", [])) + 1
-            if self._active_choice
-            else 0
+    def _start_free_text_answer(self, spec: dict) -> None:
+        """Close the widget and leave the future pending for the input's next Enter.
+
+        The checked options become the answer's prefix.
+        """
+        checked = sorted(self._choice_selected) if spec.get("multi_select") else []
+        prefix = self._join_labels(spec, checked)
+        self.end_choice()
+        self._set_freetext_capture(
+            prefix, spec.get("question", ""), spec.get("context", "")
         )
-
-    def _free_text_row(self) -> int:
-        return self._row_count() - 1
-
-    def _move_cursor(self, delta: int) -> None:
-        if self._active_choice is None:
-            return
-        count = self._row_count()
-        self._choice_cursor = max(0, min(count - 1, self._choice_cursor + delta))
+        self._append_now("\n  ✎ Type your answer and press Enter:\n")
         self._invalidate()
 
-    def _toggle_current(self) -> None:
-        if self._active_choice is None or not self._active_choice.get("multi_select"):
-            return
-        if self._choice_cursor == self._free_text_row():
-            return
-        if self._choice_cursor in self._choice_selected:
-            self._choice_selected.discard(self._choice_cursor)
-        else:
-            self._choice_selected.add(self._choice_cursor)
-        self._invalidate()
-
-    def _confirm_choice(self) -> None:
-        if self._active_choice is None:
-            return
-        spec = self._active_choice
-        options = spec.get("options", [])
-        question = spec.get("question", "")
-
-        # Free-text row: close the widget and leave the future pending for the
-        # input field's next Enter; checked options become the answer's prefix.
-        if self._choice_cursor == self._free_text_row():
-            prefix = ""
-            if spec.get("multi_select"):
-                checked = sorted(self._choice_selected)
-                prefix = ", ".join(
-                    get_option_label(options[i], i)
-                    for i in checked
-                    if 0 <= i < len(options)
-                )
-            context = spec.get("context", "")
-            self.end_choice()
-            self._choice_freetext_prefix = prefix
-            self._choice_freetext_question = question
-            self._choice_freetext_context = context
-            self._append_now("\n  ✎ Type your answer and press Enter:\n")
-            self._invalidate()
-            return
-
+    def _resolve_choice(self, spec: dict) -> None:
+        indices = [self._choice_cursor]
         if spec.get("multi_select"):
-            indices = sorted(self._choice_selected) or [self._choice_cursor]
-        else:
-            indices = [self._choice_cursor]
-        labels = [
-            get_option_label(options[i], i) for i in indices if 0 <= i < len(options)
-        ]
-        answer = ", ".join(labels)
-        echo = self._answer_echo(question, answer, spec.get("context", ""))
+            indices = sorted(self._choice_selected) or indices
+        answer = self._join_labels(spec, indices)
+        echo = self._answer_echo(
+            spec.get("question", ""), answer, spec.get("context", "")
+        )
         self._ui.resolve_current(answer, echo=echo)
+
+    def _join_labels(self, spec: dict, indices: "list[int]") -> str:
+        options = spec.get("options", [])
+        return ", ".join(
+            get_option_label(options[i], i) for i in indices if 0 <= i < len(options)
+        )
 
     def _answer_echo(self, question: str, answer: str, context: str = "") -> str:
         """Scrollback record left after the widget closes: question + answer.
@@ -394,121 +349,16 @@ class UISelection:
         return f"\n❓ {question}\n{quoted}  ✔ {answer}\n"
 
     def _render_panel(self, spec: dict) -> "tuple[StyleAndTextTuples, int]":
-        """Every row the panel would paint, and the row the cursor sits on."""
-        width = self._wrap_width()
-        body, row_starts = self._body_frags(spec, width)
-        context = self._context_frags(spec, width, body)
-        cursor_row = rendered_row_count(context) + row_starts[self._choice_cursor]
-        return context + body, cursor_row
-
-    def _body_frags(
-        self, spec: dict, width: int
-    ) -> "tuple[StyleAndTextTuples, list[int]]":
-        """The question, the rows and the key hint — everything but the context.
-
-        The second value is the painted row each selectable row starts on, so
-        the visible slice can be kept on the one the cursor is on.
-        """
-        multi = bool(spec.get("multi_select"))
-        idx, total = spec.get("index", 1), spec.get("total", 1)
-        counter = f"  ({idx}/{total})" if total > 1 else ""
-        question = f"{spec.get('question', '')}{counter}"
-        rows = self._rows(spec)
-        frags: StyleAndTextTuples = [
-            ("class:choice.question bold", f" {line}\n")
-            for line in _wrap(question, width - 1)
-        ]
-        painted = len(frags)
-        row_starts: list[int] = []
-        for row in rows:
-            frags.append(("class:choice.option", "\n"))
-            painted += 1
-            row_starts.append(painted)
-            row_frags = self._render_row(row, multi, width)
-            frags += row_frags
-            painted += len(row_frags)
-        hint = (
-            " ↑/↓ move · space toggle · enter confirm · esc cancel"
-            if multi
-            else " ↑/↓ move · enter confirm · esc cancel"
+        return render_choice_panel(
+            spec,
+            width=self._wrap_width(),
+            cursor=self._choice_cursor,
+            selected=self._choice_selected,
+            row_cap=panel_row_cap(self._ui),
         )
-        if any(row.recommended for row in rows):
-            hint += f" · {RECOMMENDED_MARK} recommended"
-        frags.append(("class:choice.hint", f"\n{hint}\n"))
-        return frags, row_starts
 
-    def _context_frags(
-        self, spec: dict, width: int, body: "StyleAndTextTuples"
-    ) -> "StyleAndTextTuples":
-        """The context, above the question, clamped to what the cap leaves over."""
-        context = spec.get("context") or ""
-        lines = _wrap(context, width - 1)
-        if not lines:
-            return []
-        # The cap holds the whole panel — it is docked into the layout, so
-        # its rows come out of the transcript — which makes the context's
-        # budget what the question, the rows and the hint leave over, minus the
-        # blank line that separates the context from the question. On a screen
-        # too short for any of it the options win, and the full context is still
-        # recorded in scrollback with the answer.
-        budget = panel_row_cap(self._ui) - rendered_row_count(body) - 1
-        lines = _clamp_lines(lines, budget, width - 1)
-        if not lines:
-            return []
-        frags: StyleAndTextTuples = [
-            ("class:choice.context", f" {line}\n") for line in lines
-        ]
-        frags.append(("class:choice.context", "\n"))
-        return frags
-
-    def _rows(self, spec: dict) -> "list[_Row]":
-        """Every selectable row: the options, then the synthetic free-text one."""
-        rows = [
-            _Row(
-                index=i,
-                label=get_option_label(opt, i),
-                description=opt.get("description", ""),
-                recommended=bool(opt.get("recommended")),
-            )
-            for i, opt in enumerate(spec.get("options", []))
-        ]
-        rows.append(_Row(self._free_text_row(), FREE_TEXT_LABEL, is_free_text=True))
-        return rows
-
-    def _render_row(self, row: "_Row", multi: bool, width: int) -> "StyleAndTextTuples":
-        """One row: its gutter-marked label, then its description beneath it.
-
-        Paragraph-long descriptions would bury an inline label, so they go
-        beneath it; continuation lines indent to the label's column so a wrap
-        never reads as a new option. The ★ lives in the gutter, so a marked
-        option's label stays the plain label an answer resolves to.
-        """
-        i = row.index
-        is_cursor = i == self._choice_cursor
-        cursor = "❯ " if is_cursor else "  "
-        if row.is_free_text:
-            marker = "  "
-        elif multi:
-            marker = "[x] " if i in self._choice_selected else "[ ] "
-        else:
-            marker = "◉ " if is_cursor else "◯ "
-        star = f"{RECOMMENDED_MARK} " if row.recommended else "  "
-        style = "class:choice.selected" if is_cursor else "class:choice.option"
-        # The highlight covers the description too, as one continuous bar.
-        desc_style = style if is_cursor else "class:choice.desc"
-        gutter = f" {cursor}{marker}{star}"
-        indent = " " * len(gutter)
-        out: StyleAndTextTuples = []
-        for line in _wrap(row.label, width - len(gutter)) or [""]:
-            out.append((style, self._fill(f"{gutter}{line}", width, is_cursor)))
-            gutter = indent
-        for line in _wrap(row.description, width - len(indent)):
-            out.append((desc_style, self._fill(f"{indent}{line}", width, is_cursor)))
-        return out
-
-    def _fill(self, line: str, width: int, is_cursor: bool) -> str:
-        """Pad a highlighted line to full width so the bar has no ragged edge."""
-        return (line.ljust(width) if is_cursor else line) + "\n"
+    def _cap_panel_rows(self, frags: "StyleAndTextTuples") -> int:
+        return min(rendered_row_count(frags), panel_row_cap(self._ui))
 
     def _wrap_width(self) -> int:
         """Usable text width inside the panel.
@@ -518,8 +368,6 @@ class UISelection:
         """
         columns = getattr(self._ui, "output_field_width", None)
         return max(24, (columns or 84) - 4)
-
-    # helpers
 
     def _append_now(self, text: str) -> None:
         """Append to output now, bypassing the confirmation buffer guard.
@@ -531,28 +379,3 @@ class UISelection:
 
     def _invalidate(self) -> None:
         invalidate_app("Choice-widget")
-
-
-def _wrap(text: str, width: int) -> list[str]:
-    """Word-wrap `text` to `width`, or `[]` when there is nothing to wrap."""
-    if not text:
-        return []
-    return textwrap.wrap(text, max(10, width)) or [""]
-
-
-def _clamp_lines(lines: list[str], budget: int, width: int) -> list[str]:
-    """At most *budget* of *lines*, the last one ellipsized when some were cut."""
-    if budget <= 0:
-        return []
-    if len(lines) <= budget:
-        return lines
-    kept = lines[:budget]
-    kept[-1] = _ellipsize(kept[-1], width)
-    return kept
-
-
-def _ellipsize(line: str, width: int) -> str:
-    """*line* ending in an ellipsis, dropping a word rather than overflow."""
-    if len(line) + len(ELLIPSIS) > width:
-        line = line.rsplit(" ", 1)[0] if " " in line.strip() else line[:-1]
-    return f"{line.rstrip()}{ELLIPSIS}"
