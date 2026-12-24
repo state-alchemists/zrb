@@ -2,15 +2,12 @@
 
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from zrb.config.config import CFG
 from zrb.context.any_context import zrb_print
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.config.limiter import llm_limiter as default_llm_limiter
-from zrb.llm.contracts.shared.message import pending_tail_start
-from zrb.llm.contracts.shared.message_text import render_verbatim_messages
 from zrb.llm.contracts.shared.usage_log import (
     CompactionDetail,
     UsageTotals,
@@ -22,6 +19,10 @@ from zrb.llm.engine.summarizer.history_splitter import (
     split_history,
     tail_budgets,
 )
+from zrb.llm.engine.summarizer.history_summarizer.compaction_split import (
+    CompactionSplit,
+    create_compaction_split,
+)
 from zrb.llm.engine.summarizer.history_summarizer.compaction_usage import (
     record_compaction_usage,
 )
@@ -29,7 +30,6 @@ from zrb.llm.engine.summarizer.history_summarizer.history_assembly import (
     assemble_summarized_history,
     clipped_tail,
     create_summary_model_request,
-    create_verbatim_tail_model_request,
     resolve_session_name,
     verbatim_prefix,
     without_prior_summaries,
@@ -49,28 +49,12 @@ from zrb.llm.engine.summarizer.verbatim_archive import (
 from zrb.util.cli.style import stylize_error, stylize_warning
 
 if TYPE_CHECKING:
-
     from pydantic_ai.models import Model
 
     from zrb.llm.contracts.shared.request_snapshot import ForkPoint
     from zrb.llm.contracts.types import ModelMessage
 else:
     ModelMessage = Any
-
-
-@dataclass(frozen=True)
-class _CompactionSplit:
-    """How a compaction divides the history.
-
-    `to_summarize` is replaced by the summary; `to_keep` survives. Of the kept
-    messages, `verbatim_tail_message` is their rendered text and
-    `structured_tail` the trailing part that stays in native message form.
-    """
-
-    to_summarize: "list[ModelMessage]"
-    to_keep: "list[ModelMessage]"
-    verbatim_tail_message: "ModelMessage | None"
-    structured_tail: "list[ModelMessage]"
 
 
 async def summarize_messages(
@@ -143,14 +127,12 @@ async def summarize_history(
     the tool's output rather than the summary of it; it is used only when it
     lines up with `messages`.
 
-    *compaction* is why this ran — the limit it answered and what it saw when it
-    fired — and it rides on the usage line so `/usage` can report it beside the
-    cost.
+    *compaction* is why this ran, and rides on the usage line so `/usage` can
+    report it beside the cost.
 
     The summary continues the conversation's last request when a request
     recorded in this process sent exactly this history, on the summarizer's
-    model: the provider reads the conversation from its cache. Otherwise (a
-    session loaded from disk, a history rewritten since, a `/model` switch) the
+    model: the provider reads the conversation from its cache. Otherwise the
     conversation is quoted as text and summarized in one call at full price. A
     compaction always writes its summary; it never waits for a better turn.
     """
@@ -180,36 +162,16 @@ async def summarize_history(
         )
         if split is None:
             return messages
-        _print_split(messages, split, llm_limiter)
-        archive_path = verbatim_archive_path(session, history_dir)
-        fitted = await create_fitted_summary(
-            fork,
+        return await _replace_with_summary(
             messages,
+            split,
+            fork,
             summarizer_agent,
             llm_limiter,
             conversational_token_threshold,
-            archive_path=archive_path,
-            spent=spent,
-        )
-        if fitted is None:
-            return messages
-        if not fitted.model_text:
-            _warn_empty_summary()
-            return messages
-        replacement = _assemble_replacement(
-            create_summary_model_request(fitted.render()),
-            messages,
-            split,
-            llm_limiter,
-        )
-        return _archive_replaced_messages(
-            replacement,
-            fitted,
-            messages,
-            split,
             verbatim_source,
-            archive_path,
-            llm_limiter,
+            verbatim_archive_path(session, history_dir),
+            spent,
         )
     except Exception as e:
         zrb_print(stylize_error(f"  Error in summarize_history: {e}"), plain=True)
@@ -229,21 +191,19 @@ def find_compaction_fork(
     moved on — a compaction at a turn's start sees the prompt that opened the
     turn, one message past the request — is forked when it still holds that whole
     recorded conversation: a provider matches leading bytes, so everything the
-    request sent is read at cache price and the history that follows it is sent
-    as it stands. A history holding no recorded conversation whole is quoted as
+    request sent is read at cache price and the history that follows is sent as
+    it stands. A history holding no recorded conversation whole is quoted as
     text, because the snapshot would lend it another request's instructions,
     tools and settings.
 
     It can be forked at all when the summarizer runs on *model*, the one the
     request was sent to: a cache belongs to one model.
 
-    Which copy of the history the request sent depends on when its fat results
-    were pruned. A result the last turn produced went out raw, because pruning
-    runs once, at a turn's start: the request matches *verbatim_source*, the
-    history before this compaction's pruning pass. A result pruned at an earlier
-    turn's start went out pruned and is stored that way, so both copies match.
-    *messages*, the pruned copy, is tried second for a caller that has no
-    verbatim source or whose history was pruned before it was stored.
+    A result the last turn produced went out raw, because pruning runs once, at
+    a turn's start, so the request matches *verbatim_source*, the history before
+    this compaction's pruning pass. A result pruned at an earlier turn's start
+    went out pruned and is stored that way, so both copies match. *messages*, the
+    pruned copy, is tried second.
     """
     # lazy: heavy third-party — the snapshot registry loads pydantic-ai, which a
     # module imported at CLI start should not pay for.
@@ -293,6 +253,47 @@ def warn_forced_compaction(command: str, messages: int) -> None:
     )
 
 
+async def _replace_with_summary(
+    messages: "list[ModelMessage]",
+    split: "CompactionSplit",
+    fork: "ForkPoint | None",
+    summarizer_agent: Any,
+    limiter: "LLMLimiter",
+    conversational_token_threshold: int,
+    verbatim_source: "list[ModelMessage] | None",
+    archive_path: str,
+    spent: UsageTotals,
+) -> "list[ModelMessage]":
+    """The history with *split*'s head replaced by a summary, else *messages*."""
+    _print_split(messages, split, limiter)
+    fitted = await create_fitted_summary(
+        fork,
+        messages,
+        summarizer_agent,
+        limiter,
+        conversational_token_threshold,
+        archive_path=archive_path,
+        spent=spent,
+    )
+    if fitted is None:
+        return messages
+    if not fitted.model_text:
+        _warn_empty_summary()
+        return messages
+    replacement = _assemble_replacement(
+        create_summary_model_request(fitted.render()), messages, split, limiter
+    )
+    return _archive_replaced_messages(
+        replacement,
+        fitted,
+        messages,
+        split,
+        verbatim_source,
+        archive_path,
+        limiter,
+    )
+
+
 def _resolve_compaction_limits(
     threshold: int | None, window: int | None, tail_ratio: float | None
 ) -> "tuple[int, int, float]":
@@ -315,7 +316,7 @@ def _split_for_compaction(
     conversational_token_threshold: int,
     tail_budget_ratio: float,
     force: bool,
-) -> "_CompactionSplit | None":
+) -> "CompactionSplit | None":
     """How to divide *messages*, or None when there is nothing to replace."""
     to_summarize, to_keep = split_history(
         messages,
@@ -332,40 +333,7 @@ def _split_for_compaction(
         if not force:
             return None
         to_summarize, to_keep = messages, []
-    return _prepare_kept_tail(messages, to_summarize, to_keep)
-
-
-def _prepare_kept_tail(
-    messages: "list[ModelMessage]",
-    to_summarize: "list[ModelMessage]",
-    to_keep: "list[ModelMessage]",
-) -> "_CompactionSplit":
-    """Widen `to_keep` to cover a pending deferred call, then split what is
-    left into the part rendered to text and the part kept structured.
-
-    A still-unresolved tool call must survive compaction in native message
-    form so pydantic-ai can resume it, whatever the token budget alone would
-    have kept. This wins over `split_history`'s choice.
-    """
-    pending_in_messages = pending_tail_start(messages)
-    if pending_in_messages is not None:
-        keep_start = len(messages) - len(to_keep)
-        if pending_in_messages < keep_start:
-            to_summarize = messages[:pending_in_messages]
-            to_keep = messages[pending_in_messages:]
-    pending_in_kept = pending_tail_start(to_keep)
-    structured_tail = to_keep[pending_in_kept:] if pending_in_kept is not None else []
-    verbatim_part = (
-        to_keep[:pending_in_kept] if pending_in_kept is not None else to_keep
-    )
-    verbatim_tail_message = (
-        create_verbatim_tail_model_request(render_verbatim_messages(verbatim_part))
-        if verbatim_part
-        else None
-    )
-    return _CompactionSplit(
-        to_summarize, to_keep, verbatim_tail_message, structured_tail
-    )
+    return create_compaction_split(messages, to_summarize, to_keep)
 
 
 def _warn_on_empty_kept_tail(
@@ -404,7 +372,7 @@ def _warn_on_empty_kept_tail(
 
 def _print_split(
     messages: "list[ModelMessage]",
-    split: "_CompactionSplit",
+    split: "CompactionSplit",
     limiter: "LLMLimiter",
 ) -> None:
     """The banner: what is replaced, what is read, and what is kept.
@@ -436,7 +404,7 @@ def _warn_empty_summary() -> None:
 def _assemble_replacement(
     summary_message: "ModelMessage",
     messages: "list[ModelMessage]",
-    split: "_CompactionSplit",
+    split: "CompactionSplit",
     limiter: "LLMLimiter",
 ) -> "list[ModelMessage]":
     return assemble_summarized_history(
@@ -453,7 +421,7 @@ def _archive_replaced_messages(
     replacement: "list[ModelMessage]",
     fitted: "FittedSummary",
     messages: "list[ModelMessage]",
-    split: "_CompactionSplit",
+    split: "CompactionSplit",
     verbatim_source: "list[ModelMessage] | None",
     archive_path: str,
     limiter: "LLMLimiter",
@@ -495,7 +463,7 @@ def _archive_replaced_messages(
 def _without_archive_pointer(
     fitted: "FittedSummary",
     messages: "list[ModelMessage]",
-    split: "_CompactionSplit",
+    split: "CompactionSplit",
     limiter: "LLMLimiter",
 ) -> "list[ModelMessage]":
     """The replacement the cap approved, minus the pointer to an unwritten archive.

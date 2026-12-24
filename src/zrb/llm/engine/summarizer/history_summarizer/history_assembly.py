@@ -148,7 +148,7 @@ def clipped_tail(
     """The kept tail's messages whose rendering to text threw part of them away.
 
     The tail is not summarized, but it is not kept as messages either:
-    `_prepare_kept_tail` renders it to one block of text, and the renderer clips
+    `create_compaction_split` renders it to one block of text, and the renderer clips
     every tool result in it to `TAIL_TOOL_OUTPUT_LIMIT` characters. A result
     under `LLM_MESSAGE_SUMMARIZATION_TOKEN_THRESHOLD` is never pruned, so the
     clip would leave no copy of its middle anywhere — the history holds the two

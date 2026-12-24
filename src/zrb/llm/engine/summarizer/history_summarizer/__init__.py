@@ -1,8 +1,9 @@
 """Two-tier history compaction: prune fat results, then summarize the older turns.
 
 The package is split by job: `summary_processor` decides when a compaction
-fires, `summary_flow` runs it, `summary_fitting` keeps the snapshot inside
-its cap, and `history_assembly` rebuilds the history the next turn reads.
+fires, `summary_flow` runs it, `compaction_split` divides the history,
+`summary_fitting` keeps the snapshot inside its cap, and `history_assembly`
+rebuilds the history the next turn reads.
 This module re-exports the names callers import from
 `zrb.llm.engine.summarizer.history_summarizer`.
 """
