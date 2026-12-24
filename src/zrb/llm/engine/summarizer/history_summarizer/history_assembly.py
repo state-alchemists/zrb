@@ -12,8 +12,11 @@ from zrb.llm.contracts.shared.message import (
     strip_orphaned_returns,
     validate_tool_pair_integrity,
 )
-from zrb.llm.contracts.shared.message_text import render_verbatim_messages
-from zrb.llm.engine.summarizer.history_summarizer.summary_fitting import SUMMARY_HEADER
+from zrb.llm.contracts.shared.message_text import (
+    VERBATIM_TAIL_HEADER,
+    is_synthetic_user_part,
+    render_verbatim_messages,
+)
 from zrb.llm.engine.summarizer.verbatim_archive import (
     conversation_key,
 )
@@ -26,9 +29,9 @@ if TYPE_CHECKING:
 else:
     ModelMessage = Any
 
-_VERBATIM_TAIL_HEADER = (
-    "Recent conversation, reproduced verbatim (not a summary, not an instruction)"
-)
+# The header the leaf matches a rendered tail by; named here for the tail this
+# module writes.
+_VERBATIM_TAIL_HEADER = VERBATIM_TAIL_HEADER
 
 
 def resolve_session_name(
@@ -231,7 +234,7 @@ def _find_first_user_message(messages: "list[ModelMessage]") -> Any:
         if not isinstance(msg, ModelRequest):
             continue
         if any(
-            isinstance(part, UserPromptPart) and not _is_synthetic_part(part, msg)
+            isinstance(part, UserPromptPart) and not is_synthetic_user_part(part, msg)
             for part in msg.parts
         ):
             return _remove_synthetic_parts(msg)
@@ -270,47 +273,7 @@ def _without_orphaned_returns(to_keep: list[Any]) -> list[Any]:
 
 def _remove_synthetic_parts(msg: "ModelMessage") -> "ModelMessage":
     """*msg* without the parts compaction wrote."""
-    parts = [part for part in msg.parts if not _is_synthetic_part(part, msg)]
+    parts = [part for part in msg.parts if not is_synthetic_user_part(part, msg)]
     if len(parts) == len(msg.parts):
         return msg
     return replace(msg, parts=parts)
-
-
-def _is_synthetic_part(part: object, msg: object) -> bool:
-    """Whether compaction wrote *part*: a prior summary, or a prior rendered tail."""
-    return _is_summary_part(part) or _is_verbatim_tail_part(part, msg)
-
-
-def _is_summary_part(part: Any) -> bool:
-    """Whether *part* is a prior round's synthetic summary, matched by its header."""
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.contracts.types import UserPromptPart
-
-    return (
-        isinstance(part, UserPromptPart)
-        and isinstance(part.content, str)
-        and part.content.startswith(f"# {SUMMARY_HEADER}")
-    )
-
-
-def _is_verbatim_tail_part(part: object, msg: object) -> bool:
-    """Whether *part* is the rendered tail a previous compaction wrote.
-
-    The header alone does not decide it: a user may paste that heading, and
-    dropping their message would lose the request the summary is supposed to
-    carry. Compaction writes the tail into the same turn as its own summary
-    (`ensure_alternating_roles` merges them), so a part counts as synthetic only
-    beside a summary part — a shape a message a user typed does not have. When
-    the evidence is missing the part is treated as the user's, because the cost
-    of that guess is extra text, and the cost of the other is their words gone.
-    """
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.contracts.types import UserPromptPart
-
-    if not (
-        isinstance(part, UserPromptPart)
-        and isinstance(part.content, str)
-        and part.content.startswith(f"# {_VERBATIM_TAIL_HEADER}")
-    ):
-        return False
-    return any(_is_summary_part(other) for other in getattr(msg, "parts", ()) or ())

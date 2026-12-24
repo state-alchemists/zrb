@@ -9,6 +9,7 @@ from zrb.config.config import CFG
 from zrb.context.any_context import zrb_print
 from zrb.llm.capabilities.prompt.live_context.context import render_carried_context
 from zrb.llm.contracts.config.limiter import LLMLimiter
+from zrb.llm.contracts.shared.message_text import SUMMARY_HEADER
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 from zrb.llm.contracts.shared.usage_log import UsageTotals
 from zrb.llm.engine.agent.run.error_classifier import is_retryable_error
@@ -41,7 +42,6 @@ _MEMORY_OMITTED_NOTE = (
     "and read the store root that a claim's path is relative to."
 )
 
-SUMMARY_HEADER = "SYSTEM: Automated Context Restoration"
 _SUMMARY_TIMESTAMP_PREFIX = "Summarized at: "
 _SUMMARY_END_MARKER = "<!-- end of automated summary -->"
 _STANDALONE_BUDGET_RATIO = 0.9

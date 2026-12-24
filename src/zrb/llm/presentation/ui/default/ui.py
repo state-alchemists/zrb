@@ -24,6 +24,7 @@ from zrb.llm.capabilities.tool_call import (
 from zrb.llm.contracts.config.ui_config import UIConfig
 from zrb.llm.contracts.shared.input_source import KEYBOARD_INPUT, InputProvenance
 from zrb.llm.contracts.ui.any_ui_picker import AnyUIPicker
+from zrb.llm.contracts.shared.message_text import without_synthetic_parts
 from zrb.llm.contracts.util.history_formatter import extract_user_message_texts
 from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand
 from zrb.llm.presentation.ui.any_ui.display import AnyUIDisplay
@@ -171,10 +172,14 @@ class UI(BaseUI, AnyUIDisplay):
 
         Loading a conversation (`/load`, or `--session` at startup) should make
         Up recall its previous user messages, so `PreviousMessageHistory` is
-        seeded here alongside the visual replay `BaseUI` performs.
+        seeded here alongside the visual replay `BaseUI` performs. The turns a
+        compaction wrote are not the user's: seeded as they are, one Up arrow
+        offered a rendered tail as the message to send.
         """
         super().replay_history(messages)
-        self.previous_messages.seed_conversation(extract_user_message_texts(messages))
+        self.previous_messages.seed_conversation(
+            extract_user_message_texts(without_synthetic_parts(messages))
+        )
         self._message_editing.reset_previous_recall()
 
     def record_submitted_message(self, text: str) -> None:

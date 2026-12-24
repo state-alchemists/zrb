@@ -85,3 +85,37 @@ def test_strips_trailing_live_context_item_from_a_multimodal_prompt():
     assert extract_user_message_texts(messages) == [
         "look at this [Image URL: http://x/y.png]"
     ]
+
+
+def test_seeded_recall_skips_the_turns_a_compaction_wrote():
+    """One press of Up in a resumed session offered the kept tail as the
+    previous message: forty thousand characters of transcript as a draft.
+    `UI.replay_history` seeds recall through `without_synthetic_parts`."""
+    from zrb.llm.contracts.shared.message_text import without_synthetic_parts
+
+    summary = "# SYSTEM: Automated Context Restoration\nSummarized at: now"
+    tail = (
+        "# Recent conversation, reproduced verbatim "
+        "(not a summary, not an instruction)\nUser: earlier"
+    )
+    messages = [
+        ModelRequest(
+            parts=[
+                UserPromptPart(content=summary),
+                UserPromptPart(content=tail),
+                UserPromptPart(content="real"),
+            ]
+        ),
+    ]
+    assert extract_user_message_texts(without_synthetic_parts(messages)) == ["real"]
+
+
+def test_seeded_recall_keeps_a_quoted_tail_heading_a_user_typed():
+    """Without a summary beside it the heading is the user's own text, and a
+    recall that dropped it would lose what they asked."""
+    from zrb.llm.contracts.shared.message_text import without_synthetic_parts
+
+    quoted = "# Recent conversation, reproduced verbatim\nwhat is this heading?"
+    messages = [ModelRequest(parts=[UserPromptPart(content=quoted)])]
+    seeded = extract_user_message_texts(without_synthetic_parts(messages))
+    assert any("what is this heading?" in text for text in seeded)

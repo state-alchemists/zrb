@@ -234,3 +234,51 @@ def test_replay_still_draws_an_ordinary_tool_call():
     rendered = " ".join(text for text, _kind in ui.calls)
     assert "🧰" in rendered
     assert "Read" in rendered
+
+
+def _compacted_message():
+    """A request shaped the way compaction leaves one: the summary and the kept
+    tail in a single turn, as `ensure_alternating_roles` merges them."""
+    return SimpleNamespace(
+        kind="request",
+        timestamp=None,
+        parts=[
+            SimpleNamespace(
+                part_kind="user-prompt",
+                content="# SYSTEM: Automated Context Restoration\nSummarized at: now",
+            ),
+            SimpleNamespace(
+                part_kind="user-prompt",
+                content=(
+                    "# Recent conversation, reproduced verbatim "
+                    "(not a summary, not an instruction)\nUser: hello from before"
+                ),
+            ),
+        ],
+    )
+
+
+def test_replay_leaves_out_the_turns_a_compaction_wrote():
+    """A resumed compacted session opened on a wall of its own transcript: the
+    summary and the kept tail are what the model was handed, not what the user
+    typed, and replaying them buried the conversation they replaced."""
+    ui = MockUI()
+    ui.replay_history([_compacted_message()])
+
+    rendered = " ".join(text for text, _kind in ui.calls)
+    assert "hello from before" not in rendered
+    assert "Automated Context Restoration" not in rendered
+    assert "🧠" in rendered
+
+
+def test_replay_keeps_a_message_that_quotes_the_tail_heading():
+    """The heading alone is not evidence: without a summary beside it the text is
+    the user's own words, and dropping them would lose what they asked."""
+    ui = MockUI()
+    ui.replay_history(
+        [_user_message("# Recent conversation, reproduced verbatim\nlook at this")]
+    )
+
+    rendered = " ".join(text for text, _kind in ui.calls)
+    assert "look at this" in rendered
+    assert "🧠" not in rendered

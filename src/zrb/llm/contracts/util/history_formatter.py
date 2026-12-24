@@ -56,7 +56,10 @@ def extract_user_message_texts(messages: "Sequence[ModelMessage]") -> list[str]:
     """Return the user-prompt texts of *messages*, newest first.
 
     Feeds Up-arrow recall for a loaded conversation; only ``user-prompt``
-    parts count.
+    parts count. A caller seeds recall from a conversation a compaction has
+    rewritten, so it passes the messages through `without_synthetic_parts`
+    first: a recall entry holding the kept tail is a forty-thousand-character
+    draft nobody meant to type.
     """
     texts: list[str] = []
     for msg in messages:
