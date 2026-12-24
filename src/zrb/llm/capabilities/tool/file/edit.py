@@ -98,26 +98,13 @@ async def _replace_in_file_locked(
     new_text: str,
     count: int,
 ) -> str:
-    missing = _describe_missing_file(path, abs_path)
-    if missing is not None:
-        return missing
-    unloadable = check_loadable_file(abs_path)
-    if unloadable is not None:
-        return unloadable
-
+    refusal = _describe_missing_file(path, abs_path) or check_loadable_file(abs_path)
+    if refusal is not None:
+        return refusal
     try:
-        # newline="": keep the file's own line endings. Universal-newline
-        # translation would turn a CRLF file into one text of `\n`, and the
-        # write below would then put every one of those lines back as LF — a
-        # one-line edit rewriting the whole file's bytes.
-        with open(abs_path, "r", encoding="utf-8", newline="") as f:
-            content = f.read()
+        content = _read_text_keeping_line_breaks(abs_path)
     except Exception as e:
-        return (
-            f"Error: Cannot read file {path}: {e}. "
-            "[SYSTEM SUGGESTION]: Verify the path and your read permissions, "
-            "then retry."
-        )
+        return _describe_io_failure("read", path, e)
 
     actual_old, old_text, new_text, fuzzy_note = _locate_match(
         content, old_text, new_text
@@ -126,52 +113,26 @@ async def _replace_in_file_locked(
         return _describe_missing_match(content, old_text, path)
 
     new_text, newline_note = _keep_line_break(actual_old, new_text)
-    match_count = content.count(actual_old)
     new_content = content.replace(actual_old, new_text, count)
-
-    if content == new_content:
+    if _is_noop(content, new_content, actual_old, new_text):
         return _describe_noop(path, old_text, new_text, count)
-    if _as_universal_newlines(actual_old) == _as_universal_newlines(new_text):
-        # Already applied, once the line ending is counted the way `Read` shows
-        # it. On Windows `write_text` leaves `\r\n` on disk, so a model's `\n`
-        # never matches byte for byte and the no-op above cannot fire.
-        return _describe_noop(path, old_text, new_text, count)
-
     refused = _describe_unparsable_result(path, abs_path, content, new_content)
     if refused is not None:
         return refused
 
     try:
-        # newline="": write the text as it stands. The default translation
-        # would rewrite `\r\n` in `new_content` — the bytes read above — as
-        # whatever the platform uses.
-        with open(abs_path, "w", encoding="utf-8", newline="") as f:
-            f.write(new_content)
+        _write_text_keeping_line_breaks(abs_path, new_content)
     except Exception as e:
-        return (
-            f"Error: Cannot write file {path}: {e}. "
-            "[SYSTEM SUGGESTION]: Verify the path and your write permissions, "
-            "then retry."
-        )
+        return _describe_io_failure("write", path, e)
     record_observed(abs_path, _as_universal_newlines(new_content))
 
+    match_count = content.count(actual_old)
     replacements = match_count if count < 0 else min(match_count, count)
     return compose_write_result(
         f"Successfully updated {path} ({replacements} replacement(s))"
         f"{fuzzy_note}{newline_note}",
         await format_post_write_diagnostics(abs_path, content),
     )
-
-
-def _as_universal_newlines(content: str) -> str:
-    """*content* with every line ending a `\\n`, as a reader opening it sees it.
-
-    The observation store keys on that form — `check_observed` reads the file
-    with the default translation — while this tool now holds the file's own
-    bytes, `\\r\\n` included. Recording the bytes would make the next Write
-    report a file that changed under it.
-    """
-    return content.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _describe_missing_file(path: str, abs_path: str) -> str | None:
@@ -194,6 +155,30 @@ def _describe_missing_file(path: str, abs_path: str) -> str | None:
         f"Error: File not found: {path}. "
         "[SYSTEM SUGGESTION]: Check the path, or use Write to create the "
         "file if it should not exist yet."
+    )
+
+
+def _read_text_keeping_line_breaks(abs_path: str) -> str:
+    """The file's text with its own line endings.
+
+    `newline=""` skips universal-newline translation, which would turn a CRLF file
+    into one text of `\\n` and make a one-line edit rewrite every line's bytes.
+    """
+    with open(abs_path, "r", encoding="utf-8", newline="") as f:
+        return f.read()
+
+
+def _write_text_keeping_line_breaks(abs_path: str, text: str) -> None:
+    """Write *text* as it stands; the default translation would rewrite its `\\r\\n`."""
+    with open(abs_path, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+
+
+def _describe_io_failure(action: str, path: str, error: Exception) -> str:
+    return (
+        f"Error: Cannot {action} file {path}: {error}. "
+        f"[SYSTEM SUGGESTION]: Verify the path and your {action} permissions, "
+        "then retry."
     )
 
 
@@ -238,92 +223,24 @@ def _locate_match(
     return None, old_text, new_text, ""
 
 
-def _keep_line_break(actual_old: str, new_text: str) -> tuple[str, str]:
-    """Give `new_text` the line breaks `actual_old` uses.
+def _strip_read_line_numbers(text: str) -> str | None:
+    """Undo ``Read``'s ``cat -n`` prefix, or ``None`` unless every line carries it."""
+    lines = text.splitlines(keepends=True)
+    if not lines or not all(_READ_LINE_NUMBER.match(line) for line in lines):
+        return None
+    return _strip_prefix_per_line(text)
 
-    `str.replace` splices text and knows nothing about lines: replacing
-    `"first = 1\\n"` with `"first = 100"` joins two lines into a file that no
-    longer parses. The break is restored and the result says so.
 
-    A replacement arrives with `\\n` whatever the file uses, because that is how
-    `Read` shows every line — the breaks on the inside of it included. So the
-    whole replacement takes the region's ending, not just its last one.
+def _strip_prefix_per_line(text: str) -> str:
+    """Drop ``Read``'s prefix from whichever lines carry it.
+
+    Per-line (not all-or-nothing) for ``new_text``: a rewritten line has no
+    prefix while the copied ones do.
     """
-    if new_text == actual_old or not new_text:
-        return new_text, ""
-    ending = _trailing_line_break(actual_old)
-    if ending is None:
-        return new_text, ""
-    file_ending = _one_line_break(actual_old)
-    if file_ending is None:
-        return _keep_trailing_break(new_text, ending)
-    return _keep_region_line_break(new_text, ending, file_ending)
-
-
-def _keep_region_line_break(
-    new_text: str, ending: str, file_ending: str
-) -> tuple[str, str]:
-    """Give every break in *new_text* the ending the edited region uses.
-
-    A two-line snippet copied from `Read` carries `\\n` inside and at the end,
-    so replacing only the trailing one mixes endings in a CRLF file.
-    """
-    kept = _LINE_BREAK.sub(file_ending, new_text)
-    if _trailing_line_break(new_text) is None:
-        return kept + ending, (
-            " — new_text had no trailing newline; old_text's line break was "
-            "kept, so the line after it is not joined onto the replacement."
-        )
-    if kept == new_text:
-        return new_text, ""
-    return kept, (
-        " — new_text's line breaks took the file's own, so this edit does not "
-        "mix endings."
+    return "".join(
+        _READ_LINE_NUMBER.sub("", line, count=1)
+        for line in text.splitlines(keepends=True)
     )
-
-
-def _keep_trailing_break(new_text: str, ending: str) -> tuple[str, str]:
-    """Put *ending* on the end of *new_text*, leaving its inner breaks alone.
-
-    The edited region uses more than one line ending, so it names no single one
-    to impose on the whole replacement; only the break the splice would eat is
-    restored.
-    """
-    supplied = _trailing_line_break(new_text)
-    if supplied == ending:
-        return new_text, ""
-    if supplied is None:
-        return new_text + ending, (
-            " — new_text had no trailing newline; old_text's line break was "
-            "kept, so the line after it is not joined onto the replacement."
-        )
-    return new_text[: -len(supplied)] + ending, (
-        " — new_text ended in a different line break; the file's own was kept."
-    )
-
-
-def _trailing_line_break(text: str) -> str | None:
-    """The line break ``text`` ends with: CRLF first, then a lone CR, then LF.
-
-    A legacy Mac file's lines end in a bare ``\\r``. `Read` translates that to
-    ``\\n``, so a snippet the model copies carries no break while the file's own
-    text ends in ``\\r`` — restoring an LF there rewrites the file's line ending,
-    and restoring nothing joins the next line onto the replacement.
-    """
-    for ending in ("\r\n", "\r", "\n"):
-        if text.endswith(ending):
-            return ending
-    return None
-
-
-def _one_line_break(text: str) -> str | None:
-    """The one line ending *text* uses throughout, or None when it mixes them.
-
-    A region with a single ending names the file's own, and only that is worth
-    imposing on a replacement. A region that already mixes them names none.
-    """
-    endings = set(_LINE_BREAK.findall(text))
-    return endings.pop() if len(endings) == 1 else None
 
 
 def _describe_missing_match(content: str, old_text: str, path: str) -> str:
@@ -355,6 +272,106 @@ def _describe_missing_match(content: str, old_text: str, path: str) -> str:
     )
 
 
+def _keep_line_break(actual_old: str, new_text: str) -> tuple[str, str]:
+    """Give `new_text` the line breaks `actual_old` uses.
+
+    `str.replace` splices text and knows nothing about lines: replacing
+    `"first = 1\\n"` with `"first = 100"` joins two lines into a file that no
+    longer parses. The break is restored and the result says so.
+
+    A replacement arrives with `\\n` whatever the file uses, because that is how
+    `Read` shows every line — the breaks on the inside of it included. So the
+    whole replacement takes the region's ending, not just its last one.
+    """
+    if new_text == actual_old or not new_text:
+        return new_text, ""
+    ending = _get_trailing_line_break(actual_old)
+    if ending is None:
+        return new_text, ""
+    file_ending = _get_uniform_line_break(actual_old)
+    if file_ending is None:
+        return _keep_trailing_break(new_text, ending)
+    return _keep_region_line_break(new_text, ending, file_ending)
+
+
+def _keep_region_line_break(
+    new_text: str, ending: str, file_ending: str
+) -> tuple[str, str]:
+    """Give every break in *new_text* the ending the edited region uses.
+
+    A two-line snippet copied from `Read` carries `\\n` inside and at the end,
+    so replacing only the trailing one mixes endings in a CRLF file.
+    """
+    kept = _LINE_BREAK.sub(file_ending, new_text)
+    if _get_trailing_line_break(new_text) is None:
+        return kept + ending, (
+            " — new_text had no trailing newline; old_text's line break was "
+            "kept, so the line after it is not joined onto the replacement."
+        )
+    if kept == new_text:
+        return new_text, ""
+    return kept, (
+        " — new_text's line breaks took the file's own, so this edit does not "
+        "mix endings."
+    )
+
+
+def _keep_trailing_break(new_text: str, ending: str) -> tuple[str, str]:
+    """Put *ending* on the end of *new_text*, leaving its inner breaks alone.
+
+    The edited region uses more than one line ending, so it names no single one
+    to impose on the whole replacement; only the break the splice would eat is
+    restored.
+    """
+    supplied = _get_trailing_line_break(new_text)
+    if supplied == ending:
+        return new_text, ""
+    if supplied is None:
+        return new_text + ending, (
+            " — new_text had no trailing newline; old_text's line break was "
+            "kept, so the line after it is not joined onto the replacement."
+        )
+    return new_text[: -len(supplied)] + ending, (
+        " — new_text ended in a different line break; the file's own was kept."
+    )
+
+
+def _get_trailing_line_break(text: str) -> str | None:
+    """The line break ``text`` ends with: CRLF first, then a lone CR, then LF.
+
+    A legacy Mac file's lines end in a bare ``\\r``. `Read` translates that to
+    ``\\n``, so a snippet the model copies carries no break while the file's own
+    text ends in ``\\r`` — restoring an LF there rewrites the file's line ending,
+    and restoring nothing joins the next line onto the replacement.
+    """
+    for ending in ("\r\n", "\r", "\n"):
+        if text.endswith(ending):
+            return ending
+    return None
+
+
+def _get_uniform_line_break(text: str) -> str | None:
+    """The one line ending *text* uses throughout, or None when it mixes them.
+
+    A region with a single ending names the file's own, and only that is worth
+    imposing on a replacement. A region that already mixes them names none.
+    """
+    endings = set(_LINE_BREAK.findall(text))
+    return endings.pop() if len(endings) == 1 else None
+
+
+def _is_noop(content: str, new_content: str, actual_old: str, new_text: str) -> bool:
+    """Whether the edit leaves the file as it is.
+
+    The second test covers an edit already applied once line endings are counted the
+    way `Read` shows them: on Windows `write_text` leaves `\\r\\n` on disk, so a
+    model's `\\n` never matches byte for byte.
+    """
+    if content == new_content:
+        return True
+    return _as_universal_newlines(actual_old) == _as_universal_newlines(new_text)
+
+
 def _describe_noop(path: str, old_text: str, new_text: str, count: int) -> str:
     """Explain which of three causes made a located match change nothing."""
     if old_text == new_text:
@@ -383,6 +400,17 @@ def _describe_noop(path: str, old_text: str, new_text: str, count: int) -> str:
         "returning this. Read the file to confirm its current state, then "
         "move on or edit a different region."
     )
+
+
+def _as_universal_newlines(content: str) -> str:
+    """*content* with every line ending a `\\n`, as a reader opening it sees it.
+
+    The observation store keys on that form — `check_observed` reads the file
+    with the default translation — while this tool holds the file's own
+    bytes, `\\r\\n` included. Recording the bytes would make the next Write
+    report a file that changed under it.
+    """
+    return content.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _describe_unparsable_result(
@@ -418,26 +446,6 @@ def _parse_error(source: str, abs_path: str) -> str | None:
     except SyntaxError as e:
         return f"{type(e).__name__}: line {e.lineno}: {e.msg}"
     return None
-
-
-def _strip_read_line_numbers(text: str) -> str | None:
-    """Undo ``Read``'s ``cat -n`` prefix, or ``None`` unless every line carries it."""
-    lines = text.splitlines(keepends=True)
-    if not lines or not all(_READ_LINE_NUMBER.match(line) for line in lines):
-        return None
-    return _strip_prefix_per_line(text)
-
-
-def _strip_prefix_per_line(text: str) -> str:
-    """Drop ``Read``'s prefix from whichever lines carry it.
-
-    Per-line (not all-or-nothing) for ``new_text``: a rewritten line has no
-    prefix while the copied ones do.
-    """
-    return "".join(
-        _READ_LINE_NUMBER.sub("", line, count=1)
-        for line in text.splitlines(keepends=True)
-    )
 
 
 tag(replace_in_file, Capability.EDIT)

@@ -7,6 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from zrb.llm.capabilities.tool.file import search as search_mod
+from zrb.llm.capabilities.tool.file import search_match as match_mod
 from zrb.llm.capabilities.tool.file.search import (
     MAX_MATCHES_PER_FILE,
     get_file_matches,
@@ -31,7 +32,7 @@ def test_an_oversized_file_is_skipped_unread(tmp_path):
     big = tmp_path / "big.txt"
     big.write_text("needle\n")
 
-    with patch.object(search_mod, "MAX_SEARCH_FILE_BYTES", 3):
+    with patch.object(match_mod, "MAX_SEARCH_FILE_BYTES", 3):
         assert get_file_matches(str(big), re.compile("needle")) == []
 
 
@@ -56,7 +57,7 @@ def test_matching_stops_at_the_per_file_cap(tmp_path):
 
 def test_a_match_far_into_a_very_long_line_is_found(tmp_path):
     minified = tmp_path / "min.js"
-    minified.write_text("x" * (search_mod.MAX_REGEX_LINE_LENGTH * 3 + 10) + "needle\n")
+    minified.write_text("x" * (match_mod.MAX_REGEX_LINE_LENGTH * 3 + 10) + "needle\n")
 
     matches = get_file_matches(str(minified), re.compile("needle"))
 
@@ -64,7 +65,7 @@ def test_a_match_far_into_a_very_long_line_is_found(tmp_path):
 
 
 def test_a_match_across_a_window_edge_of_a_long_line_is_found(tmp_path):
-    window = search_mod.MAX_REGEX_LINE_LENGTH
+    window = match_mod.MAX_REGEX_LINE_LENGTH
     line = "x" * (window - 3) + "needle" + "y" * (window * 2)
     path = tmp_path / "edge.js"
     path.write_text(line + "\n")
@@ -73,7 +74,7 @@ def test_a_match_across_a_window_edge_of_a_long_line_is_found(tmp_path):
 
 
 def test_an_end_anchor_only_matches_at_the_real_end_of_a_long_line(tmp_path):
-    window = search_mod.MAX_REGEX_LINE_LENGTH
+    window = match_mod.MAX_REGEX_LINE_LENGTH
     inner = tmp_path / "inner.js"
     inner.write_text("x" * (window - 6) + "needle" + "y" * (window * 3) + "\n")
     final = tmp_path / "final.js"
@@ -87,7 +88,7 @@ def test_long_line_matching_agrees_with_a_whole_line_search(tmp_path):
     import random
 
     rng = random.Random(3)
-    window = search_mod.MAX_REGEX_LINE_LENGTH
+    window = match_mod.MAX_REGEX_LINE_LENGTH
     pattern = re.compile(r"ab+c")
     for _ in range(40):
         length = rng.randint(window // 2, window * 4)
@@ -158,7 +159,7 @@ def test_a_skipped_binary_file_is_not_reported_as_no_match(tmp_path):
 def test_a_skipped_oversized_file_is_not_reported_as_no_match(tmp_path):
     (tmp_path / "big.txt").write_text("needle\n")
 
-    with _no_ripgrep(), patch.object(search_mod, "MAX_SEARCH_FILE_BYTES", 3):
+    with _no_ripgrep(), patch.object(match_mod, "MAX_SEARCH_FILE_BYTES", 3):
         result = search_files("needle", path=str(tmp_path))
 
     assert "1 file(s) were not searched" in str(result["warning"])
@@ -174,7 +175,7 @@ def test_a_searched_file_with_no_match_carries_no_skip_warning(tmp_path):
 
 
 def test_a_two_thousand_character_match_across_a_window_edge_is_found(tmp_path):
-    window = search_mod.MAX_REGEX_LINE_LENGTH
+    window = match_mod.MAX_REGEX_LINE_LENGTH
     path = tmp_path / "wide.js"
     path.write_text("a" * (window - 300) + "x" * 2000 + "b\n")
 
@@ -182,9 +183,7 @@ def test_a_two_thousand_character_match_across_a_window_edge_is_found(tmp_path):
 
 
 def test_a_file_with_a_window_searched_line_says_so(tmp_path):
-    (tmp_path / "min.js").write_text(
-        "x" * (search_mod.MAX_REGEX_LINE_LENGTH + 5) + "\n"
-    )
+    (tmp_path / "min.js").write_text("x" * (match_mod.MAX_REGEX_LINE_LENGTH + 5) + "\n")
     (tmp_path / "short.txt").write_text("hello\n")
 
     with _no_ripgrep():
@@ -213,7 +212,7 @@ def test_a_nul_byte_past_the_sniffed_head_marks_the_file_binary(tmp_path):
 
 
 def test_a_start_anchored_pattern_reaches_a_match_far_into_a_long_line(tmp_path):
-    window = search_mod.MAX_REGEX_LINE_LENGTH
+    window = match_mod.MAX_REGEX_LINE_LENGTH
     path = tmp_path / "min.js"
     path.write_text("x" * (window * 3) + "needle\n")
 
@@ -222,7 +221,7 @@ def test_a_start_anchored_pattern_reaches_a_match_far_into_a_long_line(tmp_path)
 
 
 def test_a_start_anchor_still_fails_where_the_line_does_not_start_with_it(tmp_path):
-    window = search_mod.MAX_REGEX_LINE_LENGTH
+    window = match_mod.MAX_REGEX_LINE_LENGTH
     path = tmp_path / "min.js"
     path.write_text("x" * (window * 3) + "needle\n")
 
@@ -244,7 +243,7 @@ class _CountingPattern:
 
 def test_a_negated_class_or_escaped_caret_is_still_searched_in_windows(tmp_path):
     path = tmp_path / "min.js"
-    path.write_text("x" * (search_mod.MAX_REGEX_LINE_LENGTH * 3) + "\n")
+    path.write_text("x" * (match_mod.MAX_REGEX_LINE_LENGTH * 3) + "\n")
     for source in (r"[^a-z]+needle", r"a\^b"):
         counted = _CountingPattern(source)
 
@@ -254,7 +253,7 @@ def test_a_negated_class_or_escaped_caret_is_still_searched_in_windows(tmp_path)
 
 def test_a_caret_inside_a_group_still_searches_the_whole_line_once(tmp_path):
     path = tmp_path / "min.js"
-    path.write_text("x" * (search_mod.MAX_REGEX_LINE_LENGTH * 3) + "\n")
+    path.write_text("x" * (match_mod.MAX_REGEX_LINE_LENGTH * 3) + "\n")
     counted = _CountingPattern(r"(?:^|,)needle")
 
     assert get_file_matches(str(path), counted) == []
@@ -264,9 +263,9 @@ def test_a_caret_inside_a_group_still_searches_the_whole_line_once(tmp_path):
 def test_a_file_that_grew_past_the_limit_after_the_check_is_skipped(tmp_path):
     path = tmp_path / "log.txt"
     path.write_text("needle\n" * 40)
-    notes = search_mod.FileScanNotes()
+    notes = match_mod.FileScanNotes()
 
-    with patch.object(search_mod, "MAX_SEARCH_FILE_BYTES", 100):
+    with patch.object(match_mod, "MAX_SEARCH_FILE_BYTES", 100):
         matches = get_file_matches(
             str(path), re.compile("needle"), prechecked=True, notes=notes
         )
@@ -277,8 +276,8 @@ def test_a_file_that_grew_past_the_limit_after_the_check_is_skipped(tmp_path):
 def test_a_file_that_grew_is_counted_as_not_searched(tmp_path):
     (tmp_path / "log.txt").write_text("needle\n" * 40)
 
-    with _no_ripgrep(), patch.object(search_mod, "MAX_SEARCH_FILE_BYTES", 100):
-        with patch.object(search_mod, "_is_searchable_file", return_value=True):
+    with _no_ripgrep(), patch.object(match_mod, "MAX_SEARCH_FILE_BYTES", 100):
+        with patch.object(search_mod, "is_searchable_file", return_value=True):
             result = search_files("needle", path=str(tmp_path))
 
     assert "1 file(s) were not searched" in str(result["warning"])

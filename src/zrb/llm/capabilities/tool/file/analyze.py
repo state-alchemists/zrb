@@ -61,9 +61,13 @@ async def analyze_file(
     if content.startswith("Error:"):
         return content
 
-    token_threshold = CFG.LLM_FILE_ANALYSIS_TOKEN_THRESHOLD
-    char_limit = token_threshold * 4
+    return await _run_file_extractor(abs_path, query, content, media_type)
 
+
+async def _run_file_extractor(
+    abs_path: str, query: str, content: str, media_type: str | None
+) -> str:
+    char_limit = CFG.LLM_FILE_ANALYSIS_TOKEN_THRESHOLD * 4
     clipped_content = _clip_numbered(content, char_limit)
 
     # A PDF's line breaks come from extraction, not the document, so Read hands
@@ -72,19 +76,12 @@ async def analyze_file(
     content_label = (
         "PDF text (unnumbered)" if media_type == "application/pdf" else "File Content"
     )
-
-    system_prompt = get_prompt("file_extractor")
-
     agent = create_agent(
         model=resolve_configured_model(),
-        system_prompt=system_prompt,
-        tools=[
-            read_file,
-            search_files,
-        ],
+        system_prompt=get_prompt("file_extractor"),
+        tools=[read_file, search_files],
         resolve_model=False,
     )
-
     user_message = f"""
     Instruction: {query}
     File Path: {abs_path}
@@ -93,7 +90,6 @@ async def analyze_file(
     {clipped_content}
     ```
     """
-
     # The extraction is its own run, not part of the turn that asked for it:
     # tagged so `/usage` bills it to this tool instead of to the conversation.
     with usage_component(COMPONENT_ANALYZE_FILE):
@@ -103,7 +99,6 @@ async def analyze_file(
             message_history=[],
             limiter=get_run_llm_limiter(),
         )
-
     return str(result)
 
 

@@ -126,22 +126,6 @@ def optional_purpose(fn: _Tool) -> _Tool:
     return cast(_Tool, wrapped)
 
 
-def _find_relaxed_purpose_index(others: list[inspect.Parameter]) -> int:
-    """Where an optional ``purpose`` may sit among *others* without breaking the signature.
-
-    A parameter with a default may not precede one without it, and nothing may
-    follow `**kwargs`. The phrase is narration, so its position in the call
-    does not matter, only that a call may leave it out.
-    """
-    for index, parameter in enumerate(others):
-        if (
-            parameter.kind is inspect.Parameter.VAR_KEYWORD
-            or parameter.default is not inspect.Parameter.empty
-        ):
-            return index
-    return len(others)
-
-
 def has_purpose(fn: Callable[..., object]) -> bool:
     """Whether a function already has a ``purpose`` parameter of its own."""
     try:
@@ -177,3 +161,19 @@ def add_optional_purpose(signature: inspect.Signature) -> inspect.Signature:
         len(existing),
     )
     return signature.replace(parameters=[*existing[:at], parameter, *existing[at:]])
+
+
+def _find_relaxed_purpose_index(others: list[inspect.Parameter]) -> int:
+    """Where an optional ``purpose`` may sit among *others* without breaking the signature.
+
+    A parameter with a default may not precede one without it, and nothing may
+    follow `**kwargs`. The phrase is narration, so its position in the call
+    does not matter, only that a call may leave it out.
+    """
+    for index, parameter in enumerate(others):
+        if (
+            parameter.kind is inspect.Parameter.VAR_KEYWORD
+            or parameter.default is not inspect.Parameter.empty
+        ):
+            return index
+    return len(others)
