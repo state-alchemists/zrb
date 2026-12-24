@@ -54,6 +54,9 @@ ${LLM_MEMORY_DIR}                 default: ${LLM_NOTES_DIR}/memory-v1 — ~/.zrb
 │   └── 2026-W45.md               one note per ISO week, first person
 ├── log/
 │   └── 2026-11-03.md             append-only, one file per day
+├── .state/                       per-conversation bookkeeping (gitignored)
+│   ├── a1b2c3d4e5f60718.json     what this conversation has been shown
+│   └── surface.jsonl             what was put in front of a turn, and what came back
 ├── .lock                         serialises write transactions (gitignored)
 └── .git/                         one commit per write
 ```
@@ -79,6 +82,7 @@ Events → days → weeks → beliefs → essentials: minutes, hours, a week, in
 | `week/*.md` | recent block, human | the `memory-week` hook, human |
 | `log/*.md` | recent block, search, human | the log hooks (append), human |
 | `core.md` | injection, human dashboard | renderer only |
+| `.state/*` | recall, renderer, `/usage` | the hooks that show a claim and mark it cited |
 | Persona (`{LLM_PROMPT_DIR}/persona.md`) | system prompt, slot 1 | **human only** — outside this tree |
 
 The persona is not in the memory directory on purpose: it is a prompt section, it survives a profile switch, and nothing in this system can reach it. Identity proposals arrive as facts tagged `identity-proposal` and a human merges them.
@@ -415,10 +419,12 @@ staging-ssh-port — Staging SSH is on port 2222.  [facts/staging-ssh-port.md] (
 | Budget | 600 characters, whole lines only | a path cut in half cannot be opened |
 | Shortest cue | 2 significant terms | "continue" and "yes" name nothing |
 | Match | a term in `id`, `claim` or `tags` | a body-only match is a mention, not a subject |
-| Skip | any id in the session's `shown` list | the block, the delta and an earlier recall write it |
+| Skip | any id in this conversation's `shown` list | the block, the delta and an earlier recall write it |
 | Off | `LLM_MEMORY_ENABLED` | the same switch as every other memory layer |
 
 A recalled claim that is retired afterwards earns its "Forget this claim" line, because the model has had it. A claim whose text reads as an instruction is withheld exactly as in a search result.
+
+**Two lists, not one.** `shown` is what the reader still holds, and a compaction empties it: the claims the summary replaced are no longer in front of the model, so the cue may offer them again. `ever_shown` is what the conversation was ever given, and it survives the compaction. The two are kept apart because clearing everything would also free the claims retired after a compaction, and those owe the model a "Forget this claim" line — the guarantee is that anything retired was shown to someone, not that it was shown most recently.
 
 ---
 
@@ -443,6 +449,34 @@ week_material(week):
 | Off | `LLM_MEMORY_ENABLED` or `LLM_MEMORY_REVIEWER_ENABLED` | both spend a model call on memory's behalf |
 
 Two things a week note is not. It is not a summary of the log — the days are already that, and the log holds the detail those days left out. And it is not searchable: `SearchMemory` has no `week` scope, so the note reaches a session through the block, and a human through the file.
+
+---
+
+### 4.8 What was surfaced, and what came back
+
+The store can be counted from the outside — active claims, open loops, characters of core — and none of those numbers says whether any of it worked. A claim that saved a turn and a claim that was never read look identical from the files. `surface.jsonl` is the missing half, and it records two events rather than one:
+
+```
+{"at": "2026-12-24T15:22:04+07:00", "source": "recall", "ids": ["staging-ssh-port"]}
+{"at": "2026-12-24T15:22:31+07:00", "cited": ["staging-ssh-port"]}
+```
+
+- **surfaced** — a layer put these ids in front of the model. `source` names the layer (`core`, `delta`, `recall`), because a claim the block shows every turn and a claim a cue found once are not the same evidence.
+- **cited** — a reply then named one back.
+
+| Rule | Value | Why |
+|---|---|---|
+| Writer | the hooks, never a tool | nothing for a model to invent, and no round trip to pay for |
+| Cited means | the id appears in the reply as a whole id | `umg-config` is not `umg-config-freeze`, and a substring is not a citation |
+| Eligible | an id this store surfaced and has not yet counted | a slug-like word in a reply proves nothing about the store |
+| Cap | 4000 lines, then halved keeping the newer half | months of turns; the oldest lines are the ones no window reads |
+| Torn line | skipped by the reader, not repaired | a lock on every turn would cost more than the measurement is worth |
+| Off | `LLM_MEMORY_ENABLED` | the same switch as every other memory layer |
+| Read by | `/usage`, as one line | `recalled 12 surfaced · 4 cited (33%)` |
+
+**`cited` is a floor of `used`, not a measure of it.** A claim can steer a turn without being named, and a claim that is named can be disagreed with. Catching the first would take a second model call on every turn; the ledger states the limit rather than hiding it. What the pair is good for is the sweep: a claim surfaced fifty times and named never is a candidate to rewrite or retire, and that verdict needs two numbers, not one.
+
+The ledger is bookkeeping about a conversation, not a claim about the world. It sits in `.state/`, which git ignores, and it is deliberately not in `log/`: a log line is evidence about the day, and a count of what the model was shown is not.
 
 ## 5. Writing
 

@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from zrb.config.config import CFG
-from zrb.llm.contracts.memory import render, store
+from zrb.llm.contracts.memory import render, store, surface
 from zrb.llm.contracts.memory.model import KIND_FACT, KIND_LOOP
 from zrb.llm.contracts.shared.usage_log import UsageRecord
 
@@ -93,7 +93,26 @@ def _get_state_lines(state: MemorySnapshot) -> list[str]:
     """What is on disk now; absent when the store holds nothing at all."""
     if not (state.active or state.retired or state.diary_days):
         return []
-    return [_format_core_line(state), _format_store_line(state)]
+    lines = [_format_core_line(state), _format_store_line(state)]
+    surfaced = _format_surface_line()
+    return lines + ([surfaced] if surfaced else [])
+
+
+def _format_surface_line() -> str:
+    """What the cue surfaced lately, and how much of it a reply named back.
+
+    Only the cue is counted, not the core: a block line is re-shown at every
+    compaction, and counting it would drown the number this exists to produce.
+    An empty ledger has no line, the way the section omits what it cannot know.
+    """
+    summary = surface.summarize()
+    if not summary.surfaced:
+        return ""
+    return _format_line(
+        "recalled",
+        f"{summary.surfaced} surfaced",
+        f"{summary.cited} cited ({summary.share:.0%})",
+    )
 
 
 def _format_core_line(state: MemorySnapshot) -> str:

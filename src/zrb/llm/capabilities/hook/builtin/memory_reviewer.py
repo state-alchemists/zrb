@@ -37,7 +37,7 @@ from zrb.llm.capabilities.hook.contracts.types import (
 from zrb.llm.capabilities.sandbox.policy import resolved_writable_roots
 from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
-from zrb.llm.contracts.memory import store
+from zrb.llm.contracts.memory import store, surface
 from zrb.llm.contracts.memory.model import injection_reason
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 from zrb.llm.contracts.util.spoken import split_spoken
@@ -209,6 +209,7 @@ def create_completed_log_hook() -> "HookCallable":
     async def completed_log(context: "HookContext") -> "HookResult":
         # Off the loop: a lock wait or a slow git commit must not stall the turn
         # that just finished.
+        await asyncio.to_thread(_record_turn_surface, context)
         await asyncio.to_thread(_append_event_line, context)
         return HookResult()
 
@@ -235,6 +236,17 @@ def _create_inert_agent_config() -> AgentHookConfig:
         model=resolve_configured_small_model(),
         auto_approve=True,
     )
+
+
+def _record_turn_surface(context: "HookContext") -> None:
+    """Mark the surfaced claims this turn's reply named back.
+
+    Deterministic and free: the ledger knows what this conversation was shown,
+    and a reply that names a claim has read it. A claim that steers a turn
+    without being named still counts as uncited, which is the floor `surface`
+    states rather than hides.
+    """
+    surface.record_cited(context.last_assistant_message or "")
 
 
 def _append_event_line(context: "HookContext") -> None:

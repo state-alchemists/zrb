@@ -26,7 +26,7 @@ from zrb.llm.capabilities.prompt.memory_context import (
     shown_claim_ids,
 )
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
-from zrb.llm.contracts.memory import search
+from zrb.llm.contracts.memory import search, surface
 
 if TYPE_CHECKING:
     from zrb.llm.capabilities.hook.contracts.interface import HookCallable, HookContext
@@ -126,7 +126,11 @@ def recall_text(prompt: str) -> str:
         return ""
     # Recorded before the turn runs, so this session and the next both treat the
     # claim as given.
-    note_claims_shown([hit.id for hit in hits[: len(lines)]])
+    surfaced = [hit.id for hit in hits[: len(lines)]]
+    note_claims_shown(surfaced)
+    # The ledger the measurement reads: what this cue put in front of the turn,
+    # so the reply can be checked for naming it back.
+    surface.record_surfaced(surfaced, surface.SOURCE_RECALL)
     return "\n".join([RECALL_HEADER, search.RESULT_CONTRACT, *lines])
 
 

@@ -1,0 +1,223 @@
+"""What memory was put in front of a turn, and whether the turn reached for it.
+
+The store can be counted from the outside by what it holds, and that number says
+nothing about whether a claim saved a turn or was noise: 3,613 active claims and
+no way to tell a good one from an unread one. This is the missing half — a
+ledger of what was *surfaced*, and a mark on the ones the reply then named.
+
+Two events, both cheap, both append-only:
+
+* **surfaced** — a layer put claim ids in front of the model. `source` says which
+  layer, because a claim shown by the block every turn and a claim recalled once
+  by a cue are not the same evidence.
+* **cited** — a reply named one back. That is the floor of *used*: a claim can
+  steer a turn without being named, and a claim named can be disagreed with. It
+  is still the only signal available without a second model call per turn, and
+  the ratio across thousands of turns is what makes it readable.
+
+The ledger lives in the store's state directory, which git already ignores: it is
+this machine's bookkeeping about a conversation, not a claim about the world.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+
+from zrb.llm.contracts.memory import paths
+from zrb.util.owner_only import makedirs_owner_only
+
+SURFACE_FILE = "surface.jsonl"
+
+# Which layer showed the claim. One word each, because a summary splits on it.
+SOURCE_CORE = "core"
+SOURCE_DELTA = "delta"
+SOURCE_RECALL = "recall"
+
+# Lines kept before the ledger is halved. A turn surfaces at most a handful, so
+# this is months of history; halving rather than dropping one keeps the rewrite
+# rare, and the oldest lines are the ones a recent window no longer reads.
+_MAX_LINES = 4000
+
+# The window a summary reads when the caller names none: long enough to see a
+# claim that was surfaced a fortnight ago and answered nothing.
+DEFAULT_WINDOW_DAYS = 30
+
+# An id in prose stands alone: `umg-config` must not be found inside
+# `umg-config-freeze`, which is a different claim.
+_ID_BEFORE = r"(?<![0-9a-z-])"
+_ID_AFTER = r"(?![0-9a-z-])"
+
+
+@dataclass(frozen=True)
+class SurfaceSummary:
+    """What a window surfaced, and how much of it came back.
+
+    `by_source` counts surfaced ids per layer, so a block that shows the same
+    claims every turn cannot be read as the cue's own doing.
+    """
+
+    surfaced: int
+    cited: int
+    by_source: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def share(self) -> float:
+        """The cited fraction of what was surfaced, or 0.0 when nothing was."""
+        return self.cited / self.surfaced if self.surfaced else 0.0
+
+
+def surface_path() -> str:
+    """The ledger's path: store bookkeeping, so it sits beside the state files."""
+    return os.path.join(paths.memory_dir(), paths.STATE_DIR, SURFACE_FILE)
+
+
+def record_surfaced(
+    claim_ids: "list[str] | tuple[str, ...]",
+    source: str,
+    at: datetime | None = None,
+) -> None:
+    """Append one line saying these ids were put in front of the model.
+
+    Best effort, like every other write on a turn's path: a ledger that cannot be
+    appended is a measurement lost, and failing the turn over it would cost more.
+    """
+    ids = [claim_id for claim_id in dict.fromkeys(claim_ids) if claim_id]
+    if ids:
+        _append({"at": _stamp(at), "source": source, "ids": ids})
+
+
+def record_cited(text: str, at: datetime | None = None) -> None:
+    """Mark the surfaced claims that *text* names back.
+
+    Only ids this store has surfaced and has not yet counted can be cited, so a
+    reply that happens to contain a slug-like word is not evidence of anything.
+    """
+    if not text:
+        return
+    pending = _surfaced_ids() - _cited_ids()
+    cited = sorted(cited_ids(text, pending))
+    if cited:
+        _append({"at": _stamp(at), "cited": cited})
+
+
+def cited_ids(
+    text: str, claim_ids: "set[str] | list[str] | tuple[str, ...]"
+) -> set[str]:
+    """The ids of *claim_ids* that appear in *text* as whole ids."""
+    return {
+        claim_id
+        for claim_id in claim_ids
+        if claim_id
+        and re.search(
+            f"{_ID_BEFORE}{re.escape(claim_id)}{_ID_AFTER}", text, re.IGNORECASE
+        )
+    }
+
+
+def summarize(
+    days: int = DEFAULT_WINDOW_DAYS, today: date | None = None
+) -> SurfaceSummary:
+    """Surfaced and cited counts over the last *days*, and per source."""
+    since = (today or date.today()) - timedelta(days=max(days, 0))
+    surfaced: dict[str, str] = {}
+    cited: set[str] = set()
+    for entry in _read_entries():
+        if not _is_within(entry, since):
+            continue
+        if isinstance(entry.get("cited"), list):
+            cited.update(item for item in entry["cited"] if isinstance(item, str))
+        for claim_id in entry.get("ids") or ():
+            if isinstance(claim_id, str):
+                surfaced.setdefault(claim_id, str(entry.get("source") or ""))
+    by_source: dict[str, int] = {}
+    for source in surfaced.values():
+        by_source[source] = by_source.get(source, 0) + 1
+    return SurfaceSummary(
+        surfaced=len(surfaced),
+        cited=len(cited & set(surfaced)),
+        by_source=by_source,
+    )
+
+
+def _surfaced_ids() -> set[str]:
+    return {
+        claim_id
+        for entry in _read_entries()
+        for claim_id in (entry.get("ids") or ())
+        if isinstance(claim_id, str)
+    }
+
+
+def _cited_ids() -> set[str]:
+    return {
+        claim_id
+        for entry in _read_entries()
+        for claim_id in (entry.get("cited") or ())
+        if isinstance(claim_id, str)
+    }
+
+
+def _is_within(entry: dict, since: date) -> bool:
+    raw = entry.get("at")
+    if not isinstance(raw, str):
+        return False
+    try:
+        return datetime.fromisoformat(raw).date() >= since
+    except ValueError:
+        return False
+
+
+def _stamp(at: datetime | None) -> str:
+    return (at or datetime.now().astimezone()).replace(microsecond=0).isoformat()
+
+
+def _append(entry: dict) -> None:
+    """One JSON line, under the store's own lock-free append rule.
+
+    The ledger is written from a hook thread on every turn and read by `/usage`
+    beside it; a torn line is skipped by the reader rather than repaired, because
+    the alternative is a lock on every turn for a measurement.
+    """
+    path = surface_path()
+    try:
+        makedirs_owner_only(os.path.dirname(path))
+        _trim(path)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except OSError:
+        return
+
+
+def _trim(path: str) -> None:
+    """Halve the ledger when it outgrows the cap, keeping the newer half."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.readlines()
+    except OSError:
+        return
+    if len(lines) < _MAX_LINES:
+        return
+    kept = lines[len(lines) // 2 :]
+    with open(path, "w", encoding="utf-8") as f:
+        f.writelines(kept)
+
+
+def _read_entries() -> "list[dict]":
+    """Every readable line. A half-written one is skipped, not repaired."""
+    entries: list[dict] = []
+    try:
+        with open(surface_path(), encoding="utf-8") as f:
+            for line in f:
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(entry, dict):
+                    entries.append(entry)
+    except OSError:
+        return []
+    return entries
