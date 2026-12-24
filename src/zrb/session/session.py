@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import itertools
-import json
 from collections.abc import Coroutine, Iterator
 from typing import TYPE_CHECKING, Any
 
@@ -17,13 +16,15 @@ from zrb.context.any_shared_context import AnySharedContext
 from zrb.context.context import AnyContext, Context
 from zrb.group.any_group import AnyGroup
 from zrb.session.any_session import AnySession
+from zrb.session.state_log import (
+    create_task_status_logs,
+    sanitize_input,
+    state_log_models,
+)
 from zrb.session_state_logger.any_session_state_logger import AnySessionStateLogger
 
 if TYPE_CHECKING:
-    from zrb.session_state_log.session_state_log import (
-        SessionStateLog,
-        TaskStatusStateLog,
-    )
+    from zrb.session_state_log.session_state_log import SessionStateLog
     from zrb.task.any_task import AnyTask
 
 from zrb.session_state_logger.session_state_logger_factory import session_state_logger
@@ -43,8 +44,6 @@ from zrb.util.cli.style import (
     remove_style,
 )
 from zrb.util.run import cancel_and_settle, gather_isolated, has_failed
-from zrb.util.secret import SECRET_MASK
-from zrb.util.string.conversion import to_snake_case
 from zrb.util.string.name import get_random_name
 from zrb.xcom.xcom import Xcom
 
@@ -173,11 +172,11 @@ class Session(AnySession):
 
     def as_state_log(self) -> "SessionStateLog":
         """Snapshot this session as a serializable log (polled by the web UI, persisted by the state logger)."""
-        task_status_log, log_start_time = self._create_task_status_log()
-        sanitized_input = self._sanitize_input()
+        task_status_log, log_start_time = create_task_status_logs(self._task_status)
+        sanitized_input = sanitize_input(self.shared_ctx.input, self._task_status)
         final_result = self.final_result
 
-        return _state_log_models().SessionStateLog(
+        return state_log_models().SessionStateLog(
             name=self.name,
             start_time=log_start_time,
             main_task_name="" if self._main_task is None else self._main_task.name,
@@ -341,67 +340,6 @@ class Session(AnySession):
         unneeded = self._unneeded_from.get(predecessor)
         return unneeded is None or task not in unneeded
 
-    def _create_task_status_log(
-        self,
-    ) -> tuple[dict[str, "TaskStatusStateLog"], str]:
-        """Flatten every task's status history and find the earliest timestamp."""
-        task_status_log: dict[str, TaskStatusStateLog] = {}
-        log_start_time = ""
-        for task, task_status in self._task_status.items():
-            history_log = [
-                _state_log_models().TaskStatusHistoryStateLog(
-                    status=status,
-                    time=status_at.strftime("%Y-%m-%d %H:%M:%S.%f"),
-                )
-                for status, status_at in task_status.history
-            ]
-            if len(history_log) > 0 and (
-                log_start_time == "" or history_log[0].time < log_start_time
-            ):
-                log_start_time = history_log[0].time
-            task_status_log[task.name] = _state_log_models().TaskStatusStateLog(
-                is_started=task_status.is_started,
-                is_ready=task_status.is_ready,
-                is_completed=task_status.is_completed,
-                is_skipped=task_status.is_skipped,
-                is_failed=task_status.is_failed,
-                is_permanently_failed=task_status.is_permanently_failed,
-                is_terminated=task_status.is_terminated,
-                history=history_log,
-            )
-        return task_status_log, log_start_time
-
-    def _sanitize_input(self) -> dict[str, Any]:
-        """Mask secret input values and stringify non-JSON-serializable ones."""
-        secret_names = self._get_secret_input_names()
-        sanitized_input: dict[str, Any] = {}
-        for key, value in self.shared_ctx.input.items():
-            if key in secret_names:
-                sanitized_input[key] = SECRET_MASK
-                continue
-            try:
-                json.dumps(value)
-                sanitized_input[key] = value
-            except (TypeError, OverflowError):
-                sanitized_input[key] = str(value)
-        return sanitized_input
-
-    def _get_secret_input_names(self) -> set[str]:
-        """Collect names of secret inputs declared by every registered task.
-
-        `BaseInput.update_shared_context` also stores a hyphenated input under
-        its snake_case alias, so masking only the declared name would persist
-        the value under the alias.
-        """
-        secret_names: set[str] = set()
-        for task in self._task_status:
-            for task_input in task.inputs:
-                if not task_input.is_secret:
-                    continue
-                secret_names.add(task_input.name)
-                secret_names.add(to_snake_case(task_input.name))
-        return secret_names
-
     @staticmethod
     def _as_task(
         coro: Coroutine[Any, Any, Any] | asyncio.Task[Any],
@@ -504,10 +442,3 @@ def _has_stopped(coro: asyncio.Task[object]) -> bool:
     being stopped, and the wait stops with it.
     """
     return has_failed(coro) or coro.cancelled()
-
-
-def _state_log_models():
-    # lazy: transitively heavy -- session_state_log declares pydantic models.
-    from zrb.session_state_log import session_state_log
-
-    return session_state_log
