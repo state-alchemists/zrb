@@ -15,6 +15,7 @@ from zrb.llm.contracts.util.history_formatter import (
 from zrb.llm.contracts.util.live_context_block import split_live_context
 from zrb.llm.contracts.util.spoken import shown_text
 from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME, render_output_call
+from zrb.llm.contracts.util.synthetic_part import is_synthetic_user_part
 from zrb.llm.presentation.ui.base.user_echo import echo_user_message
 
 if TYPE_CHECKING:
@@ -32,16 +33,34 @@ class BaseUIReplay:
         if not messages:
             return
         pending_tool_calls: dict[str, str] = {}
+        announced_synthetic = False
         for msg in messages:
             kind = getattr(msg, "kind", None)
             timestamp = format_timestamp(getattr(msg, "timestamp", None))
             ts_display = f"{timestamp} " if timestamp else ""
             parts = getattr(msg, "parts", []) or []
             if kind == "request":
+                parts, hidden = self._without_synthetic_parts(msg, parts)
+                if hidden and not announced_synthetic:
+                    self._base_ui.append_to_output(
+                        "\n  🧠 Earlier turns were summarized to fit the window.\n",
+                        kind="thinking",
+                    )
+                    announced_synthetic = True
                 self._replay_request_parts(parts, ts_display, pending_tool_calls)
             elif kind == "response":
                 self._base_ui.append_to_output(f"\n🤖 {ts_display}>>\n")
                 self._replay_response_parts(parts, pending_tool_calls)
+
+    def _without_synthetic_parts(self, msg: object, parts: list) -> tuple[list, bool]:
+        """*parts* without the turns a compaction wrote, and whether any went.
+
+        A summary and the kept tail are what the model was handed, not what the
+        user typed. Replaying them prints the handover as though the person had
+        pasted it — on a compacted session, most of the transcript.
+        """
+        kept = [part for part in parts if not is_synthetic_user_part(part, msg)]
+        return kept, len(kept) != len(parts)
 
     def _replay_request_parts(
         self,

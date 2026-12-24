@@ -17,6 +17,7 @@ from zrb.llm.contracts.util.history_text import (  # noqa: F401 -- re-exported
     truncate,
 )
 from zrb.llm.contracts.util.live_context_block import split_live_context
+from zrb.llm.contracts.util.synthetic_part import without_synthetic_parts
 
 if TYPE_CHECKING:
     from zrb.llm.contracts.types import ModelMessage
@@ -56,10 +57,15 @@ def extract_user_message_texts(messages: "Sequence[ModelMessage]") -> list[str]:
     """Return the user-prompt texts of *messages*, newest first.
 
     Feeds Up-arrow recall for a loaded conversation; only ``user-prompt``
-    parts count.
+    parts count. The conversation may have been rewritten by a compaction, so
+    the turns it wrote are dropped first: a recall entry holding the kept tail
+    is a forty-thousand-character draft nobody meant to type, and one holding
+    the summary is a wall of handover offered as the next message. The caller
+    seeds recall and nothing else, which is why the rule lives here rather than
+    in each of them.
     """
     texts: list[str] = []
-    for msg in messages:
+    for msg in without_synthetic_parts(messages):
         if getattr(msg, "kind", None) != "request":
             continue
         for part in getattr(msg, "parts", []) or []:

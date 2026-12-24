@@ -95,11 +95,14 @@ class UIDisplayDefaults:
         """The streamed copy stays as it is."""
 
     def replay_history(self, messages: "list[ModelMessage]") -> None:
-        """Write the resumed conversation as plain text."""
+        """Write the resumed conversation as plain text, without compaction's
+        own turns: a summary and a kept tail are what the model was handed, not
+        what the person said."""
         # lazy: zrb.llm.contracts.util.history_formatter transitively loads pydantic_ai.
         from zrb.llm.contracts.util.history_formatter import format_history_as_text
+        from zrb.llm.contracts.util.synthetic_part import without_synthetic_parts
 
-        self.append_to_output(format_history_as_text(messages))
+        self.append_to_output(format_history_as_text(without_synthetic_parts(messages)))
 
     def reset_transcript(self) -> None:
         """Nothing on screen to forget: `/clear` starts a session, not a surface.

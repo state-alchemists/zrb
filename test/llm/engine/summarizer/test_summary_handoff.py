@@ -167,7 +167,10 @@ async def test_a_previous_compactions_turn_is_not_the_users_opening_message():
     stale = "PREVIOUS-TAIL-MARKER " * 200
     previous = ModelRequest(
         parts=[
-            UserPromptPart(content=f"# {SUMMARY_HEADER}\nold summary\n"),
+            UserPromptPart(
+                content=f"# {SUMMARY_HEADER}\nold summary\n"
+                "<!-- end of automated summary -->\n"
+            ),
             UserPromptPart(content=f"# {_VERBATIM_TAIL_HEADER}\n{stale}"),
         ]
     )

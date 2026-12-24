@@ -8,6 +8,11 @@ on.
 
 Both live here, in a leaf module, so the summarizer and a compaction repair
 share one extractor without importing the package that owns the other.
+
+The two turns a compaction writes — its summary and the recent messages rendered
+as text — are named in `synthetic_part`: a reader that has to tell them from what
+a person typed asks there, whether it is the replay, the recall or the
+plain-text dump.
 """
 
 from collections.abc import Sequence

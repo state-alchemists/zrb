@@ -11,6 +11,7 @@ from zrb.llm.capabilities.prompt.live_context.context import render_carried_cont
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 from zrb.llm.contracts.shared.usage_log import UsageTotals
+from zrb.llm.contracts.util.synthetic_part import SUMMARY_END_MARKER, SUMMARY_HEADER
 from zrb.llm.engine.agent.run.error_classifier import is_retryable_error
 from zrb.llm.engine.summarizer.history_summarizer.summary_snapshot import (
     count_agent_prompt_tokens,
@@ -41,9 +42,8 @@ _MEMORY_OMITTED_NOTE = (
     "and read the store root that a claim's path is relative to."
 )
 
-SUMMARY_HEADER = "SYSTEM: Automated Context Restoration"
 _SUMMARY_TIMESTAMP_PREFIX = "Summarized at: "
-_SUMMARY_END_MARKER = "<!-- end of automated summary -->"
+_SUMMARY_END_MARKER = SUMMARY_END_MARKER
 _STANDALONE_BUDGET_RATIO = 0.9
 """Share of the trigger a quoted history may fill, before the prompt is taken off."""
 _STANDALONE_BUDGET_MINIMUM = 200
