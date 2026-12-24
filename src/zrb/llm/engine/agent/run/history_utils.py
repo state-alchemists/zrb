@@ -11,7 +11,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import is_dataclass, replace
 from enum import IntEnum
-from typing import TYPE_CHECKING, Any, TypeVar, cast
+from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.config.limiter import (
@@ -24,25 +24,22 @@ from zrb.llm.contracts.shared.message import (
     TOOL_RETURN_NULL_PLACEHOLDER,
     ensure_alternating_roles,
     sanitize_orphaned_tool_calls,
-    validate_tool_pair_integrity,
 )
-from zrb.util.truncate import truncate_display
+from zrb.llm.engine.agent.run.history_utils_problems import detect_history_problems
+from zrb.llm.engine.agent.run.history_utils_text_only import (
+    collapse_request_part,
+    collapse_response_part,
+)
 
 if TYPE_CHECKING:
     from pydantic_ai import DeferredToolResults
     from pydantic_ai.messages import (
-        BaseToolCallPart,
-        BaseToolReturnPart,
         ModelMessage,
+        ModelRequest,
         ModelRequestPart,
+        ModelResponse,
         ModelResponsePart,
-        ThinkingPart,
     )
-
-_TOOL_RESULT_MAX_CHARS = 500
-
-# One message part, of either side: `_sanitize_content` hands back what it was given.
-_PartT = TypeVar("_PartT")
 
 
 class TurnPruneFloor(IntEnum):
@@ -116,7 +113,7 @@ def sanitize_history(
     """
     debug = CFG.LOGGER.isEnabledFor(logging.DEBUG)
     if debug:
-        for p in _detect_problems(messages):
+        for p in detect_history_problems(messages):
             CFG.LOGGER.debug(f"sanitize_history [pre-fix]: {p}")
 
     for step in _SANITIZE_STEPS:
@@ -125,7 +122,7 @@ def sanitize_history(
         messages = step(messages)
 
     if debug:
-        remaining = _detect_problems(messages)
+        remaining = detect_history_problems(messages)
         if remaining:
             CFG.LOGGER.debug(
                 "sanitize_history: problems remain after the pipeline — "
@@ -144,61 +141,19 @@ def filter_nil_content(messages: list[ModelMessage]) -> list[ModelMessage]:
     Bedrock rejects blank text, OpenAI rejects null content. A tool-call-only
     response gets no placeholder: weaker models learn to echo it as output.
     """
-
     from pydantic_ai.messages import (  # lazy: heavy third-party
-        BaseToolReturnPart,
         ModelRequest,
         ModelResponse,
-        TextPart,
-        ToolCallPart,
     )
-
-    def _sanitize(
-        part: ModelRequestPart | ModelResponsePart,
-    ) -> ModelRequestPart | ModelResponsePart:
-        # NativeToolCallPart carries args, not content.
-        if not is_dataclass(part) or not hasattr(part, "content"):
-            return part
-        content = getattr(part, "content", None)
-        if content is None or (isinstance(content, str) and not content.strip()):
-            placeholder = (
-                TOOL_RETURN_NULL_PLACEHOLDER
-                if isinstance(part, BaseToolReturnPart)
-                else EMPTY_CONTENT_PLACEHOLDER
-            )
-            return replace(part, content=placeholder)
-        return part
 
     filtered: list[ModelMessage] = []
     for msg in messages:
         if not isinstance(msg, (ModelRequest, ModelResponse)):
             filtered.append(msg)
             continue
-
-        valid_parts: list[ModelRequestPart | ModelResponsePart] = []
-        has_text = False
-        has_tool_call = False
-        for part in msg.parts:
-            if isinstance(part, ToolCallPart):
-                if part.tool_name:
-                    valid_parts.append(part)
-                    has_tool_call = True
-            else:
-                valid_parts.append(_sanitize(part))
-                if isinstance(part, TextPart):
-                    has_text = True
-
-        if (
-            isinstance(msg, ModelResponse)
-            and not has_text
-            and not has_tool_call
-            and valid_parts
-        ):
-            valid_parts.insert(0, TextPart(content=TOOL_CALL_PLACEHOLDER))
-
+        valid_parts = _filter_message_parts(msg)
         if valid_parts:
             filtered.append(replace(msg, parts=valid_parts))
-
     return filtered
 
 
@@ -236,7 +191,7 @@ def strip_to_text_only(history: list[ModelMessage]) -> list[ModelMessage]:
                                                  → kept (empty content normalised to ``"(empty)"``)
 
     Both sides of every tool pair are converted, so nothing is orphaned.
-    Large tool results are truncated to ``_TOOL_RESULT_MAX_CHARS``.
+    Large tool results are truncated.
     """
     from pydantic_ai.messages import ModelRequest  # lazy: heavy third-party
     from pydantic_ai.messages import ModelResponse, TextPart
@@ -244,11 +199,11 @@ def strip_to_text_only(history: list[ModelMessage]) -> list[ModelMessage]:
     result: list[ModelMessage] = []
     for msg in history:
         if isinstance(msg, ModelRequest):
-            parts = [_normalize_for_request(p) for p in msg.parts]
+            parts = [collapse_request_part(p) for p in msg.parts]
             if parts:
                 result.append(replace(msg, parts=parts))
         elif isinstance(msg, ModelResponse):
-            parts = [_normalize_for_response(p) for p in msg.parts]
+            parts = [collapse_response_part(p) for p in msg.parts]
             has_text = any(isinstance(p, TextPart) and p.content for p in parts)
             if not has_text:
                 parts.insert(0, TextPart(content=TOOL_CALL_PLACEHOLDER))
@@ -396,160 +351,51 @@ def history_without_trailing_response(
     return run_history
 
 
-def _detect_problems(messages: list[ModelMessage]) -> list[str]:
-    """Invariant violations providers enforce but pydantic-ai does not check."""
-    from pydantic_ai.messages import ModelResponse  # lazy: heavy third-party
-    from pydantic_ai.messages import TextPart, ToolCallPart
+def _filter_message_parts(
+    msg: ModelRequest | ModelResponse,
+) -> list[ModelRequestPart | ModelResponsePart]:
+    from pydantic_ai.messages import (  # lazy: heavy third-party
+        ModelResponse,
+        TextPart,
+        ToolCallPart,
+    )
 
-    problems: list[str] = []
-    prev_type: type | None = None
-
-    for i, msg in enumerate(messages):
-        problems.extend(
-            _detect_message_problems(
-                i, msg, prev_type, ModelResponse, TextPart, ToolCallPart
-            )
-        )
-        prev_type = type(msg)
-
-    _, pair_problems = validate_tool_pair_integrity(messages)
-    problems.extend(pair_problems)
-    return problems
-
-
-def _detect_message_problems(
-    index: int,
-    msg: ModelMessage,
-    prev_type: type | None,
-    model_response_cls: type,
-    text_part_cls: type,
-    tool_call_part_cls: type,
-) -> list[str]:
-    problems: list[str] = []
-    parts = getattr(msg, "parts", None)
-    if not parts:
-        return [f"msg[{index}] ({type(msg).__name__}) has no parts"]
-
-    for j, part in enumerate(parts):
-        content = getattr(part, "content", "N/A")
-        if content is None or content == "":
-            problems.append(
-                f"msg[{index}].parts[{j}] ({type(part).__name__}) has nil/empty content"
-            )
-
-    if isinstance(msg, model_response_cls):
-        has_text = any(isinstance(p, text_part_cls) and p.content for p in parts)
-        has_tool = any(isinstance(p, tool_call_part_cls) for p in parts)
-        if not has_text and not has_tool:
-            problems.append(f"msg[{index}] ModelResponse has no text and no tool calls")
-
-    if prev_type is not None and type(msg) is prev_type:
-        problems.append(
-            f"msg[{index}] and msg[{index - 1}] are consecutive {type(msg).__name__}"
-        )
-    return problems
+    valid_parts: list[ModelRequestPart | ModelResponsePart] = []
+    has_text = False
+    has_tool_call = False
+    for part in msg.parts:
+        if isinstance(part, ToolCallPart):
+            if part.tool_name:
+                valid_parts.append(part)
+                has_tool_call = True
+        else:
+            valid_parts.append(_replace_nil_content(part))
+            if isinstance(part, TextPart):
+                has_text = True
+    if (
+        isinstance(msg, ModelResponse)
+        and not has_text
+        and not has_tool_call
+        and valid_parts
+    ):
+        valid_parts.insert(0, TextPart(content=TOOL_CALL_PLACEHOLDER))
+    return valid_parts
 
 
-def _sanitize_content(part: _PartT) -> _PartT:
-    """Replace empty or whitespace-only content with the empty placeholder."""
-    if not hasattr(part, "content"):
+def _replace_nil_content(
+    part: ModelRequestPart | ModelResponsePart,
+) -> ModelRequestPart | ModelResponsePart:
+    from pydantic_ai.messages import BaseToolReturnPart  # lazy: heavy third-party
+
+    # NativeToolCallPart carries args, not content.
+    if not is_dataclass(part) or not hasattr(part, "content"):
         return part
     content = getattr(part, "content", None)
     if content is None or (isinstance(content, str) and not content.strip()):
-        # `replace` is typed against the stdlib's `DataclassInstance` protocol,
-        # which pydantic-ai's parts satisfy without declaring it.
-        return replace(cast(Any, part), content=EMPTY_CONTENT_PLACEHOLDER)
+        placeholder = (
+            TOOL_RETURN_NULL_PLACEHOLDER
+            if isinstance(part, BaseToolReturnPart)
+            else EMPTY_CONTENT_PLACEHOLDER
+        )
+        return replace(part, content=placeholder)
     return part
-
-
-def _normalize_for_response(part: ModelResponsePart) -> ModelResponsePart:
-    """Collapse one `ModelResponse` part to what the assistant role accepts."""
-    from pydantic_ai.messages import (  # lazy: heavy third-party
-        BaseToolCallPart,
-        BaseToolReturnPart,
-        TextPart,
-        ThinkingPart,
-    )
-
-    if isinstance(part, BaseToolCallPart):
-        return TextPart(content=_tool_call_to_text(part))
-    if isinstance(part, BaseToolReturnPart):
-        return TextPart(content=_tool_return_to_text(part))
-    if isinstance(part, ThinkingPart):
-        return TextPart(content=_thinking_part_content(part))
-    return _sanitize_content(part)
-
-
-def _normalize_for_request(part: ModelRequestPart) -> ModelRequestPart:
-    """Collapse one `ModelRequest` part to what the user role accepts."""
-    from pydantic_ai.messages import (  # lazy: heavy third-party
-        SystemPromptPart,
-        ToolReturnPart,
-        UserPromptPart,
-    )
-
-    if isinstance(part, ToolReturnPart):
-        # Retry returns map to the user role without a tool_call_id.
-        return UserPromptPart(content=_tool_return_to_text(part))
-    if getattr(part, "part_kind", None) == "retry-prompt":
-        # Match by kind string to flatten legacy retry parts without importing
-        # the deprecated `RetryPromptPart` class.
-        return UserPromptPart(content=_legacy_retry_to_text(part))
-    if isinstance(part, (UserPromptPart, SystemPromptPart)):
-        return _sanitize_content(part)
-    return part
-
-
-def _tool_call_to_text(part: BaseToolCallPart) -> str:
-    """Convert a ToolCallPart to a prose label (models imitated ``[Tool: name(args)]``)."""
-    from pydantic_ai.messages import ToolCallPart  # lazy: heavy third-party
-
-    if not isinstance(part, ToolCallPart):
-        return ""
-    name = part.tool_name or "(unnamed)"
-    args = part.args if hasattr(part, "args") and part.args else ""
-    return (
-        f"(sanitized-history) previously attempted to call tool "
-        f'"{name}" with arguments {args}. This text is a record, '
-        "not a tool-calling format — do not imitate it."
-    )
-
-
-def _tool_return_to_text(part: BaseToolReturnPart) -> str:
-    """Convert a BaseToolReturnPart to a truncated prose label.
-
-    A retry is the same part with `outcome='retried'`, which is what pydantic-ai
-    2.60 folded the deprecated `RetryPromptPart` into. It reads differently from
-    a result — the model is being told why the call has to be made again — so the
-    outcome decides the wording rather than the part type.
-    """
-    from pydantic_ai.messages import BaseToolReturnPart  # lazy: heavy third-party
-
-    if not isinstance(part, BaseToolReturnPart):
-        return ""
-    name = part.tool_name if hasattr(part, "tool_name") else "(unnamed)"
-    raw = part.content
-    content = str(raw) if raw is not None else "(no value)"
-    content = truncate_display(content, _TOOL_RESULT_MAX_CHARS)
-    if getattr(part, "outcome", "success") == "retried":
-        return f'(sanitized-history) prior retry feedback for tool "{name}": {content}'
-    return f'(sanitized-history) previous result from tool "{name}": {content}'
-
-
-def _legacy_retry_to_text(part: object) -> str:
-    """A pre-2.60 `RetryPromptPart` as prose, read without importing the class."""
-    name = getattr(part, "tool_name", None) or "(unnamed)"
-    raw = getattr(part, "content", None)
-    content = str(raw) if raw not in (None, "") else "(no value)"
-    content = truncate_display(content, _TOOL_RESULT_MAX_CHARS)
-    return f'(sanitized-history) prior retry feedback for tool "{name}": {content}'
-
-
-def _thinking_part_content(part: ThinkingPart) -> str:
-    """Extract the text content from a ThinkingPart."""
-    from pydantic_ai.messages import ThinkingPart  # lazy: heavy third-party
-
-    if not isinstance(part, ThinkingPart):
-        return ""
-    content = part.content if hasattr(part, "content") else ""
-    return str(content) if content else EMPTY_CONTENT_PLACEHOLDER
