@@ -67,46 +67,49 @@ def forget(
 def _forget_locked(fact_id: str, reason: str) -> str:
     fact = store.load_fact(fact_id, include_retired=True)
     if fact is not None:
-        problem = reason_error(reason, fact.kind)
-        if problem:
-            return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
-        path = paths.fact_path(fact.id)
-        previous = store.read_document(path)
-        _retire(fact, reason)
-        try:
-            store.write_core()
-        except OSError:
-            # A retirement the core cannot reflect is not a retirement: the claim
-            # would stay in every future block while the file said otherwise.
-            restore_document(path, previous)
-            raise
-        store.git_commit(f"forget: {fact.id} ({reason})")
-        return (
-            f"Forgot {fact.id} ({reason}). The file stays; `scope='retired'` finds it."
-        )
+        return _forget_fact(fact, reason)
     entry = store.load_diary(fact_id)
     if entry is not None:
-        problem = reason_error(reason, KIND_DIARY)
-        if problem:
-            return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
-        _retire(entry, reason)
-        store.git_commit(f"forget: {entry.id} ({reason})")
-        return f"Forgot diary {entry.id} ({reason})."
+        return _forget_diary(entry, reason)
     return (
         f"Nothing is remembered under {fact_id!r}. [SYSTEM SUGGESTION]: search "
         "for the subject before forgetting it; an id is a subject, not a title."
     )
 
 
-def _retire(entry: Fact | Diary, reason: str) -> None:
+def _forget_fact(fact: Fact, reason: str) -> str:
+    problem = reason_error(reason, fact.kind)
+    if problem:
+        return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
+    path = paths.fact_path(fact.id)
+    previous = store.read_document(path)
+    _retire_entry(fact, reason)
+    try:
+        store.write_core()
+    except OSError:
+        # A retirement the core cannot reflect is not a retirement: the claim
+        # would stay in every future block while the file said otherwise.
+        restore_document(path, previous)
+        raise
+    store.git_commit(f"forget: {fact.id} ({reason})")
+    return f"Forgot {fact.id} ({reason}). The file stays; `scope='retired'` finds it."
+
+
+def _forget_diary(entry: Diary, reason: str) -> str:
+    problem = reason_error(reason, KIND_DIARY)
+    if problem:
+        return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
+    _retire_entry(entry, reason)
+    store.git_commit(f"forget: {entry.id} ({reason})")
+    return f"Forgot diary {entry.id} ({reason})."
+
+
+def _retire_entry(entry: Fact | Diary, reason: str) -> None:
     """Mark *entry* retired, and name who did it when it is a fact.
 
-    `retired_by` is read rather than passed: the writer of the call is the
-    component that is running, so a hook's retirement is stamped `hook_agent`
-    without the hook saying so, and the count that separates the reviewer's
-    closings from a conversation's own becomes a query over the files. A diary
-    is refused the field — a day is retired only as `wrong`, and "who thought
-    so" is not the number this answers.
+    `retired_by` is read from the running component rather than passed, so a
+    hook's retirement is stamped `hook_agent` without the hook saying so. A diary
+    has no such field: a day is retired only as `wrong`.
     """
     entry.status = STATUS_RETIRED
     entry.reason = reason

@@ -87,7 +87,7 @@ class ScreenshotToolBackend(AnyScreenshotBackend):
             args = self._tool.create_args(path, display)
             if await self._run(args, display, deadline) is None:
                 return None
-            data = _read(path)
+            data = _read_image(path)
         if data is None:
             self._last_error = "exited without writing an image"
         return data
@@ -128,7 +128,7 @@ class ScreenshotToolBackend(AnyScreenshotBackend):
         return {**os.environ, "DISPLAY": display}
 
 
-def _read(path: str) -> bytes | None:
+def _read_image(path: str) -> bytes | None:
     try:
         with open(path, "rb") as image_file:
             return image_file.read() or None
@@ -136,31 +136,31 @@ def _read(path: str) -> bytes | None:
         return None
 
 
-def _screencapture_args(path: str, display: str | None) -> list[str]:
+def _create_screencapture_args(path: str, display: str | None) -> list[str]:
     # -x: no shutter sound. -D picks a display by number; 1 is the main one.
     display_args = ["-D", display] if display else []
     return ["-x", "-t", "jpg", *display_args, path]
 
 
-def _grim_args(path: str, display: str | None) -> list[str]:
+def _create_grim_args(path: str, display: str | None) -> list[str]:
     output_args = ["-o", display] if display else []
     return ["-t", "jpeg", *output_args, path]
 
 
-def _gnome_screenshot_args(path: str, display: str | None) -> list[str]:
+def _create_gnome_screenshot_args(path: str, display: str | None) -> list[str]:
     return ["-f", path]
 
 
-def _spectacle_args(path: str, display: str | None) -> list[str]:
+def _create_spectacle_args(path: str, display: str | None) -> list[str]:
     # Background, no notification, every screen, written to path.
     return ["-b", "-n", "-f", "-o", path]
 
 
-def _scrot_args(path: str, display: str | None) -> list[str]:
+def _create_scrot_args(path: str, display: str | None) -> list[str]:
     return [path]
 
 
-def _import_args(path: str, display: str | None) -> list[str]:
+def _create_import_args(path: str, display: str | None) -> list[str]:
     return ["-window", "root", path]
 
 
@@ -181,7 +181,7 @@ $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg)
 """
 
 
-def _powershell_args(path: str, display: str | None) -> list[str]:
+def _create_powershell_args(path: str, display: str | None) -> list[str]:
     bounds = (
         "[System.Windows.Forms.SystemInformation]::VirtualScreen"
         if display == "all"
@@ -191,20 +191,24 @@ def _powershell_args(path: str, display: str | None) -> list[str]:
     return ["-NoProfile", "-NonInteractive", "-Command", script]
 
 
-SCREENCAPTURE = ScreenshotTool("screencapture", "screencapture", _screencapture_args)
-GRIM = ScreenshotTool("grim", "grim", _grim_args)
-GNOME_SCREENSHOT = ScreenshotTool(
-    "gnome-screenshot", "gnome-screenshot", _gnome_screenshot_args, suffix=".png"
+SCREENCAPTURE = ScreenshotTool(
+    "screencapture", "screencapture", _create_screencapture_args
 )
-SPECTACLE = ScreenshotTool("spectacle", "spectacle", _spectacle_args, suffix=".png")
-SCROT = ScreenshotTool("scrot", "scrot", _scrot_args, uses_x_display=True)
-IMPORT = ScreenshotTool("import", "import", _import_args, uses_x_display=True)
+GRIM = ScreenshotTool("grim", "grim", _create_grim_args)
+GNOME_SCREENSHOT = ScreenshotTool(
+    "gnome-screenshot", "gnome-screenshot", _create_gnome_screenshot_args, suffix=".png"
+)
+SPECTACLE = ScreenshotTool(
+    "spectacle", "spectacle", _create_spectacle_args, suffix=".png"
+)
+SCROT = ScreenshotTool("scrot", "scrot", _create_scrot_args, uses_x_display=True)
+IMPORT = ScreenshotTool("import", "import", _create_import_args, uses_x_display=True)
 POWERSHELL = ScreenshotTool(
-    "powershell", "powershell", _powershell_args, to_stdout=True
+    "powershell", "powershell", _create_powershell_args, to_stdout=True
 )
 # The Windows PowerShell WSL reaches through interop.
 POWERSHELL_EXE = ScreenshotTool(
-    "powershell.exe", "powershell.exe", _powershell_args, to_stdout=True
+    "powershell.exe", "powershell.exe", _create_powershell_args, to_stdout=True
 )
 
 SCREENSHOT_TOOLS: dict[str, ScreenshotTool] = {

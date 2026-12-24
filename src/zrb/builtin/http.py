@@ -6,7 +6,7 @@ stderr. `generate_curl` builds the equivalent command and never sends it."""
 
 import json
 import shlex
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from zrb.builtin.group import http_group
 from zrb.context.any_context import AnyContext
@@ -15,6 +15,9 @@ from zrb.input.int_input import IntInput
 from zrb.input.option_input import OptionInput
 from zrb.input.str_input import StrInput
 from zrb.task.make_task import make_task
+
+if TYPE_CHECKING:
+    from requests import Response
 
 _request_inputs = [
     OptionInput(
@@ -71,48 +74,13 @@ _request_inputs = [
     input=_request_inputs,
 )
 def http_request(ctx: AnyContext) -> str:
-
     # lazy: heavy third-party
     import requests
 
     try:
-        params = json.loads(ctx.input.params)
-        headers = json.loads(ctx.input.headers)
-        kwargs: dict[str, Any] = {
-            "method": ctx.input.method,
-            "url": ctx.input.url,
-            "params": params,
-            "headers": headers,
-            "verify": ctx.input.verify_ssl,
-            "timeout": ctx.input.timeout,
-        }
-        body = ctx.input.body
-        if body != "":
-            if ctx.input.body_format == "json":
-                kwargs["json"] = json.loads(body)
-            elif ctx.input.body_format == "form":
-                kwargs["data"] = json.loads(body)
-            else:
-                kwargs["data"] = body
+        kwargs = _create_request_kwargs(ctx)
         response = requests.request(**kwargs)
-        # Decorations go to stderr (ctx.print); only the body is returned so
-        # `zrb http request ... | jq` receives a clean payload on stdout.
-        ctx.print("🌐 Request:")
-        ctx.print(f"  Method: {ctx.input.method}")
-        ctx.print(f"  URL: {response.url}")
-        ctx.print(f"  Headers: {headers}")
-        ctx.print(f"  Body format: {ctx.input.body_format}")
-        ctx.print(f"  Verify SSL: {ctx.input.verify_ssl}")
-        ctx.print("📥 Response:")
-        ctx.print(f"  Status: {response.status_code} {response.reason}")
-        ctx.print(f"  Headers: {dict(response.headers)}")
-        # The body goes to stdout; surface non-2xx statuses prominently on stderr
-        # so failures aren't silent when the body is piped elsewhere.
-        if response.status_code >= 400:
-            ctx.print_err(
-                f"❗ Server returned an error status: "
-                f"{response.status_code} {response.reason}"
-            )
+        _print_exchange(ctx, response, kwargs["headers"])
         return response.text
     except Exception as e:
         ctx.print_err(f"HTTP request failed: {e}")
@@ -169,3 +137,42 @@ def generate_curl(ctx: AnyContext) -> str:
     except Exception as e:
         ctx.print_err(f"Failed to generate curl command: {e}")
         raise
+
+
+def _create_request_kwargs(ctx: AnyContext) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {
+        "method": ctx.input.method,
+        "url": ctx.input.url,
+        "params": json.loads(ctx.input.params),
+        "headers": json.loads(ctx.input.headers),
+        "verify": ctx.input.verify_ssl,
+        "timeout": ctx.input.timeout,
+    }
+    body = ctx.input.body
+    if body != "":
+        if ctx.input.body_format == "json":
+            kwargs["json"] = json.loads(body)
+        elif ctx.input.body_format == "form":
+            kwargs["data"] = json.loads(body)
+        else:
+            kwargs["data"] = body
+    return kwargs
+
+
+def _print_exchange(ctx: AnyContext, response: "Response", headers: dict) -> None:
+    # Decorations go to stderr (ctx.print); only the body is returned so
+    # `zrb http request ... | jq` receives a clean payload on stdout.
+    ctx.print("🌐 Request:")
+    ctx.print(f"  Method: {ctx.input.method}")
+    ctx.print(f"  URL: {response.url}")
+    ctx.print(f"  Headers: {headers}")
+    ctx.print(f"  Body format: {ctx.input.body_format}")
+    ctx.print(f"  Verify SSL: {ctx.input.verify_ssl}")
+    ctx.print("📥 Response:")
+    ctx.print(f"  Status: {response.status_code} {response.reason}")
+    ctx.print(f"  Headers: {dict(response.headers)}")
+    if response.status_code >= 400:
+        ctx.print_err(
+            f"❗ Server returned an error status: "
+            f"{response.status_code} {response.reason}"
+        )

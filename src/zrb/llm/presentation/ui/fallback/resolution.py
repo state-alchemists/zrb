@@ -2,7 +2,7 @@
 
 `StdUI` is the fallback a run uses when it has no UI, so it lives in L0 beside
 the functions that construct it. A list of two or more UIs becomes the
-presentation layer's `MultiUI`, registered from `ui/multi_ui.py`: a list that
+presentation layer's `MultiUI`, registered from `ui/multi/multi_ui.py`: a list that
 long can only exist if those UI classes were imported.
 """
 

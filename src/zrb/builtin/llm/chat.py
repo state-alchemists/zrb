@@ -151,8 +151,6 @@ llm_chat = LLMChatTask(
     yolo=Tpl("{ctx.input.yolo}"),
     message=lambda ctx: _get_message(ctx),
     conversation_name=Tpl("{ctx.input.session}"),
-    # Comma-separated file paths; normalized to BinaryContent in the agent
-    # run path (prompt_content.normalize_attachments).
     attachment=lambda ctx: [
         path.strip() for path in ctx.input.attach.split(",") if path.strip()
     ],
@@ -164,19 +162,37 @@ llm_chat = LLMChatTask(
     ),
 )
 
-# A flag reaches `CFG` here, before the session and its hooks are built.
+# A launch flag reaches `CFG` before the session and its hooks are built.
 llm_chat.before_session = apply_launch_flags
 
-# An interactive chat is the one run that presents itself through a UI, and this
-# command is the only one that offers it — so this is where the presentation
-# layer is handed to `ChatRunning` (`zrb/llm/contracts/shared/session_presentation.py`).
-# A chat run any other way is one-shot and never asks for it.
+# This command is the only one that offers the interactive UI; a chat run any
+# other way is one-shot and never asks for it.
 register_interactive_runner(run_interactive_session)
 
-# The zrb-shipped default tools. Storage-only: nothing resolves (and
-# `pydantic_ai` does not load) until the first agent build.
-# `sub_agent_manager` opts in the same way, so both share the tool surface.
+# Storage-only: nothing resolves (and `pydantic_ai` does not load) until the
+# first agent build.
 apply_common_tools(llm_chat)
+
+
+_PATH_APPROVERS = (
+    approve_if_path_inside_cwd,
+    is_path_inside_active_worktree,
+    approve_if_path_inside_notes_dir,
+    approve_if_path_inside_skill_or_plugin_dir,
+)
+
+
+def _create_path_auto_approvals():
+    approvals = [
+        auto_approve(tool_name, approver)
+        for tool_name in ("Read", "LS", "Glob", "Grep")
+        for approver in _PATH_APPROVERS
+    ]
+    # AnalyzeFile stays out of skill and plugin directories.
+    approvals += [
+        auto_approve("AnalyzeFile", approver) for approver in _PATH_APPROVERS[:3]
+    ]
+    return approvals
 
 
 def _tool_factory(tool, defer_loading: bool = True):
@@ -190,9 +206,8 @@ def _tool_factory(tool, defer_loading: bool = True):
 # Delegate tools, main agent only (sub-agents filter on
 # `zrb_is_delegate_tool`). The `minimal` profile drops delegation.
 def _delegate_tool_factory(ctx):
-    # Resolve from this run's model rather than CFG.LLM_MODEL: ``/model`` and
-    # the task's ``model=`` override can select a small model while the global
-    # default remains capable.
+    # Resolved from this run's model: `/model` and the task's `model=` can pick a
+    # small model while the global default is capable.
     if active_profile(llm_chat.get_model(ctx)) == MINIMAL_PROFILE:
         return []
     return [
@@ -219,8 +234,6 @@ def _session_message_tool_factory(ctx):
 
 llm_chat.append_tool_factory(_session_message_tool_factory)
 
-# Notify the parent agent when one of its background delegations finishes,
-# instead of leaving it to remember to poll GetDelegationResult.
 llm_chat.prompt_manager.add_live_context(
     "background_delegations", background_delegation_live_context
 )
@@ -234,25 +247,7 @@ llm_chat.prepend_tool_policy(
     # shell tools it guards.
     replace_in_file_validation_policy,
     read_file_validation_policy,
-    auto_approve("Read", approve_if_path_inside_cwd),
-    auto_approve("Read", is_path_inside_active_worktree),
-    auto_approve("Read", approve_if_path_inside_notes_dir),
-    auto_approve("Read", approve_if_path_inside_skill_or_plugin_dir),
-    auto_approve("LS", approve_if_path_inside_cwd),
-    auto_approve("LS", is_path_inside_active_worktree),
-    auto_approve("LS", approve_if_path_inside_notes_dir),
-    auto_approve("LS", approve_if_path_inside_skill_or_plugin_dir),
-    auto_approve("Glob", approve_if_path_inside_cwd),
-    auto_approve("Glob", is_path_inside_active_worktree),
-    auto_approve("Glob", approve_if_path_inside_notes_dir),
-    auto_approve("Glob", approve_if_path_inside_skill_or_plugin_dir),
-    auto_approve("Grep", approve_if_path_inside_cwd),
-    auto_approve("Grep", is_path_inside_active_worktree),
-    auto_approve("Grep", approve_if_path_inside_notes_dir),
-    auto_approve("Grep", approve_if_path_inside_skill_or_plugin_dir),
-    auto_approve("AnalyzeFile", approve_if_path_inside_cwd),
-    auto_approve("AnalyzeFile", is_path_inside_active_worktree),
-    auto_approve("AnalyzeFile", approve_if_path_inside_notes_dir),
+    *_create_path_auto_approvals(),
     auto_approve("Write", is_path_inside_notes_outside_memory),
     auto_approve("Edit", is_path_inside_notes_outside_memory),
     auto_approve("RM", is_path_inside_notes_outside_memory),
@@ -291,8 +286,6 @@ enable_screenshot(llm_chat)
 enable_dictation(llm_chat)
 enable_speech(llm_chat)
 enable_emotion(llm_chat)
-# The same page that holds the microphone holds a text box: with a face server
-# named, a phone is also a keyboard, and a line typed there is a turn.
 enable_typed_input(llm_chat)
 
 llm_chat.append_custom_command(get_skill_custom_command(skill_manager))

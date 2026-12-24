@@ -69,7 +69,7 @@ A name is **short**, **intuitive** and **descriptive**: `get_task_status`, `is_y
 - Singular for one value, plural for a collection: `task` / `tasks`.
 - One casing: `snake_case` for functions and variables, `PascalCase` for classes, `_ENABLED` for switches.
 
-Two exceptions are fixed public surface, not drift: `ctx` (the first parameter of every task a user writes) and `CFG` (the config singleton). Existing names are corrected when a file is touched for another reason; there is no rename sweep.
+Two exceptions are fixed public surface, not drift: `ctx` (the first parameter of every task a user writes) and `CFG` (the config singleton). Existing names are corrected when a file is touched for another reason; a private name may also be corrected in a dedicated sweep that changes no behaviour.
 
 ### One verb per meaning (ADR-0034)
 
@@ -130,9 +130,9 @@ Tests are part of the change, not a follow-up. They drive the public API, they s
 - **Public API only.** Never access or assert on a `_private` member. If internal behavior is hard to test publicly, expose a public hook or property. Mocking a public dependency is fine; mocking `_private_helper` is not (`test/architecture/test_private_test_access_ratchet.py`).
 - **Arrange-Act-Assert**, pytest fixtures, and `unittest.mock.patch` for external dependencies. The usual seam for a private helper is the public entry point plus the boundary its effect crosses.
 - **Naming and size.** A test sits in the mirrored path under `test/`; no `_advanced`/`_extra`/`_coverage` suffix; a file over 500 lines splits by feature group; two same-basename test files need an empty `__init__.py` in their directory ([Code Map → Test tree](code-map.md#test-tree); `test/architecture/test_test_file_size_ratchet.py`).
-- **The gate.** `zrb-test.sh` runs `flake8 src/zrb --select=F`, `pyright src/zrb` (`standard`, plus the `strict` packages in `pyrightconfig.json`) and the suite with ≥95% coverage. Use `./zrb-test.sh ratchet` for the fast architecture loop.
+- **The gate.** `zrb-test.sh` runs `flake8 src/zrb --select=F`, the `isort`/`black` format check, `pyright src/zrb` (`standard`, plus the `strict` packages in `pyrightconfig.json`) and the suite with ≥95% coverage. Use `./zrb-test.sh ratchet` for the fast architecture loop.
 - **Type checking.** The `strict` list in `pyrightconfig.json` only grows. Fix the root of an inference failure rather than annotating every site that inherits it.
-- **Coverage is a floor, not a target.** `.coveragerc` excludes `zrb_init.py`, `__main__.py`, `any_*.py` and every `__init__.py`; write the test for the branch the change introduced instead of one that exists to raise a percentage.
+- **Coverage is a floor, not a target.** `.coveragerc` excludes `zrb_init.py`, `__main__.py`, `any_*.py`, every `__init__.py` and the skills' `tools/*.py` scripts; write the test for the branch the change introduced instead of one that exists to raise a percentage.
 - **Process-wide state leaks across xdist workers.** Read [Maintainer Guide → Process-wide state](maintainer-guide.md#process-wide-state-and-pytest-xdist) before mutating anything global, `ContextVar`s included.
 
 ## Documentation does not lag

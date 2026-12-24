@@ -24,11 +24,7 @@ from zrb.session.session import Session
 from zrb.session_state_logger.session_state_logger_factory import session_state_logger
 from zrb.task.any_task import AnyTask
 from zrb.task.make_task import make_task
-from zrb.util.cli.style import (
-    stylize_highlight,
-    stylize_muted,
-    stylize_section_header,
-)
+from zrb.util.cli.style import stylize_highlight, stylize_muted, stylize_section_header
 from zrb.util.string.conversion import shell_quote
 
 

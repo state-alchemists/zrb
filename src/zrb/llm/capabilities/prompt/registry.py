@@ -103,10 +103,10 @@ class PromptRegistry:
         self._deltas.clear()
 
 
-def _cfg_prompt_default() -> PromptList:
+def _get_configured_prompts() -> PromptList:
     """The env-var twin of ``prompt_registry``, read lazily."""
     return list(CFG.LLM_PROMPT)
 
 
 #: The registry every ``PromptManager()`` reads; defaults to ``CFG.LLM_PROMPT``, read lazily.
-prompt_registry = PromptRegistry(default=_cfg_prompt_default)
+prompt_registry = PromptRegistry(default=_get_configured_prompts)

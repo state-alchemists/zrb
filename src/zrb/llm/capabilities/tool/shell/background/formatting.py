@@ -19,7 +19,16 @@ if TYPE_CHECKING:
 _ANNOUNCE_TAIL_CHARS = 400
 
 
-def _status_line(bp: "BackgroundProcess") -> str:
+def format_unknown_handle_message(handle: str) -> str:
+    return (
+        f"Unknown handle '{handle}'. "
+        "[SYSTEM SUGGESTION]: start a process with Shell "
+        "(background=True); a finished handle is consumed by the poll "
+        "that reports its exit."
+    )
+
+
+def format_status_line(bp: "BackgroundProcess") -> str:
     """What the status row carries: how long it has been running, or its exit code.
 
     A running process says how long it has run, because the next `wait` has to
@@ -31,14 +40,12 @@ def _status_line(bp: "BackgroundProcess") -> str:
         elapsed = int(max(0.0, time.monotonic() - bp.started_at))
         return f"running ({format_duration(elapsed)})"
     note = failed_pipe_stage_note(bp.returncode, bp.pipe_stages)
-    return (
-        f"exited (code {bp.returncode}; {note})"
-        if note
-        else (f"exited (code {bp.returncode})")
-    )
+    if note:
+        return f"exited (code {bp.returncode}; {note})"
+    return f"exited (code {bp.returncode})"
 
 
-def _output_lines(bp: "BackgroundProcess", full: bool) -> list[str]:
+def format_output_lines(bp: "BackgroundProcess", full: bool) -> list[str]:
     """What the handle has to show: the whole retained window, or what is new.
 
     A full read is a view of what the handle still retains, not news: the
@@ -71,7 +78,7 @@ def _output_lines(bp: "BackgroundProcess", full: bool) -> list[str]:
     ]
 
 
-def _output_tail(bp: "BackgroundProcess") -> str:
+def format_output_tail(bp: "BackgroundProcess") -> str:
     """The end of what *bp* wrote, flattened so one announcement stays one line.
 
     Each stream is flattened before they are joined: a stdout holding only a
@@ -90,7 +97,7 @@ def _output_tail(bp: "BackgroundProcess") -> str:
     return " ".join(flattened)[-_ANNOUNCE_TAIL_CHARS:]
 
 
-def _truncation_note(stdout_cap: StreamCapture, stderr_cap: StreamCapture) -> str:
+def format_truncation_note(stdout_cap: StreamCapture, stderr_cap: StreamCapture) -> str:
     """A `[SYSTEM SUGGESTION]` naming each truncated stream's spill file, or `""`.
 
     Reuses the streams' spill files so repeated polls don't leak temp files.

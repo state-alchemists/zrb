@@ -14,18 +14,15 @@ import os
 import stat
 import unicodedata
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, NamedTuple
+from typing import NamedTuple
 
+from zrb.llm.capabilities.snapshot.git_plumbing import resolve_workdir_path
 from zrb.llm.capabilities.snapshot.listing import (
     DEFAULT_IGNORE_DIRS,
     Listing,
     get_out_of_scope_paths,
 )
-
-if TYPE_CHECKING:
-    # Annotation-only: `Snapshot` is the store's vocabulary, and importing it
-    # at runtime would close a cycle between the two modules.
-    from zrb.llm.capabilities.snapshot.store import Snapshot
+from zrb.llm.capabilities.snapshot.store_snapshot import Snapshot
 
 # `FILE_ATTRIBUTE_REPARSE_POINT`: set on a Windows junction or symlink.
 _REPARSE_POINT = 0x400
@@ -122,7 +119,7 @@ def find_blocking_paths(
         if _fold(rel) in listed:
             return False
         try:
-            info = os.lstat(_absolute(workdir, rel))
+            info = os.lstat(resolve_workdir_path(workdir, rel))
         except (FileNotFoundError, NotADirectoryError):
             return False  # nothing there, or under a listed file
         except OSError:
@@ -161,13 +158,13 @@ def find_lacking(
         for path in current
         if (twin := missing.get(_fold(path))) is not None
         and twin != path
-        and os.path.lexists(_absolute(workdir, twin))
+        and os.path.lexists(resolve_workdir_path(workdir, twin))
     }
     return sorted(path for path in current if path not in wanted | twins)
 
 
 def find_created_since(
-    lacking: list[str], snapshot: "Snapshot", repositories: list[str]
+    lacking: list[str], snapshot: Snapshot, repositories: list[str]
 ) -> list[str]:
     """The *lacking* files *snapshot* shows did not exist when it was taken: it
     would have listed them, since it neither left them out nor failed to read
@@ -235,6 +232,18 @@ def is_under_unreadable_directory(workdir: str, path: str) -> bool:
     return False
 
 
+def _fold(path: str) -> str:
+    """*path* as a filesystem that ignores letter case and Unicode
+    normalization (macOS, Windows) sees it: `é` composed or not, any case."""
+    return unicodedata.normalize("NFC", path).casefold()
+
+
+def _is_real_directory(info: os.stat_result) -> bool:
+    """A directory, not a symlink or a Windows junction to one."""
+    attributes = getattr(info, "st_file_attributes", 0)
+    return stat.S_ISDIR(info.st_mode) and not attributes & _REPARSE_POINT
+
+
 def _has_unlisted(workdir: str, rel: str, listed: set[str]) -> bool:
     """Whether the directory at *rel* holds anything the listing does not — or
     anything it cannot look into, which counts the same."""
@@ -242,7 +251,7 @@ def _has_unlisted(workdir: str, rel: str, listed: set[str]) -> bool:
     while pending:
         directory = pending.pop()
         try:
-            with os.scandir(_absolute(workdir, directory)) as it:
+            with os.scandir(resolve_workdir_path(workdir, directory)) as it:
                 entries = list(it)
         except OSError:
             return True
@@ -259,26 +268,10 @@ def _has_unlisted(workdir: str, rel: str, listed: set[str]) -> bool:
     return False
 
 
-def _absolute(workdir: str, rel: str) -> str:
-    return os.path.join(workdir, *rel.split("/"))
-
-
 def _find_repository(path: str, repositories: Iterable[str]) -> str | None:
     """The deepest of *repositories* holding *path*, or None when none does."""
     holding = [r for r in repositories if not r or path.startswith(f"{r}/")]
     return max(holding, key=len, default=None)
-
-
-def _fold(path: str) -> str:
-    """*path* as a filesystem that ignores letter case and Unicode
-    normalization (macOS, Windows) sees it: `é` composed or not, any case."""
-    return unicodedata.normalize("NFC", path).casefold()
-
-
-def _is_real_directory(info: os.stat_result) -> bool:
-    """A directory, not a symlink or a Windows junction to one."""
-    attributes = getattr(info, "st_file_attributes", 0)
-    return stat.S_ISDIR(info.st_mode) and not attributes & _REPARSE_POINT
 
 
 def _parents(path: str) -> list[str]:

@@ -202,11 +202,11 @@ class SpokenSplitter:
                     self._has_spoken = True
             if found is None:
                 break
-            self._switch(text[found[0] : found[1]], spoken)
+            self._toggle_spoken_block(text[found[0] : found[1]], spoken)
             cursor = found[1]
         return shown, spoken
 
-    def _switch(self, tag: str, spoken: list[str]) -> None:
+    def _toggle_spoken_block(self, tag: str, spoken: list[str]) -> None:
         """Enter or leave the block *tag* marks. Markers do not nest, so any
         `<spoken>` opens one and any `</spoken>` ends it; from the first block
         on, only blocks are said. Two blocks one after the other are two things

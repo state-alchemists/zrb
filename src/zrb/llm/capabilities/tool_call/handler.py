@@ -182,7 +182,7 @@ class ToolCallHandler:
         is taken out of the arguments below, so the prompt says it once.
 
         The shell judge's verdict gets the next line, drawn the same way and for
-        the same reason: it is decided in ``agent/run/deferred_calls.py``, which
+        the same reason: it is decided in ``agent/run/deferred_calls_cascade.py``, which
         reaches this method only through ``tool_call_id`` (ADR-0062).
         """
         args = parse_tool_args_value(call.args)

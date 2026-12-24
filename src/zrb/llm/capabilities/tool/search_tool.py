@@ -66,7 +66,7 @@ class SearchToolDeclaration(AbstractCapability[None]):
             ctx, parameters.function_tools, parameters.revealed_tool_names
         )
         parameters.function_tools = [
-            _declared(tool, withheld) for tool in parameters.function_tools
+            _declare_search_tool(tool, withheld) for tool in parameters.function_tools
         ]
         return request_context
 
@@ -133,7 +133,7 @@ def _is_gated_by_a_capability(ctx: RunContext[None], tool: ToolDefinition) -> bo
     return capability is not None and capability.defer_loading is True
 
 
-def _declared(tool: ToolDefinition, withheld: list[str]) -> ToolDefinition:
+def _declare_search_tool(tool: ToolDefinition, withheld: list[str]) -> ToolDefinition:
     """*tool* declaring ``purpose`` and naming *withheld*, when it is the search."""
     if tool.name != SEARCH_TOOLS_NAME:
         return tool

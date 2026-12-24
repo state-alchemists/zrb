@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from zrb.llm.capabilities.tool.file import glob_files
-from zrb.llm.capabilities.tool.file import listing as listing_mod
+from zrb.llm.capabilities.tool.file import glob_walk as glob_walk_mod
 
 
 def test_an_excluded_directory_is_not_walked(tmp_path):
@@ -23,7 +23,7 @@ def test_an_excluded_directory_is_not_walked(tmp_path):
             visited.append(root)
             yield root, dirs, files
 
-    with patch.object(listing_mod.os, "walk", spy_walk):
+    with patch.object(glob_walk_mod.os, "walk", spy_walk):
         result = glob_files("**/*.py", path=str(tmp_path))
 
     assert result["files"] == ["keep.py"]
@@ -84,7 +84,7 @@ def test_a_leading_wildcard_keeps_the_walk_out_of_unrelated_directories(tmp_path
             visited.append(os.path.basename(root))
             yield root, dirs, files
 
-    with patch.object(listing_mod.os, "walk", spy_walk):
+    with patch.object(glob_walk_mod.os, "walk", spy_walk):
         result = glob_files("s*/foo.py", path=str(tmp_path))
 
     assert result["files"] == [os.path.join("src", "foo.py")]
@@ -99,7 +99,7 @@ def test_the_entry_limit_of_an_unrelated_directory_does_not_hide_the_match(tmp_p
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "foo.py").write_text("x")
 
-    with patch.object(listing_mod, "MAX_GLOB_ENTRIES", 5):
+    with patch.object(glob_walk_mod, "MAX_GLOB_ENTRIES", 5):
         result = glob_files("s*/foo.py", path=str(tmp_path))
 
     assert result["files"] == [os.path.join("src", "foo.py")]
@@ -210,7 +210,7 @@ def test_a_wildcard_free_depth_limit_keeps_the_walk_shallow(tmp_path):
             visited.append(root)
             yield root, dirs, files
 
-    with patch.object(listing_mod.os, "walk", spy_walk):
+    with patch.object(glob_walk_mod.os, "walk", spy_walk):
         result = glob_files("*.py", path=str(tmp_path))
 
     assert result["files"] == ["top.py"]
@@ -221,7 +221,7 @@ def test_a_walk_past_the_entry_limit_stops_with_a_warning(tmp_path):
     for i in range(10):
         (tmp_path / f"f{i}.py").write_text("x")
 
-    with patch.object(listing_mod, "MAX_GLOB_ENTRIES", 3):
+    with patch.object(glob_walk_mod, "MAX_GLOB_ENTRIES", 3):
         result = glob_files("**/*.py", path=str(tmp_path))
 
     assert len(result["files"]) == 3
@@ -232,7 +232,7 @@ def test_a_walk_past_the_deadline_stops_with_a_warning(tmp_path):
     (tmp_path / "a.py").write_text("x")
     clock = iter([0.0] + [10_000.0] * 20)
 
-    with patch.object(listing_mod.time, "monotonic", side_effect=lambda: next(clock)):
+    with patch.object(glob_walk_mod.time, "monotonic", side_effect=lambda: next(clock)):
         result = glob_files("**/*.py", path=str(tmp_path))
 
     assert "timed out" in str(result["warning"])

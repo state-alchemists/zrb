@@ -14,9 +14,9 @@ from pydantic_ai.models.function import FunctionModel
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.builtin.memory_reviewer import (
-    _day_note,
     create_memory_reviewer_hook_config,
 )
+from zrb.llm.capabilities.hook.builtin.memory_reviewer_note import _day_note
 from zrb.llm.capabilities.hook.contracts.interface import HookContext
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.tool.memory import remember

@@ -1,4 +1,4 @@
-"""Per-command argument completers used by `InputCompleter._get_argument_completions`.
+"""Per-command argument completers used by `InputCompleter`.
 
 Each function yields `prompt_toolkit` `Completion` objects for one slash
 command's argument. Stateless — caches and history-manager handles are
@@ -7,13 +7,14 @@ passed in by the caller.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import datetime
 
 from prompt_toolkit.completion import Completion
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.history_manager.any_history_manager import AnyHistoryManager
+from zrb.llm.presentation.ui.default.app.completion.fuzzy import complete_fuzzy
 
 # `/set` names that switch the UI's live model slots rather than a CFG field.
 _LIVE_MODEL_SLOTS = frozenset({"model", "small_model", "multimodal_model"})
@@ -27,6 +28,10 @@ _MODEL_SETTINGS = frozenset(
 
 
 _LOAD_COMPLETION_LIMIT = 50
+_MODEL_SUBCOMMANDS = {
+    "small": "Set small/fast model",
+    "multimodal": "Set multimodal model",
+}
 
 
 def complete_save_arg(
@@ -101,6 +106,47 @@ def complete_exec_arg(
         )
 
 
+def complete_model_arg(
+    text_before_cursor: str,
+    parts: list[str],
+    get_model_options: Callable[[], list[str]],
+) -> Iterable[Completion]:
+    """`/model [small|multimodal] <name>`: the subcommands, then model names."""
+    model_options = get_model_options()
+    if len(parts) == 1:
+        yield from _complete_model_subcommand("")
+        yield from complete_fuzzy("", model_options, display_meta="Model Name")
+    elif len(parts) == 2:
+        if text_before_cursor.endswith(" "):
+            yield from complete_fuzzy("", model_options, display_meta="Model Name")
+        else:
+            yield from _complete_model_subcommand(parts[1])
+            yield from complete_fuzzy(
+                parts[1], model_options, display_meta="Model Name"
+            )
+    elif len(parts) == 3 and not text_before_cursor.endswith(" "):
+        if parts[1].lower() in _MODEL_SUBCOMMANDS:
+            yield from complete_fuzzy(
+                parts[2], model_options, display_meta="Model Name"
+            )
+
+
+def complete_set_arg(
+    text_before_cursor: str,
+    parts: list[str],
+    get_model_options: Callable[[], list[str]],
+) -> Iterable[Completion]:
+    """`/set <name> <value>`: a settable name, then a value hint for it."""
+    if len(parts) == 1:
+        yield from complete_set_name_arg("")
+        return
+    if len(parts) == 2 and not text_before_cursor.endswith(" "):
+        yield from complete_set_name_arg(parts[1])
+        return
+    arg_prefix = parts[2] if len(parts) >= 3 else ""
+    yield from complete_set_value_arg(parts[1], arg_prefix, get_model_options())
+
+
 def complete_set_name_arg(arg_prefix: str) -> Iterable[Completion]:
     """Settable CFG field names, plus the three live model slots.
 
@@ -147,6 +193,12 @@ def complete_set_value_arg(
                     start_position=-len(arg_prefix),
                     display_meta="Current value",
                 )
+
+
+def _complete_model_subcommand(typed: str) -> Iterable[Completion]:
+    for name, meta in _MODEL_SUBCOMMANDS.items():
+        if name.startswith(typed.lower()):
+            yield Completion(f"{name} ", start_position=-len(typed), display_meta=meta)
 
 
 def _prefix_completions(

@@ -82,19 +82,19 @@ class CustomCommand(AnyCustomCommand):
 
         prompt = _PLACEHOLDER.sub(expand, self._prompt)
 
-        # If no replacement occurred, append the arguments so the LLM
-        # sees the user's input. Don't check for "$" in the content —
-        # skills may contain dollar signs (regex patterns, shell examples,
-        # etc.) without having actual placeholder variables.
         if not did_replace:
-            args_info = (
-                kwargs.get("ARGUMENTS", "")
-                if len(self.args) == 1 and self.args[0] == "ARGUMENTS"
-                else ", ".join([f"{k}: {v}" for k, v in kwargs.items()])
-            )
-            if args_info:
-                prompt += f"\nARGUMENTS: {args_info}"
+            prompt += self._format_appended_arguments(kwargs)
         return prompt
+
+    def _format_appended_arguments(self, kwargs: dict[str, str]) -> str:
+        """The arguments appended when the prompt names none, so the LLM sees the
+        user's input. The prompt is not searched for `$`: skills hold dollar
+        signs (regex patterns, shell examples) that are not placeholders."""
+        if len(self.args) == 1 and self.args[0] == "ARGUMENTS":
+            args_info = kwargs.get("ARGUMENTS", "")
+        else:
+            args_info = ", ".join(f"{k}: {v}" for k, v in kwargs.items())
+        return f"\nARGUMENTS: {args_info}" if args_info else ""
 
     def _get_replacements(
         self, kwargs: dict[str, str]

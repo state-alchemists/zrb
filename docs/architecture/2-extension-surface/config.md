@@ -73,7 +73,7 @@ flowchart TD
 | Part | Where | What it is responsible for |
 | --- | --- | --- |
 | `Config`, `CFG` | `src/zrb/config/config.py` | The thin shell that composes every mixin, the one `CFG = Config()` instance, the unknown-name guard on assignment, and the lookup guide from a setting family to its mixin |
-| Domain mixins | `src/zrb/config/mixins/` | One file per area (`llm_core.py`, `llm_limits.py`, `web.py`, `theme.py`, ...). Each declares its `EnvField`s and sets its `DEFAULT_<NAME>` values in `__init__` |
+| Domain mixins | `src/zrb/config/mixins/` | One file per area (`foundation.py`, `web.py`, `theme.py`, `hooks.py`, ... and `llm/` with `core.py`, `limits.py`, ...). Each declares its `EnvField`s and sets its `DEFAULT_<NAME>` values in `__init__` |
 | `EnvField` | `src/zrb/config/env_field.py` | Reading (prefix, aliases, cast, transform, fallback), writing (serialize, cast round-trip, transform validation, `write_key`), and the cast helpers (`on_off`, `path_list`, `comma_list`, ...) |
 | `get_env` | `src/zrb/config/helper.py` | The prefixed environment lookup that tries names in order |
 | `RETIRED_SETTINGS` | `src/zrb/config/retired.py` | Removed names and what replaces them |

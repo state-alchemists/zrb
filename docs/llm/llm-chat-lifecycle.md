@@ -61,7 +61,7 @@ flowchart TD
     Exec -->|resolves| Running["src/zrb/llm/orchestration/task/chat/running.py → src/zrb/llm/presentation/ui/session.py — resolve UIs, triggers, commands"]
 ```
 
-`LLMChatTask` (`src/zrb/llm/orchestration/task/chat/task.py`) is a plain `BaseTask` subclass that composes its behavior as parts: `ChatExecution` (`execution.py`) owns `exec_action`, `ChatRunning` (`running.py`) resolves triggers and commands and hands an interactive run to `run_interactive_session` (`ui/session.py`). Since 2.65.3 these are **composed attributes** (`self._execution`, `self._running`), not base classes.
+`LLMChatTask` (`src/zrb/llm/orchestration/task/chat/task.py`) is a plain `BaseTask` subclass that composes its behavior as parts: `ChatExecution` (`execution.py`) owns `exec_action`, `ChatRunning` (`running.py`) resolves triggers and commands and hands an interactive run to `run_interactive_session` (`ui/session.py`). They are **composed attributes** (`self._execution`, `self._running`), not base classes.
 
 Three things happen here:
 
@@ -111,8 +111,8 @@ Compression runs *before* the loop starts inside `run_agent()` → `_prepare_his
 
 The summarizer processor (`create_summarizer_history_processor()` in `src/zrb/llm/engine/summarizer/history_summarizer/summary_processor.py`) performs both tiers in one pass:
 
-- **Tier 1 (message pruning):** Oversized tool results are replaced in place by their head/tail summary plus a pointer to their verbatim file.
-- **Tier 2 (conversational compaction):** Triggers when tokens exceed `LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD` (default `min(200_000, 75% of model context window)`) or messages exceed `LLM_HISTORY_SUMMARIZATION_WINDOW`. It keeps the newest turns fitting the tail budget (`LLM_HISTORY_TAIL_BUDGET_RATIO`, capped by `LLM_HISTORY_TAIL_MAX_TOKENS`), archives replaced messages word-for-word to `<LLM_HISTORY_DIR>/verbatim/<session>.md` (omitting the pointer rather than failing if the write fails), drops orphaned tool returns, and re-alternates roles. Any orphaned tool *call* left in the kept slice is scrubbed on the next sanitize pass.
+- **Tier 1 (message pruning):** Oversized tool results are replaced in place by their head and tail plus a pointer to their verbatim file; no model is asked.
+- **Tier 2 (conversational compaction):** Triggers when tokens exceed `LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD` (default `min(200_000, 75% of the model's prompt budget)`) or messages exceed `LLM_HISTORY_SUMMARIZATION_WINDOW`. It keeps the newest turns fitting the tail budget (`LLM_HISTORY_TAIL_BUDGET_RATIO`, capped by `LLM_HISTORY_TAIL_MAX_TOKENS`), archives replaced messages word-for-word to `<LLM_HISTORY_DIR>/verbatim/<session>.md` (omitting the pointer rather than failing if the write fails), drops orphaned tool returns, and re-alternates roles. Any orphaned tool *call* left in the kept slice is scrubbed on the next sanitize pass.
 
 ---
 
@@ -131,7 +131,7 @@ flowchart LR
     Tool -->|execution| Exec["pydantic_ai runs the tool → ToolReturnPart back to history"]
 ```
 
-Tool approval flow (the cascade in `agent/run/deferred_calls.py::_resolve_approval`; the first stage with a verdict wins):
+Tool approval flow (the cascade in `agent/run/deferred_calls_cascade.py::resolve_approval`; the first stage with a verdict wins):
 - If the tool is intrinsically interactive (e.g. `AskUserQuestion`, registered via `register_always_auto_approve`), it is auto-approved first — a separate prompt would render before the question itself.
 - Tool policies (e.g. `auto_approve(...)`, the shell-safety policy) and then the permission policy may approve or deny.
 - If the permission policy had no rule for the call, a tool the harness approves by default (the memory verbs, `ReadToolResult`, the sub-agent messages, `EnterWorktree` — `register_default_auto_approve`, populated by `apply_common_tools`) runs here. A rule that says `ask` or `deny` was already final above, so this only removes prompts nobody asked for.

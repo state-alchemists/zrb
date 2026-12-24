@@ -12,10 +12,11 @@ from typing import TYPE_CHECKING, Any
 
 from zrb.llm.contracts.util.spoken import SpokenSplitter
 from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME, SpokenReply
-from zrb.llm.contracts.util.tool_args import (
-    is_empty_tool_args,
-    parse_tool_args_value,
-    truncate_tool_args_values,
+from zrb.llm.contracts.util.stream_event_fields import (
+    format_usage_line,
+    get_event_part_args,
+    get_event_part_content,
+    last_request_usage,
 )
 
 if TYPE_CHECKING:
@@ -87,21 +88,11 @@ class StreamEventHandler:
         # mid-turn and its first line needs the separator too.
         self._event_prefix = f"\n{self._indentation}"
         self._printed_tool_ids = set()
-        self._thinking = StreamedBlock(
-            "thinking",
-            "🧠 Thought",
-            on_thinking_start,
-            on_thinking_collapse,
-            self._format_content,
-            print_fn,
+        self._thinking = self._new_block(
+            "thinking", "🧠 Thought", on_thinking_start, on_thinking_collapse
         )
-        self._text = StreamedBlock(
-            "streaming",
-            TEXT_BLOCK_LABEL,
-            on_text_start,
-            on_text_collapse,
-            self._format_content,
-            print_fn,
+        self._text = self._new_block(
+            "streaming", TEXT_BLOCK_LABEL, on_text_start, on_text_collapse
         )
         # What the model wrote, with the `<spoken>` markers taken out: the
         # screen shows the whole reply, but never a marker, which belongs to
@@ -235,7 +226,7 @@ class StreamEventHandler:
 
         if isinstance(event.delta, TextPartDelta):
             self._text.stream(
-                self._shown(event.delta.content_delta or ""),
+                self._strip_spoken_markers(event.delta.content_delta or ""),
                 preserve_leading_newline=False,
             )
             self._was_tool_call_delta = False
@@ -312,22 +303,8 @@ class StreamEventHandler:
         self._text.close()
         usage = event.result.usage
         if self._usage_callback is not None:
-            self._usage_callback(usage, _last_request_usage(event.result))
-        usage_msg = " ".join(
-            [
-                "💸",
-                f"(Requests: {usage.requests} |",
-                f"Tool Calls: {usage.tool_calls} |",
-                f"Total: {usage.total_tokens})",
-                f"Input: {usage.input_tokens} |",
-                f"Audio Input: {usage.input_audio_tokens} |",
-                f"Output: {usage.output_tokens} |",
-                f"Audio Output: {usage.output_audio_tokens} |",
-                f"Cache Read: {usage.cache_read_tokens} |",
-                f"Cache Write: {usage.cache_write_tokens} |",
-                f"Details: {usage.details}",
-            ]
-        )
+            self._usage_callback(usage, last_request_usage(event.result))
+        usage_msg = format_usage_line(usage)
         self.fprint(
             f"{self._event_prefix}{usage_msg}",
             preserve_leading_newline=True,
@@ -362,7 +339,7 @@ class StreamEventHandler:
             marker = "💬 "
         else:
             marker = ""
-        content = self._shown(content)
+        content = self._strip_spoken_markers(content)
         if content or marker:
             self._text.stream(
                 f"{self._event_prefix}{marker}{content}",
@@ -409,6 +386,17 @@ class StreamEventHandler:
                 f"\r{self._indentation}🔄 Prepare tool parameters {progress_char}",
                 "progress",
             )
+
+    def _new_block(
+        self,
+        kind: PrintKind,
+        label: str,
+        on_start: Callable[[], None] | None,
+        on_collapse: Callable[[str, str], None] | None,
+    ) -> StreamedBlock:
+        return StreamedBlock(
+            kind, label, on_start, on_collapse, self._format_content, self._print_fn
+        )
 
     def _next_progress_char(self) -> str | None:
         now = time.monotonic()
@@ -500,7 +488,7 @@ class StreamEventHandler:
         if shown and self._text.is_open:
             self._text.stream(shown, preserve_leading_newline=False)
 
-    def _shown(self, content: str) -> str:
+    def _strip_spoken_markers(self, content: str) -> str:
         """*content* as the screen shows it: without the `<spoken>` markers,
         which belong to the ear alone."""
         return self._spoken.feed(content)[0]
@@ -622,42 +610,3 @@ def create_event_handler(
         on_tool_call_start=on_tool_call_start,
         on_tool_call_end=on_tool_call_end,
     )
-
-
-def get_event_part_args(
-    event: "AgentStreamEvent | ToolCallEvent", full: bool = False
-) -> Any:
-    """The event part's tool-call args, values truncated unless `full`."""
-    if not hasattr(event, "part"):
-        return {}
-    part = getattr(event, "part")
-    if not hasattr(part, "args"):
-        return {}
-    args = getattr(part, "args")
-    if is_empty_tool_args(args):
-        return {}
-    parsed = parse_tool_args_value(args)
-    if parsed is not None:
-        return truncate_tool_args_values(parsed, full=full)
-    return args
-
-
-def get_event_part_content(event: "AgentStreamEvent") -> str:
-    if not hasattr(event, "part"):
-        return ""
-    part = getattr(event, "part")
-    if hasattr(part, "content"):
-        return getattr(part, "content")
-    return ""
-
-
-def _last_request_usage(result: Any) -> Any:
-    """The last `ModelResponse`'s per-request usage = current context size.
-
-    `RunUsage` sums the whole run, so it cannot report window occupancy.
-    """
-    for message in reversed(result.all_messages()):
-        usage = getattr(message, "usage", None)
-        if usage is not None:
-            return usage
-    return None

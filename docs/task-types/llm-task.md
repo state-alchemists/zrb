@@ -7,12 +7,19 @@
 ```python
 from zrb import LLMTask, StrInput, Tpl, cli
 
+
+def read_text(path: str) -> str:
+    """Return the contents of a UTF-8 text file."""
+    with open(path) as f:
+        return f.read()
+
+
 summarize = cli.add_task(
     LLMTask(
         name="summarize",
         input=StrInput(name="path"),
         message=Tpl("Summarize {ctx.input.path} in three bullets."),
-        tools=[read_file],
+        tools=[read_text],
         yolo=True,
     )
 )

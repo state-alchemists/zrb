@@ -124,32 +124,16 @@ class ChatRunning:
             initial_yolo=initial_yolo,
             initial_attachments=initial_attachments,
         )
-
-        session_input = {
-            "message": effective_message,
-            "session": initial_conversation_name,
-            "yolo": bool(initial_yolo),  # inner task uses dynamic_yolo; just pass bool
-            "attachments": initial_attachments,
-            "model": self._llm_chat_task.get_model(ctx),
-            "interactive": False,
-        }
-        shared_ctx = SharedContext(
-            input=session_input,
-            print_fn=ctx.shared_print,
+        session = self._create_session(
+            ctx,
+            message=effective_message,
+            conversation_name=initial_conversation_name,
+            yolo=initial_yolo,
+            attachments=initial_attachments,
         )
-        session = Session(shared_ctx)
-        uis = llm_task_core.get_uis()
-        # the first sink stands for the session; the web runner
-        # attaches one HTTPUI, so there is no second to choose from.
-        with bound_session_ui(uis[0] if uis else None):
-            result = await llm_task_core.async_run(session)
-        # Unlike stream_ai_response, this path never finalizes with a rendered
-        # pass, so do it here for every UI that supports it. The answer keeps
-        # its `<spoken>` markers for speech; a screen shows it without them.
+        result = await _run_under_session_ui(llm_task_core, session)
         if isinstance(result, str):
-            shown = shown_text(result)
-            for ui in llm_task_core.get_uis():
-                _append_shown_answer(ui, shown)
+            _show_answer_on_uis(llm_task_core, result)
         ctx.xcom["__conversation_name__"] = initial_conversation_name
         return result
 
@@ -222,9 +206,48 @@ class ChatRunning:
             for ui in factory_ui if isinstance(factory_ui, list) else [factory_ui]:
                 llm_task_core.append_ui(ui)
 
+    def _create_session(
+        self,
+        ctx: "AnyContext",
+        *,
+        message: str,
+        conversation_name: str,
+        yolo: "bool | frozenset[str]",
+        attachments: "list[UserContent]",
+    ) -> Session:
+        session_input = {
+            "message": message,
+            "session": conversation_name,
+            "yolo": bool(yolo),  # inner task uses dynamic_yolo; just pass bool
+            "attachments": attachments,
+            "model": self._llm_chat_task.get_model(ctx),
+            "interactive": False,
+        }
+        return Session(SharedContext(input=session_input, print_fn=ctx.shared_print))
+
     def _resolve_custom_commands(self) -> list["AnyCustomCommand"]:
         """Resolve the custom commands, calling any callable factories."""
         return resolve_custom_commands(self._llm_chat_task.custom_commands)
+
+
+async def _run_under_session_ui(llm_task_core: "LLMTask", session: Session) -> object:
+    uis = llm_task_core.get_uis()
+    # The first sink stands for the session; the web runner attaches one
+    # HTTPUI, so there is no second to choose from.
+    with bound_session_ui(uis[0] if uis else None):
+        return await llm_task_core.async_run(session)
+
+
+def _show_answer_on_uis(llm_task_core: "LLMTask", answer: str) -> None:
+    """Finalize a one-shot answer on every UI, which `stream_ai_response` does
+    for an interactive turn.
+
+    The answer keeps its `<spoken>` markers for speech; a screen shows it
+    without them.
+    """
+    shown = shown_text(answer)
+    for ui in llm_task_core.get_uis():
+        _append_shown_answer(ui, shown)
 
 
 def _append_shown_answer(ui: "AnyUI", shown: str) -> None:

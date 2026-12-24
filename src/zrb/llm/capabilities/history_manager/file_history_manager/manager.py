@@ -81,8 +81,6 @@ class FileHistoryManager(AnyHistoryManager):
         # lazy: heavy third-party
         from pydantic import ValidationError
 
-        from zrb.llm.contracts.types import ModelMessagesTypeAdapter
-
         file_path, current_mtime = resolve_conversation_read_path(
             self._history_dir, conversation_name
         )
@@ -96,22 +94,10 @@ class FileHistoryManager(AnyHistoryManager):
             return []
 
         try:
-            with open(file_path, "r", encoding="utf-8") as stream:
-                content = stream.read()
-                if not content.strip():
-                    return []
-                data = sanitize_history(json.loads(content))
-                messages = ModelMessagesTypeAdapter.validate_python(data)
-            with self._lock:
-                # A concurrent update() may have populated a newer in-memory copy.
-                if self._is_cache_fresh(conversation_name, current_mtime):
-                    self._cache.move_to_end(conversation_name)
-                    return self._cache[conversation_name]
-                self._cache[conversation_name] = messages
-                self._cache.move_to_end(conversation_name)
-                self._cache_mtime[conversation_name] = current_mtime
-                self._evict_lru()
-                return messages
+            messages = _read_history_file(file_path)
+            if messages is None:
+                return []
+            return self._cache_loaded(conversation_name, messages, current_mtime)
 
         except ValidationError as e:
             zrb_print(
@@ -141,61 +127,19 @@ class FileHistoryManager(AnyHistoryManager):
         # lazy: heavy third-party
         from pydantic import ValidationError
 
-        from zrb.llm.contracts.types import ModelMessagesTypeAdapter
-
         conv_lock = self._get_save_lock(conversation_name)
         with conv_lock.lock:
             with self._lock:
                 if conversation_name not in self._cache:
                     return
                 messages = self._cache[conversation_name]
-
-            file_path = get_conversation_file_path(self._history_dir, conversation_name)
-
             try:
-                # pydantic-ai's type adapter union omits BinaryContent, so dumping one
-                # warns even though serialization succeeds.
-                with warnings.catch_warnings():
-                    warnings.filterwarnings(
-                        "ignore",
-                        message="Pydantic serializer warnings",
-                        category=UserWarning,
-                    )
-                    raw = ModelMessagesTypeAdapter.dump_python(messages, mode="json")
-                filtered_data = sanitize_history(raw)
-
-                ModelMessagesTypeAdapter.validate_python(filtered_data)
-
-                if write_json_atomically(file_path, filtered_data) is None:
-                    # Keep dirty and sync mtime untouched so a failed write is never evicted.
-                    return
-                new_mtime = get_file_mtime(file_path)
-                should_prune = False
-                dirty_snapshot: frozenset[str] = frozenset()
-                with self._lock:
-                    # Only clear dirty if no concurrent update() replaced messages.
-                    if self._cache.get(conversation_name) is messages:
-                        self._cache_mtime[conversation_name] = new_mtime
-                        self._dirty.discard(conversation_name)
-                    if not self._has_pruned:
-                        self._has_pruned = True
-                        should_prune = True
-                        dirty_snapshot = frozenset(self._dirty)
-                if should_prune:
-                    prune_expired_histories(
-                        self._history_dir, conversation_name, dirty_snapshot
-                    )
-
-                self._write_backup_if_enabled(
-                    conversation_name, filtered_data, write_backup
-                )
-
+                self._persist(conversation_name, messages, write_backup)
             except ValidationError as e:
                 zrb_print(
                     f"Warning: Failed to save history for {conversation_name} due to validation error: {e}",
                     plain=True,
                 )
-
             except OSError as e:
                 zrb_print(
                     f"Error: Failed to save history for {conversation_name}: {e}",
@@ -219,17 +163,7 @@ class FileHistoryManager(AnyHistoryManager):
         conv_lock = self._get_save_lock(conversation_name)
         with conv_lock.lock:
             self.save(conversation_name, write_backup=False)
-            with self._lock:
-                if conversation_name in self._dirty:
-                    raise OSError(
-                        f"Cannot rename '{conversation_name}': its unsaved history "
-                        "could not be written, so it stays under its current name."
-                    )
-                if new_name in self._cache or new_name in self._dirty:
-                    raise OSError(
-                        f"Cannot rename '{conversation_name}' to '{new_name}': that "
-                        "conversation is already open in memory and would be overwritten."
-                    )
+            self._ensure_renamable(conversation_name, new_name)
             source = get_conversation_file_path(self._history_dir, conversation_name)
             target = get_conversation_file_path(self._history_dir, new_name)
             if not os.path.exists(source):
@@ -237,24 +171,7 @@ class FileHistoryManager(AnyHistoryManager):
                     f"Cannot rename '{conversation_name}': it has no saved history "
                     "to move, so it keeps its current name."
                 )
-            try:
-                os.link(source, target)
-            except FileExistsError as e:
-                raise OSError(
-                    f"Cannot rename '{conversation_name}' to '{new_name}': "
-                    f"{target} already exists and would be overwritten."
-                ) from e
-            try:
-                os.unlink(source)
-            except OSError as e:
-                try:
-                    os.unlink(target)
-                except OSError:
-                    raise OSError(
-                        f"Renaming '{conversation_name}' left both {source} and "
-                        f"{target} in place; remove the one you do not want."
-                    ) from e
-                raise
+            _move_file_exclusively(conversation_name, new_name, source, target)
             with self._lock:
                 self._cache.pop(conversation_name, None)
                 self._cache_mtime.pop(conversation_name, None)
@@ -288,6 +205,72 @@ class FileHistoryManager(AnyHistoryManager):
         # Lower fuzzy score wins; ties break by newest mtime first.
         matches.sort(key=lambda item: (item[1], -item[2]))
         return [item[0] for item in matches]
+
+    def _cache_loaded(
+        self,
+        conversation_name: str,
+        messages: "list[ModelMessage]",
+        current_mtime: float | None,
+    ) -> "list[ModelMessage]":
+        with self._lock:
+            # A concurrent update() may have populated a newer in-memory copy.
+            if self._is_cache_fresh(conversation_name, current_mtime):
+                self._cache.move_to_end(conversation_name)
+                return self._cache[conversation_name]
+            self._cache[conversation_name] = messages
+            self._cache.move_to_end(conversation_name)
+            self._cache_mtime[conversation_name] = current_mtime
+            self._evict_lru()
+            return messages
+
+    def _ensure_renamable(self, conversation_name: str, new_name: str) -> None:
+        with self._lock:
+            if conversation_name in self._dirty:
+                raise OSError(
+                    f"Cannot rename '{conversation_name}': its unsaved history "
+                    "could not be written, so it stays under its current name."
+                )
+            if new_name in self._cache or new_name in self._dirty:
+                raise OSError(
+                    f"Cannot rename '{conversation_name}' to '{new_name}': that "
+                    "conversation is already open in memory and would be overwritten."
+                )
+
+    def _persist(
+        self,
+        conversation_name: str,
+        messages: "list[ModelMessage]",
+        write_backup: bool,
+    ) -> None:
+        file_path = get_conversation_file_path(self._history_dir, conversation_name)
+        filtered_data = _dump_sanitized(messages)
+        if write_json_atomically(file_path, filtered_data) is None:
+            # Keep dirty and sync mtime untouched so a failed write is never evicted.
+            return
+        self._mark_saved(conversation_name, messages, get_file_mtime(file_path))
+        self._write_backup_if_enabled(conversation_name, filtered_data, write_backup)
+
+    def _mark_saved(
+        self,
+        conversation_name: str,
+        messages: "list[ModelMessage]",
+        new_mtime: float | None,
+    ) -> None:
+        should_prune = False
+        dirty_snapshot: frozenset[str] = frozenset()
+        with self._lock:
+            # Only clear dirty if no concurrent update() replaced messages.
+            if self._cache.get(conversation_name) is messages:
+                self._cache_mtime[conversation_name] = new_mtime
+                self._dirty.discard(conversation_name)
+            if not self._has_pruned:
+                self._has_pruned = True
+                should_prune = True
+                dirty_snapshot = frozenset(self._dirty)
+        if should_prune:
+            prune_expired_histories(
+                self._history_dir, conversation_name, dirty_snapshot
+            )
 
     def _get_save_lock(self, conversation_name: str) -> "_ConversationLock":
         """Return a per-conversation lock, weakly retained while any caller holds it."""
@@ -367,3 +350,57 @@ class _ConversationLock:
 
     def __init__(self) -> None:
         self.lock = threading.RLock()
+
+
+def _dump_sanitized(messages: "list[ModelMessage]") -> list:
+    """Serialize *messages* to JSON data, sanitized and checked to load back."""
+    # lazy: heavy third-party
+    from zrb.llm.contracts.types import ModelMessagesTypeAdapter
+
+    # pydantic-ai's type adapter union omits BinaryContent, so dumping one
+    # warns even though serialization succeeds.
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore", message="Pydantic serializer warnings", category=UserWarning
+        )
+        raw = ModelMessagesTypeAdapter.dump_python(messages, mode="json")
+    filtered_data = sanitize_history(raw)
+    ModelMessagesTypeAdapter.validate_python(filtered_data)
+    return filtered_data
+
+
+def _move_file_exclusively(
+    conversation_name: str, new_name: str, source: str, target: str
+) -> None:
+    """Hard-link *source* to *target* (never overwriting), then drop *source*."""
+    try:
+        os.link(source, target)
+    except FileExistsError as e:
+        raise OSError(
+            f"Cannot rename '{conversation_name}' to '{new_name}': "
+            f"{target} already exists and would be overwritten."
+        ) from e
+    try:
+        os.unlink(source)
+    except OSError as e:
+        try:
+            os.unlink(target)
+        except OSError:
+            raise OSError(
+                f"Renaming '{conversation_name}' left both {source} and "
+                f"{target} in place; remove the one you do not want."
+            ) from e
+        raise
+
+
+def _read_history_file(file_path: str) -> "list[ModelMessage] | None":
+    """The messages in *file_path*, or None when the file holds only whitespace."""
+    # lazy: heavy third-party
+    from zrb.llm.contracts.types import ModelMessagesTypeAdapter
+
+    with open(file_path, "r", encoding="utf-8") as stream:
+        content = stream.read()
+    if not content.strip():
+        return None
+    data = sanitize_history(json.loads(content))
+    return ModelMessagesTypeAdapter.validate_python(data)

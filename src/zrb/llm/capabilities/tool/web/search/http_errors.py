@@ -14,6 +14,19 @@ class SearchToolError(RuntimeError):
     """A search backend operation failed (credentials, rate limit, network)."""
 
 
+def require_api_key(api_key: str, key_label: str) -> str:
+    """Return *api_key*, or raise a `[SYSTEM SUGGESTION]`-annotated error when it is empty.
+
+    `key_label` is the key's prose name (e.g. "Brave API key").
+    """
+    if not api_key:
+        raise SearchToolError(
+            f"Error: {key_label} not configured. "
+            f"[SYSTEM SUGGESTION]: Ask the user to provide their {key_label}. Pass it via the 'api_key' parameter in your next search_internet call."
+        )
+    return api_key
+
+
 def raise_http_error(
     response: requests.Response,
     service_name: str,

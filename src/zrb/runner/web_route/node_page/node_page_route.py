@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
 
 
-def serve_node_page(  # noqa: C901 -- closure-inflated factory; radon score <= 4
+def serve_node_page(
     app: "FastAPI",
     root_group: AnyGroup,
     web_auth_config: WebAuthConfig,
@@ -36,26 +36,28 @@ def serve_node_page(  # noqa: C901 -- closure-inflated factory; radon score <= 4
         # Avoid capturing '/ui' itself
         if not path:
             return show_error_page(user, root_group, 422, "Undefined path")
-        args = path.strip("/").split("/")
-        try:
-            node, node_path, residual_args = root_group.extract_node(
-                args, web_only=True
-            )
-        except NodeNotFoundError:
-            # The error's message carries `Did you mean ...?` candidates: the
-            # names the group it stopped at offers, hidden ones included. The
-            # page is readable by anyone who may see the root group, so it says
-            # nothing.
-            return show_error_page(user, root_group, 404, "Not found")
-        url = f"/ui/{'/'.join(node_path)}/"
-        if isinstance(node, AnyTask):
-            if not user.can_access_task(node):
-                return show_error_page(user, root_group, 403, "Forbidden")
-            shared_ctx = SharedContext(env=dict(os.environ))
-            session = Session(shared_ctx=shared_ctx, root_group=root_group)
-            return show_task_page(user, root_group, node, session, url, residual_args)
-        elif isinstance(node, AnyGroup):
-            if not user.can_access_group(node):
-                return show_error_page(user, root_group, 403, "Forbidden")
-            return show_group_page(user, root_group, node, url)
+        return _show_node_page(user, root_group, path)
+
+
+def _show_node_page(user, root_group: AnyGroup, path: str):
+    args = path.strip("/").split("/")
+    try:
+        node, node_path, residual_args = root_group.extract_node(args, web_only=True)
+    except NodeNotFoundError:
+        # The error's message carries `Did you mean ...?` candidates: the
+        # names the group it stopped at offers, hidden ones included. The
+        # page is readable by anyone who may see the root group, so it says
+        # nothing.
         return show_error_page(user, root_group, 404, "Not found")
+    url = f"/ui/{'/'.join(node_path)}/"
+    if isinstance(node, AnyTask):
+        if not user.can_access_task(node):
+            return show_error_page(user, root_group, 403, "Forbidden")
+        shared_ctx = SharedContext(env=dict(os.environ))
+        session = Session(shared_ctx=shared_ctx, root_group=root_group)
+        return show_task_page(user, root_group, node, session, url, residual_args)
+    if isinstance(node, AnyGroup):
+        if not user.can_access_group(node):
+            return show_error_page(user, root_group, 403, "Forbidden")
+        return show_group_page(user, root_group, node, url)
+    return show_error_page(user, root_group, 404, "Not found")

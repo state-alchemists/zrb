@@ -107,7 +107,7 @@ class RemoteCameraBackend(AnyCameraBackend):
         if timeout == 0:
             return None
         try:
-            return await self._within(
+            return await self._run_within(
                 self._request_frame,
                 device,
                 timeout,
@@ -128,7 +128,7 @@ class RemoteCameraBackend(AnyCameraBackend):
     async def refresh_devices(self) -> list[str]:
         """Ask the page for its cameras, keeping the last list if it cannot say."""
         try:
-            devices = await self._within(
+            devices = await self._run_within(
                 self._request_devices,
                 self._timeout,
                 name="zrb-camera-devices",
@@ -184,7 +184,7 @@ class RemoteCameraBackend(AnyCameraBackend):
             return False
         return time.monotonic() - self._cached_at < DEVICE_CACHE_TTL_SECONDS
 
-    async def _within(
+    async def _run_within(
         self,
         func: Callable[..., _T],
         *args: object,
@@ -258,7 +258,7 @@ class RemoteCameraBackend(AnyCameraBackend):
         capture whose deadline passed while the page was still dribbling bytes.
         """
         parts = urllib.parse.urlsplit(url)
-        connection = _connection_for(parts, timeout)
+        connection = _create_connection(parts, timeout)
         try:
             connection.connect()
             request.attach(connection.sock)
@@ -313,7 +313,7 @@ class _Request:
                 sock.shutdown(socket.SHUT_RDWR)
 
 
-def _connection_for(
+def _create_connection(
     parts: urllib.parse.SplitResult, timeout: float | None
 ) -> http.client.HTTPConnection:
     """The connection *parts* names: `https` where it says so, plain otherwise.

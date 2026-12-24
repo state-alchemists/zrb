@@ -10,10 +10,8 @@ class LLMLimitsMixin:
     ENV_PREFIX: str
 
     def __init__(self):
-        # Off by default: the governor charges the whole history to a per-minute
-        # budget, so a long session is paced to a crawl. Providers already
-        # back-pressure with 429s, and the client retries handle that. Turn it on
-        # for a free tier that needs the client to pace itself.
+        # Off: the governor charges the whole history to the per-minute budget,
+        # which paces a long session to a crawl (see the LLM_RATE_LIMIT_ENABLED doc).
         self.DEFAULT_LLM_RATE_LIMIT_ENABLED: str = "off"
         self.DEFAULT_LLM_MAX_REQUEST_PER_MINUTE: str = "60"
         self.DEFAULT_LLM_MAX_TOKEN_PER_MINUTE: str = "128000"
@@ -34,19 +32,16 @@ class LLMLimitsMixin:
         self.DEFAULT_LLM_REQUEST_TIMEOUT: str = "300000"
         self.DEFAULT_LLM_INPUT_QUEUE_TIMEOUT: str = "500"
         self.DEFAULT_LLM_SHELL_KILL_WAIT_TIMEOUT: str = "5000"
-        # 30 minutes: the reference harness's allowance for a foreground command
-        # that hit its timeout and was moved to the background.
+        # 30 minutes: how long a foreground command that hit its timeout may keep
+        # running in the background.
         self.DEFAULT_LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS: str = "1800"
         # Off: a spoken message waits for a running command rather than moving
         # it, because a misheard word must not disturb a build.
         self.DEFAULT_LLM_VOICE_MOVES_SHELL_ENABLED: str = "0"
-        # A wait holds the turn, so the ceiling bounds how long one call can hide
-        # the conversation; a wait the ceiling cut now says how long it held.
-        # A longer hold is not a longer silence: the wait ends on the process
-        # exiting, on the run's cut, or on the user typing anything, so this is
-        # the fallback for a wait where none of the three happens. 1800 is
-        # `LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS`: past it the handle is killed
-        # and there is nothing left to wait for.
+        # A wait ends on the process exiting, on the run's cut, or on the user
+        # typing, so this ceiling is only the fallback when none happens. 1800 is
+        # `LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS`: past it the handle is killed and
+        # there is nothing left to wait for.
         self.DEFAULT_LLM_BACKGROUND_WAIT_MAX: str = "1800"
         # On: a command that ends while the session is idle is a result nobody
         # is waiting on, which is the case a wake-up exists for.
@@ -65,14 +60,13 @@ class LLMLimitsMixin:
         self.DEFAULT_LLM_MODEL_FETCH_TIMEOUT: str = "5000"
         self.DEFAULT_LLM_GIT_CMD_TIMEOUT: str = "5000"
         self.DEFAULT_LLM_MAX_OUTPUT_CHARS: str = "100000"
-        # Console echo cap is set to the model-facing cap for performance
-        # in non-TTY contexts; normal builds still scroll in full.
+        # Equals the model-facing cap, which keeps non-TTY runs fast.
         self.DEFAULT_LLM_MAX_CONSOLE_OUTPUT_CHARS: str = "100000"
         self.DEFAULT_LLM_MAX_TOOL_RESULT_CHARS: str = "100000"
         self.DEFAULT_LLM_TOOL_SPILL_ENABLED: str = "off"
         self.DEFAULT_LLM_MAX_COMPLETION_FILES: str = "5000"
-        # Image scaling — 1568px is Anthropic's no-extra-cost tier; JPEG q85 is
-        # near-lossless for screenshots while halving size vs. PNG re-encode.
+        # 1568px is Anthropic's no-extra-cost image tier; JPEG q85 is
+        # near-lossless for screenshots at half the PNG size.
         self.DEFAULT_LLM_MAX_IMAGE_DIMENSION: str = "1568"
         self.DEFAULT_LLM_IMAGE_JPEG_QUALITY: str = "85"
         # 20MB: above a phone photo or voice memo, under provider ceilings,

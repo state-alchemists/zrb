@@ -82,10 +82,8 @@ class PipecatDictationBackend(AnyDictationBackend):
             if pipeline is not None and not pipeline.is_closed:
                 return
             if pipeline is not None:
-                # A retired pipeline is stopped, and it stopped with a segment it
-                # could no longer account for; one whose worker went down holds
-                # nothing a segment could reach. Letting go of it here is what
-                # lets the next segment start the one it is answered through.
+                # A stopped pipeline holds nothing a segment could reach: drop it
+                # so a fresh one is started below.
                 with self._handoff:
                     self._pipeline, self._loop = None, None
             report(f"Loading the {self._service_name} speech service…")

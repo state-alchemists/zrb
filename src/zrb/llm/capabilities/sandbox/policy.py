@@ -45,6 +45,10 @@ class SandboxPolicy:
     read_paths: tuple[str, ...] = ()
 
 
+# What the ``sandbox=`` task argument accepts; see ``coerce_sandbox``.
+SandboxInput = SandboxPolicy | bool | None
+
+
 def resolve_sandbox_policy_from_config() -> SandboxPolicy:
     """Build the policy from ``CFG.LLM_SANDBOX_*``."""
     return SandboxPolicy(
@@ -55,10 +59,6 @@ def resolve_sandbox_policy_from_config() -> SandboxPolicy:
         fallback=CFG.LLM_SANDBOX_FALLBACK,
         allow_escape=CFG.LLM_SANDBOX_ALLOW_ESCAPE_ENABLED,
     )
-
-
-# What the ``sandbox=`` task argument accepts; see ``coerce_sandbox``.
-SandboxInput = SandboxPolicy | bool | None
 
 
 def coerce_sandbox(

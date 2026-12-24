@@ -6,9 +6,9 @@
 
 | Feature | Commands | Needs |
 |---|---|---|
-| Camera | `/photo [device]` | `ffmpeg` (on WSL, Windows' `ffmpeg.exe`), or Termux:API on Android; or a camera on the page a face server serves, with `ZRB_LLM_FACE_SERVER_URL` set |
+| Camera | `/photo [device]` (or `/p`) | `ffmpeg` (on WSL, Windows' `ffmpeg.exe`), or Termux:API on Android; or a camera on the page a face server serves, with `ZRB_LLM_FACE_SERVER_URL` set |
 | Screenshot | `/screenshot [display]` | nothing on macOS, Windows and WSL; `grim`, `gnome-screenshot` or `spectacle` on Wayland; nothing (or `scrot`) on X11 |
-| Dictation | `/voice`, `/handsfree` | `pip install 'zrb[voice]'` |
+| Dictation | `/voice` (or `/v`), `/handsfree` | `pip install 'zrb[voice]'` |
 | Speech | `/speech` | nothing on macOS; Termux:API on Android; `espeak-ng` on Linux and Windows; a cloud key; or a local Pipecat voice |
 
 To talk with zrb, `export ZRB_LLM_VOICE=conversation` (or `turns` to take turns without interrupting, `speak` to only hear replies). Every setting is an environment variable, listed in [LLM Voice and Camera configuration](../configuration/llm-voice-camera.md#voice-and-camera); for one run, `zrb chat --voice conversation` and `zrb chat --volume 60` set the same two without an export, while an environment variable still decides any setting the preset only supplies a default for. Platform problems are covered in [Voice & Photo Troubleshooting](voice-photo-troubleshooting.md).
@@ -197,13 +197,13 @@ Speech starts off. Turn it on with `ZRB_LLM_SPEECH_ENABLED=on`, or with `/speech
 - "I need to write a file /tmp/a.py. I need your approval." when a tool waits for approval — not read if you answer first, and cut off if you answer while it is being read,
 - a question the agent asks you.
 
-**Speaking when it is complete.** While speech is on, the agent answers with three fields — `spoken` for the ear, `body` for the screen, and `emotion` for the voice's tone. Code, tables and links stay in `body` and are never read. A forgotten `<spoken>` marker cannot read the detail aloud, because the model writes no marker and the detail is a separate field. The line is said a sentence at a time once the turn ends, so the caption steps with the voice rather than holding the reply whole; first audio still waits for the answer, because the line lives in the call's arguments and never streams as text. What the model writes while it works — "Let me check the tests first." — is prose, and is held until the tool call it introduces starts: a response is spoken only once it is known to be kept, so a draft the turn rejects is not heard once per attempt, and a prose answer is read once, at the end, as its opening.
+**Speaking when it is complete.** While speech is on, the agent answers with three fields — `spoken` for the ear, `body` for the screen, and `emotion` for the voice's tone. Code, tables and links stay in `body` and are never read. Detail can never be read aloud by mistake, because it is a separate field, not text marked inside the reply. The line is said a sentence at a time once the turn ends, so the caption steps with the voice rather than holding the reply whole; first audio still waits for the answer, because the line lives in the call's arguments and never streams as text. What the model writes while it works — "Let me check the tests first." — is prose, and is held until the tool call it introduces starts: a response is spoken only once it is known to be kept, so a draft the turn rejects is not heard once per attempt, and a prose answer is read once, at the end, as its opening.
 
 The screen keeps both halves: the reply is drawn as the spoken line in a blockquote, a rule, then `body` — so what was heard is still there to read back, and the transcript, `/save` and replay carry the same shape.
 
 A model that keeps answering in prose instead of the three fields is asked again, up to `ZRB_LLM_TOOL_MAX_RETRIES` times. If it still never takes the shape, what it wrote in its last response is kept as the turn's answer and nothing is read aloud: the screen is not left with an error where the answer already was, and planning written while failing to answer is never said in the reply's voice.
 
-With speech off, the agent keeps the ordinary text answer and streams as before: this shape is the voice mode, not the chat mode. Older sessions and transcripts still hold `<spoken>` blocks, and their replay still reads them.
+With speech off, the agent keeps the ordinary text answer and streams as before: this shape is the voice mode, not the chat mode.
 
 With `ZRB_LLM_SPEECH_STREAM=off`, nothing is said before the turn ends: a line written before a tool call is not read at all, and the reply is read once. A structured reply's line always waits for the end — it is said a sentence at a time then.
 

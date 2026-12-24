@@ -50,20 +50,7 @@ def read_hook_output(
         _register_process_pipes(
             sel, process, stdout_buf, stderr_buf, collected, pending
         )
-        while sel.get_map():
-            events = sel.select(timeout=_HOOK_DRAIN_INTERVAL)
-            for key, _ in events:
-                if process.stdin is not None and key.fileobj is process.stdin:
-                    pending = _write_stdin(sel, process.stdin, pending)
-                else:
-                    _read_pipe(sel, key, collected[key.fd])
-            if not has_exited(process):
-                continue
-            if process.stdin is not None:
-                _unregister(sel, process.stdin)
-                _close_pipe(process.stdin)
-            if not events:
-                break
+        _poll_until_child_exits(sel, process, collected, pending)
     finally:
         sel.close()
         for pipe in (process.stdin, process.stdout, process.stderr):
@@ -120,6 +107,14 @@ async def run_detached(
     return await run_in_daemon(func, name=name, on_orphan=on_orphan)
 
 
+def _capped(streams: tuple[bytes | None, bytes | None]) -> tuple[bytes, bytes]:
+    """Keep at most `_MAX_HOOK_OUTPUT_BYTES` of each collected stream."""
+    stdout, stderr = streams
+    return (stdout or b"")[:_MAX_HOOK_OUTPUT_BYTES], (stderr or b"")[
+        :_MAX_HOOK_OUTPUT_BYTES
+    ]
+
+
 def _register_process_pipes(
     sel: selectors.BaseSelector,
     process: subprocess.Popen,
@@ -141,12 +136,26 @@ def _register_process_pipes(
             _close_pipe(process.stdin)
 
 
-def _capped(streams: tuple[bytes | None, bytes | None]) -> tuple[bytes, bytes]:
-    """Keep at most `_MAX_HOOK_OUTPUT_BYTES` of each collected stream."""
-    stdout, stderr = streams
-    return (stdout or b"")[:_MAX_HOOK_OUTPUT_BYTES], (stderr or b"")[
-        :_MAX_HOOK_OUTPUT_BYTES
-    ]
+def _poll_until_child_exits(
+    sel: selectors.BaseSelector,
+    process: subprocess.Popen,
+    collected: dict[int, bytearray],
+    pending: memoryview,
+) -> None:
+    while sel.get_map():
+        events = sel.select(timeout=_HOOK_DRAIN_INTERVAL)
+        for key, _ in events:
+            if process.stdin is not None and key.fileobj is process.stdin:
+                pending = _write_stdin(sel, process.stdin, pending)
+            else:
+                _read_pipe(sel, key, collected[key.fd])
+        if not has_exited(process):
+            continue
+        if process.stdin is not None:
+            _unregister(sel, process.stdin)
+            _close_pipe(process.stdin)
+        if not events:
+            break
 
 
 def _read_pipe(

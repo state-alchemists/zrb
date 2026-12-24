@@ -1,5 +1,7 @@
 """Live-streamed transcript blocks and indentation layout constants."""
 
+from __future__ import annotations
+
 from collections.abc import Callable
 from typing import Any, Literal, NamedTuple
 
@@ -55,14 +57,6 @@ def icon_indentation(column: str) -> str:
 DEFAULT_ICON_INDENTATION = icon_indentation(DEFAULT_STREAM_INDENTATION)
 """Where a block's icon sits before any run has reported a column of its own:
 one continuation pad left of `DEFAULT_STREAM_INDENTATION`."""
-
-
-class _BlockContent(NamedTuple):
-    """What a block accumulated: the screen text it printed, plus the
-    undecorated source of that text."""
-
-    full: str
-    source: str
 
 
 class StreamedBlock:
@@ -181,3 +175,11 @@ class StreamedBlock:
         )
         collapsed = self._format_content(f"{self._open_prefix}{label}", True)
         self._on_collapse(collapsed, content.full)
+
+
+class _BlockContent(NamedTuple):
+    """What a block accumulated: the screen text it printed, plus the
+    undecorated source of that text."""
+
+    full: str
+    source: str

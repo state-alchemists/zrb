@@ -18,19 +18,25 @@ class TestParseDelegatedSession:
     """`parse_delegated_session`: recognizes the delegate.py naming shape."""
 
     def test_ordinary_name_returns_none(self):
-        from zrb.runner.chat.chat_session_manager import parse_delegated_session
+        from zrb.llm.contracts.util.subagent_session_naming import (
+            parse_delegated_session,
+        )
 
         assert parse_delegated_session("my-project-chat") is None
 
     def test_delegated_name_extracts_parent_and_agent(self):
-        from zrb.runner.chat.chat_session_manager import parse_delegated_session
+        from zrb.llm.contracts.util.subagent_session_naming import (
+            parse_delegated_session,
+        )
 
         result = parse_delegated_session("sess1-sub-researcher-deadbeef")
         assert result == ("sess1", "researcher")
 
     def test_hyphenated_agent_name_still_parses(self):
         """agent names like 'code-reviewer' must not confuse the greedy match."""
-        from zrb.runner.chat.chat_session_manager import parse_delegated_session
+        from zrb.llm.contracts.util.subagent_session_naming import (
+            parse_delegated_session,
+        )
 
         result = parse_delegated_session("my-sess-sub-code-reviewer-0123abcd")
         assert result == ("my-sess", "code-reviewer")
@@ -38,7 +44,9 @@ class TestParseDelegatedSession:
     def test_short_id_suffix_does_not_match(self):
         """The agent_id suffix must be exactly 8 hex chars, matching
         `uuid.uuid4().hex[:8]` — a shorter/longer tail is not this shape."""
-        from zrb.runner.chat.chat_session_manager import parse_delegated_session
+        from zrb.llm.contracts.util.subagent_session_naming import (
+            parse_delegated_session,
+        )
 
         assert parse_delegated_session("sess1-sub-researcher-abc") is None
 

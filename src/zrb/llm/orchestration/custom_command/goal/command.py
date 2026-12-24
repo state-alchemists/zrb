@@ -57,53 +57,6 @@ def create_goal_commands() -> list[AnyCustomCommand]:
     ]
 
 
-def render_goal(goal: Goal, session: str) -> str:
-    """The contract as a person reads it: state first, then the words.
-
-    The panel draws the title, so the body does not say "goal" again — it opens
-    with the session it belongs to, since the store is per session and a reader
-    looking at two terminals needs to know which one this is.
-    """
-    lines = [
-        f"  session   {session}",
-        f"  status    {_status_line(goal)}",
-        f"  updated   {format_stamp(goal['updated_at'])}",
-    ]
-    if goal["blocked_reason"]:
-        lines.append(f"  blocked   {_one_line(goal['blocked_reason'])}")
-    lines.extend(
-        [
-            "",
-            "  objective",
-            f"{_BODY_INDENT}{_one_line(goal['objective'])}",
-            "",
-            "  done when",
-            f"{_BODY_INDENT}{_one_line(goal['done_when'])}",
-        ]
-    )
-    return "\n".join(lines)
-
-
-def _status_line(goal: Goal) -> str:
-    """`open · round 2 of 3`, `complete`, or `blocked`.
-
-    The round reads the same way the live-context line reads it — the turn in
-    play, not the rounds spent — so the panel and the prompt never disagree.
-    """
-    if goal["status"] != "open":
-        return goal["status"]
-    return f"open · round {goal_round_number(goal)} of {goal['max_rounds']}"
-
-
-def _one_line(text: str) -> str:
-    """*text* on one line: an objective is model-authored and may carry breaks.
-
-    Plain text for a terminal and for the web page's `textContent`, so nothing
-    is escaped: what a person wrote is what a person reads.
-    """
-    return " ".join(text.split())
-
-
 def _handle_goal(kwargs: dict[str, str], ui: "AnyUI | None") -> str:
     session = normalize_goal_session(get_ui_session_name(ui))
     goal = goal_manager.get_goal(session)
@@ -114,3 +67,50 @@ def _handle_goal(kwargs: dict[str, str], ui: "AnyUI | None") -> str:
             "with\n  CreateGoal when a job needs an observable stopping point."
         )
     return render_goal(goal, session)
+
+
+def render_goal(goal: Goal, session: str) -> str:
+    """The contract as a person reads it: state first, then the words.
+
+    The panel draws the title, so the body does not say "goal" again — it opens
+    with the session it belongs to, since the store is per session and a reader
+    looking at two terminals needs to know which one this is.
+    """
+    lines = [
+        f"  session   {session}",
+        f"  status    {_format_status(goal)}",
+        f"  updated   {format_stamp(goal['updated_at'])}",
+    ]
+    if goal["blocked_reason"]:
+        lines.append(f"  blocked   {_collapse_whitespace(goal['blocked_reason'])}")
+    lines.extend(
+        [
+            "",
+            "  objective",
+            f"{_BODY_INDENT}{_collapse_whitespace(goal['objective'])}",
+            "",
+            "  done when",
+            f"{_BODY_INDENT}{_collapse_whitespace(goal['done_when'])}",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def _format_status(goal: Goal) -> str:
+    """`open · round 2 of 3`, `complete`, or `blocked`.
+
+    The round reads the same way the live-context line reads it — the turn in
+    play, not the rounds spent — so the panel and the prompt never disagree.
+    """
+    if goal["status"] != "open":
+        return goal["status"]
+    return f"open · round {goal_round_number(goal)} of {goal['max_rounds']}"
+
+
+def _collapse_whitespace(text: str) -> str:
+    """*text* on one line: an objective is model-authored and may carry breaks.
+
+    Plain text for a terminal and for the web page's `textContent`, so nothing
+    is escaped: what a person wrote is what a person reads.
+    """
+    return " ".join(text.split())

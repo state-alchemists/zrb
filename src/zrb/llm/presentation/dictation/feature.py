@@ -12,7 +12,6 @@ request. The hands-free command switches between the two.
 from __future__ import annotations
 
 import asyncio
-import logging
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from typing import TYPE_CHECKING
@@ -25,7 +24,6 @@ from zrb.llm.contracts.shared.feature_config import (
     replace_registration,
 )
 from zrb.llm.contracts.shared.input_source import DICTATION_INPUT
-from zrb.llm.contracts.util.teardown import close_quietly
 from zrb.llm.orchestration.custom_command.action_command import ActionCommand
 from zrb.llm.presentation.dictation.backend.any_dictation_backend import (
     AnyDictationBackend,
@@ -38,7 +36,18 @@ from zrb.llm.presentation.dictation.command_filter import (
     quote_for_badge,
 )
 from zrb.llm.presentation.dictation.config import DictationConfig
-from zrb.llm.presentation.dictation.emotion import EmotionDetector, Tone
+from zrb.llm.presentation.dictation.emotion import EmotionDetector
+from zrb.llm.presentation.dictation.feature_backend import (
+    close_backend,
+    transcribe_or_drop,
+)
+from zrb.llm.presentation.dictation.feature_badge import (
+    MAX_PARTIAL_CHARS,
+    MIC_STATE_BADGES,
+    TRANSCRIBING,
+    get_listening_badge,
+)
+from zrb.llm.presentation.dictation.feature_emotion import SessionEmotion
 from zrb.llm.presentation.dictation.listen import MicState, Utterance, listen
 from zrb.llm.presentation.dictation.load_report import prepare_reported, write_line
 from zrb.llm.presentation.dictation.microphone import import_audio
@@ -55,19 +64,8 @@ if TYPE_CHECKING:
     from zrb.llm.presentation.ui.any_ui import AnyUI
     from zrb.llm.presentation.ui.base.ui import BaseUI
 
-logger = logging.getLogger(__name__)
-
 HANDS_FREE = "hands_free"
 BADGE_KEY = "dictation"
-# Badge emoji are wide by default; variation-selector emoji may be counted as two
-# columns by prompt_toolkit while terminals draw them one, causing overlap.
-_LISTENING = "🎤 listening"
-_MIC_STATE_BADGES = {
-    MicState.HEARING: "👂 hearing you…",
-    MicState.PAUSED: "🔇 mic paused while speaking",
-}
-_TRANSCRIBING = "📝 transcribing…"
-_MAX_PARTIAL_CHARS = 40
 
 
 def enable_dictation(
@@ -104,23 +102,24 @@ class DictationSession:
 
     def __init__(self, config: DictationConfig) -> None:
         self._config = config
-        self._emotion = (
-            EmotionDetector(
-                config.emotion_model,
-                config.emotion_min_score,
-                out_of_process=bool(config.emotion_out_of_process_enabled),
-            )
-            if config.detect_emotion_enabled
-            else None
+        self._emotion = SessionEmotion(
+            (
+                EmotionDetector(
+                    config.emotion_model,
+                    config.emotion_min_score,
+                    out_of_process=bool(config.emotion_out_of_process_enabled),
+                )
+                if config.detect_emotion_enabled
+                else None
+            ),
+            self._get_output_ui,
         )
-        self._emotion_load: asyncio.Task[None] | None = None
         self._backend: AnyDictationBackend | None = None
         self._is_closed = False
-        self._backend_close: asyncio.Task[None] | None = None
         self._stop_recording: asyncio.Event | None = None
         self._hands_free_off = asyncio.Event()
         self._ui: "AnyUI | None" = None
-        self._resting_badge = self._listening_badge()
+        self._resting_badge = get_listening_badge(self._config)
         self._filter = DictationCommandFilter(config)
         self._barge_in = DictationBargeIn(
             config,
@@ -158,7 +157,7 @@ class DictationSession:
         if self._stop_recording is not None:
             self._stop_recording.set()
         self._close_backend()
-        self._close_emotion()
+        self._emotion.close()
         self._show(None)
 
     def create_commands(self) -> "list[AnyCustomCommand]":
@@ -235,7 +234,7 @@ class DictationSession:
             try:
                 await self._prepare_models(self.backend)
                 self._warn_without_wake_words()
-                self._rest(self._listening_badge())
+                self._rest(get_listening_badge(self._config))
                 async with aclosing(self._replies()) as replies:
                     async for reply in replies:
                         yield reply
@@ -258,55 +257,10 @@ class DictationSession:
             )
         return self._backend
 
-    def _close_emotion(self) -> None:
-        load, self._emotion_load = self._emotion_load, None
-        if load is not None and not load.done():
-            load.cancel()
-        emotion, self._emotion = self._emotion, None
-        if emotion is not None:
-            emotion.close()
-
     def _close_backend(self) -> None:
-        """Release the backend without blocking teardown; close Pipecat workers
-        on their owner loop when running."""
         backend, self._backend = self._backend, None
-        if backend is None:
-            return
-        try:
-            here = asyncio.get_running_loop()
-        except RuntimeError:
-            here = None
-        owner = backend.owner_loop
-        if owner is not None and owner is not here:
-            if not owner.is_running():
-                self._release_backend(backend)
-                return
-            try:
-                owner.call_soon_threadsafe(
-                    lambda: self._close_backend_on(owner, backend)
-                )
-            except RuntimeError:
-                self._release_backend(backend)
-            return
-        if here is not None:
-            self._close_backend_on(here, backend)
-            return
-        asyncio.run(close_quietly(backend.aclose, "the dictation backend"))
-
-    def _release_backend(self, backend: AnyDictationBackend) -> None:
-        backend.release()
-        logger.warning(
-            "Could not stop the dictation backend: the loop it was built on is not "
-            "running, so its worker cannot be cancelled; the backend released what "
-            "it held"
-        )
-
-    def _close_backend_on(
-        self, loop: asyncio.AbstractEventLoop, backend: AnyDictationBackend
-    ) -> None:
-        self._backend_close = loop.create_task(
-            close_quietly(backend.aclose, "the dictation backend")
-        )
+        if backend is not None:
+            close_backend(backend)
 
     def _release_recording(self, stop: asyncio.Event) -> None:
         if self._stop_recording is stop:
@@ -321,7 +275,7 @@ class DictationSession:
         try:
             self._show(f"🔴 recording… ({commands} or a pause to stop)", ui)
             audio = await self._record_one(stop)
-            self._show(_TRANSCRIBING, ui)
+            self._show(TRANSCRIBING, ui)
             text = await self._transcribe_recording(backend, audio)
         finally:
             self._show(None, ui)
@@ -343,28 +297,7 @@ class DictationSession:
     async def _prepare_models(self, backend: AnyDictationBackend) -> None:
         """Load the transcriber before opening the mic; load emotion beside it."""
         await prepare_reported(backend.name, backend.prepare, self._get_output_ui)
-        self._start_emotion_load()
-
-    def _start_emotion_load(self) -> None:
-        emotion = self._emotion
-        if emotion is None or self._emotion_load is not None:
-            return
-        # Marked before scheduling so the first utterance does not block on load.
-        emotion.begin_loading()
-        load = asyncio.ensure_future(self._prepare_emotion())
-        load.add_done_callback(_log_emotion_load_failure)
-        self._emotion_load = load
-
-    async def _prepare_emotion(self) -> None:
-        emotion = self._emotion
-        if emotion is None:
-            return
-        await prepare_reported(
-            "emotion model",
-            emotion.prepare,
-            self._get_output_ui,
-            lambda: emotion.unavailable_reason,
-        )
+        self._emotion.start_loading()
 
     async def _record_one(self, stop: asyncio.Event) -> bytes:
         def should_listen() -> bool:
@@ -381,8 +314,8 @@ class DictationSession:
         self._filter.reset_wake_window()
         async with aclosing(self._listen()) as mic:
             async for utterance in mic:
-                self._show(_TRANSCRIBING)
-                hearing = self._hear(utterance)
+                self._show(TRANSCRIBING)
+                hearing = self._emotion.hear(utterance.audio)
                 try:
                     try:
                         text = await self._transcribe_or_drop(utterance)
@@ -401,13 +334,6 @@ class DictationSession:
                         )
                 finally:
                     hearing.cancel()
-
-    def _hear(self, utterance: Utterance) -> "asyncio.Future[Tone | None]":
-        if self._emotion is None:
-            done: asyncio.Future[Tone | None] = asyncio.Future()
-            done.set_result(None)
-            return done
-        return asyncio.ensure_future(self._emotion.hear(utterance.audio))
 
     async def _listen(self) -> AsyncGenerator[Utterance, None]:
         backend = self.backend
@@ -468,24 +394,11 @@ class DictationSession:
     def _show_partial(self, partial: str) -> None:
         if not partial:
             return
-        self._show(f"👂 …{partial[-_MAX_PARTIAL_CHARS:]}")
+        self._show(f"👂 …{partial[-MAX_PARTIAL_CHARS:]}")
         self._barge_in.handle_partial(partial)
 
     def _show_mic_state(self, state: MicState) -> None:
-        self._show(_MIC_STATE_BADGES.get(state, self._resting_badge))
-
-    def _listening_badge(self) -> str:
-        service = self._named_service()
-        if not service:
-            return _LISTENING
-        return f"{_LISTENING} · {service}"
-
-    def _named_service(self) -> str:
-        backend = self._config.backend
-        if not isinstance(backend, str):
-            return ""
-        name = backend.strip().lower()
-        return "" if name in ("", "vosk") else name
+        self._show(MIC_STATE_BADGES.get(state, self._resting_badge))
 
     def _rest(self, badge: str) -> None:
         self._resting_badge = badge
@@ -515,34 +428,4 @@ class DictationSession:
     async def _transcribe_or_drop(self, utterance: Utterance) -> str | None:
         if self._is_closed:
             return None
-        backend = self.backend
-        if utterance.stream is not None:
-            coroutine = utterance.stream.finish()
-        else:
-            coroutine = backend.transcribe_speech(utterance.audio)
-        transcribing = asyncio.ensure_future(coroutine)
-        switched_off = asyncio.ensure_future(self._hands_free_off.wait())
-        is_finished = False
-        try:
-            await asyncio.wait(
-                {transcribing, switched_off}, return_when=asyncio.FIRST_COMPLETED
-            )
-            if not transcribing.done():
-                return None
-            text = (await transcribing).strip()
-            is_finished = True
-            return text
-        finally:
-            for task in (transcribing, switched_off):
-                if not task.done():
-                    task.cancel()
-            if utterance.stream is not None and not is_finished:
-                await close_quietly(utterance.stream.close, "a transcription stream")
-
-
-def _log_emotion_load_failure(load: "asyncio.Task[None]") -> None:
-    if load.cancelled():
-        return
-    error = load.exception()
-    if error is not None:
-        logger.warning(f"Loading the emotion model failed: {error}")
+        return await transcribe_or_drop(self.backend, utterance, self._hands_free_off)

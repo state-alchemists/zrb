@@ -64,22 +64,7 @@ def create_sandboxed_argv(
         record_policy_decision(layer="sandbox", decision="escape")
         return plain, ESCAPE_NOTE
 
-    system = platform.system()
-    if system == "Darwin":
-        sandbox_exec = shutil.which("sandbox-exec")
-        if not sandbox_exec:
-            return _fallback(plain, policy, "sandbox-exec not found")
-        try:
-            profile = create_sbpl(policy)
-        except ValueError as e:
-            return _fallback(plain, policy, f"cannot generate sandbox profile: {e}")
-        return [sandbox_exec, "-p", profile, *plain], None
-    if system == "Linux":
-        bwrap = shutil.which("bwrap")
-        if not bwrap:
-            return _fallback(plain, policy, "bwrap (bubblewrap) is not installed")
-        return [*create_bwrap_argv(bwrap, policy), *plain], None
-    return _fallback(plain, policy, f"no OS sandbox mechanism exists on {system}")
+    return _wrap_for_platform(plain, policy)
 
 
 def has_private_pid_namespace(policy: SandboxPolicy, skip: bool = False) -> bool:
@@ -96,6 +81,39 @@ def has_private_pid_namespace(policy: SandboxPolicy, skip: bool = False) -> bool
     if platform.system() != "Linux":
         return False
     return shutil.which("bwrap") is not None
+
+
+def _wrap_for_platform(
+    plain: list[str], policy: SandboxPolicy
+) -> tuple[list[str], str | None]:
+    system = platform.system()
+    if system == "Darwin":
+        return _wrap_with_seatbelt(plain, policy)
+    if system == "Linux":
+        return _wrap_with_bwrap(plain, policy)
+    return _fallback(plain, policy, f"no OS sandbox mechanism exists on {system}")
+
+
+def _wrap_with_seatbelt(
+    plain: list[str], policy: SandboxPolicy
+) -> tuple[list[str], str | None]:
+    sandbox_exec = shutil.which("sandbox-exec")
+    if not sandbox_exec:
+        return _fallback(plain, policy, "sandbox-exec not found")
+    try:
+        profile = create_sbpl(policy)
+    except ValueError as e:
+        return _fallback(plain, policy, f"cannot generate sandbox profile: {e}")
+    return [sandbox_exec, "-p", profile, *plain], None
+
+
+def _wrap_with_bwrap(
+    plain: list[str], policy: SandboxPolicy
+) -> tuple[list[str], str | None]:
+    bwrap = shutil.which("bwrap")
+    if not bwrap:
+        return _fallback(plain, policy, "bwrap (bubblewrap) is not installed")
+    return [*create_bwrap_argv(bwrap, policy), *plain], None
 
 
 def _fallback(

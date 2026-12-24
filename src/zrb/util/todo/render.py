@@ -28,6 +28,21 @@ _COMPLETED_AT_WIDTH = _DATE_TIME_STR_WIDTH
 _CREATED_AT_WIDTH = _DATE_TIME_STR_WIDTH
 GAP_WIDTH = 2
 
+# Column sets from widest to narrowest; the first that fits the terminal wins.
+_LINE_LAYOUTS = [
+    (
+        "priority",
+        "completed",
+        "completed_at",
+        "created_at",
+        "description",
+        "additional_info",
+    ),
+    ("priority", "completed", "description", "additional_info"),
+    ("priority", "completed", "completed_at", "created_at", "description"),
+    ("priority", "completed", "description"),
+]
+
 
 def get_visual_todo_list(todo_list: list["TodoTaskModel"], filter: str) -> str:
     """Render `todo_list` as a tabular string, filtering by a todo.txt-format query."""
@@ -143,59 +158,30 @@ def get_line_str(
     additional_info: str,
 ):
     """Pick a column layout that fits `terminal_width` and join the parts."""
-    gap = "".ljust(GAP_WIDTH)
-    if terminal_width >= _get_minimum_width(
-        [
-            _PRIORITY_WIDTH,
-            _COMPLETED_WIDTH,
-            _COMPLETED_AT_WIDTH,
-            _CREATED_AT_WIDTH,
-            description_width,
-            additional_info_width,
-        ]
-    ):
-        return gap.join(
-            [
-                priority,
-                completed,
-                completed_at,
-                created_at,
-                description,
-                additional_info,
-            ]
-        )
-    if terminal_width >= _get_minimum_width(
-        [_PRIORITY_WIDTH, _COMPLETED_WIDTH, description_width, additional_info_width]
-    ):
-        return gap.join([priority, completed, description, additional_info])
-    if terminal_width >= _get_minimum_width(
-        [
-            _PRIORITY_WIDTH,
-            _COMPLETED_WIDTH,
-            _COMPLETED_AT_WIDTH,
-            _CREATED_AT_WIDTH,
-            description_width,
-        ]
-    ):
-        return gap.join([priority, completed, completed_at, created_at, description])
-    if terminal_width >= _get_minimum_width(
-        [_PRIORITY_WIDTH, _COMPLETED_WIDTH, description_width]
-    ):
-        return gap.join([priority, completed, description])
-    return gap.join([priority, description])
+    columns = {
+        "priority": (_PRIORITY_WIDTH, priority),
+        "completed": (_COMPLETED_WIDTH, completed),
+        "completed_at": (_COMPLETED_AT_WIDTH, completed_at),
+        "created_at": (_CREATED_AT_WIDTH, created_at),
+        "description": (description_width, description),
+        "additional_info": (additional_info_width, additional_info),
+    }
+    for layout in _LINE_LAYOUTS:
+        widths = [columns[name][0] for name in layout]
+        if terminal_width >= _get_minimum_width(widths):
+            return _join_columns([columns[name][1] for name in layout])
+    return _join_columns([priority, description])
 
 
 def get_visual_todo_card(
     todo_task: "TodoTaskModel", log_work_list: list[dict[str, str]]
 ) -> str:
     """Render a single todo task as a multi-line detail card."""
-    description = todo_task.description
     status = "TODO"
     if todo_task.completed:
         status = "DONE"
     elif "duration" in todo_task.keyval:
         status = "DOING"
-    priority = todo_task.priority
     completed_at = (
         date_to_str(todo_task.completion_date)
         if todo_task.completion_date is not None
@@ -206,25 +192,14 @@ def get_visual_todo_card(
         if todo_task.creation_date is not None
         else ""
     )
-    log_work_str = "\n".join(
-        [
-            "  ".join(
-                [
-                    stylize_todo_keyval(log_work.get("duration", "").strip().rjust(12)),
-                    stylize_todo_context(log_work.get("start", "").strip().rjust(20)),
-                    log_work.get("log", "").strip(),
-                ]
-            )
-            for log_work in log_work_list
-        ]
-    )
     detail = [
-        f"{'📄 Description'.ljust(16)}: {description}",
-        f"{'🎯 Priority'.ljust(16)}: {priority}",
+        f"{'📄 Description'.ljust(16)}: {todo_task.description}",
+        f"{'🎯 Priority'.ljust(16)}: {todo_task.priority}",
         f"{'📊 Status'.ljust(16)}: {status}",
         f"{'📅 Created at'.ljust(16)}: {created_at}",
         f"{'✅ Completed at'.ljust(16)}: {completed_at}",
     ]
+    log_work_str = _format_log_work_list(log_work_list)
     if log_work_str != "":
         detail.append(
             stylize_muted("  ".join(["Time Spent".rjust(12), "Start".rjust(20), "Log"]))
@@ -268,3 +243,20 @@ def _get_minimum_width(field_widths: list[int]) -> int:
     """Total width needed for `field_widths` plus gaps between them."""
     gap_width = GAP_WIDTH * (len(field_widths) - 1)
     return sum(field_width for field_width in field_widths) + gap_width
+
+
+def _format_log_work_list(log_work_list: list[dict[str, str]]) -> str:
+    return "\n".join(
+        "  ".join(
+            [
+                stylize_todo_keyval(log_work.get("duration", "").strip().rjust(12)),
+                stylize_todo_context(log_work.get("start", "").strip().rjust(20)),
+                log_work.get("log", "").strip(),
+            ]
+        )
+        for log_work in log_work_list
+    )
+
+
+def _join_columns(parts: list[str]) -> str:
+    return "".ljust(GAP_WIDTH).join(parts)

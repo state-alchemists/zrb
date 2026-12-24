@@ -41,7 +41,7 @@ def assemble_ui(
     if uis and not include_default_ui:
         if len(uis) == 1:
             return uis[0]
-        return _multi_ui(uis, approval_channels)
+        return _create_multi_ui(uis, approval_channels)
 
     # lazy: the default UI loads prompt_toolkit, pdfplumber and vosk.
     from zrb.llm.presentation.ui.default.app.lexer import CLIStyleLexer
@@ -50,12 +50,12 @@ def assemble_ui(
     default_ui = UI(**{**default_kwargs, "output_lexer": CLIStyleLexer()})
     if not uis:
         return default_ui
-    ui = _multi_ui([default_ui, *uis], approval_channels)
+    ui = _create_multi_ui([default_ui, *uis], approval_channels)
     ui.set_tool_call_handler(default_ui.tool_call_handler)
     return ui
 
 
-def _multi_ui(
+def _create_multi_ui(
     uis: "Sequence[AnyUI]",
     approval_channels: "Sequence[AnyApprovalChannel]",
 ) -> "MultiUI":

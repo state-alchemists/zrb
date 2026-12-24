@@ -50,7 +50,7 @@ class CommandHookConfig:
         self.shell = shell
         self.working_dir = working_dir
         # The plugin directory this hook was loaded from, if any — exported to
-        # the child process as CLAUDE_PLUGIN_ROOT (creator.py::_create_hook_env).
+        # the child process as CLAUDE_PLUGIN_ROOT (`command_runner.create_hook_env`).
         self.plugin_root = plugin_root
 
 

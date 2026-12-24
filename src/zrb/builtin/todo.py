@@ -74,8 +74,7 @@ def _get_filter_input(allow_positional_parsing: bool = False) -> StrInput:
     alias="add",
 )
 def add_todo(ctx: AnyContext) -> str:
-
-    todo_file_path = os.path.join(CFG.TODO_DIR, "todo.txt")
+    todo_file_path = _get_todo_file_path()
     if not os.path.isfile(todo_file_path):
         os.makedirs(CFG.TODO_DIR, exist_ok=True)
     todo_list = _load_todo_list(todo_file_path)
@@ -84,16 +83,8 @@ def add_todo(ctx: AnyContext) -> str:
             TodoTaskModel(
                 priority=ctx.input.priority.upper(),
                 description=ctx.input.description,
-                contexts=[
-                    context.strip()
-                    for context in ctx.input.context.split(" ")
-                    if context.strip() != ""
-                ],
-                projects=[
-                    project.strip()
-                    for project in ctx.input.project.split(" ")
-                    if project.strip() != ""
-                ],
+                contexts=_split_words(ctx.input.context),
+                projects=_split_words(ctx.input.project),
             )
         )
     )
@@ -109,8 +100,7 @@ def add_todo(ctx: AnyContext) -> str:
     alias="list",
 )
 def list_todo(ctx: AnyContext) -> str:
-
-    todo_file_path = os.path.join(CFG.TODO_DIR, "todo.txt")
+    todo_file_path = _get_todo_file_path()
     todo_list = _load_todo_list(todo_file_path)
     return get_visual_todo_list(todo_list, filter=ctx.input.filter)
 
@@ -123,8 +113,7 @@ def list_todo(ctx: AnyContext) -> str:
     alias="show",
 )
 def show_todo(ctx: AnyContext) -> str | None:
-
-    todo_file_path = os.path.join(CFG.TODO_DIR, "todo.txt")
+    todo_file_path = _get_todo_file_path()
     todo_list = _load_todo_list(todo_file_path)
     todo_task = select_todo_task(todo_list, ctx.input.keyword)
     if todo_task is None:
@@ -148,8 +137,7 @@ def show_todo(ctx: AnyContext) -> str | None:
     alias="complete",
 )
 def complete_todo(ctx: AnyContext) -> str:
-
-    todo_file_path = os.path.join(CFG.TODO_DIR, "todo.txt")
+    todo_file_path = _get_todo_file_path()
     todo_list = _load_todo_list(todo_file_path)
     todo_task = select_todo_task(todo_list, ctx.input.keyword)
     if todo_task is None:
@@ -175,8 +163,7 @@ def complete_todo(ctx: AnyContext) -> str:
     alias="archive",
 )
 def archive_todo(ctx: AnyContext) -> str:
-
-    todo_file_path = os.path.join(CFG.TODO_DIR, "todo.txt")
+    todo_file_path = _get_todo_file_path()
     todo_list = _load_todo_list(todo_file_path)
     retention_duration = datetime.timedelta(
         seconds=parse_duration(CFG.TODO_RETENTION, f"{CFG.ENV_PREFIX}_TODO_RETENTION")
@@ -233,8 +220,7 @@ def archive_todo(ctx: AnyContext) -> str:
     alias="log",
 )
 def log_todo(ctx: AnyContext) -> str:
-
-    todo_file_path = os.path.join(CFG.TODO_DIR, "todo.txt")
+    todo_file_path = _get_todo_file_path()
     todo_list = _load_todo_list(todo_file_path)
     todo_task = select_todo_task(todo_list, ctx.input.keyword)
     if todo_task is None:
@@ -267,10 +253,6 @@ def log_todo(ctx: AnyContext) -> str:
     )
 
 
-def _get_default_stop_work_time_str() -> str:
-    return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-
 @make_task(
     name="edit-todo",
     input=[
@@ -294,10 +276,22 @@ def edit_todo(ctx: AnyContext) -> str:
         if line.strip() != ""
     ]
     new_content = "\n".join(todo_task_to_line(todo_task) for todo_task in todo_list)
-    todo_file_path = os.path.join(CFG.TODO_DIR, "todo.txt")
+    todo_file_path = _get_todo_file_path()
     write_file(todo_file_path, new_content)
     todo_list = load_todo_list(todo_file_path)
     return get_visual_todo_list(todo_list, filter=ctx.input.filter)
+
+
+def _get_todo_file_path() -> str:
+    return os.path.join(CFG.TODO_DIR, "todo.txt")
+
+
+def _get_default_stop_work_time_str() -> str:
+    return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _split_words(text: str) -> list[str]:
+    return [word.strip() for word in text.split(" ") if word.strip() != ""]
 
 
 def _load_todo_list(path: str) -> list[TodoTaskModel]:
@@ -325,7 +319,7 @@ def _get_start_work_time_str(stop_work_time_str: str, work_duration_str: str) ->
 
 
 def _get_todo_txt_content() -> str:
-    todo_file_path = os.path.join(CFG.TODO_DIR, "todo.txt")
+    todo_file_path = _get_todo_file_path()
     if not os.path.isfile(todo_file_path):
         return ""
     return read_file(todo_file_path)

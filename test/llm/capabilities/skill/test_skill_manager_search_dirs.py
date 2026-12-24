@@ -50,7 +50,7 @@ def test_get_search_directories_home_plugins(tmp_path):
     (plugin / ".claude-plugin" / "plugin.json").write_text('{"name": "hp"}')
     (plugin / "skills").mkdir(parents=True)
     manager = SkillManager(root_dir=str(tmp_path))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         _mock_cfg(mock_cfg, LLM_SEARCH_HOME_ENABLED=True)
         with patch("zrb.llm.capabilities.skill.manager.Path.home", return_value=home):
             dirs = [str(d).replace("\\", "/") for d in manager.search_dirs]
@@ -59,7 +59,7 @@ def test_get_search_directories_home_plugins(tmp_path):
 
 def test_get_search_directories_includes_root(tmp_path):
     manager = SkillManager(root_dir=str(tmp_path))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         _mock_cfg(mock_cfg)
         dirs = [str(d) for d in manager.search_dirs]
     assert str(tmp_path) in dirs
@@ -67,7 +67,7 @@ def test_get_search_directories_includes_root(tmp_path):
 
 def test_builtin_core_skills_always_searched(tmp_path):
     manager = SkillManager(root_dir=str(tmp_path))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         _mock_cfg(mock_cfg, LLM_BUILTIN_SKILLS_ENABLED=False)
         dirs = [str(d).replace("\\", "/") for d in manager.search_dirs]
     assert any(d.endswith("llm_plugin/core_skills") for d in dirs)
@@ -77,7 +77,7 @@ def test_builtin_core_skills_always_searched(tmp_path):
 def test_no_builtin_journaling_skill_ships(tmp_path):
     "The journal is a pair of tools now, not a skill."
     manager = SkillManager(root_dir=str(tmp_path))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         _builtin_mock_cfg(mock_cfg, enable_builtin_skills=False)
         names = {s.name for s in manager.scan()}
     assert "core-journaling" not in names
@@ -93,7 +93,7 @@ def test_a_user_journaling_skill_still_loads(tmp_path):
         encoding="utf-8",
     )
     manager = SkillManager(root_dir=str(tmp_path))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         _builtin_mock_cfg(
             mock_cfg,
             enable_builtin_skills=False,
@@ -105,7 +105,7 @@ def test_a_user_journaling_skill_still_loads(tmp_path):
 
 def test_builtin_utility_skills_searched_when_enabled(tmp_path):
     manager = SkillManager(root_dir=str(tmp_path))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         _mock_cfg(mock_cfg, LLM_BUILTIN_SKILLS_ENABLED=True)
         dirs = [str(d).replace("\\", "/") for d in manager.search_dirs]
     assert any(d.endswith("llm_plugin/core_skills") for d in dirs)
@@ -123,7 +123,7 @@ def _write_skill(skill_dir, name, description):
 def _scan_home_skills(home, tmp_path):
     "Scan with the home search pointed at *home* and every other source off."
     manager = SkillManager(root_dir=str(tmp_path))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         _mock_cfg(mock_cfg, LLM_SEARCH_HOME_ENABLED=True)
         with patch("zrb.llm.capabilities.skill.manager.Path.home", return_value=home):
             return {skill.name: skill for skill in manager.scan()}
@@ -193,7 +193,7 @@ def test_an_absolute_config_root_is_scanned_as_a_user_tier(tmp_path, tmp_path_fa
     config_root = tmp_path_factory.mktemp("claude-alt")
     _write_skill(config_root / "skills" / "pdf", "pdf", "from the config dir")
     manager = SkillManager(root_dir=str(tmp_path))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         _mock_cfg(
             mock_cfg,
             LLM_SEARCH_HOME_ENABLED=True,
@@ -215,7 +215,7 @@ def test_an_absolute_config_root_does_not_outrank_a_project_skill(
     _write_skill(config_root / "skills" / "pdf", "pdf", "from the config dir")
     _write_skill(tmp_path / ".claude" / "skills" / "pdf", "pdf", "mine")
     manager = SkillManager(root_dir=str(tmp_path))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         _mock_cfg(
             mock_cfg,
             LLM_SEARCH_HOME_ENABLED=True,
@@ -236,7 +236,7 @@ def test_an_absolute_config_root_appears_once_in_the_search_path(
     config_root = tmp_path_factory.mktemp("claude-alt")
     (config_root / "skills").mkdir()
     manager = SkillManager(root_dir=str(tmp_path))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         _mock_cfg(
             mock_cfg,
             LLM_SEARCH_HOME_ENABLED=True,

@@ -217,7 +217,7 @@ async def test_noninteractive_exit_plan_mode_is_auto_approved():
         ),
         patch("zrb.llm.capabilities.permission.tool_capability", return_value=None),
         patch(
-            "zrb.llm.engine.agent.run.deferred_calls.get_interactive_mode",
+            "zrb.llm.engine.agent.run.deferred_calls_cascade.get_interactive_mode",
             return_value=False,
         ),
     ):
@@ -260,7 +260,7 @@ async def test_noninteractive_other_ask_tool_is_denied():
         ),
         patch("zrb.llm.capabilities.permission.tool_capability", return_value=None),
         patch(
-            "zrb.llm.engine.agent.run.deferred_calls.get_interactive_mode",
+            "zrb.llm.engine.agent.run.deferred_calls_cascade.get_interactive_mode",
             return_value=False,
         ),
     ):
@@ -302,7 +302,7 @@ async def test_pretooluse_ask_forces_prompt_over_auto_approve():
             "zrb.llm.capabilities.permission.get_effective_policy", return_value=None
         ),
         patch(
-            "zrb.llm.engine.agent.run.deferred_calls.get_interactive_mode",
+            "zrb.llm.engine.agent.run.deferred_calls_cascade.get_interactive_mode",
             return_value=True,
         ),
     ):

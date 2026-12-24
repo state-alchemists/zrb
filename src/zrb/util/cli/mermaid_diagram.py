@@ -11,7 +11,7 @@ from zrb.util.cli.fenced_code import replace_fenced_blocks
 
 # Rich's Syntax(..., padding=1) -- used for a plain code fence -- costs
 # exactly 2 columns of the console width (1 each side) before it word-wraps a
-# line. Verified empirically; not documented by Rich.
+# line. Rich does not document this.
 _FENCE_WIDTH_OVERHEAD = 2
 
 # Mirrors termaid's own CLI --width auto-fit: progressively shrink gap, then

@@ -17,6 +17,11 @@ from zrb.llm.capabilities.lsp.symbol_utils import (
 if TYPE_CHECKING:
     from zrb.llm.capabilities.lsp.manager.manager import LSPManager
 
+_DIAGNOSTIC_SEVERITY_NAMES = ["error", "warning", "info", "hint"]
+_DIAGNOSTIC_SEVERITY_CODES = {
+    name: code for code, name in enumerate(_DIAGNOSTIC_SEVERITY_NAMES, start=1)
+}
+
 
 class LSPManagerQuery:
     """LSP query part of `LSPManager`."""
@@ -82,20 +87,7 @@ class LSPManagerQuery:
                 file_path, line, character, include_declaration
             )
             if refs:
-                locations = []
-                for ref in refs:
-                    uri = ref.get("uri", "")
-                    range_info = ref.get("range", {})
-                    locations.append(
-                        {
-                            "uri": uri,
-                            "path": uri_to_path(uri),
-                            "line": range_info.get("start", {}).get("line", 0) + 1,
-                            "character": range_info.get("start", {}).get(
-                                "character", 0
-                            ),
-                        }
-                    )
+                locations = [_format_reference(ref) for ref in refs]
                 return {
                     "found": True,
                     "symbol": symbol_name,
@@ -126,35 +118,16 @@ class LSPManagerQuery:
         try:
             diagnostics = await server.get_diagnostics(file_path)
             if diagnostics:
-                severity_map = {"error": 1, "warning": 2, "info": 3, "hint": 4}
                 severity_filter = (
-                    severity_map.get(severity.lower()) if severity else None
+                    _DIAGNOSTIC_SEVERITY_CODES.get(severity.lower())
+                    if severity
+                    else None
                 )
-
-                results = []
-                for diag in diagnostics:
-                    diag_severity = diag.get("severity", 1)
-                    if severity_filter and diag_severity != severity_filter:
-                        continue
-
-                    range_info = diag.get("range", {})
-                    results.append(
-                        {
-                            "severity": (
-                                ["error", "warning", "info", "hint"][diag_severity - 1]
-                                if 1 <= diag_severity <= 4
-                                else "unknown"
-                            ),
-                            "message": diag.get("message", ""),
-                            "line": range_info.get("start", {}).get("line", 0) + 1,
-                            "character": range_info.get("start", {}).get(
-                                "character", 0
-                            ),
-                            "source": diag.get("source", ""),
-                            "code": diag.get("code"),
-                        }
-                    )
-
+                results = [
+                    _format_diagnostic(diag)
+                    for diag in diagnostics
+                    if not severity_filter or diag.get("severity", 1) == severity_filter
+                ]
                 return {
                     "found": True,
                     "file": file_path,
@@ -218,47 +191,12 @@ class LSPManagerQuery:
             symbols = None
 
         if symbols:
-            results = []
-            for sym in symbols[:50]:
-                location = sym.get("location", {})
-                results.append(
-                    {
-                        "name": sym.get("name", ""),
-                        "kind": SymbolKind.name_for_kind(sym.get("kind", 0)),
-                        "uri": location.get("uri", ""),
-                        "path": uri_to_path(location.get("uri", "")),
-                        "container": sym.get("containerName", ""),
-                    }
-                )
-            return {
-                "found": True,
-                "query": query,
-                "count": len(results),
-                "symbols": results,
-            }
+            return _format_workspace_symbols(query, symbols)
 
         if file_path and file_path != ".":
-            doc = await self._lsp_manager.get_document_symbols(file_path)
-            if doc.get("found"):
-                q = query.lower()
-                matches = [
-                    s
-                    for s in doc.get("symbols", [])
-                    if not query or q in s.get("name", "").lower()
-                ]
-                if matches:
-                    return {
-                        "found": True,
-                        "query": query,
-                        "count": len(matches),
-                        "scope": "file",
-                        "symbols": matches[:50],
-                        "note": (
-                            "Workspace-wide symbol search is unavailable for this "
-                            "server; results are limited to the given file. "
-                            "[SYSTEM SUGGESTION]: use Grep for a project-wide search."
-                        ),
-                    }
+            file_scoped = await self._search_file_symbols(query, file_path)
+            if file_scoped is not None:
+                return file_scoped
 
         return {
             "found": False,
@@ -445,6 +383,31 @@ class LSPManagerQuery:
             CFG.LOGGER.debug(f"LSP symbol lookup failed: {e}")
             return None
 
+    async def _search_file_symbols(self, query: str, file_path: str) -> dict | None:
+        doc = await self._lsp_manager.get_document_symbols(file_path)
+        if not doc.get("found"):
+            return None
+        q = query.lower()
+        matches = [
+            s
+            for s in doc.get("symbols", [])
+            if not query or q in s.get("name", "").lower()
+        ]
+        if not matches:
+            return None
+        return {
+            "found": True,
+            "query": query,
+            "count": len(matches),
+            "scope": "file",
+            "symbols": matches[:50],
+            "note": (
+                "Workspace-wide symbol search is unavailable for this "
+                "server; results are limited to the given file. "
+                "[SYSTEM SUGGESTION]: use Grep for a project-wide search."
+            ),
+        }
+
 
 def _count_rename_edits(result: dict) -> tuple[int, list[str]]:
     """Total edits and affected paths of a rename's WorkspaceEdit."""
@@ -477,4 +440,53 @@ def _rename_result(
         "success": bool(applied),
         **summary,
         "changes": "Applied" if applied else "not_applied",
+    }
+
+
+def _format_reference(ref: dict) -> dict:
+    uri = ref.get("uri", "")
+    start = ref.get("range", {}).get("start", {})
+    return {
+        "uri": uri,
+        "path": uri_to_path(uri),
+        "line": start.get("line", 0) + 1,
+        "character": start.get("character", 0),
+    }
+
+
+def _format_diagnostic(diag: dict) -> dict:
+    severity = diag.get("severity", 1)
+    start = diag.get("range", {}).get("start", {})
+    return {
+        "severity": (
+            _DIAGNOSTIC_SEVERITY_NAMES[severity - 1]
+            if 1 <= severity <= 4
+            else "unknown"
+        ),
+        "message": diag.get("message", ""),
+        "line": start.get("line", 0) + 1,
+        "character": start.get("character", 0),
+        "source": diag.get("source", ""),
+        "code": diag.get("code"),
+    }
+
+
+def _format_workspace_symbols(query: str, symbols: list[dict]) -> dict:
+    results = []
+    for sym in symbols[:50]:
+        location = sym.get("location", {})
+        results.append(
+            {
+                "name": sym.get("name", ""),
+                "kind": SymbolKind.name_for_kind(sym.get("kind", 0)),
+                "uri": location.get("uri", ""),
+                "path": uri_to_path(location.get("uri", "")),
+                "container": sym.get("containerName", ""),
+            }
+        )
+    return {
+        "found": True,
+        "query": query,
+        "count": len(results),
+        "symbols": results,
     }

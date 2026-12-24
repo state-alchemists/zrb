@@ -11,6 +11,10 @@ import re
 
 from zrb.config.config import CFG
 
+_PROGRESS_CHARS = "⠇⠏⠋⠙⠹⠸⠼⠴⠦⠧⠇⠁⠂⠃"
+_PURE_SPINNER = re.compile(r"^\r[" + _PROGRESS_CHARS + r"\s]*$")
+_TRAILING_SPINNER = re.compile(r"[" + _PROGRESS_CHARS + r"]+\s*$")
+
 
 class BufferedOutputMixin:
     """Mixin for UIs that need to batch output.
@@ -93,30 +97,11 @@ class BufferedOutputMixin:
 
     def buffer_output(self, text: str):
         """Add text to buffer, dropping spinner/progress noise. Flushes when full."""
-        progress_chars = "⠇⠏⠋⠙⠹⠸⠼⠴⠦⠧⠇⠁⠂⠃"
-
-        pure_spinner_pattern = re.compile(r"^\r[" + progress_chars + r"\s]*$")
-
-        if pure_spinner_pattern.match(text):
+        cleaned = _strip_progress_noise(text)
+        if cleaned is None:
             return
-
-        text = text.replace("\r", "")
-        if any(c in text for c in progress_chars):
-            text = re.sub(r"[" + progress_chars + r"]+\s*$", "", text)
-            text = text.rstrip()
-
-        if not text.strip():
-            return
-
-        if "Prepare tool parameters" in text:
-            return
-
-        self._buffer.append(text)
-
-        total_size = sum(len(s) for s in self._buffer)
-        if total_size > self._max_buffer_size and not any(
-            not pending.done() for pending in self._pending_flushes
-        ):
+        self._buffer.append(cleaned)
+        if self._is_buffer_full() and not self._has_running_flush():
             task = asyncio.create_task(self._flush_buffer())
             self._pending_flushes.add(task)
             task.add_done_callback(self._pending_flushes.discard)
@@ -124,6 +109,12 @@ class BufferedOutputMixin:
     async def send_buffered(self, text: str):
         """Override this to send buffered content."""
         raise NotImplementedError("BufferedOutputMixin requires send_buffered()")
+
+    def _is_buffer_full(self) -> bool:
+        return sum(len(chunk) for chunk in self._buffer) > self._max_buffer_size
+
+    def _has_running_flush(self) -> bool:
+        return any(not pending.done() for pending in self._pending_flushes)
 
     async def _flush_buffer(self):
         """Send buffered content to user."""
@@ -147,3 +138,15 @@ class BufferedOutputMixin:
                     await self._flush_buffer()
                 except Exception as e:
                     CFG.LOGGER.debug(f"Periodic UI flush failed: {e}")
+
+
+def _strip_progress_noise(text: str) -> str | None:
+    """*text* without spinner glyphs, or None when nothing worth sending is left."""
+    if _PURE_SPINNER.match(text):
+        return None
+    text = text.replace("\r", "")
+    if any(c in text for c in _PROGRESS_CHARS):
+        text = _TRAILING_SPINNER.sub("", text).rstrip()
+    if not text.strip() or "Prepare tool parameters" in text:
+        return None
+    return text

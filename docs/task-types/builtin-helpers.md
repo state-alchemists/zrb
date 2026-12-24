@@ -20,6 +20,13 @@ These are organized into conceptual modules within `zrb.builtin`.
 
 > Each task below is registered under its group with a short **alias** as the actual CLI subcommand — e.g. the base64-encode task's internal name is `encode-base64`, but its alias is `encode`, so the runnable command is `zrb util base64 encode` (not `zrb util base64 encode-base64`). The **Command** column below always shows the real, runnable `zrb ...` invocation. The internal task name (used for `from zrb.builtin import ...`, see [Quick Reference](#quick-reference)) is only mentioned where it differs obviously from the alias.
 
+### 🌐 Server and version (root)
+
+| Command | Description |
+|---------|-------------|
+| `zrb server start` | Start the web UI server (`ZRB_WEB_HTTP_HOST` / `ZRB_WEB_HTTP_PORT`); see [Web UI](../advanced-topics/web-ui.md) |
+| `zrb version` | Print the installed Zrb version |
+
 ### 📦 Base64 (`util base64`)
 
 Encode, decode, and validate base64 strings.

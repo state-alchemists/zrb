@@ -67,8 +67,7 @@ def get_time_left(deadline: float | None, label: str) -> float:
     """Seconds the next step of an operation may take. Raises
     SnapshotCancelledError when the caller was cancelled (`run_in_worker`), or
     SnapshotTimeoutError when the deadline has passed."""
-    abort = get_worker_cancel()
-    if abort is not None and abort.is_set():
+    if is_worker_cancelled():
         raise SnapshotCancelledError(f"Snapshot cancelled before running {label}")
     timeout = get_command_timeout(deadline)
     if timeout <= 0:
@@ -82,6 +81,12 @@ def get_worker_cancel() -> threading.Event | None:
     command — waiting for the store's operation lock — watches it to stop
     waiting, since `get_time_left` is never reached while it waits."""
     return getattr(_worker, "abort", None)
+
+
+def is_worker_cancelled() -> bool:
+    """Whether the caller awaiting this worker was cancelled."""
+    cancel = get_worker_cancel()
+    return cancel is not None and cancel.is_set()
 
 
 def get_clean_env() -> dict[str, str]:

@@ -239,7 +239,7 @@ hooks:
         encoding="utf-8",
     )
     target = HookManager(search_dirs=[])
-    with patch("zrb.llm.capabilities.skill.manager.hook_manager", target):
+    with patch("zrb.llm.capabilities.skill.manager_frontmatter.hook_manager", target):
         manager.scan(search_dirs=[tmp_path])
     assert len(target.registry.get_hooks(HookEvent.PRE_TOOL_USE)) == 1
 
@@ -259,7 +259,7 @@ hooks:
         encoding="utf-8",
     )
     target = HookManager(search_dirs=[])
-    with patch("zrb.llm.capabilities.skill.manager.hook_manager", target):
+    with patch("zrb.llm.capabilities.skill.manager_frontmatter.hook_manager", target):
         manager.scan(search_dirs=[tmp_path])
     assert len(target.registry.get_hooks(HookEvent.PRE_TOOL_USE)) == 1
 
@@ -394,7 +394,7 @@ def test_get_search_directories_home(tmp_path):
     home = tmp_path / "home"
     (home / ".claude" / "skills").mkdir(parents=True)
     manager = SkillManager(root_dir=str(tmp_path))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         _mock_cfg(mock_cfg, LLM_SEARCH_HOME_ENABLED=True)
         with patch("zrb.llm.capabilities.skill.manager.Path.home", return_value=home):
             dirs = [str(d).replace("\\", "/") for d in manager.search_dirs]
@@ -407,7 +407,7 @@ def test_get_search_directories_project(tmp_path):
     leaf.mkdir(parents=True)
     (root / ".zrb" / "skills").mkdir(parents=True)
     manager = SkillManager(root_dir=str(leaf))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         _mock_cfg(mock_cfg, LLM_SEARCH_PROJECT_ENABLED=True)
         dirs = [str(d).replace("\\", "/") for d in manager.search_dirs]
     assert any(d.endswith("root/.zrb/skills") for d in dirs)
@@ -417,7 +417,7 @@ def test_get_search_directories_base_dirs(tmp_path):
     base = tmp_path / "base"
     (base / "skills").mkdir(parents=True)
     manager = SkillManager(root_dir=str(tmp_path))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         _mock_cfg(mock_cfg, LLM_BASE_SEARCH_DIRS=[str(base)])
         dirs = [str(d).replace("\\", "/") for d in manager.search_dirs]
     assert any(d.endswith("base/skills") for d in dirs)
@@ -427,7 +427,7 @@ def test_get_search_directories_extra_skill_dirs(tmp_path):
     extra = tmp_path / "extra"
     extra.mkdir()
     manager = SkillManager(root_dir=str(tmp_path))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         _mock_cfg(mock_cfg, LLM_EXTRA_SKILL_DIRS=[str(extra)])
         dirs = [str(d) for d in manager.search_dirs]
     assert any(str(extra) == str(d) for d in dirs)
@@ -440,7 +440,7 @@ def test_get_search_directories_plugin_dirs(tmp_path):
     (plugin / ".claude-plugin" / "plugin.json").write_text('{"name": "p1"}')
     (plugin / "skills").mkdir(parents=True)
     manager = SkillManager(root_dir=str(tmp_path))
-    with patch("zrb.llm.capabilities.skill.manager.CFG") as mock_cfg:
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
         _mock_cfg(mock_cfg, LLM_PLUGIN_DIRS=[str(plugin_root)])
         dirs = [str(d).replace("\\", "/") for d in manager.search_dirs]
     assert any(d.endswith("p1/skills") for d in dirs)

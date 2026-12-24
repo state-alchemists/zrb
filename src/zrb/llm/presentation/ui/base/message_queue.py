@@ -20,25 +20,26 @@ import asyncio
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from zrb.config.config import CFG
-from zrb.llm.contracts.shared.ambient_state import input_provenance
 from zrb.llm.contracts.shared.input_source import (
-    BACKGROUND_INPUT,
     KEYBOARD_INPUT,
-    SESSION_INPUT,
     InputProvenance,
     is_unattended_input,
 )
 from zrb.llm.presentation.ui.any_ui import AnyUI
-from zrb.llm.presentation.ui.base.user_echo import (
-    AppendOutputFunc,
-    echo_user_message,
-    should_render_user_markdown,
+from zrb.llm.presentation.ui.base.message_queue_submission import (
+    collect_attachments,
+    find_merge_candidate,
+    is_source_admitted,
+    merge_paste_line,
+    run_queued_message,
+    source_with_idle,
 )
+from zrb.llm.presentation.ui.base.user_echo import AppendOutputFunc, echo_user_message
 
 if TYPE_CHECKING:
     from zrb.llm.contracts.types import UserContent
@@ -183,17 +184,6 @@ class MessageQueue(asyncio.Queue):
                 if not self._queue:
                     self.put_nowait(create_idle_job())
 
-    def _idle_compaction_wait(self) -> float | None:
-        """Seconds until this chat is due its quiet-spell compaction, or None
-        when it is not due one at all."""
-        delay_minutes = CFG.LLM_IDLE_COMPACTION_DELAY_MINUTES
-        finished = self.last_turn_finished_at
-        if delay_minutes <= 0 or finished is None:
-            return None
-        if finished == self.idle_compaction_offered_for:
-            return None
-        return max(0.0, finished + delay_minutes * 60 - time.monotonic())
-
     async def wait_for_an_item(self) -> None:
         """Return once at least one entry is queued; takes nothing off the queue.
 
@@ -306,6 +296,17 @@ class MessageQueue(asyncio.Queue):
             self._finished.set()
         self._wakeup_next(self._putters)
 
+    def _idle_compaction_wait(self) -> float | None:
+        """Seconds until this chat is due its quiet-spell compaction, or None
+        when it is not due one at all."""
+        delay_minutes = CFG.LLM_IDLE_COMPACTION_DELAY_MINUTES
+        finished = self.last_turn_finished_at
+        if delay_minutes <= 0 or finished is None:
+            return None
+        if finished == self.idle_compaction_offered_for:
+            return None
+        return max(0.0, finished + delay_minutes * 60 - time.monotonic())
+
     def _put(self, item: QueuedMessage) -> None:
         super()._put(item)
         self._has_items.set()
@@ -366,92 +367,29 @@ def submit_user_message_via_queue(
     sentence in flight is cut. It is the hush a barge-in does from the
     microphone, reached from the keyboard too; the turn itself is untouched.
     """
-    if source == BACKGROUND_INPUT:
-        # Not the user moving on: nothing here cuts the voice, and a wake-up
-        # that would be one too many is left to the next turn's live context,
-        # which still lists the command as exited.
-        limit = CFG.LLM_BACKGROUND_WAKE_MAX_CONSECUTIVE
-        if 0 < limit <= queue.unattended_wakes:
-            append_to_output(
-                f"\n[{limit} background wake-ups in a row with no message from "
-                "you: this one waits for your next message.]\n"
-            )
-            return
-        queue.unattended_wakes += 1
-    elif source == SESSION_INPUT:
-        # Another session's message: not the user moving on either. The inbox
-        # reader holds back the one over the limit, so it is counted, not cut.
-        queue.unattended_session_messages += 1
-    else:
-        if source is not None:
-            # The user's own words: the next wake-up has a fresh allowance.
-            queue.unattended_wakes = 0
-            queue.unattended_session_messages = 0
-        _hush_speech()
+    if not is_source_admitted(queue, source, append_to_output):
+        return
     now = datetime.now()
-    timestamp = now.strftime("%H:%M")
-    header = f"\n{marker} {timestamp} >> "
-
-    def emit_echo() -> str:
-        return echo_user_message(
-            append_to_output,
-            append_markdown,
-            header=header,
-            body=user_message.strip(),
-        )
-
+    submission = _Submission(
+        append_to_output=append_to_output,
+        append_markdown=append_markdown,
+        stream_ai_response=stream_ai_response,
+        queue=queue,
+        attachment_sources=attachment_sources,
+        echo_targets=echo_targets,
+        llm_task=llm_task,
+        user_message=user_message,
+        marker=marker,
+        source=source,
+        timestamp=now.strftime("%H:%M"),
+    )
     # A non-keyboard source is a distinct input channel; never combine it with
     # an adjacent keyboard burst whose provenance would otherwise win.
-    previous = _merge_candidate(queue, now) if source == KEYBOARD_INPUT else None
+    previous = find_merge_candidate(queue, now) if source == KEYBOARD_INPUT else None
     if previous is None:
-        echo = emit_echo()
-        # Files the user staged with `/attach` belong to the user's next
-        # message: a wake-up or a peer's message arriving first leaves them.
-        attachments = (
-            []
-            if is_unattended_input(source)
-            else _collect_attachments(attachment_sources)
-        )
-        entry = QueuedMessage(
-            text=user_message,
-            attachments=attachments,
-            kind="message",
-            run=lambda: _run_queued_message(stream_ai_response, llm_task, entry, queue),
-            source=_source_with_idle(source, queue),
-        )
-        entry.echo_marker = marker
-        entry.echo_timestamp = timestamp
-        if echo:
-            for target in echo_targets:
-                target.display.track_echo_span(entry, echo)
-        else:
-            # A Markdown body was rendered, so nothing landed verbatim; a target
-            # that can track a rendered echo (the default UI) is handed the
-            # header and recovers the span from the block the renderer wrote.
-            for target in echo_targets:
-                target.display.track_rendered_echo(entry, header)
-        # Stamp after echoing so slow Markdown rendering does not consume the
-        # paste-merge window before the next pasted line arrives.
-        entry.submitted_at = datetime.now()
-        entry.queued_at = time.monotonic()
-        queue.put_nowait(entry)
-        return
-
-    # A merged line's only visible trace is the per-target reflection, so
-    # echo it here if collecting attachments fails.
-    try:
-        attachments = _collect_attachments(attachment_sources)
-    except Exception:
-        emit_echo()
-        raise
-    _merge_into(
-        previous,
-        text=user_message,
-        attachments=attachments,
-        header=header,
-        echo_targets=echo_targets,
-        append_markdown=append_markdown,
-    )
+        submission.enqueue()
+    else:
+        submission.merge_into(previous)
 
 
 def raise_if_cancelling() -> None:
@@ -481,147 +419,87 @@ async def settle_previous_job(job: "asyncio.Task[object] | None") -> None:
             raise
 
 
-async def _run_queued_message(
-    stream_ai_response: Callable[[object, str, list], Awaitable[None]],
-    llm_task: object,
-    entry: QueuedMessage,
-    queue: "MessageQueue",
-) -> None:
-    token = input_provenance.set(entry.source)
-    queue.turn_started_at = time.monotonic()
-    try:
-        await stream_ai_response(llm_task, entry.text, entry.attachments)
-    finally:
-        input_provenance.reset(token)
-        queue.turn_started_at = None
-        # The queue, not the module, holds this: two chat sessions in one
-        # process must not read each other's silences.
-        queue.last_turn_finished_at = time.monotonic()
+@dataclass(frozen=True)
+class _Submission:
+    """One `submit_user_message_via_queue` call: how it is echoed and queued."""
 
+    append_to_output: AppendOutputFunc
+    append_markdown: Callable[[str], Any] | None
+    stream_ai_response: Callable[[object, str, list], Awaitable[None]]
+    queue: MessageQueue
+    attachment_sources: Sequence[AnyUI]
+    echo_targets: Sequence[AnyUI]
+    llm_task: Any
+    user_message: str
+    marker: str
+    source: InputProvenance | None
+    timestamp: str
 
-def _source_with_idle(
-    source: InputProvenance | None, queue: "MessageQueue"
-) -> InputProvenance | None:
-    """*source* plus how long the chat was quiet before this submission.
+    @property
+    def header(self) -> str:
+        return f"\n{self.marker} {self.timestamp} >> "
 
-    A turn's own words carry no time: without this a model reads a reply to a
-    sentence it has just seen and a reply to one written an hour ago as the
-    same act. The gap is only meaningful when nothing is running — a message
-    sent during a turn measures from the *end of the turn before it*, which can
-    be hours ago while the model has been working for seconds. Nothing is
-    measured before the first turn of a session, and the source is left
-    untouched then, so an untouched default still compares equal to
-    `KEYBOARD_INPUT`.
-    """
-    if source is None or queue.turn_started_at is not None:
-        return source
-    if queue.last_turn_finished_at is None:
-        return source
-    return replace(source, idle_seconds=time.monotonic() - queue.last_turn_finished_at)
+    def enqueue(self) -> None:
+        """Echo the message and queue it as a new entry."""
+        echo = self._echo()
+        # Files the user staged with `/attach` belong to the user's next
+        # message: a wake-up or a peer's message arriving first leaves them.
+        attachments = (
+            []
+            if is_unattended_input(self.source)
+            else collect_attachments(self.attachment_sources)
+        )
+        entry = QueuedMessage(
+            text=self.user_message,
+            attachments=attachments,
+            kind="message",
+            run=lambda: run_queued_message(
+                self.stream_ai_response, self.llm_task, entry, self.queue
+            ),
+            source=source_with_idle(self.source, self.queue),
+        )
+        entry.echo_marker = self.marker
+        entry.echo_timestamp = self.timestamp
+        self._track_echo(entry, echo)
+        # Stamp after echoing so slow Markdown rendering does not consume the
+        # paste-merge window before the next pasted line arrives.
+        entry.submitted_at = datetime.now()
+        entry.queued_at = time.monotonic()
+        self.queue.put_nowait(entry)
 
+    def merge_into(self, previous: QueuedMessage) -> None:
+        """Append this message to *previous* as one more pasted line."""
+        # A merged line's only visible trace is the per-target reflection, so
+        # echo it here if collecting attachments fails.
+        try:
+            attachments = collect_attachments(self.attachment_sources)
+        except Exception:
+            self._echo()
+            raise
+        merge_paste_line(
+            previous,
+            text=self.user_message,
+            attachments=attachments,
+            header=self.header,
+            echo_targets=self.echo_targets,
+            append_markdown=self.append_markdown,
+        )
 
-def _hush_speech() -> None:
-    """Quiet what this session is saying, if anything, and drop what it queued.
+    def _echo(self) -> str:
+        return echo_user_message(
+            self.append_to_output,
+            self.append_markdown,
+            header=self.header,
+            body=self.user_message.strip(),
+        )
 
-    Imported here rather than at module level: the queue is shared by every UI
-    and by their tests, while the speech stack drags in the hook manager, the
-    prompt and the speech backends. `interrupt_speech` is a no-op when the
-    session has nothing speaking, so a UI with speech off pays only the import.
-    """
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.presentation.speech.feature import interrupt_speech
-
-    interrupt_speech()
-
-
-def _merge_candidate(queue: MessageQueue, now: datetime) -> "QueuedMessage | None":
-    """The newest queued entry, if it is an editable message inside the
-    paste-burst window; a queued `/exec` job bounds the merge."""
-    previous = queue.latest_editable()
-    if previous is None or queue.peek_latest() is not previous:
-        return None
-    if not _is_paste_burst(previous, now, CFG.LLM_UI_PASTE_MERGE_WINDOW):
-        return None
-    return previous
-
-
-def _merge_into(
-    entry: QueuedMessage,
-    *,
-    text: str,
-    attachments: list[Any],
-    header: str,
-    echo_targets: Sequence[AnyUI],
-    append_markdown: Callable[[str], Any] | None,
-) -> None:
-    """Append one paste line to `entry` and reflect it on every echo target."""
-    combined = f"{entry.text}\n{text}"
-    entry.text = combined
-    entry.attachments += attachments
-    # Selects the fallback for a target that cannot splice its echo.
-    rendered = append_markdown is not None and should_render_user_markdown(combined)
-    for target in echo_targets:
-        _reflect_merged(target, entry, header, text, rendered=rendered)
-    # Refresh after redrawing so slow Markdown rendering does not expire the
-    # merge window before the next pasted line arrives.
-    entry.submitted_at = datetime.now()
-    # A line just typed is as young as a fresh submission: the grace restarts.
-    entry.queued_at = time.monotonic()
-
-
-def _collect_attachments(attachment_sources: Sequence[AnyUI]) -> list[Any]:
-    """Drain every source's pending attachments into one list."""
-    attachments: list[Any] = []
-    for source in attachment_sources:
-        attachments.extend(source.input.take_pending_attachments())
-    return attachments
-
-
-def _reflect_merged(
-    target: AnyUI, entry: QueuedMessage, header: str, body: str, *, rendered: bool
-) -> None:
-    """Draw a merged paste line on one target.
-
-    A target that cannot splice gets the line through its own output path,
-    verbatim when the combined message is Markdown (rendering a fragment is
-    meaningless).
-    """
-    try:
-        if target.display.redraw_echo(entry) is not None:
+    def _track_echo(self, entry: QueuedMessage, echo: str) -> None:
+        if echo:
+            for target in self.echo_targets:
+                target.display.track_echo_span(entry, echo)
             return
-    except Exception as e:
-        CFG.LOGGER.debug(f"Child UI echo redraw failed: {e}")
-    try:
-        if rendered:
-            _emit_echo_verbatim_to(target, header, body)
-        else:
-            _emit_echo_to(target, header, body)
-    except Exception as e:
-        CFG.LOGGER.debug(f"Child UI merged-echo fallback failed: {e}")
-
-
-def _emit_echo_to(target: AnyUI, header: str, body: str) -> None:
-    """Write an ordinary user echo to this target only, never a broadcast,
-    so a child that already redrew in place gets no duplicate."""
-    echo_user_message(
-        target.append_to_output,
-        target.display.append_markdown,
-        header=header,
-        body=body,
-    )
-
-
-def _emit_echo_verbatim_to(target: AnyUI, header: str, body: str) -> None:
-    """Write one target's merged paste line verbatim, never rendered."""
-    target.append_to_output(f"{header}{body}\n")
-
-
-def _is_paste_burst(
-    previous: "QueuedMessage | None", now: datetime, window_ms: int
-) -> bool:
-    """Whether `previous` arrived within `window_ms` (non-positive disables)."""
-    if previous is None or previous.submitted_at is None:
-        return False
-    if window_ms <= 0:
-        return False
-    return (now - previous.submitted_at).total_seconds() * 1000 <= window_ms
+        # A Markdown body was rendered, so nothing landed verbatim; a target
+        # that can track a rendered echo (the default UI) is handed the
+        # header and recovers the span from the block the renderer wrote.
+        for target in self.echo_targets:
+            target.display.track_rendered_echo(entry, self.header)

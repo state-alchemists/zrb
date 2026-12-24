@@ -91,66 +91,25 @@ class HookManagerExecution:
             return []
 
         self._ensure_loaded()
-
-        if metadata is None:
-            metadata = {}
-
-        if isinstance(event_data, dict):
-            # Every payload says which run it belongs to, so a listener can tell
-            # a hook's own run (the memory reviewer, a sub-agent) from the user's
-            # turn without each call site remembering to say so. A caller that
-            # states it explicitly wins: `Stop` payloads carry their own, and a
-            # test can hand one in.
-            event_data = {"nested_run": is_current_run_nested(), **event_data}
-
-        context = HookContext(
-            event=event,
-            event_data=event_data,
-            session_id=session_id,
-            metadata=metadata,
-            cwd=cwd or os.getcwd(),
-            transcript_path=transcript_path,
-            permission_mode=permission_mode,
-            hook_event_name=event.value,
-        )
-
-        for key, value in kwargs.items():
-            if hasattr(context, key):
-                setattr(context, key, value)
-
-        results: list[HookExecutionResult] = []
-
         hooks_to_run = self._registry.get_global_hooks() + self._registry.get_hooks(
             event
         )
-
         if not hooks_to_run:
-            return results
+            return []
 
-        hooks_to_run = self._sort_hooks_by_priority(hooks_to_run)
-
-        scope = get_current_agent_run_scope()
-        active_scopes = _active_hook_scopes.get()
-        reporter = (
-            self._report_hook_state
-            if scope not in active_scopes
-            else _ignore_hook_state
+        context = _create_hook_context(
+            event,
+            event_data,
+            session_id,
+            metadata if metadata is not None else {},
+            cwd or os.getcwd(),
+            transcript_path,
+            permission_mode,
+            kwargs,
         )
-        token = _active_hook_scopes.set(active_scopes | {scope})
-        try:
-            # Sequential, not concurrent: a hook may block or stop the chain.
-            for i, hook in enumerate(hooks_to_run):
-                result, stop = await self._run_one_hook(
-                    i, hook, event, context, reporter
-                )
-                if result is not None:
-                    results.append(result)
-                if stop:
-                    return results
-        finally:
-            _active_hook_scopes.reset(token)
-
-        return results
+        return await self._run_hook_chain(
+            self._sort_hooks_by_priority(hooks_to_run), event, context
+        )
 
     async def execute_hooks_simple(
         self,
@@ -178,6 +137,32 @@ class HookManagerExecution:
             )
             results.append(result)
 
+        return results
+
+    async def _run_hook_chain(
+        self, hooks: list[HookCallable], event: HookEvent, context: HookContext
+    ) -> list[HookExecutionResult]:
+        scope = get_current_agent_run_scope()
+        active_scopes = _active_hook_scopes.get()
+        report_state = (
+            self._report_hook_state
+            if scope not in active_scopes
+            else _ignore_hook_state
+        )
+        results: list[HookExecutionResult] = []
+        token = _active_hook_scopes.set(active_scopes | {scope})
+        try:
+            # Sequential, not concurrent: a hook may block or stop the chain.
+            for index, hook in enumerate(hooks):
+                result, should_stop = await self._run_one_hook(
+                    index, hook, event, context, report_state
+                )
+                if result is not None:
+                    results.append(result)
+                if should_stop:
+                    break
+        finally:
+            _active_hook_scopes.reset(token)
         return results
 
     def _sort_hooks_by_priority(self, hooks: list[HookCallable]) -> list[HookCallable]:
@@ -266,6 +251,39 @@ class HookManagerExecution:
         if config is not None and config.type == HookType.AGENT:
             return await self._executor.run_inline(hook, context, timeout=timeout)
         return await self._executor.execute_hook(hook, context, timeout=timeout)
+
+
+def _create_hook_context(
+    event: HookEvent,
+    event_data: object,
+    session_id: str | None,
+    metadata: dict[str, object],
+    cwd: str,
+    transcript_path: str | None,
+    permission_mode: str,
+    overrides: dict[str, object],
+) -> HookContext:
+    if isinstance(event_data, dict):
+        # Every payload says which run it belongs to, so a listener can tell
+        # a hook's own run (the memory reviewer, a sub-agent) from the user's
+        # turn without each call site remembering to say so. A caller that
+        # states it explicitly wins: `Stop` payloads carry their own, and a
+        # test can hand one in.
+        event_data = {"nested_run": is_current_run_nested(), **event_data}
+    context = HookContext(
+        event=event,
+        event_data=event_data,
+        session_id=session_id,
+        metadata=metadata,
+        cwd=cwd,
+        transcript_path=transcript_path,
+        permission_mode=permission_mode,
+        hook_event_name=event.value,
+    )
+    for key, value in overrides.items():
+        if hasattr(context, key):
+            setattr(context, key, value)
+    return context
 
 
 def _ignore_hook_state(name: str, running: bool) -> None:

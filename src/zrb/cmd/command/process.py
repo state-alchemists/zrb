@@ -196,7 +196,7 @@ def terminate_pid(pid: int, print_method: Callable[..., None] | None = None) -> 
 
     Pair with ``kill_pid`` to force-kill survivors after a grace period.
     """
-    actual_print_method = print_method if print_method is not None else print
+    print_output = print_method if print_method is not None else print
     try:
         parent = psutil.Process(pid)
         tree = parent.children(recursive=True) + [parent]
@@ -208,28 +208,28 @@ def terminate_pid(pid: int, print_method: Callable[..., None] | None = None) -> 
         except psutil.NoSuchProcess:
             pass
         except Exception as e:
-            actual_print_method(f"Failed to terminate process {proc.pid}: {e}")
+            print_output(f"Failed to terminate process {proc.pid}: {e}")
 
 
 def kill_pid(pid: int, print_method: Callable[..., None] | None = None):
     """Kill a process and its children given the parent process ID."""
-    actual_print_method = print_method if print_method is not None else print
+    print_output = print_method if print_method is not None else print
     try:
         parent = psutil.Process(pid)
     except psutil.NoSuchProcess:
-        actual_print_method(f"Process with pid: {pid} already terminated")
+        print_output(f"Process with pid: {pid} already terminated")
         return
     try:
         children = parent.children(recursive=True)
     except (psutil.NoSuchProcess, psutil.AccessDenied):
         children = []
     for child in children:
-        actual_print_method(f"Killing child process {child.pid}")
+        print_output(f"Killing child process {child.pid}")
         try:
             child.kill()
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             pass
-    actual_print_method(f"Killing process {pid}")
+    print_output(f"Killing process {pid}")
     try:
         parent.kill()
     except (psutil.NoSuchProcess, psutil.AccessDenied):

@@ -112,7 +112,7 @@ The installation scripts below offer to install every extra for you.
 -   **Python:** uses an existing Python 3.13 (or a pyenv 3.13.x); otherwise offers to install `pyenv` and set Python 3.13.0 globally, falling back to any Python 3.11–3.14 already on the system. Legacy `~/.local-venv` installs are migrated to `pipx`: zrb is uninstalled from the old venv, but the venv directory and its rc-file activation block are left for you to remove (`rm -rf ~/.local-venv`).
 -   **System prerequisites:** build tools and libraries (`build-essential`, `libssl-dev`, etc.) via your package manager (`brew` on macOS; `apt`, `yum`, `dnf`, `pacman`, `apk` on Linux).
 -   **Zrb:** via `pipx`, into an isolated venv, optionally with every [extra](#optional-extras).
--   **Shell autocomplete:** registered in `~/.bashrc`, `~/.zshrc` and fish's `config.fish` when present.
+-   **Shell autocomplete:** added to `~/.bashrc` and `~/.zshrc` when they exist, and to fish's `config.fish` when fish is installed.
 -   **LSP servers (optional):** `python-lsp-server`, plus `typescript-language-server`, `gopls` and `rust-analyzer` when their toolchains are found.
 -   **Termux (Android):** detected and handled automatically.
 

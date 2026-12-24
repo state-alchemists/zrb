@@ -115,7 +115,7 @@ async def test_yolo_auto_approves_with_no_policy_opinion():
             "zrb.llm.capabilities.permission.get_effective_policy", return_value=None
         ),
         patch(
-            "zrb.llm.engine.agent.run.deferred_calls.get_interactive_mode",
+            "zrb.llm.engine.agent.run.deferred_calls_cascade.get_interactive_mode",
             return_value=True,
         ),
         patch(
@@ -159,7 +159,7 @@ async def test_approval_channel_with_invalid_json_string_args():
             "zrb.llm.capabilities.permission.get_effective_policy", return_value=None
         ),
         patch(
-            "zrb.llm.engine.agent.run.deferred_calls.get_interactive_mode",
+            "zrb.llm.engine.agent.run.deferred_calls_cascade.get_interactive_mode",
             return_value=True,
         ),
         patch(
@@ -199,7 +199,7 @@ async def test_no_approval_mechanism_with_hard_ask_denies():
         ),
         patch("zrb.llm.capabilities.permission.tool_capability", return_value=None),
         patch(
-            "zrb.llm.engine.agent.run.deferred_calls.get_interactive_mode",
+            "zrb.llm.engine.agent.run.deferred_calls_cascade.get_interactive_mode",
             return_value=True,
         ),
         patch(
@@ -236,7 +236,7 @@ async def test_no_approval_mechanism_without_ask_denies():
             "zrb.llm.capabilities.permission.get_effective_policy", return_value=None
         ),
         patch(
-            "zrb.llm.engine.agent.run.deferred_calls.get_interactive_mode",
+            "zrb.llm.engine.agent.run.deferred_calls_cascade.get_interactive_mode",
             return_value=True,
         ),
         patch(
@@ -279,7 +279,7 @@ async def test_interactive_exit_plan_mode_still_prompts():
         ),
         patch("zrb.llm.capabilities.permission.tool_capability", return_value=None),
         patch(
-            "zrb.llm.engine.agent.run.deferred_calls.get_interactive_mode",
+            "zrb.llm.engine.agent.run.deferred_calls_cascade.get_interactive_mode",
             return_value=True,
         ),
     ):

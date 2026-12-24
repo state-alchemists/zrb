@@ -66,6 +66,18 @@ class TerminalApprovalChannel(AnyApprovalChannel):
         CFG.LOGGER.debug(
             "TerminalApprovalChannel Got confirmation message, about to display to user"
         )
+        user_response = await self._ask_user(message)
+        return await self._resolve_response(context, handler, call, user_response)
+
+    async def notify(
+        self,
+        message: str,
+        context: ApprovalContext | None = None,
+    ) -> None:
+        """Display notification to terminal."""
+        self._ui.append_to_output(f"  {message}")
+
+    async def _ask_user(self, message: str) -> str:
         # One leading "\n"; see `ToolCallHandler.handle`.
         self._ui.append_to_output(f"\n{message}", end="")
 
@@ -77,14 +89,22 @@ class TerminalApprovalChannel(AnyApprovalChannel):
         CFG.LOGGER.debug(
             f"TerminalApprovalChannel Got user response: '{user_response}'"
         )
+        return user_response
 
-        r = user_response.lower()
-        if r in APPROVE_RESPONSES:
+    async def _resolve_response(
+        self,
+        context: ApprovalContext,
+        handler: ToolCallHandler,
+        call: "ToolCallPart",
+        user_response: str,
+    ) -> ApprovalResult:
+        answer = user_response.lower()
+        if answer in APPROVE_RESPONSES:
             return ApprovalResult(approved=True)
-        if r in DENY_RESPONSES:
+        if answer in DENY_RESPONSES:
             return ApprovalResult(approved=False, message="User denied")
 
-        if r in ("e", "edit"):
+        if answer in ("e", "edit"):
             # The UI's response handlers (e.g. the diff-aware file-edit one)
             # go first; the raw-args editor is the fallback.
             result = await self._handle_via_response_handler(
@@ -96,14 +116,6 @@ class TerminalApprovalChannel(AnyApprovalChannel):
 
         reason = truncate_chars(user_response, MAX_DENIAL_REASON_CHARS)
         return ApprovalResult(approved=False, message=f"User denied with: {reason}")
-
-    async def notify(
-        self,
-        message: str,
-        context: ApprovalContext | None = None,
-    ) -> None:
-        """Display notification to terminal."""
-        self._ui.append_to_output(f"  {message}")
 
     async def _handle_via_response_handler(
         self,

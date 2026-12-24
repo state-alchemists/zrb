@@ -26,8 +26,6 @@ and stays out of it.
 
 from __future__ import annotations
 
-import string
-import unicodedata
 from typing import TYPE_CHECKING
 
 from zrb.llm.presentation.ui.default.app.docking import (
@@ -37,9 +35,12 @@ from zrb.llm.presentation.ui.default.app.docking import (
 )
 from zrb.llm.presentation.ui.default.app.focus import focus_widget, invalidate_app
 from zrb.llm.presentation.ui.default.app.notice import append_notice
+from zrb.llm.presentation.ui.default.side_question_keys import (
+    create_side_question_keybindings,
+    is_message_text,
+)
 
 if TYPE_CHECKING:
-    from prompt_toolkit.key_binding import KeyBindings
     from prompt_toolkit.layout.containers import AnyContainer
     from prompt_toolkit.widgets import TextArea
 
@@ -60,27 +61,12 @@ class UISideQuestion:
 
     def __init__(self, ui: "UI") -> None:
         self._ui = ui
-        self._question = ""
-        self._is_active = False
         self._window: "TextArea | None" = None
-        # Identifies the question the panel currently shows; None once closed.
-        self._request: object | None = None
-        # The raw markdown of the answer currently shown, for `rewrap`; None
-        # while the panel shows a pending/failure message or nothing at all.
-        self._last_answer: str | None = None
-        # A command reply's body (`show`), kept because the panel may have to
-        # hand it to the transcript when the screen shrinks under it.
-        self._shown_body: str | None = None
-        self._rendered_width: int | None = None
+        self._reset_state()
 
     def init_side_question_state(self) -> None:
         """Initialize the panel state and build its (hidden) widget."""
-        self._question = ""
-        self._is_active = False
-        self._request = None
-        self._last_answer = None
-        self._shown_body = None
-        self._rendered_width = None
+        self._reset_state()
         self._window = self._create_window()
 
     @property
@@ -114,21 +100,15 @@ class UISideQuestion:
         self._last_answer = None
         self._shown_body = None
         if panel_row_cap(self._ui) <= 0:
-            # No rows to dock into: the frame would spend the layout's border
-            # rows painting nothing at all. The question goes to the transcript
-            # at this size, and `end` puts the answer there with it.
+            # No rows to dock into: the question goes to the transcript, and
+            # `end` puts the answer there with it.
             self._is_active = False
             append_notice(self._ui, f"\n💭 {self._question}\n")
             self._invalidate()
             return request
         self._is_active = True
         self._fill(self._echo(_PENDING))
-        # The panel takes the focus while it is shown, so Up/Down scroll the
-        # answer instead of recalling a message into the input. A prompt that is
-        # waiting for the user keeps it: that field is what the turn is blocked
-        # on, and `/btw` is routed ahead of a pending approval rather than after.
-        if not self._ui.is_waiting_for_answer:
-            focus_widget(self._window, "Side-question")
+        self._focus_panel("Side-question")
         self._invalidate()
         return request
 
@@ -146,8 +126,6 @@ class UISideQuestion:
             return
         self._last_answer = answer
         if not self._is_active:
-            # Opened into the transcript for want of room: the answer follows
-            # the question there instead of into a panel that never appeared.
             self._ui.display.append_answer(answer)
             return
         self._render_and_fill(answer)
@@ -166,9 +144,7 @@ class UISideQuestion:
         self._last_answer = None
         self._shown_body = body
         if panel_row_cap(self._ui) <= 0:
-            # No rows to dock into: a reply written only into the hidden buffer
-            # would never be seen, so it goes to the transcript the way
-            # `BaseUI.show_panel` prints one.
+            # Same transcript fallback as `BaseUI.show_panel`.
             self._is_active = False
             append_notice(self._ui, f"\n{self._question}\n{body}\n")
             self._shown_body = None
@@ -176,24 +152,16 @@ class UISideQuestion:
             return
         self._is_active = True
         self._fill(f"  {self._question}\n{body}")
-        if not self._ui.is_waiting_for_answer:
-            focus_widget(self._window, "Panel")
+        self._focus_panel("Panel")
         self._invalidate()
 
     def rewrap(self) -> None:
         """Re-render the shown answer at the current width.
 
-        `end` renders markdown to plain styled lines once; without this, a
-        resize after the answer lands would leave it wrapped for the old
-        width. Called from the app's after-render hook, so it runs on every
-        frame — a no-op unless an answer is showing and the width changed.
-
-        A raw character offset is not a stable anchor across a re-wrap: the
-        same number of characters can now precede different content once the
-        line lengths change. `_cursor_for_rewrap` resolves the reader's
-        position to something that survives that — the end of the buffer, or
-        a (line, column) pair — before the new text exists to re-measure it
-        against.
+        Called from the app's after-render hook, so it runs on every frame — a
+        no-op unless an answer is showing and the width changed. The reader's
+        position is kept as the end of the buffer or a (line, column) pair, not
+        a raw offset, which would land on different content once lines re-wrap.
         """
         if not self._is_active or self._last_answer is None:
             return
@@ -207,8 +175,6 @@ class UISideQuestion:
             return
         self._last_answer = None
         if not self._is_active:
-            # Opened into the transcript for want of room: the failure belongs
-            # there too, not in a panel nobody can see.
             append_notice(self._ui, f"  ❌ {message}\n")
             return
         self._fill(self._echo(f"  ❌ {message}\n"))
@@ -228,17 +194,12 @@ class UISideQuestion:
         if panel_row_cap(self._ui) > 0:
             return
         self._is_active = False
-        # The token stays: the answer still belongs to this question, and it is
-        # about to be written to the transcript under it.
+        # The token stays: a pending answer still belongs to this question.
         append_notice(self._ui, f"\n💭 {self._question}\n")
         if self._shown_body is not None:
-            # A command reply the panel was showing: the body is nowhere else.
             append_notice(self._ui, f"{self._shown_body}\n")
             self._shown_body = None
         if self._last_answer is not None:
-            # An answer that already arrived: the panel was the only place it
-            # lived, so it moves with the question rather than vanishing behind
-            # a panel that no longer has a row to paint.
             self._ui.display.append_answer(self._last_answer)
             self._last_answer = None
         self._fill("")
@@ -258,10 +219,8 @@ class UISideQuestion:
     def dismiss(self) -> None:
         """Close the panel and return focus to the input box."""
         if not self._is_active:
-            # A question that never had rows went to the transcript instead of
-            # the panel. Closing it still drops the token: otherwise a background
-            # answer landing afterwards passes the "still current" check and
-            # prints under a question the user already closed.
+            # Drop the token even for a question that went to the transcript, so
+            # a late background answer does not print under a closed question.
             self._request = None
             return
         self._is_active = False
@@ -314,15 +273,33 @@ class UISideQuestion:
         """
         return min(PANEL_HEIGHT, panel_row_cap(self._ui))
 
+    def _reset_state(self) -> None:
+        self._question = ""
+        self._is_active = False
+        # Identifies the question the panel currently shows; None once closed.
+        self._request: object | None = None
+        # The raw markdown of the answer shown, for `rewrap`; None while the
+        # panel shows a pending or failure message, or nothing.
+        self._last_answer: str | None = None
+        # A command reply's body (`show`), which `fall_back_when_unpaintable`
+        # hands to the transcript when the screen shrinks under the panel.
+        self._shown_body: str | None = None
+        self._rendered_width: int | None = None
+
+    def _focus_panel(self, name: str) -> None:
+        """Take the focus so Up/Down scroll the answer instead of recalling a message.
+
+        A prompt waiting for the user keeps it: that field is what the turn is
+        blocked on, and `/btw` is routed ahead of a pending approval.
+        """
+        if not self._ui.is_waiting_for_answer:
+            focus_widget(self._window, name)
+
     def _cursor_for_rewrap(self) -> "int | tuple[int, int] | None":
         """The reader's position, anchored for `_fill` to re-find in the new text.
 
-        `None` (the new end) when they were at the old text's end — the
-        common case of watching a long answer stream in. Otherwise a
-        (line, column) pair: not an exact character match (a word that moves
-        lines still lands at the start of wherever its line went), but close
-        enough that a resize leaves the reader on the content they were
-        reading rather than wherever a stale raw offset now falls.
+        `None` (the new end) when they were at the old text's end, otherwise a
+        (line, column) pair that keeps them near the content they were reading.
         """
         window = self._window
         if window is None:
@@ -330,7 +307,7 @@ class UISideQuestion:
         text, cursor = window.buffer.text, window.buffer.cursor_position
         if cursor >= len(text):
             return None
-        return _line_and_column(text, cursor)
+        return _get_line_and_column(text, cursor)
 
     def _echo(self, body: str) -> str:
         return f"💭 {self._question}\n\n{body}"
@@ -355,13 +332,8 @@ class UISideQuestion:
     ) -> None:
         """Replace the panel's text, placing the cursor at `cursor_position`.
 
-        Defaults to the first line — the read naturally starts there for a
-        new question's answer, failure, or pending message. `rewrap` instead
-        passes `None` for the new text's end (a reader who was at the old
-        text's end), a `(line, column)` pair resolved against the *new* text
-        (a reader who was elsewhere — a raw offset from the old text could
-        now land on different content), or an int for its own non-rewrap
-        defaults.
+        An int is an offset (the first line by default), `None` is the text's
+        end, and a `(line, column)` pair is resolved against the new text.
         """
         window = self._window
         if window is None:
@@ -372,10 +344,9 @@ class UISideQuestion:
         if cursor_position is None:
             position = len(text)
         elif isinstance(cursor_position, tuple):
-            position = _offset_of(text, *cursor_position)
+            position = _get_text_offset(text, *cursor_position)
         else:
             position = min(cursor_position, len(text))
-        # The panel is read-only: only the panel itself writes its text.
         window.buffer.set_document(
             Document(text, cursor_position=position), bypass_readonly=True
         )
@@ -399,129 +370,16 @@ class UISideQuestion:
             style="class:side-question",
         )
         # TextArea takes no `key_bindings` argument; attach them to its control.
-        panel.control.key_bindings = self._create_keybindings()
+        panel.control.key_bindings = create_side_question_keybindings(
+            self, self._ui, PANEL_PAGE_ROWS
+        )
         return panel
-
-    def _create_keybindings(self) -> "KeyBindings":
-        """Bind the keys a focused panel receives — the panel holds the focus.
-
-        Up/Down (with PageUp/PageDown/Home/End) move the panel's cursor, which
-        scrolls the answer: `up` here must not reach the input field's own `up`,
-        which recalls a queued message. A printable character typed here starts
-        a message in the input: it is bound on this control, because
-        prompt_toolkit reserves `/`, `?`, `n` and `N` for searching a read-only
-        buffer and an exact key outranks the application-level catch-all that
-        would otherwise forward it — they moved the panel's cursor instead of
-        typing. The catch-all still carries characters outside ASCII, which
-        cannot be enumerated here.
-        The keys that edit that typing are bound here too, because the catch-all
-        reads a key's own encoding: Backspace, Delete and Left/Right arrive as
-        control sequences, which `handle_typed_text` refuses as message text, so
-        a draft started under the panel could not be corrected. Enter closes the
-        panel without submitting the draft; Esc also closes it. Other exact
-        application bindings still win over the catch-all.
-        """
-        # lazy: heavy third-party
-        from prompt_toolkit.key_binding import KeyBindings
-
-        kb = KeyBindings()
-
-        @kb.add("enter")
-        def _(event):
-            self.dismiss()
-
-        @kb.add("escape")
-        def _(event):
-            self.dismiss()
-
-        # Editing reaches the input's buffer, not this one: the panel is a
-        # read-only answer view, and it holds the focus only so the answer
-        # scrolls and a selected passage can be copied.
-        @kb.add("backspace")
-        def _(event):
-            self._ui.input_field.buffer.delete_before_cursor()
-
-        @kb.add("delete")
-        def _(event):
-            self._ui.input_field.buffer.delete()
-
-        @kb.add("left")
-        def _(event):
-            self._ui.input_field.buffer.cursor_left()
-
-        @kb.add("right")
-        def _(event):
-            self._ui.input_field.buffer.cursor_right()
-
-        @kb.add("up")
-        def _(event):
-            event.current_buffer.cursor_up()
-
-        @kb.add("down")
-        def _(event):
-            event.current_buffer.cursor_down()
-
-        @kb.add("pageup")
-        def _(event):
-            event.current_buffer.cursor_up(count=PANEL_PAGE_ROWS)
-
-        @kb.add("pagedown")
-        def _(event):
-            event.current_buffer.cursor_down(count=PANEL_PAGE_ROWS)
-
-        @kb.add("home")
-        def _(event):
-            event.current_buffer.cursor_position = 0
-
-        @kb.add("end")
-        def _(event):
-            event.current_buffer.cursor_position = len(event.current_buffer.text)
-
-        # A character typed at the panel goes to the input. The binding lives in
-        # a helper: this method is already at the complexity ceiling, and the
-        # loop over `string.printable` is a registration block, not a decision.
-        _add_typing_bindings(kb, self)
-
-        return kb
 
     def _invalidate(self) -> None:
         invalidate_app("Side-question")
 
 
-def is_message_text(data: str) -> bool:
-    """Whether *data* is text the user typed rather than a key's own encoding.
-
-    Reject terminal controls (including escape sequences), not all characters
-    `str.isprintable()` rejects: a typed non-breaking space or emoji joiner
-    belongs in the input field too.
-    """
-    return bool(data) and all(unicodedata.category(char) != "Cc" for char in data)
-
-
-def _add_typing_bindings(kb: "KeyBindings", panel: "UISideQuestion") -> None:
-    """Bind every printable character on the panel to typing in the input.
-
-    A character reaches the input through the application-level catch-all, but
-    prompt_toolkit reserves four of them — `/` and `?` start a search in a
-    read-only buffer, `n`/`N` jump to the next match in it — and an exact key
-    outranks that catch-all: those four moved the panel's cursor instead of
-    typing. Bound on the panel's own control, they take the same path as every
-    other character, and a future reservation cannot open the hole again.
-
-    The catch-all still carries characters outside ASCII, which cannot be
-    enumerated here.
-    """
-
-    def type_to_input(event) -> None:
-        panel.handle_typed_text(event.data)
-
-    for char in string.printable:
-        if char in "\t\n\r\x0b\x0c":
-            continue
-        kb.add(char)(type_to_input)
-
-
-def _line_and_column(text: str, offset: int) -> tuple[int, int]:
+def _get_line_and_column(text: str, offset: int) -> tuple[int, int]:
     """The 0-indexed (line, column) `offset` falls on within `text`."""
     before = text[:offset]
     line = before.count("\n")
@@ -529,7 +387,7 @@ def _line_and_column(text: str, offset: int) -> tuple[int, int]:
     return line, column
 
 
-def _offset_of(text: str, line: int, column: int) -> int:
+def _get_text_offset(text: str, line: int, column: int) -> int:
     """The character offset of `(line, column)` within `text`, clamped to it.
 
     An out-of-range line or column lands on `text`'s nearest edge instead of

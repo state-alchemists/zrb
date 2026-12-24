@@ -200,7 +200,7 @@ def open_say(
             f"{url!r} names no host for the page's speaker; a base URL looks "
             "like http://127.0.0.1:7777."
         )
-    connection = _connection_class(parts.scheme, url)(
+    connection = _get_connection_class(parts.scheme, url)(
         parts.hostname, parts.port, timeout=timeout
     )
     connection.putrequest("POST", parts.path)
@@ -213,7 +213,7 @@ def open_say(
     return connection
 
 
-def _connection_class(scheme: str, url: str) -> "type[http.client.HTTPConnection]":
+def _get_connection_class(scheme: str, url: str) -> "type[http.client.HTTPConnection]":
     """The connection *scheme* asks for, named when it asks for neither.
 
     `http.client.HTTPConnection` speaks cleartext on whatever port it is given,

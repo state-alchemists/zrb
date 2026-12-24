@@ -14,10 +14,8 @@ from pydantic_ai.usage import RunUsage
 from zrb.config.config import CFG
 from zrb.llm.capabilities.history_manager.file_history_manager import FileHistoryManager
 from zrb.llm.contracts.shared.usage_log import KIND_SUMMARIZATION, record_usage
-from zrb.llm.orchestration.custom_command.usage.command import (
-    _idle,
-    create_usage_commands,
-)
+from zrb.llm.orchestration.custom_command.usage.command import create_usage_commands
+from zrb.llm.orchestration.custom_command.usage.format import format_idle
 from zrb.llm.orchestration.custom_command.usage.resume import (
     FRESH_SESSION_TOKENS,
     _to_datetime,
@@ -312,4 +310,4 @@ def test_a_message_timestamp_reads_as_an_aware_datetime(stamp, expected):
     [(30, "30s"), (90, "1m"), (3_900, "1h 5m"), (7_200, "2h"), (0, "0s")],
 )
 def test_a_gap_reads_coarsely(seconds, expected):
-    assert _idle(seconds) == expected
+    assert format_idle(seconds) == expected

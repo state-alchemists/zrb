@@ -21,7 +21,6 @@ class LLMCoreMixin:
     ENV_PREFIX: str
 
     def __init__(self):
-        # Shared by all model-resolution paths.
         self.DEFAULT_LLM_MODEL: str = "openai:gpt-5.6-luna"
         self.DEFAULT_LLM_SMALL_MODEL: str = ""
         self.DEFAULT_LLM_MULTIMODAL_MODEL: str = ""

@@ -13,22 +13,17 @@ from collections.abc import Callable
 from pathlib import Path
 
 from zrb.config.config import CFG
-from zrb.llm.capabilities.hook.manager import hook_manager
 from zrb.llm.capabilities.hook.skill_frontmatter import (
-    apply_skill_frontmatter_hooks,
     finish_skill_scan,
     start_skill_scan,
+)
+from zrb.llm.capabilities.skill.manager_frontmatter import parse_skill_frontmatter
+from zrb.llm.capabilities.skill.manager_search_dirs import (
+    get_default_skill_search_dirs,
 )
 from zrb.llm.capabilities.skill.registry import SkillRegistry, skill_registry
 from zrb.llm.capabilities.skill.util import discover_companion_files
 from zrb.util.asset_scanner import IGNORE_DIRS, scan_files
-from zrb.util.dir_search import (
-    BUILTIN_PLUGIN_DIR,
-    get_upward_dirs,
-    scan_plugin_dirs,
-    split_config_dir_patterns,
-)
-from zrb.util.frontmatter import parse_frontmatter
 from zrb.util.load import load_module_from_path
 from zrb.util.markdown import get_first_heading
 
@@ -147,8 +142,6 @@ class SkillManager:
         self._ignore_dirs = IGNORE_DIRS if ignore_dirs is None else ignore_dirs
         self._scanned = False
         self._scan_results: dict[str, Skill] = {}
-        # Every manager is a possible source of an activation, and compaction
-        # asks this set before it re-attaches a body (see `has_skill`).
         remember_skill_manager(self)
 
     @property
@@ -161,7 +154,7 @@ class SkillManager:
         """Directories scanned for skills, in priority order (override or defaults)."""
         if self._search_dirs is not None:
             return list(self._search_dirs)
-        return self._default_search_dirs()
+        return get_default_skill_search_dirs(self._root_dir)
 
     @search_dirs.setter
     def search_dirs(self, value: list[str | Path] | None) -> None:
@@ -194,26 +187,10 @@ class SkillManager:
         target_search_dirs = (
             search_dirs if search_dirs is not None else self.search_dirs
         )
-        # Only the manager over the process's registry may say which skills
-        # exist: bounding the pass drops the hooks of every skill it did not
-        # find, so an isolated manager's scan would wipe the process's hooks.
-        owns_hooks = self._registry is skill_registry
-        if owns_hooks:
-            start_skill_scan()
-        try:
-            # Later directories override earlier ones on a name collision.
-            for search_dir in target_search_dirs:
-                self._scan_dir(Path(search_dir), max_depth=self._max_depth)
-        finally:
-            if owns_hooks:
-                finish_skill_scan()
+        self._scan_dirs(target_search_dirs)
         self._registry.set_discovered(list(self._scan_results.values()))
         self._scanned = True
         return self.get_skills()
-
-    _SKILL_ASSET = "skills"
-    _PLUGIN_ASSET = "plugins"
-    _SYNCED_ASSET = "synced"
 
     def add_skill(self, skill: Skill):
         """Manually register a skill. Survives a later scan/reload."""
@@ -259,158 +236,29 @@ class SkillManager:
                 return f"Error executing skill factory: {e}"
 
         try:
-            # `utf-8-sig` drops a leading BOM; a BOM in a `SKILL.md` would
-            # otherwise hide its opening `---` and silently skip frontmatter.
-            with open(skill.path, "r", encoding="utf-8-sig") as f:
-                return f.read()
+            return _read_skill_file(skill.path)
         except Exception as e:
             return f"Error reading skill file: {e}"
-
-    def _default_search_dirs(self) -> list[str | Path]:
-        """Compute the default skill search directories in priority order.
-
-        `scan` lets a later directory override an earlier one, so the list
-        runs low → high:
-        1. Builtin (always included, lowest priority)
-        2. User home (~/.claude/, ~/.zrb/)
-        3. Project traversal (filesystem root → cwd for each config dir name)
-        4. Plugins from configured plugin dirs
-        5. Base search directories
-        6. Extra direct skill directories
-        7. The root directory itself
-        """
-        search_dirs: list[str | Path] = []
-        search_dirs.extend(self._get_builtin_dirs())
-        search_dirs.extend(self._get_home_search_dirs())
-        search_dirs.extend(self._get_project_search_dirs())
-        search_dirs.extend(self._get_plugin_search_dirs())
-        search_dirs.extend(self._get_base_search_dirs())
-        search_dirs.extend(self._get_extra_skill_dirs())
-        search_dirs.append(Path(self._root_dir))
-        return search_dirs
 
     def _ensure_scanned(self):
         """Auto-scan on first access if not already scanned."""
         if not self._scanned:
             self.scan()
 
-    def _collect_skill_and_plugin_dirs(self, root: Path) -> list[Path]:
-        """Collect ``skills/``, ``skills/synced/*`` and plugin ``skills/`` under *root*.
-
-        Synced skills come before ``skills/`` itself: the scan lets a later
-        directory override an earlier one, and a skill the user wrote must beat
-        the same name downloaded from claude.ai.
-        """
-        dirs: list[Path] = []
-        skill_path = root / self._SKILL_ASSET
-        if skill_path.exists() and skill_path.is_dir():
-            dirs.extend(self._collect_synced_skill_dirs(skill_path))
-            dirs.append(skill_path)
-        dirs.extend(self._collect_plugin_skill_dirs(root / self._PLUGIN_ASSET))
-        return dirs
-
-    def _collect_synced_skill_dirs(self, skills_dir: Path) -> list[Path]:
-        """``skills/synced/*`` — the claude.ai downloads, one bucket deep.
-
-        Claude Code writes them to ``synced/<bucket>/<name>/SKILL.md``, one level
-        below what the default scan reaches, so it stops at the bucket and no
-        synced skill is ever loaded. Each bucket is scanned as its own root,
-        which also covers a bucket-less ``synced/<name>/SKILL.md``. The walk is
-        bounded by the number of buckets, not by the size of the tree.
-        """
-        synced_dir = skills_dir / self._SYNCED_ASSET
-        if not synced_dir.is_dir():
-            return []
+    def _scan_dirs(self, search_dirs: list[str | Path]) -> None:
+        # Only the manager over the process's registry may say which skills
+        # exist: bounding the pass drops the hooks of every skill it did not
+        # find, so an isolated manager's scan would wipe the process's hooks.
+        owns_hooks = self._registry is skill_registry
+        if owns_hooks:
+            start_skill_scan()
         try:
-            return [
-                item
-                for item in sorted(synced_dir.iterdir())
-                if item.is_dir() and not item.name.startswith(".")
-            ]
-        except OSError:
-            CFG.LOGGER.warning(
-                f"Failed to scan synced skills: {synced_dir}", exc_info=True
-            )
-            return []
-
-    def _collect_plugin_skill_dirs(self, plugins_dir: Path) -> list[Path]:
-        """Each plugin's ``skills/`` directory under *plugins_dir*."""
-        if not (plugins_dir.exists() and plugins_dir.is_dir()):
-            return []
-        dirs: list[Path] = []
-        for plugin_dir in scan_plugin_dirs(plugins_dir):
-            skill_path = plugin_dir / self._SKILL_ASSET
-            if skill_path.exists() and skill_path.is_dir():
-                dirs.append(skill_path)
-        return dirs
-
-    def _get_home_search_dirs(self) -> list[Path]:
-        """User home directories — ~/.claude/, ~/.zrb/, and any absolute root."""
-        dirs: list[Path] = []
-        if not CFG.LLM_SEARCH_HOME_ENABLED:
-            return dirs
-        home = Path.home()
-        names, roots = split_config_dir_patterns(CFG.LLM_CONFIG_DIR_NAMES)
-        for root in [home / name for name in names] + roots:
-            if root.exists() and root.is_dir():
-                dirs.extend(self._collect_skill_and_plugin_dirs(root))
-        return dirs
-
-    def _get_project_search_dirs(self) -> list[Path]:
-        """Project directories — walk root → cwd looking for config dir names.
-
-        An absolute root is not repeated here: it belongs to the home tier, and
-        appending it after a project's own dirs would let it win collisions the
-        project is meant to win.
-        """
-        dirs: list[Path] = []
-        if not CFG.LLM_SEARCH_PROJECT_ENABLED:
-            return dirs
-        names, _ = split_config_dir_patterns(CFG.LLM_CONFIG_DIR_NAMES)
-        for project_dir in self._get_upward_dirs():
-            for name in names:
-                root = project_dir / name
-                if root.exists() and root.is_dir():
-                    dirs.extend(self._collect_skill_and_plugin_dirs(root))
-        return dirs
-
-    def _get_plugin_search_dirs(self) -> list[Path]:
-        """Plugins from configured ``LLM_PLUGIN_DIRS``."""
-        dirs: list[Path] = []
-        for plugin_path_str in CFG.LLM_PLUGIN_DIRS:
-            dirs.extend(self._collect_plugin_skill_dirs(Path(plugin_path_str)))
-        return dirs
-
-    def _get_base_search_dirs(self) -> list[Path]:
-        """Base search directories and their plugins."""
-        dirs: list[Path] = []
-        for root_str in CFG.LLM_BASE_SEARCH_DIRS:
-            root = Path(root_str)
-            if root.exists() and root.is_dir():
-                dirs.extend(self._collect_skill_and_plugin_dirs(root))
-        return dirs
-
-    def _get_extra_skill_dirs(self) -> list[Path]:
-        """Extra direct skill directories."""
-        dirs: list[Path] = []
-        for dir_str in CFG.LLM_EXTRA_SKILL_DIRS:
-            dir_path = Path(dir_str)
-            if dir_path.exists() and dir_path.is_dir():
-                dirs.append(dir_path)
-        return dirs
-
-    def _get_builtin_dirs(self) -> list[Path]:
-        """Builtin skill directories: ``core_skills/`` always, ``skills/`` when
-        ``CFG.LLM_BUILTIN_SKILLS_ENABLED``; missing paths are skipped."""
-        base = BUILTIN_PLUGIN_DIR
-        dirs: list[Path] = [base / "core_skills"]
-        if CFG.LLM_BUILTIN_SKILLS_ENABLED:
-            dirs.append(base / "skills")
-        return [d for d in dirs if d.exists() and d.is_dir()]
-
-    def _get_upward_dirs(self) -> list[Path]:
-        """Directories from filesystem root down to ``root_dir``, in that order."""
-        return get_upward_dirs(self._root_dir)
+            # Later directories override earlier ones on a name collision.
+            for search_dir in search_dirs:
+                self._scan_dir(Path(search_dir), max_depth=self._max_depth)
+        finally:
+            if owns_hooks:
+                finish_skill_scan()
 
     def _scan_dir(self, directory: Path, max_depth: int):
         try:
@@ -439,16 +287,7 @@ class SkillManager:
             module = load_module_from_path(module_name, full_path)
             if not module:
                 return
-
-            skill_obj = None
-            if hasattr(module, "skill"):
-                skill_obj = getattr(module, "skill")
-            elif hasattr(module, "SKILL"):
-                skill_obj = getattr(module, "SKILL")
-            if not isinstance(skill_obj, Skill) and callable(
-                getattr(module, "get_skill", None)
-            ):
-                skill_obj = module.get_skill()
+            skill_obj = _find_module_skill(module)
             if isinstance(skill_obj, Skill):
                 skill_obj.companion_files = discover_companion_files(full_path)
                 self._scan_results[skill_obj.name] = skill_obj
@@ -457,11 +296,8 @@ class SkillManager:
 
     def _load_skill_from_markdown(self, full_path: str):
         try:
-            # `utf-8-sig` drops a leading BOM; a BOM in a `SKILL.md` would
-            # otherwise hide its opening `---` and silently skip frontmatter.
-            with open(full_path, "r", encoding="utf-8-sig") as f:
-                content = f.read()
-            fields = _parse_skill_frontmatter(content, full_path)
+            content = _read_skill_file(full_path)
+            fields = parse_skill_frontmatter(content, full_path)
             # Precedence: frontmatter `name`, then the first H1, then the
             # containing directory's name.
             name = (
@@ -496,69 +332,21 @@ def has_skill(name: str) -> bool:
     return any(manager.get_skill(name) is not None for manager in list(_built_managers))
 
 
-def _parse_skill_frontmatter(content: str, full_path: str) -> dict:
-    """The `Skill` fields a markdown skill's YAML frontmatter declares.
-
-    Malformed frontmatter yields defaults rather than dropping the skill; `name`
-    is present only when the frontmatter set it.
-    """
-    fields: dict = {
-        "description": "No description",
-        "model_invocable": True,
-        "user_invocable": True,
-        "argument_hint": None,
-        "allowed_tools": [],
-        "model": None,
-        "context": None,
-        "agent": None,
-        "preload": [],
-    }
-    # A leading BOM is metadata, not content: tolerate it here too, so a caller
-    # that read the file as plain UTF-8 still gets its frontmatter.
-    content = content.removeprefix("\ufeff")
-    if not content.startswith("---"):
-        return fields
-    try:
-        frontmatter, _ = parse_frontmatter(content)
-    except Exception:
-        CFG.LOGGER.warning(
-            f"Failed to parse YAML frontmatter in {full_path}", exc_info=True
-        )
-        return fields
-    try:
-        if "name" in frontmatter:
-            fields["name"] = frontmatter["name"]
-        fields["description"] = frontmatter.get("description", fields["description"])
-        fields["model_invocable"] = not frontmatter.get(
-            "disable-model-invocation", False
-        )
-        fields["user_invocable"] = frontmatter.get("user-invocable", True)
-        fields["argument_hint"] = frontmatter.get("argument-hint")
-        fields["allowed_tools"] = _parse_allowed_tools(frontmatter.get("allowed-tools"))
-        fields["preload"] = _parse_name_list(frontmatter.get("preload"))
-        for key in ("model", "context", "agent"):
-            fields[key] = frontmatter.get(key)
-        apply_skill_frontmatter_hooks(hook_manager, frontmatter.get("hooks"), full_path)
-    except Exception:
-        CFG.LOGGER.warning(
-            f"Failed to parse YAML frontmatter in {full_path}", exc_info=True
-        )
-    return fields
+def _find_module_skill(module) -> object:
+    skill_obj = None
+    if hasattr(module, "skill"):
+        skill_obj = getattr(module, "skill")
+    elif hasattr(module, "SKILL"):
+        skill_obj = getattr(module, "SKILL")
+    if not isinstance(skill_obj, Skill) and callable(
+        getattr(module, "get_skill", None)
+    ):
+        skill_obj = module.get_skill()
+    return skill_obj
 
 
-def _parse_allowed_tools(raw: "str | list[str] | None") -> list[str]:
-    """`allowed-tools` as a list, from either a comma-separated string or a list."""
-    if isinstance(raw, str):
-        return [tool.strip() for tool in raw.split(",")]
-    if isinstance(raw, list):
-        return raw
-    return []
-
-
-def _parse_name_list(raw: "str | list[str] | None") -> list[str]:
-    """`preload` as a list of skill names, from a comma-separated string or a list."""
-    if isinstance(raw, str):
-        return [name.strip() for name in raw.split(",") if name.strip()]
-    if isinstance(raw, list):
-        return [str(name).strip() for name in raw if str(name).strip()]
-    return []
+def _read_skill_file(path: str) -> str:
+    # `utf-8-sig` drops a leading BOM; a BOM in a `SKILL.md` would
+    # otherwise hide its opening `---` and silently skip frontmatter.
+    with open(path, "r", encoding="utf-8-sig") as f:
+        return f.read()

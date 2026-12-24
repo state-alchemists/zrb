@@ -11,6 +11,7 @@ Everything about zrb's coding agent: using it, configuring it, and programming i
 | [LLM Integration](llm-integration.md) | Learn the chat TUI: slash commands, attachments, sessions, `/rewind`, and the `LLMTask`/`LLMChatTask` types |
 | [Choosing Between Agent Harnesses](harness-comparison.md) | Decide when zrb is the right tool, compared with Claude Code, opencode and others |
 | [Plan Mode](plan-mode.md) | Let the agent investigate and plan read-only before it edits |
+| [Session Messaging](session-messaging.md) | Let two chats on one machine hand work to each other |
 | [Permission Policy](permission-policy.md) | Decide which tool calls run, ask, or are denied |
 | [Sandbox](sandbox.md) | Confine the agent's file access and shell commands |
 | [Voice and Camera](voice-camera.md) | Use `/photo`, dictation, and replies read aloud |

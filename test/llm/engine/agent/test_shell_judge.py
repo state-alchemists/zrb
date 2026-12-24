@@ -239,7 +239,10 @@ async def test_the_judge_reads_a_script_and_refuses_anything_else(tmp_path):
     rule — the judge answers `caution` for a file it could not read, which asks,
     and that is the direction to fail in.
     """
-    from zrb.llm.engine.agent.shell_judge import _is_script_name, _judge_read_tool
+    from zrb.llm.engine.agent.shell_judge_read import (
+        create_judge_read_tool,
+        is_script_name,
+    )
 
     (tmp_path / ".env").write_text("API_KEY=secret-value")
     (tmp_path / "server.pem").write_text("-----BEGIN KEY-----")
@@ -250,7 +253,7 @@ async def test_the_judge_reads_a_script_and_refuses_anything_else(tmp_path):
     (tmp_path / "build.sh").write_text("npm run build")
     (tmp_path / "package.json").write_text('{"scripts": {"build": "tsc"}}')
 
-    read = _judge_read_tool(str(tmp_path))
+    read = create_judge_read_tool(str(tmp_path))
 
     assert "not a file a command runs" in await read(".env")
     assert "not a file a command runs" in await read("server.pem")
@@ -261,8 +264,8 @@ async def test_the_judge_reads_a_script_and_refuses_anything_else(tmp_path):
     assert "outside" in await read("../outside.sh")
     assert "npm run build" in await read("build.sh")
     assert "tsc" in await read("package.json")
-    assert _is_script_name("build.sh")
-    assert not _is_script_name("environment.md")
+    assert is_script_name("build.sh")
+    assert not is_script_name("environment.md")
 
 
 @pytest.mark.asyncio
@@ -272,7 +275,7 @@ async def test_the_judge_asks_the_sandbox_before_it_reads(tmp_path):
     from dataclasses import replace
 
     from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
-    from zrb.llm.engine.agent.shell_judge import _judge_read_tool
+    from zrb.llm.engine.agent.shell_judge_read import create_judge_read_tool
 
     secrets = tmp_path / "secrets"
     secrets.mkdir()
@@ -287,7 +290,7 @@ async def test_the_judge_asks_the_sandbox_before_it_reads(tmp_path):
         "zrb.llm.capabilities.sandbox.state.get_effective_sandbox_policy",
         return_value=policy,
     ):
-        read = _judge_read_tool(str(tmp_path))
+        read = create_judge_read_tool(str(tmp_path))
         answer = await read("secrets/config.json")
 
     assert "protected" in answer

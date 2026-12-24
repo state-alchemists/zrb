@@ -49,10 +49,8 @@ from zrb.llm.contracts.shared.usage_log.model import (
     record_to_dict,
 )
 from zrb.llm.contracts.shared.usage_log.store import (
-    count_tool_calls,
     is_within_window,
     parse_line,
-    pending_tool_call_ids,
     read_month_file,
     read_records,
     record_agent_usage,
@@ -61,6 +59,10 @@ from zrb.llm.contracts.shared.usage_log.store import (
     store_files,
     store_path,
     usage_store_path,
+)
+from zrb.llm.contracts.shared.usage_log.tool_tally import (
+    count_tool_calls,
+    pending_tool_call_ids,
 )
 
 __all__ = [

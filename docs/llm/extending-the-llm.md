@@ -366,7 +366,7 @@ if model_capabilities.supports_modality("openai:gpt-4o", "image"):
 
 | Level | Trigger | Action |
 |-------|---------|--------|
-| **Message-level** | One tool result is too large | Replaced in place by its own summary, in the same pass |
+| **Message-level** | One tool result is too large | Cut to its head, its tail and a pointer to the verbatim file holding the rest; no model is asked |
 | **Conversational** | Overall history grows too large | Compress older messages to `<state_snapshot>` |
 
 Both tiers run in the turn's one history-processor pass, before its first model request: the oversized result is already in the history by then, so it is replaced there rather than caught on the way in.
@@ -375,17 +375,16 @@ Both tiers run in the turn's one history-processor pass, before its first model 
 
 Summarization triggers when total tokens cross the prompt budget (`LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD`, which defaults to the smaller of 200,000 and 75% of the model's prompt budget) or the history holds more than `LLM_HISTORY_SUMMARIZATION_WINDOW` messages (300 by default). The token trigger is the real one; the message count is a backstop for conversations of many small messages. The ceiling exists because every round re-sends the whole conversation: past 200,000 tokens the extra history is paid for again on each round that follows, so how large a conversation may grow matters more than how often it is compressed.
 
-When it triggers, the split is token-first: keep the newest turns that fit 40% of the trigger threshold, which leaves the rest of the window for the turns that follow. The message window only caps that tail — it never decides the split on its own.
+When it triggers, the split is token-first: keep the newest turns that fit 40% of the trigger threshold (`LLM_HISTORY_TAIL_BUDGET_RATIO`) and at most `LLM_HISTORY_TAIL_MAX_TOKENS` (12,000 by default), whichever is smaller, which leaves the rest of the window for the turns that follow. The message window only caps that tail — it never decides the split on its own.
 
 | Action | Description |
 |--------|-------------|
 | Compress | Messages older than the budget boundary → state snapshot |
-| Retain | Newest turns within 40% of the trigger threshold, at most 300 messages |
-| Preserve | Tool call/return pairs never separated |
-| Split | At a conversation turn boundary when one keeps at least half the budget |
+| Retain | Newest turns within the tail budget above, at most 300 messages |
+| Split | At a conversation turn boundary when one keeps at least half the tail budget |
 | Archive | The replaced messages, word for word, appended to `<LLM_HISTORY_DIR>/verbatim/<session>.md` |
 
-A turn boundary is preferred, but not at any price: if reaching one would keep less than half the budget, the earliest safe split wins instead, so a single long tool loop is not summarized whole just to land on a user message. The archive is append-only and human-readable, and the paragraph naming its path is written by zrb, never by the summarizer model — so the agent can read back what the summary compressed when that write succeeded, which is the only time the pointer goes out.
+A turn boundary is preferred, but not at any price: if reaching one would keep less than half the budget, the earliest safe split wins instead, so a single long tool loop is not summarized whole just to land on a user message. The kept tail is rendered to text, so a cut may fall inside a tool loop. The archive is append-only and human-readable, and the paragraph naming its path is written by zrb, never by the summarizer model — so the agent can read back what the summary compressed when that write succeeded, which is the only time the pointer goes out.
 
 ### Summarization in your own task
 

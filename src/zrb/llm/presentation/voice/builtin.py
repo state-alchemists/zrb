@@ -36,7 +36,7 @@ _KOKORO_DEFAULT_VOICE = "af_heart"
 _PIPER_DEFAULT_VOICE = "en_US-ryan-high"
 
 
-def _stt_settings(
+def _configure_stt_settings(
     settings: STTSettingsT, config: "DictationConfig"
 ) -> "STTSettingsT | None":
     """*settings* with what *config* configures, or ``None`` when it configures none.
@@ -55,7 +55,7 @@ def _stt_settings(
     return settings
 
 
-def _tts_settings(
+def _configure_tts_settings(
     settings: TTSSettingsT, config: "SpeechConfig", default_voice: str = ""
 ) -> "TTSSettingsT | None":
     """*settings* with what *config* configures, or ``None`` when it configures none.
@@ -75,7 +75,7 @@ def _create_whisper(config: "DictationConfig") -> "STTService":
     # lazy: heavy third-party — the voice extra's Pipecat and its model stack
     from pipecat.services.whisper.stt import WhisperSTTService
 
-    settings = _stt_settings(WhisperSTTService.Settings(), config)
+    settings = _configure_stt_settings(WhisperSTTService.Settings(), config)
     if settings is None:
         return WhisperSTTService()
     return WhisperSTTService(settings=settings)
@@ -86,7 +86,7 @@ def _create_moonshine(config: "DictationConfig") -> "STTService":
     # lazy: heavy third-party — the voice extra's Pipecat and its model stack
     from pipecat.services.moonshine.stt import MoonshineSTTService
 
-    settings = _stt_settings(MoonshineSTTService.Settings(), config)
+    settings = _configure_stt_settings(MoonshineSTTService.Settings(), config)
     if settings is None:
         return MoonshineSTTService()
     return MoonshineSTTService(settings=settings)
@@ -97,7 +97,7 @@ def _create_funasr(config: "DictationConfig") -> "STTService":
     # lazy: heavy third-party — the voice extra's Pipecat and its model stack
     from pipecat.services.funasr.stt import FunASRSTTService
 
-    settings = _stt_settings(FunASRSTTService.Settings(), config)
+    settings = _configure_stt_settings(FunASRSTTService.Settings(), config)
     if settings is None:
         return FunASRSTTService()
     return FunASRSTTService(settings=settings)
@@ -108,7 +108,9 @@ def _create_kokoro(config: "SpeechConfig") -> "TTSService":
     # lazy: heavy third-party — the voice extra's Pipecat and its model stack
     from pipecat.services.kokoro.tts import KokoroTTSService
 
-    settings = _tts_settings(KokoroTTSService.Settings(), config, _KOKORO_DEFAULT_VOICE)
+    settings = _configure_tts_settings(
+        KokoroTTSService.Settings(), config, _KOKORO_DEFAULT_VOICE
+    )
     if settings is None:
         return KokoroTTSService()
     return KokoroTTSService(settings=settings)
@@ -119,7 +121,9 @@ def _create_piper(config: "SpeechConfig") -> "TTSService":
     # lazy: heavy third-party — the voice extra's Pipecat and its model stack
     from pipecat.services.piper.tts import PiperTTSService
 
-    settings = _tts_settings(PiperTTSService.Settings(), config, _PIPER_DEFAULT_VOICE)
+    settings = _configure_tts_settings(
+        PiperTTSService.Settings(), config, _PIPER_DEFAULT_VOICE
+    )
     if settings is None:
         return PiperTTSService()
     return PiperTTSService(settings=settings)
@@ -130,7 +134,7 @@ def _create_pocket(config: "SpeechConfig") -> "TTSService":
     # lazy: heavy third-party — the voice extra's Pipecat and its model stack
     from pipecat.services.pocket_tts.tts import PocketTTSService
 
-    settings = _tts_settings(PocketTTSService.Settings(), config)
+    settings = _configure_tts_settings(PocketTTSService.Settings(), config)
     if settings is None:
         return PocketTTSService()
     return PocketTTSService(settings=settings)

@@ -89,6 +89,12 @@ def system_context(
     model: "Any" = None,
 ) -> str:
     """Render the session-invariant facts (OS, CWD, Python, tools, project, model) into the system prompt."""
+    context_block = "# System Context\n" + "\n".join(_render_context_lines(model))
+    context_block += "\n\n" + LIVE_CONTEXT_ANCHOR
+    return next_handler(ctx, f"{current_prompt}\n\n{context_block}")
+
+
+def _render_context_lines(model: object) -> list[str]:
     cwd = os.getcwd()
     home = os.path.expanduser("~")
 
@@ -101,82 +107,110 @@ def system_context(
         project_types, infra_types, os.environ.get("PATH")
     )
 
-    parts: list[str] = [
+    lines: list[str] = [
         f"- OS: {platform.platform()}",
         f"- CWD: {cwd}",
     ]
     python_line = _format_python_line(cwd)
     if python_line:
-        parts.append(python_line)
+        lines.append(python_line)
     sandbox_line = _format_sandbox_line()
     if sandbox_line:
-        parts.append(sandbox_line)
+        lines.append(sandbox_line)
     model_line = _format_model_line(model)
     if model_line:
-        parts.append(model_line)
+        lines.append(model_line)
     if found_tools:
-        parts.append(f"- Tools: {', '.join(found_tools)}")
+        lines.append(f"- Tools: {', '.join(found_tools)}")
     if found_markers:
-        parts.append(f"- Project: {', '.join(found_markers)}")
-
+        lines.append(f"- Project: {', '.join(found_markers)}")
     parallel_line = _format_parallel_tool_call_line(model)
     if parallel_line:
-        parts.append(parallel_line)
-
-    context_block = "# System Context\n" + "\n".join(parts)
-    context_block += "\n\n" + LIVE_CONTEXT_ANCHOR
-    return next_handler(ctx, f"{current_prompt}\n\n{context_block}")
+        lines.append(parallel_line)
+    return lines
 
 
-def _format_sandbox_line() -> str | None:
-    """State that tool calls reach the real machine, when they do.
+@lru_cache(maxsize=8)
+def _detect_project_types(cwd: str) -> tuple[str, ...]:
+    markers = [
+        ("Cargo.toml", "Rust"),
+        ("go.mod", "Go"),
+        ("pom.xml", "Java"),
+        ("build.gradle", "Java"),
+        ("Gemfile", "Ruby"),
+        ("composer.json", "PHP"),
+        ("CMakeLists.txt", "C/C++"),
+        ("*.sln", "C#"),
+        ("*.csproj", "C#"),
+    ]
+    found: list[str] = []
+    seen: set[str] = set()
+    for marker, lang in markers:
+        if lang in seen:
+            continue
+        if marker.startswith("*"):
+            if glob.glob(os.path.join(cwd, marker)):
+                found.append(lang)
+                seen.add(lang)
+        elif os.path.exists(os.path.join(cwd, marker)):
+            found.append(lang)
+            seen.add(lang)
+    return tuple(found)
 
-    Only the unsandboxed state is announced: a "you are sandboxed" line would
-    invite the model to relax its confirm-before-destructive rule.
-    """
-    if get_effective_sandbox_policy().enabled:
-        return None
-    return (
-        "- Sandbox: none — file writes and shell commands take effect on this "
-        "machine directly and are not contained."
+
+@lru_cache(maxsize=8)
+def _detect_infra_types(cwd: str, home: str) -> tuple[str, ...]:
+    found: list[str] = []
+    if glob.glob(os.path.join(cwd, "*.tf")) or os.path.isdir(
+        os.path.join(cwd, ".terraform")
+    ):
+        found.append("Terraform")
+    k8s_markers = ("Chart.yaml", "k8s", "kubernetes", "manifests")
+    if any(os.path.exists(os.path.join(cwd, m)) for m in k8s_markers):
+        found.append("Kubernetes")
+    if os.path.isdir(os.path.join(home, ".aws")):
+        found.append("AWS")
+    if os.path.isdir(os.path.join(home, ".config", "gcloud")):
+        found.append("GCP")
+    if os.path.isdir(os.path.join(home, ".azure")):
+        found.append("Azure")
+    return tuple(found)
+
+
+@lru_cache(maxsize=8)
+def _detect_project_markers(cwd: str) -> tuple[str, ...]:
+    return tuple(
+        dict.fromkeys(
+            label
+            for marker, label in _PROJECT_MARKERS
+            if os.path.exists(os.path.join(cwd, marker))
+        )
     )
 
 
-def _format_parallel_tool_call_line(model: "Any") -> str | None:
-    """Withdraw the prompt's batch-by-default rule for models known to malform parallel calls.
+@lru_cache(maxsize=8)
+def _resolve_available_tools(
+    project_types: tuple[str, ...], infra_types: tuple[str, ...], path: str | None
+) -> tuple[str, ...]:
+    """Resolve the available tool labels by checking project/infra types + PATH.
 
-    ``supports_parallel_tool_calls`` is a deny-list, so only ``False`` is acted on.
+    Cached here, not per `shutil.which` probe, so `$PATH` is part of the key.
     """
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.contracts.util.capabilities import model_capabilities
+    extra_tools: list[tuple[str, str]] = []
+    for pt in project_types:
+        if pt in _PROJECT_TOOLS:
+            extra_tools.extend(_PROJECT_TOOLS[pt])
+    for it in infra_types:
+        if it in _INFRA_TOOLS:
+            extra_tools.extend(_INFRA_TOOLS[it])
 
-    supports = model_capabilities.get(model).supports_parallel_tool_calls
-    if supports is False:
-        return (
-            "- Parallel tool calls: NOT supported by this model — issue exactly "
-            "one tool call per response. This overrides every batching "
-            "instruction elsewhere, in the workflow rules and in any tool "
-            "description. Two calls in one response arrive as a single "
-            "malformed call with the names concatenated, and both are lost."
-        )
-    return None
-
-
-def _format_model_line(model: "Any") -> str | None:
-    """Render the "Model: …" identity line for the system context.
-
-    Returns ``None`` when *model* is None or its identifier cannot be
-    resolved (e.g. ``MagicMock`` without a real ``model_name``).
-    """
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.contracts.util.capabilities import is_known_model
-
-    if model is None or not is_known_model(model):
-        return None
-    name = model if isinstance(model, str) else getattr(model, "model_name", "")
-    if not name:
-        return None
-    return f"- Model: {name}"
+    found_tools: list[str] = []
+    seen_labels: set[str] = set()
+    for cmd, label in _DEFAULT_TOOLS + _UTILITY_TOOLS + extra_tools:
+        if label not in seen_labels and shutil.which(cmd, path=path):
+            found_tools.append(label)
+            seen_labels.add(label)
+    return tuple(found_tools)
 
 
 @lru_cache(maxsize=8)
@@ -225,84 +259,52 @@ def _read_venv_version(config_path: str) -> str | None:
     return match.group(0) if match else None
 
 
-@lru_cache(maxsize=8)
-def _resolve_available_tools(
-    project_types: tuple[str, ...], infra_types: tuple[str, ...], path: str | None
-) -> tuple[str, ...]:
-    """Resolve the available tool labels by checking project/infra types + PATH.
+def _format_sandbox_line() -> str | None:
+    """State that tool calls reach the real machine, when they do.
 
-    Cached here, not per `shutil.which` probe, so `$PATH` is part of the key.
+    Only the unsandboxed state is announced: a "you are sandboxed" line would
+    invite the model to relax its confirm-before-destructive rule.
     """
-    extra_tools: list[tuple[str, str]] = []
-    for pt in project_types:
-        if pt in _PROJECT_TOOLS:
-            extra_tools.extend(_PROJECT_TOOLS[pt])
-    for it in infra_types:
-        if it in _INFRA_TOOLS:
-            extra_tools.extend(_INFRA_TOOLS[it])
-
-    found_tools: list[str] = []
-    seen_labels: set[str] = set()
-    for cmd, label in _DEFAULT_TOOLS + _UTILITY_TOOLS + extra_tools:
-        if label not in seen_labels and shutil.which(cmd, path=path):
-            found_tools.append(label)
-            seen_labels.add(label)
-    return tuple(found_tools)
-
-
-@lru_cache(maxsize=8)
-def _detect_project_markers(cwd: str) -> tuple[str, ...]:
-    return tuple(
-        dict.fromkeys(
-            label
-            for marker, label in _PROJECT_MARKERS
-            if os.path.exists(os.path.join(cwd, marker))
-        )
+    if get_effective_sandbox_policy().enabled:
+        return None
+    return (
+        "- Sandbox: none — file writes and shell commands take effect on this "
+        "machine directly and are not contained."
     )
 
 
-@lru_cache(maxsize=8)
-def _detect_project_types(cwd: str) -> tuple[str, ...]:
-    markers = [
-        ("Cargo.toml", "Rust"),
-        ("go.mod", "Go"),
-        ("pom.xml", "Java"),
-        ("build.gradle", "Java"),
-        ("Gemfile", "Ruby"),
-        ("composer.json", "PHP"),
-        ("CMakeLists.txt", "C/C++"),
-        ("*.sln", "C#"),
-        ("*.csproj", "C#"),
-    ]
-    found: list[str] = []
-    seen: set[str] = set()
-    for marker, lang in markers:
-        if lang in seen:
-            continue
-        if marker.startswith("*"):
-            if glob.glob(os.path.join(cwd, marker)):
-                found.append(lang)
-                seen.add(lang)
-        elif os.path.exists(os.path.join(cwd, marker)):
-            found.append(lang)
-            seen.add(lang)
-    return tuple(found)
+def _format_model_line(model: "Any") -> str | None:
+    """Render the "Model: …" identity line for the system context.
+
+    Returns ``None`` when *model* is None or its identifier cannot be
+    resolved (e.g. ``MagicMock`` without a real ``model_name``).
+    """
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.contracts.util.capabilities import is_known_model
+
+    if model is None or not is_known_model(model):
+        return None
+    name = model if isinstance(model, str) else getattr(model, "model_name", "")
+    if not name:
+        return None
+    return f"- Model: {name}"
 
 
-@lru_cache(maxsize=8)
-def _detect_infra_types(cwd: str, home: str) -> tuple[str, ...]:
-    found: list[str] = []
-    if glob.glob(os.path.join(cwd, "*.tf")) or os.path.isdir(
-        os.path.join(cwd, ".terraform")
-    ):
-        found.append("Terraform")
-    k8s_markers = ("Chart.yaml", "k8s", "kubernetes", "manifests")
-    if any(os.path.exists(os.path.join(cwd, m)) for m in k8s_markers):
-        found.append("Kubernetes")
-    if os.path.isdir(os.path.join(home, ".aws")):
-        found.append("AWS")
-    if os.path.isdir(os.path.join(home, ".config", "gcloud")):
-        found.append("GCP")
-    if os.path.isdir(os.path.join(home, ".azure")):
-        found.append("Azure")
-    return tuple(found)
+def _format_parallel_tool_call_line(model: "Any") -> str | None:
+    """Withdraw the prompt's batch-by-default rule for models known to malform parallel calls.
+
+    ``supports_parallel_tool_calls`` is a deny-list, so only ``False`` is acted on.
+    """
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.contracts.util.capabilities import model_capabilities
+
+    supports = model_capabilities.get(model).supports_parallel_tool_calls
+    if supports is False:
+        return (
+            "- Parallel tool calls: NOT supported by this model — issue exactly "
+            "one tool call per response. This overrides every batching "
+            "instruction elsewhere, in the workflow rules and in any tool "
+            "description. Two calls in one response arrive as a single "
+            "malformed call with the names concatenated, and both are lost."
+        )
+    return None

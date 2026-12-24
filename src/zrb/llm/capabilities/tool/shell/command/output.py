@@ -14,25 +14,13 @@ from zrb.llm.capabilities.tool.shell.command.process import (
     failed_pipe_stage_note,
     mark_report_read,
 )
+from zrb.llm.capabilities.tool.shell.command.suggestion import suggest_next_step
 
 #: Minimum seconds between live shell-output repaints.
 _LIVE_UPDATE_INTERVAL = 0.5
 
 #: Share of a failed stream's retained text given back to its beginning.
 _HEAD_SHARE_OF_FAILED_OUTPUT = 0.4
-
-
-class _LiveShellUI(Protocol):
-    """A UI that shows a command's output as one live, expandable line.
-
-    Neither method is on `AnyUI`: a headless or minimal UI omits them, which is
-    why the shell tool narrows to this protocol at the call instead of requiring
-    every UI to carry them.
-    """
-
-    def update_shell_output(self, key: str, text: str) -> None: ...
-
-    def finish_shell_output(self, key: str, summary: str, full_text: str) -> None: ...
 
 
 def get_live_shell_ui(ui: object) -> "_LiveShellUI | None":
@@ -168,36 +156,23 @@ def format_output(
     timeout advice not to recommend a background run the sandbox will refuse.
     *pipe_stages* is the status of each stage of the command's last pipeline.
     """
-    timed_out = reason == MOVE_TIMEOUT
     still_running = handle is not None
-    exit_code_str = _exit_code_text(returncode, pipe_stages)
-    failed = timed_out or (returncode is not None and returncode != 0)
+    timed_out = reason == MOVE_TIMEOUT and not still_running
+    failed = reason == MOVE_TIMEOUT or (returncode is not None and returncode != 0)
     stdout_str = _display_text(stdout_cap, failed)
     stderr_str = _display_text(stderr_cap, failed)
-    if still_running:
-        exit_code_str = (
-            "(moved to background so the turn could continue)"
-            if reason == MOVE_CUT
-            else f"(moved to background after {timeout}s)"
-        )
-    elif timed_out:
-        exit_code_str = "(timed out)"
+    exit_code_str = _describe_exit(
+        returncode, pipe_stages, reason, still_running, timeout
+    )
+    if timed_out:
         stderr_str += f"\nError: Command timed out after {timeout} seconds."
 
     flooded = stdout_cap.truncated or stderr_cap.truncated
-    total_chars = stdout_cap.total_chars + stderr_cap.total_chars
     note = ""
-    if flooded and still_running:
-        # A dump would close the spill files, and the capture's next overflow
-        # would open a *new* one holding only what was written after adoption —
-        # a file that claims to be the command's output while starting
-        # mid-stream. The live spill is already complete and keeps growing.
-        note = _live_overflow_note(stdout_cap, stderr_cap)
-    elif flooded:
-        dump_path = _dump_full_output(
-            command, cwd, stdout_cap, stderr_cap, exit_code_str
+    if flooded:
+        note = _create_overflow_note(
+            command, cwd, stdout_cap, stderr_cap, exit_code_str, failed, still_running
         )
-        note = _overflow_note(dump_path, failed)
     if drain_notice:
         stderr_str += f"\n{drain_notice}"
     if not still_running:
@@ -205,14 +180,14 @@ def format_output(
         stdout_cap.discard()
         stderr_cap.discard()
 
-    suggestion = _suggest_next_step(
+    suggestion = suggest_next_step(
         command,
         stdout_str,
         stderr_str,
-        timed_out and not still_running,
+        timed_out,
         timeout,
         flooded,
-        total_chars,
+        stdout_cap.total_chars + stderr_cap.total_chars,
         background_available=background_available,
     )
     return _assemble_output(
@@ -227,12 +202,22 @@ def format_output(
     )
 
 
-def _exit_code_text(returncode: int | None, pipe_stages: "list[int] | None") -> str:
-    """The exit code, with the stage statuses beside a 0 that hides a failure."""
-    if returncode is None:
-        return "(none)"
-    note = failed_pipe_stage_note(returncode, pipe_stages)
-    return f"{returncode} ({note})" if note else str(returncode)
+class _LiveShellUI(Protocol):
+    """A UI that shows a command's output as one live, expandable line.
+
+    Neither method is on `AnyUI`: a headless or minimal UI omits them, which is
+    why the shell tool narrows to this protocol at the call instead of requiring
+    every UI to carry them.
+    """
+
+    def update_shell_output(self, key: str, text: str) -> None: ...
+
+    def finish_shell_output(self, key: str, summary: str, full_text: str) -> None: ...
+
+
+def _format_live_shell_output(text: str) -> str:
+    """Two-space indent per line, with a leading newline."""
+    return "\n  " + text.replace("\n", "\n  ")
 
 
 def _combine_echo(stdout_cap: StreamCapture, stderr_cap: StreamCapture) -> str:
@@ -244,11 +229,6 @@ def _combine_echo(stdout_cap: StreamCapture, stderr_cap: StreamCapture) -> str:
     if stderr_cap.echoed_text:
         sections.append(f"[stderr]\n{stderr_cap.echoed_text}")
     return "\n".join(sections)
-
-
-def _format_live_shell_output(text: str) -> str:
-    """Two-space indent per line, with a leading newline."""
-    return "\n  " + text.replace("\n", "\n  ")
 
 
 def _moved_to_background_note(handle: str, timeout: int, reason: str) -> str:
@@ -301,16 +281,47 @@ def _head_and_tail(capture: StreamCapture) -> str:
     return f"{head}\n… [{elided} characters elided] …\n{tail}"
 
 
-def _overflow_note(dump_path: str | None, failed: bool) -> str:
-    """What the model is told about output that did not fit."""
-    if not dump_path:
-        return ""
-    kept = "the beginning and the end of a failed command" if failed else "the tail"
-    return (
-        f"[SYSTEM SUGGESTION]: Output truncated (kept {kept}). Full "
-        f"stdout/stderr saved to {dump_path} — Grep it to locate sections, "
-        "then Read."
-    )
+def _describe_exit(
+    returncode: int | None,
+    pipe_stages: "list[int] | None",
+    reason: str,
+    still_running: bool,
+    timeout: int,
+) -> str:
+    if still_running:
+        if reason == MOVE_CUT:
+            return "(moved to background so the turn could continue)"
+        return f"(moved to background after {timeout}s)"
+    if reason == MOVE_TIMEOUT:
+        return "(timed out)"
+    return _exit_code_text(returncode, pipe_stages)
+
+
+def _exit_code_text(returncode: int | None, pipe_stages: "list[int] | None") -> str:
+    """The exit code, with the stage statuses beside a 0 that hides a failure."""
+    if returncode is None:
+        return "(none)"
+    note = failed_pipe_stage_note(returncode, pipe_stages)
+    return f"{returncode} ({note})" if note else str(returncode)
+
+
+def _create_overflow_note(
+    command: str,
+    cwd: str,
+    stdout_cap: StreamCapture,
+    stderr_cap: StreamCapture,
+    exit_code_str: str,
+    failed: bool,
+    still_running: bool,
+) -> str:
+    if still_running:
+        # A dump would close the spill files, and the capture's next overflow
+        # would open a *new* one holding only what was written after adoption —
+        # a file that claims to be the command's output while starting
+        # mid-stream. The live spill is already complete and keeps growing.
+        return _live_overflow_note(stdout_cap, stderr_cap)
+    dump_path = _dump_full_output(command, cwd, stdout_cap, stderr_cap, exit_code_str)
+    return _overflow_note(dump_path, failed)
 
 
 def _live_overflow_note(stdout_cap: StreamCapture, stderr_cap: StreamCapture) -> str:
@@ -332,6 +343,43 @@ def _live_overflow_note(stdout_cap: StreamCapture, stderr_cap: StreamCapture) ->
         f"end). The complete output is still being appended to {'; '.join(live)} "
         "— the same path MonitorProcess reports. Grep it to locate a section, "
         "then Read that range."
+    )
+
+
+def _dump_full_output(
+    command: str,
+    cwd: str,
+    stdout_cap: StreamCapture,
+    stderr_cap: StreamCapture,
+    exit_code_str: str,
+) -> str | None:
+    """Persist untruncated output to a temp file; return its path, or None on failure."""
+    # Not deleted here; the OS reaps its temp dir.
+    try:
+        fd, path = tempfile.mkstemp(prefix="zrb_shell_", suffix=".log")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(
+                f"Command: {command}\nDirectory: {cwd}\nExit Code: {exit_code_str}\n\n"
+            )
+            f.write("=== STDOUT ===\n")
+            stdout_cap.write_full(f)
+            f.write("\n\n=== STDERR ===\n")
+            stderr_cap.write_full(f)
+            f.write("\n")
+        return path
+    except Exception:
+        return None
+
+
+def _overflow_note(dump_path: str | None, failed: bool) -> str:
+    """What the model is told about output that did not fit."""
+    if not dump_path:
+        return ""
+    kept = "the beginning and the end of a failed command" if failed else "the tail"
+    return (
+        f"[SYSTEM SUGGESTION]: Output truncated (kept {kept}). Full "
+        f"stdout/stderr saved to {dump_path} — Grep it to locate sections, "
+        "then Read."
     )
 
 
@@ -358,134 +406,3 @@ def _assemble_output(
     if suggestion:
         output_parts.append(f"\n{suggestion}")
     return "\n".join(output_parts)
-
-
-def _timeout_suggestion(
-    timeout: int,
-    flooded: bool,
-    total_chars: int,
-    background_available: bool = True,
-) -> str:
-    """Tell a hung process apart from one drowning in its own output."""
-    if not background_available:
-        keep_running = (
-            "If it is meant to keep running, background shells are "
-            "unavailable while the Linux sandbox uses a private PID "
-            "namespace; run it in the foreground or set "
-            f"{CFG.ENV_PREFIX}_LLM_SANDBOX_OS_SHELL=off to enable one."
-        )
-    elif flooded:
-        keep_running = "If it is meant to keep running, use background=True instead."
-    else:
-        keep_running = (
-            "If it was meant to keep running (a server, watcher, or tail -f), "
-            "re-run it with background=True and check it with MonitorProcess."
-        )
-    if flooded:
-        return (
-            "[SYSTEM SUGGESTION]: The command timed out after "
-            f"{timeout}s having already produced {total_chars} characters — it "
-            "was still writing, not waiting on input. Do not re-run it "
-            "unchanged. Re-run a bounded form: scope it to a path, add a "
-            "summarizing flag (`git diff --stat`, `--name-only`, `-l`), pipe "
-            "through `head`/`wc -l`, or redirect to a file and Grep that. "
-            f"{keep_running}"
-        )
-    return (
-        "[SYSTEM SUGGESTION]: The command timed out and the tool terminated "
-        f"it — there is nothing left to kill. {keep_running} If it was meant "
-        "to finish, do not re-run it unchanged: 'ps aux | grep <name>' tells "
-        "you whether anything survived the kill. If nothing did, it was "
-        "genuinely too slow or blocked — scope the work to a path, add a "
-        "summarizing flag, or pass a non-interactive flag like '-y' or "
-        "'CI=true' before retrying. Next time, prefer the bounded form up front."
-    )
-
-
-_OUTPUT_SUGGESTIONS: tuple[tuple[tuple[str, ...], str], ...] = (
-    (
-        ("permission denied",),
-        "[SYSTEM SUGGESTION]: Permission denied. Look for a user-level "
-        "fix first: install to the user's prefix, use a non-privileged "
-        "port or path, or check the file's owner and group. Reaching for "
-        "sudo is a last resort, and only if it is actually available.",
-    ),
-    (
-        ("address already in use", "eaddrinuse"),
-        "[SYSTEM SUGGESTION]: A port is already in use. "
-        "Find the holder with 'lsof -i :<port>' or 'ss -tlnp | grep <port>' "
-        "before killing or choosing a different port.",
-    ),
-    (
-        ("command not found",),
-        "[SYSTEM SUGGESTION]: Command not found. "
-        "Check that the tool is installed and on PATH. "
-        "If using a virtualenv or nvm/pyenv, verify it is activated.",
-    ),
-    (
-        ("no module named", "modulenotfounderror"),
-        "[SYSTEM SUGGESTION]: Python module not found. "
-        "Verify the virtualenv is activated and run 'pip install <package>' if missing.",
-    ),
-    (
-        ("econnrefused", "connection refused"),
-        "[SYSTEM SUGGESTION]: Connection refused. "
-        "The target service may not be running. "
-        "Check with 'ps aux | grep <service>' or 'docker ps' before retrying.",
-    ),
-)
-
-
-def _suggest_next_step(
-    command: str,
-    stdout_str: str,
-    stderr_str: str,
-    timed_out: bool,
-    timeout: int,
-    flooded: bool,
-    total_chars: int,
-    background_available: bool = True,
-) -> str:
-    """Map a recognizable failure shape to the next action worth taking."""
-    if timed_out:
-        return _timeout_suggestion(
-            timeout, flooded, total_chars, background_available=background_available
-        )
-    combined_output = (stdout_str + stderr_str).lower()
-    if "lock" in combined_output and any(
-        tool in command for tool in ("apt", "brew", "dpkg")
-    ):
-        return (
-            "[SYSTEM SUGGESTION]: A package manager lock was detected. "
-            "Another installation process might be running. "
-            "Do NOT force kill it immediately. Wait a moment and check running processes."
-        )
-    for markers, message in _OUTPUT_SUGGESTIONS:
-        if any(marker in combined_output for marker in markers):
-            return message
-    return ""
-
-
-def _dump_full_output(
-    command: str,
-    cwd: str,
-    stdout_cap: StreamCapture,
-    stderr_cap: StreamCapture,
-    exit_code_str: str,
-) -> str | None:
-    """Persist untruncated output to a temp file; return its path, or None on failure."""
-    # Not deleted here; the OS reaps its temp dir.
-    try:
-        fd, path = tempfile.mkstemp(prefix="zrb_shell_", suffix=".log")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(
-                f"Command: {command}\nDirectory: {cwd}\nExit Code: {exit_code_str}\n\n"
-            )
-            f.write("=== STDOUT ===\n")
-            stdout_cap.write_full(f)
-            f.write("\n\n=== STDERR ===\n")
-            stderr_cap.write_full(f)
-            f.write("\n")
-        return path
-    except Exception:
-        return None

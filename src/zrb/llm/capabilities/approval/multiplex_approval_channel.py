@@ -46,44 +46,14 @@ class MultiplexApprovalChannel(AnyApprovalChannel):
                 approved=False, message="No approval channels configured"
             )
 
-        loop = asyncio.get_running_loop()
-        future: asyncio.Future[ApprovalResult] = loop.create_future()
-
-        async def request_from_channel(channel: AnyApprovalChannel):
-            try:
-                result = await channel.request_approval(context)
-                CFG.LOGGER.debug(
-                    f"Multiplex Channel {type(channel).__name__} returned: "
-                    f"approved={result.approved}"
-                )
-                if not future.done():
-                    future.set_result(result)
-            except asyncio.CancelledError:
-                raise
-            except BaseException as e:
-                CFG.LOGGER.debug(
-                    f"Multiplex Channel {type(channel).__name__} "
-                    f"Exception: {type(e).__name__}: {e}"
-                )
-                traceback.print_exc()
-                # A broken channel must not win the race; the watchdog denies
-                # only once every channel has finished without a result.
-
+        future: asyncio.Future[ApprovalResult] = (
+            asyncio.get_running_loop().create_future()
+        )
         tasks = [
-            asyncio.create_task(request_from_channel(channel))
+            asyncio.create_task(self._request_from_channel(channel, context, future))
             for channel in self._channels
         ]
-
-        async def deny_when_all_channels_done():
-            await asyncio.gather(*tasks, return_exceptions=True)
-            if not future.done():
-                future.set_result(
-                    ApprovalResult(
-                        approved=False, message="All approval channels failed"
-                    )
-                )
-
-        watchdog = asyncio.create_task(deny_when_all_channels_done())
+        watchdog = asyncio.create_task(self._deny_when_all_channels_done(tasks, future))
         try:
             result = await future
             CFG.LOGGER.debug(
@@ -108,6 +78,42 @@ class MultiplexApprovalChannel(AnyApprovalChannel):
                 await channel.notify(message, context)
             except Exception as e:
                 CFG.LOGGER.debug(f"Approval channel notify failed: {e}")
+
+    async def _request_from_channel(
+        self,
+        channel: AnyApprovalChannel,
+        context: ApprovalContext,
+        future: "asyncio.Future[ApprovalResult]",
+    ) -> None:
+        try:
+            result = await channel.request_approval(context)
+            CFG.LOGGER.debug(
+                f"Multiplex Channel {type(channel).__name__} returned: "
+                f"approved={result.approved}"
+            )
+            if not future.done():
+                future.set_result(result)
+        except asyncio.CancelledError:
+            raise
+        except BaseException as e:
+            CFG.LOGGER.debug(
+                f"Multiplex Channel {type(channel).__name__} "
+                f"Exception: {type(e).__name__}: {e}"
+            )
+            traceback.print_exc()
+            # A broken channel must not win the race; the watchdog denies
+            # only once every channel has finished without a result.
+
+    async def _deny_when_all_channels_done(
+        self,
+        tasks: "list[asyncio.Task]",
+        future: "asyncio.Future[ApprovalResult]",
+    ) -> None:
+        await asyncio.gather(*tasks, return_exceptions=True)
+        if not future.done():
+            future.set_result(
+                ApprovalResult(approved=False, message="All approval channels failed")
+            )
 
 
 def is_shutdown_requested() -> bool:

@@ -7,9 +7,9 @@ of the one line it decides from.
 
 import pytest
 
-from zrb.llm.capabilities.hook.builtin.finish_nudge import (
-    _VERDICTS,
-    _verdict,
+from zrb.llm.capabilities.hook.builtin.finish_nudge_verdict import (
+    VERDICTS,
+    read_verdict,
 )
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 
@@ -48,14 +48,14 @@ from zrb.llm.contracts.shared.prompt_text import get_prompt
     ],
 )
 def test_the_verdict_line_is_read_through_its_label(report, expected):
-    assert _verdict(report) == expected
+    assert read_verdict(report) == expected
 
 
 def test_the_prompt_asks_for_a_closing_verdict_line():
     """The judge answers in text, so the prompt names the words and asks for
-    them on the reply's last line, which is the line `_verdict` reads."""
+    them on the reply's last line, which is the line `read_verdict` reads."""
     text = get_prompt("finish_nudge")
 
     assert "End your reply with one line" in text
-    for word in _VERDICTS:
+    for word in VERDICTS:
         assert f"`{word}`" in text

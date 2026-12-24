@@ -8,6 +8,7 @@ to `zrb.cmd.command`."""
 
 import os
 import re
+from collections.abc import Callable
 from functools import partial
 from typing import Unpack
 
@@ -15,11 +16,7 @@ from zrb.attr.type import IntAttr, StrAttr
 from zrb.cmd.any_cmd_val import AnyCmdVal
 from zrb.cmd.cmd_result import CmdResult
 from zrb.cmd.cmd_val import CmdVal, SingleCmdVal
-from zrb.cmd.command import (
-    check_unrecommended_commands,
-    get_shell_flag,
-    run_command,
-)
+from zrb.cmd.command import check_unrecommended_commands, get_shell_flag, run_command
 from zrb.cmd.remote import get_remote_cmd_script
 from zrb.config.config import CFG
 from zrb.config.helper import get_shell_name
@@ -140,21 +137,15 @@ class CmdTask(BaseTask):
         ctx.log_debug(
             f"Environment map: {redact_env_map(env_map, CFG.SECRET_ENV_PATTERNS)}"
         )
-        if self._get_should_warn_unrecommended_commands():
+        if self._should_warn_unrecommended_commands():
             self._check_unrecommended_commands(ctx, shell, cmd_script)
         ctx.log_info("Running script")
-        print_method = (
-            partial(ctx.print, plain=True) if self._should_plain_print else ctx.print
-        )
-        xcom_pid_key = f"{self.name}-pid"
-        if xcom_pid_key not in ctx.xcom:
-            ctx.xcom[xcom_pid_key] = Xcom([])
         cmd_result, return_code = await run_command(
             cmd=[shell, shell_flag, cmd_script],
             cwd=cwd,
             env_map=env_map,
-            print_method=print_method,
-            register_pid_method=lambda pid: ctx.xcom[xcom_pid_key].push(pid),
+            print_method=self._get_print_method(ctx),
+            register_pid_method=self._create_pid_registrar(ctx),
             max_output_line=self._max_output_line,
             max_error_line=self._max_error_line,
             timeout=self._execution_timeout,
@@ -165,7 +156,18 @@ class CmdTask(BaseTask):
         ctx.log_info(f"Exit status: {return_code}")
         return cmd_result
 
-    def _get_should_warn_unrecommended_commands(self):
+    def _get_print_method(self, ctx: AnyContext):
+        if self._should_plain_print:
+            return partial(ctx.print, plain=True)
+        return ctx.print
+
+    def _create_pid_registrar(self, ctx: AnyContext) -> Callable[[int], None]:
+        xcom_pid_key = f"{self.name}-pid"
+        if xcom_pid_key not in ctx.xcom:
+            ctx.xcom[xcom_pid_key] = Xcom([])
+        return lambda pid: ctx.xcom[xcom_pid_key].push(pid)
+
+    def _should_warn_unrecommended_commands(self) -> bool:
         if self._should_warn_unrecommended_command is None:
             return CFG.SHOW_UNRECOMMENDED_COMMAND_WARNING_ENABLED
         return self._should_warn_unrecommended_command
@@ -243,13 +245,11 @@ class CmdTask(BaseTask):
 
     def _resolve_cmd_val(self, ctx: AnyContext, cmd_val: CmdVal) -> str:
         if isinstance(cmd_val, list):
-            cmd_val_list = [
+            resolved_lines = [
                 self._resolve_single_cmd_val(ctx, single_cmd_val)
                 for single_cmd_val in cmd_val
             ]
-            return "\n".join(
-                [cmd_val for cmd_val in cmd_val_list if cmd_val is not None]
-            )
+            return "\n".join(line for line in resolved_lines if line is not None)
         return self._resolve_single_cmd_val(ctx, cmd_val) or ""
 
     def _resolve_single_cmd_val(

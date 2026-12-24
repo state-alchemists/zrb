@@ -86,9 +86,7 @@ _SUBSCRIPT = {
 _SUPER_SUB_RE = re.compile(r"([\^_])(\{[^{}]*\}|[^\s\^_{}]+)")
 
 
-def convert_math_to_unicode(
-    text: str,
-) -> str:  # noqa: C901 -- closure-inflated factory; radon score <= 4
+def convert_math_to_unicode(text: str) -> str:
     """Convert `$...$` / `$$...$$` LaTeX math spans in `text` to Unicode.
 
     Fenced code blocks and inline code spans are masked out first, so a `$`
@@ -97,58 +95,52 @@ def convert_math_to_unicode(
     unparseable LaTeX) is left exactly as written.
     """
     try:
-        LatexWalker, LatexWalkerParseError, converter = _get_latex_tools()
-
-        def _convert_span(raw: str, latex_source: str) -> str:
-            """Convert one math span's LaTeX source, falling back to `raw`
-            (the original span, delimiters included) on any parse/convert
-            failure or when the result is suspiciously empty (e.g. an
-            unrecognized macro silently dropped instead of raised)."""
-            try:
-                walker = LatexWalker(latex_source, tolerant_parsing=False)
-                nodes, _, _ = walker.get_latex_nodes()
-                converted = converter.nodelist_to_text(nodes)
-            except LatexWalkerParseError:
-                return raw
-            except Exception:
-                return raw
-            if not converted.strip() and latex_source.strip():
-                return raw
-            return _convert_super_sub(converted)
-
-        protected: list[str] = []
-
-        def _mask(match: re.Match) -> str:
-            protected.append(match.group(0))
-            return _PLACEHOLDER.format(len(protected) - 1)
-
-        def _mask_fence(raw: str, _fence: str, info_line: str, body: str) -> str:
-            """Mask an ordinary fence unchanged, but a ```latex/```tex fence
-            is treated as a math block: rendered and inlined as flowing text
-            on success, or left as the original (syntax-highlighted) fence
-            when it can't be converted.
-            """
-            info = info_line.strip().split()[0].lower() if info_line.strip() else ""
-            if info in ("latex", "tex"):
-                rendered = _convert_span(body, body)
-                protected.append(rendered if rendered != body else raw)
-            else:
-                protected.append(raw)
-            return _PLACEHOLDER.format(len(protected) - 1)
-
-        masked = replace_fenced_blocks(text, _mask_fence)
-        masked = _INLINE_CODE.sub(_mask, masked)
-
-        masked = _BLOCK_MATH.sub(
-            lambda m: _convert_span(m.group(0), m.group(1)), masked
-        )
-        masked = _INLINE_MATH.sub(
-            lambda m: _convert_span(m.group(0), m.group(1)), masked
-        )
-
-        return _PLACEHOLDER_RE.sub(lambda m: protected[int(m.group(1))], masked)
+        return _convert_unmasked_math(text)
     except Exception:
         return text
+
+
+def _convert_unmasked_math(text: str) -> str:
+    protected: list[str] = []
+    tools = _get_latex_tools()
+
+    def mask_fence(raw: str, _fence: str, info_line: str, body: str) -> str:
+        info = info_line.strip().split()[0].lower() if info_line.strip() else ""
+        if info in ("latex", "tex"):
+            rendered = _convert_span(tools, body, body)
+            return _mask(protected, rendered if rendered != body else raw)
+        return _mask(protected, raw)
+
+    def convert_match(match: re.Match) -> str:
+        return _convert_span(tools, match.group(0), match.group(1))
+
+    masked = replace_fenced_blocks(text, mask_fence)
+    masked = _INLINE_CODE.sub(lambda m: _mask(protected, m.group(0)), masked)
+    masked = _BLOCK_MATH.sub(convert_match, masked)
+    masked = _INLINE_MATH.sub(convert_match, masked)
+    return _PLACEHOLDER_RE.sub(lambda m: protected[int(m.group(1))], masked)
+
+
+def _mask(protected: list[str], content: str) -> str:
+    protected.append(content)
+    return _PLACEHOLDER.format(len(protected) - 1)
+
+
+def _convert_span(tools: tuple, raw: str, latex_source: str) -> str:
+    """Convert one math span's LaTeX source, falling back to `raw`
+    (the original span, delimiters included) on any parse/convert
+    failure or when the result is suspiciously empty (e.g. an
+    unrecognized macro silently dropped instead of raised)."""
+    latex_walker, converter = tools
+    try:
+        walker = latex_walker(latex_source, tolerant_parsing=False)
+        nodes, _, _ = walker.get_latex_nodes()
+        converted = converter.nodelist_to_text(nodes)
+    except Exception:
+        return raw
+    if not converted.strip() and latex_source.strip():
+        return raw
+    return _convert_super_sub(converted)
 
 
 def _convert_super_sub(text: str) -> str:
@@ -171,6 +163,6 @@ def _convert_super_sub(text: str) -> str:
 def _get_latex_tools():
     # lazy: heavy third-party
     from pylatexenc.latex2text import LatexNodes2Text
-    from pylatexenc.latexwalker import LatexWalker, LatexWalkerParseError
+    from pylatexenc.latexwalker import LatexWalker
 
-    return LatexWalker, LatexWalkerParseError, LatexNodes2Text()
+    return LatexWalker, LatexNodes2Text()

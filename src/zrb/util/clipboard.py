@@ -22,6 +22,11 @@ import tempfile
 
 from zrb.util.platform import is_termux, is_wsl
 
+# MIME types to try with wl-paste, in preference order.
+# Windows clipboard images are often BMP/DIB, not PNG.
+_WAYLAND_IMAGE_TYPES = ("image/png", "image/bmp", "image/jpeg", "image/tiff")
+_CLIPBOARD_SUBPROCESS_TIMEOUT = 10.0
+
 
 async def get_clipboard_image() -> bytes | None:
     """
@@ -40,23 +45,6 @@ async def get_clipboard_image() -> bytes | None:
         return None
 
 
-# macOS
-
-
-# Windows
-
-
-# Linux / WSL
-
-# MIME types to try with wl-paste, in preference order.
-# Windows clipboard images are often BMP/DIB, not PNG.
-_WAYLAND_IMAGE_TYPES = ("image/png", "image/bmp", "image/jpeg", "image/tiff")
-_CLIPBOARD_SUBPROCESS_TIMEOUT = 10.0
-
-
-# Clipboard writing
-
-
 def copy_text(text: str) -> bool:
     """Copy text to system clipboard.
 
@@ -70,23 +58,8 @@ def copy_text(text: str) -> bool:
 
     Returns ``True`` if the text was successfully placed on the clipboard.
     """
-    if is_termux():
-        try:
-            # Text goes over stdin, not argv: a copied transcript easily exceeds
-            # ARG_MAX, which would fail the whole copy with E2BIG. The 3s
-            # ceiling blocks the caller: `copy_text` is sync all the way up to
-            # the /copy command handler.
-            proc = subprocess.run(
-                ["termux-clipboard-set"],
-                input=text.encode("utf-8"),
-                timeout=3,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            if proc.returncode == 0:
-                return True
-        except Exception:
-            pass
+    if is_termux() and _has_copied_with_termux(text):
+        return True
     try:
         # lazy: heavy third-party
         import pyperclip
@@ -94,15 +67,7 @@ def copy_text(text: str) -> bool:
         pyperclip.copy(text)
         return True
     except Exception:
-        # OSC 52 fallback — works over SSH when the terminal emulator
-        # (iTerm2, GNOME Terminal, etc.) supports it.
-        if sys.stdout.isatty():
-            try:
-                _write_osc52(text)
-                return True
-            except Exception:
-                pass
-        return False
+        return _has_copied_with_osc52(text)
 
 
 def missing_tool_hint() -> str:
@@ -298,6 +263,36 @@ async def _kill_and_reap(proc: "asyncio.subprocess.Process") -> None:
         transport = getattr(proc, "_transport", None)
         if transport is not None:
             transport.close()
+
+
+def _has_copied_with_termux(text: str) -> bool:
+    try:
+        # Text goes over stdin, not argv: a copied transcript easily exceeds
+        # ARG_MAX, which would fail the whole copy with E2BIG. The 3s
+        # ceiling blocks the caller: `copy_text` is sync all the way up to
+        # the /copy command handler.
+        proc = subprocess.run(
+            ["termux-clipboard-set"],
+            input=text.encode("utf-8"),
+            timeout=3,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return proc.returncode == 0
+    except Exception:
+        return False
+
+
+def _has_copied_with_osc52(text: str) -> bool:
+    # Works over SSH when the terminal emulator (iTerm2, GNOME Terminal, etc.)
+    # supports it.
+    if not sys.stdout.isatty():
+        return False
+    try:
+        _write_osc52(text)
+        return True
+    except Exception:
+        return False
 
 
 def _write_osc52(text: str) -> None:

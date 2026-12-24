@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
+from zrb.llm.capabilities.hook.builtin.registration import register_callable_hook
 from zrb.llm.capabilities.hook.contracts.interface import HookResult
 from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig, HookConfig
 from zrb.llm.capabilities.hook.contracts.types import HookEvent, HookType
@@ -36,8 +37,8 @@ RECALL_NAME = "memory-recall"
 # into a search result the user did not ask for.
 RECALL_LIMIT = 3
 
-# The whole block's budget, not per line. The core is 4,000 characters; a cue
-# that spends a fifth of that on one prompt is no longer a cue.
+# The whole block's budget, not per line: a cue that spends more than this on
+# one prompt is no longer a cue.
 RECALL_MAX_CHARS = 600
 
 # One significant word is a "yes", a "continue" or a typo. Two is the shortest
@@ -71,36 +72,21 @@ def create_recall_hook_config() -> HookConfig:
         ),
         is_async=False,
         # Not a background hook: an `is_async` agent hook is spawned
-        # fire-and-forget and records no result
-        # (`manager._run_one_hook`), so the `additionalContext` it returns would
-        # be dropped — while `note_claims_shown` had already marked the claim as
-        # given, which would keep it out of every later turn too.
+        # fire-and-forget and records no result (`manager._run_one_hook`), so its
+        # `additionalContext` would be dropped while `note_claims_shown` had
+        # already marked the claim as given.
         #
-        # Nothing here touches a model, so the wait is a lexical pass over the
-        # store rather than a round trip. `timeout=None`: a hook that stalled
-        # would delay the prompt it is meant to help, and there is nothing slow
-        # in it to wait for.
+        # No model is called, so the wait is a lexical pass over the store and
+        # there is nothing slow to bound with a timeout.
         timeout=None,
     )
 
 
 def register_recall_hook(manager: "HookManager") -> None:
-    """Register the recall hook once per manager, while memory is on.
-
-    The name check is what makes "once" true: `register_hook_config` does not
-    refuse a duplicate, and a manager whose `search_dirs` was reassigned re-scans
-    without clearing its registry.
-    """
+    """Register the recall hook once per manager, while memory is on."""
     if not CFG.LLM_MEMORY_ENABLED:
         return
-    config = create_recall_hook_config()
-    if config.name in manager.registry.get_configs():
-        return
-    registered = manager.register_hook_config(config, source="builtin")
-    if registered is None:
-        return
-    manager.remove_hook(registered)
-    manager.add_hook(create_recall_hook(), config.events, config)
+    register_callable_hook(manager, create_recall_hook_config(), create_recall_hook)
 
 
 def create_recall_hook() -> "HookCallable":
@@ -132,16 +118,16 @@ def recall_text(prompt: str) -> str:
         for hit in search.search(prompt, limit=search.DEFAULT_LIMIT)
         if hit.id not in shown and search.is_matching_subject(prompt, hit)
     ][:RECALL_LIMIT]
-    lines = _fitted_lines(hits)
+    lines = _select_lines_within_budget(hits)
     if not lines:
         return ""
     # Recorded before the turn runs, so this session and the next both treat the
-    # claim as given: a cue that repeats itself is noise with a source.
+    # claim as given.
     note_claims_shown([hit.id for hit in hits[: len(lines)]])
     return "\n".join([RECALL_HEADER, search.RESULT_CONTRACT, *lines])
 
 
-def _fitted_lines(hits: "list[search.Hit]") -> list[str]:
+def _select_lines_within_budget(hits: "list[search.Hit]") -> list[str]:
     """*hits* as lines that fit the block's budget, whole lines only.
 
     A path cut in half cannot be opened, so the budget drops a line rather than

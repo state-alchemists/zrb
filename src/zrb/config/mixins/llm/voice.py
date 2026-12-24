@@ -63,10 +63,7 @@ class LLMVoiceMixin:
 
     LLM_FACE_SERVER_URL = EnvField(
         str,
-        # An alias kept for trees that still set it, read until the next major
-        # drops it (`zrb.config.retired`): it called the page a remote voice,
-        # though a camera and a typed line live there too. The new name is read
-        # first, so a tree with both is the new one.
+        # `LLM_VOICE_REMOTE_URL` is a legacy alias; the new name is read first.
         aliases=["LLM_FACE_SERVER_URL", "LLM_VOICE_REMOTE_URL"],
         doc=(
             "Base URL of the face server whose page carries your voice, such as "

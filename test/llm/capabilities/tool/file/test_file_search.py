@@ -322,7 +322,9 @@ class TestFileSearchTruncation:
         from unittest.mock import patch
 
         with (
-            patch("zrb.llm.capabilities.tool.file.search.MAX_MATCHES_PER_FILE", 20),
+            patch(
+                "zrb.llm.capabilities.tool.file.search_match.MAX_MATCHES_PER_FILE", 20
+            ),
             patch("shutil.which", return_value=None),
         ):
             result = search_files("match", path=str(tmp_path))

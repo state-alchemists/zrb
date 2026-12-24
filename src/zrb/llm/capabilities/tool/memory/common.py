@@ -23,9 +23,9 @@ def run_locked_write(write: Callable[[], str]) -> str:
         with store.locked():
             return write()
     except FileLockTimeout:
-        return _busy()
+        return _busy_refusal()
     except OSError as e:
-        return _unwritable(e)
+        return _unwritable_refusal(e)
 
 
 def restore_document(path: str, previous: str) -> None:
@@ -43,7 +43,7 @@ def restore_document(path: str, previous: str) -> None:
         pass
 
 
-def _busy() -> str:
+def _busy_refusal() -> str:
     return (
         "[SYSTEM SUGGESTION]: another session is writing to memory right now and "
         f"the lock was not free within {CFG.LLM_MEMORY_LOCK_TIMEOUT}s. Nothing "
@@ -51,12 +51,8 @@ def _busy() -> str:
     )
 
 
-def _unwritable(error: OSError) -> str:
-    """The store could not be read or written: say so, and carry on without it.
-
-    A tool that raises takes the turn with it, and a memory that is unavailable is
-    not a reason to lose an answer that was already composed.
-    """
+def _unwritable_refusal(error: OSError) -> str:
+    """The store could not be read or written: say so, and carry on without it."""
     return (
         f"[SYSTEM SUGGESTION]: the memory store could not be written ({error}). "
         "Nothing was written. Do not retry: report it to the user and carry on "

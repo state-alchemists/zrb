@@ -23,14 +23,16 @@ from zrb.llm.capabilities.tool_call import (
     ArgumentFormatter,
     ResponseHandler,
     ToolPolicy,
-    replace_in_file_formatter,
-    shell_formatter,
-    write_file_formatter,
 )
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.config.ui_config import UIConfig
 from zrb.llm.engine.agent import AnyToolConfirmation
 from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand
+from zrb.llm.orchestration.task.chat.collections_mixin import (  # noqa: F401
+    CapabilityFactory,
+    ChatCollectionsMixin,
+)
+from zrb.llm.orchestration.task.chat.config_mixin import ChatConfigMixin
 from zrb.llm.orchestration.task.chat.execution import ChatExecution
 from zrb.llm.orchestration.task.chat.running import ChatRunning
 from zrb.llm.orchestration.task.chat.teardown import (
@@ -65,14 +67,8 @@ if TYPE_CHECKING:
     )
     from zrb.llm.presentation.ui.any_ui import AnyUI
 
-#: Builds pydantic-ai capabilities for one run from the task context; an
-#: empty list adds none.
-CapabilityFactory = Callable[
-    [AnyContext], "AbstractCapability[None] | list[AbstractCapability[None]]"
-]
 
-
-class LLMChatTask(LLMTaskSurfaceMixin, BaseTask):
+class LLMChatTask(ChatConfigMixin, ChatCollectionsMixin, LLMTaskSurfaceMixin, BaseTask):
 
     def __init__(
         self,
@@ -237,20 +233,7 @@ class LLMChatTask(LLMTaskSurfaceMixin, BaseTask):
         # message. BaseTask defaults to 2.
         kwargs.setdefault("retries", 0)
         set_default_retry_if(kwargs)
-        super().__init__(
-            name=name,
-            **kwargs,
-        )
-        self._llm_limiter = llm_limiter
-        if prompt_manager is None:
-            prompt_manager = PromptManager(
-                prompts=[system_prompt] if system_prompt else None,
-                active_skills=active_skills,
-                include_sections=[],
-            )
-        self._prompt_manager = prompt_manager
-        self._system_prompt = system_prompt
-        self._active_skills = active_skills
+        super().__init__(name=name, **kwargs)
         self._init_llm_surface(
             owner_name=self.name,
             tools=tools,
@@ -268,51 +251,37 @@ class LLMChatTask(LLMTaskSurfaceMixin, BaseTask):
             model_getter=model_getter,
             model_renderer=model_renderer,
         )
-        self._hook_factories: list[Callable[[HookManager], None]] = []
-        self._hook_manager = hook_manager
-        # Set per execution in _create_llm_task_core; the interactive teardown
-        # fires the terminal SESSION_END on it.
-        self._active_hook_manager: HookManager | None = None
-        self._message = message
-        self._attachment = attachment
-        self._capabilities = capabilities or []
-        self._capability_factories: list[CapabilityFactory] = []
-        self._model = model
-        self._model_settings = model_settings
-        # Set by a host that needs a run's own settings applied first; see the
-        # `before_session` property.
-        self._before_session: Callable[[AnyContext], None] | None = None
-        self._init_ui_surface(ui_factory, approval_channel)
-        self._yolo = yolo
-        self._ui_config = ui_config
-        self._init_command_surface(
-            custom_commands,
-            triggers,
-            response_handlers,
-            tool_policies,
-            argument_formatters,
+        self._init_chat_collections(
+            ui_factory=ui_factory,
+            approval_channel=approval_channel,
+            custom_commands=custom_commands,
+            triggers=triggers,
+            response_handlers=response_handlers,
+            tool_policies=tool_policies,
+            argument_formatters=argument_formatters,
         )
-        self._markdown_theme = markdown_theme
-        self._enable_rewind = enable_rewind
-        self._snapshot_dir = snapshot_dir
-        self._include_default_ui = include_default_ui
-        self._interactive = interactive
+        self._init_chat_config(
+            owner_name=self.name,
+            system_prompt=system_prompt,
+            prompt_manager=prompt_manager,
+            active_skills=active_skills,
+            message=message,
+            attachment=attachment,
+            model=model,
+            model_settings=model_settings,
+            capabilities=capabilities,
+            llm_limiter=llm_limiter,
+            hook_manager=hook_manager,
+            yolo=yolo,
+            interactive=interactive,
+            ui_config=ui_config,
+            markdown_theme=markdown_theme,
+            include_default_ui=include_default_ui,
+            enable_rewind=enable_rewind,
+            snapshot_dir=snapshot_dir,
+        )
         self._running = ChatRunning(self)
         self._execution = ChatExecution(self)
-
-    @property
-    def prompt_manager(self) -> PromptManager:
-        """The `PromptManager` composing this task's system prompt."""
-        return self._prompt_manager
-
-    @prompt_manager.setter
-    def prompt_manager(self, value: PromptManager) -> None:
-        if not isinstance(value, PromptManager):
-            raise TypeError(
-                f"{self.name}.prompt_manager must be a PromptManager, "
-                f"got {type(value).__name__}."
-            )
-        self._prompt_manager = value
 
     def append_ui(self, ui: "AnyUI") -> None:
         """Append a UI, keeping those already attached."""
@@ -329,30 +298,6 @@ class LLMChatTask(LLMTaskSurfaceMixin, BaseTask):
     def remove_ui(self, ui: "AnyUI") -> None:
         """Detach *ui*. A no-op if it is not attached."""
         remove_first(self._uis, ui)
-
-    def append_ui_factory(self, factory: "Callable[..., AnyUI]") -> None:
-        """Append a factory building a UI once the run's context is known."""
-        self._ui_factories.append(factory)
-
-    def prepend_ui_factory(self, factory: "Callable[..., AnyUI]") -> None:
-        """Add *factory* ahead of those already registered."""
-        self._ui_factories.insert(0, factory)
-
-    def remove_ui_factory(self, factory: "Callable[..., AnyUI]") -> None:
-        """Drop *factory*. A no-op if it is not registered."""
-        remove_first(self._ui_factories, factory)
-
-    def append_approval_channel(self, channel: "AnyApprovalChannel") -> None:
-        """Append an approval channel to the list."""
-        self._approval_channels.append(channel)
-
-    def prepend_approval_channel(self, channel: "AnyApprovalChannel") -> None:
-        """Add *channel* ahead of those already registered."""
-        self._approval_channels.insert(0, channel)
-
-    def remove_approval_channel(self, channel: "AnyApprovalChannel") -> None:
-        """Drop *channel*. A no-op if it is not registered."""
-        remove_first(self._approval_channels, channel)
 
     def append_toolset(self, *toolset: "AbstractToolset[None]") -> None:
         """Add pydantic-ai toolsets whose tools the agent may call."""
@@ -438,24 +383,6 @@ class LLMChatTask(LLMTaskSurfaceMixin, BaseTask):
         """Drop *factory*. A no-op if it is not registered."""
         remove_first(self._tool_factories, factory)
 
-    def append_hook_factory(self, *factory: Callable[[HookManager], None]) -> None:
-        """Add factories registering hooks on this task's hook manager."""
-        self._hook_factories += list(factory)
-
-    def prepend_hook_factory(self, *factory: Callable[[HookManager], None]) -> None:
-        """Add hook factories ahead of those already registered."""
-        self._hook_factories[0:0] = factory
-
-    def set_hook_factories(
-        self, factories: list[Callable[[HookManager], None]]
-    ) -> None:
-        """Replace the hook-factory list wholesale."""
-        self._hook_factories = list(factories)
-
-    def remove_hook_factory(self, factory: Callable[[HookManager], None]) -> None:
-        """Drop *factory*. A no-op if it is not registered."""
-        remove_first(self._hook_factories, factory)
-
     def append_history_processor(self, *processor: "HistoryProcessor") -> None:
         """Add processors that rewrite conversation history before each request."""
         self._history_processors += list(processor)
@@ -471,119 +398,6 @@ class LLMChatTask(LLMTaskSurfaceMixin, BaseTask):
     def remove_history_processor(self, processor: "HistoryProcessor") -> None:
         """Drop *processor*. A no-op if it is not registered."""
         remove_first(self._history_processors, processor)
-
-    def append_response_handler(self, *handler: ResponseHandler) -> None:
-        """Add handlers after those already registered."""
-        self._response_handlers += list(handler)
-
-    def prepend_response_handler(self, *handler: ResponseHandler) -> None:
-        """Add handlers interpreting the user's answer to a tool-approval prompt."""
-        self._response_handlers = list(handler) + self._response_handlers
-
-    def set_response_handlers(self, handlers: list[ResponseHandler]) -> None:
-        """Replace the response-handler list wholesale."""
-        self._response_handlers = list(handlers)
-
-    def remove_response_handler(self, handler: ResponseHandler) -> None:
-        """Drop *handler*. A no-op if it is not registered."""
-        remove_first(self._response_handlers, handler)
-
-    def append_tool_policy(self, *policy: ToolPolicy) -> None:
-        """Add policies after those already registered."""
-        self._tool_policies += list(policy)
-
-    def prepend_tool_policy(self, *policy: ToolPolicy) -> None:
-        """Add policies deciding whether a tool call is allowed, denied, or confirmed."""
-        self._tool_policies = list(policy) + self._tool_policies
-
-    def set_tool_policies(self, policies: list[ToolPolicy]) -> None:
-        """Replace the tool-policy list wholesale."""
-        self._tool_policies = list(policies)
-
-    def remove_tool_policy(self, policy: ToolPolicy) -> None:
-        """Drop *policy*. A no-op if it is not registered."""
-        remove_first(self._tool_policies, policy)
-
-    def append_argument_formatter(self, *formatter: ArgumentFormatter) -> None:
-        """Add formatters after those already registered."""
-        self._argument_formatters += list(formatter)
-
-    def prepend_argument_formatter(self, *formatter: ArgumentFormatter) -> None:
-        """Add formatters controlling how a tool call's arguments are displayed."""
-        self._argument_formatters = list(formatter) + self._argument_formatters
-
-    def set_argument_formatters(self, formatters: list[ArgumentFormatter]) -> None:
-        """Replace the argument-formatter list wholesale."""
-        self._argument_formatters = list(formatters)
-
-    def remove_argument_formatter(self, formatter: ArgumentFormatter) -> None:
-        """Drop *formatter*. A no-op if it is not registered."""
-        remove_first(self._argument_formatters, formatter)
-
-    def append_trigger(self, *trigger: Callable[[], AsyncIterable[object]]) -> None:
-        """Add sources that feed messages into the chat loop unprompted."""
-        self._triggers += trigger
-
-    def prepend_trigger(self, *trigger: Callable[[], AsyncIterable[object]]) -> None:
-        """Add triggers ahead of those already registered."""
-        self._triggers[0:0] = trigger
-
-    def set_triggers(self, triggers: list[Callable[[], AsyncIterable[object]]]) -> None:
-        """Replace the trigger list wholesale."""
-        self._triggers = list(triggers)
-
-    def remove_trigger(self, trigger: Callable[[], AsyncIterable[object]]) -> None:
-        """Drop *trigger*. A no-op if it is not registered."""
-        remove_first(self._triggers, trigger)
-
-    def append_custom_command(
-        self,
-        *custom_command: (
-            AnyCustomCommand | Callable[[], AnyCustomCommand | list[AnyCustomCommand]]
-        ),
-    ) -> None:
-        """Add slash commands available inside the chat session."""
-        self._custom_commands += list(custom_command)
-
-    def prepend_custom_command(
-        self,
-        *custom_command: (
-            AnyCustomCommand | Callable[[], AnyCustomCommand | list[AnyCustomCommand]]
-        ),
-    ) -> None:
-        """Add custom commands ahead of those already registered."""
-        self._custom_commands[0:0] = custom_command
-
-    def set_custom_commands(
-        self,
-        custom_commands: "list[AnyCustomCommand | Callable[[], AnyCustomCommand | list[AnyCustomCommand]]]",
-    ) -> None:
-        """Replace the custom-command list wholesale."""
-        self._custom_commands = list(custom_commands)
-
-    def remove_custom_command(
-        self,
-        custom_command: (
-            AnyCustomCommand | Callable[[], AnyCustomCommand | list[AnyCustomCommand]]
-        ),
-    ) -> None:
-        """Drop *custom_command*. A no-op if it is not registered."""
-        remove_first(self._custom_commands, custom_command)
-
-    @property
-    def llm_limiter(self) -> "LLMLimiter | None":
-        """Rate and token limiter throttling requests; None uses the shared default."""
-        return self._llm_limiter
-
-    @llm_limiter.setter
-    def llm_limiter(self, value: "LLMLimiter | None") -> None:
-        """Replace the rate/token limiter, or None to use the shared default."""
-        if value is not None and not isinstance(value, LLMLimiter):
-            raise TypeError(
-                f"{self.name}.llm_limiter must be an LLMLimiter or None, "
-                f"got {type(value).__name__}."
-            )
-        self._llm_limiter = value
 
     @property
     def history_manager(self) -> AnyHistoryManager | None:
@@ -602,226 +416,9 @@ class LLMChatTask(LLMTaskSurfaceMixin, BaseTask):
         self._history_manager = value
 
     @property
-    def ui_factories(self) -> "list[Callable[..., AnyUI]]":
-        """Factories that build this task's UI backends, in order."""
-        return self._ui_factories
-
-    @ui_factories.setter
-    def ui_factories(self, value: "list[Callable[..., AnyUI]]") -> None:
-        """Set the UI factories."""
-        self._ui_factories = value
-
-    @property
-    def approval_channels(self) -> "list[AnyApprovalChannel]":
-        """Channels that ask a human to approve a call, in order."""
-        return self._approval_channels
-
-    @approval_channels.setter
-    def approval_channels(self, value: "list[AnyApprovalChannel]") -> None:
-        """Set the approval channels."""
-        self._approval_channels = value
-
-    @property
-    def include_default_ui(self) -> bool:
-        """Whether the default UI should be included."""
-        return self._include_default_ui
-
-    @include_default_ui.setter
-    def include_default_ui(self, value: bool) -> None:
-        """Set whether the default UI should be included."""
-        self._include_default_ui = value
-
-    @property
-    def hook_manager(self) -> "HookManager | None":
-        """The `HookManager` passed at construction, or None for "fresh per run"."""
-        return self._hook_manager
-
-    @hook_manager.setter
-    def hook_manager(self, value: "HookManager | None") -> None:
-        """Replace the hook manager, or None to go back to "fresh per run"."""
-        if value is not None and not isinstance(value, HookManager):
-            raise TypeError(
-                f"{self.name}.hook_manager must be a HookManager or None, "
-                f"got {type(value).__name__}."
-            )
-        self._hook_manager = value
-
-    @property
-    def active_hook_manager(self) -> "HookManager | None":
-        """The `HookManager` created for the run currently in flight, if any."""
-        return self._active_hook_manager
-
-    @active_hook_manager.setter
-    def active_hook_manager(self, value: "HookManager | None") -> None:
-        """Record the `HookManager` a run just created, for teardown to reach."""
-        self._active_hook_manager = value
-
-    @property
-    def before_session(self) -> Callable[[AnyContext], None] | None:
-        """Called once at the start of a run, before the session and its hooks.
-
-        The seam a host uses to apply what this run was told, where the
-        environment and `zrb_init.py` otherwise decide: the speech and dictation
-        presets resolve when the session starts, and the memory hooks decide at
-        registration whether they join, so a setting written after either has
-        already run changes nothing. The built-in chat task passes its launch
-        flags through here.
-        """
-        return self._before_session
-
-    @before_session.setter
-    def before_session(self, value: Callable[[AnyContext], None] | None) -> None:
-        """Replace the pre-session callable, or None to run nothing."""
-        if value is not None and not callable(value):
-            raise TypeError(
-                f"{self.name}.before_session must be callable or None, "
-                f"got {type(value).__name__}."
-            )
-        self._before_session = value
-
-    @property
-    def yolo(self) -> BoolAttr:
-        """The raw `yolo` attribute (unevaluated bool/template/callable)."""
-        return self._yolo
-
-    @property
-    def system_prompt(self):
-        """The raw `system_prompt` attribute."""
-        return self._system_prompt
-
-    @property
-    def active_skills(self) -> "StrListAttr | None":
-        """Names of skills pre-activated for the session."""
-        return self._active_skills
-
-    @property
-    def message(self) -> "StrAttr | None":
-        """The raw initial-message attribute."""
-        return self._message
-
-    @property
-    def attachment(self):
-        """The raw initial-attachment attribute."""
-        return self._attachment
-
-    @property
-    def interactive(self) -> BoolAttr:
-        """The raw `interactive` attribute."""
-        return self._interactive
-
-    @property
-    def enable_rewind(self) -> bool | None:
-        """Whether the session can roll back to an earlier turn, or None for the config default."""
-        return self._enable_rewind
-
-    @property
-    def snapshot_dir(self) -> "StrAttr | None":
-        """The raw rewind-snapshot-directory attribute."""
-        return self._snapshot_dir
-
-    @property
-    def capabilities(self) -> "list[AbstractCapability[None]]":
-        """pydantic-ai capabilities enabled for the run."""
-        return self._capabilities
-
-    @property
-    def capability_factories(self) -> "list[CapabilityFactory]":
-        """Factories building capabilities per run, from the task context."""
-        return self._capability_factories
-
-    def append_capability_factory(self, *factory: "CapabilityFactory") -> None:
-        """Add factories building capabilities per run, from the task context.
-        One returning an empty list adds none to that run."""
-        self._capability_factories += list(factory)
-
-    def prepend_capability_factory(self, *factory: "CapabilityFactory") -> None:
-        """Add capability factories ahead of those already registered."""
-        self._capability_factories[0:0] = factory
-
-    def set_capability_factories(self, factories: "list[CapabilityFactory]") -> None:
-        """Replace the capability-factory list wholesale."""
-        self._capability_factories = list(factories)
-
-    def remove_capability_factory(self, factory: "CapabilityFactory") -> None:
-        """Drop *factory*. A no-op if it is not registered."""
-        remove_first(self._capability_factories, factory)
-
-    @property
     def conversation_name(self) -> "StrAttr | None":
         """The raw `conversation_name` attribute."""
         return self._conversation_name
-
-    @property
-    def model(self):
-        """The raw `model` attribute."""
-        return self._model
-
-    @property
-    def model_settings(self):
-        """The raw `model_settings` attribute."""
-        return self._model_settings
-
-    @property
-    def ui_config(self) -> "UIConfig":
-        """UI-backend settings, built on first read for a task that never chats."""
-        if self._ui_config is None:
-            self._ui_config = UIConfig()
-        return self._ui_config
-
-    @ui_config.setter
-    def ui_config(self, value: "UIConfig") -> None:
-        """Replace the UI config wholesale."""
-        if not isinstance(value, UIConfig):
-            raise TypeError(
-                f"{self.name}.ui_config must be a UIConfig, "
-                f"got {type(value).__name__}."
-            )
-        self._ui_config = value
-
-    @property
-    def markdown_theme(self) -> "Theme | None":
-        """Rich theme used to render the assistant's markdown."""
-        return self._markdown_theme
-
-    @markdown_theme.setter
-    def markdown_theme(self, value: "Theme | None") -> None:
-        """Replace the markdown theme, or None for the default.
-
-        Unguarded: an isinstance check would import `rich` on every `import zrb`.
-        """
-        self._markdown_theme = value
-
-    @property
-    def hook_factories(self) -> list[Callable[[HookManager], None]]:
-        """Factories registering hooks on the run's `HookManager`."""
-        return self._hook_factories
-
-    @property
-    def response_handlers(self) -> list[ResponseHandler]:
-        """Handlers interpreting the user's answer to a tool-approval prompt."""
-        return self._response_handlers
-
-    @property
-    def tool_policies(self) -> list[ToolPolicy]:
-        """Policies deciding whether a tool call is allowed, denied, or confirmed."""
-        return self._tool_policies
-
-    @property
-    def argument_formatters(self) -> list[ArgumentFormatter]:
-        """Formatters controlling how a tool call's arguments are displayed."""
-        return self._argument_formatters
-
-    @property
-    def triggers(self) -> "list[Callable[[], AsyncIterable[object]]]":
-        """Sources feeding unprompted messages into the chat loop."""
-        return self._triggers
-
-    @property
-    def custom_commands(
-        self,
-    ) -> "list[AnyCustomCommand | Callable[[], AnyCustomCommand | list[AnyCustomCommand]]]":
-        """Extra slash commands available inside the chat session."""
-        return self._custom_commands
 
     async def run_non_interactive_session(
         self, **kwargs: Unpack["SessionRunArgs"]
@@ -875,34 +472,3 @@ class LLMChatTask(LLMTaskSurfaceMixin, BaseTask):
         if self._before_session is not None:
             self._before_session(ctx)
         return await self._execution.exec_action(ctx)
-
-    def _init_ui_surface(self, ui_factory, approval_channel) -> None:
-        """Seed the UI-factory and approval-channel lists from the single-value params."""
-        self._ui_factories: list[Callable[..., "AnyUI"]] = (
-            [ui_factory] if ui_factory is not None else []
-        )
-        self._approval_channels: list["AnyApprovalChannel"] = (
-            [approval_channel] if approval_channel is not None else []
-        )
-
-    def _init_command_surface(
-        self,
-        custom_commands,
-        triggers,
-        response_handlers,
-        tool_policies,
-        argument_formatters,
-    ) -> None:
-        """Seed the command, trigger and tool-call interception collections.
-
-        The built-in argument formatters always run after the caller's.
-        """
-        self._custom_commands = custom_commands or []
-        self._triggers = triggers or []
-        self._response_handlers = response_handlers or []
-        self._tool_policies = tool_policies or []
-        self._argument_formatters = (argument_formatters or []) + [
-            replace_in_file_formatter,
-            shell_formatter,
-            write_file_formatter,
-        ]

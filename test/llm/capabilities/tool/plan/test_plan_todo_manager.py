@@ -198,7 +198,7 @@ class TestTodoManagerErrorHandling:
 
         (tmp_path / "corrupted.json").write_text("not valid json{")
 
-        with patch("zrb.llm.capabilities.tool.plan.todo.zrb_print") as mock_print:
+        with patch("zrb.llm.capabilities.tool.plan.todo_store.zrb_print") as mock_print:
             result = manager.get_todos("corrupted")
 
         assert result is None

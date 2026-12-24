@@ -43,7 +43,7 @@ def create_list_sessions_tool():
         if not others:
             return "No other zrb chat session has been open on this machine."
         now = time.time()
-        return "\n".join(_describe(presence, now) for presence in others)
+        return "\n".join(_format_presence(presence, now) for presence in others)
 
     list_sessions.__name__ = "ListSessions"
     tag(list_sessions, Capability.META)
@@ -73,7 +73,7 @@ def create_send_message_to_session_tool():
             return "[SYSTEM SUGGESTION] That is this session; there is nobody else to tell."
         target = find_presence(target_key)
         if target is None and not saved_as:
-            return _describe_unknown(session, sender_name)
+            return _format_unknown_session(session, sender_name)
         if not message.strip():
             return "[SYSTEM SUGGESTION] The message is empty; say what the session should know."
         current_name = target.name if target is not None else saved_as
@@ -106,7 +106,7 @@ def create_send_message_to_session_tool():
     return send_message_to_session
 
 
-def _describe(presence: SessionPresence, now: float) -> str:
+def _format_presence(presence: SessionPresence, now: float) -> str:
     state = "live" if presence.is_live(now) else "offline"
     ago = format_duration(max(0, int(now - presence.last_active_at)))
     waiting = count_pending(presence.key)
@@ -117,7 +117,7 @@ def _describe(presence: SessionPresence, now: float) -> str:
     )
 
 
-def _describe_unknown(session: str, sender_name: str) -> str:
+def _format_unknown_session(session: str, sender_name: str) -> str:
     own_key = get_conversation_key(sender_name)
     names = [p.name for p in read_presences() if p.key != own_key]
     known = ", ".join(names[:10]) if names else "none"

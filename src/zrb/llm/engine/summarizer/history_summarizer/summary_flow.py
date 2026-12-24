@@ -8,16 +8,9 @@ from zrb.config.config import CFG
 from zrb.context.any_context import zrb_print
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.config.limiter import llm_limiter as default_llm_limiter
-from zrb.llm.contracts.shared.agent_state import get_current_ui
-from zrb.llm.contracts.shared.message import pending_tail_start
-from zrb.llm.contracts.shared.message_text import render_verbatim_messages
 from zrb.llm.contracts.shared.usage_log import (
-    COMPONENT_SUMMARIZER,
-    KIND_SUMMARIZATION,
     CompactionDetail,
     UsageTotals,
-    get_elapsed_ms,
-    record_totals,
 )
 from zrb.llm.engine.agent.summarizer import create_conversational_summarizer_agent
 from zrb.llm.engine.summarizer.history_splitter import (
@@ -25,6 +18,26 @@ from zrb.llm.engine.summarizer.history_splitter import (
     count_tail_tokens,
     split_history,
     tail_budgets,
+)
+from zrb.llm.engine.summarizer.history_summarizer.compaction_split import (
+    CompactionSplit,
+    create_compaction_split,
+)
+from zrb.llm.engine.summarizer.history_summarizer.compaction_usage import (
+    record_compaction_usage,
+)
+from zrb.llm.engine.summarizer.history_summarizer.history_assembly import (
+    assemble_summarized_history,
+    clipped_tail,
+    create_summary_model_request,
+    resolve_session_name,
+    verbatim_prefix,
+    without_prior_summaries,
+)
+from zrb.llm.engine.summarizer.history_summarizer.summary_fitting import (
+    FittedSummary,
+    create_fitted_summary,
+    render_summary_content,
 )
 from zrb.llm.engine.summarizer.message_processor import (
     process_message_for_summarization,
@@ -36,28 +49,12 @@ from zrb.llm.engine.summarizer.verbatim_archive import (
 from zrb.util.cli.style import stylize_error, stylize_warning
 
 if TYPE_CHECKING:
-
     from pydantic_ai.models import Model
 
     from zrb.llm.contracts.shared.request_snapshot import ForkPoint
     from zrb.llm.contracts.types import ModelMessage
 else:
     ModelMessage = Any
-
-from zrb.llm.engine.summarizer.history_summarizer.history_assembly import (
-    _assemble_summarized_history,
-    _clipped_tail,
-    _create_summary_model_request,
-    _create_verbatim_tail_model_request,
-    _resolve_session_name,
-    _verbatim_prefix,
-    _without_prior_summaries,
-)
-from zrb.llm.engine.summarizer.history_summarizer.summary_fitting import (
-    _create_summary_parts,
-    _FittedSummary,
-    _render_summary_content,
-)
 
 
 async def summarize_messages(
@@ -82,21 +79,18 @@ async def summarize_messages(
             conversational_token_threshold = (
                 CFG.LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD
             )
-
-        summarizer_agent = agent
-        new_messages = []
-        for msg in messages:
-            new_msg = await process_message_for_summarization(
-                msg,
-                summarizer_agent,
+        return [
+            await process_message_for_summarization(
+                message,
+                agent,
                 llm_limiter,
                 message_token_threshold,
                 conversational_token_threshold,
                 session_name=session_name,
                 history_dir=history_dir,
             )
-            new_messages.append(new_msg)
-        return new_messages
+            for message in messages
+        ]
     except Exception as e:
         zrb_print(stylize_error(f"  Error in summarize_messages: {e}"), plain=True)
         return messages
@@ -128,21 +122,17 @@ async def summarize_history(
     `<next>` describe the end of it rather than the moment the split fell on.
 
     The replaced messages are archived verbatim once the replacement is ready,
-    and the summary names the archive when it was written: a summary is a lossy
-    view, the archive is not. `verbatim_source` is the history as it stood
-    before the caller's own fat-message pass, so the archive keeps the tool's
-    output rather than the summary of it; it is used only when it lines up with
-    `messages`.
+    and the summary names the archive when it was written. `verbatim_source` is
+    the history before the caller's own fat-message pass, so the archive keeps
+    the tool's output rather than the summary of it; it is used only when it
+    lines up with `messages`.
 
-    *compaction* is why this ran — the limit it answered and what it saw when it
-    fired — and it rides on the usage line so `/usage` can report it beside the
-    cost. A caller that does not know passes nothing, and the record carries
-    nothing.
+    *compaction* is why this ran, and rides on the usage line so `/usage` can
+    report it beside the cost.
 
     The summary continues the conversation's last request when a request
     recorded in this process sent exactly this history, on the summarizer's
-    model: the provider reads the conversation from its cache. When none did — a
-    session loaded from disk, a history rewritten since, a `/model` switch — the
+    model: the provider reads the conversation from its cache. Otherwise the
     conversation is quoted as text and summarized in one call at full price. A
     compaction always writes its summary; it never waits for a better turn.
     """
@@ -153,85 +143,41 @@ async def summarize_history(
     try:
         llm_limiter = limiter or default_llm_limiter
         conversational_token_threshold, summary_window, tail_budget_ratio = (
-            _configured_limits(
+            _resolve_compaction_limits(
                 conversational_token_threshold, summary_window, tail_budget_ratio
             )
         )
         summarizer_agent = agent or create_conversational_summarizer_agent()
-        session = _resolve_session_name(session_name, messages)
+        session = resolve_session_name(session_name, messages)
         fork = find_compaction_fork(
             messages, verbatim_source, getattr(summarizer_agent, "model", None)
         )
-        to_summarize, to_keep = split_history(
+        split = _split_for_compaction(
             messages,
             summary_window,
             llm_limiter,
             conversational_token_threshold,
-            tail_budget_ratio=tail_budget_ratio,
-            tail_max_tokens=CFG.LLM_HISTORY_TAIL_MAX_TOKENS,
-        )
-        _warn_on_empty_kept_tail(
-            messages,
-            to_keep,
-            llm_limiter,
-            conversational_token_threshold,
             tail_budget_ratio,
+            force,
         )
-        if not to_summarize:
-            if not force:
-                return messages
-            to_summarize, to_keep = messages, []
-        to_summarize, to_keep, verbatim_tail_message, structured_tail = (
-            _prepare_kept_tail(messages, to_summarize, to_keep)
-        )
-        _print_split(messages, to_summarize, to_keep, llm_limiter)
-        archive_path = verbatim_archive_path(session, history_dir)
-        fitted = await _create_summary_parts(
-            fork,
+        if split is None:
+            return messages
+        return await _replace_with_summary(
             messages,
+            split,
+            fork,
             summarizer_agent,
             llm_limiter,
             conversational_token_threshold,
-            archive_path=archive_path,
-            spent=spent,
-        )
-        if fitted is None:
-            # Nothing fits the cap; _create_summary_parts said so.
-            return messages
-        if not fitted.model_text:
-            zrb_print(
-                stylize_warning(
-                    "  Warning: summary came back empty; keeping the history as it is."
-                ),
-                plain=True,
-            )
-            return messages
-        summary_message = _create_summary_model_request(fitted.render())
-        result = _assemble_summarized_history(
-            summary_message,
-            messages,
-            to_keep,
-            verbatim_tail_message,
-            structured_tail,
-            llm_limiter,
-        )
-        return _archive_replaced_messages(
-            result=result,
-            fitted=fitted,
-            messages=messages,
-            to_summarize=to_summarize,
-            to_keep=to_keep,
-            verbatim_source=verbatim_source,
-            verbatim_tail_message=verbatim_tail_message,
-            structured_tail=structured_tail,
-            archive_path=archive_path,
-            llm_limiter=llm_limiter,
+            verbatim_source,
+            verbatim_archive_path(session, history_dir),
+            spent,
         )
     except Exception as e:
         zrb_print(stylize_error(f"  Error in summarize_history: {e}"), plain=True)
         return messages
     finally:
-        _record_compaction(spent, session_name, messages, started_at, compaction)
+        record_compaction_usage(spent, session_name, messages, started_at, compaction)
 
 
 def find_compaction_fork(
@@ -245,21 +191,19 @@ def find_compaction_fork(
     moved on — a compaction at a turn's start sees the prompt that opened the
     turn, one message past the request — is forked when it still holds that whole
     recorded conversation: a provider matches leading bytes, so everything the
-    request sent is read at cache price and the history that follows it is sent
-    as it stands. A history holding no recorded conversation whole is quoted as
+    request sent is read at cache price and the history that follows is sent as
+    it stands. A history holding no recorded conversation whole is quoted as
     text, because the snapshot would lend it another request's instructions,
     tools and settings.
 
     It can be forked at all when the summarizer runs on *model*, the one the
     request was sent to: a cache belongs to one model.
 
-    Which copy of the history the request sent depends on when its fat results
-    were pruned. A result the last turn produced went out raw, because pruning
-    runs once, at a turn's start: the request matches *verbatim_source*, the
-    history before this compaction's pruning pass. A result pruned at an earlier
-    turn's start went out pruned and is stored that way, so both copies match.
-    *messages*, the pruned copy, is tried second for a caller that has no
-    verbatim source or whose history was pruned before it was stored.
+    A result the last turn produced went out raw, because pruning runs once, at
+    a turn's start, so the request matches *verbatim_source*, the history before
+    this compaction's pruning pass. A result pruned at an earlier turn's start
+    went out pruned and is stored that way, so both copies match. *messages*, the
+    pruned copy, is tried second.
     """
     # lazy: heavy third-party — the snapshot registry loads pydantic-ai, which a
     # module imported at CLI start should not pay for.
@@ -309,67 +253,48 @@ def warn_forced_compaction(command: str, messages: int) -> None:
     )
 
 
-def _archive_replaced_messages(
-    *,
-    result: "list[ModelMessage]",
-    fitted,
+async def _replace_with_summary(
     messages: "list[ModelMessage]",
-    to_summarize: "list[ModelMessage]",
-    to_keep: "list[ModelMessage]",
+    split: "CompactionSplit",
+    fork: "ForkPoint | None",
+    summarizer_agent: object,
+    limiter: "LLMLimiter",
+    conversational_token_threshold: int,
     verbatim_source: "list[ModelMessage] | None",
-    verbatim_tail_message: "ModelMessage | None",
-    structured_tail: "list[ModelMessage]",
     archive_path: str,
-    llm_limiter: "LLMLimiter",
+    spent: UsageTotals,
 ) -> "list[ModelMessage]":
-    """Archive replaced messages verbatim or strip the pointer when archiving fails."""
-    kept_verbatim = to_keep[: len(to_keep) - len(structured_tail)]
-    archived = _without_prior_summaries(
-        _verbatim_prefix(to_summarize, messages, verbatim_source)
-        + _clipped_tail(kept_verbatim, len(to_keep), messages, verbatim_source)
+    """The history with *split*'s head replaced by a summary, else *messages*."""
+    _print_split(messages, split, limiter)
+    fitted = await create_fitted_summary(
+        fork,
+        messages,
+        summarizer_agent,
+        limiter,
+        conversational_token_threshold,
+        archive_path=archive_path,
+        spent=spent,
     )
-    if not archived:
-        return _without_archive_pointer(
-            fitted,
-            messages,
-            to_keep,
-            verbatim_tail_message,
-            structured_tail,
-            llm_limiter,
-        )
-    if not fitted.archive_note:
-        zrb_print(
-            stylize_warning(
-                "  Warning: the archive pointer does not fit beside the "
-                "summary, so the replaced messages were not archived; the "
-                "summary is now their only copy."
-            ),
-            plain=True,
-        )
-        return result
-    written = archive_verbatim_history(
-        archived, path=archive_path, tokens=llm_limiter.count_tokens(archived)
+    if fitted is None:
+        return messages
+    if not fitted.model_text:
+        _warn_empty_summary()
+        return messages
+    replacement = _assemble_replacement(
+        create_summary_model_request(fitted.render()), messages, split, limiter
     )
-    if written is not None:
-        return result
-    zrb_print(
-        stylize_warning(
-            "  Warning: the verbatim archive could not be written; the summary "
-            "goes out without a pointer to it."
-        ),
-        plain=True,
-    )
-    return _without_archive_pointer(
+    return _archive_replaced_messages(
+        replacement,
         fitted,
         messages,
-        to_keep,
-        verbatim_tail_message,
-        structured_tail,
-        llm_limiter,
+        split,
+        verbatim_source,
+        archive_path,
+        limiter,
     )
 
 
-def _configured_limits(
+def _resolve_compaction_limits(
     threshold: int | None, window: int | None, tail_ratio: float | None
 ) -> "tuple[int, int, float]":
     """The compaction's limits, each from its setting when the caller gave none."""
@@ -384,89 +309,31 @@ def _configured_limits(
     )
 
 
-def _record_compaction(
-    spent: UsageTotals,
-    session_name: "str | Callable[[], str | None] | None",
+def _split_for_compaction(
     messages: "list[ModelMessage]",
-    started_at: float,
-    compaction: "CompactionDetail | None" = None,
-) -> None:
-    """Write what this compaction cost, when it called the model at all.
-
-    One line per compaction rather than one per call: the per-chunk calls are
-    zrb's own way of fitting a history into a budget, and the question the line
-    answers is what replacing that history cost. `record_totals` writes nothing
-    for a compaction that never reached the model, which is the case for a
-    history under the threshold and for one whose split left nothing to replace.
-
-    A fire that reached no model is still a fire the caller logged at WARNING a
-    moment earlier, so the silent case says so: otherwise the log claims a
-    compaction happened and `/usage` shows none, with nothing explaining the
-    difference.
-    """
-    record = record_totals(
-        spent,
-        session=_usage_session(session_name, messages),
-        kind=KIND_SUMMARIZATION,
-        duration_ms=get_elapsed_ms(started_at),
-        compaction=compaction,
-        component=COMPONENT_SUMMARIZER,
-    )
-    if record is None and compaction is not None:
-        CFG.LOGGER.warning(
-            "Compaction (%s) reached no model, so it has no usage line: %d "
-            "messages were left as they were",
-            compaction.reason,
-            len(messages),
-        )
-
-
-def _usage_session(
-    session_name: "str | Callable[[], str | None] | None",
-    messages: "list[ModelMessage] | None",
-) -> str:
-    """The conversation a compaction's spend belongs to.
-
-    Normally the run's own UI answers, which is what makes a delegated
-    sub-agent's compaction land on the conversation that paid for it: its
-    `BufferedUI` reports its parent's name. `/compress` runs before any run binds
-    a UI and falls back to the name the caller passed.
-
-    *session_name* cannot answer on its own, because it doubles as the verbatim
-    archive's key: a delegation keys its archive per sub-agent on purpose, and
-    the spend is still the parent conversation's.
-    """
-    ui = get_current_ui()
-    name = getattr(ui, "conversation_session_name", "") if ui is not None else ""
-    if name:
-        return name
-    # A caller can hand this function nothing to name the conversation by, and
-    # accounting must not be the thing that raises into a turn.
-    usable = messages if isinstance(messages, list) else []
-    return _resolve_session_name(session_name, usable)
-
-
-def _print_split(
-    messages: "list[ModelMessage]",
-    to_summarize: "list[ModelMessage]",
-    to_keep: "list[ModelMessage]",
+    summary_window: int,
     limiter: "LLMLimiter",
-) -> None:
-    """The banner: what is replaced, what is read, and what is kept.
-
-    The tail is kept verbatim and read by the summarizer as well, so the count
-    read is named whenever a tail exists.
-    """
-    read_note = f", reading all {len(messages)}" if to_keep else ""
-    zrb_print(
-        stylize_warning(
-            f"  Summarizing {len(to_summarize)} messages "
-            f"({count_history_tokens(limiter, to_summarize)} tokens)"
-            f"{read_note}; keeping {len(to_keep)} verbatim "
-            f"({count_tail_tokens(limiter, to_keep)} tokens)."
-        ),
-        plain=True,
+    conversational_token_threshold: int,
+    tail_budget_ratio: float,
+    force: bool,
+) -> "CompactionSplit | None":
+    """How to divide *messages*, or None when there is nothing to replace."""
+    to_summarize, to_keep = split_history(
+        messages,
+        summary_window,
+        limiter,
+        conversational_token_threshold,
+        tail_budget_ratio=tail_budget_ratio,
+        tail_max_tokens=CFG.LLM_HISTORY_TAIL_MAX_TOKENS,
     )
+    _warn_on_empty_kept_tail(
+        messages, to_keep, limiter, conversational_token_threshold, tail_budget_ratio
+    )
+    if not to_summarize:
+        if not force:
+            return None
+        to_summarize, to_keep = messages, []
+    return create_compaction_split(messages, to_summarize, to_keep)
 
 
 def _warn_on_empty_kept_tail(
@@ -481,7 +348,7 @@ def _warn_on_empty_kept_tail(
     Keeping nothing is the right answer when the newest message alone overruns
     even the looser retry budget, and wrong otherwise: a zero printed in the
     banner's own style is indistinguishable from a deliberately small tail.
-    Measured with the content counter directly, so a regression inside the tail
+    Measured with the content counter directly, so a fault inside the tail
     measurement cannot hide here as well.
     """
     if to_keep or not messages or type(limiter) is not LLMLimiter:
@@ -503,59 +370,107 @@ def _warn_on_empty_kept_tail(
     )
 
 
-def _prepare_kept_tail(
+def _print_split(
     messages: "list[ModelMessage]",
-    to_summarize: "list[ModelMessage]",
-    to_keep: "list[ModelMessage]",
-) -> "tuple[list[ModelMessage], list[ModelMessage], ModelMessage | None, list[ModelMessage]]":
-    """Widen `to_keep` to cover a pending deferred call, then split what is
-    left into the part rendered to text and the part kept structured.
+    split: "CompactionSplit",
+    limiter: "LLMLimiter",
+) -> None:
+    """The banner: what is replaced, what is read, and what is kept.
 
-    A still-unresolved tool call must survive compaction in native message
-    form so pydantic-ai can resume it — never summarized away, regardless of
-    what the token budget alone would have kept. This wins over
-    `split_history`'s choice, not just over the pending call's own place
-    within `to_keep`.
-
-    Returns `(to_summarize, to_keep, verbatim_tail_message, structured_tail)`.
+    The tail is kept verbatim and read by the summarizer as well, so the count
+    read is named whenever a tail exists.
     """
-    pending_idx_in_messages = pending_tail_start(messages)
-    if pending_idx_in_messages is not None:
-        keep_start = len(messages) - len(to_keep)
-        if pending_idx_in_messages < keep_start:
-            to_summarize = messages[:pending_idx_in_messages]
-            to_keep = messages[pending_idx_in_messages:]
-    pending_idx = pending_tail_start(to_keep)
-    structured_tail = to_keep[pending_idx:] if pending_idx is not None else []
-    verbatim_part = to_keep[:pending_idx] if pending_idx is not None else to_keep
-    verbatim_tail_message = (
-        _create_verbatim_tail_model_request(render_verbatim_messages(verbatim_part))
-        if verbatim_part
-        else None
+    read_note = f", reading all {len(messages)}" if split.to_keep else ""
+    zrb_print(
+        stylize_warning(
+            f"  Summarizing {len(split.to_summarize)} messages "
+            f"({count_history_tokens(limiter, split.to_summarize)} tokens)"
+            f"{read_note}; keeping {len(split.to_keep)} verbatim "
+            f"({count_tail_tokens(limiter, split.to_keep)} tokens)."
+        ),
+        plain=True,
     )
-    return to_summarize, to_keep, verbatim_tail_message, structured_tail
+
+
+def _warn_empty_summary() -> None:
+    zrb_print(
+        stylize_warning(
+            "  Warning: summary came back empty; keeping the history as it is."
+        ),
+        plain=True,
+    )
+
+
+def _assemble_replacement(
+    summary_message: "ModelMessage",
+    messages: "list[ModelMessage]",
+    split: "CompactionSplit",
+    limiter: "LLMLimiter",
+) -> "list[ModelMessage]":
+    return assemble_summarized_history(
+        summary_message,
+        messages,
+        split.to_keep,
+        split.verbatim_tail_message,
+        split.structured_tail,
+        limiter,
+    )
+
+
+def _archive_replaced_messages(
+    replacement: "list[ModelMessage]",
+    fitted: "FittedSummary",
+    messages: "list[ModelMessage]",
+    split: "CompactionSplit",
+    verbatim_source: "list[ModelMessage] | None",
+    archive_path: str,
+    limiter: "LLMLimiter",
+) -> "list[ModelMessage]":
+    """Archive replaced messages verbatim, or drop the pointer when that fails."""
+    to_keep = split.to_keep
+    kept_verbatim = to_keep[: len(to_keep) - len(split.structured_tail)]
+    archived = without_prior_summaries(
+        verbatim_prefix(split.to_summarize, messages, verbatim_source)
+        + clipped_tail(kept_verbatim, len(to_keep), messages, verbatim_source)
+    )
+    if not archived:
+        return _without_archive_pointer(fitted, messages, split, limiter)
+    if not fitted.archive_note:
+        zrb_print(
+            stylize_warning(
+                "  Warning: the archive pointer does not fit beside the "
+                "summary, so the replaced messages were not archived; the "
+                "summary is now their only copy."
+            ),
+            plain=True,
+        )
+        return replacement
+    written = archive_verbatim_history(
+        archived, path=archive_path, tokens=limiter.count_tokens(archived)
+    )
+    if written is not None:
+        return replacement
+    zrb_print(
+        stylize_warning(
+            "  Warning: the verbatim archive could not be written; the summary "
+            "goes out without a pointer to it."
+        ),
+        plain=True,
+    )
+    return _without_archive_pointer(fitted, messages, split, limiter)
 
 
 def _without_archive_pointer(
-    fitted: "_FittedSummary",
+    fitted: "FittedSummary",
     messages: "list[ModelMessage]",
-    to_keep: "list[ModelMessage]",
-    verbatim_tail_message: "ModelMessage | None",
-    structured_tail: "list[ModelMessage]",
+    split: "CompactionSplit",
     limiter: "LLMLimiter",
 ) -> "list[ModelMessage]":
     """The replacement the cap approved, minus the pointer to an unwritten archive.
 
     Dropping the pointer can only make the block smaller than the cap measured.
     """
-    summary_message = _create_summary_model_request(
-        _render_summary_content(fitted.model_text, fitted.carried_block, "")
+    summary_message = create_summary_model_request(
+        render_summary_content(fitted.model_text, fitted.carried_block, "")
     )
-    return _assemble_summarized_history(
-        summary_message,
-        messages,
-        to_keep,
-        verbatim_tail_message,
-        structured_tail,
-        limiter,
-    )
+    return _assemble_replacement(summary_message, messages, split, limiter)

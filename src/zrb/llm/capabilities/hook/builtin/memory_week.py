@@ -22,6 +22,7 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
+from zrb.llm.capabilities.hook.builtin.registration import register_callable_hook
 from zrb.llm.capabilities.hook.contracts.interface import HookResult
 from zrb.llm.capabilities.hook.contracts.schema import (
     AgentHookConfig,
@@ -118,14 +119,9 @@ def register_week_note_hook(manager: "HookManager") -> None:
     """
     if not (CFG.LLM_MEMORY_ENABLED and CFG.LLM_MEMORY_REVIEWER_ENABLED):
         return
-    config = create_week_note_hook_config()
-    if config.name in manager.registry.get_configs():
-        return
-    registered = manager.register_hook_config(config, source="builtin")
-    if registered is None:
-        return
-    manager.remove_hook(registered)
-    manager.add_hook(create_week_note_hook(), config.events, config)
+    register_callable_hook(
+        manager, create_week_note_hook_config(), create_week_note_hook
+    )
 
 
 def create_week_note_hook() -> "HookCallable":
@@ -170,7 +166,7 @@ def week_material(week: str) -> str:
     theme for the other five.
     """
     start, end = week_span(week)
-    lines = [f"- {day}: {entry.claim}" for day, entry in _written_days(start, end)]
+    lines = [f"- {day}: {entry.claim}" for day, entry in _list_written_days(start, end)]
     if not lines:
         return ""
     header = f"Week {week} ({start} to {end}), {len(lines)} of 7 days written:"
@@ -197,44 +193,19 @@ def claim_from(text: str) -> str:
     reads as an instruction is not a claim.
     """
     for raw in text.splitlines():
-        line = _undecorated(raw)
+        line = _strip_decoration(raw)
         if not line:
             continue
         if injection_reason(line):
             return ""
-        return _bounded(line)
+        return _clip_claim(line)
     return ""
-
-
-def _written_days(start: str, end: str) -> list[tuple[str, Diary]]:
-    """Every day in ``[start, end]`` that has an active entry with a claim."""
-    first = date.fromisoformat(start)
-    found: list[tuple[str, Diary]] = []
-    for offset in range((date.fromisoformat(end) - first).days + 1):
-        day = (first + timedelta(days=offset)).isoformat()
-        entry = store.load_diary(day)
-        if entry is not None and entry.is_active and entry.claim.strip():
-            found.append((day, entry))
-    return found
 
 
 async def _ask_model(material: str) -> str:
     """The week in one sentence, or ``""`` when the model gives nothing usable."""
     try:
-        # This hook builds its own agent rather than going through
-        # `run_llm_hook`, so it reads its own keys: the deployment's setting for
-        # `memory-week`, else the small model and the global thinking.
-        thinking = resolve_hook_thinking(WEEK_NAME, None)
-        agent = create_agent(
-            model=resolve_configured_small_model(resolve_hook_model(WEEK_NAME, None)),
-            system_prompt=get_prompt("memory_week"),
-            resolve_model=False,
-            **(
-                {"model_settings": {"thinking": thinking}}
-                if thinking is not None
-                else {}
-            ),
-        )
+        agent = _create_week_agent()
         started_at = time.monotonic()
         result = await agent.run(material)
         record_agent_usage(
@@ -247,41 +218,28 @@ async def _ask_model(material: str) -> str:
             result, REASON_MEMORY_WEEK, component=COMPONENT_HOOK, hook=WEEK_NAME
         )
     except (OSError, RuntimeError) as error:
-        # The two shapes a one-shot call fails in: a model that could not be
-        # resolved or did not answer, which pydantic-ai raises as a
-        # `RuntimeError`, and a transport or store that was not there. Nothing
-        # downstream needs this note in this turn, so a failed week is a missing
-        # line — the next session finds the week still owed and tries again.
+        # A model that could not be resolved or did not answer (pydantic-ai raises
+        # `RuntimeError`), or a transport that was not there. A failed week is a
+        # missing line: the next session finds the week still owed and retries.
         CFG.LOGGER.debug(f"memory-week: the small model failed: {error}")
         return ""
     return claim_from(str(result.output or ""))
 
 
-def _undecorated(raw: str) -> str:
-    """One line of the reply with the decoration a model adds removed.
+def _create_week_agent():
+    """The one-shot agent, on this hook's own model and thinking settings.
 
-    Bullets, headings, quotation marks and emphasis are stripped in that order:
-    a model asked for one sentence often wraps it in the shape of one anyway,
-    and `**The week.**` is the sentence with a costume on.
+    It builds its own agent rather than going through `run_llm_hook`, so it reads
+    its own keys: the deployment's setting for `memory-week`, else the small model
+    and the global thinking.
     """
-    line = raw.strip().lstrip(">-*# ").strip()
-    line = line.strip("\"'“”").strip()
-    return line.strip("*_").strip()
-
-
-def _bounded(text: str) -> str:
-    """*text* cut to a claim's length at a word boundary, or returned whole.
-
-    The store refuses an over-long claim to a model that can be corrected; this
-    writer cannot be, so it clips the way the log line does — a week keeps the
-    start of a sentence rather than losing the sentence to its last clause.
-    """
-    if len(text) <= MAX_CLAIM_CHARS:
-        return text
-    head = text[: MAX_CLAIM_CHARS - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
-    if not head:
-        head = text[: MAX_CLAIM_CHARS - 1]
-    return f"{head}…"
+    thinking = resolve_hook_thinking(WEEK_NAME, None)
+    return create_agent(
+        model=resolve_configured_small_model(resolve_hook_model(WEEK_NAME, None)),
+        system_prompt=get_prompt("memory_week"),
+        resolve_model=False,
+        **({"model_settings": {"thinking": thinking}} if thinking is not None else {}),
+    )
 
 
 def _save_note(week: str, claim: str) -> None:
@@ -295,8 +253,7 @@ def _save_note(week: str, claim: str) -> None:
     stands and the second is dropped.
 
     The duplicate model call is the price of not holding the store's lock across a
-    network wait: the note is at most a small call a week, and a lock held for ten
-    seconds would stall every log line and every reviewer write in the meantime.
+    network wait, which would stall every log line and every reviewer write.
     """
     try:
         with store.locked():
@@ -308,3 +265,42 @@ def _save_note(week: str, claim: str) -> None:
             store.git_commit(f"week: {week}")
     except OSError as error:
         CFG.LOGGER.debug(f"memory-week: {week} was not written: {error}")
+
+
+def _list_written_days(start: str, end: str) -> list[tuple[str, Diary]]:
+    """Every day in ``[start, end]`` that has an active entry with a claim."""
+    first = date.fromisoformat(start)
+    found: list[tuple[str, Diary]] = []
+    for offset in range((date.fromisoformat(end) - first).days + 1):
+        day = (first + timedelta(days=offset)).isoformat()
+        entry = store.load_diary(day)
+        if entry is not None and entry.is_active and entry.claim.strip():
+            found.append((day, entry))
+    return found
+
+
+def _strip_decoration(raw: str) -> str:
+    """One line of the reply with the decoration a model adds removed.
+
+    Bullets, headings, quotation marks and emphasis are stripped in that order:
+    a model asked for one sentence often wraps it in the shape of one anyway,
+    and `**The week.**` is the sentence with a costume on.
+    """
+    line = raw.strip().lstrip(">-*# ").strip()
+    line = line.strip("\"'“”").strip()
+    return line.strip("*_").strip()
+
+
+def _clip_claim(text: str) -> str:
+    """*text* cut to a claim's length at a word boundary, or returned whole.
+
+    The store refuses an over-long claim to a model that can be corrected; this
+    writer cannot be, so it clips the way the log line does — a week keeps the
+    start of a sentence rather than losing the sentence to its last clause.
+    """
+    if len(text) <= MAX_CLAIM_CHARS:
+        return text
+    head = text[: MAX_CLAIM_CHARS - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    if not head:
+        head = text[: MAX_CLAIM_CHARS - 1]
+    return f"{head}…"

@@ -39,16 +39,19 @@ When a task executes its `action`, Zrb passes it a `Context` object, universally
 | `ctx.input` | Access parsed user inputs, aggregated from the task and all its upstreams |
 | `ctx.env` | Access resolved environment variables, aggregated from the task and all its upstreams |
 | `ctx.xcom` | Access the data-sharing queues — this is a single dict shared by the whole session, not filtered by `upstream`. Any task can read any other task's queue as long as that task has run (or is running) in the same session |
+| `ctx.args` | Positional CLI arguments left over after the inputs took theirs |
+| `ctx.attempt` | Current attempt number (1 on the first try; see `retries`) |
+| `ctx.is_tty` / `ctx.is_web_mode` | Whether the run is attached to a terminal / driven by the web UI |
+| `ctx.session` | The running `Session` |
 
 ### Task-Specific Utilities
 
 | Method | Description |
 |--------|-------------|
 | `ctx.print(*values)` | Formatted printing (includes task's color and name) |
-| `ctx.log_info(msg)` | Log an info message; shown only when `ZRB_LOGGING_LEVEL` is `INFO` or lower (the default is `WARNING`) |
-| `ctx.log_error(msg)` | Print an `[ERROR]` line to stderr; shown unless `ZRB_LOGGING_LEVEL` is above `ERROR`. Like every `ctx.print`, the line also goes to the session log |
+| `ctx.log_debug(msg)` / `ctx.log_info(msg)` / `ctx.log_warning(msg)` / `ctx.log_error(msg)` / `ctx.log_critical(msg)` | Print a `[LEVEL]` line to stderr, shown only when `ZRB_LOGGING_LEVEL` (default `WARNING`) is at or below that level. Like every `ctx.print`, the line also goes to the session log |
 | `ctx.render(template)` | Render an f-string-style template (single `{}`, evaluated against `ctx` and helpers) |
-| `ctx.render_bool(template)` / `ctx.render_int(template)` / `ctx.render_float(template)` | Render a template and convert the result. A value already of that type is returned as is; `render_bool` accepts `true`/`false`, `yes`/`no`, `y`/`n`, `on`/`off`, `1`/`0` (any case) and raises `ValueError` otherwise |
+| `ctx.render_bool(template)` / `ctx.render_int(template)` / `ctx.render_float(template)` | Render a template and convert the result. A value already of that type is returned as is; `render_bool` accepts `true`/`false`, `yes`/`no`, `y`/`n`, `on`/`off`, `1`/`0`, `active`/`inactive`, plus `ok`/`okay` for true (any case), and raises `ValueError` otherwise |
 
 ### Example
 

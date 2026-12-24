@@ -15,8 +15,8 @@ _INT_FIELDS = (
 )
 # A tool return that did not succeed: it raised, or asked the model to retry.
 _FAILED_OUTCOMES = ("failed", "retried")
-# What closes a tool call: its own return, or the older retry prompt a provider
-# wrote before pydantic-ai folded retries into `ToolReturnPart(outcome="retried")`.
+# What closes a tool call: its own return, or a retry prompt addressed to the
+# tool (retries also arrive as `ToolReturnPart(outcome="retried")`).
 _ANSWERING_KINDS = ("tool-return", "retry-prompt")
 # Record field -> `RunUsage` attribute, where the two names differ.
 _USAGE_ATTR = {"reasoning_tokens": "output_reasoning_tokens"}
@@ -62,8 +62,8 @@ COMPONENT_DICTATION = "dictation"
 COMPONENT_OTHER = "other"
 """A call site that is not tagged yet."""
 
-# A line with no component names it by kind: only the summarizer wrote a
-# compaction line, and the turn runner wrote every other one.
+# A line with no component is filed by kind: a compaction line is the
+# summarizer's, any other is a main-agent turn.
 _LEGACY_COMPONENT = {
     KIND_SUMMARIZATION: COMPONENT_SUMMARIZER,
 }

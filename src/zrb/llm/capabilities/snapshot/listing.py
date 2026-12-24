@@ -38,6 +38,10 @@ from zrb.llm.capabilities.snapshot.command import (
     get_time_left,
     run_git_command,
 )
+from zrb.llm.capabilities.snapshot.git_plumbing import (
+    GITLINK_MODE,
+    resolve_workdir_path,
+)
 
 #: Directories that are large, regenerable, and almost never hand-edited,
 #: excluded even where no `.gitignore` names them.
@@ -63,7 +67,6 @@ DEFAULT_IGNORE_DIRS: frozenset[str] = frozenset(
     }
 )
 
-_GITLINK_MODE = "160000"
 # `FILE_ATTRIBUTE_REPARSE_POINT`: set on a Windows junction or symlink.
 _REPARSE_POINT = 0x400
 
@@ -205,7 +208,7 @@ class _Scope:
         ]
 
     def absolute(self, rel: str) -> str:
-        return os.path.join(self.workdir, *rel.split("/")) if rel else self.workdir
+        return resolve_workdir_path(self.workdir, rel) if rel else self.workdir
 
     def is_excluded(self, rel: str, is_dir: bool = False) -> bool:
         """Whether *rel* — a file, or with *is_dir* a directory — lies under an
@@ -218,6 +221,8 @@ class _Scope:
 
 
 class _Lister:
+    """One listing of a scope: repository by repository, then loose files."""
+
     def __init__(self, scope: _Scope, deadline: float | None):
         self._scope = scope
         self._deadline = deadline
@@ -258,6 +263,17 @@ class _Lister:
         key = os.path.normcase(os.path.realpath(where))
         if key in self._seen:
             return
+        tracked, others, ignored = self._read_repository_listings(where)
+        self._seen.add(key)
+        self._listing.repositories.append(base)
+        nested = self._add_tracked(base, tracked)
+        nested += self._add_untracked(base, others)
+        for path in nested:
+            self._list_nested(_join(base, path))
+        self._record_ignored(base, ignored)
+
+    def _read_repository_listings(self, where: str) -> tuple[str, str, str]:
+        """What the repository at *where* tracks, holds untracked, and ignores."""
         tracked = self._git(["ls-files", "--cached", "--stage", "-z"], where)
         excludes = [f"--exclude={d}/" for d in sorted(self._scope.ignore_dirs)]
         # Git reports an untracked nested repository as `dir/` and does not
@@ -282,22 +298,33 @@ class _Lister:
             ],
             where,
         )
-        self._seen.add(key)
-        self._listing.repositories.append(base)
+        return tracked, others, ignored
+
+    def _add_tracked(self, base: str, tracked: str) -> list[str]:
+        """List the tracked files; the submodules, which have repositories of
+        their own."""
         nested: list[str] = []
         for entry in tracked.split("\0"):
             meta, _, path = entry.partition("\t")
-            if meta.split(" ", 1)[0] == _GITLINK_MODE:
+            if meta.split(" ", 1)[0] == GITLINK_MODE:
                 nested.append(path)
             elif path:
                 self._add(_join(base, path))
+        return nested
+
+    def _add_untracked(self, base: str, others: str) -> list[str]:
+        """List the untracked files; the nested repositories among them."""
+        nested: list[str] = []
         for path in others.split("\0"):
             if path.endswith("/"):
                 nested.append(path[:-1])
             elif path:
                 self._add(_join(base, path))
-        for path in nested:
-            self._list_nested(_join(base, path))
+        return nested
+
+    def _record_ignored(self, base: str, ignored: str) -> None:
+        """Leave out what the repository ignores, searching each ignored
+        directory for repositories."""
         for path in ignored.split("\0"):
             if path:
                 self._listing.left_out.append(_join(base, path))

@@ -5,15 +5,12 @@ replacement settings omit the environment prefix.
 """
 
 RETIRED_SETTINGS: dict[str, str] = {
-    # After 4.17.1: the finish judge forks the turn it judges, reading the conversation
-    # from the provider's cache, and a cache belongs to one model: the judge
-    # runs on the turn's model with the turn's settings.
+    # After 4.17.1: the judge forks the turn, and a provider cache belongs to
+    # one model.
     "LLM_FINISH_NUDGE_MODEL": "nothing: the judge runs on the turn's model",
     "LLM_HOOK_FINISH_NUDGE_MODEL": "nothing: the judge runs on the turn's model",
     "LLM_HOOK_FINISH_NUDGE_THINKING": "nothing: the judge forks the turn's settings",
-    # 4.0.0: the deprecated aliases are gone. Every row in this block was read
-    # until this major, with one warning naming the new setting. A rename now
-    # happens inside a major, and the old name is retired at the next one.
+    # 4.0.0: deprecated aliases.
     "ENABLE_BUILTIN_TASKS": "BUILTIN_TASKS_ENABLED",
     "ENABLE_TIKTOKEN": "TIKTOKEN_ENABLED",
     "SHOW_UNRECOMMENDED_COMMAND_WARNING": "SHOW_UNRECOMMENDED_COMMAND_WARNING_ENABLED",
@@ -44,23 +41,17 @@ RETIRED_SETTINGS: dict[str, str] = {
     "LLM_BACKGROUND_WAKE": "LLM_BACKGROUND_WAKE_ENABLED",
     "LLM_INJECT_PROJECT_INSTRUCTIONS": "LLM_INJECT_PROJECT_INSTRUCTIONS_ENABLED",
     "LLM_SPEECH_MISSING_BLOCK_NOTICE_ENABLED": "LLM_SPEECH_BLOCK_NOTICE_ENABLED",
-    # 4.0.0: the summarizer is gone. The `<spoken>` block is the one breath the
-    # ear gets, and a reply that opened none is repaired at the end of the turn
-    # (ADR-0083), so nothing asks a model for a shorter version of a reply.
+    # 4.0.0: the speech summarizer (ADR-0083).
     "LLM_SPEECH_SUMMARIZE_ABOVE_CHARS": "nothing: every reply is read whole",
     "LLM_SPEECH_SUMMARY_MODEL": "LLM_SPEECH_REPAIR_MODEL",
     "LLM_SPEECH_SUMMARY_TIMEOUT": "LLM_SPEECH_REPAIR_TIMEOUT",
-    # 4.1.x: the self-review gate became the finish-nudge judge (ADR-0072). It
-    # reads the turn rather than a diff of it, so the per-turn snapshot and the
-    # snapshot-only knob are gone, and one nudge per turn replaced the round cap.
+    # 4.1.x: the self-review gate became the finish-nudge judge (ADR-0072).
     "LLM_SELF_REVIEW_ENABLED": "LLM_FINISH_NUDGE_ENABLED",
     "LLM_SELF_REVIEW_MODEL": "nothing: the judge runs on the turn's model",
     "LLM_SELF_REVIEW_TIMEOUT": "LLM_FINISH_NUDGE_TIMEOUT",
     "LLM_SELF_REVIEW_MAX_TRACKED_TURNS": "LLM_FINISH_NUDGE_MAX_TRACKED_TURNS",
     "LLM_SELF_REVIEW_MAX_ROUNDS": "nothing: a turn is nudged once",
-    # 3.33.0: the journal was removed once the memory store replaced it
-    # (ADR-0052). Every knob below only controlled its tools, its injection,
-    # its judge or its writes.
+    # 3.33.0: the journal, replaced by the memory store (ADR-0052).
     "LLM_JOURNAL_INDEX_FILE": "nothing: the journal was removed",
     "LLM_JOURNAL_INDEX_MAX_CHARS": "nothing: the journal was removed",
     "LLM_JOURNAL_HUD_MAX_ENTRIES_PER_SECTION": "nothing: the journal was removed",
@@ -75,22 +66,22 @@ RETIRED_SETTINGS: dict[str, str] = {
     "LLM_JOURNAL_LOCK_TIMEOUT": "LLM_MEMORY_LOCK_TIMEOUT",
     "LLM_JOURNAL_ENABLED": "nothing: the journal was removed",
     "LLM_JOURNAL_DIR": "LLM_NOTES_DIR",
-    # 3.26.0: the RAG tool, its extra and the mixin that configured it were removed.
+    # 3.26.0: the RAG tool.
     "RAG_EMBEDDING_API_KEY": "nothing: the RAG tool was removed",
     "RAG_EMBEDDING_BASE_URL": "nothing: the RAG tool was removed",
     "RAG_EMBEDDING_MODEL": "nothing: the RAG tool was removed",
     "RAG_CHUNK_SIZE": "nothing: the RAG tool was removed",
     "RAG_OVERLAP": "nothing: the RAG tool was removed",
     "RAG_MAX_RESULT_COUNT": "nothing: the RAG tool was removed",
-    # 3.26.0: the fixed cap became a share of the summarization threshold.
+    # 3.26.0: the summary cap became a ratio.
     "LLM_SUMMARY_MAX_TOKENS": "LLM_SUMMARY_MAX_TOKEN_RATIO",
-    # 3.15.0: the stage-1 input tap and its unused Pipecat pipeline were removed.
+    # 3.15.0: the Pipecat input tap.
     "LLM_DICTATION_PIPECAT_ENABLED": (
         "nothing: the Pipecat input tap is gone; the service a session listens "
         "and speaks through is named by LLM_DICTATION_BACKEND and "
         "LLM_SPEECH_BACKEND"
     ),
-    # 3.14.0: stop handling moved to word lists and a small model.
+    # 3.14.0: dictation stop handling.
     "LLM_DICTATION_BARGE_IN_ACTION": (
         "nothing: anything said over the assistant steers the turn, and a stop cancels it"
     ),
@@ -112,11 +103,11 @@ RETIRED_SETTINGS: dict[str, str] = {
         "nothing: an utterance now ends after LLM_DICTATION_MIN_SILENCE "
         "once it has words"
     ),
-    # 3.14.0: speech reads the whole reply.
+    # 3.14.0: speech length limits.
     "LLM_SPEECH_MAX_CHARS": "nothing: the whole reply is read",
     "LLM_SPEECH_SUMMARIZE": "nothing: every reply is read whole",
     "LLM_SPEECH_ON_SCREEN_NOTE": "nothing: the whole reply is read",
-    # 3.10.0: voice became the dictation and camera features.
+    # 3.10.0: voice, split into dictation and camera.
     "LLM_VOICE_ENABLED": "/voice is always offered",
     "LLM_VOICE_MODE": "LLM_DICTATION_BACKEND",
     "LLM_VOICE_PUSH_TO_TALK_KEY": "/voice starts recording and a pause stops it",
@@ -126,6 +117,6 @@ RETIRED_SETTINGS: dict[str, str] = {
     "LLM_VOICE_VOSK_MODEL_URL": "LLM_DICTATION_VOSK_MODEL_URL",
     "LLM_UI_COMMAND_VOICE": "LLM_DICTATION_COMMANDS",
     "LLM_UI_COMMAND_PHOTO": "LLM_CAMERA_COMMANDS",
-    # 2.54.0: the journal tools made the reminder and its Stop hook unnecessary.
+    # 2.54.0: the journal reminder.
     "LLM_INCLUDE_JOURNAL_REMINDER": "nothing: the journal tools replace the reminder",
 }

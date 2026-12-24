@@ -63,7 +63,7 @@ def apply_skill_hook_configs(
         _skill_hook_configs.pop(source, None)
         return
     _skill_hook_configs[source] = list(configs)
-    _register(manager, source, configs)
+    _record(manager, source, _register_configs(manager, source, configs))
 
 
 def finish_skill_scan() -> list[str]:
@@ -98,11 +98,6 @@ def register_skill_frontmatter_hooks(manager: "HookManager") -> None:
     for source, configs in _skill_hook_configs.items():
         registered = _register_configs(manager, source, configs)
         _record(manager, source, registered)
-
-
-def _register(manager: "HookManager", source: str, configs: "list[HookConfig]") -> None:
-    """Register *configs* on *manager*, remembering the callables."""
-    _record(manager, source, _register_configs(manager, source, configs))
 
 
 def _register_configs(

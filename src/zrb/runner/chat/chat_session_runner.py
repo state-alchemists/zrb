@@ -17,11 +17,8 @@ from zrb.llm.contracts.shared.ambient_state import (
     current_chat_session_id,
     input_provenance,
 )
-from zrb.runner.chat.chat_session_manager import (
-    ChatSession,
-    ChatSessionManager,
-    QueuedMessage,
-)
+from zrb.runner.chat.chat_session import ChatSession, QueuedMessage
+from zrb.runner.chat.chat_session_manager import ChatSessionManager
 from zrb.runner.chat.http_ui import create_http_ui_factory
 from zrb.session.session import Session
 from zrb.util.contextvar_scope import scoped
@@ -83,32 +80,14 @@ async def run_chat_session(
             if queued is None:
                 continue
 
-            message = queued["message"]
-            session_manager.set_processing(session.session_id, True)
-            CFG.LOGGER.info(f"Processing message: {message[:100]}")
-            await session_manager.broadcast(session.session_id, f"[USER] {message}")
-            session_obj = Session(
-                shared_ctx=_create_message_context(
-                    session.session_name, message, queued.get("attachments") or []
-                )
+            await _process_queued_message(
+                session,
+                queued,
+                llm_chat_task,
+                session_manager,
+                http_ui_factory,
+                approval_channel,
             )
-            try:
-                with scoped(input_provenance, queued.get("source")):
-                    await _run_one_message(
-                        session,
-                        session_obj,
-                        llm_chat_task,
-                        session_manager,
-                        http_ui_factory,
-                        approval_channel,
-                    )
-            except asyncio.CancelledError:
-                session_manager.set_processing(session.session_id, False)
-                raise
-            except Exception as e:
-                # Already broadcast; keep the loop alive for queued messages.
-                CFG.LOGGER.error(f"LLM task error: {exception_summary(e)}")
-            session_manager.set_processing(session.session_id, False)
     except asyncio.CancelledError:
         raise
     except Exception as e:
@@ -116,6 +95,42 @@ async def run_chat_session(
         await session_manager.broadcast(session.session_id, error_msg)
     finally:
         session_manager.set_processing(session.session_id, False)
+
+
+async def _process_queued_message(
+    session: ChatSession,
+    queued: QueuedMessage,
+    llm_chat_task: "LLMChatTask",
+    session_manager: ChatSessionManager,
+    http_ui_factory: "Callable[..., AnyUI]",
+    approval_channel: "HTTPChatApprovalChannel",
+) -> None:
+    message = queued["message"]
+    session_manager.set_processing(session.session_id, True)
+    CFG.LOGGER.info(f"Processing message: {message[:100]}")
+    await session_manager.broadcast(session.session_id, f"[USER] {message}")
+    session_obj = Session(
+        shared_ctx=_create_message_context(
+            session.session_name, message, queued.get("attachments") or []
+        )
+    )
+    try:
+        with scoped(input_provenance, queued.get("source")):
+            await _run_one_message(
+                session,
+                session_obj,
+                llm_chat_task,
+                session_manager,
+                http_ui_factory,
+                approval_channel,
+            )
+    except asyncio.CancelledError:
+        session_manager.set_processing(session.session_id, False)
+        raise
+    except Exception as e:
+        # Already broadcast; keep the loop alive for queued messages.
+        CFG.LOGGER.error(f"LLM task error: {exception_summary(e)}")
+    session_manager.set_processing(session.session_id, False)
 
 
 async def _next_queued_message(

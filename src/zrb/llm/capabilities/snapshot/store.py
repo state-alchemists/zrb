@@ -5,8 +5,8 @@ directory or into any repository under it.
 `/rewind` (`llm/capabilities/snapshot/manager.py`) commits these trees into a persistent
 store.
 
-A snapshot holds exactly what `listing.py` lists; index entries the
-listing no longer returns are dropped first.
+A snapshot holds exactly what `listing.py` lists, staged by `store_index.py`;
+index entries the listing no longer returns are dropped first.
 
 Each operation works on its own index file, so a lock a killed git command
 leaves behind can never be another process's. The store's named index is only
@@ -23,16 +23,11 @@ from __future__ import annotations
 import logging
 import os
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
-import uuid
-from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
-from typing import NamedTuple
+from collections.abc import Iterable
 
-from zrb.config.config import CFG
 from zrb.llm.capabilities.snapshot.command import (
     SnapshotError,
     get_clean_env,
@@ -41,30 +36,28 @@ from zrb.llm.capabilities.snapshot.command import (
     run_git_command,
 )
 from zrb.llm.capabilities.snapshot.git_plumbing import (
+    GITLINK_MODE,
     has_valid_head,
     is_repository,
-    parse_index_entries,
     parse_tree_entries,
-    parse_tree_paths,
     plain_path,
     remove_if_present,
     remove_read_only,
+    resolve_workdir_path,
     write_if_changed,
     write_lf_file,
 )
 from zrb.llm.capabilities.snapshot.listing import (
     DEFAULT_IGNORE_DIRS,
-    Listing,
     get_out_of_scope_paths,
-    list_snapshot_paths,
 )
-from zrb.llm.capabilities.snapshot.restore import (
-    RestoreTarget,
-    find_clashes,
-    find_created_since,
-    find_lacking,
-    plan_restore,
+from zrb.llm.capabilities.snapshot.store_index import (
+    DirectoryIndexer,
+    operation_index,
 )
+from zrb.llm.capabilities.snapshot.store_restore import TreeRestorer
+from zrb.llm.capabilities.snapshot.store_snapshot import Snapshot
+from zrb.llm.capabilities.snapshot.store_tree import TreeEditor, split_names
 
 _BYTE_EXACT_ATTRIBUTES = "* -text -filter -ident -working-tree-encoding\n"
 
@@ -75,40 +68,7 @@ _IDENTITY_ENV = {
     "GIT_COMMITTER_EMAIL": "zrb-snapshot@local",
 }
 
-_GITLINK_MODE = "160000"
-
-# HEAD holds either `ref: <a branch>` or the object it points at (SHA-1, or
-# SHA-256 in a repository made with it).
-_HEAD_PREFIX = "ref: "
-_OBJECT_ID_LENGTHS = (40, 64)
-_HEX = frozenset("0123456789abcdef")
-
-# The Windows prefix that turns off all path parsing: `\\?\C:\...` and
-# `\\?\UNC\server\share\...` name the same files as the plain forms.
-_VERBATIM_PREFIX = "\\\\?\\"
-_VERBATIM_UNC_PREFIX = "\\\\?\\UNC\\"
-
-
 logger = logging.getLogger(__name__)
-
-
-class Snapshot(NamedTuple):
-    """A snapshot's tree, and what it knows about the directory that its tree
-    cannot hold — which a restore needs to tell a file that did not exist
-    then from one the snapshot never saw. Paths are relative to the work
-    tree."""
-
-    #: The snapshot's tree SHA.
-    tree: str
-    #: Files left out because git could not read them.
-    unreadable: tuple[str, ...] = ()
-    #: Every other path that existed but the tree does not hold, apart from
-    #: `DEFAULT_IGNORE_DIRS` and the excluded paths: what each repository
-    #: ignored, and the directories that could not be read. A directory ends
-    #: in `/`.
-    left_out: tuple[str, ...] = ()
-    #: The repositories it listed; `""` is the work tree itself.
-    repositories: tuple[str, ...] = ()
 
 
 class SnapshotStore:
@@ -133,11 +93,7 @@ class SnapshotStore:
         # Absolute: git runs with the work tree as its cwd.
         self._git_dir = plain_path(os.path.realpath(git_dir))
         self._workdir = plain_path(os.path.realpath(workdir))
-        try:
-            holds = os.path.commonpath([self._git_dir, self._workdir]) == self._git_dir
-        except ValueError:  # another drive on Windows
-            holds = False
-        if holds:
+        if _is_workdir_inside_git_dir(self._git_dir, self._workdir):
             # Deleting the store would delete the work tree with it.
             raise ValueError(
                 f"A snapshot store cannot hold its own work tree: {self._git_dir}"
@@ -147,7 +103,13 @@ class SnapshotStore:
         self._exclude_paths = [self._git_dir] + [
             plain_path(os.path.realpath(p)) for p in exclude_paths
         ]
-        self._borrow_objects = borrow_objects
+        self._indexer = DirectoryIndexer(
+            self, self._ignore_dirs, self._exclude_paths, borrow_objects
+        )
+        self._trees = TreeEditor(self)
+        self._restorer = TreeRestorer(
+            self, self._indexer, self._trees, self._ignore_dirs, self._exclude_paths
+        )
         self._initialized = False
 
     @classmethod
@@ -198,13 +160,7 @@ class SnapshotStore:
         if not os.path.isdir(self._git_dir):
             return
         try:
-            if sys.version_info >= (3, 12):
-                shutil.rmtree(self._git_dir, onexc=remove_read_only)
-            else:
-                shutil.rmtree(
-                    self._git_dir,
-                    onerror=lambda fn, path, info: remove_read_only(fn, path, info[1]),
-                )
+            _remove_tree(self._git_dir)
         except OSError:
             pass  # whatever is left is reported below
         if os.path.exists(self._git_dir):
@@ -221,7 +177,7 @@ class SnapshotStore:
             return
         self._prepare_git_dir(deadline)
         # Owner-only, whatever the umask: the store holds copies of untracked
-        # files. Applied on every open to tighten an older store too.
+        # files. Applied on every open, so a store made under another umask is tightened.
         os.chmod(self._git_dir, 0o700)
         info = os.path.join(self._git_dir, "info")
         os.makedirs(info, exist_ok=True)
@@ -235,9 +191,9 @@ class SnapshotStore:
         """Snapshot the directory and write its tree. Raises
         `SnapshotBudgetError` when the directory holds too many files outside
         every repository."""
-        with self._operation_index(from_cache=True) as index:
-            listing, unreadable = self._index_directory(index, deadline)
-            tree = self.git(["write-tree"], index=index, deadline=deadline).strip()
+        with operation_index(self.index, from_cache=True) as index:
+            listing, unreadable = self._indexer.index_directory(index, deadline)
+            tree = self._trees.write_tree(index, deadline)
         # Sorted, so two snapshots of the same directory compare equal.
         return Snapshot(
             tree,
@@ -265,52 +221,7 @@ class SnapshotStore:
         is gone. A failure before the write raises with nothing changed; one
         during it (a timeout) returns every path the restore meant to
         change."""
-        with self._operation_index(from_cache=True) as index:
-            listing, unreadable = self._index_directory(index, deadline)
-            before = self.git(["write-tree"], index=index, deadline=deadline).strip()
-            current = parse_index_entries(
-                self.git(["ls-files", "--stage", "-z"], index=index, deadline=deadline)
-            )
-            plan = plan_restore(
-                RestoreTarget(
-                    workdir=self._workdir,
-                    paths=self._list_tree(snapshot.tree, deadline),
-                    listing=listing,
-                    unreadable=unreadable,
-                    current=current,
-                    ignore_dirs=self._ignore_dirs,
-                    exclude_paths=self._exclude_paths,
-                    deadline=deadline,
-                )
-            )
-            in_the_way = set(plan.in_the_way)
-            target = self._edit_tree(
-                snapshot.tree,
-                remove=sorted(plan.left_alone | plan.in_the_way),
-                deadline=deadline,
-            )
-            wanted = self._list_tree(target, deadline)
-            lacking = find_lacking(self._workdir, current, set(wanted))
-            created = set(find_created_since(lacking, snapshot, listing.repositories))
-            kept = [path for path in lacking if path not in created]
-            # A kept file where the snapshot has a directory, or under a path
-            # it has as a file: the tree cannot hold both, and the file stays.
-            clashing = find_clashes(wanted, kept)
-            in_the_way |= clashing
-            final = self._edit_tree(
-                target,
-                remove=sorted(clashing),
-                add=[f"{current[path][0]} {current[path][1]}\t{path}" for path in kept],
-                deadline=deadline,
-            )
-            meant = self._changed_paths(before, final, deadline)
-            try:
-                self._write_tree_to_disk(final, index, deadline)
-                left_behind = self._find_left_behind(meant, final, index, deadline)
-            except (SnapshotError, OSError) as e:
-                logger.warning(f"Restore stopped partway: {e}")
-                left_behind = meant
-            return sorted(set(left_behind) | in_the_way)
+        return self._restorer.restore(snapshot, deadline)
 
     def diff(
         self, before: str, after: str, deadline: float | None = None
@@ -328,13 +239,13 @@ class SnapshotStore:
             deadline=deadline,
             errors="replace",
         )
-        return self._changed_paths(before, after, deadline), diff.strip()
+        return self._trees.list_changed_paths(before, after, deadline), diff.strip()
 
     def create_tree_without(
         self, treeish: str, paths: Iterable[str], deadline: float | None = None
     ) -> str:
         """*treeish*'s tree with *paths* taken out."""
-        return self._edit_tree(treeish, remove=sorted(paths), deadline=deadline)
+        return self._trees.edit(treeish, remove=sorted(paths), deadline=deadline)
 
     def create_repository_baseline(
         self,
@@ -355,11 +266,13 @@ class SnapshotStore:
         changed file *after* lacks counts as deleted only while the listing
         would still take it; one it leaves out now — ignored since, or under
         an ignored directory — stays out of both."""
-        where = self._absolute(repository)
-        changed = get_git_output(
-            ["diff", "--name-only", "-z", "--no-renames", fork], where, deadline
+        where = resolve_workdir_path(self._workdir, repository)
+        prefix = f"{repository}/"
+        changed = split_names(
+            get_git_output(
+                ["diff", "--name-only", "-z", "--no-renames", fork], where, deadline
+            )
         )
-        changed_paths = {path for path in changed.split("\0") if path}
         forked = parse_tree_entries(
             get_git_output(["ls-tree", "-r", "-z", fork], where, deadline)
         )
@@ -369,38 +282,19 @@ class SnapshotStore:
                 deadline=deadline,
             )
         )
-        prefix = f"{repository}/"
-        # Unchanged since *fork*: exactly as it is now, so it cannot read as
-        # changed whatever the filters did to its bytes.
-        entries = [
-            f"{mode} {sha}\t{path}"
-            for path, (mode, sha) in current.items()
-            if path[len(prefix) :] in forked
-            and path[len(prefix) :] not in changed_paths
-        ]
-        # Changed since *fork*. One *fork* lacks was added since: absent from
-        # the baseline, it reads as added. A submodule is a repository of its
-        # own, with its own baseline.
+        entries = _list_unchanged_entries(current, forked, set(changed), prefix)
+        # A file *fork* lacks was added since: absent from the baseline, it
+        # reads as added. A submodule is a repository of its own, with its own
+        # baseline.
         existing = [
             rel
-            for rel in sorted(changed_paths)
-            if rel in forked and forked[rel][0] != _GITLINK_MODE
+            for rel in sorted(changed)
+            if rel in forked and forked[rel][0] != GITLINK_MODE
         ]
-        # One *after* lacks was deleted — unless the listing leaves it out
-        # now, which would make it read as deleted while it is still there.
-        out_of_scope = get_out_of_scope_paths(
-            self._workdir,
-            [f"{prefix}{rel}" for rel in existing if f"{prefix}{rel}" not in current],
-            list(after.repositories),
-            self._ignore_dirs,
-            self._exclude_paths,
-            deadline,
+        entries += self._hash_changed_entries(
+            where, fork, prefix, existing, forked, current, after, deadline
         )
-        for rel in existing:
-            if f"{prefix}{rel}" not in out_of_scope:
-                blob = self._hash_checkout(where, f"{fork}:{rel}", deadline)
-                entries.append(f"{forked[rel][0]} {blob}\t{prefix}{rel}")
-        return self._edit_tree(before, add=entries, deadline=deadline)
+        return self._trees.edit(before, add=entries, deadline=deadline)
 
     def git(
         self,
@@ -431,10 +325,6 @@ class SnapshotStore:
             argv, self._workdir, deadline, env, stdin, errors, f"git {args[0]}"
         )
 
-    def _absolute(self, rel: str) -> str:
-        """*rel*, a `/`-separated snapshot path, as a path on this filesystem."""
-        return os.path.join(self._workdir, *rel.split("/"))
-
     def _prepare_git_dir(self, deadline: float | None) -> None:
         """Make *git_dir* a repository git accepts, creating it or repairing it.
 
@@ -453,47 +343,56 @@ class SnapshotStore:
         if not is_repository(self._git_dir):
             raise SnapshotError(f"git init left {self._git_dir} unusable")
 
-    def _list_tree(self, treeish: str, deadline: float | None) -> list[str]:
-        return parse_tree_paths(
-            self.git(["ls-tree", "-r", "-z", "--name-only", treeish], deadline=deadline)
-        )
-
-    def _find_left_behind(
-        self, meant: Iterable[str], final: str, index: str, deadline: float | None
+    def _hash_changed_entries(
+        self,
+        where: str,
+        fork: str,
+        prefix: str,
+        existing: list[str],
+        forked: dict[str, tuple[str, str]],
+        current: dict[str, tuple[str, str]],
+        after: Snapshot,
+        deadline: float | None,
     ) -> list[str]:
-        """The paths of *meant*, the ones a restore meant to change, that the
-        directory does not hold as *final* has them."""
-        meant = set(meant)
-        self._index_directory(index, deadline)
-        actual = self.git(["write-tree"], index=index, deadline=deadline).strip()
-        return [
-            path
-            for path in self._changed_paths(final, actual, deadline)
-            if path in meant
-        ]
-
-    def _write_tree_to_disk(
-        self, tree: str, index: str, deadline: float | None
-    ) -> None:
-        """`read-tree -u --reset` *tree* into the directory. A write it cannot
-        make is not raised: git makes every other one, and the caller finds
-        what is left behind by comparing the directory with *tree*."""
-        result = self.run_git(
-            ["read-tree", "-u", "--reset", tree], index=index, deadline=deadline
+        """Index entries for the *existing* files changed since *fork*, as the
+        checkout at *where* writes them. One *after* lacks was deleted —
+        unless the listing leaves it out now, which would make it read as
+        deleted while it is still there."""
+        out_of_scope = get_out_of_scope_paths(
+            self._workdir,
+            [f"{prefix}{rel}" for rel in existing if f"{prefix}{rel}" not in current],
+            list(after.repositories),
+            self._ignore_dirs,
+            self._exclude_paths,
+            deadline,
         )
-        if result.returncode != 0:
-            logger.warning(
-                f"Restore could not write every file: {result.stderr.strip()}"
-            )
+        entries = []
+        for rel in existing:
+            if f"{prefix}{rel}" not in out_of_scope:
+                blob = self._hash_checkout(where, f"{fork}:{rel}", deadline)
+                entries.append(f"{forked[rel][0]} {blob}\t{prefix}{rel}")
+        return entries
 
-    def _changed_paths(
-        self, before: str, after: str, deadline: float | None
-    ) -> list[str]:
-        names = self.git(
-            ["diff", "--name-only", "-z", "--no-renames", before, after],
-            deadline=deadline,
+    def _hash_checkout(self, repository: str, blob: str, deadline: float | None) -> str:
+        """Store *blob* of the repository at *repository* as its checkout
+        writes it — `cat-file --filters` applies the repository's own
+        filters — and return its SHA in the store. *blob* is
+        `<commit>:<path>`, the form `--filters` requires: it names the path
+        whose `.gitattributes` choose the filters as well as the blob."""
+        content = run_git_binary(
+            ["git", "cat-file", "--filters", blob], repository, deadline
         )
-        return [name for name in names.split("\0") if name]
+        if content.returncode != 0:
+            raise SnapshotError(f"git cat-file failed: {_decode_stderr(content)}")
+        argv, env = self._command(
+            ["hash-object", "-w", "--stdin", "--no-filters"], None, deadline
+        )
+        stored = run_git_binary(
+            argv, self._workdir, deadline, env, content.stdout, "git hash-object"
+        )
+        if stored.returncode != 0:
+            raise SnapshotError(f"git hash-object failed: {_decode_stderr(stored)}")
+        return stored.stdout.decode("ascii").strip()
 
     def _command(
         self, args: list[str], index: str | None, deadline: float | None
@@ -515,217 +414,46 @@ class SnapshotStore:
         ]
         return argv, env
 
-    def _hash_checkout(self, repository: str, blob: str, deadline: float | None) -> str:
-        """Store *blob* of the repository at *repository* as its checkout
-        writes it — `cat-file --filters` applies the repository's own
-        filters — and return its SHA in the store. *blob* is
-        `<commit>:<path>`, the form `--filters` requires: it names the path
-        whose `.gitattributes` choose the filters as well as the blob."""
-        content = run_git_binary(
-            ["git", "cat-file", "--filters", blob], repository, deadline
-        )
-        if content.returncode != 0:
-            error = content.stderr.decode("utf-8", "replace").strip()
-            raise SnapshotError(f"git cat-file failed: {error}")
-        argv, env = self._command(
-            ["hash-object", "-w", "--stdin", "--no-filters"], None, deadline
-        )
-        stored = run_git_binary(
-            argv, self._workdir, deadline, env, content.stdout, "git hash-object"
-        )
-        if stored.returncode != 0:
-            error = stored.stderr.decode("utf-8", "replace").strip()
-            raise SnapshotError(f"git hash-object failed: {error}")
-        return stored.stdout.decode("ascii").strip()
 
-    @contextmanager
-    def _operation_index(self, from_cache: bool) -> Iterator[str]:
-        """An index file for one operation. With *from_cache* it starts as a
-        copy of the store's named index and replaces it when the operation
-        succeeds; without, it starts empty and is discarded. It is deleted,
-        with any lock a killed command left on it, however the operation
-        ends."""
-        index = f"{self.index}.{uuid.uuid4().hex}"
-        try:
-            if from_cache and os.path.exists(self.index):
-                # With its timestamp: git re-hashes an entry as new as the
-                # index file, which catches a file rewritten within the same
-                # second at the same size. A fresh timestamp would vouch for
-                # its stat data.
-                shutil.copy2(self.index, index)
-            yield index
-            if from_cache:
-                try:
-                    os.replace(index, self.index)
-                except OSError as e:  # e.g. held open on Windows: a stale cache
-                    logger.debug(f"Could not update the snapshot index cache: {e}")
-        finally:
-            for leftover in (index, f"{index}.lock"):
-                remove_if_present(leftover)
+def _is_workdir_inside_git_dir(git_dir: str, workdir: str) -> bool:
+    try:
+        return os.path.commonpath([git_dir, workdir]) == git_dir
+    except ValueError:  # another drive on Windows
+        return False
 
-    def _index_directory(
-        self, index: str, deadline: float | None
-    ) -> tuple[Listing, list[str]]:
-        """Bring *index* to the directory's current listing; return the
-        listing and the files git could not read."""
-        self.ensure(deadline)
-        listing = self._leave_out_large_files(
-            list_snapshot_paths(
-                self._workdir,
-                self._ignore_dirs,
-                self._exclude_paths,
-                deadline,
-            )
-        )
-        if self._borrow_objects:
-            self._borrow_from(listing.repositories, deadline)
-        listed = set(listing.paths)
-        indexed = self.git(["ls-files", "-z"], index=index, deadline=deadline)
-        unlisted = [path for path in indexed.split("\0") if path and path not in listed]
-        if unlisted:
-            result = self._update_index(["--force-remove"], unlisted, index, deadline)
-            if result.returncode != 0:
-                raise SnapshotError(f"git update-index failed: {result.stderr.strip()}")
-        return listing, self._add_readable(listing.paths, index, deadline)
 
-    def _leave_out_large_files(self, listing: Listing) -> Listing:
-        """Move each listed file larger than `CFG.LLM_SNAPSHOT_FILE_MAX_MB` from
-        *listing*'s paths to what it left out, where a restore treats it as it
-        does an ignored file: never written over, never removed."""
-        max_bytes = CFG.LLM_SNAPSHOT_FILE_MAX_MB * 2**20
-        large: set[str] = set()
-        for path in listing.paths:
-            try:
-                info = os.lstat(self._absolute(path))
-            except OSError:
-                continue  # gone or unreadable: the index step decides
-            if stat.S_ISREG(info.st_mode) and info.st_size > max_bytes:
-                large.add(path)
-        if large:
-            listing.paths = [path for path in listing.paths if path not in large]
-            listing.left_out.extend(sorted(large))
-        return listing
-
-    def _add_readable(
-        self, paths: list[str], index: str, deadline: float | None
-    ) -> list[str]:
-        """Add *paths* to the index — `--remove` drops one deleted from disk —
-        and return the ones left out because they cannot be read.
-
-        `update-index` stops at the first file it cannot read, and its message
-        is version-dependent and translated, so on failure the unreadable
-        files are found by opening each one and the rest are fed again. A
-        failure no unreadable file explains is raised. An unreadable file's
-        cached entry is dropped too, so the snapshot holds no stale content."""
-        unreadable: list[str] = []
-        remaining = list(paths)
-        while True:
-            result = self._update_index(
-                ["--add", "--remove"], remaining, index, deadline
-            )
-            if result.returncode == 0:
-                break
-            newly_unreadable = [
-                path for path in remaining if not self._is_readable(path)
-            ]
-            if not newly_unreadable:
-                raise SnapshotError(f"git update-index failed: {result.stderr.strip()}")
-            unreadable.extend(newly_unreadable)
-            left_out = set(newly_unreadable)
-            remaining = [path for path in remaining if path not in left_out]
-        if unreadable:
-            result = self._update_index(["--force-remove"], unreadable, index, deadline)
-            if result.returncode != 0:
-                raise SnapshotError(f"git update-index failed: {result.stderr.strip()}")
-        return unreadable
-
-    def _is_readable(self, path: str) -> bool:
-        """Whether git can read *path* to hash it: a regular file it can
-        open, a symlink (stored as its target's name), or a missing path
-        (removed, not read). A FIFO, socket or device is none of these — git
-        cannot store one — and is never opened: opening a FIFO blocks until
-        something writes to it."""
-        full = self._absolute(path)
-        try:
-            mode = os.lstat(full).st_mode
-        except FileNotFoundError:
-            return True
-        except OSError:
-            return False
-        if stat.S_ISLNK(mode):
-            return True
-        if not stat.S_ISREG(mode):
-            return False
-        try:
-            os.close(os.open(full, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)))
-        except OSError:
-            return False
-        return True
-
-    def _update_index(
-        self, flags: list[str], paths: list[str], index: str, deadline: float | None
-    ) -> subprocess.CompletedProcess[str]:
-        return self.run_git(
-            ["update-index", *flags, "-z", "--stdin"],
-            index=index,
-            stdin="".join(f"{path}\0" for path in paths),
-            deadline=deadline,
+def _remove_tree(path: str) -> None:
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=remove_read_only)
+    else:
+        shutil.rmtree(
+            path, onerror=lambda fn, target, info: remove_read_only(fn, target, info[1])
         )
 
-    def _borrow_from(self, repositories: list[str], deadline: float | None) -> None:
-        """Add each listed repository's object database to the store's
-        alternates, keeping the ones already there: an earlier snapshot's
-        objects must stay readable."""
-        alternates = os.path.join(self._git_dir, "objects", "info", "alternates")
-        try:
-            with open(alternates, encoding="utf-8") as f:
-                known = [line for line in f.read().splitlines() if line]
-        except OSError:
-            known = []
-        for base in repositories:
-            where = (
-                os.path.join(self._workdir, *base.split("/")) if base else self._workdir
-            )
-            objects = get_git_output(
-                ["rev-parse", "--git-path", "objects"], where, deadline
-            ).strip()
-            path = os.path.normpath(os.path.join(where, objects))
-            if path not in known:
-                known.append(path)
-        os.makedirs(os.path.dirname(alternates), exist_ok=True)
-        write_lf_file(alternates, "".join(f"{path}\n" for path in known))
 
-    def _edit_tree(
-        self,
-        treeish: str,
-        add: list[str] | None = None,
-        remove: list[str] | None = None,
-        deadline: float | None = None,
-    ) -> str:
-        """*treeish*'s tree with *add* — `update-index --index-info` entries,
-        `<mode> <sha>\\t<path>` — put in and *remove*'s paths taken out."""
-        with self._operation_index(from_cache=False) as index:
-            self.git(["read-tree", treeish], index=index, deadline=deadline)
-            if add:
-                self.git(
-                    ["update-index", "-z", "--index-info"],
-                    index=index,
-                    stdin="".join(f"{entry}\0" for entry in add),
-                    deadline=deadline,
-                )
-            if remove:
-                self.git(
-                    ["update-index", "--force-remove", "-z", "--stdin"],
-                    index=index,
-                    stdin="".join(f"{path}\0" for path in remove),
-                    deadline=deadline,
-                )
-            return self.git(["write-tree"], index=index, deadline=deadline).strip()
+def _decode_stderr(result: subprocess.CompletedProcess[bytes]) -> str:
+    return result.stderr.decode("utf-8", "replace").strip()
+
+
+def _list_unchanged_entries(
+    current: dict[str, tuple[str, str]],
+    forked: dict[str, tuple[str, str]],
+    changed: set[str],
+    prefix: str,
+) -> list[str]:
+    """Index entries for the files unchanged since the fork: exactly as they
+    are now, so none can read as changed whatever the filters did to its
+    bytes."""
+    return [
+        f"{mode} {sha}\t{path}"
+        for path, (mode, sha) in current.items()
+        if path[len(prefix) :] in forked and path[len(prefix) :] not in changed
+    ]
 
 
 def _read_from(store: SnapshotStore, other_git_dir: str) -> None:
     """Make *store* read *other_git_dir*'s objects, and start from a copy of
-    its stat cache (with its timestamp: see `SnapshotStore._operation_index`)."""
+    its stat cache (with its timestamp: see `operation_index`)."""
     alternates = os.path.join(store.git_dir, "objects", "info", "alternates")
     os.makedirs(os.path.dirname(alternates), exist_ok=True)
     write_lf_file(

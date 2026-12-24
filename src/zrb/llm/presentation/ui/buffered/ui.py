@@ -196,8 +196,7 @@ class BufferedUI(UIStateDefaultsMixin, AnyUI, AnyUIDisplay):
     def append_answer(self, markdown_text: str) -> None:
         """Accept the turn's answer, pre-rendered: this buffer keeps no source.
 
-        Same render `MultiUI` gives a child with no markdown step of its own,
-        so a sub-agent's transcript reads the way it did before the hook.
+        Same render `MultiUI` gives a child with no markdown step of its own.
         """
         # lazy: transitively heavy -- the renderer pulls the theme and the
         # markdown stack.
