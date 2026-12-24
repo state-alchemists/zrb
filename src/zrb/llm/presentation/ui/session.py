@@ -62,20 +62,18 @@ async def run_interactive_session(
     initial_action, initial_message, reply = _split_initial_message(
         initial_message, custom_commands
     )
-    uis = list(llm_chat_task.uis)
-    for factory in llm_chat_task.ui_factories:
-        factory_ui = factory(
-            ctx=ctx,
-            llm_task=llm_task_core,
-            history_manager=history_manager,
-            ui_commands=ui_commands,
-            initial_message=initial_message,
-            initial_conversation_name=initial_conversation_name,
-            initial_yolo=initial_yolo,
-            initial_attachments=initial_attachments,
-            custom_commands=custom_commands,
-        )
-        uis.extend(factory_ui if isinstance(factory_ui, list) else [factory_ui])
+    uis = _create_factory_uis(
+        llm_chat_task,
+        ctx=ctx,
+        llm_task_core=llm_task_core,
+        history_manager=history_manager,
+        ui_commands=ui_commands,
+        initial_message=initial_message,
+        initial_conversation_name=initial_conversation_name,
+        initial_yolo=initial_yolo,
+        initial_attachments=initial_attachments,
+        custom_commands=custom_commands,
+    )
     ui = assemble_ui(
         uis=uis,
         default_kwargs=_create_default_ui_kwargs(
@@ -128,6 +126,37 @@ def replay_conversation(
         CFG.LOGGER.warning(
             f"Failed to load history for session {conversation_name}: {e}"
         )
+
+
+def _create_factory_uis(
+    llm_chat_task: "LLMChatTask",
+    *,
+    ctx: "AnyContext",
+    llm_task_core: "LLMTask",
+    history_manager: "AnyHistoryManager",
+    ui_commands: dict[str, list[str]],
+    initial_message: str,
+    initial_conversation_name: str,
+    initial_yolo: "bool | frozenset[str]",
+    initial_attachments: "list[UserContent]",
+    custom_commands: "list[AnyCustomCommand]",
+) -> "list[AnyUI]":
+    """The task's own UIs plus every UI its factories build for this run."""
+    uis = list(llm_chat_task.uis)
+    for factory in llm_chat_task.ui_factories:
+        factory_ui = factory(
+            ctx=ctx,
+            llm_task=llm_task_core,
+            history_manager=history_manager,
+            ui_commands=ui_commands,
+            initial_message=initial_message,
+            initial_conversation_name=initial_conversation_name,
+            initial_yolo=initial_yolo,
+            initial_attachments=initial_attachments,
+            custom_commands=custom_commands,
+        )
+        uis.extend(factory_ui if isinstance(factory_ui, list) else [factory_ui])
+    return uis
 
 
 def _create_default_ui_kwargs(
