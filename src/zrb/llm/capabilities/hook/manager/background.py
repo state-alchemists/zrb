@@ -78,10 +78,10 @@ class HookManagerBackground:
         # The semaphore is bound to its loop; a later session builds its own.
         self._bg_semaphore = None
 
-    def _has_spawned_background_hook(
+    def _try_spawn_background_hook(
         self, hook: HookCallable, context: HookContext
     ) -> bool:
-        """Spawn an async command hook; return False without a running loop."""
+        """Spawn *hook* as a background task; return False without a running loop."""
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -151,8 +151,7 @@ class HookManagerBackground:
         if not tasks:
             return
         # INFO, not debug: this wait can run up to an agent hook's own timeout
-        # (60s for a background reviewer) at the exit of a one-shot
-        # `zrb llm chat` — without this line that looks like a hang.
+        # at the exit of a one-shot `zrb llm chat` and would look like a hang.
         logger.info(
             "Waiting up to %ss for %d background hook(s) to finish...",
             timeout,
