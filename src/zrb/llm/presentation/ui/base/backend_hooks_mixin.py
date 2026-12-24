@@ -18,8 +18,12 @@ if TYPE_CHECKING:
     from zrb.llm.presentation.ui.any_ui.display import AnyUIDisplay
 
 
-class BaseUIBackendHooks:
-    """Defaults for the members a backend replaces; `BaseUI` inherits them."""
+class UIBackendHooksMixin:
+    """Defaults for the members a backend replaces; `BaseUI` inherits them.
+
+    Holds no state. Besides its own members it reads one thing, the `display`
+    accessor every `AnyUI` provides, so any `AnyUI` can mix it in.
+    """
 
     if TYPE_CHECKING:
 

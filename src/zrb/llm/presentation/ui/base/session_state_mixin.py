@@ -1,6 +1,6 @@
 """The plain session fields a `BaseUI` exposes, each with its accessor.
 
-Every field has a default here, so the mixin owns the state it reads.
+Every field has a default here, so the mixin owns all state it reads.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from zrb.llm.contracts.types import Model
 
 
-class BaseUISessionState:
+class UISessionStateMixin:
     """Models, mode flags, system info and run handles of one chat session."""
 
     _small_model: Model | str | None = None

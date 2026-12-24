@@ -4,7 +4,7 @@ Owns conversation state that all concrete UIs share: history manager,
 snapshot manager, message queue, confirmation queue, attachments, system
 info, the status-bar state (composed via `BaseUIStatusBar`), hook
 execution, and the slash-command dispatch (composed via `BaseUICommands`).
-The members a backend overrides to draw and read are in `backend_hooks.py`.
+The members a backend overrides to draw and read are in `backend_hooks_mixin.py`.
 Concrete subclasses pick a rendering layer:
 
   default/ui.py              - prompt-toolkit TUI (the `zrb llm chat` default)
@@ -47,9 +47,8 @@ from zrb.llm.contracts.shared.input_source import (
 from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand
 from zrb.llm.presentation.ui.any_ui import AnyUI
 from zrb.llm.presentation.ui.any_ui.display import AnyUIDisplay
-from zrb.llm.presentation.ui.base.backend_hooks import BaseUIBackendHooks
-from zrb.llm.presentation.ui.base.command_aliases import BaseUICommandAliases
-from zrb.llm.presentation.ui.base.command_delegators import BaseUICommandDelegators
+from zrb.llm.presentation.ui.base.backend_hooks_mixin import UIBackendHooksMixin
+from zrb.llm.presentation.ui.base.command_aliases import create_alias_property
 from zrb.llm.presentation.ui.base.commands import BaseUICommands
 from zrb.llm.presentation.ui.base.confirmation_state import BaseUIConfirmationState
 from zrb.llm.presentation.ui.base.display import BaseUIDisplay
@@ -61,7 +60,7 @@ from zrb.llm.presentation.ui.base.messaging import BaseUIMessaging
 from zrb.llm.presentation.ui.base.persona_state import BaseUIPersonaState
 from zrb.llm.presentation.ui.base.queue_delivery import DeliveryReport
 from zrb.llm.presentation.ui.base.replay import BaseUIReplay
-from zrb.llm.presentation.ui.base.session_state import BaseUISessionState
+from zrb.llm.presentation.ui.base.session_state_mixin import UISessionStateMixin
 from zrb.llm.presentation.ui.base.status_bar import BaseUIStatusBar, RunningTool
 from zrb.llm.presentation.ui.base.system_info import BaseUISystemInfo
 from zrb.llm.presentation.ui.base.triggers import BaseUITriggers
@@ -95,10 +94,8 @@ logger = logging.getLogger(__name__)
 
 
 class BaseUI(
-    BaseUIBackendHooks,
-    BaseUICommandAliases,
-    BaseUICommandDelegators,
-    BaseUISessionState,
+    UIBackendHooksMixin,
+    UISessionStateMixin,
     UIStateDefaultsMixin,
     AnyUI,
 ):
@@ -190,6 +187,27 @@ class BaseUI(
         self._init_parts()
         if self._ui_config.is_yolo:
             self.yolo = self._ui_config.is_yolo
+
+    exit_commands = create_alias_property("exit", "exit")
+    info_commands = create_alias_property("info", "info/help")
+    save_commands = create_alias_property("save", "save")
+    load_commands = create_alias_property("load", "load")
+    attach_commands = create_alias_property("attach", "attach")
+    redirect_output_commands = create_alias_property(
+        "redirect_output", "redirect output"
+    )
+    yolo_toggle_commands = create_alias_property("yolo_toggle", "yolo toggle")
+    sandbox_commands = create_alias_property("sandbox", "sandbox toggle")
+    judge_commands = create_alias_property("judge", "judge toggle")
+    set_model_commands = create_alias_property("set_model", "set model")
+    set_commands = create_alias_property("set", "set")
+    exec_commands = create_alias_property("exec", "exec")
+    summarize_commands = create_alias_property("summarize", "summarize")
+    btw_commands = create_alias_property("btw", "`/btw` (side-question)")
+    plan_commands = create_alias_property("plan", "plan-mode-toggle")
+    rewind_commands = create_alias_property("rewind", "rewind/snapshot")
+    copy_commands = create_alias_property("copy", "copy-transcript")
+    clear_commands = create_alias_property("clear", "clear-session")
 
     @property
     def ctx(self) -> AnyContext:
@@ -640,6 +658,119 @@ class BaseUI(
     def commands(self) -> BaseUICommands:
         """The slash-command dispatcher; extend via `commands.command_table()`."""
         return self._base_commands
+
+    def classify_input(self, text: str) -> str:
+        return self._base_commands.classify_input(text)
+
+    def schedule_command(self, text: str, *, guarded: bool = True) -> None:
+        self._base_commands.schedule_command(text, guarded=guarded)
+
+    async def dispatch_command(self, text: str, *, guarded: bool = True) -> None:
+        await self._base_commands.dispatch_command(text, guarded=guarded)
+
+    def get_help_panel(
+        self, art: str = "", header: str = "", max_commands: int | None = None
+    ) -> Any:
+        return self._base_commands.get_help_panel(art, header, max_commands)
+
+    def print_help(self) -> None:
+        self._base_commands.print_help()
+
+    def get_help_text(self, width: int | None = None) -> str:
+        return self._base_commands.get_help_text(width)
+
+    def handle_exit_command(self, text: str) -> bool:
+        return self._conversation.handle_exit_command(text)
+
+    def handle_info_command(self, text: str) -> bool:
+        return self._conversation.handle_info_command(text)
+
+    def handle_save_command(self, text: str) -> bool:
+        return self._conversation.handle_save_command(text)
+
+    def handle_load_command(self, text: str) -> bool:
+        return self._conversation.handle_load_command(text)
+
+    def handle_rewind_command(self, text: str) -> bool:
+        return self._conversation.handle_rewind_command(text)
+
+    def last_ai_response(self) -> str:
+        return self._conversation.last_ai_response()
+
+    def write_text_to_file(self, path: str, content: str) -> None:
+        self._conversation.write_text_to_file(path, content)
+
+    def copy_to_clipboard_and_report(self, content: str, success_message: str) -> None:
+        self._conversation.copy_to_clipboard_and_report(content, success_message)
+
+    def handle_redirect_command(self, text: str) -> bool:
+        return self._conversation.handle_redirect_command(text)
+
+    def handle_copy_command(self, text: str) -> bool:
+        return self._conversation.handle_copy_command(text)
+
+    def is_clear_handled(self, text: str) -> bool:
+        return self._conversation.is_clear_handled(text)
+
+    def handle_attach_command(self, text: str) -> bool:
+        return self._conversation.handle_attach_command(text)
+
+    def submit_attachment(self, path: str) -> None:
+        self._conversation.submit_attachment(path)
+
+    def apply_persona_for_session(self, name: str) -> None:
+        self._conversation.apply_persona_for_session(name)
+
+    def toggle_yolo(self) -> None:
+        self.models.toggle_yolo()
+
+    def handle_toggle_yolo(self, text: str) -> bool:
+        return self.models.handle_toggle_yolo(text)
+
+    def toggle_sandbox(self) -> None:
+        self.models.toggle_sandbox()
+
+    def handle_toggle_sandbox(self, text: str):
+        return self.models.handle_toggle_sandbox(text)
+
+    def toggle_judge(self) -> None:
+        self.models.toggle_judge()
+
+    def handle_toggle_judge(self, text: str):
+        return self.models.handle_toggle_judge(text)
+
+    def toggle_plan(self) -> None:
+        self.models.toggle_plan()
+
+    def handle_toggle_plan(self, text: str) -> bool:
+        return self.models.handle_toggle_plan(text)
+
+    def current_cycle_mode(self) -> str:
+        return self.models.current_cycle_mode()
+
+    def cycle_mode(self) -> None:
+        self.models.cycle_mode()
+
+    def handle_set_model_command(self, text: str) -> bool:
+        return self.models.handle_set_model_command(text)
+
+    def handle_set_command(self, text: str):
+        return self.models.handle_set_command(text)
+
+    def handle_exec_command(self, text: str) -> bool:
+        return self._exec.handle_exec_command(text)
+
+    async def run_shell_command(self, cmd: str) -> None:
+        await self._base_commands.run_shell_command(cmd)
+
+    def handle_btw_command(self, text: str) -> bool:
+        return self._exec.handle_btw_command(text)
+
+    async def stream_btw_response(self, llm_task: LLMTask, question: str) -> None:
+        await self._base_commands.stream_btw_response(llm_task, question)
+
+    def handle_custom_command(self, text: str) -> bool:
+        return self._exec.handle_custom_command(text)
 
     async def update_system_info(self) -> None:
         await self._base_system_info.update_system_info()
