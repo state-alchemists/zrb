@@ -105,44 +105,62 @@ async def process_tool_return_part(
     from zrb.llm.contracts.types import ToolApproved, ToolDenied
 
     original_content = getattr(part, "content", None)
-    if original_content is None:
-        return part, False
-
-    # Skip tool-approval markers before the deepcopy: every history message is
+    # Approval markers are skipped before the deepcopy: every history message is
     # walked on each summarizer pass, so no-op copies add up.
-    if isinstance(original_content, (ToolDenied, ToolApproved)):
+    if original_content is None or isinstance(
+        original_content, (ToolDenied, ToolApproved)
+    ):
         return part, False
 
-    content = _content_as_text(safe_copy_result(original_content))
-
-    # Strip ANSI escapes before measuring and pruning: terminal-styled tool
-    # output (color codes, OSC) inflates the token count and pollutes the
-    # text the model reads back.
-    content = strip_ansi(content)
+    # ANSI escapes inflate the token count and pollute the text read back.
+    content = strip_ansi(_content_as_text(safe_copy_result(original_content)))
+    call_id = str(getattr(part, "tool_call_id", "") or "")
+    if _is_condensed_result(content, call_id, session_name, history_dir):
+        return part, False
     content_tokens = limiter.count_tokens(content)
-
-    # A block this module wrote is recognised by its marker *and* by the
-    # spilled file it names, in this conversation's directory. That check does
-    # not depend on the threshold: a long pointer can make a genuine block
-    # larger than the configured budget, and reprocessing it would overwrite
-    # the verbatim file with the pruned retelling. Text alone is not enough —
-    # a tool can echo a valid header before a large payload — so the file has
-    # to be there.
-    if is_pruned_tool_result(content):
-        if _is_own_spill(
-            spilled_path_of(content),
-            str(getattr(part, "tool_call_id", "") or ""),
-            session_name,
-            history_dir,
-        ):
-            return part, False
-    elif content.startswith(SUMMARY_PREFIX) or content.startswith(TRUNCATED_PREFIX):
-        # Written by an older zrb; its text is already condensed, and pruning
-        # it again would replace a summary with a summary of a summary.
-        return part, False
     if content_tokens <= message_threshold:
         return part, False
 
+    pruned = _prune_over_budget_result(
+        content,
+        content_tokens,
+        limiter,
+        message_threshold,
+        call_id,
+        session_name,
+        history_dir,
+    )
+    return replace(part, content=pruned), True
+
+
+def _is_condensed_result(
+    content: str, call_id: str, session_name: str | None, history_dir: str | None
+) -> bool:
+    """Whether *content* is already a condensed result that must not be pruned again.
+
+    A block this module wrote is recognised by its marker *and* by the spilled
+    file it names, in this conversation's directory. The check does not depend
+    on the threshold: a long pointer can make a genuine block larger than the
+    budget, and reprocessing it would overwrite the verbatim file with the
+    pruned retelling. Text alone is not enough, because a tool can echo a valid
+    header before a large payload, so the file has to be there.
+    """
+    if is_pruned_tool_result(content):
+        return _is_own_spill(
+            spilled_path_of(content), call_id, session_name, history_dir
+        )
+    return content.startswith((SUMMARY_PREFIX, TRUNCATED_PREFIX))
+
+
+def _prune_over_budget_result(
+    content: str,
+    content_tokens: int,
+    limiter: "LLMLimiter",
+    message_threshold: int,
+    call_id: str,
+    session_name: str | None,
+    history_dir: str | None,
+) -> str:
     zrb_print(
         stylize_warning(
             f"  Pruning fat tool result ({content_tokens} tokens, "
@@ -152,17 +170,16 @@ async def process_tool_return_part(
     )
     spill_path = spill_tool_result(
         content,
-        call_id=str(getattr(part, "tool_call_id", "") or ""),
+        call_id=call_id,
         session_name=session_name,
         history_dir=history_dir,
     )
-    pruned = prune_tool_result_content(
+    return prune_tool_result_content(
         content,
         limiter,
         message_threshold,
         spill_path=spill_path,
     )
-    return replace(part, content=pruned), True
 
 
 def _is_own_spill(
