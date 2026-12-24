@@ -434,7 +434,7 @@ async def test_analyze_code_skips_a_denied_file_on_the_lsp_fallback(tmp_path, ls
 
 @pytest.mark.asyncio
 async def test_analyze_code_skips_oversized_and_non_regular_files(tmp_path):
-    from zrb.llm.capabilities.tool.code import analysis
+    from zrb.llm.capabilities.tool.code import source_files
 
     d = tmp_path / "repo"
     d.mkdir()
@@ -442,17 +442,17 @@ async def test_analyze_code_skips_oversized_and_non_regular_files(tmp_path):
     (d / "huge.py").write_text("y = 2")
     (d / "link_dir.py").mkdir()
 
-    real_getsize = analysis.os.path.getsize
+    real_getsize = source_files.os.path.getsize
     with patch.object(
-        analysis.os.path,
+        source_files.os.path,
         "getsize",
         side_effect=lambda p: (
-            analysis.MAX_TEXT_FILE_BYTES + 1
+            source_files.MAX_TEXT_FILE_BYTES + 1
             if p.endswith("huge.py")
             else real_getsize(p)
         ),
     ):
-        metadatas = analysis.get_file_metadatas(str(d), ["py"], None, [])
+        metadatas = source_files.get_file_metadatas(str(d), ["py"], None, [])
 
     assert [m["path"] for m in metadatas] == ["small.py"]
 
