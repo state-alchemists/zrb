@@ -108,6 +108,8 @@ By default, once a readiness check passes, Zrb assumes the service is up. Howeve
 You can instruct Zrb to continuously monitor the service and restart the main task if it goes down:
 
 ```python
+from zrb import CmdTask, HttpCheck, cli
+
 reliable_server = cli.add_task(
     CmdTask(
         name="start-server",

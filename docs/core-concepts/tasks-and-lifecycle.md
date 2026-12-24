@@ -20,7 +20,7 @@ A `Task` is the fundamental unit of work in Zrb. It represents a discrete action
 
 ## The `zrb_init.py` File
 
-This is the file zrb reads first. When you run `zrb`, it searches for `zrb_init.py` in the current directory and then recursively in all parent directories up to the filesystem root. Tasks defined in a parent directory are therefore available to every subdirectory.
+This is the file zrb reads first. When you run `zrb`, it searches for `zrb_init.py` in the current directory and then recursively in all parent directories up to the filesystem root. Tasks defined in a parent directory are therefore available to every subdirectory. Files load outermost first, so a nearer `zrb_init.py` can override a farther one.
 
 ```mermaid
 flowchart LR
@@ -100,7 +100,7 @@ build = cli.add_task(
 )
 ```
 
-`color` accepts standard SGR color codes. Common values: `31` red, `32` green, `33` yellow, `34` blue, `35` magenta, `36` cyan (plus `90`-`97` for bright variants). Values outside this set are silently ignored (no color applied). When `None` (default), Zrb assigns one automatically from a rotating palette.
+`color` accepts SGR foreground codes `30`-`37` (`31` red, `32` green, `33` yellow, `34` blue, `35` magenta, `36` cyan) and `90`-`97` for bright variants. Other values are silently ignored (no color applied). When `None` (default), Zrb assigns one automatically from a rotating palette.
 
 ---
 
@@ -195,7 +195,7 @@ main_job = cli.add_task(
 
 ### Fallbacks and Retries (On Failure)
 
-Tasks that execute *only if* the main task fails permanently.
+Tasks that execute *only if* the main task fails permanently. `retries` is the number of *extra* attempts and defaults to `2`, so a failing task runs three times before its fallbacks start.
 
 ```python
 from zrb import cli, CmdTask
