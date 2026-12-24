@@ -112,7 +112,7 @@ class LSPServer(LSPServerOperations):
             # A full stderr pipe would block a verbose server and stall requests.
             self._stderr_task = asyncio.create_task(self._drain_stderr())
 
-            await self._has_initialized()
+            await self._initialize()
 
             zrb_print(
                 f"  ✓ LSP server '{self.config.name}' started for {self.root_path}",
@@ -127,25 +127,12 @@ class LSPServer(LSPServerOperations):
             zrb_print(
                 f"  ✗ Failed to start LSP server '{self.config.name}': {e}", plain=True
             )
-            # _has_initialized() may fail after spawn; don't leak the process.
-            if self.process is not None:
-                try:
-                    await self.stop()
-                except Exception as stop_error:
-                    CFG.LOGGER.debug(
-                        f"LSP cleanup after failed start also failed: {stop_error}"
-                    )
+            await self._stop_after_failed_start()
             return False
 
     async def stop(self):
         """Stop the LSP server process."""
-        for task in (self._read_task, self._stderr_task):
-            if task:
-                task.cancel()
-                try:
-                    await task
-                except asyncio.CancelledError:
-                    pass
+        await self._cancel_background_tasks()
 
         if self.process:
             try:
@@ -156,32 +143,56 @@ class LSPServer(LSPServerOperations):
                 CFG.LOGGER.debug(f"LSP graceful exit failed; forcing terminate: {e}")
 
             finally:
-                try:
-                    self.process.terminate()
-                    await asyncio.wait_for(
-                        self.process.wait(),
-                        timeout=CFG.LLM_SHELL_KILL_WAIT_TIMEOUT / 1000,
-                    )
-                except asyncio.TimeoutError:
-                    self.process.kill()
-                    # Reap while the loop is alive, or loop close logs
-                    # "Loop <...> that handles pid N is closed".
-                    try:
-                        await asyncio.wait_for(
-                            self.process.wait(),
-                            timeout=CFG.LLM_SHELL_KILL_WAIT_TIMEOUT / 1000,
-                        )
-                    except asyncio.TimeoutError:
-                        pass
-                finally:
-                    self.process = None
-                    self.writer = None
-                    self.reader = None
-                    self.initialized = False
+                await self._terminate_process()
 
     def path_to_uri(self, path: str) -> str:
         """Convert file path to URI, matching the encoding used for lookups."""
         return LSPProtocol.create_text_document_identifier(path)["uri"]
+
+    async def _stop_after_failed_start(self) -> None:
+        # _initialize() may fail after spawn; don't leak the process.
+        if self.process is None:
+            return
+        try:
+            await self.stop()
+        except Exception as stop_error:
+            CFG.LOGGER.debug(
+                f"LSP cleanup after failed start also failed: {stop_error}"
+            )
+
+    async def _cancel_background_tasks(self) -> None:
+        for task in (self._read_task, self._stderr_task):
+            if task:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+
+    async def _terminate_process(self) -> None:
+        process = self.process
+        if process is None:
+            return
+        try:
+            process.terminate()
+            await asyncio.wait_for(
+                process.wait(), timeout=CFG.LLM_SHELL_KILL_WAIT_TIMEOUT / 1000
+            )
+        except asyncio.TimeoutError:
+            process.kill()
+            # Reap while the loop is alive, or loop close logs
+            # "Loop <...> that handles pid N is closed".
+            try:
+                await asyncio.wait_for(
+                    process.wait(), timeout=CFG.LLM_SHELL_KILL_WAIT_TIMEOUT / 1000
+                )
+            except asyncio.TimeoutError:
+                pass
+        finally:
+            self.process = None
+            self.writer = None
+            self.reader = None
+            self.initialized = False
 
     async def _send_shutdown_and_exit(self) -> None:
         """Ask the server to exit, then close our end even if a write fails."""
@@ -204,7 +215,7 @@ class LSPServer(LSPServerOperations):
             except OSError as e:
                 CFG.LOGGER.debug(f"LSP writer close failed: {e}")
 
-    async def _has_initialized(self) -> bool:
+    async def _initialize(self) -> bool:
         """Send initialize request to the server."""
         params = JSONRPCMessage.create_request(
             "initialize",
@@ -331,42 +342,45 @@ class LSPServer(LSPServerOperations):
             # server; its id, if any, is the server's own and says nothing
             # about the client's pending requests.
             if "method" in msg:
-                method = msg["method"]
-                params = msg.get("params", {})
-                if method == "textDocument/publishDiagnostics":
-                    uri = params.get("uri")
-                    if uri:
-                        # Servers publish the complete set per pass, so
-                        # overwrite; the optional version rejects stale ones.
-                        version = params.get("version")
-                        self._diagnostics.pop(uri, None)  # re-insert as newest
-                        self._diagnostics[uri] = (
-                            version,
-                            params.get("diagnostics") or [],
-                        )
-                        while len(self._diagnostics) > _MAX_DIAGNOSTICS:
-                            del self._diagnostics[next(iter(self._diagnostics))]
-
+                if msg["method"] == "textDocument/publishDiagnostics":
+                    self._store_published_diagnostics(msg.get("params", {}))
             elif "id" in msg:
-                request_id = msg["id"]
-                future = self.pending_requests.pop(request_id, None)
-                if future and not future.done():
-                    if "error" in msg:
-                        error = msg["error"]
-                        future.set_exception(
-                            LSPServerError(
-                                error.get("code", -1),
-                                error.get("message", "Unknown error"),
-                                error.get("data"),
-                            )
-                        )
-                    elif "result" in msg:
-                        future.set_result(msg["result"])
+                self._resolve_pending_request(msg)
 
         except json.JSONDecodeError:
             pass
         except Exception as e:
             zrb_print(f"  LSP message handling error: {e}", plain=True)
+
+    def _store_published_diagnostics(self, params: dict) -> None:
+        uri = params.get("uri")
+        if not uri:
+            return
+        # Servers publish the complete set per pass, so overwrite; the
+        # optional version rejects stale ones.
+        self._diagnostics.pop(uri, None)  # re-insert as newest
+        self._diagnostics[uri] = (
+            params.get("version"),
+            params.get("diagnostics") or [],
+        )
+        while len(self._diagnostics) > _MAX_DIAGNOSTICS:
+            del self._diagnostics[next(iter(self._diagnostics))]
+
+    def _resolve_pending_request(self, msg: dict) -> None:
+        future = self.pending_requests.pop(msg["id"], None)
+        if not future or future.done():
+            return
+        if "error" in msg:
+            error = msg["error"]
+            future.set_exception(
+                LSPServerError(
+                    error.get("code", -1),
+                    error.get("message", "Unknown error"),
+                    error.get("data"),
+                )
+            )
+        elif "result" in msg:
+            future.set_result(msg["result"])
 
 
 def _pop_frames(buffer: bytearray) -> Iterator[bytes]:
