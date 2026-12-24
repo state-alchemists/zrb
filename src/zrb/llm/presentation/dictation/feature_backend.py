@@ -15,7 +15,8 @@ from zrb.llm.presentation.dictation.backend.any_dictation_backend import (
 )
 from zrb.llm.presentation.dictation.cutter import Utterance
 
-logger = logging.getLogger(__name__)
+# Logs under the feature's own name, so one logger setting covers the whole session.
+logger = logging.getLogger("zrb.llm.presentation.dictation.feature")
 
 # Holds each scheduled close so the loop does not drop it before it finishes.
 _pending_closes: "set[asyncio.Task[None]]" = set()

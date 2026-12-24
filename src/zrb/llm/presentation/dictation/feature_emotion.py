@@ -13,7 +13,8 @@ from zrb.llm.presentation.dictation.load_report import prepare_reported
 if TYPE_CHECKING:
     from zrb.llm.presentation.ui.any_ui import AnyUI
 
-logger = logging.getLogger(__name__)
+# Logs under the feature's own name, so one logger setting covers the whole session.
+logger = logging.getLogger("zrb.llm.presentation.dictation.feature")
 
 
 class SessionEmotion:

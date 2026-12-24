@@ -23,9 +23,8 @@ from zrb.llm.contracts.shared.feature_config import (
     replace_registration,
 )
 from zrb.llm.contracts.shared.prompt_text import get_prompt
-from zrb.llm.contracts.util.spoken import split_spoken
-from zrb.llm.presentation.speech.chunker import SpeechChunker
 from zrb.llm.presentation.speech.config import SpeechConfig
+from zrb.llm.presentation.speech.feature_reply import ReplyVoice
 from zrb.llm.presentation.speech.narration import (
     describe_tool_call,
     is_answered_since,
@@ -46,7 +45,7 @@ from zrb.llm.presentation.speech.session_wiring import (
     create_structured_reply_getter,
 )
 from zrb.llm.presentation.speech.streamed_reply import StreamedReply
-from zrb.llm.presentation.speech.text import clean_for_speech, without_blockquotes
+from zrb.llm.presentation.speech.text import clean_for_speech
 from zrb.llm.presentation.speech.volume import apply_volume_argument
 
 if TYPE_CHECKING:
@@ -126,9 +125,6 @@ class SpeechSession:
         self.speaker = Speaker(config)
         self.speaker.is_enabled = bool(config.enabled)
         self._clock = SpeechClock()
-        # Bumped whenever what is pending stops mattering: an interrupt, or a
-        # newer reply than a repair still being waited for.
-        self._generation = 0
         self._notice = ReplyNotice(bool(config.block_notice_enabled))
         # One repair at a time: a repair that outlived its deadline keeps its
         # thread until the model answers, and a second beside it is how one
@@ -136,6 +132,15 @@ class SpeechSession:
         self._repairer = SpeechRepairer()
         self.streamed_reply = StreamedReply(
             self._say_reply_part, max_chars=config.chunk_max_chars
+        )
+        self._replies = ReplyVoice(
+            config,
+            self.streamed_reply,
+            self._notice,
+            self._say,
+            self._get_voice,
+            lambda: self.speaker.is_enabled,
+            self._repair_line,
         )
         self.progress = ProgressNarrator(
             self._say_progress,
@@ -159,7 +164,7 @@ class SpeechSession:
     def close(self) -> None:
         """Take the hooks back out and stop the speaker. A repair still being
         waited for is dropped when it answers."""
-        self._generation += 1
+        self._replies.invalidate()
         self._hooks.remove_all()
         self.speaker.close()
         _speech_sessions.discard(self._session_key, self)
@@ -167,7 +172,7 @@ class SpeechSession:
     def interrupt(self) -> None:
         """Stop speaking now and say nothing more of the response being
         written; `interrupt_speech`."""
-        self._generation += 1
+        self._replies.invalidate()
         self.speaker.interrupt()
         self.streamed_reply.mute_response()
 
@@ -189,7 +194,7 @@ class SpeechSession:
         if self.speaker.is_enabled:
             self.speaker.restart_backends()
         else:
-            self._generation += 1
+            self._replies.invalidate()
             self.speaker.clear()
             self.streamed_reply.reset()
             # Nothing more is heard until speech comes back, so a reply that
@@ -253,13 +258,15 @@ class SpeechSession:
             return HookResult(success=True)
         if "reply" not in self._events:
             return HookResult(success=True)
-        structured = self._speak_structured_reply(
+        structured = self._replies.speak_structured(
             event_data, shown_reply=context.last_assistant_message
         )
         if structured is not None:
-            self._note_body_cut_line(event_data)
+            self._replies.note_body_cut_line(event_data)
             return structured
-        await self._speak_unstructured_reply(context.last_assistant_message, event_data)
+        await self._replies.speak_unstructured(
+            context.last_assistant_message, event_data
+        )
         return HookResult(success=True)
 
     async def handle_permission_request(self, context: HookContext) -> HookResult:
@@ -296,7 +303,7 @@ class SpeechSession:
     @property
     def is_streaming_reply(self) -> bool:
         """Whether the reply is spoken a sentence at a time as it is written."""
-        return bool(self._config.stream)
+        return self._replies.is_streaming
 
     @property
     def has_reply_event(self) -> bool:
@@ -304,21 +311,8 @@ class SpeechSession:
         return "reply" in self._events
 
     def say_reply(self, reply: str) -> None:
-        """Speak *reply*'s `<spoken>` block, or all of it when it opens none.
-
-        Cleaned and in full: nothing shortens a reply for the ear. A reply that
-        opened no block is what `_say_repaired` is for, or, when that fails,
-        this whole read."""
-        self._generation += 1
-        spoken, _shown = split_spoken(reply)
-        if spoken is not None and not spoken.strip():
-            # The model said nothing is to be read aloud, which is not the same
-            # as saying nothing about what is.
-            return
-        text = clean_for_speech(
-            without_blockquotes(reply) if spoken is None else spoken
-        )
-        self._say(text, voice=self._get_voice(get_current_reply_emotion()))
+        """Speak *reply*'s `<spoken>` block, or all of it when it opens none."""
+        self._replies.say_reply(reply)
 
     def _create_hook_bindings(self) -> list[HookBinding]:
         bindings: list[HookBinding] = []
@@ -343,129 +337,12 @@ class SpeechSession:
         # anything to say, and a repair still being waited for belongs to an
         # earlier turn: the generation is what it is measured against.
         self._notice.reset()
-        self._generation += 1
+        self._replies.invalidate()
 
     def _handle_cancelled_stop(self) -> None:
         if "reply" in self._events:
             self.streamed_reply.reset()
         self.speaker.interrupt()
-
-    def _speak_structured_reply(
-        self, event_data: dict, shown_reply: str | None = None
-    ) -> HookResult | None:
-        """Speak the voice turn's fields, or return None for a legacy reply."""
-        spoken = event_data.get("spoken")
-        if not isinstance(spoken, str):
-            return None
-        if not self.speaker.is_enabled:
-            # `/speech` may be switched off while the reply is being written;
-            # the payload was built before the toggle, so read the live state.
-            return HookResult(success=True)
-        if not spoken.strip():
-            self._log_unspoken_reply(event_data, shown_reply)
-        if event_data.get("spoken_from_body") and self._has_streamed_reply_been_said():
-            # A prose answer the stream has already claimed: the user talked
-            # over it, so it is not read now either.
-            return HookResult(success=True)
-        if self.is_streaming_reply:
-            self.streamed_reply.reset()
-        self._say_structured(spoken, str(event_data.get("emotion") or ""))
-        return HookResult(success=True)
-
-    def _log_unspoken_reply(self, event_data: dict, shown_reply: str | None) -> None:
-        # Silence the model asked for and a line it forgot look the same from
-        # here; writing it down is what lets the miss rate be counted.
-        shown = (
-            shown_reply
-            if shown_reply is not None
-            else str(event_data.get("output") or "")
-        )
-        logger.info(
-            "The reply named no line for the ear: "
-            f"{len(shown)} characters are shown and nothing is said."
-        )
-
-    def _has_streamed_reply_been_said(self) -> bool:
-        """Whether the stream read this reply aloud, after flushing what it held."""
-        if not self.is_streaming_reply:
-            return False
-        self.streamed_reply.flush()
-        has_claimed = self.streamed_reply.has_claimed_turn
-        self.streamed_reply.reset()
-        return has_claimed
-
-    def _say_structured(self, spoken: str, emotion: str) -> None:
-        """Speak the structured reply's own line, in the tone it named, a
-        sentence at a time: the voice starts on the first sentence, and the
-        avatar's caption steps with it instead of holding the whole line."""
-        text = clean_for_speech(spoken)
-        if not text:
-            return
-        self._say_sentences(
-            text, voice=self._get_voice(emotion or get_current_reply_emotion())
-        )
-
-    def _say_sentences(self, text: str, voice: str = "") -> None:
-        """Say *text* one sentence at a time, cut where the reply's own stream
-        would cut it, so a reply written as a field sounds the way one written
-        as prose does. Each queued line is one clip: made whole before its
-        first word is heard, and captioned whole."""
-        max_chars = self._config.chunk_max_chars
-        chunker = (
-            SpeechChunker() if max_chars is None else SpeechChunker(max_chars=max_chars)
-        )
-        chunks = [*chunker.feed(text), *chunker.flush()]
-        logger.debug(f"Speech queued: {len(chunks)} clip(s), {len(text)} characters")
-        for chunk in chunks:
-            self._say(chunk, voice=voice)
-
-    def _note_body_cut_line(self, event_data: dict) -> None:
-        if self.speaker.is_enabled:
-            self._notice.note_unsent_result(event_data)
-
-    async def _speak_unstructured_reply(
-        self, reply: str | None, event_data: dict
-    ) -> None:
-        if reply and self.speaker.is_enabled:
-            self._notice.note_reply(reply)
-            self._note_body_cut_line(event_data)
-        if self.is_streaming_reply:
-            self.streamed_reply.flush()
-            has_claimed_turn = self.streamed_reply.has_claimed_turn
-            self.streamed_reply.reset()
-            if has_claimed_turn:
-                return
-        if not reply:
-            return
-        if self._notice.is_line_missing:
-            await self._say_repaired(reply)
-        else:
-            self.say_reply(reply)
-
-    async def _say_repaired(self, reply: str) -> None:
-        """Speak the line the ear should have had, for a reply that marked none.
-
-        Without it the reply would be read whole, tables and commands included.
-        A newer reply arriving during the wait makes this one stale, and a
-        barge-in is the same case: a stale one is dropped whether the model
-        answered or failed, so a failure never resurrects words the listener
-        has already moved past.
-        """
-        if not self._config.repair_enabled:
-            self.say_reply(reply)
-            return
-        generation = self._generation
-        try:
-            spoken, emotion = await self._repair_line(reply)
-        except SpeechRepairError as exc:
-            if self._generation == generation:
-                logger.warning(f"Reading the reply whole, not repaired: {exc}")
-                self.say_reply(reply)
-            return
-        if self._generation == generation:
-            self._say(
-                spoken, voice=self._get_voice(emotion or get_current_reply_emotion())
-            )
 
     async def _repair_line(self, reply: str) -> tuple[str, str]:
         """The repaired line, cleaned, and its emotion.
