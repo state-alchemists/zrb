@@ -9,7 +9,6 @@ is `EventDrivenUI`, and a caller that wants to write its own loop overrides
 from __future__ import annotations
 
 import asyncio
-import logging
 import sys
 from abc import abstractmethod
 from typing import TYPE_CHECKING, TextIO
@@ -29,8 +28,6 @@ if TYPE_CHECKING:
     from zrb.llm.contracts.types import UserContent
     from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand
     from zrb.llm.orchestration.task.llm_task import LLMTask
-
-logger = logging.getLogger(__name__)
 
 
 class SimpleUI(BaseUI):
@@ -52,6 +49,10 @@ class SimpleUI(BaseUI):
 
         llm_chat.ui_factories = [create_ui_factory(MyUI)]
     """
+
+    # Re-raise a cancelled `_run_loop` instead of returning `last_output`:
+    # for hosts whose shutdown must see the cancellation (the HTTP UI).
+    propagates_cancellation: bool = False
 
     def __init__(
         self,
@@ -144,10 +145,6 @@ class SimpleUI(BaseUI):
             "\n❗ Interactive commands not supported in this UI\n", kind="text"
         )
         return 1
-
-    # Re-raise a cancelled `_run_loop` instead of returning `last_output` —
-    # for hosts whose shutdown must see the cancellation (the HTTP UI).
-    propagates_cancellation: bool = False
 
     async def run_async(self) -> str:
         """Run `_run_loop` alongside the message loop; return the last output."""
