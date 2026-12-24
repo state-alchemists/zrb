@@ -58,7 +58,7 @@ Free; reads the Google News RSS feed. No API key, Docker, or configuration neede
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `ZRB_SEARXNG_PORT` | Port | `8080` |
-| `ZRB_SEARXNG_BASE_URL` | Base URL | `http://localhost:8080` |
+| `ZRB_SEARXNG_BASE_URL` | Base URL | `http://localhost:<ZRB_SEARXNG_PORT>` |
 | `ZRB_SEARXNG_LANG` | Language | `en-US` |
 | `ZRB_SEARXNG_SAFE` | Safe search | `0` |
 

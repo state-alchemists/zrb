@@ -178,7 +178,7 @@ Skills, sub-agents and hooks layer the same way, with one difference: their mana
 
 ## Deferred defaults: seeds, deltas, and lazy reads
 
-Two behaviors keep the registry the source of truth without copying:
+Three behaviors keep the registry the source of truth without copying:
 
 - **Seeds are lazy.** Tools (the heavy family — resolving the built-ins transitively imports `pydantic_ai`) ship as a *seed*: a stored zero-arg callable that is run the first time the registry is read, not at import. Skills/agents/hooks are discovered by their managers on first load, equally deferred. So `import zrb` never pays for content you don't use.
 - **Deltas replay over the resolved base; nothing freezes.** `append_prompt`/`prepend_prompt`/`remove_prompt` on a registry or manager are stored as ordered ops and replayed over the freshly-resolved base on every read. A seed (or the `CFG.LLM_PROMPT` twin) keeps being honored underneath, so a later env change shows up in the appended prompts too. (Tools are the one exception: their lazy seed materializes on first access — the point of the seed is to keep heavy imports out of `import zrb`.)

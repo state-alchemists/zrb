@@ -33,8 +33,8 @@ First found wins:
 
 | Priority | Location | Description |
 |----------|----------|-------------|
-| 1 (highest) | `ZRB_LLM_PROMPT_DIR` | Local directory override |
-| 2 | `ZRB_LLM_PROMPT_<NAME>` | Environment variable |
+| 1 (highest) | `ZRB_LLM_PROMPT_DIR` | `<name>.md` in that directory (default `.zrb/llm/prompt`), looked up in the project and home search paths |
+| 2 | `ZRB_LLM_PROMPT_<NAME>` | Environment variable, e.g. `ZRB_LLM_PROMPT_PERSONA` |
 | 3 | `ZRB_LLM_BASE_PROMPT_DIR` | Shared/org directory |
 | 4 (lowest) | Package default | Built-in prompts |
 

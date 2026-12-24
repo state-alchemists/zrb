@@ -51,7 +51,7 @@ It decides over `ZRB_LLM_SPEECH_PLAYER` and over the fallbacks: no sentence is h
 export ZRB_LLM_FACE_SERVER_URL=http://127.0.0.1:7777   # the page has the microphone and the speaker
 ```
 
-Until 4.1.0 these two were called `ZRB_LLM_VOICE_REMOTE_URL` and `ZRB_LLM_VOICE_REMOTE_TOKEN`. The setting was named for the voice because the voice was all it moved, though the same page also holds a camera and a text box; it names the server now. The old names are still read, and stop being read at the next major.
+`ZRB_LLM_VOICE_REMOTE_URL` and `ZRB_LLM_VOICE_REMOTE_TOKEN` are the former names; they are still read, and stop being read at the next major.
 
 A page whose routes or payload are not this server's is not a setting at all: a transport registered with `use_page_transport` supplies the microphone, the speaker and the text box, wins over `ZRB_LLM_FACE_SERVER_URL`, and is refused if it says `is_local` while that URL is set ([Voice and Camera → Your own backend](../llm/voice-camera.md#your-own-backend)).
 

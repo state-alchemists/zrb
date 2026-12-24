@@ -85,7 +85,7 @@ The threshold is checked at the start of a turn, and after a break that is the w
 - **It waits its turn.** It runs as a queued job, after any turn and never beside one. A message you type while it runs waits behind it; `Esc` cancels it and leaves the history as it was.
 - **It is recorded as `idle`.** `/usage` lists it among the compaction fires with the history it saw and the gate it passed.
 
-`/compress` and the threshold behave as before; this only moves a compaction that was coming anyway to a cheaper moment.
+This only moves a compaction that was coming anyway to a cheaper moment; `/compress` and the threshold work as usual.
 
 ### The archive
 
