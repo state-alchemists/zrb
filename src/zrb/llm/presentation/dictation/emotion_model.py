@@ -170,23 +170,7 @@ class EmotionWorker:
                     f"the emotion worker was killed {deaths} times; this "
                     "machine has no room for it beside the chat"
                 )
-            # The slot is a lock in this process, and the child gets a copy of
-            # its own: held here from the spawn until the child is ready, it is
-            # what keeps a local speech service from loading beside the child.
-            with heavy_model_load("the emotion model"):
-                process, connection = _spawn_child(self._repo)
-                try:
-                    status, reason = self._wait_for_ready(connection)
-                except ChildDiedError:
-                    # Killed while it loaded, the moment its memory peaks and
-                    # the likeliest moment for the OOM killer to pick it.
-                    with self._state:
-                        self._deaths += 1
-                    _stop_child(process, connection)
-                    raise
-                except BaseException:
-                    _stop_child(process, connection)
-                    raise
+            process, connection, status, reason = self._load_child()
             if status != "ready":
                 _stop_child(process, connection)
                 raise RuntimeError(reason or "the emotion model did not load")
@@ -231,6 +215,27 @@ class EmotionWorker:
             name="zrb-emotion-stop",
             daemon=True,
         ).start()
+
+    def _load_child(self) -> "tuple[BaseProcess, Connection, str, str]":
+        """Spawn the child and wait for its first message."""
+        # The slot is a lock in this process, and the child gets a copy of
+        # its own: held here from the spawn until the child is ready, it is
+        # what keeps a local speech service from loading beside the child.
+        with heavy_model_load("the emotion model"):
+            process, connection = _spawn_child(self._repo)
+            try:
+                status, reason = self._wait_for_ready(connection)
+            except ChildDiedError:
+                # Killed while it loaded, the moment its memory peaks and
+                # the likeliest moment for the OOM killer to pick it.
+                with self._state:
+                    self._deaths += 1
+                _stop_child(process, connection)
+                raise
+            except BaseException:
+                _stop_child(process, connection)
+                raise
+        return process, connection, status, reason
 
     def _wait_for_ready(self, connection: "Connection") -> "tuple[str, str]":
         """The child's first message: ``("ready", "")`` or ``("error", reason)``.
@@ -325,10 +330,6 @@ class EmotionWorker:
         _stop_child(process, connection)
 
 
-class _ChildSaidError(RuntimeError):
-    """The child was alive and answered: it could not classify that clip."""
-
-
 def make_expendable() -> None:
     """Say the OOM killer should pick this process, not the chat.
 
@@ -357,14 +358,6 @@ def _spawn_child(repo: str) -> "tuple[BaseProcess, Connection]":
     return process, parent_connection
 
 
-def _read_reply(reply: "tuple[str, object]") -> dict[str, list[object]]:
-    """What the child answered: its verdict, or why the clip had none."""
-    status, value = reply[0], reply[1]
-    if status != "tone":
-        raise _ChildSaidError(str(value))
-    return cast("dict[str, list[object]]", value)
-
-
 def _stop_child(process: "BaseProcess | None", connection: "Connection | None") -> None:
     """Ask the child to end, and take it down if it does not."""
     if connection is not None:
@@ -382,6 +375,18 @@ def _stop_child(process: "BaseProcess | None", connection: "Connection | None") 
     if process.is_alive():
         process.terminate()
         process.join(5.0)
+
+
+class _ChildSaidError(RuntimeError):
+    """The child was alive and answered: it could not classify that clip."""
+
+
+def _read_reply(reply: "tuple[str, object]") -> dict[str, list[object]]:
+    """What the child answered: its verdict, or why the clip had none."""
+    status, value = reply[0], reply[1]
+    if status != "tone":
+        raise _ChildSaidError(str(value))
+    return cast("dict[str, list[object]]", value)
 
 
 def _serve(connection: "Connection", repo: str) -> None:

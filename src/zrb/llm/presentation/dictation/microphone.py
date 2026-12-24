@@ -132,15 +132,6 @@ async def close_microphone(close: Callable[[], object], what: str) -> None:
     )
 
 
-class _NotStarted(Exception):
-    """A stream that was created but failed to start; *close* closes it."""
-
-    def __init__(self, close: Callable[[], None], cause: Exception) -> None:
-        super().__init__(str(cause))
-        self.close = close
-        self.cause = cause
-
-
 def is_echo_cancelled_stream(stream: object) -> bool:
     """Whether *stream* came from macOS voice processing.
 
@@ -162,71 +153,11 @@ def is_echo_cancel_usable(config: DictationConfig) -> bool:
     return reason is None
 
 
-async def _open_local_microphone(
-    sd: ModuleType,
-    on_audio: Callable[..., None],
-    device: "str | int | None",
-    is_echo_cancelled: bool,
-    options: dict[str, Any],
-) -> Any:
-    """This machine's microphone: the echo-cancelled one where asked for, else
-    the PortAudio stream, retried as `open_microphone` describes."""
-    if is_echo_cancelled:
-        microphone = await _start_echo_cancelled_microphone(
-            on_audio, options["blocksize"]
-        )
-        if microphone is not None:
-            return microphone
-    device = to_device(device)
-
-    attempt = 0
-    while True:
-        attempt += 1
-        opened = await run_in_daemon(
-            _try_start_portaudio_stream,
-            sd,
-            on_audio,
-            device,
-            options,
-            name="zrb-microphone",
-            on_orphan=lambda s: s.close(),
-        )
-        if not isinstance(opened, _NotStarted):
-            return opened
-        await close_microphone(opened.close, "the microphone that would not start")
-        if attempt >= _OPEN_ATTEMPTS:
-            raise RuntimeError(
-                _microphone_failure_message(device, opened.cause)
-            ) from opened
-        logger.warning(f"Starting the microphone failed ({opened.cause}); trying again")
-        await asyncio.sleep(_OPEN_RETRY_SECONDS)
-
-
-def _try_start_portaudio_stream(
-    sd: ModuleType,
-    on_audio: Callable[..., None],
-    device: "str | int | None",
-    options: dict[str, object],
-) -> "AnyMicrophone | _NotStarted":
-    try:
-        stream = sd.InputStream(
-            samplerate=SAMPLE_RATE,
-            channels=1,
-            dtype="float32",
-            callback=on_audio,
-            device=device,
-            **options,
-        )
-    except Exception as e:
-        raise RuntimeError(
-            f"Cannot open microphone: {e}. Check permissions and that no "
-            "other app is using the mic."
-        ) from e
-    try:
-        stream.start()
-    except Exception as e:
-        return _NotStarted(stream.close, e)
-    return stream
+@cache
+def _warn_once(message: str) -> None:
+    """Log *message* the first time only; push-to-talk opens the microphone
+    on every press."""
+    logger.warning(message)
 
 
 async def _open_page_microphone(
@@ -242,7 +173,7 @@ async def _open_page_microphone(
     """
     microphone = transport.open_microphone(
         sample_rate=SAMPLE_RATE,
-        block_frames=blocksize or _page_block_frames(),
+        block_frames=blocksize or _get_default_block_frames(),
         callback=on_audio,
     )
 
@@ -272,17 +203,10 @@ async def _open_page_microphone(
     return microphone
 
 
-def _page_block_frames() -> int:
+def _get_default_block_frames() -> int:
     """One block of the dictation default, for an open that names no block —
     `record`, which opens the microphone without one."""
     return max(1, int(SAMPLE_RATE * CFG.LLM_DICTATION_BLOCK_DURATION))
-
-
-@cache
-def _warn_once(message: str) -> None:
-    """Log *message* the first time only; push-to-talk opens the microphone
-    on every press."""
-    logger.warning(message)
 
 
 class _OpenHandoff:
@@ -319,6 +243,46 @@ def _close_in_place(microphone: "AnyMicrophone") -> None:
         logger.warning(f"Closing the page's microphone failed: {close_error}")
 
 
+async def _open_local_microphone(
+    sd: ModuleType,
+    on_audio: Callable[..., None],
+    device: "str | int | None",
+    is_echo_cancelled: bool,
+    options: dict[str, Any],
+) -> Any:
+    """This machine's microphone: the echo-cancelled one where asked for, else
+    the PortAudio stream, retried as `open_microphone` describes."""
+    if is_echo_cancelled:
+        microphone = await _start_echo_cancelled_microphone(
+            on_audio, options["blocksize"]
+        )
+        if microphone is not None:
+            return microphone
+    device = to_device(device)
+
+    attempt = 0
+    while True:
+        attempt += 1
+        opened = await run_in_daemon(
+            _try_start_portaudio_stream,
+            sd,
+            on_audio,
+            device,
+            options,
+            name="zrb-microphone",
+            on_orphan=lambda s: s.close(),
+        )
+        if not isinstance(opened, _NotStarted):
+            return opened
+        await close_microphone(opened.close, "the microphone that would not start")
+        if attempt >= _OPEN_ATTEMPTS:
+            raise RuntimeError(
+                _build_microphone_failure_message(device, opened.cause)
+            ) from opened
+        logger.warning(f"Starting the microphone failed ({opened.cause}); trying again")
+        await asyncio.sleep(_OPEN_RETRY_SECONDS)
+
+
 async def _start_echo_cancelled_microphone(
     on_audio: Callable[..., None], blocksize: int
 ) -> EchoCancelledMicrophone | None:
@@ -342,7 +306,45 @@ async def _start_echo_cancelled_microphone(
     return microphone
 
 
-def _microphone_failure_message(device: "int | str | None", error: Exception) -> str:
+def _try_start_portaudio_stream(
+    sd: ModuleType,
+    on_audio: Callable[..., None],
+    device: "str | int | None",
+    options: dict[str, object],
+) -> "AnyMicrophone | _NotStarted":
+    try:
+        stream = sd.InputStream(
+            samplerate=SAMPLE_RATE,
+            channels=1,
+            dtype="float32",
+            callback=on_audio,
+            device=device,
+            **options,
+        )
+    except Exception as e:
+        raise RuntimeError(
+            f"Cannot open microphone: {e}. Check permissions and that no "
+            "other app is using the mic."
+        ) from e
+    try:
+        stream.start()
+    except Exception as e:
+        return _NotStarted(stream.close, e)
+    return stream
+
+
+class _NotStarted(Exception):
+    """A stream that was created but failed to start; *close* closes it."""
+
+    def __init__(self, close: Callable[[], None], cause: Exception) -> None:
+        super().__init__(str(cause))
+        self.close = close
+        self.cause = cause
+
+
+def _build_microphone_failure_message(
+    device: "int | str | None", error: Exception
+) -> str:
     """What to say when the microphone will not start.
 
     Names the device PortAudio was asked for — ``None`` is its own default, what

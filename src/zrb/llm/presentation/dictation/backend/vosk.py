@@ -10,12 +10,17 @@ from collections.abc import Callable
 from typing import Any
 
 from zrb.config.config import CFG
-from zrb.llm.presentation.dictation.backend.any_dictation_backend import \
-    AnyDictationBackend
-from zrb.llm.presentation.dictation.backend.any_transcription_stream import \
-    AnyTranscriptionStream
+from zrb.llm.presentation.dictation.backend.any_dictation_backend import (
+    AnyDictationBackend,
+)
+from zrb.llm.presentation.dictation.backend.any_transcription_stream import (
+    AnyTranscriptionStream,
+)
 from zrb.llm.presentation.dictation.backend.vosk_model_download import (
-    VoskDownloadLimits, download_vosk_model, get_vosk_cache_dir)
+    VoskDownloadLimits,
+    download_vosk_model,
+    get_vosk_cache_dir,
+)
 from zrb.util.async_thread import run_in_daemon
 
 SAMPLE_RATE = 16000
