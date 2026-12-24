@@ -9,33 +9,23 @@ from __future__ import annotations
 
 import asyncio
 import atexit
-import codecs
 import os
 import time
 
-from zrb.cmd.command import (
-    create_yielding_argv,
-    kill_pid,
-    resolve_shell,
-    wait_for_exit,
-    with_shell_prelude,
-)
+from zrb.cmd.command import kill_pid, resolve_shell, wait_for_exit, with_shell_prelude
 from zrb.config.config import CFG
-from zrb.llm.capabilities.sandbox import (
-    create_sandboxed_argv,
-    get_effective_sandbox_policy,
-)
+from zrb.llm.capabilities.tool.shell import pipe_stream
 from zrb.llm.capabilities.tool.shell.background.formatting import (
-    _output_lines,
-    _output_tail,
-    _status_line,
-    _truncation_note,
+    format_output_lines,
+    format_output_tail,
+    format_status_line,
+    format_truncation_note,
+    format_unknown_handle_message,
 )
 from zrb.llm.capabilities.tool.shell.background.models import (  # noqa: F401
     BackgroundProcess,
     BackgroundProcessRow,
     FinishedBackgroundProcessRow,
-    format_ending_words,
     get_queued_message_wait,
     is_foreign_session,
     is_still_running,
@@ -43,17 +33,19 @@ from zrb.llm.capabilities.tool.shell.background.models import (  # noqa: F401
     remove_pid_file,
     stop_process,
 )
+from zrb.llm.capabilities.tool.shell.background.wake import wake_session, withdraw_wake
 from zrb.llm.capabilities.tool.shell.capture import StreamCapture
 from zrb.llm.capabilities.tool.shell.command.process import (
     can_track_stages,
     cleanup_temp_file,
     collect_pipe_statuses,
+    create_sandboxed_shell_argv,
     prepare_command,
+    start_process,
 )
 from zrb.llm.contracts.shared.agent_state import get_current_ui
 from zrb.llm.contracts.shared.ambient_state import get_current_chat_session_id
 from zrb.llm.contracts.shared.in_flight_work import register_in_flight_checker
-from zrb.llm.contracts.shared.input_source import BACKGROUND_INPUT
 from zrb.llm.contracts.shared.shell_cut import (
     WaitEnding,
     interrupted_notice,
@@ -62,17 +54,9 @@ from zrb.llm.contracts.shared.shell_cut import (
 )
 from zrb.util.string.name import get_random_name
 
-#: asyncio's default 64KB `StreamReader` limit makes `readline()` raise on a
-#: single long line (minified JS, one-line JSON logs), losing all output. The
-#: foreground `start_process` uses the same 8MB ceiling; `_read_pipe` turns the
-#: over-limit case into a visible truncation notice and keeps draining the
-#: stream, so the child is never left blocked on a full pipe.
-_PIPE_LIMIT = 8 * 1024 * 1024
 
-#: Bytes read per `read()` once a line has overrun `_PIPE_LIMIT`. `read(n)` is
-#: not subject to the line limit, so this is how the rest of the stream keeps
-#: moving while the capture's own budgets bound what is kept.
-_DRAIN_CHUNK_SIZE = 64 * 1024
+def get_shell_background_registry() -> _ShellBackgroundRegistry:
+    return _registry
 
 
 class _ShellBackgroundRegistry:
@@ -96,7 +80,6 @@ class _ShellBackgroundRegistry:
         dangerously_skip_sandbox: bool = False,
     ) -> str:
         resolved_shell, shell_flag = resolve_shell(shell)
-        effective_cwd = cwd or os.getcwd()
         # No PID discovery here: the process is a handle, not a command whose
         # children are being reported. The wrapper only records the stages of
         # the last pipeline, so an exit code of 0 does not hide a failed stage.
@@ -105,25 +88,13 @@ class _ShellBackgroundRegistry:
         )
         try:
             # Raises SandboxUnavailableError in fallback="deny" mode.
-            argv, sandbox_note = create_sandboxed_argv(
-                [
-                    resolved_shell,
-                    shell_flag,
-                    with_shell_prelude(resolved_shell, wrapped),
-                ],
-                get_effective_sandbox_policy(),
-                skip=dangerously_skip_sandbox,
+            argv, sandbox_note = create_sandboxed_shell_argv(
+                resolved_shell,
+                shell_flag,
+                with_shell_prelude(resolved_shell, wrapped),
+                dangerously_skip_sandbox,
             )
-            # Own process group; DEVNULL stdin prevents hangs on stdin reads.
-            proc = await asyncio.create_subprocess_exec(
-                *create_yielding_argv(argv),
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                stdin=asyncio.subprocess.DEVNULL,
-                cwd=effective_cwd,
-                start_new_session=True,
-                limit=_PIPE_LIMIT,
-            )
+            proc = await start_process(argv, cwd or os.getcwd())
         except BaseException:
             cleanup_temp_file(stage_file)
             raise
@@ -204,22 +175,15 @@ class _ShellBackgroundRegistry:
         interrupted, keeping the process as it is for the retry. *full* asks for
         everything the handle still retains rather than what is new.
         """
-        bp = self._procs.get(handle)
-        if bp is None or is_foreign_session(bp):
-            return _unknown_handle_message(handle)
+        bp = self._get_visible(handle)
+        if bp is None:
+            return format_unknown_handle_message(handle)
         if bp.returncode is None and wait > 0:
             capped = min(wait, CFG.LLM_BACKGROUND_WAIT_MAX)
-            bp.waiters += 1
-            try:
-                ending = await wait_for_ending(
-                    set(bp.tasks), capped, get_queued_message_wait(bp)
-                )
-            finally:
-                bp.waiters -= 1
+            ending = await self._wait_for_ending(bp, capped)
             # A process that exited as the cut or the message landed is
             # reported, not waited on: `poll` consumes the handle of a finished
-            # process. Anything else is news the user brought, and the notice
-            # names the call that picks the wait up again.
+            # process.
             if ending is not WaitEnding.EXITED and bp.returncode is None:
                 if ending is not WaitEnding.CEILING:
                     return (
@@ -233,19 +197,19 @@ class _ShellBackgroundRegistry:
         return self.poll(handle, full)
 
     def poll(self, handle: str, full: bool = False) -> str:
-        bp = self._procs.get(handle)
-        if bp is None or is_foreign_session(bp):
-            return _unknown_handle_message(handle)
+        bp = self._get_visible(handle)
+        if bp is None:
+            return format_unknown_handle_message(handle)
         # The exit is news once: the live context skips a process whose exit a
         # poll has already reported, so the same ending is not given twice.
         if bp.returncode is not None:
             bp.ending_seen = True
-        lines = [f"Process: {bp.description}", f"Status: {_status_line(bp)}"]
-        lines.extend(_output_lines(bp, full))
-        truncation_note = _truncation_note(bp.stdout_cap, bp.stderr_cap)
+        lines = [f"Process: {bp.description}", f"Status: {format_status_line(bp)}"]
+        lines.extend(format_output_lines(bp, full))
+        truncation_note = format_truncation_note(bp.stdout_cap, bp.stderr_cap)
         if truncation_note:
             lines.append(truncation_note)
-        lines.extend(self._ending_lines(handle, bp))
+        lines.extend(self._create_ending_lines(handle, bp))
         return "\n".join(lines)
 
     def summary(self, session_id: str | None = None) -> "list[BackgroundProcessRow]":
@@ -256,19 +220,16 @@ class _ShellBackgroundRegistry:
         owner — a live-context line must not name another chat's processes.
         """
         now = time.monotonic()
-        rows: "list[BackgroundProcessRow]" = []
-        for handle, bp in self._procs.items():
-            if session_id is not None and bp.owner_session_id != session_id:
-                continue
-            rows.append(
-                {
-                    "handle": handle,
-                    "description": bp.description,
-                    "returncode": bp.returncode,
-                    "seconds": max(now - bp.started_at, 0.0),
-                }
-            )
-        return rows
+        return [
+            {
+                "handle": handle,
+                "description": bp.description,
+                "returncode": bp.returncode,
+                "seconds": max(now - bp.started_at, 0.0),
+            }
+            for handle, bp in self._procs.items()
+            if _is_owned_by(bp, session_id)
+        ]
 
     def has_live_process(self, session_id: str | None = None) -> bool:
         """Whether a handle this session owns is still running.
@@ -277,12 +238,11 @@ class _ShellBackgroundRegistry:
         before it decides anything: a command still running is a result nobody
         has yet, not a turn that failed to produce one.
         """
-        for bp in self._procs.values():
-            if session_id is not None and bp.owner_session_id != session_id:
-                continue
-            if is_still_running(bp):
-                return True
-        return False
+        return any(
+            is_still_running(bp)
+            for bp in self._procs.values()
+            if _is_owned_by(bp, session_id)
+        )
 
     def announce_finished(
         self, session_id: str | None = None
@@ -303,14 +263,7 @@ class _ShellBackgroundRegistry:
         now = time.monotonic()
         rows: "list[FinishedBackgroundProcessRow]" = []
         for handle, bp in self._procs.items():
-            if (
-                bp.returncode is None
-                or is_still_running(bp)
-                or bp.ending_seen
-                or bp.ending_announced
-            ):
-                continue
-            if session_id is not None and bp.owner_session_id != session_id:
+            if not _is_unannounced_ending(bp) or not _is_owned_by(bp, session_id):
                 continue
             bp.ending_announced = True
             rows.append(
@@ -318,31 +271,27 @@ class _ShellBackgroundRegistry:
                     "handle": handle,
                     "returncode": bp.returncode,
                     "seconds": max(now - bp.started_at, 0.0),
-                    "output_tail": _output_tail(bp),
+                    "output_tail": format_output_tail(bp),
                 }
             )
         return rows
 
     async def kill(self, handle: str) -> str:
-        bp = self._procs.get(handle)
-        if bp is None or is_foreign_session(bp):
-            return _unknown_handle_message(handle)
+        bp = self._get_visible(handle)
+        if bp is None:
+            return format_unknown_handle_message(handle)
         if not is_still_running(bp):
             return (
                 f"Process '{handle}' has already exited (code {bp.process.returncode})."
             )
-        bp.stop_requested = True
-        await stop_process(bp)
+        await _stop_and_remove_pid_file(bp)
         self._procs.pop(handle, None)
-        remove_pid_file(bp.pid_file)
         return f"Killed process '{handle}'."
 
     async def cancel_all(self) -> None:
         """Kill and reap every background process, so none outlives the event loop."""
         for bp in list(self._procs.values()):
-            bp.stop_requested = True
-            await stop_process(bp)
-            remove_pid_file(bp.pid_file)
+            await _stop_and_remove_pid_file(bp)
         self._procs.clear()
 
     async def cancel_for_session(self, session_id: str) -> None:
@@ -353,10 +302,8 @@ class _ShellBackgroundRegistry:
         for handle, bp in list(self._procs.items()):
             if bp.owner_session_id != session_id:
                 continue
-            bp.stop_requested = True
-            await stop_process(bp)
+            await _stop_and_remove_pid_file(bp)
             self._procs.pop(handle, None)
-            remove_pid_file(bp.pid_file)
 
     def force_kill_all(self) -> None:
         """Synchronously SIGKILL any running background process.
@@ -365,15 +312,20 @@ class _ShellBackgroundRegistry:
         Never raises.
         """
         for bp in list(self._procs.values()):
-            if bp.process.returncode is not None:
-                remove_pid_file(bp.pid_file)
-                continue
-            try:
-                kill_pid(bp.process.pid, print_method=CFG.LOGGER.debug)
-            except Exception:  # noqa: BLE001 - atexit backstop, must never raise
-                pass
+            if bp.process.returncode is None:
+                try:
+                    kill_pid(bp.process.pid, print_method=CFG.LOGGER.debug)
+                except Exception:  # noqa: BLE001 - atexit backstop, must never raise
+                    pass
             remove_pid_file(bp.pid_file)
         self._procs.clear()
+
+    def _get_visible(self, handle: str) -> BackgroundProcess | None:
+        """The entry for *handle*, unless it is unknown or another session's."""
+        bp = self._procs.get(handle)
+        if bp is None or is_foreign_session(bp):
+            return None
+        return bp
 
     def _register(self, bp: BackgroundProcess) -> str:
         """Store *bp* under a new handle and start the tasks that feed and reap it.
@@ -388,6 +340,15 @@ class _ShellBackgroundRegistry:
             asyncio.ensure_future(self._wait_exit(handle, bp.process)),
         ]
         return handle
+
+    async def _wait_for_ending(self, bp: BackgroundProcess, seconds: float):
+        bp.waiters += 1
+        try:
+            return await wait_for_ending(
+                set(bp.tasks), seconds, get_queued_message_wait(bp)
+            )
+        finally:
+            bp.waiters -= 1
 
     def _arm_deadline(self, handle: str, bp: BackgroundProcess) -> None:
         seconds = CFG.LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS
@@ -411,10 +372,9 @@ class _ShellBackgroundRegistry:
         if bp is None or not is_still_running(bp):
             return
         bp.deadline = None
-        # Recorded here, before the stop reaches the process: on Windows the
-        # killed process's own exit wakes the session through `_wait_exit`,
-        # which would otherwise report a finish. On POSIX the same exit is the
-        # signal, so the sign alone happens to say the same thing.
+        # Recorded before the stop reaches the process: on Windows the killed
+        # process's own exit wakes the session through `_wait_exit`, which
+        # would otherwise report a finish.
         bp.deadline_stopped = True
         seconds = CFG.LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS
         bp.stderr_cap.feed(
@@ -432,64 +392,15 @@ class _ShellBackgroundRegistry:
         # `stop_process` cancels the wait task, so the exit code it would have
         # recorded is set here; a poll after the kill must not read "running".
         bp.returncode = bp.process.returncode
-        # Nobody asked for this stop: it is the end of the time the process was
-        # given, which the session should hear like any other ending.
         self._wake_session(handle, bp)
 
     async def _read_pipe(
         self, handle: str, stream: asyncio.StreamReader | None, name: str
     ) -> None:
         """Feed *stream* line by line into the handle's `name` capture."""
-        while stream and not stream.at_eof():
-            try:
-                line = await stream.readline()
-            except ValueError:
-                # A single line past `_PIPE_LIMIT`. `readline` has already
-                # discarded its first `_PIPE_LIMIT` bytes, and every later
-                # `readline` would raise again, so report it once and then keep
-                # reading in bounded chunks. A reader that stops here leaves
-                # the child writing into a full pipe: it never exits, and the
-                # exit `MonitorProcess(wait)` waits for never comes.
-                notice = (
-                    f"\n[{name} truncated: a single line exceeded the "
-                    f"{_PIPE_LIMIT}-byte pipe read limit; its first "
-                    f"{_PIPE_LIMIT} bytes were dropped, and the rest of the "
-                    "stream was still read]\n"
-                )
-                self._feed_text(handle, name, notice)
-                await self._drain_pipe(handle, name, stream)
-                return
-            if not line:
-                break
-            self._feed(handle, name, line)
-        if stream:
-            remaining = await stream.read()
-            if remaining:
-                self._feed(handle, name, remaining)
-
-    async def _drain_pipe(
-        self, handle: str, name: str, stream: asyncio.StreamReader
-    ) -> None:
-        """Read *stream* to EOF in bounded chunks after an over-limit line.
-
-        The capture's own retention and spill budgets bound what is kept; this
-        only has to keep the pipe moving until the child exits, so an over-limit
-        line costs the start of that line, not the process. A multibyte
-        character can straddle a chunk boundary, so the chunks are decoded
-        incrementally instead of one `decode()` each.
-        """
-        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-        while True:
-            chunk = await stream.read(_DRAIN_CHUNK_SIZE)
-            if not chunk:
-                tail = decoder.decode(b"", final=True)
-                if tail:
-                    self._feed_text(handle, name, tail)
-                return
-            self._feed_text(handle, name, decoder.decode(chunk))
-
-    def _feed(self, handle: str, name: str, data: bytes) -> None:
-        self._feed_text(handle, name, data.decode(errors="replace"))
+        await pipe_stream.read_stream(
+            stream, name, lambda text: self._feed_text(handle, name, text)
+        )
 
     def _feed_text(self, handle: str, name: str, text: str) -> None:
         bp = self._procs.get(handle)
@@ -504,64 +415,25 @@ class _ShellBackgroundRegistry:
         # until it ends, and the handle says "running" for a shell that is gone.
         rc = await wait_for_exit(proc)
         bp = self._procs.get(handle)
-        if bp is not None:
-            bp.returncode = rc
-            # The exit can be heard before the last of the output has been read.
-            # `poll` calls a process finished only once every task is done, and a
-            # wake-up that arrived earlier would send the model to a result that
-            # still says "poll once more" with nothing to announce the rest. So
-            # the session is told when the readers are done too.
-            readers = [t for t in bp.tasks if t is not asyncio.current_task()]
-            if readers:
-                await asyncio.wait(readers)
-            # The wrapper wrote the stages before it exited, and the file goes
-            # next: this is the only moment both are true.
-            bp.pipe_stages = collect_pipe_statuses(bp.pid_file)
-            self._wake_session(handle, bp)
-            remove_pid_file(bp.pid_file)
+        if bp is None:
+            return
+        bp.returncode = rc
+        # `poll` calls a process finished only once every task is done, and a
+        # wake-up that arrived before the last output was read would send the
+        # model to a result that still says "poll once more".
+        readers = [t for t in bp.tasks if t is not asyncio.current_task()]
+        if readers:
+            await asyncio.wait(readers)
+        # The wrapper wrote the stages before it exited, and the file goes
+        # next: this is the only moment both are true.
+        bp.pipe_stages = collect_pipe_statuses(bp.pid_file)
+        self._wake_session(handle, bp)
+        remove_pid_file(bp.pid_file)
 
     def _wake_session(self, handle: str, bp: BackgroundProcess) -> None:
-        """Tell the session that started *bp* that it ended, once.
+        wake_session(handle, bp, is_registered=self._procs.get(handle) is bp)
 
-        The process ending is the only moment its result exists, and a session
-        with nobody typing would otherwise not look until the next message. The
-        message goes through the UI's own queue: a running turn reads it at its
-        next model request, an idle session takes a turn of its own, and the
-        UI's limit on consecutive wake-ups applies to it like any other.
-
-        Skipped when the ending is already known to whoever would read it: the
-        stop was asked for, the handle was consumed by a poll, or a
-        `MonitorProcess(wait=...)` is blocked on it. It carries the handle and
-        the exit code and never the output, which can hold a token and is the
-        model's to read with `MonitorProcess`.
-        """
-        if not CFG.LLM_BACKGROUND_WAKE_ENABLED or bp.ui is None:
-            return
-        if bp.stop_requested or bp.waiters > 0 or self._procs.get(handle) is not bp:
-            return
-        if bp.wake_sent:
-            return
-        bp.wake_sent = True
-        # Named only when the caller wrote the description: without one it is the
-        # command line, which can carry a token, and this lands in the transcript.
-        named = (
-            f": {bp.description.replace(chr(10), ' ')[:80]}"
-            if bp.description_given and bp.description
-            else ""
-        )
-        message = (
-            f"[Background process {handle} {format_ending_words(bp)}{named}. "
-            f"MonitorProcess(handle='{handle}') reads its output.]"
-        )
-        try:
-            bp.ui.input.submit_message(message, BACKGROUND_INPUT)
-            bp.wake_message = message
-        except (RuntimeError, OSError) as e:
-            # A UI that is closing or a loop that is gone: the exit is still in
-            # the next turn's live context, so this costs the nudge, not the result.
-            CFG.LOGGER.debug(f"Could not wake the session for {handle}: {e}")
-
-    def _ending_lines(self, handle: str, bp: "BackgroundProcess") -> list[str]:
+    def _create_ending_lines(self, handle: str, bp: "BackgroundProcess") -> list[str]:
         """The last rows of a finished process, and the handle it retires.
 
         A handle whose output is still arriving is not consumed: the last read
@@ -574,48 +446,36 @@ class _ShellBackgroundRegistry:
                 "The process has finished; output is still being "
                 "collected — poll once more for the final output."
             ]
-        self._withdraw_wake(bp)
+        withdraw_wake(bp)
         release_process(bp)
         self._procs.pop(handle, None)
         return ["The handle has been consumed — the process has finished."]
 
-    def _withdraw_wake(self, bp: BackgroundProcess) -> None:
-        """Take back the wake-up *bp* queued, if it is still waiting.
 
-        Consuming the handle is the model reading the ending, so a wake-up still
-        in the queue would start a turn about something already handled, and
-        point it at a handle that no longer exists. One already delivered is
-        beyond recall and is left alone.
-        """
-        if not bp.wake_message or bp.ui is None:
-            return
-        message, bp.wake_message = bp.wake_message, ""
-        try:
-            bp.ui.input.withdraw_message(message, BACKGROUND_INPUT)
-        except (RuntimeError, OSError) as e:
-            CFG.LOGGER.debug(f"Could not withdraw a wake-up: {e}")
+def _is_owned_by(bp: BackgroundProcess, session_id: str | None) -> bool:
+    return session_id is None or bp.owner_session_id == session_id
+
+
+def _is_unannounced_ending(bp: BackgroundProcess) -> bool:
+    return (
+        bp.returncode is not None
+        and not is_still_running(bp)
+        and not bp.ending_seen
+        and not bp.ending_announced
+    )
+
+
+async def _stop_and_remove_pid_file(bp: BackgroundProcess) -> None:
+    bp.stop_requested = True
+    await stop_process(bp)
+    remove_pid_file(bp.pid_file)
 
 
 _registry = _ShellBackgroundRegistry()
 atexit.register(_registry.force_kill_all)
-
-
-def get_shell_background_registry() -> _ShellBackgroundRegistry:
-    return _registry
-
-
 register_in_flight_checker(
     "shell_background",
     lambda: get_shell_background_registry().has_live_process(
         get_current_chat_session_id()
     ),
 )
-
-
-def _unknown_handle_message(handle: str) -> str:
-    return (
-        f"Unknown handle '{handle}'. "
-        "[SYSTEM SUGGESTION]: start a process with Shell "
-        "(background=True); a finished handle is consumed by the poll "
-        "that reports its exit."
-    )

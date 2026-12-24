@@ -2,7 +2,7 @@
 
 import asyncio
 import os
-from typing import Annotated
+from typing import Annotated, NamedTuple
 
 from pydantic import Field
 
@@ -17,6 +17,7 @@ from zrb.llm.capabilities.sandbox.os_sandbox import (
 )
 from zrb.llm.capabilities.tool.file.observation import record_named_temp_paths
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
+from zrb.llm.capabilities.tool.shell.capture import StreamCapture
 from zrb.llm.capabilities.tool.shell.command.output import (
     create_live_shell_output_pusher,
     create_stream_captures,
@@ -145,43 +146,77 @@ async def run_shell_command(
         return await start_background_shell(
             command, cwd, description, shell, dangerously_skip_sandbox
         )
-    if max_chars < 0:
-        max_chars = CFG.LLM_MAX_OUTPUT_CHARS
-    resolved_shell, shell_flag = resolve_shell(shell)
-    private_pid_namespace = has_private_pid_namespace(
-        get_effective_sandbox_policy(), skip=dangerously_skip_sandbox
-    )
-    use_pid_tracking = can_track_pids(shell_flag, private_pid_namespace)
-
-    wrapper_command, temp_pid_file = prepare_command(
-        command, use_pid_tracking, resolved_shell, can_track_stages(shell_flag)
-    )
-    wrapper_command = with_shell_prelude(resolved_shell, wrapper_command)
-
     try:
-        argv, sandbox_note = create_sandboxed_shell_argv(
-            resolved_shell,
-            shell_flag,
-            wrapper_command,
-            dangerously_skip_sandbox,
-        )
+        launch = _create_foreground_launch(command, shell, dangerously_skip_sandbox)
     except SandboxUnavailableError as e:
-        cleanup_temp_file(temp_pid_file)
         return (
             f"{format_sandbox_denied_message(e)} Use the in-process file tools "
             "instead, or ask the user to adjust the sandbox configuration."
         )
-
     return await _run_foreground_command(
         command=command,
         cwd=cwd,
-        argv=argv,
-        sandbox_note=sandbox_note,
-        max_chars=max_chars,
+        argv=launch.argv,
+        sandbox_note=launch.sandbox_note,
+        max_chars=CFG.LLM_MAX_OUTPUT_CHARS if max_chars < 0 else max_chars,
         timeout=timeout,
-        allow_adopt=not private_pid_namespace,
-        temp_pid_file=temp_pid_file,
+        allow_adopt=not launch.private_pid_namespace,
+        temp_pid_file=launch.temp_pid_file,
     )
+
+
+class _ForegroundLaunch(NamedTuple):
+    argv: list[str]
+    sandbox_note: str | None
+    temp_pid_file: str | None
+    private_pid_namespace: bool
+
+
+class _ProcessRun(NamedTuple):
+    moved: str
+    handle: str | None
+    drain_notice: str | None
+    stdout_cap: StreamCapture
+    stderr_cap: StreamCapture
+
+
+def _resolve_shell_cwd(cwd: str) -> str:
+    """The directory a command runs in: the active worktree when none is named.
+
+    A worktree entered with `EnterWorktree` is where the turn's work happens, so
+    a shell that started in the parent checkout would edit the files the
+    worktree was opened to leave alone.
+    """
+    if cwd:
+        return resolve_worktree_path(cwd)
+    return get_active_worktree() or os.getcwd()
+
+
+def _create_foreground_launch(
+    command: str, shell: str, dangerously_skip_sandbox: bool
+) -> _ForegroundLaunch:
+    """The sandboxed argv for *command*; raises `SandboxUnavailableError` on deny."""
+    resolved_shell, shell_flag = resolve_shell(shell)
+    private_pid_namespace = has_private_pid_namespace(
+        get_effective_sandbox_policy(), skip=dangerously_skip_sandbox
+    )
+    wrapper_command, temp_pid_file = prepare_command(
+        command,
+        can_track_pids(shell_flag, private_pid_namespace),
+        resolved_shell,
+        can_track_stages(shell_flag),
+    )
+    try:
+        argv, sandbox_note = create_sandboxed_shell_argv(
+            resolved_shell,
+            shell_flag,
+            with_shell_prelude(resolved_shell, wrapper_command),
+            dangerously_skip_sandbox,
+        )
+    except SandboxUnavailableError:
+        cleanup_temp_file(temp_pid_file)
+        raise
+    return _ForegroundLaunch(argv, sandbox_note, temp_pid_file, private_pid_namespace)
 
 
 async def _run_foreground_command(
@@ -199,59 +234,29 @@ async def _run_foreground_command(
     handle: "str | None" = None
     try:
         process = await start_process(argv, cwd)
-        if process.stdout is None or process.stderr is None:
-            raise RuntimeError(
-                "the shell process started without the pipes its output is read from"
-            )
-
-        ui = get_current_ui()
-        live_ui = get_live_shell_ui(ui)
-        stdout_cap, stderr_cap = create_stream_captures(max_chars, live_ui is not None)
-        output_key = f"shell-{id(stdout_cap)}"
-        on_chunk = (
-            create_live_shell_output_pusher(live_ui, output_key, stdout_cap, stderr_cap)
-            if live_ui is not None
-            else None
+        run = await _wait_for_process(
+            process, command, max_chars, timeout, allow_adopt, temp_pid_file
         )
-
-        moved = ""
-        drain_notices: list[str] = []
-        try:
-            moved, handle = await wait_for_exit_or_adopt(
-                process,
-                command,
-                stdout_cap,
-                stderr_cap,
-                on_chunk,
-                timeout,
-                drain_notices,
-                allow_adopt=allow_adopt,
-                temp_pid_file=temp_pid_file,
-            )
-        finally:
-            if live_ui is not None:
-                finish_shell_output(live_ui, output_key, stdout_cap, stderr_cap)
-
+        handle = run.handle
         pipe_stages = collect_pipe_statuses(temp_pid_file)
         bg_pids = collect_background_pids(
             temp_pid_file, process.pid, delete=handle is None
         )
-
         result = format_output(
             command,
             cwd,
-            stdout_cap,
-            stderr_cap,
+            run.stdout_cap,
+            run.stderr_cap,
             process.returncode,
             bg_pids,
-            moved,
+            run.moved,
             timeout,
-            drain_notices[0] if drain_notices else None,
+            run.drain_notice,
             handle,
             background_available=allow_adopt,
             pipe_stages=pipe_stages,
         )
-        return present_result(result, sandbox_note, handle, timeout, moved)
+        return present_result(result, sandbox_note, handle, timeout, run.moved)
     except asyncio.CancelledError:
         cleanup_temp_file(temp_pid_file)
         try:
@@ -272,16 +277,41 @@ async def _run_foreground_command(
             close_transport_if_started(process)
 
 
-def _resolve_shell_cwd(cwd: str) -> str:
-    """The directory a command runs in: the active worktree when none is named.
-
-    A worktree entered with `EnterWorktree` is where the turn's work happens, so
-    a shell that started in the parent checkout would edit the files the
-    worktree was opened to leave alone.
-    """
-    if cwd:
-        return resolve_worktree_path(cwd)
-    return get_active_worktree() or os.getcwd()
+async def _wait_for_process(
+    process: asyncio.subprocess.Process,
+    command: str,
+    max_chars: int,
+    timeout: int,
+    allow_adopt: bool,
+    temp_pid_file: "str | None",
+) -> _ProcessRun:
+    """Wait for *process* while its output is captured and shown live."""
+    live_ui = get_live_shell_ui(get_current_ui())
+    stdout_cap, stderr_cap = create_stream_captures(max_chars, live_ui is not None)
+    output_key = f"shell-{id(stdout_cap)}"
+    on_chunk = (
+        create_live_shell_output_pusher(live_ui, output_key, stdout_cap, stderr_cap)
+        if live_ui is not None
+        else None
+    )
+    drain_notices: list[str] = []
+    try:
+        moved, handle = await wait_for_exit_or_adopt(
+            process,
+            command,
+            stdout_cap,
+            stderr_cap,
+            on_chunk,
+            timeout,
+            drain_notices,
+            allow_adopt=allow_adopt,
+            temp_pid_file=temp_pid_file,
+        )
+    finally:
+        if live_ui is not None:
+            finish_shell_output(live_ui, output_key, stdout_cap, stderr_cap)
+    drain_notice = drain_notices[0] if drain_notices else None
+    return _ProcessRun(moved, handle, drain_notice, stdout_cap, stderr_cap)
 
 
 run_shell_command.__name__ = "Shell"
