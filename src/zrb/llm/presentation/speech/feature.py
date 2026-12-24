@@ -2,16 +2,13 @@
 
 Everything is spoken by one background thread per session, in order, so a hook
 only queues text and returns. Of a speech-enabled reply, the `spoken` field is
-read in full; a legacy `<spoken>` block is still read on replay. Either is read
-in full.
+read in full; a legacy `<spoken>` block is still read on replay.
 """
 
 from __future__ import annotations
 
 import logging
 import time
-import weakref
-from collections.abc import AsyncIterator, Callable
 from typing import TYPE_CHECKING, Any
 
 from zrb.config.config import CFG
@@ -27,10 +24,9 @@ from zrb.llm.contracts.shared.feature_config import (
 )
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 from zrb.llm.contracts.util.spoken import split_spoken
-from zrb.llm.orchestration.custom_command.action_command import ActionCommand
 from zrb.llm.presentation.speech.chunker import SpeechChunker
 from zrb.llm.presentation.speech.config import SpeechConfig
-from zrb.llm.presentation.speech.narration import (  # noqa: F401
+from zrb.llm.presentation.speech.narration import (
     describe_tool_call,
     is_answered_since,
 )
@@ -41,17 +37,17 @@ from zrb.llm.presentation.speech.repair import (
     SpeechRepairError,
     repair_for_speech,
 )
+from zrb.llm.presentation.speech.reply_notice import ReplyNotice
+from zrb.llm.presentation.speech.session_hooks import HookBinding, SessionHooks
+from zrb.llm.presentation.speech.session_registry import SessionRegistry
+from zrb.llm.presentation.speech.session_wiring import (
+    create_registrations,
+    create_speech_commands,
+    create_structured_reply_getter,
+)
 from zrb.llm.presentation.speech.streamed_reply import StreamedReply
-from zrb.llm.presentation.speech.text import (
-    clean_for_speech,
-    needs_spoken_block,
-    without_blockquotes,
-)
-from zrb.llm.presentation.speech.volume import (
-    format_volume_reply,
-    parse_volume_delta,
-    parse_volume_level,
-)
+from zrb.llm.presentation.speech.text import clean_for_speech, without_blockquotes
+from zrb.llm.presentation.speech.volume import apply_volume_argument
 
 if TYPE_CHECKING:
     from zrb.llm.capabilities.hook.manager import HookManager
@@ -65,24 +61,9 @@ logger = logging.getLogger(__name__)
 _QUESTION_NOTIFICATIONS = ("elicitation_dialog",)
 # The names the `LLM_HOOKS` allowlist knows speech's hooks by.
 _HOOK_NAMES = ("handle_stop", "handle_permission_request", "handle_notification")
-# What the model is told the turn after it gave the ear no line. It states the
-# omission and the rule, and nothing about what was heard: a reply can be
-# repaired, cut by a barge-in or muted between being written and being
-# listened to, and a notice that names a delivery would be wrong in some of those.
-_MISSED_LINE_NOTICE = (
-    "Your last reply did not end with a line for the ear. While speech is on, "
-    "the answer is the `final_result` call: write the line they hear in "
-    "`spoken`, and keep the detail in `body`."
-)
-# What the model is told when the turn asked for the output call and the reply
-# came back as text. The fields may be there, written out where nothing reads
-# them, so the notice names the call and its two parameters: a model told only
-# about a missing `spoken` writes one into the same text again.
-_UNSENT_RESULT_NOTICE = (
-    "Your last reply answered in text where this turn asked for the "
-    "`final_result` call. Call the tool: `spoken` is the line they hear, and "
-    "`body` is the detail."
-)
+# Every live `SpeechSession` by the chat session it speaks for, so dictation can
+# silence the right one when the user talks over it.
+_speech_sessions: "SessionRegistry[SpeechSession]" = SessionRegistry()
 
 
 def enable_speech(
@@ -96,65 +77,18 @@ def enable_speech(
     Speech rides on the hook subsystem, so the `HOOKS_ENABLED` setting off
     silences it; a warning says so at session start.
     """
-
     sessions = replace_feature_sessions(
         task,
         "speech",
         lambda: SpeechSession((config or SpeechConfig()).resolve()),
         lambda session: session.close(),
     )
-
-    # Read when the agent is built, not when speech is enabled: the built-in
-    # chat registers speech during import, and the session may be switched on
-    # or off later. Speech on means the three-field answer; a delegated task
-    # has no getter, so its answer stays text.
-    def is_structured_speech_reply_enabled() -> bool:
-        session = sessions.get()
-        return bool(
-            CFG.HOOKS_ENABLED and session.speaker.is_enabled and session.has_reply_event
-        )
-
-    setattr(
-        task,
-        STRUCTURED_REPLY_GETTER,
-        is_structured_speech_reply_enabled,
-    )
-
-    def register_hooks(manager: "HookManager") -> None:
-        sessions.get().register_hooks(manager)
-
-    def create_commands() -> "list[AnyCustomCommand]":
-        return sessions.get().create_commands()
-
-    def observe_stream(event: Any) -> None:
-        sessions.get().handle_stream_event(event)
-
-    async def warm_up() -> AsyncIterator[None]:
-        # Run as a trigger: triggers start after the UI captures output, and
-        # loading a voice prints.
-        sessions.get().warm_up()
-        return
-        yield
-
-    registrations: list[tuple[str, Any]] = [
-        ("append_hook_factory", register_hooks),
-        ("append_stream_observer", observe_stream),
-    ]
-    # Only `LLMChatTask` takes custom commands and triggers; `LLMTask` has none.
-    if callable(getattr(task, "append_custom_command", None)):
-        registrations.append(("append_custom_command", create_commands))
-    if callable(getattr(task, "append_trigger", None)):
-        registrations.append(("append_trigger", warm_up))
-    replace_registration(task, "speech", registrations)
+    setattr(task, STRUCTURED_REPLY_GETTER, create_structured_reply_getter(sessions))
+    replace_registration(task, "speech", create_registrations(task, sessions))
     # Keyed by name, so enabling speech again replaces it.
     task.prompt_manager.add_live_context(
         "speech", lambda ctx: sessions.get().create_live_context()
     )
-
-
-# Every live `SpeechSession`, by the chat session it speaks for, so dictation
-# can silence the right one when the user talks over it.
-_speech_sessions: "dict[str, weakref.WeakSet[SpeechSession]]" = {}
 
 
 def pause_speech(session_key: str | None = None) -> None:
@@ -163,19 +97,19 @@ def pause_speech(session_key: str | None = None) -> None:
     carries on, `interrupt_speech` drops it. A sentence that cannot pause
     (a player program plays it) is stopped, and the rest held as usual, so
     `resume_speech` carries on with the next sentence."""
-    _for_each_session(session_key, lambda session: session.speaker.pause())
+    _speech_sessions.for_each(session_key, lambda session: session.speaker.pause())
 
 
 def resume_speech(session_key: str | None = None) -> None:
     """Carry on after `pause_speech`: what was heard was not the user."""
-    _for_each_session(session_key, lambda session: session.speaker.resume())
+    _speech_sessions.for_each(session_key, lambda session: session.speaker.resume())
 
 
 def interrupt_speech(session_key: str | None = None) -> None:
     """Stop what the chat session *session_key* (default: the one asking) is
     saying and drop what it has queued, for a user who started talking over
     it. Speech after this is spoken as usual."""
-    _for_each_session(session_key, lambda session: session.interrupt())
+    _speech_sessions.for_each(session_key, lambda session: session.interrupt())
 
 
 class SpeechSession:
@@ -187,24 +121,15 @@ class SpeechSession:
         # A task given a `hook_manager` shares it between sessions; each
         # session's hooks then see every session's events.
         self._session_key = current_session_key()
-        _speech_sessions.setdefault(self._session_key, weakref.WeakSet()).add(self)
-        # The bound methods handed to each manager, so they can be taken back
-        # out: `remove_hook` matches on identity, and a bound method is a new
-        # object on every attribute read.
-        self._hooks: (
-            "weakref.WeakKeyDictionary[HookManager, list[tuple[Any, list[HookEvent]]]]"
-        ) = weakref.WeakKeyDictionary()
+        _speech_sessions.add(self._session_key, self)
+        self._hooks = SessionHooks()
         self.speaker = Speaker(config)
         self.speaker.is_enabled = bool(config.enabled)
         self._clock = SpeechClock()
         # Bumped whenever what is pending stops mattering: an interrupt, or a
         # newer reply than a repair still being waited for.
         self._generation = 0
-        # The notice the last reply earned, empty when it left the ear a line.
-        self._missed_notice = ""
-        # The same, before the notice's switch is consulted: the repair has its
-        # own, so one being off must not reach the other.
-        self._wanting_block = False
+        self._notice = ReplyNotice(bool(config.block_notice_enabled))
         # One repair at a time: a repair that outlived its deadline keeps its
         # thread until the model answers, and a second beside it is how one
         # stuck provider fills the executor everything else shares.
@@ -219,70 +144,25 @@ class SpeechSession:
             silent_tools=config.progress_silent_tools,
             phrases=config.progress_phrases,
         )
-        if not CFG.HOOKS_ENABLED:
-            logger.warning(
-                "Speech is delivered by the hook subsystem, which is off "
-                f"({CFG.ENV_PREFIX}_HOOKS_ENABLED), so nothing will be spoken."
-            )
-        hidden = set(_HOOK_NAMES) - set(CFG.LLM_HOOKS or _HOOK_NAMES)
-        if hidden:
-            logger.warning(
-                f"The {CFG.ENV_PREFIX}_LLM_HOOKS allowlist leaves out speech's hooks "
-                f"({', '.join(sorted(hidden))}), so those events are not spoken."
-            )
+        _warn_of_silenced_speech()
 
     def register_hooks(self, manager: "HookManager") -> None:
         """Add this session's hooks to *manager*, taking out any it added to
-        that manager before.
-
-        A task holding one `HookManager` across runs has every factory
-        re-applied on each run, so registering has to be idempotent or the
-        second run would speak every reply twice.
-        """
-        self.unregister_hooks(manager)
-        hooks: list[tuple[Any, list[HookEvent]]] = []
-        if "reply" in self._events or "progress" in self._events:
-            # A `progress`-only session needs this hook too: it is where a
-            # turn's still-queued progress lines are invalidated, and a session
-            # can narrate tool calls without ever speaking the reply.
-            hooks.append((self.handle_stop, [HookEvent.STOP]))
-        if "approval" in self._events:
-            hooks.append(
-                (self.handle_permission_request, [HookEvent.PERMISSION_REQUEST])
-            )
-        if "question" in self._events:
-            hooks.append((self.handle_notification, [HookEvent.NOTIFICATION]))
-        for hook, events in hooks:
-            # The Stop hook goes ahead of the rest. It only queues a line and returns, while
-            # what can follow it is a judge: the finish-nudge reads the turn with a
-            # fresh-context model call and answers late, after the reply is already on
-            # screen. At equal priority the list is the run order, so the ear waits for
-            # nothing on that account -- it says the answer the screen is showing. A Stop
-            # hook that blocks the turn is answered by the continuation, which queues
-            # behind this line exactly as it prints below the one on screen.
-            if HookEvent.STOP in events:
-                manager.add_hook(hook, events=events, index=0)
-            else:
-                manager.add_hook(hook, events=events)
-        self._hooks[manager] = hooks
+        that manager before: a task holding one `HookManager` across runs has
+        every factory re-applied on each run."""
+        self._hooks.replace(manager, self._create_hook_bindings())
 
     def unregister_hooks(self, manager: "HookManager") -> None:
         """Take this session's hooks back out of *manager*."""
-        for hook, _ in self._hooks.pop(manager, []):
-            manager.remove_hook(hook)
+        self._hooks.remove(manager)
 
     def close(self) -> None:
         """Take the hooks back out and stop the speaker. A repair still being
         waited for is dropped when it answers."""
         self._generation += 1
-        for manager in list(self._hooks):
-            self.unregister_hooks(manager)
+        self._hooks.remove_all()
         self.speaker.close()
-        sessions = _speech_sessions.get(self._session_key)
-        if sessions is not None:
-            sessions.discard(self)
-            if not sessions:
-                _speech_sessions.pop(self._session_key, None)
+        _speech_sessions.discard(self._session_key, self)
 
     def interrupt(self) -> None:
         """Stop speaking now and say nothing more of the response being
@@ -292,30 +172,7 @@ class SpeechSession:
         self.streamed_reply.mute_response()
 
     def create_commands(self) -> "list[AnyCustomCommand]":
-        commands: "list[AnyCustomCommand]" = [
-            ActionCommand(
-                command,
-                self.toggle,
-                description="Switch speech on or off",
-                can_run_while_thinking=True,
-            )
-            for command in self._config.commands or []
-        ]
-        commands.extend(
-            ActionCommand(
-                command,
-                self.change_volume,
-                args=["level"],
-                description=(
-                    "Change the voice's volume: `15` sets it to fifteen percent, "
-                    "+++ raises three steps, -- lowers two, and no argument "
-                    "reports the level"
-                ),
-                can_run_while_thinking=True,
-            )
-            for command in CFG.LLM_UI_COMMAND_VOLUME
-        )
-        return commands
+        return create_speech_commands(self._config, self.toggle, self.change_volume)
 
     def change_volume(self, kwargs: dict[str, str], ui: "BaseUI | None") -> str:
         """Set the volume to the level a number names, move it by the number of
@@ -325,31 +182,19 @@ class SpeechSession:
         percentage point; a level is held inside 0-200%. Silence is a level like
         any other, so `-` at 0 stays there rather than wrapping.
         """
-        argument = (kwargs.get("level") or "").strip()
-        level = parse_volume_level(argument)
-        delta = parse_volume_delta(argument)
-        if argument and level is None and delta is None:
-            return (
-                "  Give a level as a number (`15` for fifteen percent), or a run "
-                "of + or -: `+++` raises three steps, `--` lowers two"
-            )
-        if level is not None:
-            self.speaker.set_volume(level)
-        elif delta is not None:
-            self.speaker.set_volume(self.speaker.volume + delta)
-        return format_volume_reply(self.speaker)
+        return apply_volume_argument(self.speaker, (kwargs.get("level") or "").strip())
 
     def toggle(self, kwargs: dict[str, str], ui: "BaseUI | None") -> str:
         self.speaker.is_enabled = not self.speaker.is_enabled
-        if not self.speaker.is_enabled:
+        if self.speaker.is_enabled:
+            self.speaker.restart_backends()
+        else:
             self._generation += 1
             self.speaker.clear()
             self.streamed_reply.reset()
             # Nothing more is heard until speech comes back, so a reply that
             # already missed its block is not the next turn's business.
-            self._missed_notice = ""
-        else:
-            self.speaker.restart_backends()
+            self._notice.clear()
         return f"🔊 Speech {'on' if self.speaker.is_enabled else 'off'}"
 
     def create_live_context(self) -> str:
@@ -358,17 +203,18 @@ class SpeechSession:
 
         While speech is on the reply is the three-field answer — `spoken`,
         `body`, `emotion` — so there is no marker for the model to forget. The
-        notice below belongs to a Stop that arrives with no such fields: a
-        plain text turn, or a prose reply the run could not cut a line from. It
-        speaks in their terms because that is the shape the next answer takes.
-        A structured reply whose `spoken` was empty is logged and counted
-        instead, since silence and a forgotten line read the same from here."""
-        if self.speaker.is_enabled and CFG.HOOKS_ENABLED and "reply" in self._events:
-            context = get_prompt("speech_structured")
-            if self._missed_notice:
-                return context + "\n\n" + self._missed_notice
-            return context
-        return ""
+        notice belongs to a Stop that arrives with no such fields: a plain text
+        turn, or a prose reply the run could not cut a line from. A structured
+        reply whose `spoken` was empty is logged instead, since silence and a
+        forgotten line read the same from here."""
+        if not (
+            self.speaker.is_enabled and CFG.HOOKS_ENABLED and "reply" in self._events
+        ):
+            return ""
+        context = get_prompt("speech_structured")
+        if self._notice.text:
+            return context + "\n\n" + self._notice.text
+        return context
 
     def handle_stream_event(self, event: Any) -> None:
         """Speak the reply's sentences as they stream, when ``stream`` is on,
@@ -401,15 +247,7 @@ class SpeechSession:
         event_data = context.event_data if isinstance(context.event_data, dict) else {}
         if not self._is_own_session() or event_data.get("nested_run"):
             return HookResult(success=True)
-        self.progress.reset()
-        # This turn's reply replaces the last one, whether or not it has
-        # anything to say: a note left over from an older turn would be about a
-        # reply that is no longer the last one.
-        self._missed_notice = ""
-        self._wanting_block = False
-        # A repair still being waited for belongs to an earlier turn, whatever
-        # this one goes on to say; this is the generation it is measured against.
-        self._generation += 1
+        self._begin_turn()
         if event_data.get("reason"):
             self._handle_cancelled_stop()
             return HookResult(success=True)
@@ -446,10 +284,9 @@ class SpeechSession:
             and context.notification_type in _QUESTION_NOTIFICATIONS
         ):
             question = clean_for_speech(context.message or "")
-            # The prompt appears after this hook, so `asked_at` has to be taken
-            # now: the UI dates the request it asks next, and either way of
-            # answering it — a highlighted option or a typed one — resolves the
-            # same future, which is what this watches.
+            # The prompt appears after this hook, so the staleness check dates
+            # the request now: the UI dates the one it asks next, and either
+            # way of answering it resolves the same future.
             self._say(
                 question or self._config.question_message or "",
                 is_stale=is_answered_since(get_session_ui(), time.monotonic()),
@@ -469,91 +306,49 @@ class SpeechSession:
     def say_reply(self, reply: str) -> None:
         """Speak *reply*'s `<spoken>` block, or all of it when it opens none.
 
-        Cleaned and in full: nothing shortens a reply for the ear. The block is
-        the line the listener was meant to hear, and a reply that opened none is
-        what `_say_repaired` is for — or, when that fails, this whole read."""
+        Cleaned and in full: nothing shortens a reply for the ear. A reply that
+        opened no block is what `_say_repaired` is for, or, when that fails,
+        this whole read."""
         self._generation += 1
         spoken, _shown = split_spoken(reply)
         if spoken is not None and not spoken.strip():
-            # A block with nothing in it: the model said nothing is to be read
-            # aloud, which is not the same as saying nothing about what is.
+            # The model said nothing is to be read aloud, which is not the same
+            # as saying nothing about what is.
             return
         text = clean_for_speech(
             without_blockquotes(reply) if spoken is None else spoken
         )
         self._say(text, voice=self._get_voice(get_current_reply_emotion()))
 
+    def _create_hook_bindings(self) -> list[HookBinding]:
+        bindings: list[HookBinding] = []
+        # A `progress`-only session needs the Stop hook too: it is where a
+        # turn's still-queued progress lines are invalidated.
+        if "reply" in self._events or "progress" in self._events:
+            bindings.append((self.handle_stop, [HookEvent.STOP]))
+        if "approval" in self._events:
+            bindings.append(
+                (self.handle_permission_request, [HookEvent.PERMISSION_REQUEST])
+            )
+        if "question" in self._events:
+            bindings.append((self.handle_notification, [HookEvent.NOTIFICATION]))
+        return bindings
+
+    def _is_own_session(self) -> bool:
+        return current_session_key() == self._session_key
+
+    def _begin_turn(self) -> None:
+        self.progress.reset()
+        # This turn's reply replaces the last one, whether or not it has
+        # anything to say, and a repair still being waited for belongs to an
+        # earlier turn: the generation is what it is measured against.
+        self._notice.reset()
+        self._generation += 1
+
     def _handle_cancelled_stop(self) -> None:
         if "reply" in self._events:
             self.streamed_reply.reset()
         self.speaker.interrupt()
-
-    async def _speak_unstructured_reply(
-        self, reply: str | None, event_data: dict
-    ) -> None:
-        if reply and self.speaker.is_enabled:
-            self._note_reply(reply)
-            self._note_body_cut_line(event_data)
-        if self.is_streaming_reply:
-            self.streamed_reply.flush()
-            has_claimed_turn = self.streamed_reply.has_claimed_turn
-            self.streamed_reply.reset()
-            if has_claimed_turn:
-                return
-        if reply:
-            if self._wanting_block:
-                await self._say_repaired(reply)
-            else:
-                self.say_reply(reply)
-
-    def _say(self, text: str, is_stale: IsStale = None, voice: str = "") -> None:
-        # Through `self.speaker` at call time, so a speaker replaced later is
-        # the one that speaks.
-        self._clock.mark()
-        self.speaker.say(text, is_stale=is_stale, voice=voice)
-
-    def _say_progress(self, text: str, is_stale: IsStale) -> None:
-        """Queue a tool call's narration, to be heard to its end.
-
-        A line whose tool finishes while it is being said is not cut: the tool
-        finishing says nothing about the line, and a sentence chopped in the
-        middle is worse than one heard a second late. One that has not started
-        yet is still dropped — the speaker checks before it plays — so a queue
-        never catches up on narration that no longer matters.
-        """
-        self._clock.mark()
-        self.speaker.say(text, is_stale=is_stale, cut_when_stale=False)
-
-    def _say_reply_part(self, text: str) -> None:
-        self._say(text, voice=self._get_voice(get_current_reply_emotion()))
-
-    def _say_structured(self, spoken: str, emotion: str) -> None:
-        """Speak the structured reply's own line, in the tone it named, a
-        sentence at a time: the voice starts on the first sentence, and the
-        avatar's caption steps with it instead of holding the whole line."""
-        text = clean_for_speech(spoken)
-        if not text:
-            return
-        self._say_sentences(
-            text, voice=self._get_voice(emotion or get_current_reply_emotion())
-        )
-
-    def _say_sentences(self, text: str, voice: str = "") -> None:
-        """Say *text* one sentence at a time, cleaned by the chunker.
-
-        Each queued line is one clip: it is made whole before its first word is
-        heard, and captioned whole. Cut where the reply's own stream would cut
-        it — the same length limit — so a reply written as a field sounds the way
-        one written as prose does.
-        """
-        max_chars = self._config.chunk_max_chars
-        chunker = (
-            SpeechChunker() if max_chars is None else SpeechChunker(max_chars=max_chars)
-        )
-        chunks = [*chunker.feed(text), *chunker.flush()]
-        logger.debug(f"Speech queued: {len(chunks)} clip(s), {len(text)} characters")
-        for chunk in chunks:
-            self._say(chunk, voice=voice)
 
     def _speak_structured_reply(
         self, event_data: dict, shown_reply: str | None = None
@@ -567,27 +362,28 @@ class SpeechSession:
             # the payload was built before the toggle, so read the live state.
             return HookResult(success=True)
         if not spoken.strip():
-            # Silence the model asked for and a line it forgot look the same
-            # from here, and one that is never written down cannot be counted:
-            # this is the denominator the ADR's miss rate needs.
-            shown = (
-                shown_reply
-                if shown_reply is not None
-                else str(event_data.get("output") or "")
-            )
-            logger.info(
-                "The reply named no line for the ear: "
-                f"{len(shown)} characters are shown and nothing is said."
-            )
+            self._log_unspoken_reply(event_data, shown_reply)
         if event_data.get("spoken_from_body") and self._has_streamed_reply_been_said():
-            # A prose answer, and the stream has already claimed the turn: the
-            # user talked over it, so it is not read now either. Its `spoken` is
-            # that answer's opening, cut down to a line.
+            # A prose answer the stream has already claimed: the user talked
+            # over it, so it is not read now either.
             return HookResult(success=True)
         if self.is_streaming_reply:
             self.streamed_reply.reset()
         self._say_structured(spoken, str(event_data.get("emotion") or ""))
         return HookResult(success=True)
+
+    def _log_unspoken_reply(self, event_data: dict, shown_reply: str | None) -> None:
+        # Silence the model asked for and a line it forgot look the same from
+        # here; writing it down is what lets the miss rate be counted.
+        shown = (
+            shown_reply
+            if shown_reply is not None
+            else str(event_data.get("output") or "")
+        )
+        logger.info(
+            "The reply named no line for the ear: "
+            f"{len(shown)} characters are shown and nothing is said."
+        )
 
     def _has_streamed_reply_been_said(self) -> bool:
         """Whether the stream read this reply aloud, after flushing what it held."""
@@ -598,118 +394,136 @@ class SpeechSession:
         self.streamed_reply.reset()
         return has_claimed
 
-    def _get_voice(self, emotion: str | None) -> str:
-        """The voice for *emotion*; empty means the configured voice."""
-        return (self._config.emotion_voices or {}).get(emotion or "", "")
+    def _say_structured(self, spoken: str, emotion: str) -> None:
+        """Speak the structured reply's own line, in the tone it named, a
+        sentence at a time: the voice starts on the first sentence, and the
+        avatar's caption steps with it instead of holding the whole line."""
+        text = clean_for_speech(spoken)
+        if not text:
+            return
+        self._say_sentences(
+            text, voice=self._get_voice(emotion or get_current_reply_emotion())
+        )
 
-    def _seconds_since_said(self) -> float:
-        if is_speaking(self._config.lock_file or None):
-            return 0.0
-        return self._clock.seconds_since_said()
+    def _say_sentences(self, text: str, voice: str = "") -> None:
+        """Say *text* one sentence at a time, cut where the reply's own stream
+        would cut it, so a reply written as a field sounds the way one written
+        as prose does. Each queued line is one clip: made whole before its
+        first word is heard, and captioned whole."""
+        max_chars = self._config.chunk_max_chars
+        chunker = (
+            SpeechChunker() if max_chars is None else SpeechChunker(max_chars=max_chars)
+        )
+        chunks = [*chunker.feed(text), *chunker.flush()]
+        logger.debug(f"Speech queued: {len(chunks)} clip(s), {len(text)} characters")
+        for chunk in chunks:
+            self._say(chunk, voice=voice)
 
-    def _is_own_session(self) -> bool:
-        return current_session_key() == self._session_key
+    def _note_body_cut_line(self, event_data: dict) -> None:
+        if self.speaker.is_enabled:
+            self._notice.note_unsent_result(event_data)
+
+    async def _speak_unstructured_reply(
+        self, reply: str | None, event_data: dict
+    ) -> None:
+        if reply and self.speaker.is_enabled:
+            self._notice.note_reply(reply)
+            self._note_body_cut_line(event_data)
+        if self.is_streaming_reply:
+            self.streamed_reply.flush()
+            has_claimed_turn = self.streamed_reply.has_claimed_turn
+            self.streamed_reply.reset()
+            if has_claimed_turn:
+                return
+        if not reply:
+            return
+        if self._notice.is_line_missing:
+            await self._say_repaired(reply)
+        else:
+            self.say_reply(reply)
 
     async def _say_repaired(self, reply: str) -> None:
         """Speak the line the ear should have had, for a reply that marked none.
 
-        That reply would otherwise be read whole — its tables, paths and
-        commands along with its prose — because the fallback for a missing block
-        is never silence. The small model is asked once, here, with the reply as
-        its only input, so a slow or absent model costs the listener a pause and
-        then what would have happened anyway. A newer reply arriving during the
-        wait makes this one stale, and a barge-in is the same case: the fallback
-        is about *this* reply, so a stale one is dropped whether the model
-        answered or failed.
-
-        The line is cleaned before it is accepted, not after. One that cleans
-        away to nothing — a table, a fence, a bare URL — is a repair that failed,
-        and the reply is read whole rather than the ear being given silence.
+        Without it the reply would be read whole, tables and commands included.
+        A newer reply arriving during the wait makes this one stale, and a
+        barge-in is the same case: a stale one is dropped whether the model
+        answered or failed, so a failure never resurrects words the listener
+        has already moved past.
         """
         if not self._config.repair_enabled:
             self.say_reply(reply)
             return
         generation = self._generation
         try:
-            repaired = await repair_for_speech(
-                reply,
-                model=self._config.repair_model or None,
-                timeout=self._config.repair_timeout or 0,
-                repairer=self._repairer,
-            )
-            spoken = clean_for_speech(repaired.spoken)
-            if not spoken:
-                raise SpeechRepairError(
-                    "the repaired line was nothing a voice can say, so the reply "
-                    "is read whole instead"
-                )
+            spoken, emotion = await self._repair_line(reply)
         except SpeechRepairError as exc:
-            # The model was asked about a reply that may no longer be the last
-            # one, so the fallback has to look at that too: a failure must not
-            # resurrect words the listener has already moved past.
-            if self._generation != generation:
-                return
-            logger.warning(f"Reading the reply whole, not repaired: {exc}")
-            self.say_reply(reply)
+            if self._generation == generation:
+                logger.warning(f"Reading the reply whole, not repaired: {exc}")
+                self.say_reply(reply)
             return
-        if self._generation != generation:
-            return
-        self._say(
-            spoken,
-            voice=self._get_voice(repaired.emotion or get_current_reply_emotion()),
-        )
-
-    def _note_body_cut_line(self, event_data: dict) -> None:
-        """Carry the notice for a reply whose line the run cut from its body.
-
-        A voice turn that answers in prose is wrapped in the three fields before
-        this hook sees it: the run cuts the ear's line from the body, so the Stop
-        arrives with `spoken` filled and `_note_reply` is never reached. The line
-        exists, but the model wrote none, and the answer it owed — the call — is
-        what the notice names.
-
-        `spoken_from_body` is the run's own record of that: it is set in the one
-        branch that takes a string where the shape was asked for, so nothing here
-        has to read the text to know how the reply arrived.
-        """
-        if not self.speaker.is_enabled or not event_data.get("spoken_from_body"):
-            return
-        if not self._config.block_notice_enabled:
-            return
-        self._missed_notice = _UNSENT_RESULT_NOTICE
-        shown = str(event_data.get("output") or "")
-        logger.warning(
-            "The turn asked for the final_result call and the reply came back "
-            f"as text; the answer is shown ({len(shown)} characters)."
-        )
-
-    def _note_reply(self, reply: str) -> None:
-        """Record whether *reply* left anything for the ear, and log it.
-
-        The caller checks that speech is on first: a reply nobody hears has no
-        ear to write for. ``_wanting_block`` is kept apart from the notice,
-        because speaking for a missed line has its own switch: one is a line in
-        the next request, the other is what this turn is heard as. A notice
-        switched off also clears one already standing, so turning it off is not
-        a promise about the next turn.
-        """
-        self._wanting_block = needs_spoken_block(reply)
-        self._missed_notice = ""
-        if not self._config.block_notice_enabled:
-            return
-        if self._wanting_block:
-            self._missed_notice = _MISSED_LINE_NOTICE
-            logger.warning(
-                f"The reply did not end with a line for the ear ({len(reply)} characters)."
+        if self._generation == generation:
+            self._say(
+                spoken, voice=self._get_voice(emotion or get_current_reply_emotion())
             )
 
+    async def _repair_line(self, reply: str) -> tuple[str, str]:
+        """The repaired line, cleaned, and its emotion.
 
-def _for_each_session(
-    session_key: str | None, act: Callable[["SpeechSession"], None]
-) -> None:
-    key = current_session_key() if session_key is None else session_key
-    for session in list(_speech_sessions.get(key, ())):
-        try:
-            act(session)
-        except Exception as exc:
-            logger.warning(f"Speech control failed: {exc}")
+        Raises `SpeechRepairError` when the model failed or its line cleans away
+        to nothing (a table, a fence, a bare URL): the reply is read whole
+        rather than the ear being given silence."""
+        repaired = await repair_for_speech(
+            reply,
+            model=self._config.repair_model or None,
+            timeout=self._config.repair_timeout or 0,
+            repairer=self._repairer,
+        )
+        spoken = clean_for_speech(repaired.spoken)
+        if not spoken:
+            raise SpeechRepairError(
+                "the repaired line was nothing a voice can say, so the reply "
+                "is read whole instead"
+            )
+        return spoken, repaired.emotion
+
+    def _say(self, text: str, is_stale: IsStale = None, voice: str = "") -> None:
+        self._clock.mark()
+        self.speaker.say(text, is_stale=is_stale, voice=voice)
+
+    def _say_progress(self, text: str, is_stale: IsStale) -> None:
+        """Queue a tool call's narration, to be heard to its end.
+
+        A line whose tool finishes while it is being said is not cut: a sentence
+        chopped in the middle is worse than one heard a second late. One that
+        has not started yet is still dropped, so a queue never catches up on
+        narration that no longer matters.
+        """
+        self._clock.mark()
+        self.speaker.say(text, is_stale=is_stale, cut_when_stale=False)
+
+    def _say_reply_part(self, text: str) -> None:
+        self._say(text, voice=self._get_voice(get_current_reply_emotion()))
+
+    def _seconds_since_said(self) -> float:
+        if is_speaking(self._config.lock_file or None):
+            return 0.0
+        return self._clock.seconds_since_said()
+
+    def _get_voice(self, emotion: str | None) -> str:
+        """The voice for *emotion*; empty means the configured voice."""
+        return (self._config.emotion_voices or {}).get(emotion or "", "")
+
+
+def _warn_of_silenced_speech() -> None:
+    if not CFG.HOOKS_ENABLED:
+        logger.warning(
+            "Speech is delivered by the hook subsystem, which is off "
+            f"({CFG.ENV_PREFIX}_HOOKS_ENABLED), so nothing will be spoken."
+        )
+    hidden = set(_HOOK_NAMES) - set(CFG.LLM_HOOKS or _HOOK_NAMES)
+    if hidden:
+        logger.warning(
+            f"The {CFG.ENV_PREFIX}_LLM_HOOKS allowlist leaves out speech's hooks "
+            f"({', '.join(sorted(hidden))}), so those events are not spoken."
+        )

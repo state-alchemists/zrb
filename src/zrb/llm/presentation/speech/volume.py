@@ -34,3 +34,20 @@ def format_volume_reply(speaker: "Speaker") -> str:
     if speaker.is_playing_in_process:
         return f"🔊 Volume {speaker.volume}%"
     return f"🔊 Volume {speaker.volume}% (a player program keeps its own volume)"
+
+
+def apply_volume_argument(speaker: "Speaker", argument: str) -> str:
+    """Apply a `/volume` *argument* (a level, a run of ``+``/``-``, or nothing)
+    to *speaker* and report the result."""
+    level = parse_volume_level(argument)
+    delta = parse_volume_delta(argument)
+    if argument and level is None and delta is None:
+        return (
+            "  Give a level as a number (`15` for fifteen percent), or a run "
+            "of + or -: `+++` raises three steps, `--` lowers two"
+        )
+    if level is not None:
+        speaker.set_volume(level)
+    elif delta is not None:
+        speaker.set_volume(speaker.volume + delta)
+    return format_volume_reply(speaker)
