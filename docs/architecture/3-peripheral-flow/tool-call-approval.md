@@ -2,7 +2,7 @@
 
 # Tool Call & Approval
 
-> **Tier 3 · Peripheral flow** · Code: `src/zrb/llm/engine/agent/run/deferred_calls.py` · Read first: [Tools](../2-extension-surface/tools.md)
+> **Tier 3 · Peripheral flow** · Code: `src/zrb/llm/engine/agent/run/deferred_calls.py`, `src/zrb/llm/engine/agent/run/deferred_calls_cascade.py` · Read first: [Tools](../2-extension-surface/tools.md)
 
 Before the model's tool call runs, zrb decides whether it may run: allow it quietly, ask a person, or refuse. This page covers how that decision is made and who gets asked. The one idea to take away: approval only lets a call *reach* the execution checkpoint. It is never the last check.
 
@@ -67,6 +67,7 @@ flowchart TD
 | --- | --- | --- |
 | `create_skip_approval_decision` | `src/zrb/llm/engine/agent/run/skip_approval.py` | Builds the per-call predicate: a hard ask refuses first, `allow` and `deny` skip approval, `ask` requires it, and no rule leaves the call to the route's yolo fallback |
 | `process_deferred_requests` | `src/zrb/llm/engine/agent/run/deferred_calls.py` | Runs the cascade for each call that needs approval and builds the results |
+| `resolve_approval` | `src/zrb/llm/engine/agent/run/deferred_calls_cascade.py` | The cascade for one call: the non-interactive stages in precedence order, then the hook, channel or CLI prompt |
 | `rebuild_for_denials` | `src/zrb/llm/engine/agent/run/deferred_calls.py` | Makes sure pydantic-ai does not execute anything from a batch that holds a denial |
 | `is_always_auto_approve` | `src/zrb/llm/capabilities/tool_call/always_approve.py` | Tools that *are* the user interaction, like `AskUserQuestion`, approve on every route |
 | `ToolCallHandler` | `src/zrb/llm/capabilities/tool_call/handler.py` | Runs the tool policies, and draws the CLI prompt when nothing else answers |
@@ -135,7 +136,7 @@ An approved call then goes through `SafeToolsetWrapper.call_tool` like any other
 | --- | --- | --- |
 | Change how rules match | `src/zrb/llm/capabilities/permission/policy.py` | `test/llm/capabilities/permission/test_policy.py` |
 | Change which calls need approval | `src/zrb/llm/engine/agent/run/skip_approval.py` | `test/llm/engine/agent/run/test_skip_approval.py` |
-| Change the cascade order or a step | `src/zrb/llm/engine/agent/run/deferred_calls.py` | `test/llm/engine/agent/run/` |
+| Change the cascade order or a step | `src/zrb/llm/engine/agent/run/deferred_calls_cascade.py` | `test/llm/engine/agent/run/` |
 | Add or change a tool policy | `src/zrb/llm/capabilities/tool_call/tool_policy/` | `test/llm/capabilities/tool_call/` |
 | Add an approval channel | `src/zrb/llm/capabilities/approval/` | `test/llm/capabilities/approval/` |
 | Change the note for edited calls | `src/zrb/llm/capabilities/tool_call/override_registry.py` | `test/llm/capabilities/tool_call/test_override_registry.py` |

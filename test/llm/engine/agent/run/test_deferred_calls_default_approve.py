@@ -78,7 +78,7 @@ async def _approval(call, policy=None, pre_tool=None):
 
 def _registered(value: bool):
     return patch(
-        "zrb.llm.engine.agent.run.deferred_calls.is_default_auto_approve",
+        "zrb.llm.engine.agent.run.deferred_calls_cascade.is_default_auto_approve",
         return_value=value,
     )
 
