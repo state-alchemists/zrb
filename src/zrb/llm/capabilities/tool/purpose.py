@@ -33,6 +33,8 @@ PURPOSE_DESCRIPTION = (
 
 Purpose = Annotated[str, Field(description=PURPOSE_DESCRIPTION)]
 
+_Tool = TypeVar("_Tool", bound=Callable[..., object])
+
 DECLARED_PURPOSE_KEY = "zrb_declared_purpose"
 """Where a `ToolDefinition` extended by zrb records that its `purpose` is zrb's.
 
@@ -68,9 +70,6 @@ def with_declared_purpose(schema: Mapping[str, object]) -> "ObjectJsonSchema | N
     }
 
 
-_Tool = TypeVar("_Tool", bound=Callable[..., object])
-
-
 def requires_purpose(fn: _Tool) -> _Tool:
     """Make ``purpose`` required in the schema a model reads.
 
@@ -103,17 +102,7 @@ def optional_purpose(fn: _Tool) -> _Tool:
     if purpose is None or purpose.default is not inspect.Parameter.empty:
         return fn
     others = [p for p in signature.parameters.values() if p.name != "purpose"]
-    at = len(others)
-    for index, parameter in enumerate(others):
-        # A parameter with a default may not precede one without it, and nothing
-        # may follow `**kwargs`. The phrase is narration, so where it sits in the
-        # call does not matter — only that a call may leave it out.
-        if parameter.kind is inspect.Parameter.VAR_KEYWORD:
-            at = index
-            break
-        if parameter.default is not inspect.Parameter.empty:
-            at = index
-            break
+    at = _find_relaxed_purpose_index(others)
     relaxed = purpose.replace(default="")
     wrapped: Callable[..., object]
     if inspect.iscoroutinefunction(fn):
@@ -135,6 +124,22 @@ def optional_purpose(fn: _Tool) -> _Tool:
         signature.replace(parameters=[*others[:at], relaxed, *others[at:]]),
     )
     return cast(_Tool, wrapped)
+
+
+def _find_relaxed_purpose_index(others: list[inspect.Parameter]) -> int:
+    """Where an optional ``purpose`` may sit among *others* without breaking the signature.
+
+    A parameter with a default may not precede one without it, and nothing may
+    follow `**kwargs`. The phrase is narration, so its position in the call
+    does not matter, only that a call may leave it out.
+    """
+    for index, parameter in enumerate(others):
+        if (
+            parameter.kind is inspect.Parameter.VAR_KEYWORD
+            or parameter.default is not inspect.Parameter.empty
+        ):
+            return index
+    return len(others)
 
 
 def has_purpose(fn: Callable[..., object]) -> bool:
