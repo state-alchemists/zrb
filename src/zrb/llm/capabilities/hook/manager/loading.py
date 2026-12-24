@@ -164,31 +164,15 @@ class HookManagerLoading:
     def _load_file(self, file_path: Path) -> None:
         logger.debug(f"Loading hooks from {file_path}")
         try:
-            with open(file_path, "r", encoding="utf-8") as f:
-                if file_path.suffix == ".json":
-                    data = json.load(f)
-                else:
-                    # lazy: heavy third-party -- yaml is a start-up cost only
-                    # a YAML hook file pays
-                    import yaml
-
-                    data = yaml.safe_load(f)
-
-            if (
-                isinstance(data, dict)
-                and "hooks" in data
-                and isinstance(data["hooks"], dict)
-            ):
-                # Claude Code nested format
-                self.parse_claude_format(data, str(file_path))
+            data = _read_hook_data(file_path)
+            source = str(file_path)
+            if isinstance(data, dict) and isinstance(data.get("hooks"), dict):
+                self.parse_claude_format(data, source)
             elif isinstance(data, list):
-                # Zrb flat format
                 for item in data:
-                    self.parse_and_register(item, str(file_path))
-            elif isinstance(data, dict):
-                if "events" in data and "type" in data:
-                    self.parse_and_register(data, str(file_path))
-
+                    self.parse_and_register(item, source)
+            elif isinstance(data, dict) and "events" in data and "type" in data:
+                self.parse_and_register(data, source)
         except Exception as e:
             logger.error(f"Failed to load hooks from {file_path}: {e}")
 
@@ -198,85 +182,12 @@ class HookManagerLoading:
         configs: list[HookConfig] = []
         for item in items:
             try:
-                configs.append(self._create_hook_config(item, source))
+                configs.append(_create_hook_config(item, source))
             except Exception as e:
                 logger.error(
                     f"Error registering hook from {source}: {e}", exc_info=True
                 )
         return configs
-
-    def _create_hook_config(self, data: dict, source: str | None = None) -> HookConfig:
-        name = data["name"]
-        events = [HookEvent(e) for e in data["events"]]
-        hook_type = HookType(data["type"])
-
-        raw_config = data["config"]
-        default_timeout = 30
-        config: CommandHookConfig | PromptHookConfig | AgentHookConfig
-        if hook_type == HookType.COMMAND:
-            config = CommandHookConfig(
-                command=raw_config["command"],
-                shell=raw_config.get("shell", True),
-                working_dir=raw_config.get("working_dir"),
-                plugin_root=(
-                    get_plugin_root_for_path(source) if source is not None else None
-                ),
-            )
-            default_timeout = 600
-        elif hook_type == HookType.PROMPT:
-            config = PromptHookConfig(
-                user_prompt_template=raw_config["user_prompt_template"],
-                system_prompt=raw_config.get("system_prompt"),
-                model=raw_config.get("model"),
-                temperature=raw_config.get("temperature", 0.0),
-            )
-            default_timeout = 30
-        elif hook_type == HookType.AGENT:
-            config = AgentHookConfig(
-                system_prompt=raw_config["system_prompt"],
-                tools=raw_config.get("tools"),
-                model=raw_config.get("model"),
-                # A hook has no approval channel to answer a deferred tool call,
-                # so a user-configured agent hook that needs its tools to run has
-                # to be able to say so here.
-                auto_approve=bool(raw_config.get("auto_approve", False)),
-                # How this hook's transcript is cut. Each hook reads for its own
-                # reason, so the policy belongs to the hook rather than to one
-                # number every hook shares.
-                render_policy=raw_config.get("render_policy"),
-                # The hook's own thinking: a bool, or an effort such as "low",
-                # spelled as `ZRB_LLM_THINKING` is, so "false" means off. A
-                # value that is neither fails the load here, not every run.
-                thinking=_hook_thinking(raw_config.get("thinking")),
-            )
-            default_timeout = 60
-        else:
-            raise ValueError(f"Unknown hook type: {hook_type}")
-
-        matchers = []
-        for m in data.get("matchers", []):
-            matchers.append(
-                MatcherConfig(
-                    field=m["field"],
-                    operator=MatcherOperator(m["operator"]),
-                    value=m["value"],
-                    case_sensitive=m.get("case_sensitive", True),
-                )
-            )
-
-        return HookConfig(
-            name=name,
-            events=events,
-            type=hook_type,
-            config=config,
-            description=data.get("description"),
-            matchers=matchers,
-            is_async=data.get("async", False),
-            enabled=data.get("enabled", True),
-            timeout=data.get("timeout", default_timeout),
-            env=data.get("env"),
-            priority=data.get("priority", 0),
-        )
 
 
 def _create_claude_group_configs(
@@ -328,7 +239,93 @@ def _create_claude_hook_config(
     )
 
 
-def _hook_thinking(raw: object) -> "bool | str | None":
+def _read_hook_data(file_path: Path) -> object:
+    with open(file_path, "r", encoding="utf-8") as f:
+        if file_path.suffix == ".json":
+            return json.load(f)
+        # lazy: heavy third-party -- yaml is a start-up cost only
+        # a YAML hook file pays
+        import yaml
+
+        return yaml.safe_load(f)
+
+
+def _create_hook_config(data: dict, source: str | None = None) -> HookConfig:
+    name = data["name"]
+    events = [HookEvent(e) for e in data["events"]]
+    hook_type = HookType(data["type"])
+    config, default_timeout = _create_type_config(hook_type, data["config"], source)
+    return HookConfig(
+        name=name,
+        events=events,
+        type=hook_type,
+        config=config,
+        description=data.get("description"),
+        matchers=[_create_matcher_config(m) for m in data.get("matchers", [])],
+        is_async=data.get("async", False),
+        enabled=data.get("enabled", True),
+        timeout=data.get("timeout", default_timeout),
+        env=data.get("env"),
+        priority=data.get("priority", 0),
+    )
+
+
+def _create_type_config(
+    hook_type: HookType, raw_config: dict, source: str | None
+) -> tuple[CommandHookConfig | PromptHookConfig | AgentHookConfig, int]:
+    """The typed config for *hook_type*, with that type's default timeout."""
+    if hook_type == HookType.COMMAND:
+        command_config = CommandHookConfig(
+            command=raw_config["command"],
+            shell=raw_config.get("shell", True),
+            working_dir=raw_config.get("working_dir"),
+            plugin_root=(
+                get_plugin_root_for_path(source) if source is not None else None
+            ),
+        )
+        return command_config, 600
+    if hook_type == HookType.PROMPT:
+        prompt_config = PromptHookConfig(
+            user_prompt_template=raw_config["user_prompt_template"],
+            system_prompt=raw_config.get("system_prompt"),
+            model=raw_config.get("model"),
+            temperature=raw_config.get("temperature", 0.0),
+        )
+        return prompt_config, 30
+    if hook_type == HookType.AGENT:
+        return _create_agent_config(raw_config), 60
+    raise ValueError(f"Unknown hook type: {hook_type}")
+
+
+def _create_agent_config(raw_config: dict) -> AgentHookConfig:
+    return AgentHookConfig(
+        system_prompt=raw_config["system_prompt"],
+        tools=raw_config.get("tools"),
+        model=raw_config.get("model"),
+        # A hook has no approval channel to answer a deferred tool call,
+        # so a user-configured agent hook that needs its tools to run has
+        # to be able to say so here.
+        auto_approve=bool(raw_config.get("auto_approve", False)),
+        # Each hook reads for its own reason, so how its transcript is cut
+        # belongs to the hook rather than to one number every hook shares.
+        render_policy=raw_config.get("render_policy"),
+        # A bool, or an effort such as "low", spelled as `ZRB_LLM_THINKING`
+        # is, so "false" means off. A value that is neither fails the load
+        # here, not every run.
+        thinking=_parse_hook_thinking(raw_config.get("thinking")),
+    )
+
+
+def _create_matcher_config(data: dict) -> MatcherConfig:
+    return MatcherConfig(
+        field=data["field"],
+        operator=MatcherOperator(data["operator"]),
+        value=data["value"],
+        case_sensitive=data.get("case_sensitive", True),
+    )
+
+
+def _parse_hook_thinking(raw: object) -> "bool | str | None":
     """A hook file's `thinking`, parsed the way the global thinking setting is."""
     if raw is None or isinstance(raw, bool):
         return raw
