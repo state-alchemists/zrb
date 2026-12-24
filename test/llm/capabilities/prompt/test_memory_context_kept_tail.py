@@ -1,0 +1,45 @@
+"""A compaction keeps the claims its kept tail still shows, and nothing older."""
+
+import pytest
+
+from zrb.config.config import CFG
+from zrb.llm.capabilities.prompt import memory_context
+from zrb.llm.capabilities.prompt.live_context.context import render_carried_context
+from zrb.llm.contracts.memory import paths
+
+
+@pytest.fixture
+def store_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(tmp_path / "memory"), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", False, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_ENABLED", True, raising=False)
+    paths.ensure_store()
+    return tmp_path / "memory"
+
+
+def _an_older_claim():
+    """Put a claim in the list and let a normal block write it down as shown."""
+    memory_context.note_claims_shown(["older-claim"])
+    render_carried_context(lost_context=False)
+
+
+def test_a_compaction_keeps_this_turn_and_drops_what_the_summary_replaced(store_dir):
+    """The tail survives a compaction, and this turn's recall rides in the tail.
+
+    Clearing the whole list would offer the model a claim it can still read a few
+    messages above; keeping the whole list would free nothing, which is the bug
+    this branch exists to fix.
+    """
+    _an_older_claim()
+    memory_context.note_claims_shown(["fresh-claim"])
+    render_carried_context()
+    shown = memory_context.shown_claim_ids()
+    assert "fresh-claim" in shown
+    assert "older-claim" not in shown
+
+
+def test_a_sub_agent_keeps_what_its_parent_still_holds(store_dir):
+    """A sub-agent was given the block; it took nothing away from its parent."""
+    _an_older_claim()
+    render_carried_context(lost_context=False)
+    assert "older-claim" in memory_context.shown_claim_ids()

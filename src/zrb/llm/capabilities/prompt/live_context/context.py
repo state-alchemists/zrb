@@ -118,7 +118,7 @@ async def render_live_context_async(
     )
 
 
-def render_carried_context() -> str:
+def render_carried_context(lost_context: bool = True) -> str:
     """The block that rides along with a compacted or inherited context.
 
     A compaction replaces the messages that carried the block, and a sub-agent
@@ -126,12 +126,14 @@ def render_carried_context() -> str:
     be given it again. The memory block is the only store, so there is one
     answer.
 
-    It is rendered as a context that lost what it held: the claims the earlier
-    block showed are no longer in front of the reader, so a cue may offer one
-    again. `ever_shown` survives that, which is what keeps a claim retired
-    afterwards from slipping away unannounced.
+    Only a compaction lost the claims: it replaced the messages that held them,
+    so `shown` is reset and a cue may offer one again. `ever_shown` survives
+    that, which is what keeps a claim retired afterwards from slipping away
+    unannounced. A sub-agent has lost nothing of its parent's — the parent still
+    carries its own messages — so it passes `lost_context=False` and the list is
+    left as it stands.
     """
-    return render_memory_block(for_lost_context=True) or ""
+    return render_memory_block(for_lost_context=lost_context) or ""
 
 
 def _wire_ambient_state(ctx: AnyContext) -> tuple[str, bool]:

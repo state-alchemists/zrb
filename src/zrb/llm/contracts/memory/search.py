@@ -65,6 +65,10 @@ _MIN_STEM_CHARS = 3
 # so `merging` loses `ing` and not `s`.
 _ENDINGS = ("ing", "ed", "es", "s")
 
+# The endings that take a final `e` with them: `merge` becomes `merging`,
+# `note` becomes `notes`, `file` becomes `files` but keeps its last letter.
+_E_DROPPING_ENDINGS = ("ing", "ed", "es")
+
 
 # What a result says instead of a claim that reads as an instruction. Search is a
 # read path: a hand-edited or synced file can hold text the write path would have
@@ -205,11 +209,21 @@ def _inflected(word: str) -> str:
 
     Both directions in one alternation, because a prompt may name the act and a
     claim the result: `merge` reaches `merged`, and `merging` reaches `merge`.
+
+    A stem that dropped a final `e` gets it back — `merg` alone would reach only
+    its own endings and never the word it was cut from — and the bare stem of a
+    stripped word is not offered, or `notes` would match every claim that says
+    `not`.
     """
-    forms: set[str] = set()
-    for stem in dict.fromkeys((word, _stem_of(word))):
+    forms: set[str] = {word}
+    base = _stem_of(word)
+    if base != word:
+        suffix = word[len(base) :]
+        # `merging`, `merged` and `notes` lost a final e with their ending;
+        # `files` lost only the s, so the stem already is the word.
+        forms.add(f"{base}e" if suffix in _E_DROPPING_ENDINGS else base)
+    for stem in dict.fromkeys((word, base)):
         forms |= {
-            stem,
             f"{stem}s",
             f"{stem}es",
             f"{stem}d",

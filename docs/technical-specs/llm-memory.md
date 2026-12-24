@@ -426,6 +426,8 @@ A recalled claim that is retired afterwards earns its "Forget this claim" line, 
 
 **Two lists, not one.** `shown` is what the reader still holds, and a compaction empties it: the claims the summary replaced are no longer in front of the model, so the cue may offer them again. `ever_shown` is what the conversation was ever given, and it survives the compaction. The two are kept apart because clearing everything would also free the claims retired after a compaction, and those owe the model a "Forget this claim" line — the guarantee is that anything retired was shown to someone, not that it was shown most recently.
 
+A compaction keeps the tail of the conversation, and the turn's own recall rides in the message it keeps, so that turn's claims stay in `shown`; only the ids the summary replaced are freed. A sub-agent is not a compaction: it was handed the block, and its parent still carries every message it had, so it keeps the list as it stands.
+
 ---
 
 ### 4.7 The week note
@@ -468,11 +470,13 @@ The store can be counted from the outside — active claims, open loops, charact
 |---|---|---|
 | Writer | the hooks, never a tool | nothing for a model to invent, and no round trip to pay for |
 | Cited means | the id appears in the reply as a whole id | `umg-config` is not `umg-config-freeze`, and a substring is not a citation |
-| Eligible | an id this store surfaced and has not yet counted | a slug-like word in a reply proves nothing about the store |
+| Belongs to | one conversation per line | a word that happens to be an id says nothing about a claim another chat was shown |
+| Eligible | an id this conversation was shown since its own last reply | a claim counted once is not counted again until it is surfaced afresh |
 | Cap | 4000 lines, then halved keeping the newer half | months of turns; the oldest lines are the ones no window reads |
-| Torn line | skipped by the reader, not repaired | a lock on every turn would cost more than the measurement is worth |
+| Trim | a temporary file moved into place | truncating under another process's append loses that line |
+| Torn line | skipped by the reader, and closed before the next append | a crash must cost one line, not the good one after it |
 | Off | `LLM_MEMORY_ENABLED` | the same switch as every other memory layer |
-| Read by | `/usage`, as one line | `recalled 12 surfaced · 4 cited (33%)` |
+| Read by | `/usage`, as one line | `recalled last 30d · 12 surfaced · 4 cited (33%)` |
 
 **`cited` is a floor of `used`, not a measure of it.** A claim can steer a turn without being named, and a claim that is named can be disagreed with. Catching the first would take a second model call on every turn; the ledger states the limit rather than hiding it. What the pair is good for is the sweep: a claim surfaced fifty times and named never is a candidate to rewrite or retire, and that verdict needs two numbers, not one.
 

@@ -99,17 +99,20 @@ def _get_state_lines(state: MemorySnapshot) -> list[str]:
 
 
 def _format_surface_line() -> str:
-    """What the cue surfaced lately, and how much of it a reply named back.
+    """What the cue surfaced lately, and how often a reply named it back.
 
-    Only the cue is counted, not the core: a block line is re-shown at every
-    compaction, and counting it would drown the number this exists to produce.
-    An empty ledger has no line, the way the section omits what it cannot know.
+    The cue only, filtered by source: a block line is re-shown at every turn, and
+    counting it would drown the number this exists to produce. The window is on
+    the line because this figure covers the whole store while the lines above it
+    cover the session. An empty ledger has no line, the way the section omits what
+    it cannot know.
     """
-    summary = surface.summarize()
+    summary = surface.summarize(source=surface.SOURCE_RECALL)
     if not summary.surfaced:
         return ""
     return _format_line(
         "recalled",
+        f"last {surface.DEFAULT_WINDOW_DAYS}d",
         f"{summary.surfaced} surfaced",
         f"{summary.cited} cited ({summary.share:.0%})",
     )

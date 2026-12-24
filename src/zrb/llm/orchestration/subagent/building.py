@@ -192,7 +192,9 @@ class SubAgentBuilding:
                     composed = f"{composed}\n\n{live}".strip()
             else:
                 # The memory block alone: per-turn state belongs to system_context.
-                memory_block = render_carried_context()
+                # Not a lost context: the parent still carries its own messages,
+                # and clearing `shown` here would hand it claims it already holds.
+                memory_block = render_carried_context(lost_context=False)
                 if memory_block:
                     composed = f"{composed}\n\n{memory_block}".strip()
             return composed

@@ -87,7 +87,7 @@ def render_memory_delta() -> str | None:
         # a restart, or one whose state was never written. It gets the block, which
         # also converts a notes directory the store has not read yet.
         return render_memory_block()
-    known, shown, ever_shown, diary = state
+    known, shown, ever_shown, diary, _fresh = state
     plan = _plan_delta(known, ever_shown, diary)
     if plan is None:
         return None
@@ -181,13 +181,21 @@ def note_claims_shown(claim_ids: "list[str]") -> None:
     # No state yet is a conversation's first turn, and the hooks run before the
     # block is written: starting from an empty baseline instead of returning keeps
     # the claim out of the next cue, and the block unions it in a moment later.
-    known, shown, ever_shown, diary = state if state is not None else ([], [], [], "")
+    known, shown, ever_shown, diary, fresh = (
+        state if state is not None else ([], [], [], "", [])
+    )
     added = [claim_id for claim_id in claim_ids if claim_id and claim_id not in shown]
     if added:
         still_ever = ever_shown + [
             claim_id for claim_id in added if claim_id not in ever_shown
         ]
-        _write_state(known, shown + added, diary, still_ever)
+        _write_state(
+            known,
+            shown + added,
+            diary,
+            still_ever,
+            fresh=fresh + [claim_id for claim_id in added if claim_id not in fresh],
+        )
 
 
 def _render_recent(today_day: str, today_entry) -> str:
@@ -235,9 +243,17 @@ def _record_block_baseline(
     """
     rendered = set(core.splitlines())
     core_ids = _get_core_claim_ids(facts, rendered, today_day)
-    shown = list(core_ids) if for_lost_context else _merge_shown_claim_ids(core_ids)
-    ever_shown = list(core_ids)
     state = _read_state()
+    if for_lost_context:
+        # A compaction replaced the older messages but kept the tail, and this
+        # turn's recall rides in the message it keeps: those claims are still in
+        # front of the reader, so they stay shown. Everything the block showed
+        # earlier went with the messages the summary replaced.
+        fresh = state[4] if state is not None else []
+        shown = list(dict.fromkeys([*core_ids, *fresh]))
+    else:
+        shown = _merge_shown_claim_ids(core_ids)
+    ever_shown = list(core_ids)
     if state is not None:
         for claim_id in (*state[1], *state[2]):
             if claim_id not in ever_shown:
@@ -247,6 +263,7 @@ def _record_block_baseline(
         shown,
         render.diary_key(today_entry),
         ever_shown,
+        fresh=[],
     )
 
 
@@ -306,14 +323,19 @@ def _string_list(payload: dict, key: str, fallback: list[str]) -> list[str]:
     return [item for item in value if isinstance(item, str)]
 
 
-def _read_state() -> tuple[list[str], list[str], list[str], str] | None:
-    """The ledger: known versions, shown, ever shown, then the diary key.
+def _read_state() -> tuple[list[str], list[str], list[str], str, list[str]] | None:
+    """The ledger: known versions, shown, ever shown, the diary key, then fresh.
 
     `shown` is what the reader still holds, and a compaction resets it because
     the messages carrying those claims went with it. `ever_shown` survives the
     reset: a claim retired after the compaction still has to be announced, since
     the session was answering from it. A state file written before the split has
     `shown` only, and there the two lists are the same.
+
+    `fresh` is what another layer put in front of the model since the block last
+    ran. A compaction replaces the older messages but keeps the tail, and this
+    turn's recall rides in the message it keeps, so those claims are still in
+    front of the reader even though `shown` is about to be cleared.
     """
     payload = _load_state()
     if payload is None:
@@ -328,18 +350,35 @@ def _read_state() -> tuple[list[str], list[str], list[str], str] | None:
     shown = _string_list(payload, "shown", known_as_shown)
     ever_shown = _string_list(payload, "ever_shown", shown)
     diary = payload.get("diary")
-    return known_ids, shown, ever_shown, diary if isinstance(diary, str) else ""
+    return (
+        known_ids,
+        shown,
+        ever_shown,
+        diary if isinstance(diary, str) else "",
+        _string_list(payload, "fresh", []),
+    )
 
 
 def _write_state(
-    known, shown, diary_key: str = "", ever_shown: list[str] | None = None
+    known,
+    shown,
+    diary_key: str = "",
+    ever_shown: list[str] | None = None,
+    fresh: list[str] | None = None,
 ) -> None:
     """Remember which versions the block knew, and which claims it showed.
 
     Versions, not a timestamp: a fact recorded in the same second as the block is
     neither before nor after by a clock, and a revised claim has to be shown
     again. Deduplicating by slug alone would freeze out every correction.
+
+    `fresh` is carried over unless the caller names a value: it belongs to the
+    layers that run before the block, and only the block consumes it.
     """
+    previous = _read_state()
+    fresh_ids = (
+        (previous[4] if previous is not None else []) if fresh is None else fresh
+    )
     path = paths.state_path(_get_session_key())
     try:
         makedirs_owner_only(os.path.dirname(path))
@@ -351,6 +390,7 @@ def _write_state(
                     "shown": list(shown),
                     "ever_shown": list(shown if ever_shown is None else ever_shown),
                     "diary": diary_key,
+                    "fresh": list(fresh_ids),
                 }
             ),
         )

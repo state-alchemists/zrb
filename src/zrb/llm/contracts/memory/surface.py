@@ -1,9 +1,9 @@
 """What memory was put in front of a turn, and whether the turn reached for it.
 
 The store can be counted from the outside by what it holds, and that number says
-nothing about whether a claim saved a turn or was noise: 3,613 active claims and
-no way to tell a good one from an unread one. This is the missing half — a
-ledger of what was *surfaced*, and a mark on the ones the reply then named.
+nothing about whether a claim saved a turn or was noise: thousands of active
+claims and no way to tell a good one from an unread one. This is the missing half
+— a ledger of what was *surfaced*, and a mark on the ones the reply then named.
 
 Two events, both cheap, both append-only:
 
@@ -14,6 +14,11 @@ Two events, both cheap, both append-only:
   steer a turn without being named, and a claim named can be disagreed with. It
   is still the only signal available without a second model call per turn, and
   the ratio across thousands of turns is what makes it readable.
+
+Every line names the conversation it belongs to, and a reply is matched only
+against what *its own* conversation was shown since that conversation last
+replied. Without that, a word that happens to be a stored id would be counted as
+a citation for a claim some other session saw a fortnight ago.
 
 The ledger lives in the store's state directory, which git already ignores: it is
 this machine's bookkeeping about a conversation, not a claim about the world.
@@ -28,6 +33,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from zrb.llm.contracts.memory import paths
+from zrb.llm.contracts.shared.ambient_state import get_session_ownership_key
 from zrb.util.owner_only import makedirs_owner_only
 
 SURFACE_FILE = "surface.jsonl"
@@ -79,6 +85,7 @@ def record_surfaced(
     claim_ids: "list[str] | tuple[str, ...]",
     source: str,
     at: datetime | None = None,
+    session: str | None = None,
 ) -> None:
     """Append one line saying these ids were put in front of the model.
 
@@ -87,21 +94,32 @@ def record_surfaced(
     """
     ids = [claim_id for claim_id in dict.fromkeys(claim_ids) if claim_id]
     if ids:
-        _append({"at": _stamp(at), "source": source, "ids": ids})
+        _append(
+            {
+                "at": _stamp(at),
+                "session": _session_key(session),
+                "source": source,
+                "ids": ids,
+            }
+        )
 
 
-def record_cited(text: str, at: datetime | None = None) -> None:
+def record_cited(
+    text: str, at: datetime | None = None, session: str | None = None
+) -> None:
     """Mark the surfaced claims that *text* names back.
 
-    Only ids this store has surfaced and has not yet counted can be cited, so a
-    reply that happens to contain a slug-like word is not evidence of anything.
+    Only an id this conversation has been shown since its own last reply can be
+    cited, so a reply that happens to contain a slug-like word is not evidence of
+    anything, and a claim already counted is not counted again until it is
+    surfaced afresh.
     """
     if not text:
         return
-    pending = _surfaced_ids() - _cited_ids()
-    cited = sorted(cited_ids(text, pending))
+    key = _session_key(session)
+    cited = sorted(cited_ids(text, _pending_ids(key)))
     if cited:
-        _append({"at": _stamp(at), "cited": cited})
+        _append({"at": _stamp(at), "session": key, "cited": cited})
 
 
 def cited_ids(
@@ -119,23 +137,46 @@ def cited_ids(
 
 
 def summarize(
-    days: int = DEFAULT_WINDOW_DAYS, today: date | None = None
+    days: int = DEFAULT_WINDOW_DAYS,
+    today: date | None = None,
+    source: str | None = None,
+    session: str | None = None,
 ) -> SurfaceSummary:
-    """Surfaced and cited counts over the last *days*, and per source."""
+    """Surfaced and cited counts over the last *days*, and per source.
+
+    *source* restricts the surfaced side to one layer, which is what a report of
+    the cue's own hit rate needs: the block re-shows the same claims every turn
+    and would otherwise drown it. *session* restricts the whole summary to one
+    conversation.
+    """
     since = (today or date.today()) - timedelta(days=max(days, 0))
     surfaced: dict[str, str] = {}
     cited: set[str] = set()
     for entry in _read_entries():
-        if not _is_within(entry, since):
+        if not _entry_counts(entry, since, session):
             continue
         if isinstance(entry.get("cited"), list):
             cited.update(item for item in entry["cited"] if isinstance(item, str))
+        entry_source = str(entry.get("source") or "")
+        if source is not None and entry_source != source:
+            continue
         for claim_id in entry.get("ids") or ():
             if isinstance(claim_id, str):
-                surfaced.setdefault(claim_id, str(entry.get("source") or ""))
+                surfaced.setdefault(claim_id, entry_source)
+    return _summary_of(surfaced, cited)
+
+
+def _entry_counts(entry: dict, since: date, session: str | None) -> bool:
+    """Whether a line is inside the window and inside the conversation asked for."""
+    if session is not None and entry.get("session") != session:
+        return False
+    return _is_within(entry, since)
+
+
+def _summary_of(surfaced: "dict[str, str]", cited: "set[str]") -> SurfaceSummary:
     by_source: dict[str, int] = {}
-    for source in surfaced.values():
-        by_source[source] = by_source.get(source, 0) + 1
+    for entry_source in surfaced.values():
+        by_source[entry_source] = by_source.get(entry_source, 0) + 1
     return SurfaceSummary(
         surfaced=len(surfaced),
         cited=len(cited & set(surfaced)),
@@ -143,22 +184,29 @@ def summarize(
     )
 
 
-def _surfaced_ids() -> set[str]:
-    return {
-        claim_id
-        for entry in _read_entries()
-        for claim_id in (entry.get("ids") or ())
-        if isinstance(claim_id, str)
-    }
+def _pending_ids(session: str) -> set[str]:
+    """The ids *session* was shown since it last replied.
+
+    Reading forward, a `surfaced` line adds and a `cited` line clears: what a
+    reply can legitimately cite is what arrived after the previous one. A line
+    written before this rule names no session, and belongs to nobody's set.
+    """
+    pending: set[str] = set()
+    for entry in _read_entries():
+        if entry.get("session") != session:
+            continue
+        if isinstance(entry.get("cited"), list):
+            pending.clear()
+            continue
+        for claim_id in entry.get("ids") or ():
+            if isinstance(claim_id, str):
+                pending.add(claim_id)
+    return pending
 
 
-def _cited_ids() -> set[str]:
-    return {
-        claim_id
-        for entry in _read_entries()
-        for claim_id in (entry.get("cited") or ())
-        if isinstance(claim_id, str)
-    }
+def _session_key(session: str | None) -> str:
+    """The conversation a line belongs to; the ambient one when none is named."""
+    return session or get_session_ownership_key()
 
 
 def _is_within(entry: dict, since: date) -> bool:
@@ -180,20 +228,35 @@ def _append(entry: dict) -> None:
 
     The ledger is written from a hook thread on every turn and read by `/usage`
     beside it; a torn line is skipped by the reader rather than repaired, because
-    the alternative is a lock on every turn for a measurement.
+    the alternative is a lock on every turn for a measurement. A line left
+    unterminated by a crash is closed before this one starts, so the torn line
+    does not swallow the good line after it.
     """
     path = surface_path()
     try:
         makedirs_owner_only(os.path.dirname(path))
         _trim(path)
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        with open(path, "a+b") as f:
+            f.seek(0, os.SEEK_END)
+            prefix = b""
+            if f.tell():
+                f.seek(-1, os.SEEK_END)
+                if f.read(1) != b"\n":
+                    prefix = b"\n"
+            f.write(
+                prefix + json.dumps(entry, ensure_ascii=False).encode("utf-8") + b"\n"
+            )
     except OSError:
         return
 
 
 def _trim(path: str) -> None:
-    """Halve the ledger when it outgrows the cap, keeping the newer half."""
+    """Halve the ledger when it outgrows the cap, keeping the newer half.
+
+    Written to a temporary file and moved into place: truncating in the middle of
+    another process's append would lose that line, and a reader during the
+    truncation would see an empty ledger.
+    """
     try:
         with open(path, encoding="utf-8") as f:
             lines = f.readlines()
@@ -201,9 +264,16 @@ def _trim(path: str) -> None:
         return
     if len(lines) < _MAX_LINES:
         return
-    kept = lines[len(lines) // 2 :]
-    with open(path, "w", encoding="utf-8") as f:
-        f.writelines(kept)
+    temporary = f"{path}.trim"
+    try:
+        with open(temporary, "w", encoding="utf-8") as f:
+            f.writelines(lines[len(lines) // 2 :])
+        os.replace(temporary, path)
+    except OSError:
+        try:
+            os.remove(temporary)
+        except OSError:
+            pass
 
 
 def _read_entries() -> "list[dict]":
