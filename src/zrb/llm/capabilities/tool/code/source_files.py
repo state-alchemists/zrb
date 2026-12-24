@@ -87,7 +87,7 @@ def _is_selected_file(
     exclude_patterns: list[str],
     visible: set[str] | None,
 ) -> bool:
-    if not _passes_path_filters(rel_path, include_patterns, exclude_patterns, visible):
+    if not _is_path_included(rel_path, include_patterns, exclude_patterns, visible):
         return False
     if not _is_loadable_size(file_path):
         CFG.LOGGER.debug(
@@ -104,7 +104,7 @@ def _is_selected_file(
     return True
 
 
-def _passes_path_filters(
+def _is_path_included(
     rel_path: str,
     include_patterns: list[str] | None,
     exclude_patterns: list[str],

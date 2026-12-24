@@ -6,7 +6,7 @@ import asyncio
 import uuid
 from dataclasses import dataclass
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, cast
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
@@ -33,6 +33,9 @@ from zrb.llm.presentation.ui.buffered.ui import BufferedUI
 
 if TYPE_CHECKING:
     from zrb.llm.contracts.shared.delegation_api import SubAgentManagerAPI
+    from zrb.llm.orchestration.subagent.any_live_sub_agent_session import (
+        AnyLiveSubAgentSession,
+    )
     from zrb.llm.presentation.ui.any_ui import AnyUI
 
 
@@ -119,7 +122,7 @@ class _TaskRun:
     ui: AnyUI
     yolo: bool | None
     task_label: str
-    session: Any = None
+    session: AnyLiveSubAgentSession | None = None
     tracks_activity: bool = False
     started: bool = False
 
@@ -243,7 +246,7 @@ def _finalize_successful_run(
     )
     session = run.session
     if session is not None:
-        session.buffered_ui.append_to_output("<Done>")
+        cast(BufferedUI, session.buffered_ui).append_to_output("<Done>")
     conversation_name = format_delegated_session_name(
         get_current_tool_session(), run.agent_name, run.agent_id
     )
