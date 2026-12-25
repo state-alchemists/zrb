@@ -2,7 +2,8 @@
 fresh and hand what lands in its inbox to the chat (ADR-0091).
 
 One watcher runs per terminal chat. Every `LLM_SESSION_MESSAGE_POLL_INTERVAL`
-it reads the open conversation's name, so a `/load` or a rename moves it to the new inbox; it
+(capped at `HEARTBEAT_SECONDS`, so a beat is never late) it reads the open
+conversation's name, so a `/load` or a rename moves it to the new inbox; it
 refreshes the presence record every `HEARTBEAT_SECONDS` and marks it ended when
 it stops. Delivery goes through the chat's own queue, the way a background
 command's wake-up does: a running turn reads the message at its next model
@@ -44,8 +45,11 @@ _MIN_POLL_SECONDS = 0.5
 
 def poll_seconds() -> float:
     """Wait between two polls, from `LLM_SESSION_MESSAGE_POLL_INTERVAL`, read
-    per wait so a changed setting applies to the next one."""
-    return max(_MIN_POLL_SECONDS, CFG.LLM_SESSION_MESSAGE_POLL_INTERVAL / 1000)
+    per wait so a changed setting applies to the next one. Capped at
+    `HEARTBEAT_SECONDS`: the presence record is refreshed by a poll, and one
+    left longer than `PRESENCE_TTL_SECONDS` would show a running chat offline."""
+    seconds = max(_MIN_POLL_SECONDS, CFG.LLM_SESSION_MESSAGE_POLL_INTERVAL / 1000)
+    return min(seconds, HEARTBEAT_SECONDS)
 
 
 class SessionInboxWatcher:

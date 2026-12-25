@@ -283,7 +283,8 @@ class LLMLimitsMixin:
         doc=(
             "How often, in milliseconds, a terminal chat looks in its session "
             "inbox and refreshes its presence record. A message can wait this "
-            "long before the chat sees it. Never below 500. The reader "
+            "long before the chat sees it. Never below 500 and never above 10000, "
+            "so the presence record stays fresh. The reader "
             "does not run while {ENV_PREFIX}_LLM_SESSION_MESSAGE_ENABLED is off."
         ),
     )

@@ -11,6 +11,8 @@ import pytest
 from zrb.llm.capabilities.session_message import inbox_watcher
 from zrb.llm.capabilities.session_message.inbox_watcher import SessionInboxWatcher
 from zrb.llm.capabilities.session_message.store import (
+    HEARTBEAT_SECONDS,
+    PRESENCE_TTL_SECONDS,
     SessionMessage,
     count_pending,
     find_presence,
@@ -251,6 +253,26 @@ def test_a_poll_waits_the_configured_interval(monkeypatch):
 def test_a_poll_never_waits_less_than_the_floor(monkeypatch, ms):
     monkeypatch.setenv("ZRB_LLM_SESSION_MESSAGE_POLL_INTERVAL", ms)
     assert inbox_watcher.poll_seconds() == 0.5
+
+
+def test_a_poll_never_waits_past_the_heartbeat(monkeypatch):
+    monkeypatch.setenv("ZRB_LLM_SESSION_MESSAGE_POLL_INTERVAL", "120000")
+    assert inbox_watcher.poll_seconds() == HEARTBEAT_SECONDS
+
+
+def test_presence_stays_live_across_the_ttl_with_a_huge_interval(folder, monkeypatch):
+    """A configured interval past the TTL must not show a running chat offline:
+    polled at the waits the loop would use, the record is live throughout."""
+    monkeypatch.setenv("ZRB_LLM_SESSION_MESSAGE_POLL_INTERVAL", "120000")
+    clock = [1_000_000.0]
+    monkeypatch.setattr(inbox_watcher.time, "time", lambda: clock[0])
+    watcher = _Chat().watcher()
+    start = clock[0]
+    while clock[0] < start + 2 * PRESENCE_TTL_SECONDS:
+        watcher.poll()
+        presence = find_presence("bold-arch-1234-docs")
+        assert presence.is_live(clock[0])
+        clock[0] += inbox_watcher.poll_seconds()
 
 
 def test_turned_off_at_the_start_the_loop_never_polls(folder, monkeypatch):
