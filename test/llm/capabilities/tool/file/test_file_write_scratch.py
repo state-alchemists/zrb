@@ -177,3 +177,16 @@ def test_a_command_that_leaves_a_process_running_does_not_own_its_file(
         assert not is_created_temp_path(scratch_path)
     finally:
         os.system(f"pkill -f 'echo x > {scratch_path}'")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="writes through a POSIX shell")
+def test_naming_a_created_file_after_someone_changed_it_does_not_adopt_it(
+    scratch_path,
+):
+    asyncio.run(run_shell_command(f"echo one > {scratch_path}"))
+    with open(scratch_path, "a") as f:
+        f.write("someone else\n")
+    asyncio.run(run_shell_command(f"cat {scratch_path}"))
+
+    assert not is_created_temp_path(scratch_path)
+    assert "has not been read" in _write(scratch_path, "final\n")

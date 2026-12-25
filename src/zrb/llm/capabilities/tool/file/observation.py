@@ -59,6 +59,17 @@ def record_observed(abs_path: str, content: str) -> None:
     """Record `content` as this run's knowledge of `abs_path`'s full current content."""
     scope = get_current_agent_run_scope()
     _bucket(_observed, scope, dict)[abs_path] = _hash(content)
+    # A file tool that just read or wrote one of our temp files knows it as it
+    # is now, so the created identity moves with it; otherwise our own Write
+    # would make the next Shell command naming it disown it.
+    created = _peek(_created_temp_paths, scope)
+    key = _temp_path_key(os.path.normpath(abs_path))
+    if created is not None and key in created:
+        identity = _plain_file_identity(key)
+        if identity is None:
+            del created[key]
+        else:
+            created[key] = identity
 
 
 def record_observed_binary(abs_path: str, data: bytes) -> None:
@@ -217,7 +228,18 @@ def record_named_temp_paths(command: str) -> set[str]:
     scope = get_current_agent_run_scope()
     _bucket(_named_temp_paths, scope, set).update(inside)
     known = _peek(_created_temp_paths, scope) or {}
-    return {key for key in inside if key in known or not os.path.lexists(key)}
+    candidates: set[str] = set()
+    for key in inside:
+        if key in known:
+            # Ours only while nothing else touched it since our last command:
+            # a changed file is forgotten, not re-adopted by naming it again.
+            if _plain_file_identity(key) == known[key]:
+                candidates.add(key)
+            else:
+                del known[key]
+        elif not os.path.lexists(key):
+            candidates.add(key)
+    return candidates
 
 
 def promote_created_temp_paths(candidates: set[str]) -> None:
