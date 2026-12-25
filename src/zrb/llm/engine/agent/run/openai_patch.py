@@ -7,6 +7,50 @@ from typing import Any
 
 from zrb.config.config import CFG
 
+# Vendors whose pydantic-ai model class has its own SDK and wire format, so the
+# OpenAI serializer is never reached. Anything not listed (OpenAI itself, every
+# OpenAI-compatible vendor, a wrapper of unknown contents) keeps the patch.
+_NATIVE_VENDORS = frozenset(
+    {
+        "anthropic",
+        "bedrock",
+        "cohere",
+        "google",
+        "google-gla",
+        "google-vertex",
+        "groq",
+        "huggingface",
+        "mistral",
+        "xai",
+    }
+)
+
+
+_MODELS_PREFIX = "pydantic_ai.models."
+_MAX_WRAPPER_DEPTH = 8
+
+
+def needs_openai_patch(model: object) -> bool:
+    """Whether *model* may serialize through pydantic-ai's OpenAI chat model.
+
+    Decided from the model's name or its class's module, never by importing the
+    OpenAI SDK, so a session on a native vendor does not load it for a patch it
+    will not use. A model that cannot be classified answers True.
+    """
+    for _ in range(_MAX_WRAPPER_DEPTH):
+        if isinstance(model, str):
+            vendor = model.split(":", 1)[0] if ":" in model else "openai"
+            return vendor not in _NATIVE_VENDORS
+        module = type(model).__module__
+        if module == "pydantic_ai.models.wrapper":
+            model = model.wrapped  # type: ignore[attr-defined]
+            continue
+        if module.startswith(_MODELS_PREFIX):
+            vendor = module[len(_MODELS_PREFIX) :].split(".", 1)[0]
+            return vendor not in _NATIVE_VENDORS
+        return True
+    return True
+
 
 def patch_openai_model_response_serialization():
     """Monkey-patch pydantic-ai's OpenAI model to omit ``content: null`` in assistant messages with tool calls.

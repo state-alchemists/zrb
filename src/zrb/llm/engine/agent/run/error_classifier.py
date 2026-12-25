@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import socket
+import sys
 
 from zrb.config.config import CFG
 
@@ -309,24 +310,30 @@ def add_credential_hint(e: Exception) -> Exception:
     """Return *e* with a hint about zrb's own API key when it is a missing-key error.
 
     A hint is a courtesy, so this may only improve an error, never replace
-    it. The two imports below are the heaviest in the tree, and either one can
-    raise `ImportError` for reasons that have nothing to do with *e*: a shadowed
+    it. The import below is among the heaviest in the tree and can raise
+    `ImportError` for reasons that have nothing to do with *e*: a shadowed
     `sys.modules` entry, or a module half-initialised while another thread
     imports it. Letting that escape would report this helper's failure in place
     of the real one.
     """
     try:
-        # lazy: heavy third-party -- pydantic_ai, openai
-        from openai import OpenAIError
+        # lazy: heavy third-party -- pydantic_ai
         from pydantic_ai.exceptions import UserError
     except ImportError:
         return e
 
+    # An `OpenAIError` instance means the SDK is already loaded, so a session on
+    # another vendor never pays for importing it here.
+    openai_error = getattr(sys.modules.get("openai"), "OpenAIError", None)
     hinted_type: type[Exception]
     if isinstance(e, UserError) and _MISSING_KEY_MESSAGE.search(str(e)):
         hinted_type = UserError
-    elif isinstance(e, OpenAIError) and _OPENAI_SDK_MISSING_KEY_MESSAGE.search(str(e)):
-        hinted_type = OpenAIError
+    elif (
+        isinstance(openai_error, type)
+        and isinstance(e, openai_error)
+        and _OPENAI_SDK_MISSING_KEY_MESSAGE.search(str(e))
+    ):
+        hinted_type = openai_error
     else:
         return e
     prefix = CFG.ENV_PREFIX
