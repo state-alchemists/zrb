@@ -13,7 +13,7 @@ import os
 import shutil
 import sys
 import tempfile
-from collections.abc import MutableMapping
+from collections.abc import Mapping, MutableMapping
 from pathlib import Path
 
 import pytest
@@ -185,6 +185,25 @@ def outside_root():
     return Path(outside)
 
 
+def restore_environ(
+    saved: Mapping[str, str], environ: MutableMapping[str, str] = os.environ
+) -> None:
+    """Put `environ` back as `saved` without ever emptying it.
+
+    Public because `test/test_home_isolation.py` loads this file to exercise it.
+
+    `clear()` then `update()` leaves a window with no `HOME`, and a background
+    thread or task that expands `~` inside it resolves the real home through the
+    password database, past the redirect. Removing only what the test added and
+    rewriting only what it changed keeps `HOME` set throughout.
+    """
+    for name in [name for name in environ if name not in saved]:
+        del environ[name]
+    for name, value in saved.items():
+        if environ.get(name) != value:
+            environ[name] = value
+
+
 @pytest.fixture(autouse=True)
 def _hermetic_environment():
     """Apply test defaults and restore ``os.environ`` afterward."""
@@ -193,8 +212,7 @@ def _hermetic_environment():
     try:
         yield
     finally:
-        os.environ.clear()
-        os.environ.update(saved)
+        restore_environ(saved)
 
 
 @pytest.fixture(autouse=True)
