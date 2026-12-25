@@ -31,8 +31,22 @@ MAX_VISITED_ENTRIES = 20000
 SEARCH_BUDGET_SECONDS = 0.3
 # Path-looking tokens a claim is checked for, at most this many per claim.
 MAX_CLAIM_PATH_CHECKS = 4
-# A run of path characters with a separator in it, not part of a URL or a word.
-_PATH_TOKEN = re.compile(r"(?<![\w:/.~-])(?:~|\.{1,2})?/?[\w.\-]+(?:/[\w.\-]+)+/?")
+# A whole path-looking token: a Windows absolute path (`C:\a\b/c`, `C:/a`,
+# `\\server\share\x`) or a run of path characters with a separator in it. It
+# never starts inside a larger token or a URL: the character before it is not
+# a path character, so `x/y.py` is not carved out of `C:\p\x/y.py`.
+_PATH_TOKEN = re.compile(
+    r"(?<![\w:/\\.~@-])(?:"
+    r"(?:[A-Za-z]:[\\/]|\\\\[\w.$-]+[\\/])[\w.\-~$\\/]*"
+    r"|(?:~|\.{1,2})?/?[\w.\-]+(?:/[\w.\-]+)+/?"
+    r")"
+)
+_WINDOWS_ABSOLUTE = re.compile(r"[A-Za-z]:[\\/]|\\\\")
+_PATH_SEPARATORS = re.compile(r"[\\/]+")
+# A first path component ending in one of these reads as a host, not a directory.
+_HOST_TLDS = frozenset(
+    {"com", "org", "net", "io", "dev", "edu", "gov", "co", "ai", "me", "info", "xyz"}
+)
 # A fuzzy match on a shorter name than this is noise.
 _MIN_FUZZY_NAME_LENGTH = 3
 
@@ -139,18 +153,36 @@ def _find_similar(
 
 
 def _path_tokens(text: str) -> list[str]:
-    """The tokens of *text* that read as file paths, not as `and/or` or a date."""
-    tokens = []
-    for token in (m.group(0).rstrip(".") for m in _PATH_TOKEN.finditer(text)):
-        segments = [p for p in token.split("/") if p]
-        if len(segments) < 2 and not token.startswith(("/", "~")):
-            continue
-        if all(p.isdigit() for p in segments):
-            continue
-        has_extension = "." in segments[-1].strip(".")
-        if has_extension or token.startswith(("/", "~", ".")) or len(segments) >= 3:
-            tokens.append(token)
-    return tokens
+    """The tokens of *text* that read as file paths, not as `and/or` or a date.
+
+    Neither a URL without its scheme (`github.com/acme/x`) nor a piece of a
+    larger path is one."""
+    candidates = (m.group(0).rstrip(".") for m in _PATH_TOKEN.finditer(text))
+    return [token for token in candidates if _is_path_like(token)]
+
+
+def _is_path_like(token: str) -> bool:
+    if _WINDOWS_ABSOLUTE.match(token):
+        return len([p for p in _PATH_SEPARATORS.split(token) if p]) >= 2
+    segments = [p for p in token.split("/") if p]
+    is_anchored = token.startswith(("/", "~", "."))
+    if not _has_enough_segments(token, segments) or all(p.isdigit() for p in segments):
+        return False
+    if not is_anchored and _is_host(segments[0]):
+        return False
+    has_extension = "." in segments[-1].strip(".")
+    return has_extension or is_anchored or len(segments) >= 3
+
+
+def _has_enough_segments(token: str, segments: list[str]) -> bool:
+    """A lone segment is a path only when rooted (`/etc`, `~`), not `./`."""
+    return len(segments) >= 2 or (bool(segments) and token.startswith(("/", "~")))
+
+
+def _is_host(component: str) -> bool:
+    """Whether *component* reads as a hostname: `www.x.y` or `x.com`, not `a.b`."""
+    labels = component.lower().split(".")
+    return len(labels) >= 2 and (labels[0] == "www" or labels[-1] in _HOST_TLDS)
 
 
 def _is_missing_here(
@@ -158,6 +190,8 @@ def _is_missing_here(
 ) -> bool:
     """Whether *token* was checked, beneath *root*, and found absent."""
     expanded = os.path.expanduser(token)
+    if _WINDOWS_ABSOLUTE.match(expanded) and not os.path.isabs(expanded):
+        return False  # a Windows path on another OS lies outside any root
     if os.path.isabs(expanded):
         candidates = [expanded]
     elif get_active_worktree():

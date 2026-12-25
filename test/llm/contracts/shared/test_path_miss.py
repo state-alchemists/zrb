@@ -194,15 +194,17 @@ def test_an_absolute_claim_path_outside_the_root_is_never_marked(
     )
 
     for name in ("present.txt", "missing.txt"):
-        assert describe_missing_claim_paths(f"See {outside}/{name}") == ""
+        assert describe_missing_claim_paths(f"See {outside.as_posix()}/{name}") == ""
     assert describe_missing_claim_paths("See ../elsewhere/gone/x.txt") == ""
     assert not any(str(outside) in p for p in statted)
 
 
 def test_an_absolute_claim_path_inside_the_root_is_marked_when_missing(project):
-    note = describe_missing_claim_paths(f"See {project}/src/old/layout.py")
+    claimed = f"{project.as_posix()}/src/old/layout.py"
 
-    assert note == f" (not found here: {project}/src/old/layout.py)"
+    note = describe_missing_claim_paths(f"See {claimed}")
+
+    assert note == f" (not found here: {claimed})"
 
 
 def test_a_dotdot_escape_from_the_root_is_never_marked(project):
@@ -229,3 +231,46 @@ def test_a_denied_claim_path_inside_the_root_is_never_marked(project):
     )
 
     assert note == " (not found here: src/old/layout.py)"
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "See C:\\Users\\x\\proj/src/a.py",
+        "See C:/Users/x/proj/src/old/layout.py",
+        "See D:\\proj\\src\\old\\layout.py.",
+        "See \\\\server\\share\\proj\\src/old/layout.py",
+        "(C:\\Users\\x\\proj/src/a.py)",
+    ],
+)
+def test_a_windows_absolute_path_is_one_token_never_a_relative_fragment(project, claim):
+    assert describe_missing_claim_paths(claim) == ""
+
+
+def test_a_windows_path_does_not_hide_a_relative_path_beside_it(project):
+    note = describe_missing_claim_paths("C:\\Users\\x\\a.py and src/old/layout.py")
+
+    assert note == " (not found here: src/old/layout.py)"
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "See github.com/acme/project/docs",
+        "See www.example.com/a/b",
+        "See example.org/a/b.png.",
+        "See https://github.com/acme/project/docs",
+        "See //cdn.example.net/lib/x.js",
+        "See user@gitlab.io/group/repo",
+    ],
+)
+def test_a_url_without_a_scheme_is_not_a_path(project, claim):
+    assert describe_missing_claim_paths(claim) == ""
+
+
+def test_paths_with_dots_in_their_names_are_still_checked(project):
+    note = describe_missing_claim_paths(
+        "See src/zrb/file.py, ./x/y.md and docs/a.b/c.md"
+    )
+
+    assert note == " (not found here: src/zrb/file.py, ./x/y.md, docs/a.b/c.md)"
