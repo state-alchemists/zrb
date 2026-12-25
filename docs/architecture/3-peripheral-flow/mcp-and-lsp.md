@@ -79,6 +79,7 @@ flowchart TD
 | `LSPManagerLifecycle` | `src/zrb/llm/capabilities/lsp/manager/lifecycle.py` | Finds the project root, starts or reuses a server per language and root, shuts them all down |
 | `LSPManagerQuery`, `LSPServerOperations` | `src/zrb/llm/capabilities/lsp/manager/query.py`, `src/zrb/llm/capabilities/lsp/server/operations.py` | Turn a symbol-based question into LSP requests and shape the answer |
 | `LSPServer` | `src/zrb/llm/capabilities/lsp/server/server.py` | One language-server subprocess: JSON-RPC over stdio, the `initialize` handshake, stop |
+| `project_environment` | `src/zrb/llm/capabilities/lsp/server/environment.py` | The environment a server launches with: the project's `.venv` (a linked worktree borrows the main checkout's) and the worktree's own `src` on `PYTHONPATH` |
 
 ### How it runs
 
@@ -137,6 +138,7 @@ The chat task calls `lsp_manager.shutdown_all` when its session ends. The `atexi
 | Change when LSP tools register or how they are tagged | `src/zrb/llm/orchestration/common_tools.py` | `test/llm/orchestration/test_common_tools.py` |
 | Change server detection or file matching | `src/zrb/llm/capabilities/lsp/configs.py` | `test/llm/capabilities/lsp/test_configs_detection.py` |
 | Change server start, reuse or shutdown | `src/zrb/llm/capabilities/lsp/manager/lifecycle.py`, `src/zrb/llm/capabilities/lsp/server/server.py` | `test/llm/capabilities/lsp/manager/test_manager_singleton.py`, `test/llm/capabilities/lsp/server/test_server_lifecycle.py` |
+| Change the environment a server launches with (venv, worktree) | `src/zrb/llm/capabilities/lsp/server/environment.py` | `test/llm/capabilities/lsp/server/test_environment.py` |
 | Change a query or its answer shape | `src/zrb/llm/capabilities/lsp/manager/query.py`, `src/zrb/llm/capabilities/lsp/server/operations.py` | `test/llm/capabilities/lsp/manager/test_manager_query.py` |
 
 ## See Also

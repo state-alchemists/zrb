@@ -143,6 +143,20 @@ async def test_start_without_a_venv_inherits_the_environment(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_start_in_a_worktree_hands_a_python_server_its_own_source(tmp_path):
+    """The worktree's editable install points at the main checkout, so its own
+    `src` must lead the import path or new symbols read as unresolved."""
+    gitdir = tmp_path / "main" / ".git" / "worktrees" / "wt"
+    gitdir.mkdir(parents=True)
+    (gitdir / "commondir").write_text("../..")
+    worktree = tmp_path / "wt"
+    (worktree / "src").mkdir(parents=True)
+    (worktree / ".git").write_text(f"gitdir: {gitdir}")
+    env = await _launch_env(worktree)
+    assert env["PYTHONPATH"].split(os.pathsep)[0] == str(worktree / "src")
+
+
+@pytest.mark.asyncio
 async def test_initialize_null_result_leaves_server_uninitialized(lsp_server):
     queue = asyncio.Queue()
     queue.put_nowait(_frame({"jsonrpc": "2.0", "id": 1, "result": None}))
