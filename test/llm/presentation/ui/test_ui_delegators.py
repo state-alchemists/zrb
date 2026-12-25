@@ -226,9 +226,11 @@ async def test_run_interactive_command_hands_terminal_to_subprocess(mock_ui_deps
         ) as run_in_terminal,
         patch("subprocess.call") as subprocess_call,
     ):
-        run_in_terminal.side_effect = lambda handler: handler()
+        run_in_terminal.side_effect = lambda handler, **_: handler()
         await ui.run_interactive_command("echo hi", shell=False)
     run_in_terminal.assert_awaited_once()
+    # Off the event loop, so a long command does not freeze every other task.
+    assert run_in_terminal.await_args.kwargs == {"in_executor": True}
     subprocess_call.assert_called_once_with("echo hi", shell=False)
 
 
