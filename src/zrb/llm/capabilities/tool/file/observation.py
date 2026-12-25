@@ -41,9 +41,9 @@ _listed_dirs: OrderedDict[str, dict[str, str]] = OrderedDict()
 # `check_listed`; see `record_named_temp_paths`.
 _named_temp_paths: OrderedDict[str, set[str]] = OrderedDict()
 
-# run_scope -> {temp-directory paths that did not exist when a Shell command
-# first named them}, for `check_observed`; see `record_named_temp_paths`.
-_created_temp_paths: OrderedDict[str, set[str]] = OrderedDict()
+# run_scope -> {temp-directory path: file identity as a Shell command left it},
+# for `check_observed`; see `promote_created_temp_paths`.
+_created_temp_paths: OrderedDict[str, dict[str, tuple[int, ...]]] = OrderedDict()
 
 # Held for a whole Write/Edit call to close the check-then-write race. Never
 # evicted: that would void the exclusion.
@@ -189,7 +189,7 @@ def check_observed(abs_path: str) -> str | None:
     return None
 
 
-def record_named_temp_paths(command: str) -> None:
+def record_named_temp_paths(command: str) -> set[str]:
     """Record each temp-directory path the agent's `command` names.
 
     A file a command wrote into the temp directory (a redirect, a download, a
@@ -198,24 +198,44 @@ def record_named_temp_paths(command: str) -> None:
     file some other process left there is named by nothing in this run, so it
     stays guarded. Only the command counts, never what it printed: output can
     carry text the agent did not choose, and naming a path is the agent's act.
+
+    Returns the named paths that may become "created by the command": those
+    absent now, plus those already created by an earlier command. Pass them to
+    `promote_created_temp_paths` once the command has finished. Naming is not
+    creating, so nothing is marked created here.
     """
     found = _named_paths(command)
     if not found:
-        return
+        return set()
     keys = {_temp_path_key(os.path.normpath(path)) for path in found}
     # The name is not the place: `/tmp/../etc/hosts` and a `/tmp/link/hosts`
     # through a link to `/etc` both begin with the temp directory and end
     # outside it. Only a path whose resolved home is under a temp root counts.
     inside = {key for key in keys if _is_under_temp_root(key)}
     if not inside:
-        return
+        return set()
     scope = get_current_agent_run_scope()
     _bucket(_named_temp_paths, scope, set).update(inside)
-    # Absent when first named: whatever is there later, the command made. A path
-    # already recorded stays recorded; one named while present never joins.
-    absent = {key for key in inside if not os.path.lexists(key)}
-    if absent:
-        _bucket(_created_temp_paths, scope, set).update(absent)
+    known = _peek(_created_temp_paths, scope) or {}
+    return {key for key in inside if key in known or not os.path.lexists(key)}
+
+
+def promote_created_temp_paths(candidates: set[str]) -> None:
+    """Mark each candidate the finished command left as a plain new file as created.
+
+    A candidate that is now a regular, single-link file is recorded with its
+    identity as the command left it; one that did not appear (the command only
+    named it) is dropped. Anything that changes the file afterwards makes
+    `is_created_temp_path` false, so a file another process wrote or replaced
+    after the command is never mistaken for the agent's own.
+    """
+    if not candidates:
+        return
+    scope = get_current_agent_run_scope()
+    for key in candidates:
+        identity = _plain_file_identity(key)
+        if identity is not None:
+            _bucket(_created_temp_paths, scope, dict)[key] = identity
 
 
 def is_named_temp_path(abs_path: str) -> bool:
@@ -227,20 +247,29 @@ def is_named_temp_path(abs_path: str) -> bool:
 def is_created_temp_path(abs_path: str) -> bool:
     """Whether `abs_path` is a plain file this run's Shell command brought into being.
 
-    True only for a temp-directory path that did not exist when a Shell command
-    first named it, and that is now a regular, unlinked file. A file that was
-    already there, even one the agent later named, is never "created" and
-    stays guarded; a symlink or hard link made by the command is refused too,
-    as either could point at a file the agent never read.
+    True only for a temp-directory path that a finished Shell command left as a
+    regular, unlinked file it had not found there (see
+    `promote_created_temp_paths`), and whose identity (device, inode, mtime,
+    size) is still what the command left. A file that was already there, one
+    only named by a command, one changed or replaced since, a symlink or a hard
+    link is never "created" and stays guarded.
     """
     created = _peek(_created_temp_paths, get_current_agent_run_scope())
-    if created is None or _temp_path_key(os.path.normpath(abs_path)) not in created:
+    if created is None:
         return False
+    recorded = created.get(_temp_path_key(os.path.normpath(abs_path)))
+    return recorded is not None and _plain_file_identity(abs_path) == recorded
+
+
+def _plain_file_identity(path: str) -> tuple[int, ...] | None:
+    """(dev, inode, mtime_ns, size) of a regular single-link file, else `None`."""
     try:
-        info = os.lstat(abs_path)
+        info = os.lstat(path)
     except OSError:
-        return False
-    return stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+        return None
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        return None
+    return (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size)
 
 
 def check_listed(abs_path: str, *, recursive: bool) -> str | None:

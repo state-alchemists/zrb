@@ -10,6 +10,7 @@ from zrb.llm.capabilities.tool.file import write_file
 from zrb.llm.capabilities.tool.file.observation import (
     clear_observed,
     is_created_temp_path,
+    promote_created_temp_paths,
     record_named_temp_paths,
 )
 from zrb.llm.capabilities.tool.shell import run_shell_command
@@ -107,3 +108,47 @@ def test_a_created_file_that_is_binary_is_still_refused(scratch_path):
 def test_a_non_temp_path_is_never_created(tmp_path):
     record_named_temp_paths("echo hi > /etc/zrb-never-exists-xyz")
     assert not is_created_temp_path("/etc/zrb-never-exists-xyz")
+
+
+def test_a_path_a_command_only_named_is_not_ours_when_someone_else_creates_it(
+    scratch_path,
+):
+    candidates = record_named_temp_paths(f"test -e {scratch_path}")
+    promote_created_temp_paths(candidates)  # the command made nothing
+    with open(scratch_path, "w") as f:
+        f.write("another process\n")
+    assert not is_created_temp_path(scratch_path)
+    assert "has not been read" in _write(scratch_path, "mine\n")
+    with open(scratch_path) as f:
+        assert f.read() == "another process\n"
+
+
+def test_a_file_the_command_created_is_ours_once_the_command_finished(scratch_path):
+    candidates = record_named_temp_paths(f"echo hi > {scratch_path}")
+    with open(scratch_path, "w") as f:
+        f.write("hi\n")
+    promote_created_temp_paths(candidates)
+    assert is_created_temp_path(scratch_path)
+    assert "Successfully wrote" in _write(scratch_path, "mine\n")
+
+
+def test_a_created_file_changed_after_the_command_needs_a_read(scratch_path):
+    candidates = record_named_temp_paths(f"echo hi > {scratch_path}")
+    with open(scratch_path, "w") as f:
+        f.write("hi\n")
+    promote_created_temp_paths(candidates)
+    with open(scratch_path, "w") as f:
+        f.write("an external writer changed this\n")
+    assert not is_created_temp_path(scratch_path)
+    assert "has not been read" in _write(scratch_path, "mine\n")
+
+
+def test_a_created_file_replaced_after_the_command_needs_a_read(scratch_path):
+    candidates = record_named_temp_paths(f"echo hi > {scratch_path}")
+    with open(scratch_path, "w") as f:
+        f.write("hi\n")
+    promote_created_temp_paths(candidates)
+    os.remove(scratch_path)
+    with open(scratch_path, "w") as f:
+        f.write("hi\n")  # same size, new inode
+    assert "has not been read" in _write(scratch_path, "mine\n")
