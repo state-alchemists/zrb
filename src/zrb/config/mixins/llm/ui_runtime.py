@@ -38,8 +38,8 @@ class LLMUIRuntimeMixin:
         self.DEFAULT_LLM_UI_STATUS_INTERVAL: str = "1000"
         self.DEFAULT_LLM_UI_LONG_STATUS_INTERVAL: str = "60000"
         self.DEFAULT_LLM_UI_REFRESH_INTERVAL: str = "3000"
-        # 100 caps streamed output at 10 repaints a second; the transcript is
-        # text arriving, which reads the same at 10 as at 20 frames a second.
+        # 300 caps streamed output at about 3 repaints a second; the transcript
+        # is text arriving, which reads the same at 3 as at 10 frames a second.
         self.DEFAULT_LLM_UI_MIN_REDRAW_INTERVAL: str = "300"
         self.DEFAULT_LLM_UI_ACTIVE_REFRESH_INTERVAL: str = "500"
         # Every appended chunk re-sets the whole document, so a repaint costs
