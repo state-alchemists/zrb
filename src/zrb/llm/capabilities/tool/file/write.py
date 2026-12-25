@@ -1,9 +1,9 @@
 """`Write`: creates, replaces, or appends UTF-8 text, then reports diagnostics.
 
 Overwriting waits for the run to have observed the file's current bytes (a temp
-file this run's own Shell command created needs none), and a binary is refused
-in every mode. The observation check and the per-path lock come from
-`observation`, the LSP and static check that follows a write from
+file this run's own foreground Shell command created needs none), and a
+binary is refused in every mode. The observation check and the per-path lock
+come from `observation`, the LSP and static check that follows a write from
 `post_write_check`. Changing part of a file belongs to `Edit`.
 """
 
@@ -37,8 +37,8 @@ async def write_file(
         Field(
             description=(
                 '"w" overwrites — refused on an existing file this session '
-                "hasn't Read/Written/Edited yet, except a temp file your own Shell "
-                'created. "a" appends (large content in '
+                "hasn't Read/Written/Edited yet, except a temp file your own "
+                'foreground Shell created. "a" appends (large content in '
                 "chunks)."
             )
         ),
