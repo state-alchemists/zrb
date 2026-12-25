@@ -13,6 +13,7 @@ Every file under `src/zrb/` that implements a feature, grouped by layer. Paths a
 | [Voice backends](#voice-backends) | 7 | The Pipecat STT/TTS service registry that dictation and speech select their backend from. |
 | [Emotion](#emotion) | 10 | The reply's and the prompt's emotion, fired as a hook for the face page. |
 | [Camera and screenshot](#camera-and-screenshot) | 22 | The `/photo` and `/screenshot` chat inputs and their capture backends. |
+| [Typed input](#typed-input) | 4 | A line typed on the face page's text box, delivered to the chat as a user turn. |
 | [Memory](#memory) | 31 | The persistent store behind Remember, Forget and SearchMemory, its recall and its reviewer. |
 | [Compaction and summarizing](#compaction-and-summarizing) | 23 | Two-tier conversation summarization, idle compaction and the verbatim archive. |
 | [History manager](#history-manager) | 18 | Conversation persistence, naming, edits and repair of stored messages. |
@@ -241,6 +242,23 @@ The `/photo` and `/screenshot` chat inputs and their capture backends.
 - `llm/presentation/screenshot/backend/tool.py`
 - `llm/presentation/screenshot/config.py`
 - `llm/presentation/screenshot/feature.py`
+
+**Wired in elsewhere** (1)
+
+- `builtin/llm/chat.py`
+
+## Typed input
+
+A line typed on the face page's text box, delivered to the chat as a user turn.
+
+4 files.
+
+**llm/presentation** (4)
+
+- `llm/presentation/face_server/remote_typed.py`
+- `llm/presentation/typed/__init__.py`
+- `llm/presentation/typed/any_typed_reader.py`
+- `llm/presentation/typed/feature.py`
 
 **Wired in elsewhere** (1)
 

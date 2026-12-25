@@ -88,6 +88,12 @@ FEATURES: tuple[Feature, ...] = (
         wired_by=(r"\benable_(camera|screenshot)\b",),
     ),
     Feature(
+        "Typed input",
+        "A line typed on the face page's text box, delivered to the chat as a user turn.",
+        (r"presentation/typed/", r"face_server/remote_typed"),
+        wired_by=(r"\benable_typed_input\b",),
+    ),
+    Feature(
         "Memory",
         "The persistent store behind Remember, Forget and SearchMemory, its recall and its reviewer.",
         (r"memory",),
@@ -303,9 +309,7 @@ def wiring_of(feature: Feature, files: list[str], implementing: list[str]) -> li
         if path.endswith(".py")
         and path not in own
         and any(
-            rx.search(name)
-            for name in wired_names(_source(path))
-            for rx in compiled
+            rx.search(name) for name in wired_names(_source(path)) for rx in compiled
         )
     ]
 
