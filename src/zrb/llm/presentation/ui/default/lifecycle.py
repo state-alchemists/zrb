@@ -13,12 +13,11 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
-from zrb.llm.capabilities.session_message.inbox_watcher import (
-    SessionInboxWatcher,
-)
+from zrb.llm.capabilities.session_message.inbox_watcher import SessionInboxWatcher
 from zrb.llm.capabilities.snapshot.manager import GIT_MISSING_REASON
 from zrb.llm.contracts.shared.input_source import SESSION_INPUT, is_user_input
 from zrb.llm.presentation.ui.default.app.focus import invalidate_app
+from zrb.llm.presentation.ui.default.repaint_cadence import active_repaint_seconds
 from zrb.util.cli.style import stylize_muted, stylize_warning
 from zrb.util.exception import exception_summary
 
@@ -29,10 +28,10 @@ if TYPE_CHECKING:
 
 
 # Repaint cadences for the default UI's own loop. Fast while something is
-# happening on screen — the working dots, a confirmation waiting — and slow
-# when it is still, where the interval is `LLM_UI_REFRESH_INTERVAL`, floored at
-# the active cadence below so a mistyped zero cannot spin the loop.
-_ACTIVE_REPAINT_SECONDS = 0.25
+# happening on screen — the working dots, a confirmation waiting — at
+# `active_repaint_seconds()`, and slow when it is still, where the interval is
+# `LLM_UI_REFRESH_INTERVAL`, floored at the active cadence so a mistyped zero
+# cannot spin the loop.
 
 
 def idle_repaint_seconds() -> float:
@@ -43,7 +42,7 @@ def idle_repaint_seconds() -> float:
     cannot spin the loop. Public because the default UI's cadence is what a
     reader of `LLM_UI_REFRESH_INTERVAL` is asking about.
     """
-    return max(_ACTIVE_REPAINT_SECONDS, CFG.LLM_UI_REFRESH_INTERVAL / 1000)
+    return max(active_repaint_seconds(), CFG.LLM_UI_REFRESH_INTERVAL / 1000)
 
 
 class UILifecycle:
@@ -255,7 +254,7 @@ class UILifecycle:
             try:
                 # Fast refresh animates thinking/confirmation; slow saves CPU.
                 if ui.is_thinking or ui.confirmation.current is not None:
-                    await asyncio.sleep(_ACTIVE_REPAINT_SECONDS)
+                    await asyncio.sleep(active_repaint_seconds())
                 else:
                     await asyncio.sleep(idle_repaint_seconds())
             except RuntimeError:

@@ -419,9 +419,12 @@ def test_a_still_screen_repaints_at_the_configured_interval():
     """The knob that used to be prompt-toolkit's `refresh_interval`."""
     from types import SimpleNamespace
 
-    from zrb.llm.presentation.ui.default import lifecycle
+    from zrb.llm.presentation.ui.default import lifecycle, repaint_cadence
 
-    with patch.object(lifecycle, "CFG", SimpleNamespace(LLM_UI_REFRESH_INTERVAL=7000)):
+    cfg = SimpleNamespace(
+        LLM_UI_REFRESH_INTERVAL=7000, LLM_UI_ACTIVE_REFRESH_INTERVAL=500
+    )
+    with patch.object(lifecycle, "CFG", cfg), patch.object(repaint_cadence, "CFG", cfg):
         assert lifecycle.idle_repaint_seconds() == 7.0
 
 
@@ -429,7 +432,8 @@ def test_a_still_screen_never_repaints_faster_than_a_running_one():
     """A mistyped zero waits like a running turn, rather than spinning."""
     from types import SimpleNamespace
 
-    from zrb.llm.presentation.ui.default import lifecycle
+    from zrb.llm.presentation.ui.default import lifecycle, repaint_cadence
 
-    with patch.object(lifecycle, "CFG", SimpleNamespace(LLM_UI_REFRESH_INTERVAL=0)):
-        assert lifecycle.idle_repaint_seconds() == 0.25
+    cfg = SimpleNamespace(LLM_UI_REFRESH_INTERVAL=0, LLM_UI_ACTIVE_REFRESH_INTERVAL=500)
+    with patch.object(lifecycle, "CFG", cfg), patch.object(repaint_cadence, "CFG", cfg):
+        assert lifecycle.idle_repaint_seconds() == 0.5

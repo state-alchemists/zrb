@@ -28,9 +28,10 @@ from typing import Callable
 from zrb.config.config import CFG
 
 # Seconds the screen may go unpainted before the gap is worth a line. The
-# default UI repaints on its own loop — every 250 ms while a turn runs, every
-# `LLM_UI_REFRESH_INTERVAL` when the screen is still — so a longer gap is the
-# process not getting to its render pass, not a still screen.
+# default UI repaints on its own loop — every `LLM_UI_ACTIVE_REFRESH_INTERVAL`
+# while a turn runs, every `LLM_UI_REFRESH_INTERVAL` when the screen is still —
+# so a longer gap is the process not getting to its render pass, not a still
+# screen.
 _STALL_SECONDS = 5.0
 
 

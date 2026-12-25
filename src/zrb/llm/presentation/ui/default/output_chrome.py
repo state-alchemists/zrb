@@ -19,14 +19,12 @@ from zrb.llm.capabilities.sandbox.state import is_sandbox_enabled_for
 from zrb.llm.contracts.shared.agent_activity import agent_activity_registry
 from zrb.llm.contracts.shared.ambient_state import get_session_ownership_key
 from zrb.llm.presentation.ui.base.paint_timing import paint_timing
+from zrb.llm.presentation.ui.default.repaint_cadence import working_dots
 from zrb.util.cli.terminal import get_terminal_size
 from zrb.util.truncate import truncate_display
 
 if TYPE_CHECKING:
-    from prompt_toolkit.formatted_text import (
-        AnyFormattedText,
-        StyleAndTextTuples,
-    )
+    from prompt_toolkit.formatted_text import AnyFormattedText, StyleAndTextTuples
 
     from zrb.llm.presentation.ui.default.ui import UI
 
@@ -64,8 +62,6 @@ class UIOutputChrome:
 
     def __init__(self, ui: "UI") -> None:
         self._ui = ui
-        self._confirmation_dots = 0
-        self._thinking_dots = 0
 
     def get_info_bar_text(self) -> "AnyFormattedText":
         """Build the info bar as `(style, text)` fragments.
@@ -269,7 +265,7 @@ class UIOutputChrome:
         ]
 
     def _get_confirmation_status_fragments(self) -> "StyleAndTextTuples":
-        self._confirmation_dots, dot_str = _advance_dots(self._confirmation_dots)
+        dot_str = working_dots()
         return [
             (
                 CFG.LLM_UI_STYLE_CONFIRMATION,
@@ -279,7 +275,7 @@ class UIOutputChrome:
         ]
 
     def _get_thinking_status_fragments(self) -> "StyleAndTextTuples":
-        self._thinking_dots, dot_str = _advance_dots(self._thinking_dots)
+        dot_str = working_dots()
         queued = cast(int, getattr(self._ui, "queued_message_count", 0))
         working_duration = self._get_working_duration()
         duration_suffix = f" ({working_duration})" if working_duration else ""
@@ -358,11 +354,6 @@ class UIOutputChrome:
             (CFG.LLM_UI_STYLE_FAINT, "\n"),
             (f"fg:{CFG.LLM_UI_STYLE_FAINT}", text + " "),
         ]
-
-
-def _advance_dots(current: int) -> tuple[int, str]:
-    next_dots = (current + 1) % 4
-    return next_dots, "." * next_dots + " " * (3 - next_dots)
 
 
 def _truncate_first_line(text: str, limit: int) -> str:

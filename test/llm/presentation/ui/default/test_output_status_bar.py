@@ -492,3 +492,27 @@ def test_the_judge_switch_says_auto_when_a_safe_verdict_may_skip():
     ):
         res = ui.get_info_bar_text()
     assert "AUTO" in "".join(t for _style, t, *_ in to_formatted_text(res))
+
+
+def _working_status(now: float) -> str:
+    ui = MockOutputUI()
+    ui.set_thinking(True)
+    with patch.object(output_chrome.time, "monotonic", return_value=now):
+        ui.working_started_at = now
+        return "".join(fragment[1] for fragment in ui.get_status_bar_text())
+
+
+def test_the_working_dots_do_not_move_when_the_bar_is_rendered_again():
+    """A keystroke renders the bar; it must not change what the bar says."""
+    ui = MockOutputUI()
+    ui.set_thinking(True)
+    with patch.object(output_chrome.time, "monotonic", return_value=100.01):
+        ui.working_started_at = 100.01
+        first = "".join(fragment[1] for fragment in ui.get_status_bar_text())
+        second = "".join(fragment[1] for fragment in ui.get_status_bar_text())
+
+    assert first == second
+
+
+def test_the_working_dots_advance_with_the_clock():
+    assert _working_status(100.01) != _working_status(100.51)
