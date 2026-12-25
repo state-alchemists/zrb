@@ -127,6 +127,30 @@ async def test_a_compaction_traces_its_reason_and_the_size_it_left(traced, tmp_p
 
 
 @pytest.mark.asyncio
+async def test_a_compaction_traces_with_the_limiter_it_was_given(traced, tmp_path):
+    class _Flat(_Limiter):
+        def count_tokens(self, content):
+            return 7
+
+    messages = _conversation()
+
+    await summarize_history(
+        messages,
+        agent=_Agent(),
+        limiter=_Flat(),
+        session_name="bold-arch-1234",
+        history_dir=str(tmp_path),
+        force=True,
+        compaction=CompactionDetail.forced(len(messages)),
+    )
+
+    (line,) = [entry for entry in traced() if entry["stage"] == "compaction"]
+    # The ambient limiter counts text length, which would not give 7.
+    assert line["tokens_before"] == 7
+    assert line["tokens_after"] == 7
+
+
+@pytest.mark.asyncio
 async def test_a_compaction_that_changed_nothing_says_so(traced, tmp_path):
     messages = _conversation()
 

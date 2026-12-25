@@ -143,8 +143,8 @@ async def summarize_history(
     spent = UsageTotals()
     started_at = time.monotonic()
     result = messages
+    llm_limiter = limiter or default_llm_limiter
     try:
-        llm_limiter = limiter or default_llm_limiter
         conversational_token_threshold, summary_window, tail_budget_ratio = (
             _resolve_compaction_limits(
                 conversational_token_threshold, summary_window, tail_budget_ratio
@@ -182,7 +182,13 @@ async def summarize_history(
         return messages
     finally:
         record_compaction_usage(
-            spent, session_name, messages, started_at, compaction, result
+            spent,
+            session_name,
+            messages,
+            started_at,
+            compaction,
+            result,
+            limiter=llm_limiter,
         )
 
 

@@ -20,6 +20,7 @@ from zrb.llm.engine.summarizer.history_summarizer.history_assembly import (
 )
 
 if TYPE_CHECKING:
+    from zrb.llm.contracts.config.limiter import LLMLimiter
     from zrb.llm.contracts.types import ModelMessage
 else:
     ModelMessage = Any
@@ -32,6 +33,7 @@ def record_compaction_usage(
     started_at: float,
     compaction: "CompactionDetail | None" = None,
     result: "list[ModelMessage] | None" = None,
+    limiter: "LLMLimiter | None" = None,
 ) -> None:
     """Write what this compaction cost, when it called the model at all.
 
@@ -42,6 +44,9 @@ def record_compaction_usage(
     A fire that reached no model was still logged at WARNING a moment earlier,
     so the silent case says so: otherwise the log claims a compaction happened
     and `/usage` shows none, with nothing explaining the difference.
+
+    *limiter* is the one the compaction counted with; the trace counts with it
+    too, so its sizes agree with the rewrite. Without one, the run's own.
     """
     record = record_totals(
         spent,
@@ -51,7 +56,7 @@ def record_compaction_usage(
         compaction=compaction,
         component=COMPONENT_SUMMARIZER,
     )
-    _trace_compaction(spent, messages, started_at, compaction, result)
+    _trace_compaction(spent, messages, started_at, compaction, result, limiter)
     if record is None and compaction is not None:
         CFG.LOGGER.warning(
             "Compaction (%s) reached no model, so it has no usage line: %d "
@@ -67,6 +72,7 @@ def _trace_compaction(
     started_at: float,
     compaction: "CompactionDetail | None",
     result: "list[ModelMessage] | None",
+    limiter: "LLMLimiter | None",
 ) -> None:
     """Trace one compaction: why it fired and what it did to the history.
 
@@ -76,7 +82,7 @@ def _trace_compaction(
     if not is_trace_enabled():
         return
     compacted = result is not None and result is not messages
-    limiter = get_run_llm_limiter()
+    limiter = limiter or get_run_llm_limiter()
     trace_event(
         "compaction",
         reason=compaction.reason if compaction is not None else "unspecified",
