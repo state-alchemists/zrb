@@ -233,7 +233,8 @@ def _warn_task_diagnostics(
 
 
 def _warn_mistyped_env_keys() -> None:
-    """Warn about each set variable that looks like a setting but is not one.
+    """Warn about each set variable that looks like a setting but is not one,
+    and each value of a live setting that no longer means what it did.
 
     Runs after the init sources, which may set `ENV_PREFIX` or the variables.
     """
@@ -243,6 +244,11 @@ def _warn_mistyped_env_keys() -> None:
         else:
             message = f"{key} is no longer read and is ignored: {instead}."
         print(stylize_warning(message), file=sys.stderr)
+    for assignment, instead in CFG.get_retired_env_values().items():
+        print(
+            stylize_warning(f"{assignment} is retired. Set {instead} instead."),
+            file=sys.stderr,
+        )
     for key, meant in CFG.get_mistyped_env_keys().items():
         print(
             stylize_warning(
