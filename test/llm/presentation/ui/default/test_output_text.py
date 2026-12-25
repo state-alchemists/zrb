@@ -135,25 +135,24 @@ def test_get_agent_activity_text_scopes_by_conversation_session_name():
 
 def test_append_to_output_basic():
     ui = MockOutputUI()
+    ui.output_field.buffer = _RecordingBuffer(ui.output_field)
     ui.output_field.text = "line1\n"
     ui.output_field.buffer.cursor_position = 0
 
     with patch.object(ui.output_part, "schedule_invalidate"):
-        with patch("prompt_toolkit.document.Document") as mock_doc:
-            ui.append_to_output("line2")
-            mock_doc.assert_called()
-            assert mock_doc.call_args[0][0] == "line1\nline2\n"
+        ui.append_to_output("line2")
+    assert ui.output_field.text == "line1\nline2\n"
 
 
 def test_append_to_output_carriage_return():
     ui = MockOutputUI()
+    ui.output_field.buffer = _RecordingBuffer(ui.output_field)
     ui.output_field.text = "line1\nStatus: old"
     ui.output_field.buffer.cursor_position = 0
 
     with patch.object(ui.output_part, "schedule_invalidate"):
-        with patch("prompt_toolkit.document.Document") as mock_doc:
-            ui.append_to_output("\rStatus: new", end="")
-            assert mock_doc.call_args[0][0] == "line1\nStatus: new"
+        ui.append_to_output("\rStatus: new", end="")
+    assert ui.output_field.text == "line1\nStatus: new"
 
 
 def test_get_info_bar_text_logic():
