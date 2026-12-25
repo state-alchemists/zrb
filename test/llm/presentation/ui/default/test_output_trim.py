@@ -17,9 +17,16 @@ _LINE = "x" * 20
 _CEILING = 200
 
 
+def _set_ceiling(monkeypatch, chars: int) -> None:
+    """Set `LLM_UI_TRANSCRIPT_MAX_CHARS`, lowering the floor under it so the
+    ceiling is small enough to cross in a handful of appends."""
+    monkeypatch.setattr(output_module, "_MIN_TRIM_CHARS", 0)
+    monkeypatch.setenv("ZRB_LLM_UI_TRANSCRIPT_MAX_CHARS", str(chars))
+
+
 @pytest.fixture
 def ceiling(monkeypatch):
-    monkeypatch.setattr(output_module, "_OUTPUT_TRIM_CHARS", _CEILING)
+    _set_ceiling(monkeypatch, _CEILING)
     return _CEILING
 
 
@@ -84,7 +91,7 @@ def test_a_block_after_the_cut_keeps_its_own_text(ceiling, editing_ui):
 
 
 def test_a_reader_scrolled_up_keeps_their_place(monkeypatch, editing_ui):
-    monkeypatch.setattr(output_module, "_OUTPUT_TRIM_CHARS", 400)
+    _set_ceiling(monkeypatch, 400)
     _append_lines(editing_ui, 0, 12)  # 300 chars: under the ceiling, no trim yet
     text = editing_ui.output_field.text
     assert len(text) == 300
@@ -157,3 +164,18 @@ def test_text_appended_after_a_reset_starts_the_pane_over(editing_ui):
     editing_ui.reset_transcript()
     editing_ui.append_to_output("fresh")
     assert editing_ui.output_field.text.strip() == "fresh"
+
+
+def test_the_ceiling_is_the_configured_setting(monkeypatch, editing_ui):
+    _set_ceiling(monkeypatch, 1_000)
+    _append_lines(editing_ui, 0, 40)  # 920 chars: still whole
+    assert "trimmed" not in editing_ui.output_field.text
+    _append_lines(editing_ui, 40, 50)
+    assert editing_ui.output_field.text.startswith("… ")
+
+
+def test_a_ceiling_below_the_floor_reads_as_the_floor(monkeypatch, editing_ui):
+    """A mistyped 0 must not trim the pane on every chunk."""
+    monkeypatch.setenv("ZRB_LLM_UI_TRANSCRIPT_MAX_CHARS", "0")
+    _append_lines(editing_ui, 0, 40)
+    assert "trimmed" not in editing_ui.output_field.text
