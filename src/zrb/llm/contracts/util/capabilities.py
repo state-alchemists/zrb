@@ -289,10 +289,12 @@ _IGNORES_FORCED_TOOL_CHOICE = (r":cloud$",)
 
 # Mirrors `supports_thinking` in pydantic-ai's `google_model_profile`: Gemini 2.5
 # thinks through `thinking_budget`, Gemini 3 and later through `thinking_level`,
-# and Gemma and Gemini 1.x/2.0 do not think at all.
+# Gemma 4 through `thinking_level` too (`gemma4` is Ollama's spelling), and
+# Gemma up to 3 and Gemini 1.x/2.0 do not think at all.
 _THINKING_SUMMARY_PATTERNS = (
     r"gemini-2\.5",
     r"gemini-(?:3|4)",
+    r"^gemma-?4",
 )
 
 # A missing entry leaves the configured request limit unchanged.

@@ -113,7 +113,7 @@ Two kinds of wiring look like registrations and are not on that list. The built-
 
 6. **Session.** The task runs `LLMChatTask._exec_action`, which calls `before_session` (the launch flags) and then `ChatExecution.exec_action` in `src/zrb/llm/orchestration/task/chat/execution.py`. It resolves the tool providers for this run, which materializes the tool seed on first read, and builds the inner `LLMTask`. It then runs interactively through the registered runner, or once.
 
-7. **Turn.** The inner `LLMTask` calls `run_agent` in `src/zrb/llm/engine/agent/run/runner.py`. Its first act is `_ensure_openai_patched`, then it binds the run's ambient state, and the first hook event it fires (`SessionStart`, unless hooks are switched off) is what makes the run's `HookManager` run its built-in hook factories.
+7. **Turn.** The inner `LLMTask` calls `run_agent` in `src/zrb/llm/engine/agent/run/runner.py`. It binds the run's ambient state first, and the first hook event it fires (`SessionStart`, unless hooks are switched off) is what makes the run's `HookManager` run its built-in hook factories.
 
 ### Variations
 
@@ -122,7 +122,6 @@ Two kinds of wiring look like registrations and are not on that list. The built-
 | Another `zrb` command | `src/zrb/builtin/__init__.py` | The chat task is never resolved, so no `zrb.llm` registration fires; `set_root_group` and `register_load_error_printer` still do, since every command loads `cli` and the context module |
 | The web chat page | `src/zrb/runner/chat/chat_api_route.py` | The chat route finds the task with `extract_node(["llm", "chat"])`, so the stand-in resolves, and the registrations fire, when the route first needs it |
 | `zrb llm chat` from `zrb_init.py` | `src/zrb/builtin/llm/deferred.py` | `from zrb.builtin.llm.deferred import llm_chat` keeps the stand-in; `from zrb.builtin import llm_chat` resolves it and pays the import at the init source |
-| The OpenAI serialization patch | `src/zrb/llm/engine/agent/run/runner.py` | Not at import: the first `run_agent` whose model may serialize through the OpenAI chat model applies it once per process |
 | A non-interactive run | `src/zrb/llm/orchestration/task/chat/execution.py` | `exec_action` runs the session once and never calls the registered interactive runner |
 
 ### Change it here

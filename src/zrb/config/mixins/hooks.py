@@ -39,7 +39,7 @@ _PER_HOOK_MODEL_DOC = (
 )
 _PER_HOOK_THINKING_DOC = (
     "Thinking level this hook runs with, for this hook alone, parsed like "
-    "{ENV_PREFIX}_LLM_THINKING: 'minimal'/'low'/'medium'/'high'/'xhigh' or "
+    "{ENV_PREFIX}_LLM_THINKING: 'minimal'/'low'/'medium'/'high'/'xhigh'/'max' or "
     "'true'/'false'. Unset inherits {ENV_PREFIX}_LLM_THINKING. Only on/off is "
     "honoured by every model; effort levels need one whose API reads them."
 )
