@@ -33,6 +33,7 @@ from zrb.llm.capabilities.sandbox.state import (
     current_sandbox_policy,
     get_current_sandbox_policy,
     get_effective_sandbox_policy,
+    is_read_allowed_now,
     sandbox_policy,
 )
 
@@ -57,4 +58,5 @@ __all__ = [
     "get_current_sandbox_policy",
     "sandbox_policy",
     "get_effective_sandbox_policy",
+    "is_read_allowed_now",
 ]

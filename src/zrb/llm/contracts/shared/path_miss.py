@@ -9,16 +9,21 @@ Two answers, the cheaper first. A relative path that exists under the project
 root is reported, never read: the model decides whether that was the file it
 meant. Otherwise the project tree is searched for names like the missing one.
 The search is bounded in entries and in time, and never enters the directories
-no one means to find a file in.
+no one means to find a file in. It also shows only what `LS` and `Glob` show:
+nothing hidden, nothing `.gitignore` excludes, nothing the caller's *is_readable*
+refuses (the sandbox's deny-read roots), so a miss never lists a file the tools
+would not.
 """
 
 import os
 import re
 import time
 from collections import deque
+from collections.abc import Callable
 
 from zrb.llm.contracts.shared.ambient_state import get_active_worktree
 from zrb.llm.contracts.util.git import checkout_root
+from zrb.llm.contracts.util.git_visible import git_visible_files
 from zrb.util.match import fuzzy_match
 
 MAX_SUGGESTIONS = 3
@@ -31,35 +36,36 @@ _PATH_TOKEN = re.compile(r"(?<![\w:/.~-])(?:~|\.{1,2})?/?[\w.\-]+(?:/[\w.\-]+)+/
 # A fuzzy match on a shorter name than this is noise.
 _MIN_FUZZY_NAME_LENGTH = 3
 
+# Hidden directories (`.git`, `.venv`, ...) are refused by `_Visibility` already.
 _SKIPPED_DIRS = frozenset(
     {
-        ".git",
-        ".venv",
         "venv",
         "node_modules",
         "__pycache__",
-        ".mypy_cache",
-        ".pytest_cache",
-        ".ruff_cache",
-        ".tox",
         "site-packages",
     }
 )
 
 
-def describe_missing_path(path: str, abs_path: str) -> str:
+def describe_missing_path(
+    path: str,
+    abs_path: str,
+    is_readable: Callable[[str], bool] | None = None,
+) -> str:
     """A short hint for the missing *path* (resolved to *abs_path*), or `""`.
 
-    The hint names an absolute path the model can pass to its next call.
+    The hint names an absolute path the model can pass to its next call, and
+    only one the file tools would show: see *is_readable* on `find_similar_paths`.
     """
     root = project_root()
+    is_visible = _Visibility(root, is_readable)
     relocated = _find_under_root(path, root)
-    if relocated and relocated != abs_path:
+    if relocated and relocated != abs_path and is_visible(relocated):
         return (
             f"It exists relative to the project root: {relocated} "
             "(not used; retry with that path if it is the one you meant)."
         )
-    similar = find_similar_paths(abs_path, root)
+    similar = _find_similar(abs_path, root, MAX_SUGGESTIONS, is_visible)
     if similar:
         return "Similar existing paths: " + ", ".join(similar) + "."
     return ""
@@ -90,19 +96,31 @@ def project_root() -> str:
 
 
 def find_similar_paths(
-    missing: str, root: str, limit: int = MAX_SUGGESTIONS
+    missing: str,
+    root: str,
+    limit: int = MAX_SUGGESTIONS,
+    is_readable: Callable[[str], bool] | None = None,
 ) -> list[str]:
     """Up to *limit* existing paths under *root* named like *missing*'s basename.
 
     Exact basename first, then fuzzy matches; between equals, the one sharing
     more of the missing path's directory names ranks first. The walk is
-    breadth-first and capped, so a huge tree costs a bounded wait."""
+    breadth-first and capped, so a huge tree costs a bounded wait.
+
+    Hidden entries, what `.gitignore` excludes inside a git checkout, and any
+    path *is_readable* refuses are neither suggested nor entered."""
+    return _find_similar(missing, root, limit, _Visibility(root, is_readable))
+
+
+def _find_similar(
+    missing: str, root: str, limit: int, is_visible: "_Visibility"
+) -> list[str]:
     name = os.path.basename(missing.rstrip(os.sep))
     if not name or not os.path.isdir(root):
         return []
     wanted_dirs = set(os.path.dirname(missing).split(os.sep)) - {""}
     ranked: list[tuple[tuple[int, int, float], str]] = []
-    for found_dir, entry in _walk_entries(root):
+    for found_dir, entry in _walk_entries(root, is_visible):
         match = _rank_name(entry, name)
         if match is None:
             continue
@@ -132,7 +150,12 @@ def _is_existing_here(token: str, root: str) -> bool:
     expanded = os.path.expanduser(token)
     if os.path.isabs(expanded):
         return os.path.exists(expanded)
-    return os.path.exists(os.path.join(root, expanded)) or os.path.exists(expanded)
+    under_root = os.path.exists(os.path.join(root, expanded))
+    if get_active_worktree():
+        # The worktree is where relative paths mean; the process's own directory
+        # is the checkout it was opened to leave alone.
+        return under_root
+    return under_root or os.path.exists(expanded)
 
 
 def _find_under_root(path: str, root: str) -> str:
@@ -166,11 +189,53 @@ def _rank_name(entry: str, name: str) -> tuple[int, float] | None:
     return (1, score) if matched else None
 
 
-def _walk_entries(root: str):
+class _Visibility:
+    """Whether a path under *root* is one the file tools would show.
+
+    Hidden parts, `.gitignore`d paths (as `git_visible_files` reports them, asked
+    once and only when first needed) and paths *is_readable* refuses are not."""
+
+    def __init__(self, root: str, is_readable: Callable[[str], bool] | None):
+        self._root = root
+        self._is_readable = is_readable
+        self._shown: set[str] | None = None
+        self._is_git_asked = False
+
+    def __call__(self, path: str) -> bool:
+        relative = os.path.relpath(path, self._root)
+        if relative == os.curdir or relative.split(os.sep)[0] == os.pardir:
+            return False
+        if any(part.startswith(".") for part in relative.split(os.sep)):
+            return False
+        shown = self._git_shown()
+        if shown is not None and relative not in shown:
+            return False
+        return self._is_readable is None or self._is_readable(path)
+
+    def _git_shown(self) -> set[str] | None:
+        """The files git lists and the directories holding them, or `None`."""
+        if not self._is_git_asked:
+            self._is_git_asked = True
+            files = git_visible_files(self._root)
+            if files is not None:
+                self._shown = set(files)
+                for file in files:
+                    self._shown.update(_ancestors(file))
+        return self._shown
+
+
+def _ancestors(relative: str) -> list[str]:
+    """`a`, `a/b` for `a/b/c`: each directory above a relative path."""
+    parts = relative.split(os.sep)[:-1]
+    return [os.sep.join(parts[:end]) for end in range(1, len(parts) + 1)]
+
+
+def _walk_entries(root: str, is_visible: _Visibility):
     """`(directory, entry name)` for the tree under *root*, breadth-first.
 
     Stops at `MAX_VISITED_ENTRIES` entries or `SEARCH_BUDGET_SECONDS`;
-    symlinks are not followed."""
+    symlinks are not followed. An entry *is_visible* refuses is neither
+    yielded nor, being a directory, entered."""
     deadline = time.monotonic() + SEARCH_BUDGET_SECONDS
     visited = 0
     queue = deque([root])
@@ -187,6 +252,8 @@ def _walk_entries(root: str):
                 return
             is_dir = entry.is_dir(follow_symlinks=False)
             if is_dir and entry.name in _SKIPPED_DIRS:
+                continue
+            if not is_visible(entry.path):
                 continue
             yield current, entry.name
             if is_dir:

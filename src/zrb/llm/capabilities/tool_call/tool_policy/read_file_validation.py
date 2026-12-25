@@ -10,6 +10,7 @@ import os
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
+from zrb.llm.capabilities.sandbox import is_read_allowed_now
 from zrb.llm.capabilities.tool_call.file_peek import is_peek_blocked
 from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
 from zrb.llm.contracts.shared.path_miss import describe_missing_path
@@ -43,7 +44,9 @@ async def read_file_validation_policy(
             # "File not found" vs. a pass would tell whether a protected path exists.
             return await next_handler(ui, call)
         if not os.path.exists(abs_path):
-            hint = await asyncio.to_thread(describe_missing_path, str(path), abs_path)
+            hint = await asyncio.to_thread(
+                describe_missing_path, str(path), abs_path, is_read_allowed_now
+            )
             hint = f"{hint} " if hint else ""
             return ToolDenied(
                 f"File not found: {path} (resolved to {abs_path}). "

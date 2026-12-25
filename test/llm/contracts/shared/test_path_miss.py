@@ -1,6 +1,8 @@
 """A missing path comes back with where it probably is."""
 
 import os
+import pathlib
+import subprocess
 
 import pytest
 
@@ -109,3 +111,71 @@ def test_only_the_first_paths_of_a_claim_are_checked(project):
     note = describe_missing_claim_paths(claim)
 
     assert note.count(".py") == path_miss.MAX_CLAIM_PATH_CHECKS
+
+
+def test_a_hidden_file_is_never_suggested(project):
+    (project / ".secrets").mkdir()
+    (project / ".secrets" / "workflow.md").write_text("x")
+    (project / ".workflow.md").write_text("x")
+
+    found = find_similar_paths("/gone/workflow.md", str(project))
+
+    assert found
+    assert not any("/." in path for path in found)
+
+
+def test_a_gitignored_file_is_never_suggested(project):
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    (project / ".gitignore").write_text("build/\n")
+    (project / "build").mkdir()
+    (project / "build" / "secrets.txt").write_text("x")
+    (project / "docs").mkdir()
+    (project / "docs" / "secrets.txt").write_text("x")
+
+    found = find_similar_paths("/gone/secrets.txt", str(project))
+
+    assert found == [str(project / "docs" / "secrets.txt")]
+
+
+def test_a_gitignored_file_is_not_offered_as_the_project_relative_path(project):
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    (project / ".gitignore").write_text("build/\n")
+    (project / "build").mkdir()
+    (project / "build" / "secrets.txt").write_text("x")
+
+    hint = describe_missing_path("build/secrets.txt", "/nowhere/build/secrets.txt")
+
+    assert "secrets.txt" not in hint
+
+
+def test_a_path_the_caller_refuses_to_read_is_never_suggested(project):
+    denied = project / "src" / "pkg" / "contracts"
+
+    found = find_similar_paths(
+        "/gone/workflow.md",
+        str(project),
+        is_readable=lambda path: not path.startswith(str(denied)),
+    )
+
+    assert found == []
+
+
+def test_a_claim_path_existing_only_in_the_cwd_is_missing_in_an_active_worktree(
+    project,
+):
+    (pathlib.Path.cwd() / "only_here").mkdir()
+    (pathlib.Path.cwd() / "only_here" / "note.md").write_text("x")
+
+    note = describe_missing_claim_paths("See only_here/note.md")
+
+    assert note == " (not found here: only_here/note.md)"
+
+
+def test_a_claim_path_existing_in_the_cwd_is_found_without_a_worktree(
+    project, monkeypatch
+):
+    set_active_worktree("")
+    (pathlib.Path.cwd() / "only_here").mkdir()
+    (pathlib.Path.cwd() / "only_here" / "note.md").write_text("x")
+
+    assert describe_missing_claim_paths("See only_here/note.md") == ""

@@ -14,6 +14,7 @@ from pydantic import Field
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission import Capability, tag
+from zrb.llm.capabilities.sandbox import is_read_allowed_now
 from zrb.llm.capabilities.tool.file.observation import (
     record_observed,
     record_observed_binary,
@@ -280,7 +281,7 @@ def _numbered_width(lines: list[str], start: int) -> int:
 
 def _validate_path_for_reading(path: str, abs_path: str) -> str | None:
     if not os.path.exists(abs_path):
-        hint = describe_missing_path(path, abs_path)
+        hint = describe_missing_path(path, abs_path, is_read_allowed_now)
         return (
             f"Error: File not found: {abs_path}. "
             f"[SYSTEM SUGGESTION]: {hint or 'Check the path.'} "

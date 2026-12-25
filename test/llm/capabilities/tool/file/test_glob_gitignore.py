@@ -14,7 +14,7 @@ import pytest
 from zrb.llm.capabilities.tool.code import get_file_metadatas
 from zrb.llm.capabilities.tool.file import glob_files, list_files
 from zrb.llm.capabilities.tool.file.observation import clear_observed
-from zrb.llm.capabilities.tool.git_visible import git_visible_files, without_gitignored
+from zrb.llm.contracts.util.git_visible import git_visible_files, without_gitignored
 
 
 @pytest.fixture(autouse=True)

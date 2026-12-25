@@ -13,15 +13,16 @@ from pydantic import Field
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission import Capability, tag
+from zrb.llm.capabilities.sandbox import is_read_allowed_now
 from zrb.llm.capabilities.tool.file.glob_walk import (  # noqa: F401
     MAX_GLOB_ENTRIES,
     walk_glob_matches,
 )
 from zrb.llm.capabilities.tool.file.observation import record_listed
-from zrb.llm.capabilities.tool.git_visible import without_gitignored
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
 from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
 from zrb.llm.contracts.shared.path_miss import describe_missing_path
+from zrb.llm.contracts.util.git_visible import without_gitignored
 from zrb.util.file import walk_files
 from zrb.util.truncate import truncate_items
 
@@ -176,7 +177,7 @@ def _resolve_excludes(exclude_patterns: list[str] | None) -> list[str]:
 
 
 def _path_missing_error(path: str, abs_path: str) -> dict[str, object]:
-    hint = describe_missing_path(path, abs_path)
+    hint = describe_missing_path(path, abs_path, is_read_allowed_now)
     hint = f"{hint} " if hint else ""
     return {
         "error": (

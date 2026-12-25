@@ -19,7 +19,11 @@ from pydantic import Field
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission import Capability, tag
-from zrb.llm.capabilities.sandbox import get_effective_sandbox_policy, is_read_allowed
+from zrb.llm.capabilities.sandbox import (
+    get_effective_sandbox_policy,
+    is_read_allowed,
+    is_read_allowed_now,
+)
 from zrb.llm.capabilities.tool.file.listing import DEFAULT_EXCLUDED_PATTERNS
 from zrb.llm.capabilities.tool.file.search_match import (  # noqa: F401
     MAX_MATCHES_PER_FILE,
@@ -131,7 +135,7 @@ def _path_not_found_message(path: str, abs_path: str) -> str:
     existing instead.
     """
     message = f"Path not found: {path} (resolved to {abs_path}). "
-    hint = describe_missing_path(path, abs_path)
+    hint = describe_missing_path(path, abs_path, is_read_allowed_now)
     hint = f"{hint} " if hint else ""
     if os.path.isabs(path):
         return (
