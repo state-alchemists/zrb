@@ -14,6 +14,9 @@ from zrb.llm.capabilities.tool.file.observation import (
     record_named_temp_paths,
 )
 from zrb.llm.capabilities.tool.shell import run_shell_command
+from zrb.llm.capabilities.tool.shell.background.registry import (
+    get_shell_background_registry,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -154,16 +157,27 @@ def test_a_created_file_replaced_after_the_command_needs_a_read(scratch_path):
     assert "has not been read" in _write(scratch_path, "mine\n")
 
 
+async def _run_then_reap(command: str, **kwargs) -> None:
+    """Run *command*, then end what it left running, inside one event loop."""
+    try:
+        await run_shell_command(command, **kwargs)
+    finally:
+        await get_shell_background_registry().cancel_all()
+
+
 @pytest.mark.skipif(os.name != "posix", reason="writes through a POSIX shell")
 def test_a_command_moved_to_the_background_does_not_own_its_file(scratch_path):
     command = f"echo first > {scratch_path}; sleep 30; echo second > {scratch_path}"
-    result = asyncio.run(run_shell_command(command, timeout=1))
-    try:
-        assert os.path.exists(scratch_path)
-        assert not is_created_temp_path(scratch_path)
-    finally:
-        os.system(f"pkill -f 'echo second > {scratch_path}'")
-    assert result
+
+    async def scenario() -> bool:
+        try:
+            await run_shell_command(command, timeout=1)
+            return is_created_temp_path(scratch_path)
+        finally:
+            await get_shell_background_registry().cancel_all()
+
+    assert asyncio.run(scenario()) is False
+    assert os.path.exists(scratch_path)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="writes through a POSIX shell")
@@ -171,8 +185,8 @@ def test_a_command_that_leaves_a_process_running_does_not_own_its_file(
     scratch_path,
 ):
     command = f"echo first > {scratch_path}; (sleep 30; echo x > {scratch_path}) &"
-    asyncio.run(run_shell_command(command))
     try:
+        asyncio.run(_run_then_reap(command))
         assert os.path.exists(scratch_path)
         assert not is_created_temp_path(scratch_path)
     finally:
