@@ -54,7 +54,7 @@ Every flag below overrides the matching `ZRB_LLM_*` environment setting for this
 | `--sandbox` | `true`/`false` | Enable or disable filesystem [sandbox](./sandbox.md) containment |
 | `--voice` | `off` \| `speak` \| `turns` \| `conversation` | Apply a [voice preset](voice-camera.md) for speech and dictation |
 | `--volume` | `0`–`200` | Override speech playback volume percentage (`ZRB_LLM_SPEECH_VOLUME`) |
-| `--thinking` | `minimal` \| `low` \| `medium` \| `high` \| `xhigh` \| `true` \| `false` | Override model reasoning effort (`ZRB_LLM_THINKING`) |
+| `--thinking` | `minimal` \| `low` \| `medium` \| `high` \| `xhigh` \| `max` \| `true` \| `false` | Override model reasoning effort (`ZRB_LLM_THINKING`) |
 | `--profile` | `minimal` \| `standard` \| `capable` \| `auto` | Override the system prompt profile (`ZRB_LLM_PROFILE`) |
 | `--memory` | `true`/`false` | Enable or disable persistent [memory](../technical-specs/llm-memory.md) (`ZRB_LLM_MEMORY_ENABLED`) |
 | `--finish-nudge` | `true`/`false` | Enable or disable the turn-completion judge (`ZRB_LLM_FINISH_NUDGE_ENABLED`) |

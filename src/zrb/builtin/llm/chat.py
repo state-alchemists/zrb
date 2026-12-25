@@ -118,7 +118,7 @@ llm_chat = LLMChatTask(
         ),
         StrInput(
             "thinking",
-            "Thinking Level (minimal/low/medium/high/xhigh/true/false)",
+            "Thinking Level (minimal/low/medium/high/xhigh/max/true/false)",
             allow_empty=True,
             always_prompt=False,
         ),

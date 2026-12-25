@@ -7,7 +7,7 @@ from zrb.util.string.conversion import to_boolean
 
 # Mirrors pydantic_ai.settings.ThinkingEffort — the string-effort half of the
 # unified cross-provider `ModelSettings.thinking` field.
-_THINKING_EFFORTS = frozenset({"minimal", "low", "medium", "high", "xhigh"})
+_THINKING_EFFORTS = frozenset({"minimal", "low", "medium", "high", "xhigh", "max"})
 
 
 def parse_thinking_level(raw: str) -> "bool | str":
@@ -94,7 +94,7 @@ class LLMCoreMixin:
         doc=(
             "Cross-provider reasoning/thinking level, applied as pydantic-ai's "
             "unified ModelSettings.thinking: 'minimal'/'low'/'medium'/'high'/"
-            "'xhigh' for a specific effort, or 'true'/'false' to enable/disable "
+            "'xhigh'/'max' for a specific effort, or 'true'/'false' to enable/disable "
             "at the provider's default effort. Unset (default) leaves each "
             "provider's own default behavior alone. A provider-specific setting "
             "(e.g. openai_reasoning_effort) passed via a task's own "
