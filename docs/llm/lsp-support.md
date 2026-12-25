@@ -213,7 +213,7 @@ await lsp_manager.find_definition("MyClass", "src/my_file.py")
 **Lazy start, per project root:**
 
 1. First LSP call for a file → walk up to its project root (see [markers](#project-root-not-detected)).
-2. Start the server process for that language and root. When the root holds a `.venv`, its `bin` (`Scripts` on Windows) goes first on the server's `PATH` and `VIRTUAL_ENV` names it, so a Python server resolves imports with the project's interpreter rather than the one zrb was installed with.
+2. Start the server process for that language and root. When the root holds a `.venv`, its `bin` (`Scripts` on Windows) goes first on the server's `PATH` and `VIRTUAL_ENV` names it, so a Python server resolves imports with the project's interpreter rather than the one zrb was installed with. A linked git worktree has no `.venv` of its own, so it borrows the main checkout's (found through the worktree's `.git` file and its `commondir`); because that environment's editable install points at the main checkout's sources, a Python server also gets the worktree's `src` (or the root, without one) first on `PYTHONPATH`, so symbols added in the worktree resolve. A worktree with its own `.venv`, and any non-worktree project, behave as above.
 3. Reuse it for later calls (a dead server is restarted).
 4. Stop everything with `lsp_manager.shutdown_all()`.
 
@@ -257,7 +257,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file://
 
 **Symptom:** every write to a Python file comes back `FAILED` with `Import "…" could not be resolved` for imports that work.
 
-**Solution:** the server is resolving against an interpreter without the project's packages. zrb hands it `<root>/.venv` when that exists; a virtualenv kept elsewhere needs its `bin` on `PATH` before zrb starts, or a `venvPath`/`venv` entry in `pyrightconfig.json`.
+**Solution:** the server is resolving against an interpreter without the project's packages. zrb hands it `<root>/.venv` when that exists (a linked worktree without one uses the main checkout's, with its own `src` first on `PYTHONPATH`); a virtualenv kept elsewhere needs its `bin` on `PATH` before zrb starts, or a `venvPath`/`venv` entry in `pyrightconfig.json`.
 
 ### Project Root Not Detected
 
