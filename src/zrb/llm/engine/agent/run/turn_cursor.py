@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, is_dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from zrb.llm.contracts.shared.agent_state import current_turn_id
 from zrb.llm.engine.agent.run.history_utils import TurnPruneFloor
 
 if TYPE_CHECKING:
@@ -44,7 +45,11 @@ class TurnCursor:
     # the new parts into `accumulated`.
     round_tail_parts: int = field(default=0, repr=False)
     # Unique per-turn id shared across Stop-hook continuations (Stop payload `turn_id`).
-    turn_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    # The run binds it up front (`current_turn_id`), so what fires before the
+    # first round already carries the id.
+    turn_id: str = field(
+        default_factory=lambda: current_turn_id.get() or uuid.uuid4().hex
+    )
     # Turn start timestamp carried into the Stop payload (`turn_started_at`).
     started_at: datetime = field(default_factory=lambda: datetime.now().astimezone())
     # Last answered request snapshot for cache-sharing side-agent forks (ADR-0042).

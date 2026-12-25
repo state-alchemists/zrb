@@ -19,6 +19,7 @@ from zrb.llm.contracts.shared.agent_state import (
     get_current_agent_run_scope,
     get_current_ui,
 )
+from zrb.llm.contracts.shared.turn_trace import trace_event
 from zrb.llm.contracts.shared.usage_log import (
     ContextComposition,
     RoundBudget,
@@ -242,7 +243,15 @@ def _retry_empty_completion(
         f"Empty completion (output={cursor.output!r}); "
         "dropping the empty turn and regenerating"
     )
+    history_before = len(cursor.run_history)
     cursor.run_history = history_without_trailing_response(cursor.run_history)
+    trace_event(
+        "retry",
+        strategy="empty_completion",
+        attempt=retry_state.empty_completion_retry_count,
+        history_before=history_before,
+        history_after=len(cursor.run_history),
+    )
     cursor.commit_round()
     cursor.carry_forward()
     cursor.message = None

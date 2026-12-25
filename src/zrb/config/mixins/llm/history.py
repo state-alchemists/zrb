@@ -17,6 +17,7 @@ class LLMHistoryMixin:
     def __init__(self) -> None:
         self.DEFAULT_LLM_HISTORY_DIR: str = ""
         self.DEFAULT_LLM_USAGE_DIR: str = ""
+        self.DEFAULT_LLM_TRACE_ENABLED: str = "off"
         self.DEFAULT_LLM_SESSION_MESSAGE_DIR: str = ""
         self.DEFAULT_LLM_HISTORY_BACKUP_RETAIN: str = "3"
         self.DEFAULT_LLM_PREVIOUS_MESSAGE_HISTORY_DIR: str = ""
@@ -81,6 +82,20 @@ class LLMHistoryMixin:
             "run's duration and its cost when the model is priced). Numbers and "
             "tool names only — no prompt text, tool arguments, file paths or file "
             "content — which is what lets `/usage` work without an opt-in."
+        ),
+    )
+
+    LLM_TRACE_ENABLED = EnvField(
+        to_boolean,
+        serialize=on_off,
+        doc=(
+            "Write a turn trace: `trace-YYYY-MM.jsonl` beside the usage log in "
+            "`{ENV_PREFIX}_LLM_USAGE_DIR`, one JSON line per notable stage of a "
+            "turn (the model resolved, each hook that ran, each retry that "
+            "rewrote the history, each tool result pruned, each compaction, "
+            "each round of requests). Stage names, counts and durations only — "
+            "no prompt text. Off by default; when off nothing is written and "
+            "nothing is measured."
         ),
     )
 

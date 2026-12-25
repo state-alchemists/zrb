@@ -142,6 +142,7 @@ async def summarize_history(
     # the leaves of this call tree and nothing else in a run ever sees them.
     spent = UsageTotals()
     started_at = time.monotonic()
+    result = messages
     try:
         llm_limiter = limiter or default_llm_limiter
         conversational_token_threshold, summary_window, tail_budget_ratio = (
@@ -164,7 +165,7 @@ async def summarize_history(
         )
         if split is None:
             return messages
-        return await _replace_with_summary(
+        result = await _replace_with_summary(
             messages,
             split,
             fork,
@@ -175,11 +176,14 @@ async def summarize_history(
             verbatim_archive_path(session, history_dir),
             spent,
         )
+        return result
     except Exception as e:
         zrb_print(stylize_error(f"  Error in summarize_history: {e}"), plain=True)
         return messages
     finally:
-        record_compaction_usage(spent, session_name, messages, started_at, compaction)
+        record_compaction_usage(
+            spent, session_name, messages, started_at, compaction, result
+        )
 
 
 def find_compaction_fork(

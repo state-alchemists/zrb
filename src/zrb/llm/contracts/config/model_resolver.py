@@ -10,6 +10,12 @@ from zrb.llm.contracts.shared.agent_state import (
     get_current_multimodal_model,
     get_current_small_model,
 )
+from zrb.llm.contracts.shared.turn_trace import (
+    is_trace_enabled,
+    label_callable,
+    label_model,
+    trace_event,
+)
 
 if TYPE_CHECKING:
     from pydantic_ai.models import Model
@@ -35,7 +41,17 @@ def apply_model_hooks(
 ) -> "str | Model | None":
     """Apply *model_getter* then *model_renderer* to *model*; either may return None."""
     active = model_getter(model) if model_getter else model
-    return model_renderer(active) if model_renderer else active
+    rendered = model_renderer(active) if model_renderer else active
+    if is_trace_enabled():
+        trace_event(
+            "model_resolve",
+            requested=label_model(model),
+            getter=label_callable(model_getter),
+            after_getter=label_model(active) if model_getter else "",
+            renderer=label_callable(model_renderer),
+            resolved=label_model(rendered),
+        )
+    return rendered
 
 
 class ModelResolver:

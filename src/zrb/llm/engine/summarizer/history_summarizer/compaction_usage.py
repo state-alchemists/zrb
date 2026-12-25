@@ -4,7 +4,9 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from zrb.config.config import CFG
+from zrb.llm.contracts.config.limiter import get_run_llm_limiter
 from zrb.llm.contracts.shared.agent_state import get_current_ui
+from zrb.llm.contracts.shared.turn_trace import is_trace_enabled, trace_event
 from zrb.llm.contracts.shared.usage_log import (
     COMPONENT_SUMMARIZER,
     KIND_SUMMARIZATION,
@@ -29,6 +31,7 @@ def record_compaction_usage(
     messages: "list[ModelMessage]",
     started_at: float,
     compaction: "CompactionDetail | None" = None,
+    result: "list[ModelMessage] | None" = None,
 ) -> None:
     """Write what this compaction cost, when it called the model at all.
 
@@ -48,6 +51,7 @@ def record_compaction_usage(
         compaction=compaction,
         component=COMPONENT_SUMMARIZER,
     )
+    _trace_compaction(spent, messages, started_at, compaction, result)
     if record is None and compaction is not None:
         CFG.LOGGER.warning(
             "Compaction (%s) reached no model, so it has no usage line: %d "
@@ -55,6 +59,37 @@ def record_compaction_usage(
             compaction.reason,
             len(messages),
         )
+
+
+def _trace_compaction(
+    spent: UsageTotals,
+    messages: "list[ModelMessage]",
+    started_at: float,
+    compaction: "CompactionDetail | None",
+    result: "list[ModelMessage] | None",
+) -> None:
+    """Trace one compaction: why it fired and what it did to the history.
+
+    *result* is the history it returned; the same list as *messages* means the
+    history was left as it was. Tokens are counted only when the trace is on.
+    """
+    if not is_trace_enabled():
+        return
+    compacted = result is not None and result is not messages
+    limiter = get_run_llm_limiter()
+    trace_event(
+        "compaction",
+        reason=compaction.reason if compaction is not None else "unspecified",
+        compacted=compacted,
+        messages_before=len(messages),
+        messages_after=len(result) if compacted and result is not None else None,
+        tokens_before=limiter.count_tokens(messages),
+        tokens_after=(
+            limiter.count_tokens(result) if compacted and result is not None else None
+        ),
+        summarizer_requests=spent.requests,
+        duration_ms=get_elapsed_ms(started_at),
+    )
 
 
 def _resolve_usage_session(
