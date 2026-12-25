@@ -13,7 +13,8 @@ and the migration agree:
 * **The field is bounded, the sentence is not parsed.** ``claim`` is limited to
   160 characters and one line. Splitting a paragraph into "its first sentence"
   has no single answer, so the one-sentence rule stays a rule for the writer and
-  never becomes a parser.
+  never becomes a parser. A writer's one line that runs over is cut by
+  ``cut_claim`` and told what was kept; a paragraph is still refused.
 * **An id is a subject, not a path.** Kebab-case, 64 characters, no separator:
   a model-supplied id can never name a file outside ``facts/``.
 * **A claim is data.** Text carrying a prompt-injection marker is refused at
@@ -54,6 +55,7 @@ from zrb.llm.contracts.memory.validation import (  # noqa: F401 -- re-exported
     body_overflow,
     claim_error,
     compact_at,
+    cut_claim,
     date_error,
     digest_body,
     first_hour,

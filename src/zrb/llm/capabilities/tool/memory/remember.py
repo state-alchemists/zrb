@@ -24,8 +24,10 @@ from zrb.llm.contracts.memory.model import (
     KINDS,
     body_limit,
     compact_at,
+    cut_claim,
     date_error,
 )
+from zrb.llm.contracts.memory.validation import MAX_CLAIM_CHARS
 
 _NOT_A_KIND = (
     f"`kind` is one of {', '.join(KINDS)}. A fact is a belief, a loop is a fact "
@@ -49,7 +51,8 @@ def remember(
         str | None,
         Field(
             description=(
-                "One sentence, at most 160 characters, saying what is true. This "
+                "One sentence, at most 160 characters, saying what is true; a "
+                "longer one is stored cut and the result says what was kept. This "
                 "is what a future session reads; the evidence goes in `body`. "
                 "Omit it only when revising a diary that already has one — a "
                 "handover that moved does not rewrite the day's claim."
@@ -164,6 +167,37 @@ def remember(
     rather than shortening the claim to fit.
     """
     id = id.strip()
+    claim, cut_note = _fit_claim(claim)
+    result = _remember(
+        id,
+        claim,
+        kind,
+        pin,
+        tags,
+        applies_when,
+        source,
+        handover,
+        body,
+        body_mode,
+        body_digest,
+    )
+    return f"{result} {cut_note}" if cut_note and _was_written(result) else result
+
+
+def _remember(
+    id: str,
+    claim: str | None,
+    kind: str | None,
+    pin: bool | None,
+    tags: list[str] | None,
+    applies_when: str | None,
+    source: str | None,
+    handover: str | None,
+    body: str | None,
+    body_mode: str | None,
+    body_digest: str | None,
+) -> str:
+    """The write `remember` decided on, for a claim that already fits."""
     wanted_kind = _resolve_kind(kind, id)
     if wanted_kind is not None and wanted_kind not in KINDS:
         return f"{_NOT_A_KIND} [SYSTEM SUGGESTION]: retry with one of them."
@@ -202,6 +236,32 @@ def _remember_description() -> str:
 
 
 setattr(remember, "__description__", _remember_description)
+
+
+def _fit_claim(claim: str | None) -> tuple[str | None, str]:
+    """*claim* cut to the limit, and the sentence telling the caller what was kept.
+
+    A claim over the limit used to be refused, and the retry was sometimes never
+    made, leaving the old claim standing. A one-line claim is now stored cut and
+    the result says exactly what was kept; the empty note means nothing was cut.
+    """
+    if claim is None or len(claim.strip()) <= MAX_CLAIM_CHARS:
+        return claim, ""
+    cut = cut_claim(claim)
+    if len(cut) == len(claim.strip()):
+        return claim, ""  # a wrapped claim: left for the validation to refuse
+    return cut, (
+        f"The claim was {len(claim.strip())} characters, over the "
+        f"{MAX_CLAIM_CHARS} limit, so it was stored cut to: {cut!r}. "
+        "[SYSTEM SUGGESTION]: if the cut lost meaning, Remember again with a "
+        f"claim of at most {MAX_CLAIM_CHARS} characters and move the rest to "
+        "`body`."
+    )
+
+
+def _was_written(result: str) -> bool:
+    """Whether *result* reports a write that happened, not a refusal."""
+    return result.startswith(("Remembered", "Appended"))
 
 
 def _resolve_kind(kind: str | None, id: str) -> str | None:

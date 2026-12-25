@@ -110,7 +110,7 @@ refused. Related: [[deploy-pipeline]]
 | Field | Required | Values | Meaning |
 |---|---|---|---|
 | `id` | yes | kebab-case, ≤ 64 chars | The subject. Same subject ⇒ same file. This *is* deduplication. |
-| `claim` | yes | one sentence, ≤ 160 chars | The canonical sentence: rendered in the core, matched by search, compared on revision. |
+| `claim` | yes | one sentence, ≤ 160 chars | The canonical sentence: rendered in the core, matched by search, compared on revision. A one-line claim over the limit is stored cut (`cut_claim`: at the last sentence end past 80 characters, else at a word with `…`) and the result quotes what was kept; a wrapped claim is refused. |
 | `kind` | yes | `fact` \| `loop` \| `diary` | `loop` renders in its own section and closes with `forget`; `diary` has its own shape (§3.3) and its own directory. |
 | `status` | yes | `active` \| `retired` | Only `active` renders and, by default, only `active` is searched. |
 | `pin` | no | `true` \| `false` | `true` ⇒ the claim is rendered into `core.md`. Ignored for `loop`; **refused** for `diary`. |
@@ -593,7 +593,7 @@ Remember(id="<today>", kind="diary", body=…, body_mode="a")
 Forget(id=…, reason="done")
 ```
 
-The reviewer may call `Remember` at most five times per run, across all the turns of the batch (a prompt rule; the tool does not count calls). The tool surface is the validation. A diary call that names no date, or a claim over 160 characters, is refused by `Remember` itself rather than by a parser beside it. There is no `log` tool: the turn's log line is written by `memory-event-log` before the reviewer is asked anything, so the model has nothing to add to it.
+The reviewer may call `Remember` at most five times per run, across all the turns of the batch (a prompt rule; the tool does not count calls). The tool surface is the validation. A diary call that names no date, or a claim that wraps over several lines, is refused by `Remember` itself (a one-line claim over 160 characters is stored cut and the result says what was kept, because a refusal that is never retried leaves the old claim standing) rather than by a parser beside it. There is no `log` tool: the turn's log line is written by `memory-event-log` before the reviewer is asked anything, so the model has nothing to add to it.
 
 The reviewer's day is today, which it names on every diary call like any other caller — the date is the entry's identity, so it is required even for an append. The entry is created if today has none and merged if it does.
 

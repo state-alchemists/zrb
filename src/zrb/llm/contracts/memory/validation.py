@@ -42,6 +42,8 @@ DIARY_REASONS = (REASON_WRONG,)
 _ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _WEEK = re.compile(r"^\d{4}-W\d{2}$")
+# A full stop, `!` or `?` followed by a space: where `cut_claim` may end a claim.
+_SENTENCE_END = re.compile(r"[.!?](?=\s)")
 
 # The hour a paragraph names, `HH:MM` on the 24-hour clock. A diary paragraph
 # opens on the hour it happened at, so the earliest one a body carries is when
@@ -104,6 +106,31 @@ def claim_error(claim: str) -> str | None:
             "is evidence and is never injected."
         )
     return None
+
+
+def cut_claim(claim: str) -> str:
+    """*claim* cut to fit `MAX_CLAIM_CHARS`, or as it is when it already fits.
+
+    Only a one-line claim is cut: a wrapped one is `claim_error`'s to refuse, and
+    there is no honest cut of two lines. The cut falls at the last sentence end
+    in the second half of the limit, else at a word, with an ellipsis so a reader
+    of the stored claim can tell it was shortened. The result is at most
+    `MAX_CLAIM_CHARS` long.
+    """
+    text = claim.strip()
+    if len(text) <= MAX_CLAIM_CHARS or any(mark in text for mark in LINE_BREAKS):
+        return text
+    ends = [
+        match.end()
+        for match in _SENTENCE_END.finditer(text[: MAX_CLAIM_CHARS + 1])
+        if MAX_CLAIM_CHARS // 2 <= match.end() <= MAX_CLAIM_CHARS
+    ]
+    if ends:
+        return text[: ends[-1]]
+    head = text[: MAX_CLAIM_CHARS - 1]
+    if not text[MAX_CLAIM_CHARS - 1].isspace() and " " in head:
+        head = head.rsplit(" ", 1)[0]
+    return head.rstrip(" ,;:-") + "…"
 
 
 def id_error(fact_id: str) -> str | None:
