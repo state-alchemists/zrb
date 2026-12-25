@@ -17,12 +17,13 @@ A pending turn leaves memory by one of five doors, and these are all of them:
 A flush door takes only the queue of the conversation whose event fired it
 (`get_session_ownership_key()`, the key `collect_turn` files under): the review
 runs under that event's session and memory context, and another conversation's
-turns reviewed there would be misattributed. When several conversations share
-one manager, the others' queues wait for an event of their own; the terminal
-fires `SessionEnd` once per process, so at exit the queues of the conversations
-that did not fire it are dropped. The web chat gives every conversation its own
-manager and fires `Idle` and `SessionEnd` for it under its own id
-(`runner/chat/chat_session_quiet.py`). Correct attribution beats completeness.
+turns reviewed there would be misattributed. A queue whose conversation never
+gets its own event is dropped: correct attribution beats completeness. Neither
+chat leaves one behind. The terminal has one conversation, filed under one key,
+and fires `SessionEnd` for it at exit. The web chat fires `Idle` and `SessionEnd`
+for each conversation under its own id (`runner/chat/chat_session_quiet.py`),
+whether the conversation has its own manager or shares the one its chat task
+was built with, and the server's shutdown fires `SessionEnd` for every open one.
 
 A process that is killed leaves no door: it loses the turns still waiting, at
 most `LLM_MEMORY_REVIEWER_BATCH_TURNS - 1` of them per conversation. A batch of one skips this
