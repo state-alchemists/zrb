@@ -221,10 +221,19 @@ def _create_conversation_wiring(
 
     The hook manager is the conversation's own, made with its first message and
     kept across the rest, so a hook's state (the memory reviewer's waiting turns)
-    outlives one message and `Idle` and `SessionEnd` reach it.
+    outlives one message and `Idle` and `SessionEnd` reach it. A task built with
+    a `hook_manager` lends that one to every conversation instead.
     """
     if session.hook_manager is None:
-        session.hook_manager = create_conversation_hook_manager(llm_chat_task)
+        configured = llm_chat_task.hook_manager
+        if configured is None:
+            session.hook_manager = create_conversation_hook_manager(llm_chat_task)
+        else:
+            # A manager the task was built with is the one its hooks are on, so
+            # every conversation of the task uses it rather than a fresh one.
+            session_manager.share_hook_manager(configured, llm_chat_task.hook_factories)
+            session.hook_manager = configured
+            session.owns_hook_manager = False
     return ConversationWiring(
         history_manager=session_manager.history_manager,
         ui_factories=(http_ui_factory,),

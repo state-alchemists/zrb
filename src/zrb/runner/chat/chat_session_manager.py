@@ -42,6 +42,7 @@ from zrb.util.string.name import get_random_name
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from zrb.llm.capabilities.hook.manager import HookManager
     from zrb.llm.orchestration.task.chat.task import LLMChatTask
     from zrb.llm.presentation.ui.any_ui import AnyUI
     from zrb.runner.chat.http_chat import HTTPChatApprovalChannel
@@ -68,6 +69,10 @@ class ChatSessionManager:
         # long as a memory review does, so the request that released the session
         # does not wait for it; the shutdown does (`settle_session_ends`).
         self._session_end_tasks: set[asyncio.Task] = set()
+        # Hook managers configured on a chat task, which every conversation of
+        # that task uses: no conversation owns one, so none shuts it down at its
+        # release; the server's shutdown does, once (`cancel_all_sessions`).
+        self._shared_hook_managers: list[HookManager] = []
 
     @classmethod
     async def get_instance(cls) -> "ChatSessionManager":
@@ -118,13 +123,47 @@ class ChatSessionManager:
         """Shut every session down; one that fails to clean up does not spare the rest.
 
         Waits for every SessionEnd flush, including those of sessions released
-        earlier, so a server stop lets the memory reviews finish like a quit does.
+        earlier, so a server stop lets the memory reviews finish like a quit does,
+        then drains the shared hook managers, whose hooks no session settled.
         """
         async with self._lock:
             sessions = list(self._sessions.values())
             self._sessions.clear()
         await asyncio.gather(*(self._release_session(s) for s in sessions))
         await self.settle_session_ends()
+        await self._shutdown_shared_hook_managers()
+
+    def share_hook_manager(
+        self,
+        hook_manager: "HookManager",
+        hook_factories: "list[Callable[[HookManager], None]]",
+    ) -> None:
+        """Record a chat task's configured *hook_manager*, which its conversations share.
+
+        The task's *hook_factories* run on it the first time only: every
+        conversation of the task reaches it, and a second run would register
+        their hooks twice.
+        """
+        if any(shared is hook_manager for shared in self._shared_hook_managers):
+            return
+        for factory in hook_factories:
+            factory(hook_manager)
+        self._shared_hook_managers.append(hook_manager)
+
+    async def _shutdown_shared_hook_managers(self) -> None:
+        shared, self._shared_hook_managers = self._shared_hook_managers, []
+        drain_seconds = CFG.HOOKS_EXIT_TIMEOUT / 1000
+        # One failing shutdown does not spare the others; each outcome is logged.
+        outcomes = await asyncio.gather(
+            *(
+                hook_manager.shutdown(drain=True, drain_seconds=drain_seconds)
+                for hook_manager in shared
+            ),
+            return_exceptions=True,
+        )
+        for outcome in outcomes:
+            if isinstance(outcome, BaseException):
+                CFG.LOGGER.warning(f"Shared hook manager shutdown failed: {outcome!r}")
 
     async def settle_session_ends(self) -> None:
         """Wait for the SessionEnd flushes still running in the background."""

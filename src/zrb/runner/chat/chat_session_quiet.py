@@ -78,6 +78,10 @@ async def fire_session_end(session: "ChatSession") -> None:
     event flushed can finish. That wait can be long, so the session manager runs
     this detached from the request that released the session. Once is all it
     needs: the manager is dropped from the session afterwards.
+
+    A manager the session shares with its task's other conversations is not
+    drained or shut down here: that would cancel their pending hooks too. The
+    server's shutdown drains it once.
     """
     manager = session.hook_manager
     if manager is None:
@@ -98,6 +102,8 @@ async def fire_session_end(session: "ChatSession") -> None:
                 f"A SessionEnd hook of web session {session.session_id!r} "
                 "was still running at release; cancelling it."
             )
+        if not session.owns_hook_manager:
+            return
         remaining = deadline - time.monotonic()
         if remaining > 0:
             await manager.shutdown(drain=True, drain_seconds=remaining)
