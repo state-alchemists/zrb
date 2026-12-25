@@ -22,6 +22,7 @@ OUTPUT_QUEUE_MAXSIZE = 1024
 INPUT_QUEUE_MAXSIZE = 64
 
 if TYPE_CHECKING:
+    from zrb.llm.capabilities.hook.manager import HookManager
     from zrb.llm.orchestration.task.chat.task import LLMChatTask
     from zrb.llm.presentation.ui.any_ui import AnyUI
     from zrb.runner.chat.http_chat import HTTPChatApprovalChannel
@@ -101,6 +102,15 @@ class ChatSession:
     last_activity: float = field(default_factory=time.monotonic)
     # SSE streams reading `output_queue` right now.
     active_streams: int = 0
+    # The hooks' manager for this conversation, kept across its messages. The
+    # shared task would build a fresh one per message, and a hook that holds
+    # state between messages (the memory reviewer's waiting turns) would lose it
+    # at each message's end. Adopted from the first message's run; `None` before.
+    hook_manager: HookManager | None = field(default=None, repr=False)
+    # `time.monotonic()` of the last finished message, and the finish an `Idle`
+    # was already fired for: one `Idle` per quiet spell (`chat_session_quiet`).
+    last_turn_finished_at: float | None = None
+    idle_offered_for: float | None = None
 
     def touch(self) -> None:
         self.last_activity = time.monotonic()

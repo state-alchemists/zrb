@@ -378,7 +378,7 @@ To store history somewhere else (a database, an object store), subclass `AnyHist
 | **Permission policy** | `permissions=` (arg + property) | Same |
 | **Filesystem sandbox** | `sandbox=` (arg + property) | Same |
 | **Shared tool APIs** | `append_tool`, `append_tool_factory`, `append_toolset` | Same |
-| **Hook system** | `append_hook_factory` onto a **fresh** manager per run | `append_hook_factory` onto a **persistent** manager |
+| **Hook system** | `append_hook_factory` onto a **fresh** manager per run (the web chat keeps one manager per conversation across its messages) | `append_hook_factory` onto a **persistent** manager |
 | **History processors** | `append_history_processor` | Same |
 | **Stream observers** | `append_stream_observer` | Same |
 | **Capability factories** | `append_capability_factory` | No (`capabilities=` only) |

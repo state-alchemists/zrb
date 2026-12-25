@@ -36,6 +36,7 @@ from zrb.runner.chat.chat_session_history import (
     list_sessions,
     scan_saved_sessions,
 )
+from zrb.runner.chat.chat_session_quiet import fire_session_end
 from zrb.util.string.name import get_random_name
 
 if TYPE_CHECKING:
@@ -318,6 +319,9 @@ class ChatSessionManager:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         steps = (
+            # The conversation's last word to its hooks, under its own id: a
+            # memory review still waiting for a batch is read now, not lost.
+            lambda: fire_session_end(session),
             lambda: agent_activity_registry.clear(session_id=session_id),
             lambda: close_feature_sessions(session_id),
             lambda: _clear_live_subagents(session_id),

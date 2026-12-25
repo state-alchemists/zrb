@@ -78,7 +78,7 @@ Five `CFG`/env knobs control the subsystem as a whole, independent of each hook'
 | Event | When it fires / what it can do | Can Block? |
 |-------|-------------------------------|------------|
 | `SessionStart` | Chat session begins. `source` is `startup` (fresh history) or `resume` (continued). Can inject `additionalContext`, which joins the saved history, so the same context is not added again while it already opens that history | No |
-| `SessionEnd` | **Terminal** — fires once when the chat session ends (`/exit`, EOF, Ctrl+C), not per turn; use `Stop` for per-turn work. Matches on `source` (always `other`); `event_data.reason` is `exit` | No |
+| `SessionEnd` | **Terminal** — fires once when the chat session ends (`/exit`, EOF, Ctrl+C), not per turn; use `Stop` for per-turn work. In the web chat it fires once per conversation when the server releases it (the conversation is removed or evicted, or the server shuts down). Matches on `source` (always `other`); `event_data.reason` is `exit` | No |
 | `UserPromptSubmit` | Before the LLM processes text. Matches on the `prompt` field. Can inject `additionalContext`; can halt the turn (`continue: false`) | **Yes** |
 | `PreCommand` | Before a UI command runs (chat TUI). A block cancels the command; can rewrite its argument via `command_args` | **Yes** |
 | `PostCommand` | After a recognized UI command runs. Carries `command_handled` | No |
@@ -94,7 +94,7 @@ Five `CFG`/env knobs control the subsystem as a whole, independent of each hook'
 | `PostCompact` | After history summarization completes (`trigger: "auto"`). Can inject `additionalContext` | No |
 | `SubagentStart` | A sub-agent (delegation) begins. Observe-only; matches on `agent_type` (the delegated agent's name); also carries `agent_id` | No |
 | `SubagentStop` | A sub-agent finishes (success or error). Observe-only; same `agent_type`/`agent_id` as its `SubagentStart` | No |
-| `Idle` | zrb-specific: the chat has sat quiet for `ZRB_LLM_IDLE_COMPACTION_DELAY_MINUTES` after a turn (default 15), once per quiet spell, just before the idle compaction. Observe-only; carries `quiet_minutes`. Turned off with that setting at `0`. The memory reviewer uses it to review the turns it is holding | No |
+| `Idle` | zrb-specific: the chat has sat quiet for `ZRB_LLM_IDLE_COMPACTION_DELAY_MINUTES` after a turn (default 15), once per quiet spell, just before the idle compaction. Observe-only; carries `quiet_minutes`. Turned off with that setting at `0`. The web chat fires it per conversation from a quiet timer, without the idle compaction. The memory reviewer uses it to review the turns it is holding | No |
 | `Emotion` | zrb-specific, with [`ZRB_LLM_EMOTION_ENABLED`](../configuration/llm-voice-camera.md#emotion) on: an emotion read from the user's prompt or the model's reply. Observe-only; matches on `emotion_source`. See [Emotion](#emotion) | No |
 
 `PreCommand` / `PostCommand` fire when the user runs any built-in or custom command token (`/save`, `/exit`, a custom `>` redirect, …; not only `/`-prefixed), exposed as `command_name` / `command_args` (see [Environment Variables](#environment-variables)). Plain chat messages do **not** fire them.
@@ -394,9 +394,18 @@ Waiting turns are held in memory by the hook manager of the chat, per conversati
 | A quiet spell | The `Idle` event, `ZRB_LLM_IDLE_COMPACTION_DELAY_MINUTES` after the last turn |
 | Quitting | `SessionEnd`, which the quit drains like any reviewer run |
 
+The web chat reaches the last two doors too, per conversation (below).
+
 The second and fourth doors are `memory-review-flush`, a fourth built-in hook with no model behind it; it is registered only when the batch is larger than one. A sub-agent's `Stop`, compaction and idle spell carry `nested_run: true` and neither join nor flush the parent's turns.
 
 **What a crash costs.** The waiting turns exist only in the process. A process that is killed (`kill -9`, a crash, a power cut) loses the turns still waiting, at most `ZRB_LLM_MEMORY_REVIEWER_BATCH_TURNS - 1` of them; a normal quit, Ctrl+C and a closed terminal that lets the process exit are the fifth door. With `ZRB_LLM_IDLE_COMPACTION_DELAY_MINUTES=0` the quiet-spell door is closed too. The one-line event log (`memory-event-log`) is written per turn and is not batched, so the day still records that the turn happened. A claim from a waiting turn reaches the store up to a batch later, so the next turns do not see it in their `<memory>` delta until then. The reviewer's timeout grows with the batch (`ZRB_LLM_HOOK_MEMORY_REVIEWER_TIMEOUT` for one turn, half that again for each extra), and so does the wait at a quit that finds a full run in flight.
+
+**The web chat.** A web conversation's messages each run the shared chat task, which builds a fresh hook manager per run, so a batch held in that manager would die with the message. Each conversation therefore keeps its own manager across its messages (`ChatSession.hook_manager`, adopted from its first message; hook factories register on it once), and the manager's reviewer batch survives from one message to the next. The conversation then gets both events the terminal fires, each under its own session id, which is the key its turns are filed under (`src/zrb/runner/chat/chat_session_quiet.py`):
+
+- **Idle.** The session loop fires `Idle` once per quiet spell, `ZRB_LLM_IDLE_COMPACTION_DELAY_MINUTES` after the conversation's last message. This is a lightweight per-conversation timer, not the terminal's idle path: that path also compacts the history, and compaction needs the UI and the inner task a web conversation only has while a message runs. So a web conversation gets the `Idle` event but no idle compaction.
+- **SessionEnd.** When a conversation is released (removed, evicted after an hour of no use, or the server shut down) its `SessionEnd` fires under its own id and is drained within `ZRB_HOOKS_EXIT_TIMEOUT`, the budget the terminal's quit uses. At server shutdown each conversation does this on its own manager, so a conversation's turns are never reviewed under another's; a conversation that cannot finish within its budget is dropped, because correct attribution beats completeness.
+
+A server killed without shutdown still loses the turns waiting, at most `ZRB_LLM_MEMORY_REVIEWER_BATCH_TURNS - 1` per conversation.
 
 How an agent-type hook like this one is wired internally is traced in [LLM Chat Request Lifecycle](./llm-chat-lifecycle.md#tracing-an-agent-type-hook-the-memory-reviewer) (a contributor page).
 

@@ -53,6 +53,7 @@
 | The shared chat task's wiring is restored after each message, even on cancel | One session's replies and approvals go to another session's browser | `test/runner/chat/test_chat_session_runner.py::test_cancel_mid_run_cancels_inflight_llm_task_and_restores_config` |
 | A web chat message may attach only files the upload endpoint wrote (the path must resolve, symlinks followed, inside the upload directory) | A client names any server path and the agent reads it without a tool approval | `test/runner/chat/test_chat_api.py::test_post_message_rejects_a_path_outside_the_upload_dir` |
 | Web chat messages run with `interactive` off | Every message replays full history and fires session-end hooks | `test/runner/chat/test_chat_session_runner.py::test_run_chat_session_success` |
+| A web conversation keeps one hook manager across its messages, goes `Idle` after `LLM_IDLE_COMPACTION_DELAY_MINUTES` and gets `SessionEnd` when it is released, each under its own session id | Turns the memory reviewer holds are lost with the message's throwaway manager, or reviewed under another conversation | `test/runner/chat/test_chat_session_quiet.py::test_server_shutdown_reviews_every_conversation_under_its_own_key` |
 | With two tool calls pending, an answer that names no call resolves the oldest | Parallel approvals return 400 until the request timeout | `test/runner/chat/test_http_chat.py::TestParallelApprovals::test_an_answer_without_a_call_id_resolves_the_oldest_of_two` |
 | A message posted while a tool waits on `ask_user` answers it | The tool blocks until the request timeout, behind the very turn that waits for it | `test/runner/chat/test_chat_api_message_answers.py::test_post_message_answers_a_waiting_ask_user` |
 | Removing, evicting or shutting down a session releases everything it owns, one isolated step at a time | Sessions, polling tasks, shells and uploads accumulate in a long-running server | `test/runner/chat/test_chat_session_manager_cleanup.py::TestSessionRetention` |
@@ -81,7 +82,8 @@ flowchart TD
 | `serve_task_session_api` | `src/zrb/runner/web_route/task_session_api_route.py` | Starting a run, and reading back its state log |
 | `serve_chat_api` | `src/zrb/runner/chat/chat_api_route.py` | Chat sessions, messages, approvals, and the SSE stream |
 | `ChatSessionManager` | `src/zrb/runner/chat/chat_session_manager.py` | One bounded input and output queue per session, the idle-session eviction, and the global `task_lock` |
-| `run_chat_session` | `src/zrb/runner/chat/chat_session_runner.py` | The per-session loop that feeds queued messages to the shared chat task |
+| `run_chat_session` | `src/zrb/runner/chat/chat_session_runner.py` | The per-session loop that feeds queued messages to the shared chat task, and fires `Idle` when the session goes quiet |
+| `fire_session_end` | `src/zrb/runner/chat/chat_session_quiet.py` | A web conversation's `Idle` timer and its `SessionEnd`, on the conversation's own hook manager |
 | `SSEStreamResponse` | `src/zrb/runner/chat/sse_stream.py` | Turning a session's output queue into server-sent events |
 
 ### How it runs
