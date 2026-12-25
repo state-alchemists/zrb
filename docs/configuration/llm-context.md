@@ -15,6 +15,7 @@ How long conversations are summarized, what the memory store keeps across sessio
   - [Other oversized content](#other-oversized-content)
   - [Round cost, the batch tool call nudge, and the round meter](#round-cost-the-batch-tool-call-nudge-and-the-round-meter)
 - [Memory & Notes Storage](#memory--notes-storage)
+- [Turn Trace](#turn-trace)
 - [Rewind & Snapshots](#rewind--snapshots)
   - [Python API](#python-api)
   - [`/rewind` commands](#rewind-commands)
@@ -192,9 +193,35 @@ The journal's fourteen `ZRB_LLM_JOURNAL_*` settings are retired. A start that st
 | `ZRB_LLM_AGENT_MESSAGE_LIMIT` | Max messages the main agent and one delegated sub-agent may send each other (both directions together) before `SendMessageToSubagent` / `SendMessageToParent` refuse, so two agents cannot answer each other forever. Human messages do not count | `20` |
 | `ZRB_LLM_SUBAGENT_HISTORY_RETAIN` | Max sub-agent transcripts kept across all agent types (`-1` = keep all); oldest pruned on each new delegation. Transcripts live under `ZRB_LLM_HISTORY_DIR/subagent/<agent-type>/` | `50` |
 | `ZRB_LLM_USAGE_DIR` | Directory of the local usage log behind `/usage`: `usage-YYYY-MM.jsonl`, one line per completed run and one per compaction (token, request and tool-call counts, duration, the component that spent them and, for a hook, which hook, and cost where the model is priced), and beside it `request-YYYY-MM.jsonl`, one line per model request (its own tokens, why it was sent, a digest of the messages it sent, and where its prompt stopped repeating the previous request: a message index and part kinds, whether the instructions changed, and tool names). Numbers, names and that digest only — a tool's name, a hook's name — and never prompt text, tool arguments, file paths or file content. `/usage` reads the first file; the two join on the turn id both carry | `~/.zrb/llm-usage/` |
+| `ZRB_LLM_TRACE_ENABLED` | Write the turn trace, `trace-YYYY-MM.jsonl`, beside the usage log: one line per hidden stage of a turn. Off writes and measures nothing. See [Turn Trace](#turn-trace) | `off` |
 | `ZRB_LLM_SESSION_MESSAGE_DIR` | Directory where chat sessions leave messages for each other (`inbox/<conversation>/`, one file per message) and where each running terminal chat keeps its presence record (`presence/<conversation>/<pid>.json`), and where `/save` leaves a forward from the conversation it left to the saved one (`forward/<conversation>.json`), so messages to the old name reach the new session. Sessions reach each other only if they share it. See [ADR-0091](../adr/adr-0091.md) | `~/.zrb/llm-session-message/` |
 | `ZRB_LLM_PREVIOUS_MESSAGE_HISTORY_DIR` | Directory of the cross-session history of submitted messages that `↑`/`↓` recall in the chat input box | `~/.zrb/llm-previous-message-history/` |
 | `ZRB_LLM_PREVIOUS_MESSAGE_HISTORY_MAX_ENTRIES` | Most messages that history keeps; oldest dropped first (`0` = keep all) | `1000` |
+
+## Turn Trace
+
+A turn does more than the answer shows: the model name passes through a getter chain, hooks fire unseen, a failed request is retried on a rewritten history, a tool result is pruned, a compaction replaces the history. `ZRB_LLM_TRACE_ENABLED=on` writes one JSON line per such stage to `trace-YYYY-MM.jsonl` in `ZRB_LLM_USAGE_DIR`, the month file convention of the usage and request logs. Off (the default) nothing is written and nothing is measured; a trace that cannot be written is dropped and never fails the turn.
+
+Every line has `timestamp`, `session`, `turn`, `component` and `stage`, then the stage's own fields. `turn` is the id the turn's rows in `request-YYYY-MM.jsonl` carry, so the two join on it. Lines hold names, counts and durations only: no prompt text, tool arguments or error messages.
+
+| Stage | Fields beyond the common ones |
+| --- | --- |
+| `model_resolve` | `requested`, `getter`, `after_getter`, `renderer`, `resolved`: the model name before and after the `model_resolver` getter and renderer, and which callables they were. A task resolves its model while it builds the agent, before the run starts, and the turn's id is already set then, so the line joins to the turn's `turn_start`. Resolution outside any turn (a `/model` command) has an empty `turn`; a `/compress` runs inside its turn and carries its id |
+| `turn_start` | `model`, `history_messages` |
+| `round` | `reason` (`opening`, `retry`, `resume`, `continue`), `first_request`, `requests`, `model`: the request rows the round filed. Tokens and cache reads are on those rows, by `index` (`first_request` and up), not repeated here |
+| `hook` | `event`, `hook`, `type`, `priority`, `duration_ms`, `outcome` (`none`, `context`, `blocked`, `stopped`, `denied`, `error`). A `blocked` Stop is a nudge |
+| `retry` | `strategy` (`transient`, `unreachable`, `with_pruned_history`, `without_thinking_parts`, `with_tool_call_correction`, `with_text_only_history`, `without_stale_deferred_results`, `empty_completion`, `none`), `error`, `status`, `will_retry`, `history_before`, `history_after` |
+| `history_rewrite` | `rule` (`tool_result_pruner`), `tokens_before`, `tokens_after`, `threshold`, `spilled` |
+| `compaction` | `reason` (`token`, `message`, `token and message`, `forced`, `idle`), `compacted`, `messages_before`, `messages_after`, `tokens_before`, `tokens_after`, `summarizer_requests`, `duration_ms` |
+| `turn_end` | `outcome` (`finished`, `cancelled`, `failed`), `duration_ms`, `requests` |
+
+Not traced: where a hook was registered from (a built-in, a plugin and a file register the same way, so `type` and `priority` are what tell them apart), the finish-nudge judge's reasons for staying quiet, memory-review batching decisions, and the verbatim archive write.
+
+Read it with `jq`, for one turn in order:
+
+```bash
+jq -c 'select(.turn == "<turn id>")' ~/.zrb/llm-usage/trace-$(date +%Y-%m).jsonl
+```
 
 ## Rewind & Snapshots
 

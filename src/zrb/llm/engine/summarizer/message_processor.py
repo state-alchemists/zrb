@@ -12,6 +12,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from zrb.context.any_context import zrb_print
+from zrb.llm.contracts.shared.turn_trace import is_trace_enabled, trace_event
 from zrb.llm.engine.agent.common import safe_copy_result
 from zrb.llm.engine.summarizer.tool_result_pruner import (
     SPILL_DIR_SUFFIX,
@@ -174,12 +175,22 @@ def _prune_over_budget_result(
         session_name=session_name,
         history_dir=history_dir,
     )
-    return prune_tool_result_content(
+    pruned = prune_tool_result_content(
         content,
         limiter,
         message_threshold,
         spill_path=spill_path,
     )
+    if is_trace_enabled():
+        trace_event(
+            "history_rewrite",
+            rule="tool_result_pruner",
+            tokens_before=content_tokens,
+            tokens_after=limiter.count_tokens(pruned),
+            threshold=message_threshold,
+            spilled=bool(spill_path),
+        )
+    return pruned
 
 
 def _is_own_spill(

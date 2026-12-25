@@ -36,9 +36,11 @@ from zrb.llm.contracts.shared.agent_state import (
     current_nested_run,
     current_small_model,
     current_tool_confirmation,
+    current_turn_id,
     current_ui,
     current_yolo,
     get_current_agent_run_scope,
+    pending_turn_id,
 )
 from zrb.llm.contracts.shared.ambient_state import (
     active_worktree,
@@ -294,6 +296,8 @@ def _bind_run_context(
     bind_contextvar(stack, current_shell_cut_signal, signal_for_run())
     bind_contextvar(stack, current_agent_run_scope, run_scope or uuid.uuid4().hex)
     bind_contextvar(stack, current_nested_run, env.nested)
+    bind_contextvar(stack, current_turn_id, pending_turn_id.get() or uuid.uuid4().hex)
+    bind_contextvar(stack, pending_turn_id, "")
     bind_contextvar(stack, current_approval_channel, env.approval_channel)
     bind_contextvar(stack, current_permission_policy, env.permission_policy)
     bind_contextvar(stack, current_sandbox_policy, env.sandbox_policy)

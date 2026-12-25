@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
+from zrb.llm.contracts.shared.turn_trace import trace_event
 from zrb.llm.engine.agent.run.error_classifier import (
     brief_error_message,
     get_body_message,
@@ -108,11 +109,13 @@ async def handle_stream_error(
         unreachable = await _retry_unreachable(
             state, exc, current_history, current_message, print_fn
         )
+        _trace_retry("unreachable", exc, current_history, current_message, unreachable)
         return unreachable or RetryOutcome(should_retry=False)
     transient = await _retry_transient(
         state, exc, current_history, current_message, print_fn
     )
     if transient is not None:
+        _trace_retry("transient", exc, current_history, current_message, transient)
         return transient
     for handler in (
         _retry_with_pruned_history,
@@ -131,8 +134,41 @@ async def handle_stream_error(
             min_turns,
         )
         if outcome is not None:
+            _trace_retry(
+                handler.__name__, exc, current_history, current_message, outcome
+            )
             return outcome
+    _trace_retry("none", exc, current_history, current_message, None)
     return RetryOutcome(should_retry=False)
+
+
+def _trace_retry(
+    strategy: str,
+    exc: Exception,
+    history_before: list[ModelMessage],
+    message_before: PromptMessage,
+    outcome: RetryOutcome | None,
+) -> None:
+    """Trace the strategy that answered a stream error, and what it did to the history.
+
+    Names the error by its class and status, never its message: a provider's
+    error text can echo the request.
+    """
+    trace_event(
+        "retry",
+        strategy=strategy.removeprefix("_retry_"),
+        error=type(exc).__name__,
+        status=getattr(exc, "status_code", None),
+        will_retry=outcome is not None and outcome.should_retry,
+        history_before=len(history_before),
+        history_after=(
+            len(outcome.new_history)
+            if outcome is not None and outcome.new_history is not None
+            else None
+        ),
+        message_changed=outcome is not None and outcome.new_message != message_before,
+        results_cleared=outcome is not None and outcome.clear_results,
+    )
 
 
 async def _retry_unreachable(

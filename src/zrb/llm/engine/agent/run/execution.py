@@ -16,8 +16,10 @@ from zrb.llm.contracts.shared.request_log import (
     REASON_RETRY,
     record_round_requests,
 )
+from zrb.llm.contracts.shared.turn_trace import label_model, trace_event
 from zrb.llm.contracts.shared.usage_log import (
     ContextComposition,
+    get_elapsed_ms,
     pending_tool_call_ids,
 )
 from zrb.llm.engine.agent.run.checkpoint_writer import (
@@ -136,6 +138,13 @@ class _TurnLoop:
         self._checkpoint_writer = create_checkpoint_writer(checkpoint_fn)
 
     async def run(self) -> AgentRunOutput:
+        started_at = time.monotonic()
+        trace_event(
+            "turn_start",
+            model=label_model(self._model or getattr(self._agent, "model", None)),
+            history_messages=len(self._cursor.history),
+        )
+        outcome = "finished"
         try:
             # What opened the next round: the turn opens on the prepared
             # request, and every round after it on whatever sent the loop back
@@ -147,12 +156,20 @@ class _TurnLoop:
                 if finished is not None:
                     return finished
         except asyncio.CancelledError as ce:
+            outcome = "cancelled"
             self._partial_run.is_interrupted = True
             setattr(ce, "zrb_partial_run", self._partial_run)
             raise
         except Exception as raised:
+            outcome = "failed"
             raise _attach_crash_metadata(raised, self._partial_run, self._cursor)
         finally:
+            trace_event(
+                "turn_end",
+                outcome=outcome,
+                duration_ms=get_elapsed_ms(started_at),
+                requests=self._cursor.requests,
+            )
             # Drained here so a lagging write cannot land after the caller's
             # end-of-turn save.
             await drain_checkpoints(self._checkpoint_writer)
@@ -325,7 +342,16 @@ async def _record_round_result(
     )
     # After the sum, so a reader who has the turn's line can find the requests
     # that made it. The round's own messages are what it sent.
+    first_request = cursor.requests
     record_round_requests(cursor, result.new_messages(), reason)
+    # Linked to the request rows by index, which carry the tokens and the cache.
+    trace_event(
+        "round",
+        reason=reason,
+        first_request=first_request,
+        requests=cursor.requests - first_request,
+        model=result.response.model_name,
+    )
     if effective_event_handler:
         await effective_event_handler(AgentRunResultEvent(result=result))
 

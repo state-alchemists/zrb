@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from collections.abc import Callable
 from contextvars import ContextVar
 from typing import TYPE_CHECKING
@@ -31,6 +32,7 @@ from zrb.llm.contracts.shared.agent_state import (
     get_current_agent_run_scope,
     is_current_run_nested,
 )
+from zrb.llm.contracts.shared.turn_trace import trace_event
 
 logger = logging.getLogger(__name__)
 
@@ -191,6 +193,7 @@ class HookManagerExecution:
         timeout = config.timeout if config else None
         name = config.name if config is not None else getattr(hook, "__name__", "hook")
         report_state(name, True)
+        started_at = time.monotonic()
         try:
             result = await self._dispatch_hook(hook, context, config, timeout)
         except Exception as e:
@@ -198,10 +201,13 @@ class HookManagerExecution:
                 f"Error executing hook {index} for event {event}: {e}",
                 exc_info=True,
             )
-            return HookExecutionResult(success=False, error=str(e), exit_code=1), False
+            result = HookExecutionResult(success=False, error=str(e), exit_code=1)
+            _trace_hook(event, name, config, started_at, result)
+            return result, False
         finally:
             report_state(name, False)
 
+        _trace_hook(event, name, config, started_at, result)
         return result, _should_stop_hook_chain(event, result)
 
     def _is_handled_in_background(
@@ -284,6 +290,52 @@ def _create_hook_context(
         if hasattr(context, key):
             setattr(context, key, value)
     return context
+
+
+def _trace_hook(
+    event: HookEvent,
+    name: str,
+    config: HookConfig | None,
+    started_at: float,
+    result: HookExecutionResult,
+) -> None:
+    """Trace one hook that ran: who, how long, and what it did to the turn.
+
+    A hook has no origin recorded (a built-in, a plugin and a file all register
+    the same way), so its `type` and `priority` are what tell them apart.
+    """
+    trace_event(
+        "hook",
+        event=event.value,
+        hook=name,
+        type=config.type.value if config is not None else "callable",
+        priority=config.priority if config is not None else 0,
+        duration_ms=int((time.monotonic() - started_at) * 1000),
+        outcome=_hook_outcome(result),
+    )
+
+
+def _hook_outcome(result: HookExecutionResult) -> str:
+    """What the hook did to the turn.
+
+    One of `error`, `blocked` (a Stop block is the finish nudge), `stopped`,
+    `denied`, `context` or `none`.
+    """
+    if result.blocked or result.exit_code == 2 or result.decision == "block":
+        return "blocked"
+    if not result.success:
+        return "error"
+    if not result.continue_execution:
+        return "stopped"
+    if result.permission_decision == "deny":
+        return "denied"
+    if (
+        result.additional_context
+        or result.system_message
+        or result.updated_input is not None
+    ):
+        return "context"
+    return "none"
 
 
 def _ignore_hook_state(name: str, running: bool) -> None:
