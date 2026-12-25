@@ -41,6 +41,10 @@ _listed_dirs: OrderedDict[str, dict[str, str]] = OrderedDict()
 # `check_listed`; see `record_named_temp_paths`.
 _named_temp_paths: OrderedDict[str, set[str]] = OrderedDict()
 
+# run_scope -> {temp-directory paths that did not exist when a Shell command
+# first named them}, for `check_observed`; see `record_named_temp_paths`.
+_created_temp_paths: OrderedDict[str, set[str]] = OrderedDict()
+
 # Held for a whole Write/Edit call to close the check-then-write race. Never
 # evicted: that would void the exclusion.
 _path_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -148,11 +152,15 @@ def check_writable_text(abs_path: str) -> str | None:
 def check_observed(abs_path: str) -> str | None:
     """A blocking error unless this run observed `abs_path`'s current content.
 
-    For overwriting an existing file; binary files are refused first.
+    For overwriting an existing file; binary files are refused first. A plain
+    temp-directory file this run's Shell command created is exempt (see
+    `is_created_temp_path`): the agent made it, so its bytes are not unseen.
     """
     binary_block = check_writable_text(abs_path)
     if binary_block is not None:
         return binary_block
+    if is_created_temp_path(abs_path):
+        return None
     scope = get_current_agent_run_scope()
     bucket = _peek(_observed, scope)
     recorded = bucket.get(abs_path) if bucket is not None else None
@@ -201,13 +209,38 @@ def record_named_temp_paths(command: str) -> None:
     inside = {key for key in keys if _is_under_temp_root(key)}
     if not inside:
         return
-    _bucket(_named_temp_paths, get_current_agent_run_scope(), set).update(inside)
+    scope = get_current_agent_run_scope()
+    _bucket(_named_temp_paths, scope, set).update(inside)
+    # Absent when first named: whatever is there later, the command made. A path
+    # already recorded stays recorded; one named while present never joins.
+    absent = {key for key in inside if not os.path.lexists(key)}
+    if absent:
+        _bucket(_created_temp_paths, scope, set).update(absent)
 
 
 def is_named_temp_path(abs_path: str) -> bool:
     """Whether a Shell command or its output in this run named `abs_path`."""
     named = _peek(_named_temp_paths, get_current_agent_run_scope())
     return named is not None and _temp_path_key(os.path.normpath(abs_path)) in named
+
+
+def is_created_temp_path(abs_path: str) -> bool:
+    """Whether `abs_path` is a plain file this run's Shell command brought into being.
+
+    True only for a temp-directory path that did not exist when a Shell command
+    first named it, and that is now a regular, unlinked file. A file that was
+    already there, even one the agent later named, is never "created" and
+    stays guarded; a symlink or hard link made by the command is refused too,
+    as either could point at a file the agent never read.
+    """
+    created = _peek(_created_temp_paths, get_current_agent_run_scope())
+    if created is None or _temp_path_key(os.path.normpath(abs_path)) not in created:
+        return False
+    try:
+        info = os.lstat(abs_path)
+    except OSError:
+        return False
+    return stat.S_ISREG(info.st_mode) and info.st_nlink == 1
 
 
 def check_listed(abs_path: str, *, recursive: bool) -> str | None:
@@ -269,6 +302,7 @@ def clear_observed() -> None:
     _listed_paths.clear()
     _listed_dirs.clear()
     _named_temp_paths.clear()
+    _created_temp_paths.clear()
 
 
 def _hash(content: str) -> str:
