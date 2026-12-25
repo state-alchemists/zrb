@@ -220,6 +220,52 @@ async def test_a_failing_session_end_does_not_spare_the_cleanup(reviews):
     assert await manager.remove_session("web-a") is True
 
 
+class _FakeClock:
+    """A monotonic clock that only moves when a fake hook "takes" time."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+async def _release_after_firing_took(monkeypatch, seconds: float) -> MagicMock:
+    """Release a session whose SessionEnd hooks take *seconds* of a 10 s budget."""
+    clock = _FakeClock()
+    monkeypatch.setattr("zrb.runner.chat.chat_session_quiet.time.monotonic", clock)
+    monkeypatch.setattr(CFG, "HOOKS_EXIT_TIMEOUT", 10_000)
+
+    async def _fire(*_args, **_kwargs):
+        clock.now += seconds
+
+    hooks = MagicMock()
+    hooks.execute_hooks = _fire
+    hooks.shutdown = AsyncMock()
+    session = ChatSession(session_id="web-a", session_name="web-a")
+    session.hook_manager = hooks
+
+    await fire_session_end(session)
+    return hooks
+
+
+@pytest.mark.asyncio
+async def test_session_end_drains_only_what_is_left_of_one_budget(monkeypatch):
+    hooks = await _release_after_firing_took(monkeypatch, 4)
+
+    hooks.shutdown.assert_awaited_once()
+    kwargs = hooks.shutdown.await_args.kwargs
+    assert kwargs["drain"] is True
+    assert kwargs["drain_seconds"] == pytest.approx(6)
+
+
+@pytest.mark.asyncio
+async def test_session_end_skips_the_drain_when_the_budget_is_spent(monkeypatch):
+    hooks = await _release_after_firing_took(monkeypatch, 10)
+
+    hooks.shutdown.assert_awaited_once_with()
+
+
 # ---- the loop and the message --------------------------------------------------
 
 

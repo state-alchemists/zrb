@@ -18,6 +18,7 @@ the UI and the inner task a web conversation only has while a message runs.
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
@@ -71,14 +72,17 @@ async def fire_session_end(session: "ChatSession") -> None:
 
     Called when the conversation is released: removed, evicted, or the server
     shutting down. It runs under *session*'s id and no other, and waits for the
-    hooks it started within the exit budget the terminal's quit uses. Once is
-    all it needs: the manager is dropped from the session afterwards.
+    hooks it started within the exit budget the terminal's quit uses. The budget
+    is one deadline for the firing and the drain together, so a release never
+    blocks longer than it. Once is all it needs: the manager is dropped from the
+    session afterwards.
     """
     manager = session.hook_manager
     if manager is None:
         return
     session.hook_manager = None
     budget = CFG.HOOKS_EXIT_TIMEOUT / 1000
+    deadline = time.monotonic() + budget
     with scoped(current_chat_session_id, session.session_id):
         try:
             await asyncio.wait_for(
@@ -92,4 +96,8 @@ async def fire_session_end(session: "ChatSession") -> None:
                 f"A SessionEnd hook of web session {session.session_id!r} "
                 "was still running at release; cancelling it."
             )
-        await manager.shutdown(drain=True, drain_seconds=budget)
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            await manager.shutdown(drain=True, drain_seconds=remaining)
+        else:
+            await manager.shutdown()
