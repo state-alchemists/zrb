@@ -69,6 +69,7 @@ def test_index_exports_all_wrappers():
         "current_reply_emotion",
         "get_current_reply_emotion",
         "current_turn_id",
+        "get_current_turn_id",
         "pending_turn_id",
         "current_hook_state_observer",
         "current_answer_presenter",

@@ -22,7 +22,7 @@ import os
 from datetime import datetime, timezone
 
 from zrb.config.config import CFG
-from zrb.llm.contracts.shared.agent_state import current_turn_id
+from zrb.llm.contracts.shared.agent_state import get_current_turn_id
 from zrb.llm.contracts.shared.usage_log import (
     current_component,
     current_conversation_name,
@@ -49,7 +49,7 @@ def trace_event(stage: str, **fields: object) -> None:
     line = {
         "timestamp": now.isoformat(),
         "session": current_conversation_name(),
-        "turn": current_turn_id.get(),
+        "turn": get_current_turn_id(),
         "component": current_component(),
         "stage": stage,
         **fields,

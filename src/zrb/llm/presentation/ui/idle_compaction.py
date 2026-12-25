@@ -18,7 +18,11 @@ from typing import TYPE_CHECKING
 from zrb.config.config import CFG
 from zrb.context.any_context import current_ctx
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
-from zrb.llm.contracts.shared.agent_state import current_model, current_small_model
+from zrb.llm.contracts.shared.agent_state import (
+    current_model,
+    current_small_model,
+    override_run_scope,
+)
 from zrb.llm.engine.summarizer import compact_idle_history
 from zrb.llm.presentation.ui.base.message_queue import QueuedMessage
 from zrb.llm.presentation.ui.turn_execution import create_turn_session
@@ -124,6 +128,8 @@ def _conversation_model_scope(ui: "TurnHost") -> Iterator[None]:
     with ExitStack() as stack:
         if session.small_model is not None:
             stack.enter_context(scoped(current_small_model, session.small_model))
+            stack.enter_context(override_run_scope(small_model=session.small_model))
         if session.model is not None:
             stack.enter_context(scoped(current_model, session.model))
+            stack.enter_context(override_run_scope(model=session.model))
         yield

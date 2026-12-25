@@ -265,6 +265,12 @@ def is_current_run_nested() -> bool:
     return current_nested_run.get() if scope is None else scope.is_nested
 
 
+def get_current_turn_id() -> str:
+    """Return the id of the turn the current run works on, or "" outside a run."""
+    scope = current_run_scope.get()
+    return current_turn_id.get() if scope is None else scope.turn_id
+
+
 def get_current_small_model() -> "str | Model | None":
     """Return the current run's small-model override, or None if unset."""
     scope = current_run_scope.get()
@@ -313,6 +319,7 @@ __all__ = [
     "get_current_hook_manager",
     "get_current_llm_limiter",
     "get_current_agent_run_scope",
+    "get_current_turn_id",
     "get_current_small_model",
     "get_current_model",
     "get_current_multimodal_model",
