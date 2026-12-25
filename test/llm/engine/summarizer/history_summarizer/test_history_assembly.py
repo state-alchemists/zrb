@@ -211,3 +211,40 @@ def test_an_opening_already_in_the_kept_tail_is_not_appended_twice():
     )
 
     assert [p.content for p in _user_prompts(history[0])] == ["# summary"]
+
+
+@pytest.mark.asyncio
+async def test_a_first_prompt_that_starts_with_the_reattach_heading_stays_the_opening():
+    """The heading alone is not compaction's: a user may open a session with it."""
+    pasted = "# Skills re-attached after compaction\n\nwhy was this section dropped?"
+    history = [
+        ModelRequest(parts=[UserPromptPart(content=pasted)]),
+        ModelResponse(parts=[TextPart(content="on it")]),
+        *_turn("t0"),
+        *_turn("t1"),
+    ]
+
+    snapshots = []
+    for index in range(3):
+        history = await _compress(history)
+        snapshots.append(history)
+        history = ensure_alternating_roles(
+            [*history, *_turn(f"t{index + 2}"), *_turn(f"u{index}")]
+        )
+
+    for compacted in snapshots:
+        texts = [str(p.content) for p in _user_prompts(compacted[0])]
+        assert pasted in texts
+
+
+@pytest.mark.asyncio
+async def test_the_skill_turn_a_compaction_wrote_is_not_carried_as_the_opening():
+    snapshots = await _compactions(3, skill=True)
+
+    for history in snapshots:
+        genuine = [
+            str(p.content)
+            for p in _user_prompts(history[0])
+            if not str(p.content).startswith(("# SYSTEM", "# Recent", "# Skills"))
+        ]
+        assert genuine == [OPENING]

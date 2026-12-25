@@ -42,11 +42,34 @@ VERBATIM_TAIL_HEADER = (
 )
 """Behind a `#`, the first line of the turn holding the kept tail as text."""
 
+REATTACH_HEADER = "Skills re-attached after compaction"
+"""Behind a `#`, the first line of the turn carrying the skill blocks a
+compaction re-attached."""
+
+REATTACH_END_MARKER = "<!-- end of re-attached skills -->"
+"""The last line `create_reattach_message` writes into the re-attach turn.
+
+The heading alone is not evidence, as with the summary's: a user's first prompt
+may begin with it (a pasted transcript, a document that opens on that heading),
+and treating it as compaction's would drop the task. A history saved before this
+marker existed holds re-attach turns without it; they read as the user's, which
+costs one extra block of skill text in the opening search and never a lost
+prompt.
+"""
+
 
 def is_summary_part(part: object) -> bool:
     """Whether *part* is a summary a compaction wrote: its heading and its end."""
     text = _prompt_text(part)
     return text.startswith(f"# {SUMMARY_HEADER}") and SUMMARY_END_MARKER in text
+
+
+def is_reattach_part(part: object) -> bool:
+    """Whether *part* is the skill turn a compaction re-attached: heading and end."""
+    text = _prompt_text(part)
+    return text.startswith(f"# {REATTACH_HEADER}") and text.rstrip().endswith(
+        REATTACH_END_MARKER
+    )
 
 
 def is_verbatim_tail_part(part: object, message: object) -> bool:

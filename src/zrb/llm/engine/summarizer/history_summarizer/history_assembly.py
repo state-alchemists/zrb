@@ -5,10 +5,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from zrb.context.any_context import zrb_print
-from zrb.llm.capabilities.skill.reattach import (
-    REATTACH_HEADER,
-    create_reattach_message,
-)
+from zrb.llm.capabilities.skill.reattach import create_reattach_message
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.shared.message import (
     ensure_alternating_roles,
@@ -19,6 +16,7 @@ from zrb.llm.contracts.shared.message_text import render_verbatim_messages
 from zrb.llm.contracts.util.history_text import format_multimodal_item
 from zrb.llm.contracts.util.synthetic_part import (
     VERBATIM_TAIL_HEADER,
+    is_reattach_part,
     is_synthetic_user_part,
 )
 from zrb.llm.engine.summarizer.verbatim_archive import (
@@ -226,7 +224,7 @@ def _find_opening(
 
     Genuine means the user's own words: not a summary or rendered tail a
     compaction wrote (`is_synthetic_user_part`), and not the skill turn a
-    compaction re-attached (`REATTACH_HEADER`) — a turn the summary may have
+    compaction re-attached (`is_reattach_part`) — a turn the summary may have
     left as the first thing in the message.
     """
     # lazy: zrb internal (heavy via transitive)
@@ -239,7 +237,7 @@ def _find_opening(
             if (
                 isinstance(part, UserPromptPart)
                 and not is_synthetic_user_part(part, msg)
-                and not _is_reattach_part(part)
+                and not is_reattach_part(part)
             ):
                 return msg, part
     return None
@@ -269,11 +267,6 @@ def _opening_turn(msg: "ModelRequest", part: "UserPromptPart") -> "ModelRequest"
     what the goal is.
     """
     return replace(msg, parts=[_without_attachments(part)])
-
-
-def _is_reattach_part(part: object) -> bool:
-    """Whether *part* is the skill turn a compaction re-attached."""
-    return _prompt_text(part).startswith(f"# {REATTACH_HEADER}")
 
 
 def _without_attachments(part: "UserPromptPart") -> "UserPromptPart":

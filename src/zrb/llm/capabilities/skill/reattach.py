@@ -18,15 +18,13 @@ from typing import TYPE_CHECKING, Any
 from zrb.config.config import CFG
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.shared.message_text import message_content_text
+from zrb.llm.contracts.util.synthetic_part import REATTACH_END_MARKER, REATTACH_HEADER
 from zrb.util.markdown import create_markdown_section
 
 if TYPE_CHECKING:
     from zrb.llm.contracts.types import ModelMessage
 else:
     ModelMessage = Any
-
-REATTACH_HEADER = "Skills re-attached after compaction"
-"""Header of the turn that carries the re-attached blocks."""
 
 SKILL_TOKEN_CAP = 5_000
 """Most tokens one re-attached skill may cost."""
@@ -64,6 +62,9 @@ def create_reattach_message(
     )
     if not content.strip():
         return None
+    # The end marker is what tells a later compaction this turn is its own
+    # (`is_reattach_part`); the heading alone could be a user's.
+    content = f"{content.rstrip()}\n\n{REATTACH_END_MARKER}"
     # lazy: zrb internal (heavy via transitive)
     from zrb.llm.contracts.types import ModelRequest, UserPromptPart
 

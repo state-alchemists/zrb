@@ -15,6 +15,7 @@ from zrb.llm.capabilities.skill.activation import create_activation_block
 from zrb.llm.capabilities.skill.manager import Skill, skill_manager
 from zrb.llm.capabilities.skill.reattach import create_reattach_message
 from zrb.llm.contracts.config.limiter import llm_limiter
+from zrb.llm.contracts.util.synthetic_part import is_reattach_part
 from zrb.llm.engine.agent.types import ModelRequest, UserPromptPart
 
 
@@ -44,6 +45,19 @@ def test_reattaches_a_skill_the_summary_would_drop():
     assert reattach.REATTACH_HEADER in content
     assert '<ACTIVATED_SKILL name="core-coding">' in content
     assert "Follow the procedure." in content
+
+
+def test_the_reattached_turn_is_recognised_as_compactions_own():
+    message = create_reattach_message(_request(_block("core-coding")), [], llm_limiter)
+
+    assert message is not None
+    assert is_reattach_part(message.parts[0])
+
+
+def test_the_heading_alone_is_not_compactions_own():
+    typed = UserPromptPart(content=f"# {reattach.REATTACH_HEADER}\n\nmy own notes")
+
+    assert not is_reattach_part(typed)
 
 
 def test_nothing_to_reattach_returns_none():
