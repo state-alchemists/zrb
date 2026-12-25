@@ -16,7 +16,6 @@ from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 
-import pytest
 from pydantic_ai.usage import RunUsage
 
 from zrb.config.config import CFG
@@ -41,6 +40,13 @@ def _is_inside(path: str, root: str) -> bool:
     return os.path.commonpath([path, root]) == root
 
 
+def _is_in_real_home(path: str) -> bool:
+    """Inside the real home but not in the temp root (on Windows that sits under it)."""
+    return _is_inside(path, _real_home()) and not _is_inside(
+        path, tempfile.gettempdir()
+    )
+
+
 def _configured_paths() -> Iterator[tuple[str, str]]:
     """Every absolute path `CFG` resolves, whatever store it names."""
     for name in dir(type(CFG)):
@@ -52,13 +58,10 @@ def _configured_paths() -> Iterator[tuple[str, str]]:
 
 
 def test_no_configured_path_resolves_into_the_real_home():
-    real_home = _real_home()
-    if _is_inside(tempfile.gettempdir(), real_home):
-        pytest.skip("a temp root under the home cannot tell the two apart")
     inside = [
         f"{name}={value}"
         for name, value in _configured_paths()
-        if _is_inside(value, real_home)
+        if _is_in_real_home(value)
     ]
 
     assert inside == []
@@ -69,7 +72,7 @@ def test_the_usage_log_is_kept_in_temp_whatever_the_environment_says(monkeypatch
     monkeypatch.delenv("ZRB_LLM_USAGE_DIR", raising=False)
     when = datetime(2026, 1, 15, tzinfo=timezone.utc)
 
-    assert not _is_inside(CFG.LLM_USAGE_DIR, _real_home())
+    assert not _is_in_real_home(CFG.LLM_USAGE_DIR)
     assert _is_inside(CFG.LLM_USAGE_DIR, tempfile.gettempdir())
     record = record_usage(RunUsage(input_tokens=1), model="leak-probe", when=when)
     try:
