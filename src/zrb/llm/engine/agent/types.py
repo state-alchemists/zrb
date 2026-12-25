@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
+from zrb.llm.contracts import types as _contract_types
 from zrb.llm.contracts.types import (
     AbstractCapability,
     AbstractToolset,
@@ -16,7 +19,6 @@ from zrb.llm.contracts.types import (
     FilePart,
     FinalResultEvent,
     ImageUrl,
-    MCPToolset,
     Model,
     ModelMessage,
     ModelMessagesTypeAdapter,
@@ -53,6 +55,9 @@ from zrb.llm.contracts.types import (
     VideoUrl,
     is_multi_modal_content,
 )
+
+if TYPE_CHECKING:
+    from zrb.llm.contracts.types import MCPToolset
 
 __all__ = [
     "AbstractCapability",
@@ -105,3 +110,9 @@ __all__ = [
     "VideoUrl",
     "is_multi_modal_content",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    if name == "MCPToolset":
+        return _contract_types.MCPToolset
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -10,7 +10,10 @@ from dataclasses import dataclass, field
 from typing import Any
 from unittest.mock import patch
 
+import pytest
+
 from zrb.llm.engine.agent.run.openai_patch import (
+    needs_openai_patch,
     patch_openai_model_response_serialization,
 )
 
@@ -106,3 +109,57 @@ def test_a_renamed_upstream_internal_warns_instead_of_raising():
             patch_openai_model_response_serialization()
 
     assert mock_cfg.LOGGER.warning.called
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "gpt-4o",
+        "openai:gpt-4o",
+        "deepseek:deepseek-chat",
+        "ollama:llama3",
+        "openrouter:some/model",
+    ],
+)
+def test_an_openai_compatible_model_name_keeps_the_patch(model):
+    assert needs_openai_patch(model) is True
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "anthropic:claude-sonnet-4-5",
+        "google-gla:gemini-2.5-flash",
+        "google-vertex:gemini-2.5-pro",
+        "bedrock:amazon.nova-pro-v1:0",
+        "groq:llama-3.3-70b",
+        "mistral:mistral-large",
+    ],
+)
+def test_a_native_vendor_model_name_skips_the_patch(model):
+    assert needs_openai_patch(model) is False
+
+
+def test_a_model_class_is_classified_by_its_module_without_importing_the_sdk():
+    from pydantic_ai.models.test import TestModel
+
+    native = type("AnthropicModel", (), {"__module__": "pydantic_ai.models.anthropic"})
+    compatible = type(
+        "OpenAIChatModel", (), {"__module__": "pydantic_ai.models.openai"}
+    )
+
+    assert needs_openai_patch(native()) is False
+    assert needs_openai_patch(compatible()) is True
+    assert needs_openai_patch(TestModel()) is True
+
+
+def test_a_wrapper_is_classified_by_the_model_it_wraps():
+    from pydantic_ai.models.wrapper import WrapperModel
+
+    native = type(
+        "AnthropicModel", (), {"__module__": "pydantic_ai.models.anthropic"}
+    )()
+    wrapper = WrapperModel.__new__(WrapperModel)
+    wrapper.wrapped = native  # type: ignore[assignment]
+
+    assert needs_openai_patch(wrapper) is False

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 from zrb.config.config import CFG
@@ -108,14 +109,12 @@ def is_openai_chat_model(model: object) -> bool:
     Checks both pydantic-ai :class:`~pydantic_ai.models.openai.OpenAIChatModel`
     instances and string model identifiers (``openai:gpt-5.6-luna``, ``gpt-4o``, etc.)
     """
-    # lazy: heavy third-party
-    try:
-        from pydantic_ai.models.openai import OpenAIChatModel
-
-        if isinstance(model, OpenAIChatModel):
-            return True
-    except ImportError:
-        pass
+    # An instance of the class means its module is already loaded; a model that
+    # was never built from it cannot be one, so the lookup imports nothing.
+    openai_models = sys.modules.get("pydantic_ai.models.openai")
+    chat_model_class = getattr(openai_models, "OpenAIChatModel", None)
+    if isinstance(chat_model_class, type) and isinstance(model, chat_model_class):
+        return True
     if isinstance(model, str):
         name = model.strip().lower()
         if name.startswith("openai:"):

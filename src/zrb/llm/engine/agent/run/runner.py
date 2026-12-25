@@ -64,6 +64,7 @@ from zrb.llm.engine.agent.run.hook_result_extractor import (
     extract_continue_decision,
 )
 from zrb.llm.engine.agent.run.openai_patch import (
+    needs_openai_patch,
     patch_openai_model_response_serialization,
 )
 from zrb.llm.engine.agent.run.preparation import (
@@ -103,7 +104,8 @@ if TYPE_CHECKING:
     # `output_type`, so unknowable here) and the history it produced.
     AgentRunOutput = tuple[Any, History]
 
-# The OpenAI serialization patch is global and idempotent: apply it once per process.
+# The OpenAI serialization patch is global and idempotent: apply it once per process,
+# on the first run whose model may serialize through the OpenAI chat model.
 _openai_patched = False
 
 _HOOK_BADGE_KEY_PREFIX = "hook:"
@@ -146,7 +148,7 @@ async def run_agent(
     whether another run is bound. `stream_observers` see every streamed event
     after the event handler; sub-agent runs do not inherit them.
     """
-    _ensure_openai_patched()
+    _ensure_openai_patched(agent)
     env = _resolve_run_environment(
         ui,
         tool_confirmation,
@@ -219,9 +221,9 @@ async def run_agent(
         stack.close()
 
 
-def _ensure_openai_patched() -> None:
+def _ensure_openai_patched(agent: "Agent[None, Any]") -> None:
     global _openai_patched
-    if not _openai_patched:
+    if not _openai_patched and needs_openai_patch(agent.model):
         patch_openai_model_response_serialization()
         _openai_patched = True
 
