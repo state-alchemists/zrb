@@ -12,9 +12,13 @@ Outside `zrb.llm.engine.agent.run`, use the typed getters rather than the raw va
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, TypeAlias
+
+from zrb.util.contextvar_scope import scoped
 
 if TYPE_CHECKING:
     from pydantic_ai.models import Model
@@ -36,6 +40,72 @@ if TYPE_CHECKING:
     )
 else:
     AnyToolConfirmation: TypeAlias = Any
+
+
+@dataclass(frozen=True, eq=False)
+class RunScope:
+    """Everything one agent run carries, as one immutable value.
+
+    `run_agent` binds it as `current_run_scope` for the life of the run. It is
+    the typed carrier for what is otherwise a dozen separate `ContextVar`s
+    (ADR-0004); those stay bound beside it until their readers have moved
+    (docs/technical-specs/context-propagation.md). Policies (permission,
+    sandbox, agent mode) are not here: they change mid-run, so they stay
+    ambient.
+
+    `eq=False`: a scope is an identity, and comparing two would walk their
+    whole parent chains and every collaborator they hold.
+    """
+
+    ui: "AnyUI | None"
+    tool_confirmation: AnyToolConfirmation
+    yolo: bool
+    approval_channel: "AnyApprovalChannel | None"
+    hook_manager: "HookManager | None"
+    limiter: "LLMLimiter | None"
+    model: "str | Model | None"
+    small_model: "str | Model | None"
+    multimodal_model: "str | Model | None"
+    # Identifies the run to tools that keep per-conversation state
+    # (file_observation.py): the session name for a top-level run, a fresh id
+    # for a delegated sub-agent, which has not seen what its parent observed.
+    run_id: str
+    # The run this one was started from inside (a sub-agent, a hook agent, a
+    # skill), or None for the user's own turn. Chains upward, so a scope can
+    # name every run above it.
+    parent: "RunScope | None"
+    # The id of the turn this run works on, shared by its request rows, its
+    # Stop payload and its trace lines.
+    turn_id: str
+
+    @property
+    def is_nested(self) -> bool:
+        """Whether this run was started from inside another one."""
+        return self.parent is not None
+
+
+# Stands in as the parent of a nested run whose enclosing run is not bound: a
+# live sub-agent's continuation resumes after the delegating run has ended, and a
+# caller may mark a run nested knowing only that it is a sub-agent's turn. Such
+# a run still has a parent, so `nested` stays `parent is not None`.
+UNBOUND_PARENT_RUN = RunScope(
+    ui=None,
+    tool_confirmation=None,
+    yolo=False,
+    approval_channel=None,
+    hook_manager=None,
+    limiter=None,
+    model=None,
+    small_model=None,
+    multimodal_model=None,
+    run_id="",
+    parent=None,
+    turn_id="",
+)
+
+current_run_scope: ContextVar["RunScope | None"] = ContextVar(
+    "current_run_scope", default=None
+)
 
 current_ui: ContextVar["AnyUI | None"] = ContextVar("current_ui", default=None)
 
@@ -111,62 +181,100 @@ current_llm_limiter: ContextVar["LLMLimiter | None"] = ContextVar(
 )
 
 
+def get_current_run_scope() -> "RunScope | None":
+    """Return the scope of the current agent run, or None outside one."""
+    return current_run_scope.get()
+
+
+@contextmanager
+def override_run_scope(**changes: object) -> Iterator[None]:
+    """Bind a copy of the current scope with *changes*, for the `with` block.
+
+    The one way to narrow a run's scope in place — a hook that must not reach
+    the UI, a sub-agent resuming under captured authority — so the scope stays
+    in step with the `ContextVar` the caller rebinds beside it. Does nothing
+    outside a run: the old variable alone is then what readers see.
+    """
+    scope = current_run_scope.get()
+    if scope is None:
+        yield
+        return
+    with scoped(current_run_scope, replace(scope, **changes)):
+        yield
+
+
 def get_current_ui() -> "AnyUI | None":
     """Return the UI active for the current agent run, or None if unset."""
-    return current_ui.get()
+    scope = current_run_scope.get()
+    return current_ui.get() if scope is None else scope.ui
 
 
 def get_current_tool_confirmation() -> AnyToolConfirmation:
     """Return the tool-confirmation callback active for the current agent run."""
-    return current_tool_confirmation.get()
+    scope = current_run_scope.get()
+    return current_tool_confirmation.get() if scope is None else scope.tool_confirmation
 
 
 def get_current_yolo() -> bool:
     """Return the YOLO (auto-approve) flag for the current agent run."""
-    return current_yolo.get()
+    scope = current_run_scope.get()
+    return current_yolo.get() if scope is None else scope.yolo
 
 
 def get_current_approval_channel() -> "AnyApprovalChannel | None":
     """Return the approval channel active for the current agent run, or None."""
-    return current_approval_channel.get()
+    scope = current_run_scope.get()
+    return current_approval_channel.get() if scope is None else scope.approval_channel
 
 
 def get_current_llm_limiter() -> "LLMLimiter | None":
     """Return the limiter active for the current agent run, or None."""
-    return current_llm_limiter.get()
+    scope = current_run_scope.get()
+    return current_llm_limiter.get() if scope is None else scope.limiter
 
 
 def get_current_hook_manager() -> "HookManager | None":
     """Return the hook manager active for the current agent run, or None."""
-    return current_hook_manager.get()
+    scope = current_run_scope.get()
+    return current_hook_manager.get() if scope is None else scope.hook_manager
 
 
 def get_current_agent_run_scope() -> str:
     """Return the id identifying the current agent run."""
-    return current_agent_run_scope.get()
+    scope = current_run_scope.get()
+    return current_agent_run_scope.get() if scope is None else scope.run_id
 
 
 def is_current_run_nested() -> bool:
     """Whether the current agent run was started from inside another one."""
-    return current_nested_run.get()
+    scope = current_run_scope.get()
+    return current_nested_run.get() if scope is None else scope.is_nested
 
 
 def get_current_small_model() -> "str | Model | None":
     """Return the current run's small-model override, or None if unset."""
-    return current_small_model.get()
+    scope = current_run_scope.get()
+    return current_small_model.get() if scope is None else scope.small_model
 
 
 def get_current_model() -> "str | Model | None":
     """Return the main model of the current agent run, or None outside a run."""
-    return current_model.get()
+    scope = current_run_scope.get()
+    return current_model.get() if scope is None else scope.model
 
 
 def get_current_multimodal_model() -> "str | Model | None":
     """Return the current run's multimodal-model override, or None if unset."""
-    return current_multimodal_model.get()
+    scope = current_run_scope.get()
+    return current_multimodal_model.get() if scope is None else scope.multimodal_model
 
 
 __all__ = [
+    "RunScope",
+    "UNBOUND_PARENT_RUN",
+    "current_run_scope",
+    "get_current_run_scope",
+    "override_run_scope",
     "current_ui",
     "current_hook_state_observer",
     "current_answer_presenter",

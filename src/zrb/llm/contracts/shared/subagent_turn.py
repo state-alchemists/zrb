@@ -22,6 +22,7 @@ from zrb.llm.contracts.shared.agent_runner import run_agent
 from zrb.llm.contracts.shared.agent_state import (
     current_approval_channel,
     current_tool_confirmation,
+    override_run_scope,
 )
 from zrb.llm.contracts.shared.usage_log import (
     COMPONENT_SUBAGENT,
@@ -132,5 +133,9 @@ def _bind_captured_approval(
     with (
         scoped(current_tool_confirmation, authority.tool_confirmation),
         scoped(current_approval_channel, authority.approval_channel),
+        override_run_scope(
+            tool_confirmation=authority.tool_confirmation,
+            approval_channel=authority.approval_channel,
+        ),
     ):
         yield

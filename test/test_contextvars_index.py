@@ -38,6 +38,8 @@ def test_index_exports_all_wrappers():
         "current_agent_run_scope",
         "get_current_agent_run_scope",
         "current_nested_run",
+        "current_run_scope",
+        "get_current_run_scope",
         "is_current_run_nested",
         "current_small_model",
         "get_current_small_model",

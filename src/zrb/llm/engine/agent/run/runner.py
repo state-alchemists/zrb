@@ -26,7 +26,9 @@ from zrb.llm.capabilities.permission.state import (
 from zrb.llm.capabilities.sandbox.state import current_sandbox_policy
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.shared.agent_state import (
+    UNBOUND_PARENT_RUN,
     AnyToolConfirmation,
+    RunScope,
     current_agent_run_scope,
     current_hook_manager,
     current_hook_state_observer,
@@ -34,12 +36,14 @@ from zrb.llm.contracts.shared.agent_state import (
     current_model,
     current_multimodal_model,
     current_nested_run,
+    current_run_scope,
     current_small_model,
     current_tool_confirmation,
     current_turn_id,
     current_ui,
     current_yolo,
     get_current_agent_run_scope,
+    get_current_run_scope,
     pending_turn_id,
 )
 from zrb.llm.contracts.shared.ambient_state import (
@@ -298,23 +302,46 @@ def _bind_run_context(
     env: RunEnvironment,
     run_scope: str,
 ) -> None:
-    """Bind per-run ContextVars and scopes onto *stack* for symmetric teardown."""
-    bind_contextvar(stack, current_ui, env.ui)
-    bind_contextvar(stack, current_hook_state_observer, _hook_status_badge(env.ui))
-    bind_contextvar(stack, current_tool_confirmation, env.tool_confirmation)
-    bind_contextvar(stack, current_yolo, env.yolo)
-    bind_contextvar(stack, current_hook_manager, env.hook_manager)
+    """Bind per-run ContextVars and scopes onto *stack* for symmetric teardown.
+
+    The run's `RunScope` is bound beside the per-field variables, from the same
+    values, until their readers have moved to it.
+    """
     session = env.ui.session
-    bind_contextvar(stack, current_small_model, session.small_model)
-    bind_contextvar(stack, current_multimodal_model, session.multimodal_model)
-    bind_contextvar(stack, current_model, getattr(agent, "model", None))
-    bind_contextvar(stack, current_llm_limiter, limiter)
+    scope = RunScope(
+        ui=env.ui,
+        tool_confirmation=env.tool_confirmation,
+        yolo=env.yolo,
+        approval_channel=env.approval_channel,
+        hook_manager=env.hook_manager,
+        limiter=limiter,
+        model=getattr(agent, "model", None),
+        small_model=session.small_model,
+        multimodal_model=session.multimodal_model,
+        run_id=run_scope or uuid.uuid4().hex,
+        # A run explicitly marked top-level (`nested=False`) has no parent even
+        # inside another run; a nested one chains to the run it started in.
+        parent=(
+            (get_current_run_scope() or UNBOUND_PARENT_RUN) if env.nested else None
+        ),
+        turn_id=pending_turn_id.get() or uuid.uuid4().hex,
+    )
+    bind_contextvar(stack, current_run_scope, scope)
+    bind_contextvar(stack, current_ui, scope.ui)
+    bind_contextvar(stack, current_hook_state_observer, _hook_status_badge(env.ui))
+    bind_contextvar(stack, current_tool_confirmation, scope.tool_confirmation)
+    bind_contextvar(stack, current_yolo, scope.yolo)
+    bind_contextvar(stack, current_hook_manager, scope.hook_manager)
+    bind_contextvar(stack, current_small_model, scope.small_model)
+    bind_contextvar(stack, current_multimodal_model, scope.multimodal_model)
+    bind_contextvar(stack, current_model, scope.model)
+    bind_contextvar(stack, current_llm_limiter, scope.limiter)
     bind_contextvar(stack, current_shell_cut_signal, signal_for_run())
-    bind_contextvar(stack, current_agent_run_scope, run_scope or uuid.uuid4().hex)
+    bind_contextvar(stack, current_agent_run_scope, scope.run_id)
     bind_contextvar(stack, current_nested_run, env.nested)
-    bind_contextvar(stack, current_turn_id, pending_turn_id.get() or uuid.uuid4().hex)
+    bind_contextvar(stack, current_turn_id, scope.turn_id)
     bind_contextvar(stack, pending_turn_id, "")
-    bind_contextvar(stack, current_approval_channel, env.approval_channel)
+    bind_contextvar(stack, current_approval_channel, scope.approval_channel)
     bind_contextvar(stack, current_permission_policy, env.permission_policy)
     bind_contextvar(stack, current_sandbox_policy, env.sandbox_policy)
     if not env.nested:

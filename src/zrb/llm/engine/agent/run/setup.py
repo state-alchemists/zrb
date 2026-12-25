@@ -29,6 +29,7 @@ from zrb.llm.contracts.shared.agent_state import (
     current_tool_confirmation,
     current_ui,
     current_yolo,
+    override_run_scope,
 )
 from zrb.llm.presentation.ui.fallback.resolution import get_main_ui, resolve_ui
 from zrb.util.contextvar_scope import scoped
@@ -69,8 +70,10 @@ def session_model_scope(ui: "AnyUI | list[AnyUI] | None") -> "Iterator[None]":
             session = effective_ui.session
             if session.small_model is not None:
                 bind_contextvar(stack, current_small_model, session.small_model)
+                stack.enter_context(override_run_scope(small_model=session.small_model))
             if session.model is not None:
                 bind_contextvar(stack, current_model, session.model)
+                stack.enter_context(override_run_scope(model=session.model))
         yield
 
 
