@@ -141,7 +141,7 @@ from zrb.llm.capabilities.prompt.manager import PromptManager
 from zrb.llm.presentation.ui import UIConfig
 
 llm_chat.prompt_manager = PromptManager(prompts=["Just this one bot."])
-llm_chat.hook_manager = my_hook_manager      # or None to go back to "fresh per run"
+llm_chat.hook_manager = my_hook_manager      # or None to go back to "fresh per run"; the web chat shares it across conversations
 llm_chat.llm_limiter = my_llm_limiter        # or None for the shared default limiter
 llm_chat.markdown_theme = my_rich_theme      # or None for the default
 llm_chat.ui_config = UIConfig(assistant_name="Ada", exit_commands=["/bye"])

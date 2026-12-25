@@ -107,6 +107,10 @@ class ChatSession:
     # state between messages (the memory reviewer's waiting turns) would lose it
     # at each message's end. Adopted from the first message's run; `None` before.
     hook_manager: HookManager | None = field(default=None, repr=False)
+    # False when `hook_manager` is the chat task's configured one, which every
+    # conversation of the task shares: its release fires `SessionEnd` on it but
+    # leaves its other conversations' pending hooks running.
+    owns_hook_manager: bool = True
     # `time.monotonic()` of the last finished message, and the finish an `Idle`
     # was already fired for: one `Idle` per quiet spell (`chat_session_quiet`).
     last_turn_finished_at: float | None = None

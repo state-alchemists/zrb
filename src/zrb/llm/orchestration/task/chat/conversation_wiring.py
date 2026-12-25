@@ -40,6 +40,11 @@ class ConversationWiring:
     # Built by the conversation with the task's hook factories already applied
     # (`create_conversation_hook_manager`), so a run uses it as it is.
     hook_manager: HookManager
+    # False when the manager is lent to every conversation of the task (one the
+    # task was built with): a run then leaves its background hooks alone, since
+    # they may be another conversation's, and the session manager settles them
+    # once every conversation has ended.
+    owns_hook_manager: bool = True
 
 
 # Bound by the web chat runner around one message's run; `None` everywhere else.
