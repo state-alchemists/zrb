@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from prompt_toolkit.key_binding import KeyBindings
     from prompt_toolkit.layout import Layout
     from prompt_toolkit.layout.containers import AnyContainer
+    from prompt_toolkit.output import Output
     from prompt_toolkit.styles import Style
 
     from zrb.llm.presentation.ui.default.agent_picker import UIAgentPicker
@@ -93,6 +94,34 @@ def redraw_floor_seconds() -> float:
     return max(0, CFG.LLM_UI_MIN_REDRAW_INTERVAL) / 1000
 
 
+def limit_mouse_tracking(output: "Output") -> None:
+    """Report mouse motion only while a button is held (xterm mode 1002).
+
+    prompt-toolkit asks a VT100 terminal for every motion (mode 1003), so each
+    hover movement is sent to, and parsed by, zrb. Nothing here uses hover;
+    clicks, the wheel and drag selection all work from 1002. The disable side
+    must switch 1002 off too, or it would outlive the app.
+    """
+    # lazy: heavy third-party
+    from prompt_toolkit.output.vt100 import Vt100_Output
+
+    if not isinstance(output, Vt100_Output):
+        return
+    enable, disable = output.enable_mouse_support, output.disable_mouse_support
+
+    def enable_mouse_support() -> None:
+        enable()
+        output.write_raw("\x1b[?1003l")
+        output.write_raw("\x1b[?1002h")
+
+    def disable_mouse_support() -> None:
+        disable()
+        output.write_raw("\x1b[?1002l")
+
+    output.enable_mouse_support = enable_mouse_support
+    output.disable_mouse_support = disable_mouse_support
+
+
 def create_prompt_application(
     *,
     layout: Layout,
@@ -130,13 +159,14 @@ def create_prompt_application(
             return Size(rows=size.lines, columns=size.columns)
 
     output.get_size = robust_get_size
+    limit_mouse_tracking(output)
 
     return Application(
         layout=layout,
         key_bindings=keybindings,
         style=style,
         full_screen=True,
-        mouse_support=True,
+        mouse_support=CFG.LLM_UI_MOUSE_SUPPORT_ENABLED,
         output=output,
         clipboard=clipboard,
     )

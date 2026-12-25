@@ -18,6 +18,7 @@ class LLMUIRuntimeMixin:
         self.DEFAULT_LLM_UI_MAX_BUFFER_SIZE: str = "2000"
         self.DEFAULT_LLM_UI_PASTE_MERGE_WINDOW: str = "100"
         self.DEFAULT_LLM_UI_SHOW_RUNTIME_TIMERS_ENABLED: str = "on"
+        self.DEFAULT_LLM_UI_MOUSE_SUPPORT_ENABLED: str = "on"
         super().__init__()
 
     LLM_UI_STATUS_INTERVAL = EnvField(
@@ -60,4 +61,13 @@ class LLMUIRuntimeMixin:
         serialize=on_off,
         doc="Show how long zrb has been working on the current turn, and how "
         "long the running tool call has taken, in the status bar.",
+    )
+
+    LLM_UI_MOUSE_SUPPORT_ENABLED = EnvField(
+        to_boolean,
+        serialize=on_off,
+        doc="Let the full-screen chat read the mouse: wheel scrolling, clicks "
+        "and drag selection inside its panes. Mouse reporting takes the mouse "
+        "from the terminal (iTerm2, tmux), so its own scrolling and text "
+        "selection stop working while zrb is open; turn it off to get them back.",
     )

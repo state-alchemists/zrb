@@ -157,11 +157,11 @@ class UI(BaseUI, AnyUIDisplay):
         from prompt_toolkit.application import run_in_terminal
 
         def run_subprocess():
-            # Inherits the parent's streams, restored to the TTY by pause().
             subprocess.call(cmd, shell=shell)
 
+        # In an executor: on the event loop a long command freezes every task.
         with self._capture.pause():
-            await run_in_terminal(run_subprocess)
+            await run_in_terminal(run_subprocess, in_executor=True)
 
     def reset_transcript(self) -> None:
         self._output.reset_transcript()

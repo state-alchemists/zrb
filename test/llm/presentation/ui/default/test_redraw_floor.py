@@ -20,7 +20,11 @@ from zrb.llm.presentation.ui.default.app.layout import create_output_field
 
 def _with_interval(ms: int):
     return patch.object(
-        application_module, "CFG", SimpleNamespace(LLM_UI_MIN_REDRAW_INTERVAL=ms)
+        application_module,
+        "CFG",
+        SimpleNamespace(
+            LLM_UI_MIN_REDRAW_INTERVAL=ms, LLM_UI_MOUSE_SUPPORT_ENABLED=True
+        ),
     )
 
 
