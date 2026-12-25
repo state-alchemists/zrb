@@ -196,7 +196,7 @@ Every line has `timestamp`, `session`, `turn`, `component` and `stage`, then the
 
 | Stage | Fields beyond the common ones |
 | --- | --- |
-| `model_resolve` | `requested`, `getter`, `after_getter`, `renderer`, `resolved`: the model name before and after the `model_resolver` getter and renderer, and which callables they were. A task resolves its model while it builds the agent, before the run starts, and the turn's id is already set then, so the line joins to the turn's `turn_start`. Resolution outside any turn (a `/model` command, `/compress`) has an empty `turn` |
+| `model_resolve` | `requested`, `getter`, `after_getter`, `renderer`, `resolved`: the model name before and after the `model_resolver` getter and renderer, and which callables they were. A task resolves its model while it builds the agent, before the run starts, and the turn's id is already set then, so the line joins to the turn's `turn_start`. Resolution outside any turn (a `/model` command) has an empty `turn`; a `/compress` runs inside its turn and carries its id |
 | `turn_start` | `model`, `history_messages` |
 | `round` | `reason` (`opening`, `retry`, `resume`, `continue`), `first_request`, `requests`, `model`: the request rows the round filed. Tokens and cache reads are on those rows, by `index` (`first_request` and up), not repeated here |
 | `hook` | `event`, `hook`, `type`, `priority`, `duration_ms`, `outcome` (`none`, `context`, `blocked`, `stopped`, `denied`, `error`). A `blocked` Stop is a nudge |

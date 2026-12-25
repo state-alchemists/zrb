@@ -90,16 +90,20 @@ async def execute_llm_task_turn(
     user_message = cast(str, get_attr(ctx, config.message, ""))
     user_attachments = get_attachments(ctx, config.attachment)
 
-    summary_reply = await handle_forced_summarization(
-        ctx=ctx,
-        history_manager=history_manager,
-        conversation_name=conversation_name,
-        user_message=user_message,
-        message_history=message_history,
-        summarize_commands=config.summarize_commands,
-        uis=config.uis,
-        summarize_history_fn=summarize_history_fn,
-    )
+    # One id for the whole turn, minted before anything it does is traced: a
+    # `/compress`, the model resolution that builds the agent, and the run.
+    turn_id = uuid.uuid4().hex
+    with scoped(current_turn_id, turn_id):
+        summary_reply = await handle_forced_summarization(
+            ctx=ctx,
+            history_manager=history_manager,
+            conversation_name=conversation_name,
+            user_message=user_message,
+            message_history=message_history,
+            summarize_commands=config.summarize_commands,
+            uis=config.uis,
+            summarize_history_fn=summarize_history_fn,
+        )
     if summary_reply:
         return summary_reply
 
@@ -109,9 +113,8 @@ async def execute_llm_task_turn(
         inject_memory=not message_history,
         previous_live_context=previous_git_baseline(message_history),
     )
-    # The turn's id exists before its agent does, so the model resolution that
-    # builds the agent is traced under it; the run takes the same id.
-    turn_id = uuid.uuid4().hex
+    # The run takes the turn's id, so the agent's model resolution and the run
+    # are traced under it.
     with scoped(current_turn_id, turn_id), scoped(pending_turn_id, turn_id):
         agent = create_task_agent(
             task=task,

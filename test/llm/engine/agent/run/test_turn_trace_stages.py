@@ -170,3 +170,27 @@ async def test_a_tasks_model_resolve_line_carries_its_turns_id(traced):
     start = [line for line in lines if line["stage"] == "turn_start"]
     assert len(start) == 1 and start[0]["turn"] != ""
     assert resolve and {line["turn"] for line in resolve} == {start[0]["turn"]}
+
+
+@pytest.mark.asyncio
+async def test_a_forced_compaction_runs_under_its_turns_id():
+    """`/compress` is handled inside the task's turn, so the compaction it
+    traces must carry that turn's id rather than an empty one."""
+    from zrb.llm.contracts.shared.agent_state import current_turn_id
+
+    seen: list[str] = []
+
+    async def fake_forced_summarization(**kwargs):
+        seen.append(current_turn_id.get())
+        return "compacted"
+
+    task = LLMTask(name="trace-task", message="/compress")
+    session = Session(shared_ctx=SharedContext(), state_logger=MagicMock())
+
+    with patch(
+        "zrb.llm.orchestration.task.llm_execution.handle_forced_summarization",
+        side_effect=fake_forced_summarization,
+    ):
+        await task.async_run(session)
+
+    assert seen and seen[0] != ""
