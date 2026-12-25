@@ -19,7 +19,11 @@ from pydantic import Field
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission import Capability, tag
-from zrb.llm.capabilities.sandbox import get_effective_sandbox_policy, is_read_allowed
+from zrb.llm.capabilities.sandbox import (
+    get_effective_sandbox_policy,
+    is_read_allowed,
+    is_read_allowed_now,
+)
 from zrb.llm.capabilities.tool.file.listing import DEFAULT_EXCLUDED_PATTERNS
 from zrb.llm.capabilities.tool.file.search_match import (  # noqa: F401
     MAX_MATCHES_PER_FILE,
@@ -33,6 +37,7 @@ from zrb.llm.capabilities.tool.file.search_match import (  # noqa: F401
 )
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
 from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
+from zrb.llm.contracts.shared.path_miss import describe_missing_path
 from zrb.util.file import matches_any_pattern
 from zrb.util.truncate import truncate_items
 
@@ -130,15 +135,17 @@ def _path_not_found_message(path: str, abs_path: str) -> str:
     existing instead.
     """
     message = f"Path not found: {path} (resolved to {abs_path}). "
+    hint = describe_missing_path(path, abs_path, is_read_allowed_now)
+    hint = f"{hint} " if hint else ""
     if os.path.isabs(path):
         return (
-            f"{message}[SYSTEM SUGGESTION]: the nearest directory that exists "
-            f"is {_nearest_existing_parent(abs_path)}. Use LS on it to see "
-            "what is there, then search under a path that exists."
+            f"{message}[SYSTEM SUGGESTION]: {hint}the nearest directory that "
+            f"exists is {_nearest_existing_parent(abs_path)}. Use LS on it to "
+            "see what is there, then search under a path that exists."
         )
     return (
-        f"{message}[SYSTEM SUGGESTION]: a relative path resolves against the "
-        "current directory, not the project root. Use LS to see "
+        f"{message}[SYSTEM SUGGESTION]: {hint}a relative path resolves "
+        "against the current directory, not the project root. Use LS to see "
         "what is there, then search under a path that exists."
     )
 

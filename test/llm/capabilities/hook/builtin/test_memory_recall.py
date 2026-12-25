@@ -64,6 +64,23 @@ def test_a_prompt_naming_a_stored_subject_recalls_its_claim(store_dir):
     assert RESULT_CONTRACT in text
 
 
+def test_a_recalled_claim_naming_a_vanished_path_is_marked(
+    store_dir, tmp_path, monkeypatch
+):
+    live = tmp_path / "live.py"
+    live.write_text("x")
+    _save(
+        id="deploy-script",
+        claim=f"Deploy script lives in {live} and src/zrb/llm_plugin/old.py.",
+        tags=["deploy", "script"],
+    )
+
+    text = recall_text("where is the deploy script?")
+
+    assert "(not found here: src/zrb/llm_plugin/old.py)" in text
+    assert str(live) in text and "not found here: " + str(live) not in text
+
+
 def test_a_body_mention_alone_is_not_a_cue(store_dir):
     """The body is evidence. Recall fires on what a claim is about."""
     _save(

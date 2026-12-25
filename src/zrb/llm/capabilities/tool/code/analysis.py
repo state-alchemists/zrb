@@ -26,7 +26,6 @@ from zrb.llm.capabilities.tool.code.source_files import (
     read_numbered_content,
 )
 from zrb.llm.capabilities.tool.file import DEFAULT_EXCLUDED_PATTERNS
-from zrb.llm.capabilities.tool.git_visible import git_visible_files
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
 from zrb.llm.contracts.config.limiter import get_run_llm_limiter
 from zrb.llm.contracts.config.model_resolver import resolve_configured_model
@@ -34,6 +33,7 @@ from zrb.llm.contracts.shared.agent_runner import create_agent, run_agent
 from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 from zrb.llm.contracts.shared.usage_log import COMPONENT_ANALYZE_CODE, usage_component
+from zrb.llm.contracts.util.git_visible import git_visible_files
 
 # What closes a chunk cut to fit a token budget.
 _TRUNCATED = "\n...[TRUNCATED]"

@@ -13,6 +13,7 @@ instructions" contract the tool returns.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
@@ -25,8 +26,10 @@ from zrb.llm.capabilities.prompt.memory_context import (
     note_claims_shown,
     shown_claim_ids,
 )
+from zrb.llm.capabilities.sandbox import is_read_allowed_now
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
 from zrb.llm.contracts.memory import search
+from zrb.llm.contracts.shared.path_miss import describe_missing_claim_paths
 
 if TYPE_CHECKING:
     from zrb.llm.capabilities.hook.contracts.interface import HookCallable, HookContext
@@ -139,9 +142,20 @@ def _select_lines_within_budget(hits: "list[search.Hit]") -> list[str]:
     lines: list[str] = []
     used = 0
     for hit in hits:
-        line = hit.line()
+        line = _flag_missing_paths(hit).line()
         if used + len(line) > RECALL_MAX_CHARS:
             break
         lines.append(line)
         used += len(line) + 1
     return lines
+
+
+def _flag_missing_paths(hit: "search.Hit") -> "search.Hit":
+    """*hit* with a note on the repo paths its claim names that no longer exist.
+
+    A claim written before a restructure keeps naming the old layout, and the
+    model trusts it; a bounded `stat` per path is cheaper than the wrong turn.
+    The claim is flagged, not edited — the store is not touched.
+    """
+    note = describe_missing_claim_paths(hit.claim, is_read_allowed_now)
+    return dataclasses.replace(hit, claim=hit.claim + note) if note else hit

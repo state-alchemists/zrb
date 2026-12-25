@@ -14,12 +14,14 @@ from pydantic import Field
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission import Capability, tag
+from zrb.llm.capabilities.sandbox import is_read_allowed_now
 from zrb.llm.capabilities.tool.file.observation import (
     record_observed,
     record_observed_binary,
 )
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
 from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
+from zrb.llm.contracts.shared.path_miss import describe_missing_path
 from zrb.llm.contracts.util.attachment import (
     get_media_type,
     get_oversized_by,
@@ -74,7 +76,9 @@ async def read_file(
     """
     abs_path = resolve_worktree_path(path)
 
-    validation_error = _validate_path_for_reading(abs_path)
+    validation_error = await asyncio.to_thread(
+        _validate_path_for_reading, path, abs_path
+    )
     if validation_error:
         return validation_error
 
@@ -275,12 +279,13 @@ def _numbered_width(lines: list[str], start: int) -> int:
     return sum(_prefix_width(start + i) + len(line) for i, line in enumerate(lines))
 
 
-def _validate_path_for_reading(abs_path: str) -> str | None:
+def _validate_path_for_reading(path: str, abs_path: str) -> str | None:
     if not os.path.exists(abs_path):
+        hint = describe_missing_path(path, abs_path, is_read_allowed_now)
         return (
             f"Error: File not found: {abs_path}. "
-            "[SYSTEM SUGGESTION]: Check the path; use LS to see what exists "
-            "in the directory."
+            f"[SYSTEM SUGGESTION]: {hint or 'Check the path.'} "
+            "Use LS to see what exists in the directory."
         )
     if os.path.isdir(abs_path):
         return (

@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
 
+from zrb.llm.capabilities.sandbox.fs_policy import is_read_allowed
 from zrb.llm.capabilities.sandbox.policy import (
     SandboxPolicy,
     resolve_sandbox_policy_from_config,
@@ -47,6 +48,14 @@ def get_effective_sandbox_policy() -> SandboxPolicy:
     if override is None:
         return policy
     return replace(policy, enabled=override)
+
+
+def is_read_allowed_now(path: str) -> bool:
+    """Whether the in-force policy lets a tool read *path*.
+
+    For callers below this layer, which take a predicate rather than the policy.
+    """
+    return is_read_allowed(path, get_effective_sandbox_policy())
 
 
 def sandbox_override_of(ui: object) -> bool | None:

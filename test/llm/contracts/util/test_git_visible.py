@@ -3,7 +3,7 @@
 import os
 import subprocess
 
-from zrb.llm.capabilities.tool.git_visible import git_visible_files
+from zrb.llm.contracts.util.git_visible import git_visible_files
 
 
 def _capture_run(monkeypatch, calls, stdout=b""):
@@ -13,9 +13,7 @@ def _capture_run(monkeypatch, calls, stdout=b""):
         calls.append((argv, kwargs))
         return completed
 
-    monkeypatch.setattr(
-        "zrb.llm.capabilities.tool.git_visible.subprocess.run", fake_run
-    )
+    monkeypatch.setattr("zrb.llm.contracts.util.git_visible.subprocess.run", fake_run)
 
 
 def test_ls_files_probe_disables_fsmonitor_and_hooks(monkeypatch):

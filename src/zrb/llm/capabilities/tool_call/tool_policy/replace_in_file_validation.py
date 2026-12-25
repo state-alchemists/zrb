@@ -9,11 +9,13 @@ import os
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
+from zrb.llm.capabilities.sandbox import is_read_allowed_now
 from zrb.llm.capabilities.tool_call.file_peek import (
     MAX_PEEK_FILE_BYTES,
     is_peek_blocked,
 )
 from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
+from zrb.llm.contracts.shared.path_miss import describe_missing_path
 from zrb.llm.contracts.util.tool_args import parse_tool_args
 from zrb.util.string.fuzzy_match import find_fuzzy_match
 
@@ -70,10 +72,13 @@ async def replace_in_file_validation_policy(
 def _validate_replace_target(path: str, abs_path: str, old_text: str) -> str | None:
     """Validate that *abs_path* is an editable file containing *old_text*."""
     if not os.path.exists(abs_path):
+        hint = describe_missing_path(path, abs_path, is_read_allowed_now)
+        hint = f"{hint} " if hint else ""
         return (
             f"File not found: {path} (resolved to {abs_path}). "
-            "[SYSTEM SUGGESTION]: a relative path resolves against the current "
-            "directory, not the project root. Use LS to confirm the path."
+            f"[SYSTEM SUGGESTION]: {hint}"
+            "A relative path resolves against the current directory, not the "
+            "project root. Use LS to confirm the path."
         )
 
     if not os.path.isfile(abs_path):

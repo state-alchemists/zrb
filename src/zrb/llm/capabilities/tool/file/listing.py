@@ -13,14 +13,16 @@ from pydantic import Field
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission import Capability, tag
+from zrb.llm.capabilities.sandbox import is_read_allowed_now
 from zrb.llm.capabilities.tool.file.glob_walk import (  # noqa: F401
     MAX_GLOB_ENTRIES,
     walk_glob_matches,
 )
 from zrb.llm.capabilities.tool.file.observation import record_listed
-from zrb.llm.capabilities.tool.git_visible import without_gitignored
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
 from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
+from zrb.llm.contracts.shared.path_miss import describe_missing_path
+from zrb.llm.contracts.util.git_visible import without_gitignored
 from zrb.util.file import walk_files
 from zrb.util.truncate import truncate_items
 
@@ -83,7 +85,7 @@ def list_files(
     """
     abs_path = resolve_worktree_path(path)
     if not os.path.exists(abs_path):
-        return _path_missing_error(abs_path)
+        return _path_missing_error(path, abs_path)
 
     sorted_files = walk_files(
         abs_path,
@@ -136,7 +138,7 @@ def glob_files(
     """
     abs_path = resolve_worktree_path(path)
     if not os.path.exists(abs_path):
-        return _path_missing_error(abs_path)
+        return _path_missing_error(path, abs_path)
 
     escape = _pattern_escape_reason(abs_path, pattern)
     if escape is not None:
@@ -174,11 +176,13 @@ def _resolve_excludes(exclude_patterns: list[str] | None) -> list[str]:
     return DEFAULT_EXCLUDED_PATTERNS
 
 
-def _path_missing_error(abs_path: str) -> dict[str, object]:
+def _path_missing_error(path: str, abs_path: str) -> dict[str, object]:
+    hint = describe_missing_path(path, abs_path, is_read_allowed_now)
+    hint = f"{hint} " if hint else ""
     return {
         "error": (
             f"Path does not exist: {abs_path}. "
-            "[SYSTEM SUGGESTION]: List the nearest parent that does "
+            f"[SYSTEM SUGGESTION]: {hint}List the nearest parent that does "
             "exist to see the real layout."
         )
     }
