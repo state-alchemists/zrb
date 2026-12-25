@@ -13,7 +13,8 @@ a second line — makes the whole line not read-only.
 The allowlist of plain commands (`ls`, `cat`, `rg`, `wc`, ...) is
 `bash_validation`'s, reused rather than restated. What is added is what a
 reminder can afford and an approval cannot: git's read subcommands, `cd`,
-`sed` without `-i`, `find` without an action, and `gh`'s read verbs.
+`sed` as a filter (`read_only_sed`), `find` without an action, and `gh`'s read
+verbs.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ import re
 import shlex
 from collections.abc import Mapping
 
+from zrb.llm.capabilities.tool_call.read_only_sed import is_read_only_sed
 from zrb.llm.capabilities.tool_call.shell_call import (
     COMMAND_ARG,
     is_sandbox_off,
@@ -106,9 +108,6 @@ _FIND_ACTIONS = frozenset(
         "-fls",
     }
 )
-
-# `sed`'s `w`/`W`/`e` commands and the `w` flag of `s///` write or execute.
-_SED_WRITING_SCRIPT = re.compile(r"(?:^|[;{}\s'\"])[weW]\s+\S|/[gpiI0-9]*w\s*\S")
 
 _GH_READ_VERBS = {
     "pr": frozenset({"view", "list", "diff", "checks", "status"}),
@@ -237,7 +236,7 @@ def _is_read_only_piece(piece: str) -> bool:
     if name == "git":
         return _is_read_only_git(rest)
     if name == "sed":
-        return _is_read_only_sed(rest, piece)
+        return is_read_only_sed(rest)
     if name == "find":
         return not any(word in _FIND_ACTIONS for word in rest)
     if name == "gh":
@@ -308,17 +307,6 @@ _GIT_LISTING_CHECKS = {
     "config": _is_read_only_config,
 }
 """Subcommands that read or write by their arguments, each with its own check."""
-
-
-def _is_read_only_sed(words: list[str], piece: str) -> bool:
-    """`sed` as a filter: no in-place edit, no `w`/`e` command."""
-    for word in words:
-        if word.startswith("--"):
-            if "--in-place".startswith(word.split("=", 1)[0]) and len(word) > 2:
-                return False
-        elif word.startswith("-") and "i" in word[1:]:
-            return False
-    return _SED_WRITING_SCRIPT.search(piece) is None
 
 
 def _is_read_only_gh(words: list[str]) -> bool:
