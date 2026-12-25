@@ -71,18 +71,25 @@ def describe_missing_path(
     return ""
 
 
-def describe_missing_claim_paths(text: str) -> str:
+def describe_missing_claim_paths(
+    text: str, is_readable: Callable[[str], bool] | None = None
+) -> str:
     """` (not found here: a/b, c/d)` for the paths *text* names that do not exist.
 
     A remembered claim can name a path from before a restructure, or from
     another checkout; the marker tells the reader to verify it rather than
     trust it. `""` when every path checked exists or none looks like a path.
     Only the first `MAX_CLAIM_PATH_CHECKS` path-looking tokens are checked,
-    each with one `stat` call."""
+    each with one `stat` call.
+
+    A claim is untrusted text, so a path is only `stat`ed when it resolves
+    (`..` and symlinks followed) beneath the project root and *is_readable*
+    allows it. Any other path is left unmarked: whether it exists must not
+    leak, or the marker would be an existence oracle for denied paths."""
     root = project_root()
     missing: list[str] = []
     for token in _path_tokens(text)[:MAX_CLAIM_PATH_CHECKS]:
-        if not _is_existing_here(token, root) and token not in missing:
+        if _is_missing_here(token, root, is_readable) and token not in missing:
             missing.append(token)
     return f" (not found here: {', '.join(missing)})" if missing else ""
 
@@ -146,16 +153,50 @@ def _path_tokens(text: str) -> list[str]:
     return tokens
 
 
-def _is_existing_here(token: str, root: str) -> bool:
+def _is_missing_here(
+    token: str, root: str, is_readable: Callable[[str], bool] | None
+) -> bool:
+    """Whether *token* was checked, beneath *root*, and found absent."""
     expanded = os.path.expanduser(token)
     if os.path.isabs(expanded):
-        return os.path.exists(expanded)
-    under_root = os.path.exists(os.path.join(root, expanded))
-    if get_active_worktree():
+        candidates = [expanded]
+    elif get_active_worktree():
         # The worktree is where relative paths mean; the process's own directory
         # is the checkout it was opened to leave alone.
-        return under_root
-    return under_root or os.path.exists(expanded)
+        candidates = [os.path.join(root, expanded)]
+    else:
+        candidates = [os.path.join(root, expanded), expanded]
+    checked = False
+    for candidate in candidates:
+        resolved = _resolve_beneath(candidate, root)
+        if resolved is None or (is_readable and not is_readable(resolved)):
+            continue
+        if os.path.exists(resolved):
+            return False
+        checked = True
+    return checked
+
+
+def _resolve_beneath(path: str, root: str) -> str | None:
+    """The real path of *path* if it lies beneath *root*, else `None`.
+
+    Containment is tested lexically first, so a path outside *root* is never
+    touched, then again after symlinks resolve, so a link cannot lead out."""
+    root_real = os.path.realpath(root)
+    absolute = os.path.abspath(path)
+    if not _is_within(absolute, os.path.abspath(root)):
+        return None
+    real = os.path.realpath(absolute)
+    return real if _is_within(real, root_real) else None
+
+
+def _is_within(path: str, root: str) -> bool:
+    try:
+        return os.path.commonpath([os.path.normcase(path), os.path.normcase(root)]) == (
+            os.path.normcase(root)
+        )
+    except ValueError:  # another drive on Windows
+        return False
 
 
 def _find_under_root(path: str, root: str) -> str:

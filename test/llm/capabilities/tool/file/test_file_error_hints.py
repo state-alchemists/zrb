@@ -61,13 +61,17 @@ def test_read_reports_the_project_root_path_without_reading_it(project):
     result = asyncio.run(read_file("src/pkg/main.py"))
 
     assert "File not found" in result
-    assert f"relative to the project root: {project}/src/pkg/main.py" in result
+    assert (
+        f"relative to the project root: {project.joinpath('src', 'pkg', 'main.py')}"
+        in result
+    )
 
 
 def test_read_suggests_a_moved_file_by_basename(project):
     result = asyncio.run(read_file("contracts/shared/workflow.md"))
 
-    assert f"Similar existing paths: {project}/src/pkg/markdown/workflow.md" in result
+    moved = project.joinpath("src", "pkg", "markdown", "workflow.md")
+    assert f"Similar existing paths: {moved}" in result
 
 
 def test_read_with_nothing_similar_keeps_the_plain_advice(project):
@@ -83,13 +87,16 @@ def test_ls_and_glob_suggest_a_moved_directory(project):
         glob_files("*.md", "src/gone/markdown"),
     ):
         assert "Path does not exist" in result["error"]
-        assert f"{project}/src/pkg/markdown" in result["error"]
+        assert f"{project.joinpath('src', 'pkg', 'markdown')}" in result["error"]
 
 
 def test_grep_reports_the_project_root_path(project):
     result = search_files("needle", path="src/pkg")
 
-    assert f"relative to the project root: {project}/src/pkg" in result["error"]
+    assert (
+        f"relative to the project root: {project.joinpath('src', 'pkg')}"
+        in result["error"]
+    )
     assert "relative path resolves against the current directory" in result["error"]
 
 
@@ -101,4 +108,7 @@ async def test_the_read_policy_denial_names_the_project_root_path(project):
 
     result = await read_file_validation_policy(MagicMock(), call, AsyncMock())
 
-    assert f"relative to the project root: {project}/src/pkg/main.py" in result.message
+    assert (
+        f"relative to the project root: {project.joinpath('src', 'pkg', 'main.py')}"
+        in result.message
+    )

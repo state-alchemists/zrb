@@ -26,6 +26,7 @@ from zrb.llm.capabilities.prompt.memory_context import (
     note_claims_shown,
     shown_claim_ids,
 )
+from zrb.llm.capabilities.sandbox import is_read_allowed_now
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
 from zrb.llm.contracts.memory import search
 from zrb.llm.contracts.shared.path_miss import describe_missing_claim_paths
@@ -156,5 +157,5 @@ def _flag_missing_paths(hit: "search.Hit") -> "search.Hit":
     model trusts it; a bounded `stat` per path is cheaper than the wrong turn.
     The claim is flagged, not edited — the store is not touched.
     """
-    note = describe_missing_claim_paths(hit.claim)
+    note = describe_missing_claim_paths(hit.claim, is_read_allowed_now)
     return dataclasses.replace(hit, claim=hit.claim + note) if note else hit

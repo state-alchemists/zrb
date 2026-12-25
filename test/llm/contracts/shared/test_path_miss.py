@@ -179,3 +179,53 @@ def test_a_claim_path_existing_in_the_cwd_is_found_without_a_worktree(
     (pathlib.Path.cwd() / "only_here" / "note.md").write_text("x")
 
     assert describe_missing_claim_paths("See only_here/note.md") == ""
+
+
+def test_an_absolute_claim_path_outside_the_root_is_never_marked(
+    project, tmp_path, monkeypatch
+):
+    outside = tmp_path / "protected"
+    outside.mkdir()
+    (outside / "present.txt").write_text("x")
+    statted = []
+    real_exists = os.path.exists
+    monkeypatch.setattr(
+        os.path, "exists", lambda p: statted.append(str(p)) or real_exists(p)
+    )
+
+    for name in ("present.txt", "missing.txt"):
+        assert describe_missing_claim_paths(f"See {outside}/{name}") == ""
+    assert describe_missing_claim_paths("See ../elsewhere/gone/x.txt") == ""
+    assert not any(str(outside) in p for p in statted)
+
+
+def test_an_absolute_claim_path_inside_the_root_is_marked_when_missing(project):
+    note = describe_missing_claim_paths(f"See {project}/src/old/layout.py")
+
+    assert note == f" (not found here: {project}/src/old/layout.py)"
+
+
+def test_a_dotdot_escape_from_the_root_is_never_marked(project):
+    assert describe_missing_claim_paths("See src/../../gone/dir/x.txt") == ""
+
+
+def test_a_symlink_leading_out_of_the_root_is_never_marked(project, tmp_path):
+    outside = tmp_path / "protected"
+    outside.mkdir()
+    try:
+        os.symlink(outside, project / "link")
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks unavailable")
+
+    assert describe_missing_claim_paths("See link/token/secret.txt") == ""
+
+
+def test_a_denied_claim_path_inside_the_root_is_never_marked(project):
+    denied = str(project / "src" / "pkg")
+
+    note = describe_missing_claim_paths(
+        "See src/pkg/gone.py and src/old/layout.py",
+        is_readable=lambda path: not path.startswith(denied),
+    )
+
+    assert note == " (not found here: src/old/layout.py)"
