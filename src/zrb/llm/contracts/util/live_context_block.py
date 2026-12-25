@@ -5,6 +5,12 @@ dependencies, so the engine, the history formatter, replay and the web chat all
 share them from here instead of reaching into ``prompt/``. ``add_hook_context``
 puts a hook's ``additionalContext`` inside the block as a labelled section, so
 it travels with the turn without being mistaken for the user's own words.
+
+Two readers parse the block's text rather than call these functions, so a new
+section or tag must reach them too: the git baseline
+(``capabilities/prompt/live_context/context_git.py``) unwraps earlier blocks to
+diff against, and the memory validator's ``_CONTAINER_TAGS``
+(``contracts/memory/validation.py``) refuses a claim that carries the tag.
 """
 
 from __future__ import annotations

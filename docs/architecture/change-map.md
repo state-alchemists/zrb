@@ -22,18 +22,24 @@ For when you already know what you want. The [tier pages](README.md) teach the s
 | Change retries, timeout or readiness | `src/zrb/task/base/execution.py` | [Task Execution](1-spine/task-execution.md) |
 | Add or rename a tool | `src/zrb/llm/capabilities/tool/` | [Tools](2-extension-surface/tools.md) |
 | Change what the terminal shows | `src/zrb/llm/presentation/ui/default/` | [UI](2-extension-surface/ui.md) |
+| Add a channel that is not the terminal (a bot, another front end) | `src/zrb/llm/presentation/ui/assembly.py` (`assemble_ui`), against `AnyUI` in `src/zrb/llm/presentation/ui/any_ui/__init__.py`; the web chat's channel is `src/zrb/runner/chat/http_ui.py`. `presentation/ui/default/` is the prompt_toolkit TUI only | [UI](2-extension-surface/ui.md) |
+| Find where one conversation is made | `src/zrb/llm/presentation/ui/base/ui.py` (`BaseUI.__init__`: the conversation's name and its history manager), built by `assemble_ui`; in web chat, `src/zrb/runner/chat/chat_session.py` (`ChatSession`). `src/zrb/session/` is a DAG run, not a conversation | [Glossary](../contributing/glossary.md) |
 | Build/run an agent from a tool or hook | `src/zrb/llm/contracts/shared/agent_runner.py` | [Tools](2-extension-surface/tools.md) |
 | Use delegation from a tool without importing subagent | `src/zrb/llm/contracts/shared/delegation_api.py` | [Sub-agents](2-extension-surface/sub-agents.md) |
 | Resume a delegated session as a chat task | `src/zrb/llm/orchestration/resumed_session.py` | [Sub-agents](2-extension-surface/sub-agents.md) |
 | Describe image/audio for a text-only model | `src/zrb/llm/capabilities/tool/multimodal_describe.py` | [Tools](2-extension-surface/tools.md) |
 | Change the system prompt or a mandate | `src/zrb/llm/capabilities/prompt/manager.py` | [Prompts](2-extension-surface/prompts.md) |
 | Add a hook point, or change matching | `src/zrb/llm/capabilities/hook/manager/manager.py` | [Hooks](2-extension-surface/hooks.md) |
+| Change what a hook's result does to the turn (block, stop, `additionalContext`) | `src/zrb/llm/engine/agent/run/runner.py` (`_run_startup_hooks`), `src/zrb/llm/engine/agent/run/hook_result_extractor.py`. The manager only runs hooks; the engine applies what they return | [Hooks](2-extension-surface/hooks.md) |
+| Change the memory reviewer, its batching, or recall | `src/zrb/llm/capabilities/hook/builtin/memory_reviewer.py`, `memory_review_batch.py`, `memory_recall.py`. The store itself is `src/zrb/llm/contracts/memory/` | [Memory spec](../technical-specs/llm-memory.md) |
 | Add a config knob | `src/zrb/config/mixins/` | [Config](2-extension-surface/config.md) |
 | Change what a sub-agent inherits | `src/zrb/llm/engine/agent/run/authority_snapshot.py` | [Sub-agents](2-extension-surface/sub-agents.md) |
 | Add an HTTP route or a page | `src/zrb/runner/web_route/` | [Web Requests](3-peripheral-flow/web-requests.md) |
+| Change a web chat conversation's lifecycle (a message's run, `Idle`, release) | `src/zrb/runner/chat/chat_session_runner.py`, `src/zrb/runner/chat/chat_session_manager.py`, `src/zrb/runner/chat/chat_session_quiet.py`; the chat routes are `src/zrb/runner/chat/chat_api_route.py`, not `web_route/` | [Web Requests](3-peripheral-flow/web-requests.md) |
 | Change what the model may touch | `src/zrb/llm/capabilities/permission/`, `src/zrb/llm/capabilities/sandbox/` | [Sandbox Enforcement](3-peripheral-flow/sandbox-enforcement.md) |
-| Change the agent loop itself | `src/zrb/llm/engine/agent/run/runner.py` | [The LLM Turn](1-spine/llm-turn.md) |
+| Change the agent loop itself | `src/zrb/llm/engine/agent/run/execution.py` (`run_execution_loop`: the loop that decides whether to go another round, with `completion.py` and `session_extension.py`); `runner.py` sets the turn up before it | [The LLM Turn](1-spine/llm-turn.md) |
 | Change history persistence or summarization | `src/zrb/llm/capabilities/history_manager/`, `src/zrb/llm/engine/summarizer/` | [History & Compaction](3-peripheral-flow/history-and-compaction.md) |
+| Add a section to the `<live-context>` block | Built in `src/zrb/llm/capabilities/prompt/live_context/`; appended and split in `src/zrb/llm/contracts/util/live_context_block.py`. Two readers parse its text and must learn a new section: the git baseline in `context_git.py` and `_CONTAINER_TAGS` in `src/zrb/llm/contracts/memory/validation.py` | [Prompts](2-extension-surface/prompts.md) |
 | Change how skills are found or activated, or add a slash command | `src/zrb/llm/capabilities/skill/`, `src/zrb/llm/orchestration/custom_command/` | [Skills & Commands](2-extension-surface/skills-and-commands.md) |
 | Change how a model name becomes a model, or the rate limits | `src/zrb/llm/contracts/config/model_resolver.py`, `src/zrb/llm/contracts/config/limiter.py` | [The LLM Turn](1-spine/llm-turn.md) |
 | Change how chat sessions message each other | `src/zrb/llm/capabilities/session_message/`, `src/zrb/llm/capabilities/tool/session_message.py` | [Session messaging](../llm/session-messaging.md) |
@@ -87,6 +93,8 @@ Read the test before changing an area; it is the precise statement of what the c
 | `./zrb-test.sh ratchet` | Every architecture and doc guard: this section's shape, its diagrams, and that every path, name and link it mentions still exists |
 | `./zrb-test.sh [path]` | One file, directory or `file::test`, without pyright or the coverage floor |
 | `./zrb-test.sh` | The full gate: flake8, format check, pyright, pytest and coverage ≥ 95% |
+
+A ratchet that fails on new code (test file size, broad `except`, private access from tests, complexity) names its rule in its docstring; the usual fix for each is in the table under [Maintainer Guide → Running Tests](../contributing/maintainer-guide.md#running-tests).
 
 ## See Also
 

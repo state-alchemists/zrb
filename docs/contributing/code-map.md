@@ -11,7 +11,7 @@
 | `callback/`, `xcom/` | Task callbacks, and the per-task FIFO queue tasks exchange values through |
 | `cmd/`, `content_transformer/` | Building and running shell and SSH commands: the `command/` package keeps `run_command` and its public re-exports, while `policy`, `shell`, `process` and `stream` own one job each; `remote.py` builds the SSH script. `Scaffolder` content rewriting |
 | `config/` | The `CFG` singleton, composed from mixins under `mixins/`. `CFG.FOO` access stays flat regardless of which mixin owns it |
-| `context/`, `session/`, `session_state_log/`, `session_state_logger/` | Three-tier context (SharedContext → Session → Context) and run state |
+| `context/`, `session/`, `session_state_log/`, `session_state_logger/` | Three-tier context (SharedContext → Session → Context) and run state. A `Session` here is one DAG run, not a chat conversation: a conversation is made in `llm/presentation/ui/base/ui.py` (`BaseUI.__init__`), or is a `ChatSession` in `runner/chat/` (see [Glossary → Conversation](glossary.md)) |
 | `dot_dict/`, `util/` | `DotDict`, plus string/file/truncation helpers. `util/load.py` does not import `zrb.context`: `zrb.context.any_context` registers its error printer into it, and `PACKAGE_CYCLE_ALLOWLIST` in `test/architecture/test_circular_import_allowlist.py` stays empty |
 | `git/` | Git commands and subtree config behind the `zrb git` builtins |
 | `group/`, `task_status/` | CLI group tree (`root_group.py` registers the tree so `llm/` need not import `runner/`), per-task status tracking |
@@ -19,7 +19,7 @@
 | `llm_plugin/` | The built-in skills and agents that ship with zrb |
 | `plugin/` | `zrb.plugin`, the versioned surface plugins in other repositories import (ADR-0092): `__init__.py` (core exports), `ui.py`, `media.py`, `version.py` (`PLUGIN_API_VERSION`, `require_plugin_api`), `chat.py` (`on_chat`) and `lazy_exports.py` (the one PEP 562 resolver). Nothing else under `src/zrb` imports it |
 | `remote/` | `Host`/`Target` inventories (`inventory.py`: `host_inventory`, `target_inventory`), the fan-out executor (`execution.py`) and the result `report.py` behind `zrb remote run/check` (ADR-0089) |
-| `runner/` | `cli.py`, `web_app.py` + `web_route/`, `web_bind.py` (the fail-closed bind check), and `chat/` (the chat session HTTP layer) |
+| `runner/` | `cli.py`, `web_app.py` + `web_route/`, `web_bind.py` (the fail-closed bind check), and `chat/` (the chat session HTTP layer: `chat_api_route.py` serves it, `chat_session_runner.py` runs a message, `chat_session_manager.py` creates and releases conversations, `chat_session_quiet.py` fires `Idle` and `SessionEnd`) |
 | `task/` | The task engine: `BaseTask`, `Task`, `CmdTask`, `HttpCheck`, `TcpCheck`, `Scheduler`, `Scaffolder`, `RsyncTask`, and the `make_task` decorator. Shared constructor keywords live once in `base/params.py` |
 | `contextvars.py` | Canonical index of every ambient `ContextVar`, its owning module, and its typed wrapper |
 
@@ -36,7 +36,7 @@ Inside `llm/`: `contracts/ capabilities/ engine/ orchestration/ presentation/` a
 | `contracts/config/` | LLM-specific config: model resolution, the rate limiter |
 | `orchestration/custom_command/` | Slash commands that answer without the model: `usage/` (`/usage`), `goal/` (`/goal`), `todo/` (`/todo`) and the skills built from markdown. `message_expansion.py` turns typed slash commands and `@agent` mentions into what the agent sees; `session_state.py` holds what the three panels share — the session a UI is showing, and how a stored timestamp reads in a panel |
 | `capabilities/history_manager/`, `engine/summarizer/` | Conversation persistence and two-tier summarization |
-| `capabilities/hook/` | Claude-compatible lifecycle hooks |
+| `capabilities/hook/` | Claude-compatible lifecycle hooks: `manager/` registers and runs them, `builtin/` holds the hooks zrb ships (the memory reviewer, its batch and recall are `memory_*.py`). What a hook returns is applied by the engine, in `engine/agent/run/runner.py` and `hook_result_extractor.py` |
 | `capabilities/session_message/` | Messaging between separate chat sessions on one machine: the shared `store` (presence records, per-conversation inboxes) and the receiving chat's `inbox_watcher` (ADR-0091). The `ListSessions`/`SendMessageToSession` tools are `capabilities/tool/session_message.py` |
 | `capabilities/lsp/`, `capabilities/sandbox/`, `capabilities/snapshot/` | Language-server clients, the opt-in FS sandbox, filesystem snapshots |
 | `contracts/memory/` | The persistent store behind `Remember`/`Forget`/`SearchMemory` — `paths`, `model` (the fact and diary shapes), `store` (the locked write transaction), `render` (the core, `## Recent` and the delta), `search`, and `migrate` (a notes directory → memory, on first use or by `zrb memory migrate`). A leaf: it imports `config` and `util` only. See ADR-0052 |
