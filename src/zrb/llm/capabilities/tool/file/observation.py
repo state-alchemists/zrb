@@ -41,10 +41,6 @@ _listed_dirs: OrderedDict[str, dict[str, str]] = OrderedDict()
 # `check_listed`; see `record_named_temp_paths`.
 _named_temp_paths: OrderedDict[str, set[str]] = OrderedDict()
 
-# run_scope -> {temp-directory path: file identity as a Shell command left it},
-# for `check_observed`; see `promote_created_temp_paths`.
-_created_temp_paths: OrderedDict[str, dict[str, tuple[int, ...]]] = OrderedDict()
-
 # Held for a whole Write/Edit call to close the check-then-write race. Never
 # evicted: that would void the exclusion.
 _path_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -59,17 +55,6 @@ def record_observed(abs_path: str, content: str) -> None:
     """Record `content` as this run's knowledge of `abs_path`'s full current content."""
     scope = get_current_agent_run_scope()
     _bucket(_observed, scope, dict)[abs_path] = _hash(content)
-    # A file tool that just read or wrote one of our temp files knows it as it
-    # is now, so the created identity moves with it; otherwise our own Write
-    # would make the next Shell command naming it disown it.
-    created = _peek(_created_temp_paths, scope)
-    key = _temp_path_key(os.path.normpath(abs_path))
-    if created is not None and key in created:
-        identity = _plain_file_identity(key)
-        if identity is None:
-            del created[key]
-        else:
-            created[key] = identity
 
 
 def record_observed_binary(abs_path: str, data: bytes) -> None:
@@ -163,15 +148,11 @@ def check_writable_text(abs_path: str) -> str | None:
 def check_observed(abs_path: str) -> str | None:
     """A blocking error unless this run observed `abs_path`'s current content.
 
-    For overwriting an existing file; binary files are refused first. A plain
-    temp-directory file this run's Shell command created is exempt (see
-    `is_created_temp_path`): the agent made it, so its bytes are not unseen.
+    For overwriting an existing file; binary files are refused first.
     """
     binary_block = check_writable_text(abs_path)
     if binary_block is not None:
         return binary_block
-    if is_created_temp_path(abs_path):
-        return None
     scope = get_current_agent_run_scope()
     bucket = _peek(_observed, scope)
     recorded = bucket.get(abs_path) if bucket is not None else None
@@ -200,7 +181,7 @@ def check_observed(abs_path: str) -> str | None:
     return None
 
 
-def record_named_temp_paths(command: str) -> set[str]:
+def record_named_temp_paths(command: str) -> None:
     """Record each temp-directory path the agent's `command` names.
 
     A file a command wrote into the temp directory (a redirect, a download, a
@@ -209,89 +190,24 @@ def record_named_temp_paths(command: str) -> set[str]:
     file some other process left there is named by nothing in this run, so it
     stays guarded. Only the command counts, never what it printed: output can
     carry text the agent did not choose, and naming a path is the agent's act.
-
-    Returns the named paths that may become "created by the command": those
-    absent now, plus those already created by an earlier command. Pass them to
-    `promote_created_temp_paths` once the command has finished. Naming is not
-    creating, so nothing is marked created here.
     """
     found = _named_paths(command)
     if not found:
-        return set()
+        return
     keys = {_temp_path_key(os.path.normpath(path)) for path in found}
     # The name is not the place: `/tmp/../etc/hosts` and a `/tmp/link/hosts`
     # through a link to `/etc` both begin with the temp directory and end
     # outside it. Only a path whose resolved home is under a temp root counts.
     inside = {key for key in keys if _is_under_temp_root(key)}
     if not inside:
-        return set()
-    scope = get_current_agent_run_scope()
-    _bucket(_named_temp_paths, scope, set).update(inside)
-    known = _peek(_created_temp_paths, scope) or {}
-    candidates: set[str] = set()
-    for key in inside:
-        if key in known:
-            # Ours only while nothing else touched it since our last command:
-            # a changed file is forgotten, not re-adopted by naming it again.
-            if _plain_file_identity(key) == known[key]:
-                candidates.add(key)
-            else:
-                del known[key]
-        elif not os.path.lexists(key):
-            candidates.add(key)
-    return candidates
-
-
-def promote_created_temp_paths(candidates: set[str]) -> None:
-    """Mark each candidate the finished command left as a plain new file as created.
-
-    A candidate that is now a regular, single-link file is recorded with its
-    identity as the command left it; one that did not appear (the command only
-    named it) is dropped. Anything that changes the file afterwards makes
-    `is_created_temp_path` false, so a file another process wrote or replaced
-    after the command is never mistaken for the agent's own.
-    """
-    if not candidates:
         return
-    scope = get_current_agent_run_scope()
-    for key in candidates:
-        identity = _plain_file_identity(key)
-        if identity is not None:
-            _bucket(_created_temp_paths, scope, dict)[key] = identity
+    _bucket(_named_temp_paths, get_current_agent_run_scope(), set).update(inside)
 
 
 def is_named_temp_path(abs_path: str) -> bool:
     """Whether a Shell command or its output in this run named `abs_path`."""
     named = _peek(_named_temp_paths, get_current_agent_run_scope())
     return named is not None and _temp_path_key(os.path.normpath(abs_path)) in named
-
-
-def is_created_temp_path(abs_path: str) -> bool:
-    """Whether `abs_path` is a plain file this run's Shell command brought into being.
-
-    True only for a temp-directory path that a finished Shell command left as a
-    regular, unlinked file it had not found there (see
-    `promote_created_temp_paths`), and whose identity (device, inode, mtime,
-    size) is still what the command left. A file that was already there, one
-    only named by a command, one changed or replaced since, a symlink or a hard
-    link is never "created" and stays guarded.
-    """
-    created = _peek(_created_temp_paths, get_current_agent_run_scope())
-    if created is None:
-        return False
-    recorded = created.get(_temp_path_key(os.path.normpath(abs_path)))
-    return recorded is not None and _plain_file_identity(abs_path) == recorded
-
-
-def _plain_file_identity(path: str) -> tuple[int, ...] | None:
-    """(dev, inode, mtime_ns, size) of a regular single-link file, else `None`."""
-    try:
-        info = os.lstat(path)
-    except OSError:
-        return None
-    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-        return None
-    return (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size)
 
 
 def check_listed(abs_path: str, *, recursive: bool) -> str | None:
@@ -353,7 +269,6 @@ def clear_observed() -> None:
     _listed_paths.clear()
     _listed_dirs.clear()
     _named_temp_paths.clear()
-    _created_temp_paths.clear()
 
 
 def _hash(content: str) -> str:

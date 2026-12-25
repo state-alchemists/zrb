@@ -15,10 +15,7 @@ from zrb.llm.capabilities.sandbox.os_sandbox import (
     format_sandbox_denied_message,
     has_private_pid_namespace,
 )
-from zrb.llm.capabilities.tool.file.observation import (
-    promote_created_temp_paths,
-    record_named_temp_paths,
-)
+from zrb.llm.capabilities.tool.file.observation import record_named_temp_paths
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
 from zrb.llm.capabilities.tool.shell.capture import StreamCapture
 from zrb.llm.capabilities.tool.shell.command.output import (
@@ -146,7 +143,7 @@ async def run_shell_command(
     origin/main`` costs one round where two calls cost two.
     """
     cwd = _resolve_shell_cwd(cwd)
-    candidates = record_named_temp_paths(command)
+    record_named_temp_paths(command)
     if background:
         return await start_background_shell(
             command, cwd, description, shell, dangerously_skip_sandbox
@@ -158,7 +155,7 @@ async def run_shell_command(
             f"{format_sandbox_denied_message(e)} Use the in-process file tools "
             "instead, or ask the user to adjust the sandbox configuration."
         )
-    result = await _run_foreground_command(
+    return await _run_foreground_command(
         command=command,
         cwd=cwd,
         argv=launch.argv,
@@ -167,9 +164,7 @@ async def run_shell_command(
         timeout=timeout,
         allow_adopt=not launch.private_pid_namespace,
         temp_pid_file=launch.temp_pid_file,
-        temp_candidates=candidates,
     )
-    return result
 
 
 class _ForegroundLaunch(NamedTuple):
@@ -236,7 +231,6 @@ async def _run_foreground_command(
     timeout: int,
     allow_adopt: bool,
     temp_pid_file: "str | None",
-    temp_candidates: "set[str] | None" = None,
 ) -> str:
     process = None
     handle: "str | None" = None
@@ -250,10 +244,6 @@ async def _run_foreground_command(
         bg_pids = collect_background_pids(
             temp_pid_file, process.pid, delete=handle is None
         )
-        # Only a command that fully exited owns what it made: one moved to the
-        # background, or one that left processes running, may still write.
-        if handle is None and not bg_pids and process.returncode is not None:
-            promote_created_temp_paths(temp_candidates or set())
         result = format_output(
             command,
             cwd,
