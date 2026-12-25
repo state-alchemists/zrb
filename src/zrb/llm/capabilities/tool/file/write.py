@@ -54,7 +54,8 @@ async def write_file(
     LSP/static checks run after the write. When they find errors, the result
     opens with `FAILED` and a `[DIAGNOSTIC]` list: the bytes did reach disk,
     so do not re-send them. Read the file and make a targeted fix — the
-    requested change is not complete until those errors are gone.
+    requested change is not complete until those errors are gone. Import and
+    type findings from the language server are only a `[NOTE]`: verify if relevant.
     """
     if mode not in ("w", "a"):
         # The overwrite gate below keys on "w": any other open() mode would skip it.

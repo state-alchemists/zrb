@@ -484,9 +484,11 @@ def test_write_file_is_not_failed_by_an_import_it_kept(tmp_path):
     assert result.startswith("Successfully wrote")
 
 
-def test_write_file_creating_a_file_reports_its_unresolved_import(tmp_path):
+def test_write_file_creating_a_file_notes_its_unresolved_import(tmp_path):
     (tmp_path / "pyproject.toml").write_text("")
     path = tmp_path / "new_mod.py"
     with _unresolved_first_import():
         result = _w(str(path), "from zrb.config import CFG\n")
-    assert result.startswith("FAILED:")
+    assert result.startswith("Successfully wrote")
+    assert "[NOTE]" in result
+    assert "FAILED" not in result

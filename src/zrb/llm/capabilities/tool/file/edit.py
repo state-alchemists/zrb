@@ -76,7 +76,8 @@ async def replace_in_file(
     LSP/static checks run after the write. When they find errors, the result
     opens with `FAILED` and a `[DIAGNOSTIC]` list: the replacement did reach
     disk, so do not re-issue it. Read the file and make a targeted fix — the
-    requested change is not complete until those errors are gone.
+    requested change is not complete until those errors are gone. Import and
+    type findings from the language server are only a `[NOTE]`: verify if relevant.
     """
     if old_text == "":
         # str.replace("", x) would insert x between every character.
