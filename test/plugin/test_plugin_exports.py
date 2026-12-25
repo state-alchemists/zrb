@@ -21,7 +21,9 @@ import zrb
 import zrb.plugin
 import zrb.plugin.media
 import zrb.plugin.ui
+from zrb.contextvars import current_chat_session_id
 from zrb.plugin.lazy_exports import resolve_export
+from zrb.util.contextvar_scope import scoped
 
 REPO_ROOT = Path(__file__).parents[2]
 SRC = REPO_ROOT / "src"
@@ -129,9 +131,12 @@ def test_the_core_names_come_from_where_zrb_defines_them():
 
 
 def test_the_media_readers_answer_without_a_running_chat():
-    assert zrb.plugin.media.get_talk_command() == "/voice"
-    assert zrb.plugin.media.get_remote_voice_url() is None
-    assert zrb.plugin.media.get_listen_mode() == "off"
+    # A session of its own: another test on this worker may leave dictation
+    # registered for the shared CLI session.
+    with scoped(current_chat_session_id, "plugin-media-reader-probe"):
+        assert zrb.plugin.media.get_talk_command() == "/voice"
+        assert zrb.plugin.media.get_remote_voice_url() is None
+        assert zrb.plugin.media.get_listen_mode() == "off"
 
 
 def test_the_talk_command_is_the_first_configured_one(monkeypatch):
