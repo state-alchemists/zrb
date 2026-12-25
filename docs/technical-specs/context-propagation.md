@@ -11,6 +11,7 @@ For the design rationale in brief, see [Implicit State via ContextVars](../contr
 ## Table of Contents
 
 - [The Five Layers](#the-five-layers)
+- [RunScope: the One Typed Carrier](#runscope-the-one-typed-carrier)
 - [Private Variables](#private-variables)
 - [The Scoping Pattern](#the-scoping-pattern)
 - [Inheritance Pattern](#inheritance-pattern)
@@ -32,10 +33,13 @@ current_ctx: ContextVar[AnyContext | None] = ContextVar("current_ctx", default=N
 
 The active `Context` for the executing task. Set at the start of `execute_task_action()`, reset in its `finally` block.
 
-**Layer 2 — LLM agent execution** (`src/zrb/llm/contracts/shared/agent_state.py`). Fifteen of the sixteen are bound at the start of `run_agent()` and reset when its scope exits; `current_answer_presenter` is bound by the UI around the turn (`presentation/ui/turn_execution.py`), because only a UI has a surface to draw on:
+**Layer 2 — LLM agent execution** (`src/zrb/llm/contracts/shared/agent_state.py`). Sixteen of the seventeen are bound at the start of `run_agent()` and reset when its scope exits; `current_answer_presenter` is bound by the UI around the turn (`presentation/ui/turn_execution.py`), because only a UI has a surface to draw on.
+
+`current_run_scope` is the typed carrier; see [RunScope](#runscope-the-one-typed-carrier) below. The per-field variables that follow are bound beside it, from the same values, until their readers have moved to it:
 
 | Variable | Type | Purpose |
 |---|---|---|
+| `current_run_scope` | `RunScope \| None` | The run's state as one frozen value (ui, tool confirmation, yolo, approval channel, hook manager, limiter, models, run id, parent, turn id); read via `get_current_run_scope()`. `None` outside a run |
 | `current_ui` | `AnyUI \| None` | Active UI for output and user interaction |
 | `current_tool_confirmation` | `AnyToolConfirmation` | Tool approval policy |
 | `current_yolo` | `bool` | Auto-approve all tool calls |
@@ -77,6 +81,32 @@ The active `Context` for the executing task. Set at the start of `execute_task_a
 | `current_speech_voice` | `str` | The voice the utterance being made should use, bound by `Speaker`'s worker thread around each one, so a backend wrapped by another (zrb-face's) still sees it. Empty: the configured voice |
 | `current_reply_emotion` | `str` | The emotion the model's reply opens with. The emotion feature's capability sets it in the run's context as it takes the emoji out of the reply, so speech picks the voice and hooks read it without the emoji ever reaching the user. Empty: none |
 | `current_chat_session_id` | `str` | `ChatSessionManager`'s own unique session_id, bound once per message drive in `chat_session_runner.py`. Unlike `_current_session`, it is unique: `shell_background.py` tags background processes with it so `ChatSessionManager.remove_session()` cleans up exactly that session's processes, never a same-named one's |
+
+## RunScope: the One Typed Carrier
+
+A run's per-run state used to be a dozen variables, with partial copies in `RunEnvironment`, `AuthoritySnapshot` and the tuple `resolve_context_dependencies` returns, and "nested" inferred from a non-empty run-scope string. `RunScope` is one frozen dataclass holding all of it:
+
+```python
+@dataclass(frozen=True, eq=False)
+class RunScope:
+    ui; tool_confirmation; yolo; approval_channel; hook_manager; limiter
+    model; small_model; multimodal_model
+    run_id: str                  # was current_agent_run_scope
+    parent: RunScope | None      # the run this one started inside; replaces the nested flag
+    turn_id: str
+    # is_nested == (parent is not None)
+```
+
+`_bind_run_context` builds it and binds `current_run_scope`, with `parent` the enclosing run's scope, so a sub-agent chains to its delegator, and that one to its own. A run marked `nested` with no run bound (a live sub-agent's continuation after its delegator ended) takes `UNBOUND_PARENT_RUN` as its parent, so `nested` still reads as "has a parent". A run explicitly marked top-level has none, even inside another run. Permission, sandbox and agent mode are not in it: they change mid-run (`gates.py`), so they stay ambient.
+
+**Transition.** The per-field variables stay bound until step two, which moves their readers to the scope and removes them. Until then:
+
+- the typed getters (`get_current_ui`, `get_current_yolo`, `get_run_hook_manager`, `get_run_llm_limiter`, the model getters, `get_current_agent_run_scope`, `is_current_run_nested`, ...) read the scope first and fall back to the variable, and return what the variable always did;
+- a site that narrows or replaces part of a run's state rebinds the scope too, with `override_run_scope(**fields)`, or the getters would keep answering with the run's original value: the hook executor hiding the UI, tool confirmation and approval channel from a hook, a hook's agent marking itself nested, a sub-agent resuming under `AuthoritySnapshot`'s captured handler and channel, `session_model_scope`. It does nothing outside a run, where the variable alone speaks;
+- code that calls `.get()` on a per-field variable directly (`resolve_context_dependencies`, the run's own startup) still sees the variable, which is in step with the scope;
+- `AuthoritySnapshot` is not derived from the scope: half of it is policy, which is not in the scope, and `yolo` may be an explicit override. It captures through the scope-first getters, so what it holds agrees with the scope.
+
+`test/llm/engine/agent/run/test_run_scope.py` holds the parity: every old getter, the old variable and the scope agree in a top-level run, a nested run, an `AuthoritySnapshot` rebind and a narrowed hook scope.
 
 ## Private Variables
 

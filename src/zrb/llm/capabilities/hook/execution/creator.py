@@ -44,7 +44,12 @@ from zrb.llm.capabilities.hook.execution.process_kill import (
 from zrb.llm.capabilities.sandbox.state import sandbox_policy
 from zrb.llm.contracts.config.model_resolver import resolve_configured_model
 from zrb.llm.contracts.shared.agent_runner import create_agent
-from zrb.llm.contracts.shared.agent_state import current_nested_run, get_current_model
+from zrb.llm.contracts.shared.agent_state import (
+    current_nested_run,
+    get_current_model,
+    get_current_run_scope,
+    override_run_scope,
+)
 from zrb.llm.contracts.shared.request_log import (
     REASON_HOOK,
     record_standalone_requests,
@@ -260,6 +265,8 @@ async def _execute_scoped_hook_agent(
     try:
         policy = create_hook_sandbox_policy(read_paths)
         with (
+            # A hook's agent is a run started inside the run that fired it.
+            override_run_scope(parent=get_current_run_scope()),
             sandbox_policy(policy),
             usage_component(COMPONENT_HOOK),
             usage_caller(hook_name),

@@ -26,7 +26,12 @@ from zrb.llm.capabilities.hook.contracts.interface import (
     HookContext,
     HookResult,
 )
-from zrb.llm.contracts.shared.agent_state import current_tool_confirmation, current_ui
+from zrb.llm.contracts.shared.agent_state import (
+    current_run_scope,
+    current_tool_confirmation,
+    current_ui,
+    without_caller_authority,
+)
 from zrb.util.contextvar_scope import scoped
 
 logger = logging.getLogger(__name__)
@@ -190,6 +195,11 @@ class ThreadPoolHookExecutor:
             stack.enter_context(scoped(current_ui, None))
             stack.enter_context(scoped(current_tool_confirmation, None))
             stack.enter_context(scoped(current_approval_channel, None))
+            scope = current_run_scope.get()
+            if scope is not None:
+                stack.enter_context(
+                    scoped(current_run_scope, without_caller_authority(scope))
+                )
             try:
                 result = await asyncio.wait_for(hook(context), timeout)
             except asyncio.TimeoutError:
@@ -404,6 +414,9 @@ def _copy_context_for_hook() -> contextvars.Context:
     context.run(current_ui.set, None)
     context.run(current_tool_confirmation.set, None)
     context.run(current_approval_channel.set, None)
+    scope = context.run(current_run_scope.get)
+    if scope is not None:
+        context.run(current_run_scope.set, without_caller_authority(scope))
     return context
 
 
