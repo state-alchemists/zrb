@@ -26,6 +26,7 @@ from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.contracts.memory import paths, store
+from zrb.llm.contracts.shared.ambient_state import current_chat_session_id
 from zrb.llm.engine.agent.hook_agent import _event_text
 
 
@@ -344,6 +345,56 @@ async def test_two_managers_keep_their_own_waiting_turns(reviews, monkeypatch):
     await _fire(first, HookEvent.STOP, _stop_payload("one"))
 
     await _fire(second, HookEvent.SESSION_END, {"reason": "exit"})
+
+    assert reviews.runs == []
+
+
+# ---- conversations sharing a manager -------------------------------------------
+
+
+async def _fire_as(
+    session_id: str, manager: HookManager, event: HookEvent, payload: dict
+) -> None:
+    token = current_chat_session_id.set(session_id)
+    try:
+        await _fire(manager, event, payload)
+    finally:
+        current_chat_session_id.reset(token)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "event, payload",
+    [
+        (HookEvent.SESSION_END, {"reason": "exit"}),
+        (HookEvent.IDLE, {"quiet_minutes": 15}),
+        (HookEvent.POST_COMPACT, {"compacted": True}),
+    ],
+)
+async def test_a_flush_takes_only_its_own_conversations_turns(
+    reviews, monkeypatch, event, payload
+):
+    """B's event never reviews A's turn under B's context, nor drains A's queue."""
+    manager = _manager(reviews, 3, monkeypatch)
+    await _fire_as("a", manager, HookEvent.STOP, _stop_payload("from-a"))
+    await _fire_as("b", manager, HookEvent.STOP, _stop_payload("from-b"))
+
+    await _fire_as("b", manager, event, payload)
+    assert reviews.turn_texts == [["from-b"]]
+
+    # A's turn is still waiting, and is reviewed when A's own event arrives.
+    await _fire_as("a", manager, HookEvent.IDLE, {})
+    assert reviews.turn_texts == [["from-b"], ["from-a"]]
+
+
+@pytest.mark.asyncio
+async def test_a_flush_for_a_conversation_with_nothing_waiting_leaves_others_alone(
+    reviews, monkeypatch
+):
+    manager = _manager(reviews, 3, monkeypatch)
+    await _fire_as("a", manager, HookEvent.STOP, _stop_payload("from-a"))
+
+    await _fire_as("b", manager, HookEvent.SESSION_END, {"reason": "exit"})
 
     assert reviews.runs == []
 

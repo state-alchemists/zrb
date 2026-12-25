@@ -14,8 +14,16 @@ A pending turn leaves memory by one of five doors, and these are all of them:
 * the chat sits quiet (`flush_pending`, on `Idle`);
 * the chat quits (`flush_pending`, on `SessionEnd`).
 
+A flush door takes only the queue of the conversation whose event fired it
+(`get_session_ownership_key()`, the key `collect_turn` files under): the review
+runs under that event's session and memory context, and another conversation's
+turns reviewed there would be misattributed. When several conversations share
+one manager, the others' queues wait for an event of their own; `SessionEnd` is
+fired once per process, so at exit the queues of the conversations that did not
+fire it are dropped. Correct attribution beats completeness.
+
 A process that is killed leaves no door: it loses the turns still waiting, at
-most `LLM_MEMORY_REVIEWER_BATCH_TURNS - 1` of them. A batch of one skips this
+most `LLM_MEMORY_REVIEWER_BATCH_TURNS - 1` of them per conversation. A batch of one skips this
 module (`register_memory_reviewer_hook` does not install it), so that setting
 reproduces the one-run-per-turn behaviour exactly.
 
@@ -106,12 +114,14 @@ class ReviewBatch:
             # `PostCompact` fires on every turn; only one that replaced history
             # is a compaction.
             return HookResult()
-        result = HookResult()
-        for key in list(self._pending):
-            batch = _take(self._pending.pop(key))
-            if batch:
-                result = await self._review_batch(context, batch)
-        return result
+        # Only the queue of the conversation this event belongs to: the review runs
+        # under this event's ambient session and memory context, so another
+        # conversation's turns would be read, and their claims filed, under the
+        # wrong one.
+        batch = _take(self._pending.pop(get_session_ownership_key(), []))
+        if not batch:
+            return HookResult()
+        return await self._review_batch(context, batch)
 
     async def _review_batch(
         self, context: "HookContext", turns: list[PendingTurn]
