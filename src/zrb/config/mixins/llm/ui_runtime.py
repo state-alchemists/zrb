@@ -12,7 +12,7 @@ from zrb.util.string.conversion import to_boolean
 # `default_factory=lambda c: get_low_power_default(c, "<NAME>")`.
 LOW_POWER_DEFAULTS: dict[str, str] = {
     "LLM_UI_ACTIVE_REFRESH_INTERVAL": "1000",
-    "LLM_UI_MIN_REDRAW_INTERVAL": "200",
+    "LLM_UI_MIN_REDRAW_INTERVAL": "500",
     "LLM_UI_TRANSCRIPT_MAX_CHARS": "200000",
     "LLM_UI_MOUSE_SUPPORT_ENABLED": "off",
     "LLM_SESSION_MESSAGE_POLL_INTERVAL": "5000",
@@ -40,7 +40,7 @@ class LLMUIRuntimeMixin:
         self.DEFAULT_LLM_UI_REFRESH_INTERVAL: str = "3000"
         # 100 caps streamed output at 10 repaints a second; the transcript is
         # text arriving, which reads the same at 10 as at 20 frames a second.
-        self.DEFAULT_LLM_UI_MIN_REDRAW_INTERVAL: str = "100"
+        self.DEFAULT_LLM_UI_MIN_REDRAW_INTERVAL: str = "300"
         self.DEFAULT_LLM_UI_ACTIVE_REFRESH_INTERVAL: str = "500"
         # Every appended chunk re-sets the whole document, so a repaint costs
         # more as the transcript grows; 500 000 is far past a real session.
@@ -68,7 +68,7 @@ class LLMUIRuntimeMixin:
         doc="Make the chat cheap to leave open on a slow machine or beside "
         "another busy terminal program. While on, a setting nothing else "
         "sets takes a low-cost value: {ENV_PREFIX}_LLM_UI_ACTIVE_REFRESH_INTERVAL "
-        "1000, {ENV_PREFIX}_LLM_UI_MIN_REDRAW_INTERVAL 200, "
+        "1000, {ENV_PREFIX}_LLM_UI_MIN_REDRAW_INTERVAL 500, "
         "{ENV_PREFIX}_LLM_UI_TRANSCRIPT_MAX_CHARS 200000, "
         "{ENV_PREFIX}_LLM_SESSION_MESSAGE_POLL_INTERVAL 5000 and "
         "{ENV_PREFIX}_LLM_UI_MOUSE_SUPPORT_ENABLED off. A setting you set on "
@@ -98,7 +98,9 @@ class LLMUIRuntimeMixin:
         doc="Shortest gap in milliseconds between two repaints caused by "
         "streamed output. Each repaint lays the whole screen out again, so a "
         "chunk-per-repaint stream keeps a core busy and floods the terminal "
-        "(and tmux) with output; 100 caps it at 10 repaints a second. Only the "
+        "(and tmux) with output. The default 300 (about 3 repaints a second) "
+        "keeps a terminal shared with another program, such as a tmux pane "
+        "beside Claude Code, responsive while a reply streams. Only the "
         "transcript waits: typing, the cursor and panels repaint at once.",
     )
 
