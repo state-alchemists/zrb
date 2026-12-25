@@ -198,6 +198,8 @@ def test_forced_tool_choice_unknown_for_general_models():
         "google-gla:gemini-2.5-pro",
         "google-vertex:gemini-3-pro-preview",
         "google-gla:gemini-4-argon",
+        "google-gla:gemma-4-26b-a4b-it",
+        "ollama:gemma4:e4b",
     ],
 )
 def test_thinking_summary_supported_for_gemini_2_5_and_newer(model_name):
@@ -209,6 +211,8 @@ def test_thinking_summary_supported_for_gemini_2_5_and_newer(model_name):
     [
         "google-gla:gemini-1.5-flash",
         "google-gla:gemini-2.0-flash",
+        "google-gla:gemma-3-27b-it",
+        "ollama:gemma3:12b",
         "openai:gpt-5",
         "anthropic:claude-sonnet-4-6",
     ],
