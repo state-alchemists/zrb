@@ -14,12 +14,7 @@ from pathlib import Path
 from typing import cast
 
 from zrb.llm.capabilities.hook.agent_hook_registry import get_agent_hook_builder
-from zrb.llm.capabilities.hook.builtin.finish_nudge import register_finish_nudge_hook
-from zrb.llm.capabilities.hook.builtin.memory_recall import register_recall_hook
-from zrb.llm.capabilities.hook.builtin.memory_reviewer import (
-    register_memory_reviewer_hook,
-)
-from zrb.llm.capabilities.hook.builtin.memory_week import register_week_note_hook
+from zrb.llm.capabilities.hook.builtin import BUILTIN_HOOK_FACTORIES
 from zrb.llm.capabilities.hook.contracts.interface import (
     HookCallable,
     HookContext,
@@ -42,7 +37,6 @@ from zrb.llm.capabilities.hook.manager.background import HookManagerBackground
 from zrb.llm.capabilities.hook.manager.execution import HookManagerExecution
 from zrb.llm.capabilities.hook.manager.loading import HookManagerLoading
 from zrb.llm.capabilities.hook.registry import HookRegistry, hook_registry
-from zrb.llm.capabilities.hook.skill_frontmatter import register_skill_frontmatter_hooks
 from zrb.llm.contracts.shared.agent_state import get_current_hook_manager
 
 logger = logging.getLogger(__name__)
@@ -73,11 +67,7 @@ class HookManager(HookManagerLoading, HookManagerExecution, HookManagerBackgroun
         # singleton's registrations. File-backed hooks need no seeding because
         # every manager re-scans the filesystem.
         self._hook_factories: list[Callable[[HookManager], None]] = [
-            register_memory_reviewer_hook,
-            register_recall_hook,
-            register_week_note_hook,
-            register_finish_nudge_hook,
-            register_skill_frontmatter_hooks,
+            factory.register for factory in BUILTIN_HOOK_FACTORIES
         ]
         self._max_depth = max_depth
         self._ignore_dirs = _IGNORE_DIRS if ignore_dirs is None else ignore_dirs

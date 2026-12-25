@@ -4,6 +4,7 @@ import pytest
 from pydantic_ai import AgentRunResultEvent
 
 from zrb.contextvars import current_agent_run_scope
+from zrb.llm.capabilities.hook.builtin import BUILTIN_HOOK_FACTORIES
 from zrb.llm.capabilities.hook.contracts.interface import HookContext, HookResult
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
@@ -419,8 +420,12 @@ async def test_an_explicit_nested_flag_wins_over_the_bound_scope(monkeypatch):
         return HookResult(success=True)
 
     monkeypatch.setattr(
-        "zrb.llm.capabilities.hook.manager.manager.register_finish_nudge_hook",
-        lambda manager: None,
+        "zrb.llm.capabilities.hook.manager.manager.BUILTIN_HOOK_FACTORIES",
+        tuple(
+            factory
+            for factory in BUILTIN_HOOK_FACTORIES
+            if factory.name != "finish-nudge"
+        ),
     )
     manager = HookManager(search_dirs=[])
     manager.add_hook(record, events=[HookEvent.STOP])
