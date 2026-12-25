@@ -47,6 +47,13 @@ PRIVATE = {
     ("llm/contracts/shared/usage_log/context.py", "_current_caller"): (
         "the usage line's caller tag, bound only by `usage_caller()`"
     ),
+    (
+        "llm/orchestration/task/chat/conversation_wiring.py",
+        "_current_conversation_wiring",
+    ): (
+        "the web conversation a shared chat task runs for, bound only by "
+        "`conversation_wiring_scope()` and read through `get_conversation_wiring`"
+    ),
     ("llm/engine/agent/run/tool_capabilities.py", "_capabilities"): (
         "the run's tool-name -> capability map, reached through "
         "`register_tool_capabilities` / `get_tool_capability`"

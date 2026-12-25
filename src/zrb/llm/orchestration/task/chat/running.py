@@ -17,6 +17,7 @@ from zrb.llm.contracts.shared.session_presentation import get_interactive_runner
 from zrb.llm.contracts.util.spoken import shown_text
 from zrb.llm.orchestration.custom_command.message_expansion import expand_message
 from zrb.llm.orchestration.custom_command.resolver import resolve_custom_commands
+from zrb.llm.orchestration.task.chat.conversation_wiring import resolve_ui_factories
 from zrb.session.session import Session
 
 if TYPE_CHECKING:
@@ -192,7 +193,7 @@ class ChatRunning:
         initial_attachments: "list[UserContent]",
     ) -> None:
         """Resolve the UI factories and attach the results to the core task."""
-        for factory in self._llm_chat_task.ui_factories:
+        for factory in resolve_ui_factories(self._llm_chat_task):
             factory_ui = factory(
                 ctx=ctx,
                 llm_task=llm_task_core,

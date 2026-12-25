@@ -23,6 +23,7 @@ from zrb.llm.contracts.shared.ambient_state import (
     current_chat_session_id,
     get_session_ownership_key,
 )
+from zrb.llm.orchestration.task.chat.conversation_wiring import get_conversation_wiring
 from zrb.runner.chat.chat_session import ChatSession
 from zrb.runner.chat.chat_session_manager import ChatSessionManager
 from zrb.runner.chat.chat_session_quiet import (
@@ -357,16 +358,12 @@ async def _stop(task: asyncio.Task) -> None:
 @pytest.mark.asyncio
 async def test_the_first_message_gives_the_session_its_hook_manager(runner_deps):
     session, llm_chat_task, session_manager = runner_deps
-    built = HookManager(search_dirs=[])
-    seen_factories: list = []
+    applied: list = []
+    llm_chat_task.hook_factories = [applied.append]
+    seen: list = []
 
     async def run(*args, **kwargs):
-        seen_factories.append(list(llm_chat_task.hook_factories))
-        # What the run does: build the manager and record it as active.
-        if llm_chat_task.hook_manager is None:
-            llm_chat_task.active_hook_manager = built
-        else:
-            llm_chat_task.active_hook_manager = llm_chat_task.hook_manager
+        seen.append(get_conversation_wiring().hook_manager)
 
     llm_chat_task.async_run.side_effect = run
     for text in ("one", "two"):
@@ -378,17 +375,21 @@ async def test_the_first_message_gives_the_session_its_hook_manager(runner_deps)
     await _wait_for(lambda: session.last_turn_finished_at is not None)
     await _stop(task)
 
-    assert session.hook_manager is built
-    # Factories ran with the first message only; the shared task is put back.
-    assert seen_factories == [["factory"], []]
-    assert llm_chat_task.hook_factories == ["factory"]
+    # One manager for the conversation, built before its first message, with
+    # the task's factories run on it once; the shared task is not touched.
+    assert isinstance(session.hook_manager, HookManager)
+    assert seen == [session.hook_manager, session.hook_manager]
+    assert applied == [session.hook_manager]
+    llm_chat_task.set_hook_factories.assert_not_called()
     assert llm_chat_task.hook_manager is None
 
 
 @pytest.mark.asyncio
-async def test_a_session_whose_run_built_nothing_does_not_borrow_another(runner_deps):
+async def test_a_session_never_takes_the_shared_tasks_active_manager(runner_deps):
     session, llm_chat_task, session_manager = runner_deps
-    llm_chat_task.active_hook_manager = HookManager(search_dirs=[])  # another's
+    llm_chat_task.hook_factories = []
+    another = HookManager(search_dirs=[])
+    llm_chat_task.active_hook_manager = another
     session.input_queue.put_nowait({"message": "hi", "attachments": []})
     task = asyncio.create_task(
         run_chat_session(session, llm_chat_task, session_manager)
@@ -397,7 +398,9 @@ async def test_a_session_whose_run_built_nothing_does_not_borrow_another(runner_
     await _wait_for(lambda: session.last_turn_finished_at is not None)
     await _stop(task)
 
-    assert session.hook_manager is None
+    assert session.hook_manager is not None
+    assert session.hook_manager is not another
+    assert llm_chat_task.active_hook_manager is another
 
 
 @pytest.mark.asyncio

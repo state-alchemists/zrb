@@ -28,6 +28,7 @@ from zrb.llm.contracts.shared.ambient_state import (
 )
 from zrb.llm.contracts.shared.feature_config import close_feature_sessions
 from zrb.llm.orchestration.subagent.live_session import live_subagent_session_registry
+from zrb.llm.orchestration.task.chat.conversation_wiring import get_conversation_wiring
 from zrb.util.async_thread import run_in_daemon
 
 if TYPE_CHECKING:
@@ -64,14 +65,17 @@ async def settle_background_hooks(
     Detached hooks sit in their own process group, so nothing else reaps them.
     ``drain=True`` lets just-dispatched hooks finish, for up to *drain_seconds*
     (the hook manager's default when ``None``), before stragglers are cancelled.
-    Falls back to the module singleton when no per-run manager was created,
-    matching ``run_agent``.
+    A web conversation's run settles the conversation's own manager. Otherwise
+    it is the task's active one, falling back to the module singleton when no
+    per-run manager was created, matching ``run_agent``.
     """
+    wiring = get_conversation_wiring()
+    active = (
+        llm_chat_task.active_hook_manager if wiring is None else wiring.hook_manager
+    )
     try:
-        if llm_chat_task.active_hook_manager is not None:
-            await llm_chat_task.active_hook_manager.shutdown(
-                drain=True, drain_seconds=drain_seconds
-            )
+        if active is not None:
+            await active.shutdown(drain=True, drain_seconds=drain_seconds)
             return
         await hook_manager.shutdown(drain=True, drain_seconds=drain_seconds)
     except Exception as e:
