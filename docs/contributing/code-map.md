@@ -2,7 +2,7 @@
 
 # Code Map
 
-`ls src/zrb/`, each module's docstring and its test are the authority; this page is the orientation map you hold before opening them. For a symptom-to-file lookup, use the [Change Map](../architecture/change-map.md); for the design of a subsystem, follow [Architecture](../architecture/README.md).
+`ls src/zrb/`, each module's docstring and its test are the authority; this page is the orientation map you hold before opening them. For a symptom-to-file lookup, use the [Change Map](../architecture/change-map.md); for every file of one feature across layers (dictation, memory, hooks), use the generated [Feature Index](feature-index.md); for the design of a subsystem, follow [Architecture](../architecture/README.md).
 
 | Path | What is in it |
 | --- | --- |
