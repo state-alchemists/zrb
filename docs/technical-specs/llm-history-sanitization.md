@@ -103,7 +103,7 @@ Before and after the pipeline, `_detect_problems()` logs invariant violations at
 `filter_nil_content` fixes the problem at the `ModelMessage` level; `openai_patch.py` adds a complementary serialization-level fix by monkey-patching `OpenAIChatModel._MapModelResponseContext._into_message_param`. Upstream sets `content = None` whenever there is no text, which serializes to `"content": null`:
 
 ```python
-# pydantic-ai 2.77.0 (thinking-field handling elided)
+# pydantic-ai 2.84.0 (thinking-field handling elided)
 if not self.texts and not self.tool_calls:
     return None                       # nothing to send: emit no message at all
 ...
@@ -115,7 +115,7 @@ else:
 
 The patch drops the `else`, so `content` is omitted when tool calls are present — valid per the OpenAI spec and accepted by all known providers. The first-line empty-response guard is upstream's, reproduced verbatim; returning a message there would be the same 400 in a different disguise.
 
-No model profile flag disables the null, so the patch is still required as of 2.77.0. Upstream documents `_into_message_param` as an override hook, which makes the patch supportable even though its class is private. It is applied once per process (`run_agent()` in `runner.py` calls `patch_openai_model_response_serialization()` on its first call); if pydantic-ai renames the target, the miss is logged at WARNING and `filter_nil_content` remains the fallback.
+No model profile flag disables the null, so the patch is still required as of 2.84.0. Upstream documents `_into_message_param` as an override hook, which makes the patch supportable even though its class is private. It is applied once per process (`run_agent()` in `runner.py` calls `patch_openai_model_response_serialization()` on its first call); if pydantic-ai renames the target, the miss is logged at WARNING and `filter_nil_content` remains the fallback.
 
 ## The `strip_thinking_parts` Retry
 
