@@ -66,6 +66,12 @@ def test_index_exports_all_wrappers():
         "get_current_speech_voice",
         "current_reply_emotion",
         "get_current_reply_emotion",
+        "current_turn_id",
+        "pending_turn_id",
+        "current_hook_state_observer",
+        "current_answer_presenter",
+        "current_shell_cut_signal",
+        "get_run_shell_cut_signal",
     }
     actual = set(cv.__all__)
     assert actual == expected, (

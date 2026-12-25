@@ -2,7 +2,7 @@
 
 # Context Propagation (Technical Specification)
 
-Zrb threads execution state through async coroutines with `contextvars.ContextVar` instead of explicit parameters. Every ambient `ContextVar` is indexed in `src/zrb/contextvars.py`, split into five layers. Update this page whenever you add, remove, or rename one.
+Zrb threads execution state through async coroutines with `contextvars.ContextVar` instead of explicit parameters. Every public ambient `ContextVar` is indexed in `src/zrb/contextvars.py`, split into five layers; the few private ones, which only their own module reads, are listed under [Private Variables](#private-variables). `test/architecture/test_contextvar_registry_complete.py` walks `src/zrb` for `ContextVar(` definitions and fails on one that is in neither place. Update this page whenever you add, remove, or rename one.
 
 For the design rationale in brief, see [Implicit State via ContextVars](../contributing/architecture.md#implicit-state-via-contextvars); for where the agent-run variables are bound during a chat request, see [LLM Chat Request Lifecycle](../llm/llm-chat-lifecycle.md).
 
@@ -11,6 +11,7 @@ For the design rationale in brief, see [Implicit State via ContextVars](../contr
 ## Table of Contents
 
 - [The Five Layers](#the-five-layers)
+- [Private Variables](#private-variables)
 - [The Scoping Pattern](#the-scoping-pattern)
 - [Inheritance Pattern](#inheritance-pattern)
 - [Resource Ownership and Cleanup](#resource-ownership-and-cleanup)
@@ -31,7 +32,7 @@ current_ctx: ContextVar[AnyContext | None] = ContextVar("current_ctx", default=N
 
 The active `Context` for the executing task. Set at the start of `execute_task_action()`, reset in its `finally` block.
 
-**Layer 2 — LLM agent execution** (`src/zrb/llm/contracts/shared/agent_state.py`). All eleven are set at the start of `run_agent()` and reset in its `finally` block:
+**Layer 2 — LLM agent execution** (`src/zrb/llm/contracts/shared/agent_state.py`). Fifteen of the sixteen are bound at the start of `run_agent()` and reset when its scope exits; `current_answer_presenter` is bound by the UI around the turn (`presentation/ui/turn_execution.py`), because only a UI has a surface to draw on:
 
 | Variable | Type | Purpose |
 |---|---|---|
@@ -46,6 +47,11 @@ The active `Context` for the executing task. Set at the start of `execute_task_a
 | `current_small_model` | `str \| Model \| None` | The UI's own `small_model` (set by `/model small ...`), so the memory reviewer's model and other small-tier consumers resolve per-session instead of leaking one process-wide value across concurrent chat sessions |
 | `current_multimodal_model` | `str \| Model \| None` | The UI's own `multimodal_model` (set by `/model multimodal ...`), read by the attachment-description pipeline and the multimodal dictation backend, per-session for the same reason |
 | `current_model` | `str \| Model \| None` | The run's main model, so a helper needing its own model (the summarizer, the memory reviewer) falls back to it rather than to `CFG.LLM_MODEL` |
+| `current_turn_id` | `str` | The id of the turn this run is working on, shared by the turn's request rows, its Stop payload and its trace lines. `run_agent()` binds `pending_turn_id` if one was minted, else a fresh id. Empty outside a run |
+| `pending_turn_id` | `str` | A turn id minted before its run exists: a task builds its agent (and resolves the model) first, and those trace lines must carry the id the run then uses. The run takes it as `current_turn_id` and clears this, so a nested run started inside the turn mints its own |
+| `current_hook_state_observer` | `Callable[[str, bool], None] \| None` | Told which hook holds the turn, by name, as it starts and finishes (the status-line badge). A ContextVar rather than state on the manager, because a manager can be shared by concurrent runs and would report one session's hooks to another's |
+| `current_answer_presenter` | `Callable[[str], None] \| None` | Draws a turn's finished answer the moment its text exists, before the Stop hooks run, so a judge reading the turn does not hold the answer off the screen. Unset in an engine run with no surface |
+| `current_shell_cut_signal` | `ShellCutSignal \| None` | The run's send-now flag (`src/zrb/llm/contracts/shared/shell_cut.py`): Ctrl+G tells the run's in-flight `Shell` call to move to the background. Per run, so one session's keypress never moves another's command; read via `get_run_shell_cut_signal()` |
 
 **Layer 3 — Permission state** (`src/zrb/llm/capabilities/permission/state.py`):
 
@@ -72,6 +78,19 @@ The active `Context` for the executing task. Set at the start of `execute_task_a
 | `current_reply_emotion` | `str` | The emotion the model's reply opens with. The emotion feature's capability sets it in the run's context as it takes the emoji out of the reply, so speech picks the voice and hooks read it without the emoji ever reaching the user. Empty: none |
 | `current_chat_session_id` | `str` | `ChatSessionManager`'s own unique session_id, bound once per message drive in `chat_session_runner.py`. Unlike `_current_session`, it is unique: `shell_background.py` tags background processes with it so `ChatSessionManager.remove_session()` cleans up exactly that session's processes, never a same-named one's |
 
+## Private Variables
+
+Six `ContextVar`s are not in the registry, because only their own module reads or binds them and exporting one would widen the surface an embedder may rely on. Each is reached through that module's accessors, and each is named with its reason in `PRIVATE` in `test_contextvar_registry_complete.py`:
+
+| Variable | Module | Purpose |
+|---|---|---|
+| `_current_session` | `llm/contracts/shared/ambient_state.py` | The display session name (see Layer 5); exported through `get_current_context_session` / `set_current_session` |
+| `_capabilities` | `llm/engine/agent/run/tool_capabilities.py` | The run's tool-name to `Capability` map, replaced each round by `register_tool_capabilities()` and read by the deferred-call cascade through `get_tool_capability()` |
+| `_active_hook_scopes` | `llm/capabilities/hook/manager/execution.py` | The run scopes currently inside a hook chain, so only the outermost chain reports a hook's name to the observer: an inner chain (an agent hook's own tool call) finishing must not clear the name of the hook still holding the turn |
+| `_own_background_handles` | `llm/capabilities/tool/delegate/background.py` | The handles of this session's own background delegations, for the live-context notice; `register_background_handle()` / `get_own_background_handles()` |
+| `_current_component` | `llm/contracts/shared/usage_log/context.py` | The usage line's component tag, bound by `usage_component()` |
+| `_current_caller` | `llm/contracts/shared/usage_log/context.py` | The usage line's caller tag, bound by `usage_caller()` |
+
 ## The Scoping Pattern
 
 Every `ContextVar` follows the same RAII-style pattern:
@@ -84,7 +103,9 @@ finally:
     current_ctx.reset(token)  # restores the previous value
 ```
 
-`reset(token)` restores the value from before `set()`, so nested calls (e.g. a sub-agent delegated from a parent) each get their own scope while inheriting the parent's values at entry.
+`reset(token)` restores the value from before `set()`, so nested calls (e.g. a sub-agent delegated from a parent) each get their own scope while inheriting the parent's values at entry. `scoped(var, value)` in `src/zrb/util/contextvar_scope.py` is that pair as a `with` block, and the way to write it in new code.
+
+A bare `var.set(value)` discards the token, so nothing restores it and the value outlives the block that meant it. `test/architecture/test_contextvar_writes_are_scoped.py` is a ratchet on those: every existing one is named in `UNSCOPED` with the reason its lifetime is owned from above (a worktree that lasts until `ExitWorktree`, a session name set once per turn, a wrapper in `ambient_state.py`). The list only shrinks; a new bare write is rewritten with `scoped()`, not added to it.
 
 ## Inheritance Pattern
 
