@@ -8,9 +8,14 @@ own them:
 * `zrb.llm.capabilities.permission.state`      - permission policy + agent mode (plan/default)
 * `zrb.llm.capabilities.sandbox.state`         - sandbox policy (filesystem containment)
 * `zrb.llm.contracts.shared.ambient_state`  - tool-scoped ambient state (worktree, session)
+* `zrb.llm.contracts.shared.shell_cut`      - the run's send-now signal for an in-flight shell
 
 Nothing here owns state. When you add, remove, or rename a `ContextVar`, also
 update the per-layer tables in docs/technical-specs/context-propagation.md.
+
+Every public `ContextVar` is re-exported here. A private one (`_`-prefixed,
+read and written only by its own module) is not, and is named with its reason
+in `test/architecture/test_contextvar_registry_complete.py`.
 """
 
 from __future__ import annotations
@@ -38,14 +43,17 @@ from zrb.llm.capabilities.sandbox.state import (
 # --- Agent runtime state ---
 from zrb.llm.contracts.shared.agent_state import (
     current_agent_run_scope,
+    current_answer_presenter,
     current_approval_channel,
     current_hook_manager,
+    current_hook_state_observer,
     current_llm_limiter,
     current_model,
     current_multimodal_model,
     current_nested_run,
     current_small_model,
     current_tool_confirmation,
+    current_turn_id,
     current_ui,
     current_yolo,
     get_current_agent_run_scope,
@@ -59,6 +67,7 @@ from zrb.llm.contracts.shared.agent_state import (
     get_current_ui,
     get_current_yolo,
     is_current_run_nested,
+    pending_turn_id,
 )
 
 # --- Tool ambient state ---
@@ -85,6 +94,12 @@ from zrb.llm.contracts.shared.ambient_state import (
     set_interactive_mode,
 )
 
+# --- Shell send-now signal ---
+from zrb.llm.contracts.shared.shell_cut import (
+    current_shell_cut_signal,
+    get_run_shell_cut_signal,
+)
+
 __all__ = [
     # Task execution context
     "current_ctx",
@@ -100,6 +115,10 @@ __all__ = [
     "current_agent_run_scope",
     "current_nested_run",
     "is_current_run_nested",
+    "current_turn_id",
+    "pending_turn_id",
+    "current_hook_state_observer",
+    "current_answer_presenter",
     "current_small_model",
     "current_model",
     "current_multimodal_model",
@@ -113,6 +132,9 @@ __all__ = [
     "get_current_small_model",
     "get_current_model",
     "get_current_multimodal_model",
+    # Shell send-now signal
+    "current_shell_cut_signal",
+    "get_run_shell_cut_signal",
     # Permission state
     "current_permission_policy",
     "current_agent_mode",
