@@ -153,16 +153,14 @@ class UIOutput:
 
     def set_output_text(self, text: str) -> None:
         # lazy: heavy third-party
-        from prompt_toolkit.document import Document
+        from zrb.llm.presentation.ui.default.output_document import TranscriptDocument
 
         # Deliberately untrimmed: sub-agent views also write here, and tracked
         # spans index the main transcript rather than the viewed buffer.
         buffer = self._ui.output_field.buffer
         follows_tail = buffer.cursor_position >= len(buffer.text)
         cursor = len(text) if follows_tail else min(buffer.cursor_position, len(text))
-        buffer.set_document(
-            Document(text, cursor_position=cursor), bypass_readonly=True
-        )
+        buffer.set_document(TranscriptDocument(text, cursor), bypass_readonly=True)
         self.schedule_invalidate()
 
     def reset_transcript(self) -> None:
@@ -391,7 +389,7 @@ class UIOutput:
 
     def _show_appended_text(self, new_text: str, cut: int = 0, marker: int = 0) -> None:
         # lazy: heavy third-party
-        from prompt_toolkit.document import Document
+        from zrb.llm.presentation.ui.default.output_document import TranscriptDocument
 
         should_scroll_to_end = self._is_cursor_at_last_line(self._ui.output_field.text)
         # Capture follow state before the buffer grows for the refresh loop.
@@ -400,8 +398,7 @@ class UIOutput:
             len(new_text), should_scroll_to_end, cut, marker
         )
         self._ui.output_field.buffer.set_document(
-            Document(new_text, cursor_position=new_cursor_position),
-            bypass_readonly=True,
+            TranscriptDocument(new_text, new_cursor_position), bypass_readonly=True
         )
         self.schedule_invalidate()
 
