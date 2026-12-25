@@ -111,7 +111,7 @@ Inside `compose_prompt`, the manager:
 
 `get_default_prompt` looks for a file section in this order: a project or home override at `<dir>/.zrb/llm/prompt/<name>.md` (the relative path is `LLM_PROMPT_DIR`; the project walk and the home check follow `LLM_SEARCH_PROJECT_ENABLED` and `LLM_SEARCH_HOME_ENABLED`), then the `ZRB_LLM_PROMPT_<NAME>` environment variable, then `LLM_BASE_PROMPT_DIR`, then the packaged file. Only the packaged file is cached, so an edited override shows up on the next compose.
 
-Separately, before each turn `LLMTask` asks the manager for the live-context block, and `run_agent` passes it to `append_live_context`, which adds it after the user's text.
+Separately, before each turn `LLMTask` asks the manager for the live-context block, and `run_agent` passes it to `append_live_context`, which adds it after the user's text. A `UserPromptSubmit` hook's `additionalContext` joins the same block, through `add_hook_context`, as a `<hook-context source="UserPromptSubmit">` section just before the closing tag (a block made for it alone when the turn has no other live context); the user's message is never edited, and `split_live_context` still returns it alone. `SessionStart`, `PreCompact` and `PostCompact` contexts are different: they open the history as a system-prompt part (`_with_session_context`, `_prepend_system_context`) rather than riding a user turn.
 
 ### Inspect it
 

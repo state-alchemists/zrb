@@ -1,4 +1,8 @@
-from zrb.llm.contracts.util.live_context_block import split_live_context
+from zrb.llm.contracts.util.live_context_block import (
+    add_hook_context,
+    append_live_context,
+    split_live_context,
+)
 
 
 def test_split_live_context_returns_none_when_absent():
@@ -40,3 +44,41 @@ def test_split_live_context_handles_nested_journal_index():
     assert block is not None
     assert "<journal-index>" in block
     assert block.endswith("</live-context>")
+
+
+_HOOK_SECTION = '<hook-context source="UserPromptSubmit">\nctx\n</hook-context>'
+
+
+def test_add_hook_context_puts_a_section_inside_the_block_end():
+    live = "<live-context>\n- Time: now\n</live-context>"
+    assert add_hook_context(live, "ctx", "UserPromptSubmit") == (
+        f"<live-context>\n- Time: now\n{_HOOK_SECTION}\n</live-context>"
+    )
+
+
+def test_add_hook_context_makes_a_block_when_there_is_none():
+    assert add_hook_context("", "ctx", "UserPromptSubmit") == (
+        f"<live-context>\n{_HOOK_SECTION}\n</live-context>"
+    )
+
+
+def test_add_hook_context_is_a_no_op_without_context():
+    live = "<live-context>\n- Time: now\n</live-context>"
+    assert add_hook_context(live, "", "UserPromptSubmit") == live
+    assert add_hook_context("", "", "UserPromptSubmit") == ""
+
+
+def test_a_hook_section_leaves_the_typed_text_alone_after_a_split():
+    live = add_hook_context(
+        "<live-context>\n- Time: now\n</live-context>", "ctx", "UserPromptSubmit"
+    )
+    message, block = split_live_context(append_live_context("fix the bug", live))
+    assert message == "fix the bug"
+    assert block == live
+
+
+def test_a_hook_section_alone_splits_off_a_multimodal_tail_and_an_empty_prompt():
+    live = add_hook_context("", "line one\n\nline two", "UserPromptSubmit")
+    assert split_live_context(append_live_context(None, live)) == ("", live)
+    assert append_live_context(["image", "text"], live)[-1] == live
+    assert split_live_context(append_live_context("typed", live)) == ("typed", live)

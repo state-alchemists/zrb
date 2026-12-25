@@ -79,7 +79,7 @@ Five `CFG`/env knobs control the subsystem as a whole, independent of each hook'
 |-------|-------------------------------|------------|
 | `SessionStart` | Chat session begins. `source` is `startup` (fresh history) or `resume` (continued). Can inject `additionalContext`, which joins the saved history, so the same context is not added again while it already opens that history | No |
 | `SessionEnd` | **Terminal** — fires once when the chat session ends (`/exit`, EOF, Ctrl+C), not per turn; use `Stop` for per-turn work. In the web chat it fires once per conversation when the server releases it (the conversation is removed or evicted, or the server shuts down). Matches on `source` (always `other`); `event_data.reason` is `exit` | No |
-| `UserPromptSubmit` | Before the LLM processes text. Matches on the `prompt` field. Can inject `additionalContext`; can halt the turn (`continue: false`) | **Yes** |
+| `UserPromptSubmit` | Before the LLM processes text. Matches on the `prompt` field. Can inject `additionalContext`, which rides in the turn's `<live-context>` block as a `<hook-context source="UserPromptSubmit">` section — never in the user's own text; can halt the turn (`continue: false`) | **Yes** |
 | `PreCommand` | Before a UI command runs (chat TUI). A block cancels the command; can rewrite its argument via `command_args` | **Yes** |
 | `PostCommand` | After a recognized UI command runs. Carries `command_handled` | No |
 | `PreToolUse` | Before **every** tool call. `permissionDecision` is `deny` (block), `allow` (auto-approve), `ask` (force the approval prompt), or `defer` (no opinion), plus a reason; `updatedInput` replaces the tool's input | **Yes** |
@@ -232,7 +232,7 @@ event=$(cat)                                    # read the JSON payload from std
 name=$(echo "$event" | jq -r .hook_event_name)  # e.g. "Stop"
 ```
 
-**Output: stdout.** Print a JSON object (`{"decision": ...}`, `{"permissionDecision": ...}`, …) to control behavior. For `SessionStart` and `UserPromptSubmit`, **plain (non-JSON) stdout is injected as `additionalContext`**, as in Claude Code — `echo "Current branch: $(git branch --show-current)"` adds that line to the model's context.
+**Output: stdout.** Print a JSON object (`{"decision": ...}`, `{"permissionDecision": ...}`, …) to control behavior. For `SessionStart` and `UserPromptSubmit`, **plain (non-JSON) stdout is injected as `additionalContext`**, as in Claude Code — `echo "Current branch: $(git branch --show-current)"` adds that line to the model's context (for `UserPromptSubmit`, as a labelled section of that turn's `<live-context>` block; the message you typed is sent, stored and shown unchanged).
 
 ### 2. Prompt Hooks
 
@@ -443,7 +443,7 @@ Both log hooks are registered whenever memory is on, independent of the reviewer
 
 ### Recall by cue
 
-A session starts with the core and can call `SearchMemory`, but a session that never thinks to search answers from the core alone. `memory-recall` searches for it. On every user prompt it runs the same lexical index `SearchMemory` reads, in-process and with no model call, and puts the two or three stored claims the prompt names in front of the turn as `additionalContext`:
+A session starts with the core and can call `SearchMemory`, but a session that never thinks to search answers from the core alone. `memory-recall` searches for it. On every user prompt it runs the same lexical index `SearchMemory` reads, in-process and with no model call, and hands the two or three stored claims the prompt names to the turn as `additionalContext`, which lands in a `<hook-context source="UserPromptSubmit">` section inside the turn's `<live-context>` block, apart from what the user typed:
 
 ```
 Stored claims this prompt may be reaching for (recalled by its words; nothing was written now):
@@ -920,7 +920,7 @@ Commands run under `/bin/sh`, which is often not bash, so stick to POSIX syntax 
 | `HookResult(success=True, modifications={"permissionDecision": "ask"})` | (PreToolUse) Force the approval prompt; `"defer"` = no opinion |
 | `HookResult(success=True, modifications={"updatedInput": {...}})` | (PreToolUse) Replace the tool arguments; a key it omits is removed |
 | `HookResult(success=True, modifications={"command_args": "..."})` | (PreCommand) Rewrite command arguments |
-| `HookResult(success=True, modifications={"hookSpecificOutput": {"additionalContext": "..."}})` | (SessionStart/UserPromptSubmit/PreCompact) Inject additional context |
+| `HookResult(success=True, modifications={"hookSpecificOutput": {"additionalContext": "..."}})` | (SessionStart/UserPromptSubmit/PreCompact) Inject additional context; on `UserPromptSubmit` it lands in the turn's `<live-context>` block |
 | `HookResult(success=True, modifications={"hookSpecificOutput": {"updatedToolOutput": "..."}})` | (PostToolUse) Replace the tool result |
 | `HookResult(success=True, modifications={"hookSpecificOutput": {"decision": {"behavior": "allow"/"deny"}}})` | (PermissionRequest) Auto-resolve permission |
 

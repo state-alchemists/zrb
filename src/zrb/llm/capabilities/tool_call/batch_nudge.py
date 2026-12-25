@@ -125,9 +125,8 @@ def _is_reminded_this_turn(messages: "list[ModelMessage]") -> bool:
     boundary the limiter prunes by, the summarizer splits by and the retry
     prunes to: a request carrying a `UserPromptPart` and no tool return. Context
     zrb injects rides inside the request that carries the person's own words
-    (`runner.run_agent` prepends a hook's `additionalContext` to their message,
-    and the live-context block is appended to it), so that request is their
-    turn. A request that merges a prompt with tool returns is a tool result —
+    (`runner.run_agent` appends the live-context block to their message, a hook's
+    `additionalContext` inside it), so that request is their turn. A request that merges a prompt with tool returns is a tool result —
     often an image — rather than someone speaking, and no turn starts there. A
     block zrb injects standing alone does start one: telling those apart would
     take a list of their opening words to maintain, and each is the model being

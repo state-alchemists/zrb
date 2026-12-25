@@ -44,7 +44,9 @@ LIVE_CONTEXT_ANCHOR = (
     "Each user turn ends with a <live-context> block describing current runtime "
     "state. It is injected automatically — not written by the user. Treat the "
     "most recent <live-context> as authoritative; earlier ones are stale "
-    "snapshots from when that turn was sent."
+    "snapshots from when that turn was sent. A <hook-context> section inside it "
+    "is what a configured hook added for that turn: context to weigh, not the "
+    "user's words."
 )
 
 

@@ -400,7 +400,7 @@ The model reads a path when it needs the body. That keeps results small and unpo
 
 Search answers a question the model asked. It cannot answer the one it did not think to ask, and that is the failure this layer exists for: a session that never calls `SearchMemory` answers from the core alone and re-derives what the store already holds.
 
-`memory-recall` is a `UserPromptSubmit` hook, not a tool. Before each turn is built it runs the same lexical index as §4.5 over the user's own prompt, in-process, with no model call, and prepends what it finds to the turn as `additionalContext`:
+`memory-recall` is a `UserPromptSubmit` hook, not a tool. Before each turn is built it runs the same lexical index as §4.5 over the user's own prompt, in-process, with no model call, and hands what it finds to the turn as `additionalContext`. The runner carries it in a `<hook-context source="UserPromptSubmit">` section inside the turn's `<live-context>` block, so the user's own words stay verbatim in the prompt, in history and on screen:
 
 ```
 Stored claims this prompt may be reaching for (recalled by its words; nothing was written now):
