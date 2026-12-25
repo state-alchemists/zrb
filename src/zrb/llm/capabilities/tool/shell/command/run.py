@@ -167,8 +167,8 @@ async def run_shell_command(
         timeout=timeout,
         allow_adopt=not launch.private_pid_namespace,
         temp_pid_file=launch.temp_pid_file,
+        temp_candidates=candidates,
     )
-    promote_created_temp_paths(candidates)
     return result
 
 
@@ -236,6 +236,7 @@ async def _run_foreground_command(
     timeout: int,
     allow_adopt: bool,
     temp_pid_file: "str | None",
+    temp_candidates: "set[str] | None" = None,
 ) -> str:
     process = None
     handle: "str | None" = None
@@ -249,6 +250,10 @@ async def _run_foreground_command(
         bg_pids = collect_background_pids(
             temp_pid_file, process.pid, delete=handle is None
         )
+        # Only a command that fully exited owns what it made: one moved to the
+        # background, or one that left processes running, may still write.
+        if handle is None and not bg_pids and process.returncode is not None:
+            promote_created_temp_paths(temp_candidates or set())
         result = format_output(
             command,
             cwd,

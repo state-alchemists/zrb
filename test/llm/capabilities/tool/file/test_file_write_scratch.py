@@ -152,3 +152,28 @@ def test_a_created_file_replaced_after_the_command_needs_a_read(scratch_path):
     with open(scratch_path, "w") as f:
         f.write("hi\n")  # same size, new inode
     assert "has not been read" in _write(scratch_path, "mine\n")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="writes through a POSIX shell")
+def test_a_command_moved_to_the_background_does_not_own_its_file(scratch_path):
+    command = f"echo first > {scratch_path}; sleep 30; echo second > {scratch_path}"
+    result = asyncio.run(run_shell_command(command, timeout=1))
+    try:
+        assert os.path.exists(scratch_path)
+        assert not is_created_temp_path(scratch_path)
+    finally:
+        os.system(f"pkill -f 'echo second > {scratch_path}'")
+    assert result
+
+
+@pytest.mark.skipif(os.name != "posix", reason="writes through a POSIX shell")
+def test_a_command_that_leaves_a_process_running_does_not_own_its_file(
+    scratch_path,
+):
+    command = f"echo first > {scratch_path}; (sleep 30; echo x > {scratch_path}) &"
+    asyncio.run(run_shell_command(command))
+    try:
+        assert os.path.exists(scratch_path)
+        assert not is_created_temp_path(scratch_path)
+    finally:
+        os.system(f"pkill -f 'echo x > {scratch_path}'")
