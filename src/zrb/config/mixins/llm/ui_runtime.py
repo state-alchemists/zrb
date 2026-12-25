@@ -51,6 +51,7 @@ class LLMUIRuntimeMixin:
         self.DEFAULT_LLM_UI_PASTE_MERGE_WINDOW: str = "100"
         self.DEFAULT_LLM_UI_SHOW_RUNTIME_TIMERS_ENABLED: str = "on"
         self.DEFAULT_LLM_UI_MOUSE_SUPPORT_ENABLED: str = "on"
+        self.DEFAULT_LLM_UI_SYNCHRONIZED_OUTPUT_ENABLED: str = "on"
         super().__init__()
 
     LLM_UI_STATUS_INTERVAL = EnvField(
@@ -144,4 +145,14 @@ class LLMUIRuntimeMixin:
         "and drag selection inside its panes. Mouse reporting takes the mouse "
         "from the terminal (iTerm2, tmux), so its own scrolling and text "
         "selection stop working while zrb is open; turn it off to get them back.",
+    )
+
+    LLM_UI_SYNCHRONIZED_OUTPUT_ENABLED = EnvField(
+        to_boolean,
+        serialize=on_off,
+        doc="Draw each frame of the full-screen chat in one piece "
+        "(synchronized output, terminal mode 2026), so a terminal that shows "
+        "two programs redrawing at once does not show half a frame. A "
+        "terminal that does not know the mode ignores it; turn it off only if "
+        "yours misbehaves.",
     )

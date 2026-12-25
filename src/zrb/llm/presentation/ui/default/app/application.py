@@ -122,6 +122,43 @@ def limit_mouse_tracking(output: "Output") -> None:
     output.disable_mouse_support = disable_mouse_support
 
 
+_SYNC_BEGIN = "\x1b[?2026h"
+_SYNC_END = "\x1b[?2026l"
+
+
+def synchronize_output(output: "Output") -> None:
+    """Bracket every non-empty flush of a VT100 output in synchronized output
+    (DEC private mode 2026), so the terminal presents each frame atomically.
+
+    prompt-toolkit paints a frame as many small writes that the terminal may
+    show half-drawn when another program redraws at the same moment. A
+    terminal that does not know mode 2026 ignores it. Begin and end go out in
+    the same write as the frame, so the mode never outlives a flush, on exit,
+    on a crash or while `run_in_terminal` hands the terminal to a subprocess.
+
+    prompt-toolkit has no public way to ask whether a flush has anything to
+    write, so this reads its `_buffer` list; where that is missing or is not a
+    list, the output is left as it was.
+    """
+    # lazy: heavy third-party
+    from prompt_toolkit.output.vt100 import Vt100_Output
+
+    if not isinstance(output, Vt100_Output):
+        return
+    if not isinstance(getattr(output, "_buffer", None), list):
+        return
+    flush = output.flush
+
+    def flush_in_one_frame() -> None:
+        pending = getattr(output, "_buffer", None)
+        if isinstance(pending, list) and pending:
+            pending.insert(0, _SYNC_BEGIN)
+            pending.append(_SYNC_END)
+        flush()
+
+    output.flush = flush_in_one_frame
+
+
 def create_prompt_application(
     *,
     layout: Layout,
@@ -160,6 +197,8 @@ def create_prompt_application(
 
     output.get_size = robust_get_size
     limit_mouse_tracking(output)
+    if CFG.LLM_UI_SYNCHRONIZED_OUTPUT_ENABLED:
+        synchronize_output(output)
 
     return Application(
         layout=layout,
