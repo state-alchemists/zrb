@@ -15,7 +15,7 @@ This file is the entry point, not the manual. It lists what every change must sa
 | Writing code: style, naming, imports, tests | [Coding Conventions](docs/contributing/coding-conventions.md) |
 | Looking for a file | [Code Map](docs/contributing/code-map.md); `ls src/zrb/` and module docstrings are the authority |
 | Checking what a test enforces | [Framework Conventions (R1–R13)](docs/contributing/framework-conventions.md) |
-| Understanding a subsystem | [Architecture](docs/architecture/README.md) |
+| Understanding a subsystem, or what runs at import and startup | [Architecture](docs/architecture/README.md); [Bootstrap](docs/architecture/0-system/bootstrap.md) |
 | Asking why something is the way it is | [ADRs](docs/adr/README.md) |
 | Branch, commit, PR, review, CI | [Agent Workflow](docs/contributing/agent-workflow.md) |
 
