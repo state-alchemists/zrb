@@ -5,12 +5,14 @@ wrong directory is visible in the answer. Whether the bytes can be read at all i
 `Read` tool's own question.
 """
 
+import asyncio
 import os
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 from zrb.llm.capabilities.tool_call.file_peek import is_peek_blocked
 from zrb.llm.contracts.shared.ambient_state import resolve_worktree_path
+from zrb.llm.contracts.shared.path_miss import describe_missing_path
 from zrb.llm.contracts.util.tool_args import parse_tool_args
 
 if TYPE_CHECKING:
@@ -41,10 +43,12 @@ async def read_file_validation_policy(
             # "File not found" vs. a pass would tell whether a protected path exists.
             return await next_handler(ui, call)
         if not os.path.exists(abs_path):
+            hint = await asyncio.to_thread(describe_missing_path, str(path), abs_path)
+            hint = f"{hint} " if hint else ""
             return ToolDenied(
                 f"File not found: {path} (resolved to {abs_path}). "
-                "[SYSTEM SUGGESTION]: a relative path resolves against the "
-                "current directory, not the project root. Use LS to see "
+                f"[SYSTEM SUGGESTION]: {hint}A relative path resolves against "
+                "the current directory, not the project root. Use LS to see "
                 "what is actually there before guessing another path."
             )
 
