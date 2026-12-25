@@ -204,7 +204,10 @@ def _tool_factory(tool, defer_loading: bool = True):
 
 
 # Delegate tools, main agent only (sub-agents filter on
-# `zrb_is_delegate_tool`). The `minimal` profile drops delegation.
+# `zrb_is_delegate_tool`). The `minimal` profile drops delegation. All four load
+# eagerly: `GetDelegationResult` and `SendMessageToSubagent` are the follow-ups
+# of `DelegateToAgent`, and a search to reveal them changes the tools block,
+# which drops the provider's prefix cache for the whole history.
 def _delegate_tool_factory(ctx):
     # Resolved from this run's model: `/model` and the task's `model=` can pick a
     # small model while the global default is capable.
@@ -213,8 +216,8 @@ def _delegate_tool_factory(ctx):
     return [
         _tool_factory(create_delegate_to_agent_tool(), defer_loading=False),
         _tool_factory(create_search_agent_tool(), defer_loading=False),
-        _tool_factory(create_get_delegation_result_tool()),
-        _tool_factory(create_send_message_to_subagent_tool()),
+        _tool_factory(create_get_delegation_result_tool(), defer_loading=False),
+        _tool_factory(create_send_message_to_subagent_tool(), defer_loading=False),
     ]
 
 
@@ -222,13 +225,15 @@ llm_chat.append_tool_factory(_delegate_tool_factory)
 
 
 # Messaging other chat sessions on this machine, main agent only (ADR-0091):
-# the receiving side is the terminal chat's inbox watcher.
+# the receiving side is the terminal chat's inbox watcher. Eager for the same
+# reason as the delegate tools: the feature is on by default, and revealing
+# either tool by search rewrites the tools block mid-turn.
 def _session_message_tool_factory(ctx):
     if not CFG.LLM_SESSION_MESSAGE_ENABLED:
         return []
     return [
-        _tool_factory(create_list_sessions_tool()),
-        _tool_factory(create_send_message_to_session_tool()),
+        _tool_factory(create_list_sessions_tool(), defer_loading=False),
+        _tool_factory(create_send_message_to_session_tool(), defer_loading=False),
     ]
 
 
