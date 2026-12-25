@@ -187,7 +187,12 @@ async def test_resolved_agent_hook_tools_contain_tool_errors():
     """A resolved tool's `[SYSTEM SUGGESTION]` ValueError (a path check is one
     real example) must come back as a tool result the judge
     model can react to, not an exception that aborts the whole hook run —
-    the same containment `create_agent()` gives every other agent's tools."""
+    the same containment `create_agent()` gives every other agent's tools: the
+    resolved tools are unguarded, and `wrap_toolset` (which `create_agent` puts
+    around them) holds the containment."""
+    from pydantic_ai.toolsets import FunctionToolset
+
+    from zrb.llm.engine.agent.common import wrap_toolset
     from zrb.llm.engine.agent.hook_agent import resolve_agent_hook_tools
 
     def flaky_tool() -> str:
@@ -208,7 +213,10 @@ async def test_resolved_agent_hook_tools_contain_tool_errors():
         resolved = resolve_agent_hook_tools(["FlakyTool"])
 
     assert len(resolved) == 1
-    result = await resolved[0].function()
+    toolset = wrap_toolset(FunctionToolset(tools=resolved))
+    run_ctx = RunContext(deps=None, model=MagicMock(), usage=MagicMock())
+    tools = await toolset.get_tools(run_ctx)
+    result = await toolset.call_tool("FlakyTool", {}, run_ctx, tools["FlakyTool"])
     assert result.metadata.get("error") is True
     assert "does not exist" in result.return_value
 

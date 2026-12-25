@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import os
 from collections.abc import Iterator
 
 from zrb.config.config import CFG
@@ -22,6 +21,7 @@ from zrb.llm.capabilities.lsp.protocol import (
     LSPServerError,
     LSPTimeoutError,
 )
+from zrb.llm.capabilities.lsp.server.environment import project_environment
 from zrb.llm.capabilities.lsp.server.operations import LSPServerOperations
 
 __all__ = [
@@ -34,9 +34,6 @@ __all__ = [
     "lsp_server_configs",
 ]
 
-
-# Where a virtualenv keeps its executables: POSIX, then Windows.
-_VENV_BIN_DIRS = ("bin", "Scripts")
 
 # Bounds so a malformed stream or a long session cannot grow memory unchecked.
 _MAX_HEADER_BYTES = 16 * 1024
@@ -102,7 +99,9 @@ class LSPServer(LSPServerOperations):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=self.root_path,
-                env=_project_environment(self.root_path),
+                env=project_environment(
+                    self.root_path, is_python="python" in self.config.language_ids
+                ),
             )
 
             self.reader = self.process.stdout
@@ -415,23 +414,3 @@ def _content_length(header: bytes) -> int:
         if line.lower().startswith(b"content-length:"):
             return int(line.split(b":", 1)[1].strip())
     raise LSPError("LSP message header carries no Content-Length field")
-
-
-def _project_environment(root_path: str) -> dict[str, str] | None:
-    """zrb's environment with the project's `.venv` first on `PATH`, or None.
-
-    A Python server resolves imports against the `python` it finds on `PATH`.
-    zrb installed with pipx or uv carries its own interpreter, so without this
-    every import of the project under edit reads as unresolved.
-    """
-    venv_dir = os.path.join(root_path, ".venv")
-    for bin_name in _VENV_BIN_DIRS:
-        bin_dir = os.path.join(venv_dir, bin_name)
-        if os.path.isdir(bin_dir):
-            env = dict(os.environ)
-            env["PATH"] = os.pathsep.join(
-                part for part in (bin_dir, env.get("PATH", "")) if part
-            )
-            env["VIRTUAL_ENV"] = venv_dir
-            return env
-    return None

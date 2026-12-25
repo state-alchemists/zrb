@@ -105,10 +105,11 @@ def resolve_agent_hook_tools(names: list[str]) -> list:
     )
     tools, factories = _hook_tool_surface()
     resolved = resolve_tools_by_name(names, tools, factories, ctx)
-    # Same error containment as create_agent: a `[SYSTEM SUGGESTION]` error
-    # returns as a tool result instead of aborting the hook run.
+    # Unguarded: `create_agent` wraps these tools again and its toolset wrapper
+    # holds the one gate and the error containment (a `[SYSTEM SUGGESTION]` error
+    # returns as a tool result instead of aborting the hook run).
     return [
-        wrap_tool(_optional_purpose(_undeferred(tool)))
+        wrap_tool(_optional_purpose(_undeferred(tool)), guarded=False)
         for tool in _first_by_name(resolved)
     ]
 

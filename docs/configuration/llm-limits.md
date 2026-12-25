@@ -48,6 +48,7 @@ All interval and delay values are in **milliseconds**.
 | `ZRB_LLM_UI_MIN_REDRAW_INTERVAL` | Shortest gap between two repaints caused by streamed output (ms). Lower is smoother, higher leaves the CPU and the terminal quieter; only the transcript waits, typing and panels repaint at once. | `50` |
 | `ZRB_LLM_UI_FLUSH_INTERVAL` | How often buffered output is flushed to event-driven UIs (ms) | `500` |
 | `ZRB_LLM_UI_PASTE_MERGE_WINDOW` | Merge messages submitted within this many ms of the previous one into one — so a multi-line paste in a terminal without bracketed paste does not become one LLM turn per line. `0` disables. | `100` |
+| `ZRB_LLM_UI_MOUSE_SUPPORT_ENABLED` | Let the full-screen chat read the mouse (wheel scrolling, clicks, drag selection in its panes). While `on` the terminal's own scrolling and text selection do not work inside zrb (iTerm2: hold Option to select); `off` gives them back. zrb asks the terminal for motion only while a button is held, not for every hover. | `on` |
 
 ## Size & Limit Configuration
 
