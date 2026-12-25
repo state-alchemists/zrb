@@ -26,6 +26,20 @@ _LIVE_CONTEXT_BLOCK_RE = re.compile(
 
 _LIVE_CONTEXT_CLOSE = "</live-context>"
 
+# An opening or closing tag of the block or of a hook's section, in any case.
+# Hook text carrying one could end the block early, and what followed would read
+# to the model as the user's own words.
+_CONTAINER_TAG_RE = re.compile(r"<(/?\s*(?:live|hook)-context\b)", re.IGNORECASE)
+
+
+def _neutralize_container_tags(text: str) -> str:
+    """*text* with the block's and the section's tags turned into plain text.
+
+    Only those tags: hook text is often a note with code or markdown in it, which
+    a full HTML escape would garble for the model.
+    """
+    return _CONTAINER_TAG_RE.sub(r"&lt;\1", text)
+
 
 def add_hook_context(live_context: str, hook_context: str, source: str) -> str:
     """*live_context* with *hook_context* as a labelled section just inside its end.
@@ -34,12 +48,13 @@ def add_hook_context(live_context: str, hook_context: str, source: str) -> str:
     section, so the block still ends the turn and ``split_live_context`` still
     peels it off whole. With no block this turn (``""``), a block holding only
     the section is made. A falsy *hook_context* leaves *live_context* as it was.
+    A ``<live-context>`` or ``<hook-context>`` tag inside *hook_context* is
+    rendered as text, so the hook cannot close the section or the block early.
     """
     if not hook_context:
         return live_context
-    section = (
-        f'<hook-context source="{source}">\n{hook_context.strip()}\n</hook-context>'
-    )
+    text = _neutralize_container_tags(hook_context.strip())
+    section = f'<hook-context source="{source}">\n{text}\n</hook-context>'
     stripped = live_context.rstrip()
     if stripped.endswith(_LIVE_CONTEXT_CLOSE):
         body = stripped[: -len(_LIVE_CONTEXT_CLOSE)].rstrip("\n")
