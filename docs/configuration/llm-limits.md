@@ -53,6 +53,7 @@ All interval and delay values are in **milliseconds**.
 | `ZRB_LLM_UI_FLUSH_INTERVAL` | How often buffered output is flushed to event-driven UIs (ms) | `500` |
 | `ZRB_LLM_UI_PASTE_MERGE_WINDOW` | Merge messages submitted within this many ms of the previous one into one — so a multi-line paste in a terminal without bracketed paste does not become one LLM turn per line. `0` disables. | `100` |
 | `ZRB_LLM_UI_MOUSE_SUPPORT_ENABLED` | Let the full-screen chat read the mouse (wheel scrolling, clicks, drag selection in its panes). While `on` the terminal's own scrolling and text selection do not work inside zrb (iTerm2: hold Option to select); `off` gives them back. zrb asks the terminal for motion only while a button is held, not for every hover. `off` under `ZRB_LLM_UI_LOW_POWER_ENABLED`. | `on` |
+| `ZRB_LLM_UI_SYNCHRONIZED_OUTPUT_ENABLED` | Draw each frame of the full-screen chat in one piece, bracketed in synchronized output (terminal mode 2026), so a terminal showing zrb beside another busy program (Claude Code in the next pane, say) does not show half-drawn frames. A terminal that does not know the mode ignores it; turn it `off` only if yours misbehaves. | `on` |
 
 ## Size & Limit Configuration
 
