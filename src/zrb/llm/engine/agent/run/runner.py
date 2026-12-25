@@ -1,8 +1,8 @@
 """LLM agent run loop: drives `pydantic_ai.Agent`, sanitizes history, retries.
 
 `run_agent()` binds the run's `ContextVar`s (defined in `zrb.llm.contracts.shared.agent_state`)
-on entry and resets them on exit. History sanitization and the OpenAI patch
-are explained in docs/technical-specs/llm-history-sanitization.md.
+on entry and resets them on exit. History sanitization is explained in
+docs/technical-specs/llm-history-sanitization.md.
 """
 
 from __future__ import annotations
@@ -66,10 +66,6 @@ from zrb.llm.engine.agent.run.hook_result_extractor import (
     extract_block_decision,
     extract_continue_decision,
 )
-from zrb.llm.engine.agent.run.openai_patch import (
-    needs_openai_patch,
-    patch_openai_model_response_serialization,
-)
 from zrb.llm.engine.agent.run.preparation import (
     _apply_multimodal_fallback,
     _has_leading_system_context,
@@ -106,10 +102,6 @@ if TYPE_CHECKING:
     # What a run hands back: the model's output (typed by the agent's own
     # `output_type`, so unknowable here) and the history it produced.
     AgentRunOutput = tuple[Any, History]
-
-# The OpenAI serialization patch is global and idempotent: apply it once per process,
-# on the first run whose model may serialize through the OpenAI chat model.
-_openai_patched = False
 
 _HOOK_BADGE_KEY_PREFIX = "hook:"
 
@@ -154,7 +146,6 @@ async def run_agent(
     whether another run is bound. `stream_observers` see every streamed event
     after the event handler; sub-agent runs do not inherit them.
     """
-    _ensure_openai_patched(agent)
     env = _resolve_run_environment(
         ui,
         tool_confirmation,
@@ -233,13 +224,6 @@ async def run_agent(
         )
     finally:
         stack.close()
-
-
-def _ensure_openai_patched(agent: "Agent[None, Any]") -> None:
-    global _openai_patched
-    if not _openai_patched and needs_openai_patch(agent.model):
-        patch_openai_model_response_serialization()
-        _openai_patched = True
 
 
 def _resolve_run_environment(

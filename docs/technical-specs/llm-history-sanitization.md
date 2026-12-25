@@ -12,7 +12,7 @@ pydantic-ai sends the full conversation history to the provider every turn, and 
 - [Known Affected Providers](#known-affected-providers)
 - [The Orphaned Tool Pair Problem](#the-orphaned-tool-pair-problem)
 - [The Sanitization Layer](#the-sanitization-layer)
-- [The OpenAI Serializer Patch](#the-openai-serializer-patch)
+- [Historical Note: the Retired OpenAI Serializer Patch](#historical-note-the-retired-openai-serializer-patch)
 - [The strip_thinking_parts Retry](#the-strip_thinking_parts-retry)
 - [The Generic Opaque-400 Fallback](#the-generic-opaque-400-fallback)
 - [The Deferred-Results-After-Summarization Recovery](#the-deferred-results-after-summarization-recovery)
@@ -52,7 +52,7 @@ Missing reasoning_content field
 
 | Provider / Model | Symptom | Root Cause |
 |---|---|---|
-| DeepSeek V3.2+, V4 | `"content or tool_calls must be set"` | Rejects `content: null` in echoed history |
+| DeepSeek V3.2+, V4 | `"content or tool_calls must be set"` | Rejected an assistant message with neither text nor tool calls; fixed upstream (pydantic-ai sends no such message); checked live 2026-12-25 |
 | DeepSeek R1 (pre pydantic-ai 1.90) | `"Missing reasoning_content field"` | `reasoning_content` dropped from echo |
 | AWS Bedrock custom models (`zai.glm-5`, etc.) | `ValidationException` (empty message) | Strict message-structure validation; exact rule not disclosed by provider |
 | Ollama (some models) | HTTP 400 with tool/function error | References non-existent tool name in response |
@@ -78,7 +78,7 @@ The steps run in a fixed order held in the `_SANITIZE_STEPS` tuple (`history_uti
 
 | Step | Function | What it fixes |
 |------|----------|---------------|
-| 1 | `filter_nil_content` | `None`/`""` content in any part type (replaced with `"(empty)"`, or `"null"` for `ToolReturnPart`); injects `TextPart("(tool call)")` only in a `ModelResponse` with **neither** text **nor** tool calls. A tool-call-only response is left text-less (every provider accepts it; `openai_patch` omits the `content` field) — a placeholder there leaks `"(tool call)"` into history, which weaker models echo back as literal output. |
+| 1 | `filter_nil_content` | `None`/`""` content in any part type (replaced with `"(empty)"`, or `"null"` for `ToolReturnPart`); injects `TextPart("(tool call)")` only in a `ModelResponse` with **neither** text **nor** tool calls. A tool-call-only response is left text-less (every provider accepts it) — a placeholder there leaks `"(tool call)"` into history, which weaker models echo back as literal output. |
 | 2 | `sanitize_orphaned_tool_calls` | Removes unmatched `ToolCallPart`/`ToolReturnPart` pairs; patches text-less messages left behind |
 | 3 | `ensure_alternating_roles` | Merges consecutive same-role messages by concatenating their `parts` lists (prevents back-to-back assistant or user messages) |
 
@@ -98,24 +98,19 @@ cursor.begin_round(
 
 Before and after the pipeline, `_detect_problems()` logs invariant violations at DEBUG: nil content, text-less `ModelResponse`s, consecutive same-role messages, and orphaned tool pairs. It costs nothing in production and helps trace provider 400s. A problem still present *after* the pipeline means the step order (or a step's contract) is wrong.
 
-## The OpenAI Serializer Patch
+## Historical Note: the Retired OpenAI Serializer Patch
 
-`filter_nil_content` fixes the problem at the `ModelMessage` level; `openai_patch.py` adds a complementary serialization-level fix by monkey-patching `OpenAIChatModel._MapModelResponseContext._into_message_param`. Upstream sets `content = None` whenever there is no text, which serializes to `"content": null`:
+Earlier versions monkey-patched pydantic-ai's private `OpenAIChatModel._MapModelResponseContext._into_message_param` to omit `content: null` beside `tool_calls`, because DeepSeek V3.2+/V4 answered `"content or tool_calls must be set"`. The patch was removed once a live check showed it no longer matters. The error comes from an assistant message with *neither* text nor tool calls, and pydantic-ai 2.84 already returns `None` (no message) for that case. `filter_nil_content` stays as the object-level safeguard.
 
-```python
-# pydantic-ai 2.84.0 (thinking-field handling elided)
-if not self.texts and not self.tool_calls:
-    return None                       # nothing to send: emit no message at all
-...
-if self.texts:
-    message_param['content'] = '\n\n'.join(self.texts)
-else:
-    message_param['content'] = None   # sent as "content": null
-```
+Checked live on 2026-12-25 against pydantic-ai 2.84's serialization, for an assistant message carrying `tool_calls`:
 
-The patch drops the `else`, so `content` is omitted when tool calls are present — valid per the OpenAI spec and accepted by all known providers. The first-line empty-response guard is upstream's, reproduced verbatim; returning a message there would be the same 400 in a different disguise.
+| Provider / model | `content: null` | `content` omitted | `content: ""` |
+|---|---|---|---|
+| DeepSeek API, `deepseek-chat` | 200 | 200 | 200 |
+| DeepSeek API, `deepseek-reasoner` (with `reasoning_content`) | 200 | 200 | 200 |
+| Ollama Cloud, `deepseek-v4.1-flash:cloud` | 200 | 200 | 200 |
 
-No model profile flag disables the null, so the patch is still required as of 2.84.0. Upstream documents `_into_message_param` as an override hook, which makes the patch supportable even though its class is private. It is applied once per process (`run_agent()` in `runner.py` calls `patch_openai_model_response_serialization()` on its first call); if pydantic-ai renames the target, the miss is logged at WARNING and `filter_nil_content` remains the fallback.
+If a provider starts rejecting `content: null` again, prefer a model profile or a subclass of the model over re-patching a private class.
 
 ## The `strip_thinking_parts` Retry
 
@@ -161,17 +156,17 @@ On a hit, `_retry_empty_completion` regenerates the turn: `history_without_trail
 
 Each layer works around a *provider* bug, not a pydantic-ai one, so upgrades rarely retire any. Re-audit on a minor bump anyway: a dead layer keeps rewriting history for no reason.
 
-Audited against **2.61.0**, re-checked against **2.65.0**, and again against **2.77.0** (the version `pyproject.toml` pins); every layer is still load-bearing:
+Audited against **2.61.0**, re-checked against **2.65.0**, and again against **2.84.0** (the version `pyproject.toml` pins). Every layer but the OpenAI serializer patch is still load-bearing:
 
 | Layer | Verdict |
 |---|---|
 | `filter_nil_content` | Keep. Object-level guard against `None`/`""` content; nothing upstream normalizes this. |
-| `openai_patch` | Keep. `_into_message_param` still writes `content = None` beside `tool_calls`, and no profile flag disables it. |
+| OpenAI serializer patch | Retired (2.84.0). DeepSeek and Ollama Cloud accept `content: null` beside `tool_calls`; see the historical note above. |
 | `sanitize_orphaned_tool_calls` | Keep. The orphans come from *zrb's* own cuts (compaction, the emergency prune to fit the window), so no upstream change can remove them. |
 | `ensure_alternating_roles` | Keep. Same origin as above. |
 | `strip_thinking_parts` retry | Keep. Error-triggered and free when it does not fire; the providers that reject echoed thinking still exist. |
 | Opaque-400 text-only fallback | Keep. Deliberately provider-agnostic; upstream classifies transport errors, not provider quirks. |
-| Deferred-mismatch recovery | Keep, and re-check the strings. It matches on `UserError` text raised by `_agent_graph`; both phrases are unchanged in 2.77.0. |
+| Deferred-mismatch recovery | Keep, and re-check the strings. It matches on `UserError` text raised by `_agent_graph`; both phrases are unchanged in 2.84.0. |
 | Empty-completion guard | Keep. Guards a *successful* stream with no content — not an error path upstream ever sees. |
 
 Two upstream changes were adopted: `ModelHTTPError` now carries `headers` and a parsed `retry_after`, which `get_retry_wait` reads before falling back to exponential backoff, and `known_model_names()` replaces unwrapping `KnownModelName.__value__` for `/model` completion.
@@ -183,7 +178,6 @@ Two upstream changes were adopted: `ModelHTTPError` now carries `headers` and a 
 | `src/zrb/llm/engine/agent/run/history_utils.py` | `sanitize_history()`, `_SANITIZE_STEPS`, `filter_nil_content()`, `strip_thinking_parts()`, `strip_to_text_only()`, `is_empty_completion()`, `history_without_trailing_response()`, `TurnPruneFloor` |
 | `src/zrb/llm/engine/agent/run/turn_cursor.py` | `TurnCursor` — the loop state `_execution_loop` threads across rounds; `carry_forward()` and `commit_round()` are the two invariants ADR-0040 depends on |
 | `src/zrb/llm/contracts/shared/message.py` | `sanitize_orphaned_tool_calls()`, `ensure_alternating_roles()`, `validate_tool_pair_integrity()` |
-| `src/zrb/llm/engine/agent/run/openai_patch.py` | Monkey-patch for `content: null` serialization |
 | `src/zrb/llm/engine/agent/run/error_classifier.py` | `is_missing_reasoning_content_error()`, `is_invalid_tool_call_error()` |
 | `src/zrb/llm/engine/agent/run/retry_loop.py` | Retry decisions including `strip_thinking_parts`, the opaque-400 fallback, and the deferred-mismatch recovery (`deferred_mismatch_retry_done` / `clear_results`) |
 | `src/zrb/llm/engine/agent/run/execution.py` | `_execution_loop`: never reapplies history processors mid-deferral |

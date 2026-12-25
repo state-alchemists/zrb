@@ -192,7 +192,6 @@ Control returns up through `LLMChatTask._exec_action` → `run_task_async` → `
 | Agent factory | `src/zrb/llm/engine/agent/common.py` |
 | Run loop | `src/zrb/llm/engine/agent/run/runner.py` (`run_agent`), `src/zrb/llm/engine/agent/run/execution.py` (`_execution_loop`) |
 | History sanitization | `src/zrb/llm/engine/agent/run/history_utils.py`, `src/zrb/llm/contracts/shared/message.py` |
-| OpenAI serializer patch | `src/zrb/llm/engine/agent/run/openai_patch.py` |
 | Retry / error classification | `src/zrb/llm/engine/agent/run/{retry_loop,error_classifier}.py` |
 | Compression / summarisation | `src/zrb/llm/engine/summarizer/history_summarizer/summary_processor.py`, `src/zrb/llm/engine/summarizer/history_summarizer/summary_flow.py` |
 | Default TUI | `src/zrb/llm/presentation/ui/default/ui.py` (composes `base/ui.py` + 9 parts: lifecycle, output, confirmation, selection, message editing, agent picker, side question, keybindings, previous message history) |

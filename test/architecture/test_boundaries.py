@@ -28,12 +28,11 @@
    reusable is the reason it's `Mixin`, not `Config<Thing>`.
 
 Verified clean against the whole tree before being turned into a test: rule 1
-trips on exactly 3 legitimate patterns (`super()` delegation, the singleton
-`__new__` pattern that stashes state directly on `cls`, and one third-party
-monkeypatch in `llm/engine/agent/run/openai_patch.py`), each handled below instead of
-suppressed by a growing per-file allowlist. If a genuinely new exception shows
-up, extend `_PrivateAccessVisitor` or `MONKEYPATCH_EXCEPTIONS` — don't widen
-the private-name check itself, that's the whole point of the rule.
+trips on exactly 2 legitimate patterns (`super()` delegation and the singleton
+`__new__` pattern that stashes state directly on `cls`), each handled below
+instead of suppressed by a per-file allowlist. If a genuinely new exception
+shows up, extend `_PrivateAccessVisitor` — don't widen the private-name check
+itself, that's the whole point of the rule.
 """
 
 import ast
@@ -42,12 +41,6 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).parents[2]
 SRC = REPO_ROOT / "src" / "zrb"
-
-# One-off, by-name exceptions to rule 1 — see the module docstring. Keep this
-# short; if it grows, the visitor's pattern-matching is the better fix.
-MONKEYPATCH_EXCEPTIONS = {
-    "src/zrb/llm/engine/agent/run/openai_patch.py",
-}
 
 # Directories that ARE the presentation layer, exempt from rule 2.
 FRAMEWORK_EXEMPT_DIRS = ("llm/presentation/ui", "llm/app", "runner", "input")
@@ -161,8 +154,6 @@ def test_no_part_reaches_another_objects_private_state():
     offenders = {}
     for path in _iter_py_files():
         rel = path.relative_to(REPO_ROOT).as_posix()
-        if rel in MONKEYPATCH_EXCEPTIONS:
-            continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         violations = _private_cross_accesses(tree)
         if violations:

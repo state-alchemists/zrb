@@ -4,12 +4,10 @@ Counts `test/` expressions reaching a private attribute through a name other
 than `self` — a class reading its own state is not a coupling problem, and
 `test_boundaries.py` covers that rule for production code with an AST visitor.
 This regex is coarser: it cannot tell a foreign object from a helper class
-defined in the same test, which is why the baseline is 5 rather than 0.
+defined in the same test, which is why the baseline is 2 rather than 0.
 
-Those 5 are `test_openai_patch.py` naming pydantic-ai internals three times
-(the module exists to monkey-patch exactly those), `test_format.py` touching
-`_value` on its own locally-defined Holder, and `test_boundaries.py`'s
-docstring spelling the pattern in prose. Prose here must say "a name other
+Those 2 are `test_format.py` touching `_value` on its own locally-defined
+Holder, and `test_boundaries.py`'s docstring spelling the pattern in prose. Prose here must say "a name other
 than self" rather than spell a dotted example, or it inflates its own count.
 """
 
@@ -21,7 +19,7 @@ TEST_ROOT = REPO_ROOT / "test"
 
 # Tighten as more accessors replace private reaches — see the module
 # docstring for what the current baseline covers.
-LIMIT = 5
+LIMIT = 2
 _PRIVATE_ACCESS_PATTERN = re.compile(r"\b\w+\._[a-zA-Z]\w*")
 
 
