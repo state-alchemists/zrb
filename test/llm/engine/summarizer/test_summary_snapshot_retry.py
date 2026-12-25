@@ -20,6 +20,7 @@ from pydantic_ai.messages import (
 )
 
 from zrb.llm.contracts.config.limiter import LLMLimiter
+from zrb.llm.contracts.util.synthetic_part import KIND_SUMMARY, create_synthetic_request
 from zrb.llm.engine.summarizer import summarize_history
 
 JOURNAL_PATCH = "zrb.llm.engine.summarizer.history_summarizer.summary_fitting.render_carried_context"
@@ -179,13 +180,10 @@ async def test_a_compaction_with_nothing_to_archive_points_nowhere():
     """Every summarized message was a prior summary, which the archive does not
     repeat: there is no file to point at, and no failure to report."""
     prior = [
-        ModelRequest(
-            parts=[
-                UserPromptPart(
-                    content="# SYSTEM: Automated Context Restoration\nold\n"
-                    "<!-- end of automated summary -->"
-                )
-            ]
+        create_synthetic_request(
+            "# SYSTEM: Automated Context Restoration\nold\n"
+            "<!-- end of automated summary -->",
+            KIND_SUMMARY,
         )
         for _ in range(3)
     ]

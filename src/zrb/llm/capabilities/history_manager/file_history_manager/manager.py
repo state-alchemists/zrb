@@ -32,6 +32,10 @@ from zrb.llm.capabilities.history_manager.file_history_manager.storage import (
 )
 from zrb.llm.capabilities.history_manager.message_repair import sanitize_history
 from zrb.llm.contracts.util.subagent_session_naming import subagent_history_directories
+from zrb.llm.contracts.util.synthetic_part import (
+    adopt_legacy_provenance,
+    stamp_serialized_provenance,
+)
 from zrb.util.match import fuzzy_match
 from zrb.util.owner_only import makedirs_owner_only, tighten_once
 
@@ -364,7 +368,7 @@ def _dump_sanitized(messages: "list[ModelMessage]") -> list:
             "ignore", message="Pydantic serializer warnings", category=UserWarning
         )
         raw = ModelMessagesTypeAdapter.dump_python(messages, mode="json")
-    filtered_data = sanitize_history(raw)
+    filtered_data = stamp_serialized_provenance(sanitize_history(raw))
     ModelMessagesTypeAdapter.validate_python(filtered_data)
     return filtered_data
 
@@ -403,4 +407,4 @@ def _read_history_file(file_path: str) -> "list[ModelMessage] | None":
     if not content.strip():
         return None
     data = sanitize_history(json.loads(content))
-    return ModelMessagesTypeAdapter.validate_python(data)
+    return adopt_legacy_provenance(ModelMessagesTypeAdapter.validate_python(data))

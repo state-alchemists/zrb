@@ -20,6 +20,7 @@ from pydantic_ai.messages import (
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.config.limiter import LLMLimiter
+from zrb.llm.contracts.util.synthetic_part import KIND_SUMMARY, create_synthetic_request
 from zrb.llm.engine.summarizer.verbatim_archive import (
     archive_verbatim_history,
     verbatim_archive_path,
@@ -181,13 +182,10 @@ async def test_a_section_counts_the_messages_it_archived(tmp_path, monkeypatch):
     """The token figure describes the same list as the message count: a prior
     summary is dropped before the write, so it must not be counted either."""
     monkeypatch.setattr(CFG, "LLM_HISTORY_DIR", str(tmp_path), raising=False)
-    prior_summary = ModelRequest(
-        parts=[
-            UserPromptPart(
-                content="# SYSTEM: Automated Context Restoration\nold summary\n"
-                "<!-- end of automated summary -->"
-            )
-        ]
+    prior_summary = create_synthetic_request(
+        "# SYSTEM: Automated Context Restoration\nold summary\n"
+        "<!-- end of automated summary -->",
+        KIND_SUMMARY,
     )
     messages = [
         prior_summary,

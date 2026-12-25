@@ -51,13 +51,13 @@ def test_the_reattached_turn_is_recognised_as_compactions_own():
     message = create_reattach_message(_request(_block("core-coding")), [], llm_limiter)
 
     assert message is not None
-    assert is_reattach_part(message.parts[0])
+    assert is_reattach_part(message.parts[0], message)
 
 
 def test_the_heading_alone_is_not_compactions_own():
     typed = UserPromptPart(content=f"# {reattach.REATTACH_HEADER}\n\nmy own notes")
 
-    assert not is_reattach_part(typed)
+    assert not is_reattach_part(typed, ModelRequest(parts=[typed]))
 
 
 def test_nothing_to_reattach_returns_none():

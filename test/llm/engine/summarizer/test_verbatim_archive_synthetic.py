@@ -12,6 +12,12 @@ import pytest
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 
 from zrb.config.config import CFG
+from zrb.llm.contracts.util.synthetic_part import (
+    KIND_SUMMARY,
+    KIND_VERBATIM_TAIL,
+    create_synthetic_request,
+    merge_message_parts,
+)
 from zrb.llm.engine.summarizer.verbatim_archive import verbatim_archive_path
 
 SUMMARY_HEADER = "SYSTEM: Automated Context Restoration"
@@ -53,13 +59,9 @@ async def _compact(messages, session: str):
 async def test_prior_summaries_are_not_archived_as_verbatim_text(tmp_path, monkeypatch):
     """A summary is a derived retelling: archiving it would bury the real text."""
     monkeypatch.setattr(CFG, "LLM_HISTORY_DIR", str(tmp_path), raising=False)
-    summary = ModelRequest(
-        parts=[
-            UserPromptPart(
-                content=f"# {SUMMARY_HEADER}\nold summary\n"
-                "<!-- end of automated summary -->"
-            )
-        ]
+    summary = create_synthetic_request(
+        f"# {SUMMARY_HEADER}\nold summary\n<!-- end of automated summary -->",
+        KIND_SUMMARY,
     )
 
     await _compact([summary, *_conversation()], "s")
@@ -81,13 +83,12 @@ async def test_a_previous_compactions_rendered_tail_is_not_archived(
     """
     monkeypatch.setattr(CFG, "LLM_HISTORY_DIR", str(tmp_path), raising=False)
     stale = "PREVIOUS-TAIL-MARKER " * 50
-    previous = ModelRequest(
-        parts=[
-            UserPromptPart(
-                content=f"# {SUMMARY_HEADER}\nold\n<!-- end of automated summary -->"
-            ),
-            UserPromptPart(content=f"# {TAIL_HEADER}\n{stale}"),
-        ]
+    previous = merge_message_parts(
+        create_synthetic_request(
+            f"# {SUMMARY_HEADER}\nold\n<!-- end of automated summary -->",
+            KIND_SUMMARY,
+        ),
+        create_synthetic_request(f"# {TAIL_HEADER}\n{stale}", KIND_VERBATIM_TAIL),
     )
 
     await _compact([previous, *_conversation()], "tail")

@@ -248,3 +248,33 @@ async def test_the_skill_turn_a_compaction_wrote_is_not_carried_as_the_opening()
             if not str(p.content).startswith(("# SYSTEM", "# Recent", "# Skills"))
         ]
         assert genuine == [OPENING]
+
+
+@pytest.mark.asyncio
+async def test_a_first_prompt_that_pastes_a_whole_summary_stays_the_opening():
+    """The summary's heading and end marker are text a user can paste too, and a
+    history this version wrote never reads parts by their text."""
+    pasted = (
+        "# SYSTEM: Automated Context Restoration\nmy notes\n"
+        "<!-- end of automated summary -->"
+    )
+    history = [
+        ModelRequest(parts=[UserPromptPart(content=pasted)]),
+        ModelResponse(parts=[TextPart(content="on it")]),
+        *_turn("t0"),
+        *_turn("t1"),
+    ]
+
+    snapshots = []
+    for index in range(3):
+        history = await _compress(history)
+        snapshots.append(history)
+        history = ensure_alternating_roles(
+            [*history, *_turn(f"t{index + 2}"), *_turn(f"u{index}")]
+        )
+
+    for compacted in snapshots:
+        texts = [str(p.content) for p in _user_prompts(compacted[0])]
+        assert texts.count(pasted) == 1
+        # Beside it, and only once, the compaction's own summary.
+        assert sum(t.startswith("# SYSTEM") for t in texts) == 2

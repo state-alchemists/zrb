@@ -15,9 +15,13 @@ from zrb.llm.contracts.shared.message import (
 from zrb.llm.contracts.shared.message_text import render_verbatim_messages
 from zrb.llm.contracts.util.history_text import format_multimodal_item
 from zrb.llm.contracts.util.synthetic_part import (
+    KIND_SUMMARY,
+    KIND_VERBATIM_TAIL,
     VERBATIM_TAIL_HEADER,
+    create_synthetic_request,
     is_reattach_part,
     is_synthetic_user_part,
+    replace_message_parts,
 )
 from zrb.llm.engine.summarizer.verbatim_archive import (
     conversation_key,
@@ -31,8 +35,7 @@ if TYPE_CHECKING:
 else:
     ModelMessage = Any
 
-# The header the leaf matches a rendered tail by; named here for the tail this
-# module writes.
+# The heading of the rendered tail this module writes.
 _VERBATIM_TAIL_HEADER = VERBATIM_TAIL_HEADER
 
 
@@ -107,10 +110,7 @@ def create_summary_model_request(summary_content: str) -> "ModelMessage":
     `render_summary_content`, which measures it against the cap as well;
     rebuilding it here would count it twice and change the text the cap approved.
     """
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.contracts.types import ModelRequest, UserPromptPart
-
-    return ModelRequest(parts=[UserPromptPart(content=summary_content)])
+    return create_synthetic_request(summary_content, KIND_SUMMARY)
 
 
 def create_verbatim_tail_model_request(text: str) -> "ModelMessage":
@@ -120,13 +120,8 @@ def create_verbatim_tail_model_request(text: str) -> "ModelMessage":
     budget (`LLM_HISTORY_TAIL_BUDGET_RATIO` of the trigger threshold) by the
     split, not by a cap on the rendered text.
     """
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.contracts.types import ModelRequest, UserPromptPart
-
-    return ModelRequest(
-        parts=[
-            UserPromptPart(content=create_markdown_section(_VERBATIM_TAIL_HEADER, text))
-        ]
+    return create_synthetic_request(
+        create_markdown_section(_VERBATIM_TAIL_HEADER, text), KIND_VERBATIM_TAIL
     )
 
 
@@ -237,7 +232,7 @@ def _find_opening(
             if (
                 isinstance(part, UserPromptPart)
                 and not is_synthetic_user_part(part, msg)
-                and not is_reattach_part(part)
+                and not is_reattach_part(part, msg)
             ):
                 return msg, part
     return None
@@ -266,7 +261,7 @@ def _opening_turn(msg: "ModelRequest", part: "UserPromptPart") -> "ModelRequest"
     screenshot costs the same tokens in every later request, and its words are
     what the goal is.
     """
-    return replace(msg, parts=[_without_attachments(part)])
+    return replace_message_parts(msg, [_without_attachments(part)])
 
 
 def _without_attachments(part: "UserPromptPart") -> "UserPromptPart":
@@ -313,4 +308,4 @@ def _remove_synthetic_parts(msg: "ModelMessage") -> "ModelMessage":
     parts = [part for part in msg.parts if not is_synthetic_user_part(part, msg)]
     if len(parts) == len(msg.parts):
         return msg
-    return replace(msg, parts=parts)
+    return replace_message_parts(msg, parts)

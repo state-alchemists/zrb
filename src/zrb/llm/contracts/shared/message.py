@@ -9,6 +9,8 @@ from collections.abc import Callable, Generator
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from zrb.llm.contracts.util.synthetic_part import merge_message_parts
+
 if TYPE_CHECKING:
     from zrb.llm.contracts.types import ModelMessage
 
@@ -39,10 +41,10 @@ def ensure_alternating_roles(messages: list[Any]) -> list[Any]:
             for role in (ModelRequest, ModelResponse)
         )
         if is_same_role:
-            # replace() keeps non-part fields (instructions, run_id, ...) that a
-            # freshly constructed message would silently drop.
-            last_msg = merged[-1]
-            merged[-1] = replace(last_msg, parts=list(last_msg.parts) + list(msg.parts))
+            # Keeps non-part fields (instructions, run_id, ...) that a freshly
+            # constructed message would silently drop, and records which merged
+            # parts compaction wrote (`merge_message_parts`).
+            merged[-1] = merge_message_parts(merged[-1], msg)
         else:
             merged.append(msg)
 
