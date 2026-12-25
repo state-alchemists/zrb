@@ -22,6 +22,12 @@ from pydantic_ai.messages import (
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.config.limiter import LLMLimiter
+from zrb.llm.contracts.util.synthetic_part import (
+    KIND_SUMMARY,
+    KIND_VERBATIM_TAIL,
+    create_synthetic_request,
+    merge_message_parts,
+)
 from zrb.llm.engine.summarizer.history_summarizer import (
     summarize_history,
     summary_fitting,
@@ -165,14 +171,14 @@ async def test_a_previous_compactions_turn_is_not_the_users_opening_message():
     its whole tail forward, right beside the summary that had already replaced
     it."""
     stale = "PREVIOUS-TAIL-MARKER " * 200
-    previous = ModelRequest(
-        parts=[
-            UserPromptPart(
-                content=f"# {SUMMARY_HEADER}\nold summary\n"
-                "<!-- end of automated summary -->\n"
-            ),
-            UserPromptPart(content=f"# {_VERBATIM_TAIL_HEADER}\n{stale}"),
-        ]
+    previous = merge_message_parts(
+        create_synthetic_request(
+            f"# {SUMMARY_HEADER}\nold summary\n<!-- end of automated summary -->\n",
+            KIND_SUMMARY,
+        ),
+        create_synthetic_request(
+            f"# {_VERBATIM_TAIL_HEADER}\n{stale}", KIND_VERBATIM_TAIL
+        ),
     )
 
     new_history = await _compress(_agent(_snapshot("it")), [previous, *_history()])

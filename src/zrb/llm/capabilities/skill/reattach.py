@@ -18,15 +18,17 @@ from typing import TYPE_CHECKING, Any
 from zrb.config.config import CFG
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.shared.message_text import message_content_text
+from zrb.llm.contracts.util.synthetic_part import (
+    KIND_REATTACH,
+    REATTACH_HEADER,
+    create_synthetic_request,
+)
 from zrb.util.markdown import create_markdown_section
 
 if TYPE_CHECKING:
     from zrb.llm.contracts.types import ModelMessage
 else:
     ModelMessage = Any
-
-REATTACH_HEADER = "Skills re-attached after compaction"
-"""Header of the turn that carries the re-attached blocks."""
 
 SKILL_TOKEN_CAP = 5_000
 """Most tokens one re-attached skill may cost."""
@@ -64,10 +66,9 @@ def create_reattach_message(
     )
     if not content.strip():
         return None
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.contracts.types import ModelRequest, UserPromptPart
-
-    return ModelRequest(parts=[UserPromptPart(content=content)])
+    # Registered as its own, so a later compaction knows it by record and not by
+    # its heading, which a user's prompt could open with too.
+    return create_synthetic_request(content, KIND_REATTACH)
 
 
 def _find_blocks(text: str) -> list[tuple[str, str]]:

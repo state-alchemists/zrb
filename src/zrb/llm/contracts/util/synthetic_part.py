@@ -1,10 +1,26 @@
 """The turns a compaction writes, told apart from what a person typed.
 
-A compaction stores its summary and the recent messages it kept as user turns,
-because that is what the model has to be handed. A reader that shows the
-conversation back — the replay, the input box's recall, the plain-text dump —
-has to leave them out, or a resumed session opens on a wall of its own
-transcript.
+A compaction stores its summary, the recent messages it kept and the skills it
+re-attached as user turns, because that is what the model has to be handed. A
+reader that shows the conversation back — the replay, the input box's recall,
+the plain-text dump — and the next compaction, which must find the session's
+first genuine prompt, have to leave them out.
+
+Which parts those are is recorded, not guessed. Whoever writes one registers it
+in the metadata of the `ModelRequest` that holds it (`PROVENANCE_KEY`): a map
+from a digest of the part's text to its kind. pydantic-ai never sends metadata
+to the model, `ModelMessagesTypeAdapter` stores it, and every rebuild of a
+request here keeps it. A digest rather than a position, because parts are merged
+into one request (`ensure_alternating_roles`), dropped, and re-sorted, and a
+position would then name the wrong part. The text a person types is never in the
+map, however much it looks like a summary.
+
+A history saved before this existed has no map, and its synthetic parts are
+only recognisable by their text. `adopt_legacy_provenance` reads that text once,
+when such a file is loaded, and writes the answer into the same map; nothing
+else in the tree sniffs text. Every saved file carries a mark on its first
+request (`stamp_serialized_provenance`), so a history written by this version is
+never read that way, whatever its users pasted.
 
 The rule lives here rather than beside the renderer because it is read as far
 from the summarizer as the summarizer stands from the reader: the replay and
@@ -15,14 +31,34 @@ because `history_formatter` applies it inside the recall extractor, and
 be a cycle between the two units.
 """
 
-from collections.abc import Sequence
+import hashlib
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
-    from zrb.llm.contracts.types import ModelMessage
+    from zrb.llm.contracts.types import ModelMessage, ModelRequest
 else:
     ModelMessage = object
+
+_Message = TypeVar("_Message", bound="ModelMessage")
+
+PROVENANCE_KEY = "zrb_synthetic"
+"""The `ModelRequest.metadata` key holding the request's provenance map.
+
+Present on a request (even empty) means the request was written by a zrb that
+records provenance; the map is `{digest of a part's text: kind}`. Metadata
+written by pydantic-ai lives under its own reserved key and is left alone.
+"""
+
+KIND_SUMMARY = "summary"
+"""The summary block a compaction wrote instead of the history it replaced."""
+
+KIND_VERBATIM_TAIL = "verbatim_tail"
+"""The kept recent messages, rendered to text by a compaction."""
+
+KIND_REATTACH = "reattach"
+"""The skill blocks a compaction re-attached."""
 
 SUMMARY_HEADER = "SYSTEM: Automated Context Restoration"
 """Behind a `#`, the first line of the turn a compaction writes instead of the
@@ -31,10 +67,9 @@ history it replaced."""
 SUMMARY_END_MARKER = "<!-- end of automated summary -->"
 """The last line `render_summary_content` writes into the summary block.
 
-The heading alone is not evidence: a user may type it, and a recall or a
-transcript that dropped their message would lose what they asked. Both the
-heading and this marker have to be there, which is a shape only the renderer
-writes.
+It tells the model where the derived data ends. It is also half of the shape a
+history saved before provenance was recorded is recognised by (see
+`adopt_legacy_provenance`); a current history is never read through it.
 """
 
 VERBATIM_TAIL_HEADER = (
@@ -42,38 +77,59 @@ VERBATIM_TAIL_HEADER = (
 )
 """Behind a `#`, the first line of the turn holding the kept tail as text."""
 
+REATTACH_HEADER = "Skills re-attached after compaction"
+"""Behind a `#`, the first line of the turn carrying the skill blocks a
+compaction re-attached."""
 
-def is_summary_part(part: object) -> bool:
-    """Whether *part* is a summary a compaction wrote: its heading and its end."""
+
+def create_synthetic_request(content: str, kind: str) -> "ModelRequest":
+    """A user turn carrying *content* that zrb wrote, registered as *kind*.
+
+    The one way a compaction creates a part it will later have to recognise.
+    """
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.contracts.types import ModelRequest, UserPromptPart
+
+    return ModelRequest(
+        parts=[UserPromptPart(content=content)],
+        metadata={PROVENANCE_KEY: {_digest(content): kind}},
+    )
+
+
+def synthetic_kind(part: object, message: object) -> str | None:
+    """The kind *message* registered *part* as, or ``None`` for a genuine part."""
+    registered = _provenance(message)
+    if not registered:
+        return None
     text = _prompt_text(part)
-    return text.startswith(f"# {SUMMARY_HEADER}") and SUMMARY_END_MARKER in text
+    return registered.get(_digest(text)) if text else None
+
+
+def is_summary_part(part: object, message: object) -> bool:
+    """Whether *part* is a summary a compaction wrote."""
+    return synthetic_kind(part, message) == KIND_SUMMARY
+
+
+def is_reattach_part(part: object, message: object) -> bool:
+    """Whether *part* is the skill turn a compaction re-attached."""
+    return synthetic_kind(part, message) == KIND_REATTACH
 
 
 def is_verbatim_tail_part(part: object, message: object) -> bool:
-    """Whether *part* is the rendered tail a previous compaction wrote.
-
-    The header alone does not decide it: a user may paste that heading, and
-    dropping their message would lose the request the summary is supposed to
-    carry. Compaction writes the tail into the same turn as its own summary
-    (`ensure_alternating_roles` merges them), so a part counts as synthetic only
-    beside a summary part — a shape a message a user typed does not have. When
-    the evidence is missing the part is treated as the user's, because the cost
-    of that guess is extra text, and the cost of the other is their words gone.
-    """
-    if not _prompt_text(part).startswith(f"# {VERBATIM_TAIL_HEADER}"):
-        return False
-    return any(is_summary_part(other) for other in getattr(message, "parts", ()) or ())
+    """Whether *part* is the rendered tail a compaction wrote."""
+    return synthetic_kind(part, message) == KIND_VERBATIM_TAIL
 
 
 def is_synthetic_user_part(part: object, message: object) -> bool:
-    """Whether compaction wrote *part*: a prior summary, or a prior rendered tail.
+    """Whether compaction wrote *part* as history: a summary, or a rendered tail.
 
     Neither is something the user said. Both are what the model is handed, so
     they belong in the history; a reader that shows the conversation back — the
     replay, the recall of earlier messages — leaves them out, or a resumed
-    session opens on a wall of its own transcript.
+    session opens on a wall of its own transcript. The re-attached skill turn is
+    separate (`is_reattach_part`): it is instructions the user did activate.
     """
-    return is_summary_part(part) or is_verbatim_tail_part(part, message)
+    return synthetic_kind(part, message) in (KIND_SUMMARY, KIND_VERBATIM_TAIL)
 
 
 def without_synthetic_parts(
@@ -95,8 +151,139 @@ def without_synthetic_parts(
         if len(kept) == len(parts):
             result.append(message)
         elif kept:
-            result.append(replace(message, parts=kept))
+            result.append(replace_message_parts(message, kept))
     return result
+
+
+def merge_message_parts(first: _Message, second: "ModelMessage") -> _Message:
+    """*first* with the parts of *second* after its own, and both provenance maps.
+
+    How consecutive same-role messages become one turn. `replace` alone would
+    keep *first*'s metadata, and the parts that came from *second* would turn
+    into genuine ones.
+    """
+    return replace(
+        first,
+        parts=[*first.parts, *second.parts],
+        metadata=_merged_metadata(first, second),
+    )
+
+
+def replace_message_parts(message: _Message, parts: Sequence[object]) -> _Message:
+    """*message* holding *parts*, its provenance map cut to the parts that remain.
+
+    A registered part that is gone must not leave its digest behind: the entry
+    would mark the same text as synthetic if it were ever written again.
+    """
+    registered = _provenance(message)
+    if registered is None:
+        return replace(message, parts=list(parts))
+    present = {_digest(text) for text in map(_prompt_text, parts) if text}
+    kept = {digest: kind for digest, kind in registered.items() if digest in present}
+    return replace(
+        message,
+        parts=list(parts),
+        metadata={**(message.metadata or {}), PROVENANCE_KEY: kept},
+    )
+
+
+def adopt_legacy_provenance(messages: "list[ModelMessage]") -> "list[ModelMessage]":
+    """*messages* as loaded from a file, registering what an older zrb wrote.
+
+    A file written before provenance was recorded has no map, so the synthetic
+    parts in it can only be told by their shape: the summary by its heading and
+    end marker, the rendered tail by its heading beside a summary, the
+    re-attached skills by their heading. This reads that shape once and writes
+    the answer into the map, which is the only place text decides anything.
+
+    A history whose first request already carries a map is returned as it is.
+    Every file this version saves does, and for such a file a part that merely
+    resembles a summary is something a user typed.
+    """
+    first = next((i for i, m in enumerate(messages) if _is_request(m)), None)
+    if first is None or _provenance(messages[first]) is not None:
+        return messages
+    result = list(messages)
+    for index, message in enumerate(messages):
+        if not _is_request(message):
+            continue
+        registered = _legacy_provenance(message)
+        if registered or index == first:
+            result[index] = replace(
+                message,
+                metadata={**(message.metadata or {}), PROVENANCE_KEY: registered},
+            )
+    return result
+
+
+def stamp_serialized_provenance(serialized: "list[object]") -> "list[object]":
+    """*serialized* messages, the first request marked as written by this version.
+
+    The mark is what keeps `adopt_legacy_provenance` from reading a current file
+    as a legacy one: a history that has not been compacted yet has no entries to
+    register, and without the mark a user's pasted text would be taken for them
+    the first time it is reloaded.
+    """
+    for index, message in enumerate(serialized):
+        if not isinstance(message, dict) or message.get("kind") != "request":
+            continue
+        metadata = message.get("metadata") or {}
+        if PROVENANCE_KEY in metadata:
+            break
+        stamped = {**message, "metadata": {**metadata, PROVENANCE_KEY: {}}}
+        return [*serialized[:index], stamped, *serialized[index + 1 :]]
+    return serialized
+
+
+def _legacy_provenance(message: "ModelMessage") -> dict[str, str]:
+    """The digest-to-kind map for the parts of *message* an older zrb wrote."""
+    texts = [text for text in map(_prompt_text, message.parts) if text]
+    summaries = [text for text in texts if _has_summary_shape(text)]
+    registered: dict[str, str] = {}
+    for text in texts:
+        if text in summaries:
+            registered[_digest(text)] = KIND_SUMMARY
+        elif text.startswith(f"# {VERBATIM_TAIL_HEADER}") and summaries:
+            registered[_digest(text)] = KIND_VERBATIM_TAIL
+        elif text.startswith(f"# {REATTACH_HEADER}"):
+            registered[_digest(text)] = KIND_REATTACH
+    return registered
+
+
+def _has_summary_shape(text: str) -> bool:
+    """Whether *text* opens with the summary heading and holds its end marker."""
+    return text.startswith(f"# {SUMMARY_HEADER}") and SUMMARY_END_MARKER in text
+
+
+def _merged_metadata(
+    first: "ModelMessage", second: "ModelMessage"
+) -> "dict[str, object] | None":
+    """*first*'s metadata with the provenance of *second* added to its own."""
+    registered_first = _provenance(first)
+    registered_second = _provenance(second)
+    if registered_first is None and registered_second is None:
+        return getattr(first, "metadata", None)
+    return {
+        **(getattr(first, "metadata", None) or {}),
+        PROVENANCE_KEY: {**(registered_first or {}), **(registered_second or {})},
+    }
+
+
+def _provenance(message: object) -> "dict[str, str] | None":
+    """The provenance map *message* carries, or ``None`` when it has none."""
+    metadata = getattr(message, "metadata", None)
+    if not isinstance(metadata, Mapping):
+        return None
+    registered = metadata.get(PROVENANCE_KEY)
+    return dict(registered) if isinstance(registered, Mapping) else None
+
+
+def _is_request(message: object) -> bool:
+    return getattr(message, "kind", None) == "request"
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
 def _prompt_text(part: object) -> str:

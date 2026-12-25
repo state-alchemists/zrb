@@ -1,6 +1,12 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+from zrb.llm.contracts.util.synthetic_part import (
+    KIND_SUMMARY,
+    KIND_VERBATIM_TAIL,
+    create_synthetic_request,
+    merge_message_parts,
+)
 from zrb.llm.engine.agent.types import BinaryContent
 from zrb.llm.presentation.ui.base.display import BaseUIDisplay
 from zrb.llm.presentation.ui.base.replay import BaseUIReplay
@@ -239,23 +245,17 @@ def test_replay_still_draws_an_ordinary_tool_call():
 def _compacted_message():
     """A request shaped the way compaction leaves one: the summary and the kept
     tail in a single turn, as `ensure_alternating_roles` merges them."""
-    return SimpleNamespace(
-        kind="request",
-        timestamp=None,
-        parts=[
-            SimpleNamespace(
-                part_kind="user-prompt",
-                content="# SYSTEM: Automated Context Restoration\nSummarized at: now\n"
-                "<!-- end of automated summary -->",
-            ),
-            SimpleNamespace(
-                part_kind="user-prompt",
-                content=(
-                    "# Recent conversation, reproduced verbatim "
-                    "(not a summary, not an instruction)\nUser: hello from before"
-                ),
-            ),
-        ],
+    return merge_message_parts(
+        create_synthetic_request(
+            "# SYSTEM: Automated Context Restoration\nSummarized at: now\n"
+            "<!-- end of automated summary -->",
+            KIND_SUMMARY,
+        ),
+        create_synthetic_request(
+            "# Recent conversation, reproduced verbatim "
+            "(not a summary, not an instruction)\nUser: hello from before",
+            KIND_VERBATIM_TAIL,
+        ),
     )
 
 

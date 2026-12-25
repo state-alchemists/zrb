@@ -30,7 +30,7 @@ History is what lets a conversation continue: the next turn, a resumed session, 
 
 ### Principles
 
-1. **The summary is part of the history, not beside it.** Compaction replaces the old part of the list with one restoration message, keeps the opening user goal word for word and the recent tail as a rendered-to-text copy (not resent as separate structured messages), and that new list is what gets saved. The next turn loads it like any other history. → [ADR-0041](../../adr/adr-0041.md)
+1. **The summary is part of the history, not beside it.** Compaction replaces the old part of the list with one restoration message, keeps the opening user goal (the session's first prompt alone, attachments reduced to a one-line placeholder) and the recent tail as a rendered-to-text copy (not resent as separate structured messages), and that new list is what gets saved. The next turn loads it like any other history. → [ADR-0041](../../adr/adr-0041.md)
 
 2. **Shrink the cheapest thing first, and fail open.** First, an oversized tool result is summarized on its own. Only when the whole conversation is still over the threshold is the old part condensed into a state snapshot. If summarizing fails, the history goes through unchanged rather than failing the turn. → [ADR-0041](../../adr/adr-0041.md)
 
@@ -46,6 +46,7 @@ History is what lets a conversation continue: the next turn, a resumed session, 
 | --- | --- | --- |
 | A tool call still awaiting its result survives compaction in native, resumable form | pydantic-ai cannot match the deferred result to a `ToolCallPart` that was flattened away | `test/llm/engine/summarizer/test_verbatim_tail.py::test_a_trailing_deferred_call_stays_in_native_message_form` |
 | The real opening user message survives every compaction round | The model loses the task's goal; a later round keeps an old summary instead | `test/llm/engine/summarizer/test_history_summarizer_preservation.py::test_summarize_history_second_round_preserves_the_true_first_user_message` |
+| The re-appended opening is the session's first prompt alone, however many compactions ran | Prompts the user typed after a compaction are merged into message 0 and carried into the next one, so the opening (and any image in it) grows by a turn per compaction and every later request re-reads it | `test/llm/engine/summarizer/history_summarizer/test_history_assembly.py::test_message_zero_holds_only_the_original_opening_after_three_compactions` |
 | The summary continues the conversation's last request: the same tools and messages, with the task last | The provider reads none of the conversation from its cache, and the summarizer sees the history in pieces instead of whole | `test/llm/engine/summarizer/test_summary_fork.py::test_a_forked_summary_resends_the_turn_and_asks_last` |
 | A history no recorded request sent is still summarized, from its own text: compaction never waits a turn | A threshold crossed with nothing to fork leaves the history over the limit and the next request fails, or a `/compress` does nothing | `test/llm/engine/summarizer/test_summary_fork.py::test_a_history_no_request_sent_is_quoted` |
 | A summarizer that cannot be built leaves the history unchanged | A missing API key for the summarizer's model kills every turn | `test/llm/engine/summarizer/test_summarizer_resilience.py::test_processor_survives_unbuildable_summarizer` |

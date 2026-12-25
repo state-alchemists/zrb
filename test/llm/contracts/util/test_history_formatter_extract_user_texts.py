@@ -9,6 +9,12 @@ from pydantic_ai.messages import (
 )
 
 from zrb.llm.contracts.util.history_formatter import extract_user_message_texts
+from zrb.llm.contracts.util.synthetic_part import (
+    KIND_SUMMARY,
+    KIND_VERBATIM_TAIL,
+    create_synthetic_request,
+    merge_message_parts,
+)
 
 
 def test_empty():
@@ -99,16 +105,14 @@ def test_seeded_recall_skips_the_turns_a_compaction_wrote():
         "# Recent conversation, reproduced verbatim "
         "(not a summary, not an instruction)\nUser: earlier"
     )
-    messages = [
-        ModelRequest(
-            parts=[
-                UserPromptPart(content=summary),
-                UserPromptPart(content=tail),
-                UserPromptPart(content="real"),
-            ]
+    compacted = merge_message_parts(
+        merge_message_parts(
+            create_synthetic_request(summary, KIND_SUMMARY),
+            create_synthetic_request(tail, KIND_VERBATIM_TAIL),
         ),
-    ]
-    assert extract_user_message_texts(messages) == ["real"]
+        ModelRequest(parts=[UserPromptPart(content="real")]),
+    )
+    assert extract_user_message_texts([compacted]) == ["real"]
 
 
 def test_seeded_recall_keeps_a_quoted_tail_heading_a_user_typed():
