@@ -14,6 +14,7 @@ from zrb.attr.tpl import Tpl
 from zrb.llm.capabilities.history_manager.file_history_manager import (
     default_history_manager,
 )
+from zrb.llm.orchestration.task.chat.conversation_wiring import get_conversation_wiring
 
 if TYPE_CHECKING:
     from zrb.llm.capabilities.history_manager.any_history_manager import (
@@ -24,7 +25,10 @@ if TYPE_CHECKING:
 
 
 def resolve_history_manager(task: "LLMChatTask") -> "AnyHistoryManager":
-    """The task's manager, or the default file-backed store."""
+    """The running conversation's manager, else the task's, else the default store."""
+    wiring = get_conversation_wiring()
+    if wiring is not None:
+        return wiring.history_manager
     manager = task.history_manager
     return default_history_manager() if manager is None else manager
 

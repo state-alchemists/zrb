@@ -5,6 +5,7 @@ import pytest
 
 from zrb.llm.contracts.shared.ambient_state import get_input_provenance
 from zrb.llm.contracts.shared.input_source import WEB_INPUT
+from zrb.llm.orchestration.task.chat.conversation_wiring import get_conversation_wiring
 from zrb.runner.chat.chat_session_manager import ChatSession
 from zrb.runner.chat.chat_session_runner import run_chat_session
 
@@ -68,9 +69,40 @@ async def test_run_chat_session_success(mock_deps):
     except asyncio.CancelledError:
         pass
 
-    # Verify cleanup occurred (using public properties)
+    # The shared task's own wiring is never touched.
     assert llm_chat_task.ui_factories == ["orig_ui"]
     assert llm_chat_task.include_default_ui is True
+
+
+@pytest.mark.asyncio
+async def test_a_message_runs_through_its_conversations_wiring(mock_deps):
+    """The run sees this conversation's wiring; the shared task is left as it was."""
+    session, llm_chat_task, session_manager = mock_deps
+    seen = []
+
+    async def run(session=None):
+        seen.append(get_conversation_wiring())
+
+    llm_chat_task.async_run = AsyncMock(side_effect=run)
+    session.input_queue.put_nowait({"message": "hello", "attachments": []})
+    task = asyncio.create_task(
+        run_chat_session(session, llm_chat_task, session_manager)
+    )
+    await _wait_for(lambda: seen)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    [wiring] = seen
+    assert wiring.history_manager == "new_hm"
+    assert wiring.approval_channels == (session.approval_channel,)
+    assert wiring.hook_manager is session.hook_manager
+    assert len(wiring.ui_factories) == 1
+    # Bound for the run only, and nothing was swapped onto the shared task.
+    assert get_conversation_wiring() is None
+    assert llm_chat_task.ui_factories == ["orig_ui"]
+    assert llm_chat_task.approval_channels == ["orig_ch"]
+    assert llm_chat_task.history_manager == "orig_hm"
 
 
 @pytest.mark.asyncio
@@ -249,10 +281,10 @@ async def test_run_chat_session_input_timeout_loop(mock_deps):
 
 
 @pytest.mark.asyncio
-async def test_cancel_mid_run_cancels_inflight_llm_task_and_restores_config(
+async def test_cancel_mid_run_cancels_inflight_llm_task_and_leaves_the_task_untouched(
     mock_deps,
 ):
-    """Cancellation reaps the LLM run and restores session state."""
+    """Cancellation reaps the LLM run and leaves the shared task as it was."""
     session, llm_chat_task, session_manager = mock_deps
 
     started = asyncio.Event()
@@ -275,7 +307,7 @@ async def test_cancel_mid_run_cancels_inflight_llm_task_and_restores_config(
         await task
 
     assert task.cancelled()
-    # Wiring restored despite the cancellation landing mid-run.
+    # The shared task is untouched, cancellation or not.
     assert llm_chat_task.ui_factories == ["orig_ui"]
     assert llm_chat_task.approval_channels == ["orig_ch"]
     session_manager.set_processing.assert_any_call("test-id", False)
@@ -283,7 +315,7 @@ async def test_cancel_mid_run_cancels_inflight_llm_task_and_restores_config(
 
 @pytest.mark.asyncio
 async def test_cancelled_llm_run_resets_processing_and_ends_as_cancellation(mock_deps):
-    """A cancelled LLM run restores state and ends the session."""
+    """A cancelled LLM run resets processing and ends the session."""
     session, llm_chat_task, session_manager = mock_deps
 
     async def run_then_cancel(*args, **kwargs):
@@ -295,7 +327,7 @@ async def test_cancelled_llm_run_resets_processing_and_ends_as_cancellation(mock
     with pytest.raises(asyncio.CancelledError):
         await run_chat_session(session, llm_chat_task, session_manager)
 
-    # Wiring restored despite the cancellation landing mid-run.
+    # The shared task is untouched, cancellation or not.
     assert llm_chat_task.ui_factories == ["orig_ui"]
     assert llm_chat_task.approval_channels == ["orig_ch"]
     assert llm_chat_task.history_manager == "orig_hm"

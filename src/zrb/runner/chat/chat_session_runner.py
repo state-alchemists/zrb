@@ -1,8 +1,10 @@
 """Per-session chat loop: drains the SSE input queue, drives `LLMChatTask`.
 
-All SSE sessions share one `LLMChatTask`. Per message, under
-`ChatSessionManager.task_lock`, the task's UI/approval/history config is
-pointed at this session, the message runs, and the prior config is restored.
+All SSE sessions share one `LLMChatTask`. A message runs with its
+conversation's history store, UI, approval channel and hook manager bound as a
+`ConversationWiring`, which the task's run reads before its own fields, so the
+shared task is never changed and put back per message. Messages still run one
+at a time, under `ChatSessionManager.task_lock` (see `_run_one_message`).
 """
 
 from __future__ import annotations
@@ -10,13 +12,18 @@ from __future__ import annotations
 import asyncio
 import time
 import traceback
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
 from zrb.context.shared_context import SharedContext
 from zrb.llm.contracts.shared.ambient_state import (
     current_chat_session_id,
     input_provenance,
+)
+from zrb.llm.orchestration.task.chat.conversation_wiring import (
+    ConversationWiring,
+    conversation_wiring_scope,
+    create_conversation_hook_manager,
 )
 from zrb.runner.chat.chat_session import ChatSession, QueuedMessage
 from zrb.runner.chat.chat_session_manager import ChatSessionManager
@@ -33,27 +40,9 @@ from zrb.util.exception import exception_summary
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from zrb.llm.capabilities.approval.any_approval_channel import AnyApprovalChannel
-    from zrb.llm.capabilities.history_manager.any_history_manager import (
-        AnyHistoryManager,
-    )
-    from zrb.llm.capabilities.hook.manager import HookManager
     from zrb.llm.orchestration.task.chat.task import LLMChatTask
     from zrb.llm.presentation.ui.any_ui import AnyUI
     from zrb.runner.chat.http_chat import HTTPChatApprovalChannel
-
-
-class TaskConfigSnapshot(TypedDict):
-    """The shared task's mutable wiring, captured so one message cannot leak
-    its session's UI, approvals or history into the next."""
-
-    ui_factories: "list[Callable[..., AnyUI]]"
-    approval_channels: "list[AnyApprovalChannel]"
-    history_manager: "AnyHistoryManager | None"
-    include_default_ui: bool
-    hook_manager: "HookManager | None"
-    active_hook_manager: "HookManager | None"
-    hook_factories: "list[Callable[[HookManager], None]]"
 
 
 async def run_chat_session(
@@ -189,20 +178,20 @@ async def _run_one_message(
     http_ui_factory: "Callable[..., AnyUI]",
     approval_channel: "HTTPChatApprovalChannel",
 ) -> None:
-    """Configure the shared task for this session, run one message, restore it."""
+    """Run one message through the shared task, wired to this conversation."""
+    wiring = _create_conversation_wiring(
+        session, llm_chat_task, session_manager, http_ui_factory, approval_channel
+    )
     llm_task: asyncio.Task | None = None
+    # Nothing on the task is swapped any more, but a run still writes to it (the
+    # prompt manager's model is set per run), so messages stay one at a time.
     async with session_manager.task_lock:
-        saved = _snapshot_task_config(llm_chat_task)
-        _apply_session_config(
-            llm_chat_task,
-            history_manager=session_manager.history_manager,
-            ui_factory=http_ui_factory,
-            approval_channel=approval_channel,
-            hook_manager=session.hook_manager,
-        )
         try:
-            # create_task copies the context, so the run keeps this value.
-            with scoped(current_chat_session_id, session.session_id):
+            # create_task copies the context, so the run keeps both bindings.
+            with (
+                scoped(current_chat_session_id, session.session_id),
+                conversation_wiring_scope(wiring),
+            ):
                 llm_task = asyncio.create_task(
                     _run_llm_message(
                         session_obj,
@@ -219,8 +208,29 @@ async def _run_one_message(
             raise
         finally:
             session.chat_ui = None
-            _adopt_hook_manager(session, llm_chat_task)
-            _apply_task_config(llm_chat_task, saved)
+
+
+def _create_conversation_wiring(
+    session: ChatSession,
+    llm_chat_task: "LLMChatTask",
+    session_manager: ChatSessionManager,
+    http_ui_factory: "Callable[..., AnyUI]",
+    approval_channel: "HTTPChatApprovalChannel",
+) -> ConversationWiring:
+    """What this conversation's message runs through.
+
+    The hook manager is the conversation's own, made with its first message and
+    kept across the rest, so a hook's state (the memory reviewer's waiting turns)
+    outlives one message and `Idle` and `SessionEnd` reach it.
+    """
+    if session.hook_manager is None:
+        session.hook_manager = create_conversation_hook_manager(llm_chat_task)
+    return ConversationWiring(
+        history_manager=session_manager.history_manager,
+        ui_factories=(http_ui_factory,),
+        approval_channels=(approval_channel,),
+        hook_manager=session.hook_manager,
+    )
 
 
 async def _unwind_cancelled_task(llm_task: "asyncio.Task | None") -> None:
@@ -256,60 +266,3 @@ async def _run_llm_message(
         error_details = traceback.format_exc()
         await session_manager.broadcast(session_id, f"[ERROR] {error_details}")
         raise
-
-
-def _snapshot_task_config(llm_chat_task: "LLMChatTask") -> TaskConfigSnapshot:
-    """Capture the shared task's mutable wiring so it can be restored after a run."""
-    return {
-        "ui_factories": list(llm_chat_task.ui_factories),
-        "approval_channels": list(llm_chat_task.approval_channels),
-        "history_manager": llm_chat_task.history_manager,
-        "include_default_ui": llm_chat_task.include_default_ui,
-        "hook_manager": llm_chat_task.hook_manager,
-        "active_hook_manager": llm_chat_task.active_hook_manager,
-        "hook_factories": list(llm_chat_task.hook_factories),
-    }
-
-
-def _apply_session_config(
-    llm_chat_task: "LLMChatTask",
-    history_manager: "AnyHistoryManager",
-    ui_factory: "Callable[..., AnyUI]",
-    approval_channel: "HTTPChatApprovalChannel",
-    hook_manager: "HookManager | None",
-) -> None:
-    """Point the shared task at this session's UI factory / approval channel / history / hooks.
-
-    The hook manager is the conversation's own, so a hook's state outlives one
-    message. A message that has it runs no hook factory again: they registered on
-    it during the conversation's first message, and a second run would register
-    them twice. Until then `active_hook_manager` is cleared, so what the run
-    creates is what `_adopt_hook_manager` finds, never another session's.
-    """
-    llm_chat_task.history_manager = history_manager
-    llm_chat_task.ui_factories = [ui_factory]
-    llm_chat_task.approval_channels = [approval_channel]
-    llm_chat_task.include_default_ui = False
-    llm_chat_task.hook_manager = hook_manager
-    llm_chat_task.active_hook_manager = None
-    if hook_manager is not None:
-        llm_chat_task.set_hook_factories([])
-
-
-def _adopt_hook_manager(session: ChatSession, llm_chat_task: "LLMChatTask") -> None:
-    """Keep the manager the session's first message built for its later ones."""
-    if session.hook_manager is None:
-        session.hook_manager = llm_chat_task.active_hook_manager
-
-
-def _apply_task_config(
-    llm_chat_task: "LLMChatTask", config: TaskConfigSnapshot
-) -> None:
-    """Restore a snapshot produced by `_snapshot_task_config`."""
-    llm_chat_task.ui_factories = config["ui_factories"]
-    llm_chat_task.approval_channels = config["approval_channels"]
-    llm_chat_task.history_manager = config["history_manager"]
-    llm_chat_task.include_default_ui = config["include_default_ui"]
-    llm_chat_task.hook_manager = config["hook_manager"]
-    llm_chat_task.active_hook_manager = config["active_hook_manager"]
-    llm_chat_task.set_hook_factories(config["hook_factories"])

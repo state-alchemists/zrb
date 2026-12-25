@@ -29,6 +29,11 @@ from zrb.llm.engine.agent.run.tool_capabilities import (
     register_tool_capabilities,
 )
 from zrb.llm.engine.summarizer import create_summarizer_history_processor
+from zrb.llm.orchestration.task.chat.conversation_wiring import (
+    resolve_approval_channels,
+    resolve_run_hook_manager,
+    resolve_ui_factories,
+)
 from zrb.llm.orchestration.task.chat.persistence import (
     create_session_history_config,
     resolve_history_manager,
@@ -328,17 +333,18 @@ class ChatExecution:
         # deferred, and a deferred part carries no capability tag of its own.
         register_tool_capabilities(cap_by_name)
 
-        approval_channel = resolve_approval_channel(llm_chat_task.approval_channels)
+        approval_channels = resolve_approval_channels(llm_chat_task)
+        approval_channel = resolve_approval_channel(approval_channels)
         CFG.LOGGER.debug("llm_chat_task _create_llm_task_core:")
         CFG.LOGGER.debug(f"  tool_confirmation: {tool_confirmation}")
         CFG.LOGGER.debug(f"  effective_approval_channel: {approval_channel}")
-        CFG.LOGGER.debug(f"  _approval_channels: {llm_chat_task.approval_channels}")
+        CFG.LOGGER.debug(f"  _approval_channels: {approval_channels}")
 
         return _InnerTaskResolution(
             tool_confirmation=tool_confirmation,
             ui=cast("AnyUI | None", ui),
             approval_channel=approval_channel,
-            hook_manager=self._create_active_hook_manager(),
+            hook_manager=resolve_run_hook_manager(llm_chat_task),
             # Resolved against the outer context: the inner task's context has
             # no "sandbox" input.
             sandbox=coerce_sandbox(ctx, llm_chat_task.sandbox),
@@ -354,7 +360,7 @@ class ChatExecution:
         llm_chat_task = self._llm_chat_task
         tool_confirmation = llm_chat_task.tool_confirmation
         ui = llm_chat_task.uis if llm_chat_task.uis else None
-        has_ui_source = bool(ui) or bool(llm_chat_task.ui_factories)
+        has_ui_source = bool(ui) or bool(resolve_ui_factories(llm_chat_task))
 
         if interactive:
             # The interactive UI handles confirmation itself.
@@ -374,19 +380,6 @@ class ChatExecution:
         if not has_ui_source:
             ui = resolve_ui()
         return tool_confirmation, ui
-
-    def _create_active_hook_manager(self) -> HookManager:
-        llm_chat_task = self._llm_chat_task
-        hook_manager = (
-            HookManager()
-            if llm_chat_task.hook_manager is None
-            else llm_chat_task.hook_manager
-        )
-        for factory in llm_chat_task.hook_factories:
-            factory(hook_manager)
-        # Teardown fires SESSION_END and drains hooks on this exact manager.
-        llm_chat_task.active_hook_manager = hook_manager
-        return hook_manager
 
 
 def _chat_tool_surface(
