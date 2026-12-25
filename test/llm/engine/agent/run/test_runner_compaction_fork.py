@@ -8,6 +8,7 @@ history processors applied, fat tool results pruned once, at a turn's start.
 import pytest
 from pydantic_ai.models.test import TestModel
 
+from zrb.llm.capabilities.hook.builtin import BUILTIN_HOOK_FACTORIES
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.engine.agent.common import create_agent
@@ -29,8 +30,12 @@ async def test_a_result_pruned_at_the_next_turn_still_forks_its_request(
     compaction looks. The request is found by the raw copy, not lost to the
     pruning, so the compaction forks instead of waiting."""
     monkeypatch.setattr(
-        "zrb.llm.capabilities.hook.manager.manager.register_finish_nudge_hook",
-        lambda manager: None,
+        "zrb.llm.capabilities.hook.manager.manager.BUILTIN_HOOK_FACTORIES",
+        tuple(
+            factory
+            for factory in BUILTIN_HOOK_FACTORIES
+            if factory.name != "finish-nudge"
+        ),
     )
     found: list = []
     real = summary_flow.find_compaction_fork

@@ -9,6 +9,7 @@ import pytest
 from pydantic_ai.messages import TextPart, ToolReturnPart
 from pydantic_ai.models.test import TestModel
 
+from zrb.llm.capabilities.hook.builtin import BUILTIN_HOOK_FACTORIES
 from zrb.llm.capabilities.hook.contracts.interface import HookContext, HookResult
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
@@ -24,8 +25,12 @@ def echo() -> str:
 
 async def _stop_payload(monkeypatch, model: TestModel) -> dict:
     monkeypatch.setattr(
-        "zrb.llm.capabilities.hook.manager.manager.register_finish_nudge_hook",
-        lambda manager: None,
+        "zrb.llm.capabilities.hook.manager.manager.BUILTIN_HOOK_FACTORIES",
+        tuple(
+            factory
+            for factory in BUILTIN_HOOK_FACTORIES
+            if factory.name != "finish-nudge"
+        ),
     )
     captured: list = []
 
