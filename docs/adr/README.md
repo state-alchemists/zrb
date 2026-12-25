@@ -147,6 +147,7 @@ Delete a record when its decision no longer applies anywhere — do not leave a 
 - **ADR-0071** — [Registries, managers, a layered resolution, and three configuration channels](adr-0071.md)
 - **ADR-0072** — [The finish-nudge Stop gate judges unfinished turns and yields to work in flight](adr-0072.md)
 - **ADR-0073** — [Optional chat features install through `LLMChatTask` extension points (including stream observers), configured at session start](adr-0073.md)
+- **ADR-0092** — [Plugins import a versioned `zrb.plugin` facade, not zrb's internals](adr-0092.md)
 
 ### Chat UI and rendering
 

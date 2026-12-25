@@ -256,16 +256,19 @@ def _is_artifact(relative_path: str) -> bool:
 
 
 def _is_snapshot_update(relative_path: str) -> bool:
-    """The public-API snapshot, rewritten in place by the documented run.
+    """A public-API snapshot, rewritten in place by the documented run.
 
-    `test_public_api_contract.py` regenerates it with
-    `UPDATE_API_SNAPSHOT=1 pytest test/test_public_api_contract.py`. The guard
-    must allow that write, or an additive change to a public constructor
-    cannot be snapshotted.
+    `test_public_api_contract.py` and `test_plugin_api_contract.py` regenerate
+    theirs with `UPDATE_API_SNAPSHOT=1 pytest test/<that file>`. The guard must
+    allow that write, or an additive change to a public constructor or a plugin
+    API name cannot be snapshotted.
     """
     if not os.environ.get("UPDATE_API_SNAPSHOT"):
         return False
-    return relative_path.replace(os.sep, "/") == "test/public_api_snapshot.json"
+    return relative_path.replace(os.sep, "/") in _API_SNAPSHOTS
+
+
+_API_SNAPSHOTS = ("test/public_api_snapshot.json", "test/plugin_api_snapshot.json")
 
 
 _installed: WriteGuard | None = None

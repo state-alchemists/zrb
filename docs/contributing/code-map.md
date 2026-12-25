@@ -17,6 +17,7 @@
 | `group/`, `task_status/` | CLI group tree (`root_group.py` registers the tree so `llm/` need not import `runner/`), per-task status tracking |
 | `llm/` | Everything LLM — see below |
 | `llm_plugin/` | The built-in skills and agents that ship with zrb |
+| `plugin/` | `zrb.plugin`, the versioned surface plugins in other repositories import (ADR-0092): `__init__.py` (core exports), `ui.py`, `media.py`, `version.py` (`PLUGIN_API_VERSION`, `require_plugin_api`), `chat.py` (`on_chat`) and `lazy_exports.py` (the one PEP 562 resolver). Nothing else under `src/zrb` imports it |
 | `remote/` | `Host`/`Target` inventories (`inventory.py`: `host_inventory`, `target_inventory`), the fan-out executor (`execution.py`) and the result `report.py` behind `zrb remote run/check` (ADR-0089) |
 | `runner/` | `cli.py`, `web_app.py` + `web_route/`, `web_bind.py` (the fail-closed bind check), and `chat/` (the chat session HTTP layer) |
 | `task/` | The task engine: `BaseTask`, `Task`, `CmdTask`, `HttpCheck`, `TcpCheck`, `Scheduler`, `Scaffolder`, `RsyncTask`, and the `make_task` decorator. Shared constructor keywords live once in `base/params.py` |

@@ -41,6 +41,7 @@ Everything about zrb's coding agent: using it, configuring it, and programming i
 | [Programming the Voice](programming-the-voice.md) | Script voice input and output, or plug in your own speech backend |
 | [Customizing Tool Approval](tool-approval.md) | Change what the approval prompt shows, auto-approve or deny calls in code, and add your own answers |
 | [Custom UI and Approval Channels](llm-custom-ui.md) | Put the agent behind Telegram, Discord, HTTP or your own UI |
+| [The Plugin API](plugin-api.md) | Write a plugin in its own repository against `zrb.plugin`, a surface that survives zrb refactors |
 
 ## For contributors
 
