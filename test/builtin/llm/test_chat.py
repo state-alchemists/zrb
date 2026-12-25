@@ -52,6 +52,40 @@ def test_capable_profile_registers_the_delegate_tools():
     }
 
 
+def _tools_by_name(profile: str = "standard") -> dict:
+    with patch.dict("os.environ", {"ZRB_LLM_PROFILE": profile}):
+        context = Context(SharedContext(input={"model": ""}), "test", 0, "")
+        return {tool_name(tool): tool for tool in llm_chat.get_all_tools(context)}
+
+
+def test_delegation_follow_up_tools_are_not_deferred():
+    """A search to reveal a tool rewrites the tools block and drops the
+    provider's prefix cache for the whole history, so the follow-ups of
+    ``DelegateToAgent`` load with it."""
+    tools = _tools_by_name()
+    for name in (
+        "DelegateToAgent",
+        "SearchAgent",
+        "GetDelegationResult",
+        "SendMessageToSubagent",
+    ):
+        assert tools[name].defer_loading is False, name
+
+
+def test_session_message_tools_are_not_deferred_when_enabled():
+    with patch.dict("os.environ", {"ZRB_LLM_SESSION_MESSAGE_ENABLED": "1"}):
+        tools = _tools_by_name()
+    for name in ("ListSessions", "SendMessageToSession"):
+        assert tools[name].defer_loading is False, name
+
+
+def test_session_message_tools_are_absent_when_disabled():
+    with patch.dict("os.environ", {"ZRB_LLM_SESSION_MESSAGE_ENABLED": "0"}):
+        tools = _tools_by_name()
+    assert "ListSessions" not in tools
+    assert "SendMessageToSession" not in tools
+
+
 def test_minimal_profile_registers_no_delegate_tools():
     assert _names("minimal") == []
 

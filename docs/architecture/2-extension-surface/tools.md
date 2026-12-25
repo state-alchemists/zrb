@@ -120,7 +120,7 @@ Approval, covered in [Tool Call & Approval](../3-peripheral-flow/tool-call-appro
 | MCP or another external toolset | `src/zrb/llm/capabilities/tool/mcp.py` | Arrives untagged, so it counts as `UNKNOWN` — see [MCP & LSP Servers](../3-peripheral-flow/mcp-and-lsp.md) |
 | A sub-agent's `tools:` list | `resolve_tools_by_name` | Names are looked up, not invented; a name that matches nothing is silently dropped, and delegate tools are always excluded |
 | A Claude-style `Bash` name | `canonical_tool_name` | Maps to the one `Shell` tool; zrb never registers a second shell tool ([ADR-0057](../../adr/adr-0057.md)) |
-| Delegation | `src/zrb/llm/capabilities/tool/delegate/tool.py` | Loads eagerly, because its schema lists the available agents from `roster.py` — see [Sub-agents](sub-agents.md) |
+| Delegation | `src/zrb/llm/capabilities/tool/delegate/tool.py` | Loads eagerly, because its schema lists the available agents from `roster.py` — see [Sub-agents](sub-agents.md). Its follow-ups `GetDelegationResult` and `SendMessageToSubagent`, and the session tools `ListSessions` and `SendMessageToSession`, load eagerly too (`src/zrb/builtin/llm/chat.py`): a search that reveals a tool changes the tools block and drops the prefix cache for the whole history |
 
 ### Change it here
 
