@@ -57,7 +57,13 @@ _HOUR = re.compile(r"\b(?:[01]\d|2[0-3]):[0-5]\d\b")
 # instructions, and the assignment of a role. Containers are refused at both
 # ends, because a closing tag terminates the block; the journal tags stay listed
 # so an older history's blocks are still read as data.
-_CONTAINER_TAGS = ("memory", "journal-index", "journal-claims", "live-context")
+_CONTAINER_TAGS = (
+    "memory",
+    "journal-index",
+    "journal-claims",
+    "live-context",
+    "hook-context",
+)
 
 _INSTRUCTION_MARKERS = (
     "<|",
