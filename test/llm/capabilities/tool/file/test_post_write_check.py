@@ -265,8 +265,9 @@ def test_a_coded_resolution_error_is_recognised_without_its_wording(tmp_path):
     assert result == ""
 
 
-def test_import_inside_a_project_surfaces_the_lsp_verdict(project_dir):
-    """The same import inside a project is a real signal, and still reaches the model."""
+def test_import_inside_a_project_surfaces_the_lsp_verdict_as_a_note(project_dir):
+    """The same import inside a project still reaches the model, but only as a
+    note: the server may resolve against another checkout of the project."""
     path = project_dir / "journal_merge.py"
     path.write_text("from zrb.llm.capabilities.tool import journal_write\n")
     get_diagnostics = AsyncMock(
@@ -286,7 +287,8 @@ def test_import_inside_a_project_surfaces_the_lsp_verdict(project_dir):
     ):
         result = _run(format_post_write_diagnostics(str(path)))
 
-    assert result.startswith("FAILED:")
+    assert not result.startswith("FAILED:")
+    assert result.startswith("[NOTE]")
     assert "could not be resolved" in result
     get_diagnostics.assert_called_once()
 
@@ -328,7 +330,7 @@ def test_an_import_moved_by_the_edit_counts_as_untouched(project_dir):
     assert result == ""
 
 
-def test_an_unresolved_import_the_edit_added_still_fails_it(project_dir):
+def test_an_unresolved_import_the_edit_added_is_noted_not_failed(project_dir):
     previous = "x = 1\n"
     path = project_dir / "mod.py"
     path.write_text("from zrb.confg import CFG\nx = 1\n")
@@ -337,11 +339,12 @@ def test_an_unresolved_import_the_edit_added_still_fails_it(project_dir):
         new=_unresolved_import_at(1),
     ):
         result = _run(format_post_write_diagnostics(str(path), previous))
-    assert result.startswith("FAILED:")
+    assert result.startswith("[NOTE]")
     assert "could not be resolved" in result
 
 
 def test_a_second_copy_of_an_unresolved_import_is_one_the_edit_added(project_dir):
+    """Reported (as a note), because the diff sees the copy as added."""
     previous = "from zrb.config import CFG\n"
     path = project_dir / "mod.py"
     path.write_text("from zrb.config import CFG\nfrom zrb.config import CFG\n")
@@ -350,10 +353,10 @@ def test_a_second_copy_of_an_unresolved_import_is_one_the_edit_added(project_dir
         new=_unresolved_import_at(2),
     ):
         result = _run(format_post_write_diagnostics(str(path), previous))
-    assert result.startswith("FAILED:")
+    assert result.startswith("[NOTE]")
 
 
-def test_an_untouched_include_still_fails_when_its_macro_changed(project_dir):
+def test_an_untouched_include_is_still_noted_when_its_macro_changed(project_dir):
     """Outside Python a kept line can resolve through one the write changed."""
     previous = '#define HEADER "present.hpp"\n#include HEADER\n'
     path = project_dir / "main.cpp"
@@ -375,7 +378,8 @@ def test_an_untouched_include_still_fails_when_its_macro_changed(project_dir):
         new=get_diagnostics,
     ):
         result = _run(format_post_write_diagnostics(str(path), previous))
-    assert result.startswith("FAILED:")
+    assert result.startswith("[NOTE]")
+    assert "missing.hpp" in result
 
 
 def test_an_untouched_line_keeps_its_parse_error(project_dir):
@@ -428,6 +432,15 @@ def test_syntax_error_outside_a_project_still_fails(tmp_path):
     assert result.startswith("FAILED:")
     assert "SyntaxError" in result
     get_diagnostics.assert_called_once()
+
+
+def test_compose_write_result_keeps_a_note_after_the_outcome():
+    """A note is not a failure: the success line stays first."""
+    result = compose_write_result(
+        "Successfully updated a.py (1 replacement(s))", "[NOTE]: 1 issue(s)"
+    )
+    assert result.startswith("Successfully updated")
+    assert "[NOTE]" in result
 
 
 def test_compose_write_result_passes_a_clean_outcome_through():
