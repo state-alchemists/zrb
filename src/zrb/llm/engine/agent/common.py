@@ -104,7 +104,7 @@ def _assemble_toolsets(
     from pydantic_ai.toolsets import FunctionToolset
 
     effective = [wrap_toolset(t) for t in toolsets or []]
-    safe_tools = [wrap_tool(t) for t in tools or []]
+    safe_tools = [wrap_tool(t, guarded=False) for t in tools or []]
     if safe_tools:
         effective.append(
             wrap_toolset(
