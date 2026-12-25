@@ -11,10 +11,9 @@ import pytest
 
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.shared.agent_state import (
-    current_approval_channel,
-    current_tool_confirmation,
     get_current_approval_channel,
     get_current_tool_confirmation,
+    override_run_scope,
 )
 from zrb.llm.contracts.shared.subagent_turn import SubAgentTurn, run_subagent_turn
 from zrb.llm.contracts.shared.usage_log import COMPONENT_SUBAGENT, current_component
@@ -123,9 +122,8 @@ async def test_a_captured_approval_is_bound_not_only_passed(monkeypatch, capture
 @pytest.mark.asyncio
 async def test_without_a_capture_the_ambient_approval_survives(monkeypatch):
     """A turn started inside its parent's run keeps the handler already bound."""
-    with (
-        scoped(current_tool_confirmation, AMBIENT_HANDLER),
-        scoped(current_approval_channel, AMBIENT_CHANNEL),
+    with override_run_scope(
+        tool_confirmation=AMBIENT_HANDLER, approval_channel=AMBIENT_CHANNEL
     ):
         seen = await _capture(monkeypatch)
     assert seen["tool_confirmation"] is AMBIENT_HANDLER

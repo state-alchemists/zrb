@@ -15,12 +15,11 @@ import queue
 import threading
 from collections.abc import Callable
 from concurrent.futures import Future
-from contextlib import ExitStack, asynccontextmanager
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import TypeVar, cast
 
 from zrb.config.config import CFG
-from zrb.llm.capabilities.approval.approval_channel import current_approval_channel
 from zrb.llm.capabilities.hook.contracts.interface import (
     HookCallable,
     HookContext,
@@ -28,8 +27,6 @@ from zrb.llm.capabilities.hook.contracts.interface import (
 )
 from zrb.llm.contracts.shared.agent_state import (
     current_run_scope,
-    current_tool_confirmation,
-    current_ui,
     without_caller_authority,
 )
 from zrb.util.contextvar_scope import scoped
@@ -191,15 +188,11 @@ class ThreadPoolHookExecutor:
         The run's state a hook never sees is cleared for the length of the call,
         as `_copy_context_for_hook` clears it for a pool thread."""
         timeout = timeout or self.default_timeout
-        with ExitStack() as stack:
-            stack.enter_context(scoped(current_ui, None))
-            stack.enter_context(scoped(current_tool_confirmation, None))
-            stack.enter_context(scoped(current_approval_channel, None))
-            scope = current_run_scope.get()
-            if scope is not None:
-                stack.enter_context(
-                    scoped(current_run_scope, without_caller_authority(scope))
-                )
+        scope = current_run_scope.get()
+        with scoped(
+            current_run_scope,
+            None if scope is None else without_caller_authority(scope),
+        ):
             try:
                 result = await asyncio.wait_for(hook(context), timeout)
             except asyncio.TimeoutError:
@@ -411,9 +404,6 @@ def _copy_context_for_hook() -> contextvars.Context:
     The UI, tool confirmation and approval channel are cleared: they are bound
     to the caller's event loop, and the hook runs in its own."""
     context = contextvars.copy_context()
-    context.run(current_ui.set, None)
-    context.run(current_tool_confirmation.set, None)
-    context.run(current_approval_channel.set, None)
     scope = context.run(current_run_scope.get)
     if scope is not None:
         context.run(current_run_scope.set, without_caller_authority(scope))

@@ -79,7 +79,7 @@ flowchart TD
 | `create_command_hook`, `create_prompt_hook` | `src/zrb/llm/capabilities/hook/execution/creator.py` | Build the subprocess hook and the one-shot LLM hook |
 | `create_agent_hook` | `src/zrb/llm/engine/agent/hook_agent.py` | Builds the agent-type hook; installed through `register_agent_hook_builder` |
 | `ThreadPoolHookExecutor` | `src/zrb/llm/capabilities/hook/execution/executor.py` | Runs one hook on a worker thread with a timeout and cancellation, and normalizes the result |
-| `get_run_hook_manager` | `src/zrb/llm/capabilities/hook/manager/manager.py` | The run's manager from `current_hook_manager`, else the process-wide `hook_manager` |
+| `get_run_hook_manager` | `src/zrb/llm/capabilities/hook/manager/manager.py` | The run's manager from its `RunScope`, else the process-wide `hook_manager` |
 | Result extractors | `src/zrb/llm/engine/agent/run/hook_result_extractor.py` | Turn a result list into a decision the caller applies |
 
 ### How it runs

@@ -5,7 +5,7 @@ import pytest
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission.capability import Capability, tool_capability
-from zrb.llm.contracts.shared.agent_state import current_model
+from zrb.llm.contracts.shared.agent_state import override_run_scope
 from zrb.llm.presentation.camera import AnyCameraBackend, CameraConfig, enable_camera
 from zrb.llm.presentation.camera.feature import (
     create_camera_commands,
@@ -174,9 +174,8 @@ async def test_the_photo_tool_shows_the_model_the_photo():
 
 @pytest.fixture
 def text_only_model():
-    token = current_model.set("openai:gpt-3.5-turbo")
-    yield
-    current_model.reset(token)
+    with override_run_scope(model="openai:gpt-3.5-turbo"):
+        yield
 
 
 @pytest.mark.asyncio

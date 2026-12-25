@@ -338,7 +338,7 @@ async def test_call_tool_pretooluse_fires_on_the_run_hook_manager():
 
     from zrb.llm.capabilities.hook.contracts.types import HookEvent
     from zrb.llm.capabilities.hook.execution.executor import HookExecutionResult
-    from zrb.llm.contracts.shared.agent_state import current_hook_manager
+    from zrb.llm.contracts.shared.agent_state import override_run_scope
     from zrb.llm.engine.agent.common import wrap_toolset
 
     wrapped_ts = wrap_toolset(FunctionToolset(tools=[]))
@@ -347,8 +347,7 @@ async def test_call_tool_pretooluse_fires_on_the_run_hook_manager():
     )
     run_manager = MagicMock()
     run_manager.execute_hooks = _route_hooks({HookEvent.PRE_TOOL_USE: [deny]})
-    token = current_hook_manager.set(run_manager)
-    try:
+    with override_run_scope(hook_manager=run_manager):
         with (
             patch(
                 "zrb.llm.capabilities.hook.manager.manager.hook_manager.execute_hooks",
@@ -360,8 +359,6 @@ async def test_call_tool_pretooluse_fires_on_the_run_hook_manager():
             ) as mock_super,
         ):
             res = await wrapped_ts.call_tool("t", {"a": 1}, None, None)
-    finally:
-        current_hook_manager.reset(token)
 
     assert isinstance(res, ToolReturn)
     assert res.metadata.get("blocked") is True

@@ -7,99 +7,78 @@ import asyncio
 import pytest
 
 from zrb.llm.contracts.shared.agent_state import (
-    current_agent_run_scope,
-    current_approval_channel,
-    current_tool_confirmation,
-    current_ui,
-    current_yolo,
     get_current_agent_run_scope,
     get_current_approval_channel,
     get_current_tool_confirmation,
+    get_current_turn_id,
     get_current_ui,
     get_current_yolo,
+    is_current_run_nested,
+    override_run_scope,
 )
 
 
 def test_default_values_are_safe():
-    # Each ContextVar declares a sensible default; the wrappers must reflect it.
+    # With no scope bound every getter answers its field's default.
     assert get_current_ui() is None
     assert get_current_yolo() is False
     assert get_current_tool_confirmation() is None
     assert get_current_approval_channel() is None
     assert get_current_agent_run_scope() == ""
+    assert get_current_turn_id() == ""
+    assert is_current_run_nested() is False
 
 
-def test_agent_run_scope_wrapper_reads_underlying_var():
-    token = current_agent_run_scope.set("my-session")
-    try:
+def test_agent_run_scope_getter_reads_the_scope():
+    with override_run_scope(run_id="my-session"):
         assert get_current_agent_run_scope() == "my-session"
-    finally:
-        current_agent_run_scope.reset(token)
     assert get_current_agent_run_scope() == ""
 
 
-def test_wrapper_reads_value_set_via_underlying_contextvar():
+def test_ui_getter_reads_the_scope():
     sentinel_ui = object()
-    token = current_ui.set(sentinel_ui)
-    try:
+    with override_run_scope(ui=sentinel_ui):
         assert get_current_ui() is sentinel_ui
-    finally:
-        current_ui.reset(token)
     assert get_current_ui() is None
 
 
-def test_yolo_wrapper_reads_underlying_var():
-    token = current_yolo.set(True)
-    try:
+def test_yolo_getter_reads_the_scope():
+    with override_run_scope(yolo=True):
         assert get_current_yolo() is True
-    finally:
-        current_yolo.reset(token)
     assert get_current_yolo() is False
 
 
-def test_tool_confirmation_wrapper_reads_underlying_var():
+def test_tool_confirmation_getter_reads_the_scope():
     def fake_confirmation(_call):
         return None
 
-    token = current_tool_confirmation.set(fake_confirmation)
-    try:
+    with override_run_scope(tool_confirmation=fake_confirmation):
         assert get_current_tool_confirmation() is fake_confirmation
-    finally:
-        current_tool_confirmation.reset(token)
     assert get_current_tool_confirmation() is None
 
 
-def test_approval_channel_wrapper_reads_underlying_var():
+def test_approval_channel_getter_reads_the_scope():
     sentinel_channel = object()
-    token = current_approval_channel.set(sentinel_channel)
-    try:
+    with override_run_scope(approval_channel=sentinel_channel):
         assert get_current_approval_channel() is sentinel_channel
-    finally:
-        current_approval_channel.reset(token)
     assert get_current_approval_channel() is None
 
 
-def test_wrappers_are_isolated_per_task():
-    """Each asyncio task gets its own copy of the ContextVar."""
+def test_getters_are_isolated_per_task():
+    """Each asyncio task gets its own copy of the scope binding."""
     sentinel_a = object()
     sentinel_b = object()
     captured: dict[str, object | None] = {}
 
     async def task_a():
-        token = current_ui.set(sentinel_a)
-        try:
+        with override_run_scope(ui=sentinel_a):
             await asyncio.sleep(0.01)
             captured["a"] = get_current_ui()
-        finally:
-            current_ui.reset(token)
 
     async def task_b():
-        token = current_ui.set(sentinel_b)
-        try:
+        with override_run_scope(ui=sentinel_b):
             await asyncio.sleep(0.01)
             captured["b"] = get_current_ui()
-        finally:
-            current_ui.reset(token)
 
     async def runner():
         await asyncio.gather(task_a(), task_b())
@@ -110,20 +89,18 @@ def test_wrappers_are_isolated_per_task():
 
 
 @pytest.mark.parametrize(
-    "wrapper, var, value",
+    "getter, field, value",
     [
-        (get_current_ui, current_ui, "ui-marker"),
-        (get_current_yolo, current_yolo, True),
-        (get_current_tool_confirmation, current_tool_confirmation, lambda c: None),
-        (get_current_approval_channel, current_approval_channel, "chan-marker"),
+        (get_current_ui, "ui", "ui-marker"),
+        (get_current_yolo, "yolo", True),
+        (get_current_tool_confirmation, "tool_confirmation", lambda c: None),
+        (get_current_approval_channel, "approval_channel", "chan-marker"),
+        (get_current_turn_id, "turn_id", "turn-marker"),
     ],
 )
-def test_wrapper_matches_underlying_get(wrapper, var, value):
-    token = var.set(value)
-    try:
-        assert wrapper() == var.get()
-    finally:
-        var.reset(token)
+def test_getter_answers_what_the_scope_holds(getter, field, value):
+    with override_run_scope(**{field: value}):
+        assert getter() == value
 
 
 def test_every_context_var_and_its_getter_is_exported():

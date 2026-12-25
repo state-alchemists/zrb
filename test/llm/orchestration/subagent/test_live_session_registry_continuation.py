@@ -117,8 +117,7 @@ async def test_continue_live_session_uses_captured_authority_not_ambient(
     `authority_snapshot.py`)."""
     from zrb.llm.capabilities.permission.policy import PermissionPolicy, Rule
     from zrb.llm.capabilities.permission.state import permission_policy
-    from zrb.llm.engine.agent.run.runner import current_yolo
-    from zrb.util.contextvar_scope import scoped
+    from zrb.llm.contracts.shared.agent_state import override_run_scope
 
     narrow_policy = PermissionPolicy(rules=(Rule("*", "deny"),))
     broad_policy = PermissionPolicy(rules=(Rule("*", "allow"),))
@@ -126,7 +125,7 @@ async def test_continue_live_session_uses_captured_authority_not_ambient(
     # The original delegation's own bound scope, still active when the
     # session is created (mirrors run_agent_task calling add_session
     # synchronously inside the parent's own run_agent() call).
-    with permission_policy(narrow_policy), scoped(current_yolo, False):
+    with permission_policy(narrow_policy), override_run_scope(yolo=False):
         entry = registry.add_session(
             "sess1", "a", "researcher", sub_agent_manager, buffered_ui
         )
@@ -154,7 +153,7 @@ async def test_continue_live_session_uses_captured_authority_not_ambient(
         # Ambient state at continuation time is broader than what the
         # delegation was granted — must not leak into the continuation.
         permission_policy(broad_policy),
-        scoped(current_yolo, True),
+        override_run_scope(yolo=True),
     ):
         await registry.send_message("sess1", "a", "keep going")
         task = entry.active_task

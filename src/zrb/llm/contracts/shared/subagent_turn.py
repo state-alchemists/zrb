@@ -20,8 +20,6 @@ from typing import TYPE_CHECKING
 
 from zrb.llm.contracts.shared.agent_runner import run_agent
 from zrb.llm.contracts.shared.agent_state import (
-    current_approval_channel,
-    current_tool_confirmation,
     override_run_scope,
 )
 from zrb.llm.contracts.shared.usage_log import (
@@ -29,7 +27,6 @@ from zrb.llm.contracts.shared.usage_log import (
     usage_caller,
     usage_component,
 )
-from zrb.util.contextvar_scope import scoped
 
 if TYPE_CHECKING:
     from zrb.llm.contracts.config.limiter import LLMLimiter
@@ -131,8 +128,6 @@ def _bind_captured_approval(
         yield
         return
     with (
-        scoped(current_tool_confirmation, authority.tool_confirmation),
-        scoped(current_approval_channel, authority.approval_channel),
         override_run_scope(
             tool_confirmation=authority.tool_confirmation,
             approval_channel=authority.approval_channel,

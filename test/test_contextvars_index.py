@@ -15,10 +15,6 @@ def test_index_exports_all_wrappers():
         "current_ctx",
         "get_current_ctx",
         "zrb_print",
-        "current_ui",
-        "current_tool_confirmation",
-        "current_yolo",
-        "current_approval_channel",
         "get_current_ui",
         "get_current_tool_confirmation",
         "get_current_yolo",
@@ -31,21 +27,14 @@ def test_index_exports_all_wrappers():
         "set_active_worktree",
         "get_current_tool_session",
         "set_current_tool_session",
-        "current_hook_manager",
         "get_current_hook_manager",
-        "current_llm_limiter",
         "get_current_llm_limiter",
-        "current_agent_run_scope",
         "get_current_agent_run_scope",
-        "current_nested_run",
         "current_run_scope",
         "get_current_run_scope",
         "is_current_run_nested",
-        "current_small_model",
         "get_current_small_model",
-        "current_model",
         "get_current_model",
-        "current_multimodal_model",
         "get_current_multimodal_model",
         "current_permission_policy",
         "get_current_permission_policy",
@@ -68,7 +57,6 @@ def test_index_exports_all_wrappers():
         "get_current_speech_voice",
         "current_reply_emotion",
         "get_current_reply_emotion",
-        "current_turn_id",
         "get_current_turn_id",
         "pending_turn_id",
         "current_hook_state_observer",
@@ -90,9 +78,9 @@ def test_index_exports_all_wrappers():
 
 def test_index_does_not_create_independent_state():
     """The index re-exports — it must not create a parallel ContextVar."""
-    from zrb.llm.contracts.shared.agent_state import current_ui as direct_var
+    from zrb.llm.contracts.shared.agent_state import current_run_scope as direct_var
 
-    assert cv.current_ui is direct_var
+    assert cv.current_run_scope is direct_var
 
     from zrb.llm.contracts.shared.ambient_state import (
         active_worktree as direct_worktree,

@@ -30,13 +30,13 @@ def _reset_observed_state():
 
 @pytest.fixture
 def run_scope():
-    """Run the body under a named agent-run scope, restoring afterwards."""
-    from zrb.llm.engine.agent.run.runner import current_agent_run_scope
+    """A context manager running its body under a named agent-run scope."""
+    from zrb.llm.contracts.shared.agent_state import override_run_scope
 
-    def set_scope(name: str):
-        return current_agent_run_scope.set(name)
+    def named_scope(name: str):
+        return override_run_scope(run_id=name)
 
-    return set_scope
+    return named_scope
 
 
 def _w(*a, **kw):
@@ -55,12 +55,6 @@ def _no_real_lsp_server():
         new=AsyncMock(return_value={"found": False, "diagnostics": []}),
     ):
         yield
-
-
-def current_agent_run_scope_reset(token) -> None:
-    from zrb.llm.engine.agent.run.runner import current_agent_run_scope
-
-    current_agent_run_scope.reset(token)
 
 
 def test_replace_in_file_missing_directory_is_not_reported_as_a_missing_file(tmp_path):
@@ -211,21 +205,17 @@ def test_observed_map_evicts_the_least_recently_used_scope(
 
     # Three scopes recorded in order; the cap is 2, so s1 (the least
     # recently used) is evicted when s3 arrives and {s2, s3} remain.
-    tokens = {}
     for name, path in (("s1", first), ("s2", second), ("s3", third)):
-        token = run_scope(name)
-        tokens[name] = token
-        _rd(str(path))
-        record_observed(str(path), path.read_text())
-        current_agent_run_scope_reset(token)
+        with run_scope(name):
+            _rd(str(path))
+            record_observed(str(path), path.read_text())
 
     # Each overwrite runs under the scope that did the reading — a write
     # under any other scope (including none) must be refused regardless.
     results = {}
     for name, path in (("s1", first), ("s2", second), ("s3", third)):
-        token = run_scope(name)
-        results[name] = _w(str(path), "clobbered")
-        current_agent_run_scope_reset(token)
+        with run_scope(name):
+            results[name] = _w(str(path), "clobbered")
 
     assert "has not been read in this session" in results["s1"]
     assert "Successfully wrote" in results["s2"]
@@ -251,28 +241,23 @@ def test_observed_map_treats_a_check_as_a_use_of_its_scope(
 
     # The watched scope records one file; another scope lands after it,
     # pushing watched toward the eviction end.
-    token = run_scope("watched")
-    record_observed(str(watched), watched.read_text())
-    current_agent_run_scope_reset(token)
-    token = run_scope("filler-a")
-    _rd(str(filler_a))
-    current_agent_run_scope_reset(token)
+    with run_scope("watched"):
+        record_observed(str(watched), watched.read_text())
+    with run_scope("filler-a"):
+        _rd(str(filler_a))
 
     # A check under the watched scope refreshes its recency...
-    token = run_scope("watched")
-    assert check_observed(str(watched)) is None
-    current_agent_run_scope_reset(token)
+    with run_scope("watched"):
+        assert check_observed(str(watched)) is None
 
     # ...so when one more scope arrives and forces an eviction, the older
     # `filler-a` scope is dropped and the watched scope survives — without
     # the touch above, it would have been the one evicted here.
-    token = run_scope("filler-b")
-    _rd(str(filler_b))
-    current_agent_run_scope_reset(token)
+    with run_scope("filler-b"):
+        _rd(str(filler_b))
 
-    token = run_scope("watched")
-    result = _w(str(watched), "updated")
-    current_agent_run_scope_reset(token)
+    with run_scope("watched"):
+        result = _w(str(watched), "updated")
     assert "Successfully wrote" in result
 
 

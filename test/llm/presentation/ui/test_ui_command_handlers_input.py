@@ -89,19 +89,16 @@ class TestBaseUIInputCommands:
         """The session's word is the last one: `off` wins over the config."""
         from zrb.config.config import CFG
         from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
-        from zrb.llm.contracts.shared.agent_state import current_ui
+        from zrb.llm.contracts.shared.agent_state import override_run_scope
 
         ui = simple_ui_instance
         ui.append_to_output = MagicMock()
         monkeypatch.setattr(CFG, "LLM_SANDBOX_ENABLED", True)
 
-        token = current_ui.set(ui)
-        try:
+        with override_run_scope(ui=ui):
             assert get_effective_sandbox_policy().enabled is True
             assert ui.handle_toggle_sandbox("/sandbox off") is True
             assert get_effective_sandbox_policy().enabled is False
-        finally:
-            current_ui.reset(token)
 
     def test_sandbox_runs_while_the_model_is_thinking(self, simple_ui_instance):
         """Flipping it mid-turn is the point, so it is not held back."""

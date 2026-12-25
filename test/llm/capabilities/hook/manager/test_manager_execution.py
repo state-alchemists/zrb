@@ -22,7 +22,10 @@ async def test_an_agent_hook_runs_on_the_loop_that_owns_the_runs_model():
 
     from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig, HookConfig
     from zrb.llm.capabilities.hook.contracts.types import HookType
-    from zrb.llm.contracts.shared.agent_state import current_model
+    from zrb.llm.contracts.shared.agent_state import (
+        get_current_model,
+        override_run_scope,
+    )
 
     manager = HookManager(search_dirs=[])
     seen: dict = {}
@@ -33,7 +36,7 @@ async def test_an_agent_hook_runs_on_the_loop_that_owns_the_runs_model():
     async def judge(context: HookContext) -> HookResult:
         seen["thread"] = threading.current_thread()
         seen["loop"] = asyncio.get_running_loop()
-        seen["model"] = current_model.get()
+        seen["model"] = get_current_model()
         return HookResult(success=True, output="done")
 
     manager.add_hook(
@@ -46,11 +49,8 @@ async def test_an_agent_hook_runs_on_the_loop_that_owns_the_runs_model():
             config=AgentHookConfig(system_prompt="judge"),
         ),
     )
-    token = current_model.set(run_model)
-    try:
+    with override_run_scope(model=run_model):
         results = await manager.execute_hooks(HookEvent.STOP, {})
-    finally:
-        current_model.reset(token)
 
     assert seen["thread"] is threading.current_thread()
     assert seen["loop"] is asyncio.get_running_loop()

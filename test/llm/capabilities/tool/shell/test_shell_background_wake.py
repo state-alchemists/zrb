@@ -11,7 +11,7 @@ import pytest
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.shell.background import get_shell_background_registry
-from zrb.llm.contracts.shared.agent_state import current_ui
+from zrb.llm.contracts.shared.agent_state import override_run_scope
 from zrb.llm.contracts.shared.input_source import BACKGROUND_INPUT
 
 
@@ -45,9 +45,8 @@ class _RecordingUI:
 @pytest.fixture
 def ui():
     recording = _RecordingUI()
-    token = current_ui.set(recording)  # type: ignore[arg-type]
-    yield recording
-    current_ui.reset(token)
+    with override_run_scope(ui=recording):  # type: ignore[arg-type]
+        yield recording
 
 
 async def _until(predicate, seconds: float = 10.0):
@@ -165,14 +164,11 @@ async def test_a_run_with_no_ui_has_nobody_to_tell():
 @pytest.mark.asyncio
 async def test_a_ui_that_cannot_take_the_message_costs_the_nudge_only():
     failing = _RecordingUI(fails_with=RuntimeError("the UI is closing"))
-    token = current_ui.set(failing)  # type: ignore[arg-type]
-    try:
+    with override_run_scope(ui=failing):  # type: ignore[arg-type]
         registry = get_shell_background_registry()
         handle = await registry.start("exit 4", "", "Nobody home")
         await asyncio.sleep(0.5)
         result = registry.poll(handle)
-    finally:
-        current_ui.reset(token)
 
     assert "exited (code 4)" in result
 

@@ -328,11 +328,11 @@ class BaseUIModelCommands:
         `multimodal_model`.
         """
         if slot == "small_model":
-            # Bound by run_agent as `current_small_model`.
+            # Bound by run_agent as `RunScope.small_model`.
             self._base_ui.small_model = model_name
             label = "Small model"
         elif slot == "multimodal_model":
-            # Bound by run_agent as `current_multimodal_model`.
+            # Bound by run_agent as `RunScope.multimodal_model`.
             self._base_ui.multimodal_model = model_name
             label = "Multimodal model"
         else:

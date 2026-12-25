@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from zrb.llm.contracts.config.model_resolver import apply_model_hooks
-from zrb.llm.contracts.shared.agent_state import current_turn_id
+from zrb.llm.contracts.shared.agent_state import override_run_scope
 from zrb.llm.contracts.shared.turn_trace import (
     is_trace_enabled,
     label_callable,
@@ -49,11 +49,8 @@ def test_off_writes_nothing_and_touches_no_file_system(trace_dir):
 
 def test_on_writes_one_line_with_the_common_fields(trace_dir, monkeypatch):
     monkeypatch.setenv("ZRB_LLM_TRACE_ENABLED", "on")
-    token = current_turn_id.set("turn-1")
-    try:
+    with override_run_scope(turn_id="turn-1"):
         trace_event("hook", hook="finish-nudge", outcome="blocked")
-    finally:
-        current_turn_id.reset(token)
 
     (line,) = read_trace(trace_dir)
     assert line["stage"] == "hook"

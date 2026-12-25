@@ -22,8 +22,6 @@ from zrb.llm.capabilities.approval.terminal_approval_channel import (
 )
 from zrb.llm.capabilities.hook.manager import hook_manager as default_hook_manager
 from zrb.llm.contracts.shared.agent_state import (
-    current_model,
-    current_small_model,
     get_current_approval_channel,
     get_current_hook_manager,
     get_current_tool_confirmation,
@@ -69,10 +67,8 @@ def session_model_scope(ui: "AnyUI | list[AnyUI] | None") -> "Iterator[None]":
         if effective_ui is not None:
             session = effective_ui.session
             if session.small_model is not None:
-                bind_contextvar(stack, current_small_model, session.small_model)
                 stack.enter_context(override_run_scope(small_model=session.small_model))
             if session.model is not None:
-                bind_contextvar(stack, current_model, session.model)
                 stack.enter_context(override_run_scope(model=session.model))
         yield
 

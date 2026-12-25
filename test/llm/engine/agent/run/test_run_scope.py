@@ -1,9 +1,8 @@
 """`RunScope` is the one typed carrier of a run's state, and every old getter agrees with it.
 
-Step one of the migration binds `current_run_scope` beside the per-field
-`ContextVar`s, so the two must read identically in a top-level run, a nested
-run, an `AuthoritySnapshot` rebind and a narrowed hook scope. Once they do,
-step two can move readers without a behaviour change.
+`current_run_scope` is the only carrier (ADR-0004), so every getter must agree
+with the scope in a top-level run, a nested run, an `AuthoritySnapshot` rebind,
+a narrowed hook scope and a scope bound outside any run.
 """
 
 from __future__ import annotations
@@ -62,39 +61,26 @@ def _bind(stack: ExitStack, label: str, nested: bool = False, run_scope: str = "
     return scope
 
 
-# (getter, field on the scope, the variable the getter used to read)
+# (getter, field on the scope)
 _READERS = [
-    (state.get_current_ui, "ui", state.current_ui),
-    (
-        state.get_current_tool_confirmation,
-        "tool_confirmation",
-        state.current_tool_confirmation,
-    ),
-    (state.get_current_yolo, "yolo", state.current_yolo),
-    (
-        state.get_current_approval_channel,
-        "approval_channel",
-        state.current_approval_channel,
-    ),
-    (state.get_current_hook_manager, "hook_manager", state.current_hook_manager),
-    (state.get_current_llm_limiter, "limiter", state.current_llm_limiter),
-    (state.get_current_model, "model", state.current_model),
-    (state.get_current_small_model, "small_model", state.current_small_model),
-    (
-        state.get_current_multimodal_model,
-        "multimodal_model",
-        state.current_multimodal_model,
-    ),
-    (state.get_current_agent_run_scope, "run_id", state.current_agent_run_scope),
-    (state.is_current_run_nested, "is_nested", state.current_nested_run),
+    (state.get_current_ui, "ui"),
+    (state.get_current_tool_confirmation, "tool_confirmation"),
+    (state.get_current_yolo, "yolo"),
+    (state.get_current_approval_channel, "approval_channel"),
+    (state.get_current_hook_manager, "hook_manager"),
+    (state.get_current_llm_limiter, "limiter"),
+    (state.get_current_model, "model"),
+    (state.get_current_small_model, "small_model"),
+    (state.get_current_multimodal_model, "multimodal_model"),
+    (state.get_current_agent_run_scope, "run_id"),
+    (state.is_current_run_nested, "is_nested"),
+    (state.get_current_turn_id, "turn_id"),
 ]
 
 
 def _assert_agree(scope: RunScope) -> None:
-    for getter, field, var in _READERS:
+    for getter, field in _READERS:
         assert getter() == getattr(scope, field), field
-        assert var.get() == getattr(scope, field), field
-    assert state.current_turn_id.get() == scope.turn_id
 
 
 def test_top_level_run_agrees_with_every_getter():
@@ -148,15 +134,16 @@ def test_authority_snapshot_rebind_agrees_after_the_run_ended():
     assert get_current_run_scope() is None
 
     with _bind_captured_approval(authority):
-        # No run is bound: the variables speak, rebound to what was captured.
-        assert get_current_run_scope() is None
+        # No run is bound: a scope holding only what was captured speaks.
+        captured = get_current_run_scope()
+        assert captured is not None and captured.run_id == ""
         assert state.get_current_tool_confirmation() is authority.tool_confirmation
         assert state.get_current_approval_channel() == "delegator-channel"
         with ExitStack() as stack:
             # The continuation is nested though its parent run has ended.
             resumed = _bind(stack, "resumed", nested=True)
             _assert_agree(resumed)
-            assert resumed.parent is UNBOUND_PARENT_RUN
+            assert resumed.parent is captured
             assert state.is_current_run_nested() is True
     assert get_current_run_scope() is None
 
@@ -175,7 +162,6 @@ def test_authority_rebind_replaces_the_ambient_handler_in_the_scope():
         with _bind_captured_approval(granted):
             assert state.get_current_tool_confirmation() is None
             assert state.get_current_approval_channel() is None
-            assert state.current_tool_confirmation.get() is None
             assert get_current_run_scope() is not run
             # Everything else is the ambient run's.
             assert state.get_current_ui() is run.ui
@@ -183,7 +169,7 @@ def test_authority_rebind_replaces_the_ambient_handler_in_the_scope():
         _assert_agree(run)
 
 
-def test_override_keeps_the_scope_in_step_with_the_variable_beside_it():
+def test_override_narrows_the_ambient_run_and_restores_it():
     with ExitStack() as stack:
         run = _bind(stack, "run")
         with override_run_scope(ui=None, tool_confirmation=None):
@@ -193,15 +179,31 @@ def test_override_keeps_the_scope_in_step_with_the_variable_beside_it():
         _assert_agree(run)
 
 
-def test_override_outside_a_run_leaves_the_variables_to_speak():
-    with override_run_scope(ui=None):
-        assert get_current_run_scope() is None
-    token = state.current_ui.set("ui")  # type: ignore[arg-type]
-    try:
-        with override_run_scope(ui=None):
+def test_override_outside_a_run_binds_a_scope_of_defaults_and_the_change():
+    assert get_current_run_scope() is None
+    assert state.get_current_ui() is None
+    with override_run_scope(ui="ui"):  # type: ignore[arg-type]
+        scope = get_current_run_scope()
+        assert scope is not None
+        assert state.get_current_ui() == "ui"
+        # What nobody set reads as its default, as it does with no scope.
+        assert state.get_current_yolo() is False
+        assert state.get_current_turn_id() == ""
+        assert state.get_current_agent_run_scope() == ""
+        assert state.is_current_run_nested() is False
+        with override_run_scope(yolo=True):
             assert state.get_current_ui() == "ui"
-    finally:
-        state.current_ui.reset(token)
+            assert state.get_current_yolo() is True
+    assert get_current_run_scope() is None
+    assert state.get_current_ui() is None
+
+
+def test_a_scope_bound_outside_a_run_does_not_make_the_next_run_nested():
+    with override_run_scope(turn_id="named-early"):
+        with ExitStack() as stack:
+            scope = _bind(stack, "run")
+            assert scope.parent is None
+            assert not state.is_current_run_nested()
 
 
 def test_hook_thread_context_hides_what_belongs_to_the_callers_loop():

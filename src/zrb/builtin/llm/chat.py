@@ -246,7 +246,7 @@ llm_chat.prompt_manager.add_live_context(
 llm_chat.prepend_response_handler(replace_in_file_response_handler)
 
 # Tool approval policies; sub-agents inherit them via the
-# `current_tool_confirmation` ContextVar.
+# `RunScope`'s tool confirmation.
 llm_chat.prepend_tool_policy(
     # bash_safe_command_policy is registered by apply_common_tools, alongside the
     # shell tools it guards.

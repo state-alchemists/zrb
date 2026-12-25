@@ -7,7 +7,7 @@ import pytest
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.file import read_file
-from zrb.llm.contracts.shared.agent_state import current_model
+from zrb.llm.contracts.shared.agent_state import override_run_scope
 
 
 def _save_image(path, size=(4, 4), image_format="PNG") -> str:
@@ -19,16 +19,14 @@ def _save_image(path, size=(4, 4), image_format="PNG") -> str:
 
 @pytest.fixture
 def vision_model():
-    token = current_model.set("openai:gpt-4o")
-    yield
-    current_model.reset(token)
+    with override_run_scope(model="openai:gpt-4o"):
+        yield
 
 
 @pytest.fixture
 def text_only_model():
-    token = current_model.set("openai:gpt-3.5-turbo")
-    yield
-    current_model.reset(token)
+    with override_run_scope(model="openai:gpt-3.5-turbo"):
+        yield
 
 
 @pytest.mark.asyncio

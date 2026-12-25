@@ -279,8 +279,12 @@ async def test_a_hook_runs_in_the_callers_context():
 @pytest.mark.asyncio
 async def test_a_hook_does_not_inherit_what_is_bound_to_the_callers_loop():
     "The hook runs in an event loop of its own, so the chat's UI, tool"
-    from zrb.llm.capabilities.approval.approval_channel import current_approval_channel
-    from zrb.llm.contracts.shared.agent_state import current_model, current_ui
+    from zrb.llm.contracts.shared.agent_state import (
+        get_current_approval_channel,
+        get_current_model,
+        get_current_ui,
+        override_run_scope,
+    )
 
     executor = ThreadPoolHookExecutor()
     executor.start()
@@ -288,25 +292,21 @@ async def test_a_hook_does_not_inherit_what_is_bound_to_the_callers_loop():
 
     async def reads_the_caller_context(ctx):
         seen.update(
-            ui=current_ui.get(),
-            channel=current_approval_channel.get(),
-            model=current_model.get(),
+            ui=get_current_ui(),
+            channel=get_current_approval_channel(),
+            model=get_current_model(),
         )
         return HookResult(success=True)
 
     ui = cast(AnyUI, object())
     channel = cast(AnyApprovalChannel, object())
-    tokens = [
-        (current_ui, current_ui.set(ui)),
-        (current_approval_channel, current_approval_channel.set(channel)),
-        (current_model, current_model.set("the run's model")),
-    ]
     try:
-        await executor.execute_hook(reads_the_caller_context, _start_context())
-        callers_ui = current_ui.get()
+        with override_run_scope(
+            ui=ui, approval_channel=channel, model="the run's model"
+        ):
+            await executor.execute_hook(reads_the_caller_context, _start_context())
+            callers_ui = get_current_ui()
     finally:
-        for var, token in reversed(tokens):
-            var.reset(token)
         executor.shutdown()
 
     assert seen == {"ui": None, "channel": None, "model": "the run's model"}
@@ -367,10 +367,11 @@ async def test_run_inline_runs_here_and_shows_the_hook_no_turn_state():
     """An agent hook's model belongs to the caller's loop, so the hook runs on
     it — with the turn's UI and approval channel cleared, as a pool thread's
     copy clears them."""
-    from zrb.llm.capabilities.approval.approval_channel import current_approval_channel
     from zrb.llm.contracts.shared.agent_state import (
-        current_tool_confirmation,
-        current_ui,
+        get_current_approval_channel,
+        get_current_tool_confirmation,
+        get_current_ui,
+        override_run_scope,
     )
 
     executor = ThreadPoolHookExecutor()
@@ -380,24 +381,17 @@ async def test_run_inline_runs_here_and_shows_the_hook_no_turn_state():
         seen.update(
             thread=threading.current_thread(),
             loop=asyncio.get_running_loop(),
-            ui=current_ui.get(),
-            confirmation=current_tool_confirmation.get(),
-            channel=current_approval_channel.get(),
+            ui=get_current_ui(),
+            confirmation=get_current_tool_confirmation(),
+            channel=get_current_approval_channel(),
         )
         return HookResult(success=True)
 
-    tokens = [
-        (current_ui, current_ui.set(cast(AnyUI, object()))),
-        (
-            current_approval_channel,
-            current_approval_channel.set(cast(AnyApprovalChannel, object())),
-        ),
-    ]
-    try:
+    with override_run_scope(
+        ui=cast(AnyUI, object()),
+        approval_channel=cast(AnyApprovalChannel, object()),
+    ):
         result = await executor.run_inline(hook, _start_context())
-    finally:
-        for var, token in reversed(tokens):
-            var.reset(token)
 
     assert result.success is True
     assert seen["thread"] is threading.current_thread()

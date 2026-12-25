@@ -200,11 +200,10 @@ async def test_a_continuation_carries_the_parent_runs_hook_manager(
     scope exited, so the hook manager travels with the rest of the captured
     authority — otherwise the turn fires on the program-wide singleton."""
     from zrb.llm.capabilities.hook.manager import HookManager
-    from zrb.llm.contracts.shared.agent_state import current_hook_manager
-    from zrb.util.contextvar_scope import scoped
+    from zrb.llm.contracts.shared.agent_state import override_run_scope
 
     parent_manager = HookManager(search_dirs=[])
-    with scoped(current_hook_manager, parent_manager):
+    with override_run_scope(hook_manager=parent_manager):
         entry = _add_idle_session(
             registry, "sess1", "a", "researcher", sub_agent_manager, buffered_ui
         )
@@ -238,18 +237,11 @@ async def test_a_continuation_carries_the_parent_runs_approval_handler(
     approval channel its first turn inherited must travel with the captured
     authority — otherwise its tool calls skip the parent's policies."""
     from zrb.llm.capabilities.tool_call import ToolCallHandler
-    from zrb.llm.contracts.shared.agent_state import (
-        current_approval_channel,
-        current_tool_confirmation,
-    )
-    from zrb.util.contextvar_scope import scoped
+    from zrb.llm.contracts.shared.agent_state import override_run_scope
 
     handler = ToolCallHandler()
     channel = object()
-    with (
-        scoped(current_tool_confirmation, handler),
-        scoped(current_approval_channel, channel),
-    ):
+    with override_run_scope(tool_confirmation=handler, approval_channel=channel):
         entry = _add_idle_session(
             registry, "sess1", "a", "researcher", sub_agent_manager, buffered_ui
         )
@@ -284,10 +276,10 @@ async def test_a_continuation_does_not_pick_up_an_ambient_approval_handler(
     reads a `None` argument as "inherit", so the captured value is bound."""
     from zrb.llm.capabilities.tool_call import ToolCallHandler
     from zrb.llm.contracts.shared.agent_state import (
-        current_approval_channel,
-        current_tool_confirmation,
+        get_current_approval_channel,
+        get_current_tool_confirmation,
+        override_run_scope,
     )
-    from zrb.util.contextvar_scope import scoped
 
     entry = _add_idle_session(
         registry, "sess1", "a", "researcher", sub_agent_manager, buffered_ui
@@ -295,12 +287,13 @@ async def test_a_continuation_does_not_pick_up_an_ambient_approval_handler(
     seen: list = []
 
     async def fake_run_agent(**kwargs):
-        seen.append((current_tool_confirmation.get(), current_approval_channel.get()))
+        seen.append((get_current_tool_confirmation(), get_current_approval_channel()))
         return "ok", []
 
     with (
-        scoped(current_tool_confirmation, ToolCallHandler()),
-        scoped(current_approval_channel, object()),
+        override_run_scope(
+            tool_confirmation=ToolCallHandler(), approval_channel=object()
+        ),
         patch(
             "zrb.llm.orchestration.subagent.live_session.steer_into_live_run",
             return_value=False,

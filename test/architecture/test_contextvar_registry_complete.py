@@ -3,8 +3,8 @@
 ADR-0004 makes `src/zrb/contextvars.py` the canonical registry: "you must
 consult the registry to know what is in scope". A registry that misses a var is
 worse than none, because a reader trusts its silence. Ten vars were missing when
-this guard was added: five public ones an embedder binds (`current_turn_id`,
-`current_hook_state_observer`, `current_shell_cut_signal`, ...) and five private
+this guard was added: five public ones an embedder binds (`current_hook_state_observer`,
+`current_shell_cut_signal`, ...) and five private
 ones.
 
 This walks every module under `src/zrb` for a `ContextVar(...)` definition. Each

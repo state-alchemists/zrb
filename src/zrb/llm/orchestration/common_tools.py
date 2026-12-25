@@ -15,7 +15,7 @@ worktree, plan-mode and memory tools register conditionally, rare ones use
 Not registered here: delegate tools (main-agent-only; sub-agents filter them
 via ``zrb_is_delegate_tool``), argument formatters and response handlers
 (owned by ``LLMChatTask``, reaching sub-agents through the
-``current_tool_confirmation`` ContextVar).
+run's ``RunScope``).
 """
 
 from __future__ import annotations

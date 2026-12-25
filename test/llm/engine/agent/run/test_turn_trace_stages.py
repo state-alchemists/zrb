@@ -176,12 +176,12 @@ async def test_a_tasks_model_resolve_line_carries_its_turns_id(traced):
 async def test_a_forced_compaction_runs_under_its_turns_id():
     """`/compress` is handled inside the task's turn, so the compaction it
     traces must carry that turn's id rather than an empty one."""
-    from zrb.llm.contracts.shared.agent_state import current_turn_id
+    from zrb.llm.contracts.shared.agent_state import get_current_turn_id
 
     seen: list[str] = []
 
     async def fake_forced_summarization(**kwargs):
-        seen.append(current_turn_id.get())
+        seen.append(get_current_turn_id())
         return "compacted"
 
     task = LLMTask(name="trace-task", message="/compress")

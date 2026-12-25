@@ -117,7 +117,7 @@ async def test_analyze_file_refuses_an_image_a_text_only_model_gets_described(
 ):
     from PIL import Image
 
-    from zrb.llm.contracts.shared.agent_state import current_model
+    from zrb.llm.contracts.shared.agent_state import override_run_scope
 
     async def describe(binary, multimodal_model):
         return "a red square"
@@ -129,14 +129,11 @@ async def test_analyze_file_refuses_an_image_a_text_only_model_gets_described(
     )
     image = tmp_path / "shot.png"
     Image.new("RGB", (4, 4), "red").save(image)
-    token = current_model.set("openai:gpt-3.5-turbo")
-    try:
+    with override_run_scope(model="openai:gpt-3.5-turbo"):
         with patch(
             "zrb.llm.capabilities.tool.file.analyze.run_agent", new_callable=AsyncMock
         ) as mock_run:
             result = await analyze_file(str(image), "What is this?")
-    finally:
-        current_model.reset(token)
 
     assert "Read the image" in result
     mock_run.assert_not_called()

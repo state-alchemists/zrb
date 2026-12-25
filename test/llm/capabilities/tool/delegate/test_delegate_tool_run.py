@@ -136,7 +136,7 @@ async def test_delegate_fires_subagent_start_stop(mock_sub_agent_manager):
     from zrb.llm.capabilities.hook.contracts.interface import HookContext, HookResult
     from zrb.llm.capabilities.hook.contracts.types import HookEvent
     from zrb.llm.capabilities.hook.manager import HookManager
-    from zrb.llm.engine.agent.run.runner import current_hook_manager
+    from zrb.llm.contracts.shared.agent_state import override_run_scope
 
     mock_sub_agent_manager.create_agent.return_value = MagicMock()
 
@@ -150,15 +150,12 @@ async def test_delegate_fires_subagent_start_stop(mock_sub_agent_manager):
     manager.add_hook(rec, events=[HookEvent.SUBAGENT_START, HookEvent.SUBAGENT_STOP])
 
     tool = create_delegate_to_agent_tool(mock_sub_agent_manager)
-    token = current_hook_manager.set(manager)
-    try:
+    with override_run_scope(hook_manager=manager):
         with patch(
             "zrb.llm.contracts.shared.subagent_turn.run_agent", new_callable=AsyncMock
         ) as mock_run_agent:
             mock_run_agent.return_value = ("ok", [])
             await tool(agent_name="test-agent", deliverable="d", task="t", non_goals=[])
-    finally:
-        current_hook_manager.reset(token)
 
     assert events[0][0] == HookEvent.SUBAGENT_START
     assert events[-1][0] == HookEvent.SUBAGENT_STOP
@@ -259,13 +256,12 @@ async def test_delegate_runs_the_sub_agent_under_the_parent_run_limiter(
     mock_sub_agent_manager,
 ):
     from zrb.llm.contracts.config.limiter import LLMLimiter
-    from zrb.llm.contracts.shared.agent_state import current_llm_limiter
+    from zrb.llm.contracts.shared.agent_state import override_run_scope
 
     mock_sub_agent_manager.create_agent.return_value = MagicMock()
     tool = create_delegate_to_agent_tool(mock_sub_agent_manager)
     run_limiter = LLMLimiter()
-    token = current_llm_limiter.set(run_limiter)
-    try:
+    with override_run_scope(limiter=run_limiter):
         with patch(
             "zrb.llm.contracts.shared.subagent_turn.run_agent", new_callable=AsyncMock
         ) as mock_run_agent:
@@ -277,8 +273,6 @@ async def test_delegate_runs_the_sub_agent_under_the_parent_run_limiter(
                 non_goals=[],
                 additional_context="",
             )
-    finally:
-        current_llm_limiter.reset(token)
 
     assert mock_run_agent.call_args.kwargs["limiter"] is run_limiter
 

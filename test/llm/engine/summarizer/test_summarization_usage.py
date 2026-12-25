@@ -13,7 +13,7 @@ from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserProm
 from pydantic_ai.usage import RunUsage
 
 from zrb.config.config import CFG
-from zrb.llm.contracts.shared.agent_state import current_ui
+from zrb.llm.contracts.shared.agent_state import override_run_scope
 from zrb.llm.contracts.shared.usage_log import KIND_SUMMARIZATION, read_records
 from zrb.llm.engine.summarizer.history_summarizer import summarize_history
 from zrb.llm.presentation.ui.buffered.ui import BufferedUI
@@ -163,8 +163,7 @@ async def test_a_delegated_compaction_is_filed_under_the_conversation(usage_dir)
     """A sub-agent's archive is its own; the spend is the parent conversation's."""
     agent = _FakeAgent([_MERGED])
     buffered = BufferedUI(wrapped_ui=_NamedUI("calm-gate"))
-    token = current_ui.set(buffered)
-    try:
+    with override_run_scope(ui=buffered):
         await summarize_history(
             _messages(),
             agent=agent,
@@ -173,8 +172,6 @@ async def test_a_delegated_compaction_is_filed_under_the_conversation(usage_dir)
             session_name="calm-gate-sub-generalist-abc123",
             history_dir=str(usage_dir),
         )
-    finally:
-        current_ui.reset(token)
 
     (record,) = read_records()
     assert record.session == "calm-gate"
