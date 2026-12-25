@@ -159,6 +159,12 @@ def _describe_turn_span(context: "HookContext", at: datetime) -> str:
     data = context.event_data if isinstance(context.event_data, dict) else {}
     started = _read_clock(data.get("turn_started_at"))
     ended = at.strftime(_CLOCK_FORMAT)
+    turns = data.get("turns")
+    if isinstance(turns, list) and len(turns) > 1:
+        # A batch: the span is the first turn's start to the last one's end, and
+        # the turns between them ran inside it.
+        from_start = f"from {started} " if started else ""
+        return f"the {len(turns)} turns ran {from_start}to {ended}"
     if started is None:
         return f"the turn just ended at {ended}"
     return f"the turn ran from {started} to {ended}"

@@ -237,4 +237,8 @@ async def test_per_run_hook_managers_are_isolated_from_the_developers_real_hooks
                 f"{module.__name__} builds hook managers that run the real "
                 f"filesystem hooks during tests (fired on {event})"
             )
+        # The built-in memory-review-flush hook is spawned on SessionEnd and
+        # finishes at once with nothing waiting; what must not linger is a hook
+        # the developer's own files added.
+        await manager.shutdown(drain=True)
         assert not manager.has_pending_background_hooks

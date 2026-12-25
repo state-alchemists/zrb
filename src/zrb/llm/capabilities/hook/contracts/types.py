@@ -36,6 +36,9 @@ class HookEvent(str, Enum):
     # Fired after history summarization completes (mirror of PreCompact).
     POST_COMPACT = "PostCompact"
     SESSION_END = "SessionEnd"
+    # zrb-specific: the chat has sat quiet for `LLM_IDLE_COMPACTION_DELAY_MINUTES`
+    # after a turn, once per quiet spell (observe-only).
+    IDLE = "Idle"
     # Fired around sub-agent delegation, on the parent run's hook manager.
     SUBAGENT_START = "SubagentStart"
     SUBAGENT_STOP = "SubagentStop"
