@@ -29,8 +29,14 @@ if TYPE_CHECKING:
     from pydantic_ai.toolsets.abstract import ToolsetTool
 
 
-def wrap_tool(tool: "Tool | ToolFuncEither") -> "Tool | ToolFuncEither":
-    """Wrap a tool with error handling and capability metadata."""
+def wrap_tool(
+    tool: "Tool | ToolFuncEither", guarded: bool = True
+) -> "Tool | ToolFuncEither":
+    """Wrap a tool with error handling and capability metadata.
+
+    ``guarded=False`` leaves the gates and the error conversion to a
+    ``wrap_toolset`` wrapper around the toolset that will hold the tool.
+    """
     # lazy: tests patch zrb.llm.capabilities.permission.tool_capability; hoisting would
     # bind the name at this module's load time and bypass the mock.
     # lazy: heavy third-party
@@ -39,7 +45,7 @@ def wrap_tool(tool: "Tool | ToolFuncEither") -> "Tool | ToolFuncEither":
     from zrb.llm.capabilities.permission import capability_metadata, tool_capability
 
     if not hasattr(tool, "function"):
-        safe_func = create_safe_wrapper(cast("Callable", tool))
+        safe_func = create_safe_wrapper(cast("Callable", tool), guarded=guarded)
         return PydanticTool(
             safe_func, metadata=capability_metadata(tool_capability(tool))
         )
@@ -49,6 +55,7 @@ def wrap_tool(tool: "Tool | ToolFuncEither") -> "Tool | ToolFuncEither":
         original_func,
         name=getattr(tool, "name", None),
         takes_context=bool(getattr(tool, "takes_ctx", False)),
+        guarded=guarded,
     )
     metadata = {
         **(getattr(tool, "metadata", None) or {}),
@@ -92,9 +99,19 @@ def safe_copy_result(result: object) -> object:
 
 
 def create_safe_wrapper(
-    func: Callable, name: str | None = None, takes_context: bool = False
+    func: Callable,
+    name: str | None = None,
+    takes_context: bool = False,
+    guarded: bool = True,
 ) -> Callable:
-    """Create a wrapper that enforces gates, catches exceptions, and returns ToolReturn."""
+    """Create a wrapper that enforces gates, catches exceptions, and returns ToolReturn.
+
+    ``guarded=False`` drops the gates and the exception catch, keeping purpose
+    handling, thread offload and the ``ToolReturn`` framing. A tool inside a
+    ``wrap_toolset`` wrapper uses it: ``SafeToolsetWrapper.call_tool`` already
+    gates the call once, and it must see the raise to fire PostToolUseFailure
+    (a catch here would hand it a successful-looking error result instead).
+    """
     # lazy: heavy third-party
     from pydantic_ai import ModelRetry, ToolReturn
 
@@ -106,24 +123,29 @@ def create_safe_wrapper(
     tool_name = name or func.__name__
     passes_purpose, signature = _resolve_purpose_signature(func, takes_context)
 
+    async def call_func(*args, **kwargs):
+        if not passes_purpose:
+            kwargs.pop("purpose", None)
+        if inspect.iscoroutinefunction(func):
+            result = await func(*args, **kwargs)
+        else:
+            result = await asyncio.to_thread(func, *args, **kwargs)
+        if isinstance(result, ToolReturn):
+            return result
+        safe_result = safe_copy_result(result)
+        return tool_return(safe_result, **_get_oversize_metadata(safe_result))
+
     @wraps(func)
     async def wrapper(*args, **kwargs):
+        if not guarded:
+            return await call_func(*args, **kwargs)
         try:
             blocked = permission_gate(tool_name, capability, kwargs) or sandbox_gate(
                 tool_name, capability, kwargs
             )
             if blocked is not None:
                 return blocked
-            if not passes_purpose:
-                kwargs.pop("purpose", None)
-            if inspect.iscoroutinefunction(func):
-                result = await func(*args, **kwargs)
-            else:
-                result = await asyncio.to_thread(func, *args, **kwargs)
-            if isinstance(result, ToolReturn):
-                return result
-            safe_result = safe_copy_result(result)
-            return tool_return(safe_result, **_get_oversize_metadata(safe_result))
+            return await call_func(*args, **kwargs)
         except ModelRetry:
             raise
         except Exception as e:

@@ -18,8 +18,9 @@ the safe-wrappers in ``agent/tool_wrapper.py``:
   once and passed into `agent.run(deps=...)` — instead of a fresh ambient
   read. `ctx` is optional and falls back to the ambient read when omitted,
   for the one other caller (`create_safe_wrapper`'s own defense-in-depth gate
-  call, redundant with the chokepoint above for real invocations) that has
-  no `RunContext` to offer.
+  call, which a guarded tool used outside a toolset wrapper relies on; inside
+  one, `wrap_tool(guarded=False)` leaves the gate to the chokepoint above) that
+  has no `RunContext` to offer.
 
 Both return a blocked ``ToolReturn`` or ``None``; the default path is unchanged.
 """
