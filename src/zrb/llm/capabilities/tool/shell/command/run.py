@@ -111,7 +111,9 @@ async def run_shell_command(
     Several commands already known to run in order belong in one call: ``&&``
     in bash/zsh/sh and cmd, a ``;`` sequence in PowerShell 5 (which has no
     ``&&``), one small script for node/ruby/php. Never chain a step that needs
-    this one's output; each extra call re-sends the conversation.
+    this one's output; each extra call re-sends the conversation. Independent
+    read-only checks (``git status``, ``git log``, ``ls``) go in one call the
+    same way, or as several Shell calls in one response.
 
     stdin is closed — pass ``-y``, ``--yes``, or ``CI=true`` for prompts.
     Output is truncated: a successful command keeps its tail, a failed one
