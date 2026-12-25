@@ -49,7 +49,7 @@ Between typing `zrb llm chat` and the first model request, zrb wires itself in a
 | The `zrb` entry point registers every built-in task on `cli` before any init source loads | A shipped task silently disappears from `zrb` | `test/architecture/test_facade_import_cost.py::test_the_entry_point_registers_every_builtin_task` |
 | No `CFG.X` is read at import time | A value in `zrb_init.py` is silently ignored | `test/architecture/test_deferred_config_reads.py::test_no_cfg_read_happens_at_import_time` |
 | A read of the tool registry before the seed arrives does not freeze the seed out | An agent hook that fires before the first task run runs with no built-in tools | `test/llm/contracts/shared/test_tool_registry.py::test_a_read_before_the_seed_arrives_does_not_freeze_it` |
-| The built-in hook factories seeded on every `HookManager` | A per-run manager loses the memory, recall, week-note, finish-nudge or skill hooks | **unpinned** |
+| The built-in hook factories seeded on every `HookManager`: `memory-reviewer`, `memory-recall`, `memory-week`, `finish-nudge`, `skill-frontmatter`, in that order | A per-run manager loses the memory, recall, week-note, finish-nudge or skill hooks, or runs them in another order | `test/llm/capabilities/hook/builtin/test_builtin_hook_factories.py::test_the_builtin_hook_factories_are_these_in_this_order` |
 
 ## Realization
 
@@ -97,7 +97,7 @@ flowchart TD
 | `atexit.register` | `src/zrb/llm/capabilities/tool/shell/background/registry.py` | Kill background shell processes the session did not stop | `test/llm/capabilities/tool/shell/test_shell_background.py::test_force_kill_all_kills_real_process` |
 | `atexit.register` | `src/zrb/llm/capabilities/tool/web/browser_session.py` | Close the process's one browser session | — |
 
-Two kinds of wiring look like registrations and are not on that list. The built-in hook factories are a list built in `HookManager.__init__` and run on the first `execute_hooks` of each manager (`src/zrb/llm/capabilities/hook/manager/manager.py`), so a fresh per-run manager gets them too; the process-wide `hook_manager` singleton is constructed at import, but its factories still wait for the first hook event. The chat task's own setup in `src/zrb/builtin/llm/chat.py` (`append_tool_factory`, `prepend_tool_policy`, the `enable_*` features, `append_custom_command`, `mark_builtin_task`, `add_task`) configures one task object, not a seam, and `test/builtin/test_registration_completeness.py::test_every_task_module_on_disk_is_wired_into_the_cli` pins that every built-in module is wired into the CLI.
+Two kinds of wiring look like registrations and are not on that list. The built-in hook factories are the ordered, named tuple `BUILTIN_HOOK_FACTORIES` (`src/zrb/llm/capabilities/hook/builtin/__init__.py`, pinned by the test in the table above), copied into each manager by `HookManager.__init__` and run on the first `execute_hooks` of each manager (`src/zrb/llm/capabilities/hook/manager/manager.py`); a `reload()` clears the registry and runs them again, so nothing registers twice, so a fresh per-run manager gets them too; the process-wide `hook_manager` singleton is constructed at import, but its factories still wait for the first hook event. The chat task's own setup in `src/zrb/builtin/llm/chat.py` (`append_tool_factory`, `prepend_tool_policy`, the `enable_*` features, `append_custom_command`, `mark_builtin_task`, `add_task`) configures one task object, not a seam, and `test/builtin/test_registration_completeness.py::test_every_task_module_on_disk_is_wired_into_the_cli` pins that every built-in module is wired into the CLI.
 
 ### How it runs
 
@@ -133,7 +133,7 @@ Two kinds of wiring look like registrations and are not on that list. The built-
 | Remove or move an import-time registration | the entry in `REGISTRATIONS` and its row above | `test/architecture/test_import_time_registrations.py` |
 | Defer a registration to the function that first needs it | the filler module, then drop its entry | `test/architecture/test_facade_import_cost.py` and `test/architecture/test_builtin_lazy_llm_task.py` |
 | Add a built-in task that costs an import | `src/zrb/builtin/__init__.py`, or a `LazyTask` in `src/zrb/builtin/llm/deferred.py` | `test/builtin/test_registration_completeness.py` and `test/architecture/test_builtin_lazy_llm_task.py` |
-| Change the built-in hook factories | `HookManager.__init__` in `src/zrb/llm/capabilities/hook/manager/manager.py` | `test/llm/capabilities/hook/manager/` |
+| Change the built-in hook factories | `BUILTIN_HOOK_FACTORIES` in `src/zrb/llm/capabilities/hook/builtin/__init__.py` | `test/llm/capabilities/hook/builtin/test_builtin_hook_factories.py` |
 | Change what a run binds at its start | `run_agent` in `src/zrb/llm/engine/agent/run/runner.py` | `test/llm/engine/agent/run/` |
 
 ## See Also
