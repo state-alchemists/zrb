@@ -218,6 +218,7 @@ async def test_a_failing_session_end_does_not_spare_the_cleanup(reviews):
     session.hook_manager.shutdown = AsyncMock()
 
     assert await manager.remove_session("web-a") is True
+    await manager.settle_session_ends()
 
 
 class _FakeClock:
@@ -264,6 +265,57 @@ async def test_session_end_skips_the_drain_when_the_budget_is_spent(monkeypatch)
     hooks = await _release_after_firing_took(monkeypatch, 10)
 
     hooks.shutdown.assert_awaited_once_with()
+
+
+def _slow_flush_session(release: asyncio.Event):
+    """A session whose SessionEnd flush stays pending until *release* is set."""
+    hooks = MagicMock()
+
+    async def _fire(*_args, **_kwargs):
+        await release.wait()
+
+    hooks.execute_hooks = _fire
+    hooks.shutdown = AsyncMock()
+    return hooks
+
+
+@pytest.mark.asyncio
+async def test_removing_a_session_does_not_wait_for_its_flush():
+    manager = ChatSessionManager()
+    release = asyncio.Event()
+    session = await manager.create_session(session_id="web-a")
+    hooks = _slow_flush_session(release)
+    session.hook_manager = hooks
+
+    assert await asyncio.wait_for(manager.remove_session("web-a"), timeout=1) is True
+    hooks.shutdown.assert_not_awaited()
+
+    release.set()
+    await manager.settle_session_ends()
+    hooks.shutdown.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_server_shutdown_waits_for_pending_flushes():
+    manager = ChatSessionManager()
+    release = asyncio.Event()
+    removed = await manager.create_session(session_id="web-a")
+    removed_hooks = _slow_flush_session(release)
+    removed.hook_manager = removed_hooks
+    await manager.remove_session("web-a")
+    live = await manager.create_session(session_id="web-b")
+    live_hooks = _slow_flush_session(release)
+    live.hook_manager = live_hooks
+
+    stopping = asyncio.ensure_future(manager.cancel_all_sessions())
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert not stopping.done(), "the shutdown waits for the reviews"
+
+    release.set()
+    await asyncio.wait_for(stopping, timeout=1)
+    removed_hooks.shutdown.assert_awaited_once()
+    live_hooks.shutdown.assert_awaited_once()
 
 
 # ---- the loop and the message --------------------------------------------------

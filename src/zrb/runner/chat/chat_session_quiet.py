@@ -71,11 +71,13 @@ async def fire_session_end(session: "ChatSession") -> None:
     """Fire `SessionEnd` for *session* and wait out what it started.
 
     Called when the conversation is released: removed, evicted, or the server
-    shutting down. It runs under *session*'s id and no other, and waits for the
-    hooks it started within the exit budget the terminal's quit uses. The budget
-    is one deadline for the firing and the drain together, so a release never
-    blocks longer than it. Once is all it needs: the manager is dropped from the
-    session afterwards.
+    shutting down. It runs under *session*'s id and no other. Firing the event is
+    bounded by the terminal quit's `HOOKS_EXIT_TIMEOUT`; the drain that follows
+    gets what is left of it, but the manager extends the drain to a pending
+    agent hook's own timeout, as at the terminal quit, so a memory review the
+    event flushed can finish. That wait can be long, so the session manager runs
+    this detached from the request that released the session. Once is all it
+    needs: the manager is dropped from the session afterwards.
     """
     manager = session.hook_manager
     if manager is None:
