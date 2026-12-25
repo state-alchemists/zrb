@@ -45,7 +45,7 @@ Inside `llm/`: `contracts/ capabilities/ engine/ orchestration/ presentation/` a
 | `presentation/voice/` | The Pipecat STT/TTS service registry that `dictation/` and `speech/` select their backend from |
 | `capabilities/prompt/` | System-prompt composition — `manager.py`, `profile.py`, `live_context/`. The text it composes comes from `shared/prompt_text.py`, which reads a section by name and fills its placeholders; that half is L0, because a tool building its own small agent needs a system prompt and `tool/` may not import `prompt/` |
 | `capabilities/skill/` | Skill discovery and activation |
-| `orchestration/task/` | `llm_task.py` (`LLMTask`) and `task/chat/` (`LLMChatTask`) — both `BaseTask` subclasses that build pydantic-ai agents internally |
+| `orchestration/task/` | `llm_task.py` (`LLMTask`) and `task/chat/` (`LLMChatTask`) — both `BaseTask` subclasses that build pydantic-ai agents internally. `task/chat/conversation_wiring.py` is what one web conversation lends the shared `LLMChatTask` for a run (history, UI, approval channel, hook manager); a run reads it before the task's own fields |
 | `capabilities/tool/` | Agent-callable tools, grouped by domain: `file/`, `delegate/`, `shell/`, `plan/`, `web/`, `code/` and `memory/` are packages whose `__init__` re-exports their public names; a tool that is one module stays a module |
 | `capabilities/tool_call/` | Tool-call rendering, argument formatting, and tool policies |
 | `contracts/util/` | LLM-side helpers: streaming, PDF/clipboard capture, history formatting, model capabilities. A leaf: it imports nothing from `zrb.llm` at runtime but `contracts/types.py`, so `shared/` can depend on it without a cycle |

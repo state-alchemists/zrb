@@ -37,7 +37,7 @@
 
 3. **The web stack loads only when the server starts.** FastAPI, Uvicorn and the route tree are imported inside the `start-server` task, so `zrb <anything else>` never pays for them. → [ADR-0026](../../adr/adr-0026.md)
 
-4. **One shared chat task, rewired per message.** A chat session does not get its own agent. For each message the runner takes a global lock, points the shared task at that session's UI, approval channel and history, runs, and restores the previous wiring. → [ADR-0068](../../adr/adr-0068.md)
+4. **One shared chat task, wired per conversation.** A chat session does not get its own agent. For each message the runner binds the session's history store, UI, approval channel and hook manager as a `ConversationWiring` (`src/zrb/llm/orchestration/task/chat/conversation_wiring.py`), and the task's run reads them from there before its own fields, so the shared task is never changed and put back. Messages still run one at a time under a global lock, because a run writes the prompt manager's model onto the shared task. → [ADR-0068](../../adr/adr-0068.md)
 
 5. **Web chat runs non-interactively and renders in the browser.** Each message is one non-interactive turn; the raw markdown is streamed and the browser renders it, instead of the terminal's Unicode pipeline. → [ADR-0078](../../adr/adr-0078.md)
 
@@ -50,7 +50,7 @@
 | Starting a task session schedules the run, records it for shutdown, and returns | HTTP timeouts are tied to task lifetime, or runs outlive the server | `test/runner/web_route/test_task_session_api_route.py::test_create_new_task_session_api_success` |
 | A session log is served only under the task that wrote it | Access to one task leaks every other task's results | `test/runner/web_route/test_task_session_api_route.py::test_get_task_session_api_read_foreign_session` |
 | Every chat route checks access to the `llm chat` task | An unauthorized user reaches the agent and its shell tool | `test/runner/chat/test_chat_api.py::test_routes_forbid_user_without_task_access` |
-| The shared chat task's wiring is restored after each message, even on cancel | One session's replies and approvals go to another session's browser | `test/runner/chat/test_chat_session_runner.py::test_cancel_mid_run_cancels_inflight_llm_task_and_restores_config` |
+| A web message runs through its own conversation's wiring and never changes the shared chat task, even on cancel | One session's replies and approvals go to another session's browser | `test/runner/chat/test_chat_session_runner.py::test_a_message_runs_through_its_conversations_wiring` |
 | A web chat message may attach only files the upload endpoint wrote (the path must resolve, symlinks followed, inside the upload directory) | A client names any server path and the agent reads it without a tool approval | `test/runner/chat/test_chat_api.py::test_post_message_rejects_a_path_outside_the_upload_dir` |
 | Web chat messages run with `interactive` off | Every message replays full history and fires session-end hooks | `test/runner/chat/test_chat_session_runner.py::test_run_chat_session_success` |
 | A web conversation keeps one hook manager across its messages, goes `Idle` after `LLM_IDLE_COMPACTION_DELAY_MINUTES` and gets `SessionEnd` when it is released, each under its own session id | Turns the memory reviewer holds are lost with the message's throwaway manager, or reviewed under another conversation | `test/runner/chat/test_chat_session_quiet.py::test_server_shutdown_reviews_every_conversation_under_its_own_key` |
@@ -118,10 +118,10 @@ sequenceDiagram
     participant T as LLMChatTask
     C->>M: POST message (send_input)
     W->>M: next message from input queue
-    W->>W: take task_lock, rewire task
+    W->>W: take task_lock, bind ConversationWiring
     W->>T: async_run(session)
     T-->>M: replies via HTTPUI broadcast
-    W->>W: restore wiring, release lock
+    W->>W: unbind wiring, release lock
 ```
 
 The browser reads replies from the output queue through the open SSE stream. A POST marked as an approval action is answered against the pending tool call instead of being queued; it may carry the `tool_call_id` it answers, and without one it answers the oldest pending call, the one the page shows first. A POST that arrives while a tool is blocked on `ask_user` is that tool's answer, delivered through the session's bound UI, not a new turn. A timeout or error is broadcast to the browser and the loop waits for the next message, so one bad request does not end the session.
@@ -152,7 +152,7 @@ The browser reads replies from the output queue through the open SSE stream. A P
 | Change a page | `src/zrb/runner/web_route/` | `test/runner/web_route/test_page_routes.py` |
 | Change how task runs start or are read back | `src/zrb/runner/web_route/task_session_api_route.py` | `test/runner/web_route/test_task_session_api_route.py` |
 | Change chat routes or approvals over HTTP | `src/zrb/runner/chat/chat_api_route.py` | `test/runner/chat/test_chat_api.py` |
-| Change per-message wiring or the lock | `src/zrb/runner/chat/chat_session_runner.py` | `test/runner/chat/test_chat_session_runner.py` |
+| Change per-message wiring or the lock | `src/zrb/runner/chat/chat_session_runner.py`, `src/zrb/llm/orchestration/task/chat/conversation_wiring.py` | `test/runner/chat/test_chat_session_runner.py`, `test/llm/orchestration/task/chat/test_conversation_wiring.py` |
 
 ## See Also
 

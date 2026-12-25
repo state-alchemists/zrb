@@ -115,7 +115,7 @@ class RunScope:
 
 ## Private Variables
 
-Six `ContextVar`s are not in the registry, because only their own module reads or binds them and exporting one would widen the surface an embedder may rely on. Each is reached through that module's accessors, and each is named with its reason in `PRIVATE` in `test_contextvar_registry_complete.py`:
+Seven `ContextVar`s are not in the registry, because only their own module reads or binds them and exporting one would widen the surface an embedder may rely on. Each is reached through that module's accessors, and each is named with its reason in `PRIVATE` in `test_contextvar_registry_complete.py`:
 
 | Variable | Module | Purpose |
 |---|---|---|
@@ -125,6 +125,7 @@ Six `ContextVar`s are not in the registry, because only their own module reads o
 | `_own_background_handles` | `llm/capabilities/tool/delegate/background.py` | The handles of this session's own background delegations, for the live-context notice; `register_background_handle()` / `get_own_background_handles()` |
 | `_current_component` | `llm/contracts/shared/usage_log/context.py` | The usage line's component tag, bound by `usage_component()` |
 | `_current_caller` | `llm/contracts/shared/usage_log/context.py` | The usage line's caller tag, bound by `usage_caller()` |
+| `_current_conversation_wiring` | `llm/orchestration/task/chat/conversation_wiring.py` | The web conversation a shared `LLMChatTask` runs for (history store, UI factory, approval channel, hook manager), bound by `conversation_wiring_scope()` around one message and read through `get_conversation_wiring()` |
 
 ## The Scoping Pattern
 
