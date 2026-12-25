@@ -45,7 +45,10 @@ from zrb.llm.capabilities.tool.shell.command.process import (
 )
 from zrb.llm.contracts.shared.agent_state import get_current_ui
 from zrb.llm.contracts.shared.ambient_state import get_current_chat_session_id
-from zrb.llm.contracts.shared.in_flight_work import register_in_flight_checker
+from zrb.llm.contracts.shared.in_flight_work import (
+    register_in_flight_checker,
+    register_unread_handle_probe,
+)
 from zrb.llm.contracts.shared.shell_cut import (
     WaitEnding,
     interrupted_notice,
@@ -243,6 +246,22 @@ class _ShellBackgroundRegistry:
             for bp in self._procs.values()
             if _is_owned_by(bp, session_id)
         )
+
+    def list_unread_handles(self, session_id: str | None = None) -> list[str]:
+        """Handles this session owns whose process has finished and was not polled.
+
+        A poll that sees the ending marks it seen, and one that sees the output
+        whole retires the handle, so what is left here is a result the model
+        was told of (or never was) and did not read.
+        """
+        return [
+            handle
+            for handle, bp in self._procs.items()
+            if _is_owned_by(bp, session_id)
+            and bp.returncode is not None
+            and not is_still_running(bp)
+            and not bp.ending_seen
+        ]
 
     def announce_finished(
         self, session_id: str | None = None
@@ -481,6 +500,12 @@ atexit.register(_registry.force_kill_all)
 register_in_flight_checker(
     "shell_background",
     lambda: get_shell_background_registry().has_live_process(
+        get_current_chat_session_id()
+    ),
+)
+register_unread_handle_probe(
+    "shell_background",
+    lambda: get_shell_background_registry().list_unread_handles(
         get_current_chat_session_id()
     ),
 )

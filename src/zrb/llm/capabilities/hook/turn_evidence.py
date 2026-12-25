@@ -67,6 +67,24 @@ def turn_changed_paths(
     return list(seen)
 
 
+def turn_tool_names(turn_messages: Sequence[object]) -> set[str]:
+    """The names of every tool *turn_messages* calls."""
+    from zrb.llm.contracts.types import (  # lazy: zrb internal (heavy via transitive)
+        ModelResponse,
+        ToolCallPart,
+    )
+
+    names: set[str] = set()
+    for msg in turn_messages:
+        if not isinstance(msg, ModelResponse):
+            continue
+        for part in getattr(msg, "parts", []):
+            name = getattr(part, "tool_name", "")
+            if isinstance(part, ToolCallPart) and isinstance(name, str) and name:
+                names.add(name)
+    return names
+
+
 def turn_states_preference(turn_messages: Sequence[object]) -> bool:
     """Whether a user prompt in *turn_messages* reads like a standing preference."""
     from zrb.llm.contracts.types import (  # lazy: zrb internal (heavy via transitive)

@@ -4,6 +4,7 @@ showing the judge the contract the turn answered."""
 from typing import TYPE_CHECKING
 
 from zrb.llm.capabilities.hook.contracts.interface import HookResult
+from zrb.llm.capabilities.hook.turn_evidence import turn_tool_names
 from zrb.llm.contracts.shared.ambient_state import get_current_tool_session
 from zrb.llm.contracts.shared.goal_store import (
     GOAL_TOOL_NAMES,
@@ -107,27 +108,9 @@ def _is_goal_only_turn(payload: dict[str, object]) -> bool:
     started doing it. A turn that both wrote the goal and called anything else
     is work in progress and is held as before.
     """
-    names = _read_turn_tool_names(payload.get("turn"))
+    turn = payload.get("turn")
+    names = turn_tool_names(turn) if isinstance(turn, (list, tuple)) else set()
     return bool(names) and names <= GOAL_TOOL_NAMES
-
-
-def _read_turn_tool_names(turn: object) -> set[str]:
-    """The names of the tools the turn called."""
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.contracts.types import ModelResponse, ToolCallPart
-
-    if not isinstance(turn, (list, tuple)):
-        return set()
-    names: set[str] = set()
-    for message in turn:
-        if not isinstance(message, ModelResponse):
-            continue
-        for part in getattr(message, "parts", []):
-            if isinstance(part, ToolCallPart):
-                name = getattr(part, "tool_name", "")
-                if isinstance(name, str) and name:
-                    names.add(name)
-    return names
 
 
 def _create_goal_block_reason(goal: Goal) -> str:

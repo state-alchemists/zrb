@@ -18,6 +18,7 @@ from zrb.llm.capabilities.tool.plan.todo_store import (  # noqa: F401
 )
 from zrb.llm.contracts.shared.agent_state import get_current_ui
 from zrb.llm.contracts.shared.ambient_state import get_current_tool_session
+from zrb.llm.contracts.shared.in_flight_work import register_open_todo_probe
 
 _STATUS_CHARS = {
     "completed": "[+]",
@@ -151,6 +152,20 @@ async def get_todos(
 
     return "\n".join(lines)
 
+
+def list_open_todo_texts() -> list[str]:
+    """The current session's todo texts that are neither completed nor cancelled."""
+    document = todo_manager.get_todos(get_current_tool_session())
+    if not document:
+        return []
+    return [
+        todo["content"]
+        for todo in document.get("todos", [])
+        if todo["status"] not in ("completed", "cancelled")
+    ]
+
+
+register_open_todo_probe("todo", list_open_todo_texts)
 
 write_todos.__name__ = "TodoWrite"
 get_todos.__name__ = "TodoRead"

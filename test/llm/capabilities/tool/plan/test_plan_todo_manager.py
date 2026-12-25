@@ -345,3 +345,31 @@ class TestAsyncFunctions:
         assert "Task 1" in result
         assert "Task 2" in result
         assert "Progress:" in result
+
+
+class TestOpenTodoProbe:
+    """The hook layer reads the todo list through `list_open_todos`."""
+
+    def test_only_unfinished_todos_of_the_session_are_open(self, tmp_path):
+        from zrb.llm.capabilities.tool.plan.todo import list_open_todo_texts
+        from zrb.llm.contracts.shared.ambient_state import set_current_tool_session
+
+        manager = TodoManager()
+        manager.todo_dir = tmp_path
+        manager.todos = {}
+        set_current_tool_session("probe-session")
+        try:
+            assert list_open_todo_texts() == []
+            manager.write_todos(
+                "probe-session",
+                [
+                    {"content": "done", "status": "completed"},
+                    {"content": "dropped", "status": "cancelled"},
+                    {"content": "doing", "status": "in_progress"},
+                    {"content": "later"},
+                ],
+            )
+            assert list_open_todo_texts() == ["doing", "later"]
+        finally:
+            set_current_tool_session("default")
+            manager.todos = {}

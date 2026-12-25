@@ -6,9 +6,12 @@ the provider's cache with every tool result whole, is told which message began
 the turn, and answers `done`, `unfinished` or `not-mine`. `unfinished` blocks
 the Stop once, naming the missing step.
 
-The decision is the judge's alone: a regex reads English only and matches only
+The judgement is the judge's alone: a regex reads English only and matches only
 the shapes someone listed, while one judge reading the turn costs more and
-answers in the turn's own language.
+answers in the turn's own language. Before it, `finish_nudge_checks` reads what
+the turn's record settles without a model (an unread background command, an open
+todo, a claim of verification with no tool call behind it) and names that gap
+itself.
 """
 
 import asyncio
@@ -19,6 +22,7 @@ from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.agent_hook_registry import get_agent_hook_builder
+from zrb.llm.capabilities.hook.builtin.finish_nudge_checks import find_turn_gaps
 from zrb.llm.capabilities.hook.builtin.finish_nudge_goal import block_for_open_goal
 from zrb.llm.capabilities.hook.builtin.finish_nudge_request import create_judge_request
 from zrb.llm.capabilities.hook.builtin.finish_nudge_verdict import read_verdict
@@ -73,15 +77,18 @@ def register_finish_nudge_hook(manager: "HookManager") -> None:
 
 
 def create_finish_nudge_hook() -> HookCallable:
-    """The gate. Blocks a given turn at most once, keyed by the payload `turn_id`.
+    """The gate. Blocks a given turn at most once per reader, keyed by `turn_id`.
 
-    A turn that ends mid-continuation keeps its entry, so at most
-    `CFG.LLM_FINISH_NUDGE_MAX_TRACKED_TURNS` are held, oldest dropped first. A
-    second block could only report what the first one did, and a judge that must
-    insist twice has already lost. Sub-agent runs are skipped: the parent turn is
-    what the user asked.
+    The judge blocks a turn once, and the free checks (`finish_nudge_checks`)
+    block it once, in their own record: a turn holds at most two nudges, one
+    from each, so neither can loop. Each record keeps its entries past a turn
+    that ends mid-continuation, so at most `CFG.LLM_FINISH_NUDGE_MAX_TRACKED_TURNS`
+    are held, oldest dropped first. A second block could only report what the
+    first one did, and a judge that must insist twice has already lost.
+    Sub-agent runs are skipped: the parent turn is what the user asked.
     """
     nudged: OrderedDict[str, None] = OrderedDict()
+    checked: OrderedDict[str, None] = OrderedDict()
 
     async def finish_nudge(context: HookContext) -> HookResult:
         payload = context.event_data if isinstance(context.event_data, dict) else {}
@@ -98,6 +105,13 @@ def create_finish_nudge_hook() -> HookCallable:
         if goal_block is not None:
             return goal_block
         turn = str(payload.get("turn_id") or payload.get("run_scope") or "")
+        # Free before paid: a gap the record shows needs no judge to name it. The
+        # judge still runs on the answer that follows.
+        if turn not in checked:
+            gaps = find_turn_gaps(payload)
+            if gaps:
+                _record_nudged_turn(checked, turn)
+                return HookResult.block(f"{_BLOCK_PREFIX}\n\n" + "\n".join(gaps))
         if turn and turn in nudged:
             return HookResult()
         result = await _nudge(context, payload)
