@@ -3,31 +3,25 @@
 import pytest
 
 from zrb.llm.capabilities.hook.manager import HookManager
-from zrb.llm.contracts.shared.agent_state import current_hook_manager, current_yolo
+from zrb.llm.contracts.shared.agent_state import override_run_scope
 from zrb.llm.engine.agent.run.setup import resolve_context_dependencies
 
 
 def test_yolo_none_inherits_parent_context():
-    token = current_yolo.set(True)
-    try:
+    with override_run_scope(yolo=True):
         _, _, effective_yolo, _, _ = resolve_context_dependencies(
             None, None, None, None, None
         )
         assert effective_yolo is True
-    finally:
-        current_yolo.reset(token)
 
 
 def test_yolo_explicit_false_stays_false():
     """An explicit False must opt out of an inherited YOLO context."""
-    token = current_yolo.set(True)
-    try:
+    with override_run_scope(yolo=True):
         _, _, effective_yolo, _, _ = resolve_context_dependencies(
             None, None, False, None, None
         )
         assert effective_yolo is False
-    finally:
-        current_yolo.reset(token)
 
 
 def test_yolo_explicit_true_wins_over_unyolo_parent():
@@ -78,26 +72,20 @@ def test_hook_manager_none_inherits_parent_context():
     singleton instead meant a deny rule a task registered with
     `append_hook_factory` did not bind a delegated sub-agent's tools."""
     parent = HookManager(search_dirs=[])
-    token = current_hook_manager.set(parent)
-    try:
+    with override_run_scope(hook_manager=parent):
         *_, effective_hook_manager = resolve_context_dependencies(
             None, None, None, None, None
         )
         assert effective_hook_manager is parent
-    finally:
-        current_hook_manager.reset(token)
 
 
 def test_hook_manager_explicit_wins_over_inherited_context():
     parent, explicit = HookManager(search_dirs=[]), HookManager(search_dirs=[])
-    token = current_hook_manager.set(parent)
-    try:
+    with override_run_scope(hook_manager=parent):
         *_, effective_hook_manager = resolve_context_dependencies(
             None, None, None, None, explicit
         )
         assert effective_hook_manager is explicit
-    finally:
-        current_hook_manager.reset(token)
 
 
 def test_hook_manager_falls_back_to_the_singleton_without_context():

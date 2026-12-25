@@ -8,7 +8,7 @@ a goal written by the tool the model actually calls.
 import pytest
 
 from zrb.llm.capabilities.tool.goal import create_create_goal_tool
-from zrb.llm.contracts.shared.agent_state import current_ui
+from zrb.llm.contracts.shared.agent_state import override_run_scope
 from zrb.llm.contracts.shared.ambient_state import set_current_tool_session
 from zrb.llm.contracts.shared.goal_badge import GOAL_BADGE_KEY, refresh_goal_badge
 from zrb.llm.contracts.shared.goal_store import goal_manager
@@ -104,11 +104,8 @@ def test_no_ui_is_a_no_op(store):
 async def test_creating_a_goal_with_the_tool_sets_the_badge(store):
     """The refresh has to sit on the path the model takes, not beside it."""
     ui = _FakeUI()
-    token = current_ui.set(ui)
-    try:
+    with override_run_scope(ui=ui):
         tool = create_create_goal_tool(store)
         await tool(objective="Ship it", done_when="the test passes")
-    finally:
-        current_ui.reset(token)
 
     assert _badge(ui) == "🎯 1/3"

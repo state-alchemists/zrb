@@ -18,9 +18,8 @@ from zrb.llm.capabilities.permission.state import (
 )
 from zrb.llm.capabilities.sandbox.policy import SandboxPolicy
 from zrb.llm.capabilities.sandbox.state import current_sandbox_policy
-from zrb.llm.contracts.shared.agent_state import current_hook_manager
+from zrb.llm.contracts.shared.agent_state import override_run_scope
 from zrb.llm.engine.agent.run.authority_snapshot import capture_current_authority
-from zrb.llm.engine.agent.run.runner import current_yolo
 from zrb.util.contextvar_scope import scoped
 
 
@@ -37,7 +36,7 @@ def test_capture_reads_bound_ambient_state():
     sandbox = SandboxPolicy(enabled=True)
     with (
         scoped(current_permission_policy, policy),
-        scoped(current_yolo, True),
+        override_run_scope(yolo=True),
         scoped(current_sandbox_policy, sandbox),
     ):
         snapshot = capture_current_authority()
@@ -67,14 +66,14 @@ def test_capture_resolves_configured_sandbox_policy():
 
 
 def test_capture_yolo_override_wins_over_ambient():
-    with scoped(current_yolo, True):
+    with override_run_scope(yolo=True):
         snapshot = capture_current_authority(yolo_override=False)
 
     assert snapshot.yolo is False
 
 
 def test_capture_yolo_override_none_falls_back_to_ambient():
-    with scoped(current_yolo, True):
+    with override_run_scope(yolo=True):
         snapshot = capture_current_authority(yolo_override=None)
 
     assert snapshot.yolo is True
@@ -84,7 +83,7 @@ def test_capture_reads_bound_hook_manager():
     """A continuation starts after the parent's scope has exited, so the
     manager has to be captured here rather than inherited later."""
     manager = HookManager(search_dirs=[])
-    with scoped(current_hook_manager, manager):
+    with override_run_scope(hook_manager=manager):
         snapshot = capture_current_authority()
 
     assert snapshot.hook_manager is manager

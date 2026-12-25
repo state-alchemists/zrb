@@ -45,7 +45,7 @@ from zrb.llm.capabilities.sandbox.state import sandbox_policy
 from zrb.llm.contracts.config.model_resolver import resolve_configured_model
 from zrb.llm.contracts.shared.agent_runner import create_agent
 from zrb.llm.contracts.shared.agent_state import (
-    current_nested_run,
+    UNBOUND_PARENT_RUN,
     get_current_model,
     get_current_run_scope,
     override_run_scope,
@@ -261,18 +261,15 @@ async def _execute_scoped_hook_agent(
     read_paths: tuple[str, ...],
     hook_name: str,
 ):
-    token = current_nested_run.set(True)
-    try:
-        policy = create_hook_sandbox_policy(read_paths)
-        with (
-            # A hook's agent is a run started inside the run that fired it.
-            override_run_scope(parent=get_current_run_scope()),
-            sandbox_policy(policy),
-            usage_component(COMPONENT_HOOK),
-            usage_caller(hook_name),
-        ):
-            started_at = time.monotonic()
-            result = await agent.run(user_prompt)  # type: ignore[attr-defined]
-        return started_at, result
-    finally:
-        current_nested_run.reset(token)
+    policy = create_hook_sandbox_policy(read_paths)
+    with (
+        # A hook's agent is a run started inside the run that fired it, or
+        # inside none: it is nested either way.
+        override_run_scope(parent=get_current_run_scope() or UNBOUND_PARENT_RUN),
+        sandbox_policy(policy),
+        usage_component(COMPONENT_HOOK),
+        usage_caller(hook_name),
+    ):
+        started_at = time.monotonic()
+        result = await agent.run(user_prompt)  # type: ignore[attr-defined]
+    return started_at, result

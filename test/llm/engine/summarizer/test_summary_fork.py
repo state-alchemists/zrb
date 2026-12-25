@@ -9,7 +9,7 @@ import pytest
 from pydantic_ai.messages import ModelRequest, UserPromptPart
 
 from zrb.config.config import CFG
-from zrb.llm.contracts.shared.agent_state import current_model
+from zrb.llm.contracts.shared.agent_state import override_run_scope
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 from zrb.llm.contracts.shared.request_snapshot import RecordRequest, remember_request
 from zrb.llm.engine.agent.common import create_agent
@@ -421,7 +421,7 @@ async def test_an_idle_compaction_forks_the_last_turn(
     monkeypatch.setenv("ZRB_LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD", "100000")
     history = await _turn(endpoint, "Fix the parser while the chat goes quiet.")
 
-    with scoped(current_model, endpoint.model()):
+    with override_run_scope(model=endpoint.model()):
         result = await compact_idle_history(
             history,
             limiter=_HeavyMessageLimiter(),

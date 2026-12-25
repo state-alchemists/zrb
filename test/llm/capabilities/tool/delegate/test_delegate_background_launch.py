@@ -227,7 +227,10 @@ async def test_background_inherits_parent_permission_context(manager):
     """The background task inherits the parent's approval channel and interactive
     mode, and auto-approves tool calls (yolo=True) so background agents never
     block. Deny rules in the permission policy still block at execution time."""
-    from zrb.llm.capabilities.approval.approval_channel import current_approval_channel
+    from zrb.llm.contracts.shared.agent_state import (
+        get_current_approval_channel,
+        override_run_scope,
+    )
     from zrb.llm.contracts.shared.ambient_state import (
         get_interactive_mode,
         set_interactive_mode,
@@ -237,14 +240,13 @@ async def test_background_inherits_parent_permission_context(manager):
     captured = {}
 
     async def capture_env(*args, **kwargs):
-        captured["channel"] = current_approval_channel.get()
+        captured["channel"] = get_current_approval_channel()
         captured["interactive"] = get_interactive_mode()
         captured["forced_yolo"] = "yolo" in kwargs
         return AgentTaskResult("agent", "ok", None)
 
-    tok = current_approval_channel.set(sentinel_channel)
     set_interactive_mode(True)
-    try:
+    with override_run_scope(approval_channel=sentinel_channel):
         delegate = _background(create_delegate_to_agent_tool(manager))
         with (
             patch(
@@ -259,8 +261,6 @@ async def test_background_inherits_parent_permission_context(manager):
             await delegate("agent", "deliver", "do it", [])
             for _ in range(5):
                 await asyncio.sleep(0)
-    finally:
-        current_approval_channel.reset(tok)
 
     assert captured["channel"] is sentinel_channel  # inherited, not dropped
     assert captured["interactive"] is True  # not forced off

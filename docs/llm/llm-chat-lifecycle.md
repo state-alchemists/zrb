@@ -83,7 +83,7 @@ flowchart TD
 
 `LLMTask._exec_action()` resolves dynamic attributes (model, system prompt, message), calls `create_agent()` to build a `pydantic_ai.Agent`, then enters `run_agent()`.
 
-`run_agent()` is where the per-run agent and permission `ContextVar`s get bound — among them `current_ui`, `current_tool_confirmation`, `current_yolo`, `current_hook_manager`, `current_model`, `current_llm_limiter`, `current_agent_run_scope`, `current_approval_channel`, `current_permission_policy`, and `current_sandbox_policy`. They're bound on an `ExitStack` and reset when the run ends. The agent mode gets its own per-run scope (`enter_agent_mode_scope()`), so concurrent runs don't share plan/build state; the plan-mode tools switch it within that scope. See [Context Propagation](../technical-specs/context-propagation.md) for the full ContextVar map.
+`run_agent()` is where the per-run state gets bound: one `RunScope` as `current_run_scope` (the UI, tool confirmation, YOLO flag, approval channel, hook manager, limiter, models, run id, parent run and turn id, read through `get_current_ui()`, `get_current_yolo()` and the other typed getters), plus the `current_permission_policy` and `current_sandbox_policy` variables. They're bound on an `ExitStack` and reset when the run ends. The agent mode gets its own per-run scope (`enter_agent_mode_scope()`), so concurrent runs don't share plan/build state; the plan-mode tools switch it within that scope. See [Context Propagation](../technical-specs/context-propagation.md) for the full ContextVar map.
 
 ---
 
@@ -135,10 +135,10 @@ Tool approval flow (the cascade in `agent/run/deferred_calls_cascade.py::resolve
 - If the tool is intrinsically interactive (e.g. `AskUserQuestion`, registered via `register_always_auto_approve`), it is auto-approved first — a separate prompt would render before the question itself.
 - Tool policies (e.g. `auto_approve(...)`, the shell-safety policy) and then the permission policy may approve or deny.
 - If the permission policy had no rule for the call, a tool the harness approves by default (the memory verbs, `ReadToolResult`, the sub-agent messages, `EnterWorktree` — `register_default_auto_approve`, populated by `apply_common_tools`) runs here. A rule that says `ask` or `deny` was already final above, so this only removes prompts nobody asked for.
-- If neither decided and `current_yolo` is `True` (or the tool is in the selective YOLO set), the tool runs.
+- If neither decided and the run's YOLO flag (`get_current_yolo()`) is `True` (or the tool is in the selective YOLO set), the tool runs.
 - A `PermissionRequest` hook may decide next.
 - When the approval channel or the terminal prompt produces an answer, the observe-only `PermissionResolved` hook fires.
-- Otherwise the call goes to `current_approval_channel` if one is set, else to `current_tool_confirmation` (the terminal prompt). For HTTP chat, `MultiplexApprovalChannel` lets the SSE backend handle the prompt. A call that neither mechanism answers is denied rather than left unresolved: every deferred approval carries a real verdict, because `DeferredToolResults` accepts only `bool`, `ToolApproved`, or `ToolDenied`.
+- Otherwise the call goes to the run's approval channel (`get_current_approval_channel()`) if one is set, else to its tool confirmation (`get_current_tool_confirmation()`, the terminal prompt). For HTTP chat, `MultiplexApprovalChannel` lets the SSE backend handle the prompt. A call that neither mechanism answers is denied rather than left unresolved: every deferred approval carries a real verdict, because `DeferredToolResults` accepts only `bool`, `ToolApproved`, or `ToolDenied`.
 
 UI streaming uses `prompt_toolkit` for the default TUI; HTTP chat uses SSE. Both implement the same `AnyUI`. See `src/zrb/llm/presentation/ui/any_ui/__init__.py` for the contract (`base/ui.py` is the shared base class); [llm-custom-ui.md](./llm-custom-ui.md) for authoring.
 

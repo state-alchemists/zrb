@@ -26,7 +26,7 @@ def test_summarizer_agent_follows_the_run_small_model_override(monkeypatch):
     """
     import zrb.llm.engine.agent.summarizer as summarizer
     from zrb.config.config import CFG
-    from zrb.llm.contracts.shared.agent_state import current_small_model
+    from zrb.llm.contracts.shared.agent_state import override_run_scope
 
     seen = {}
 
@@ -39,11 +39,8 @@ def test_summarizer_agent_follows_the_run_small_model_override(monkeypatch):
     monkeypatch.setattr(CFG, "LLM_API_KEY", None)
     monkeypatch.setattr(CFG, "LLM_BASE_URL", None)
     monkeypatch.setattr(CFG, "LLM_PROVIDER", None)
-    token = current_small_model.set("deepseek:deepseek-chat")
-    try:
+    with override_run_scope(small_model="deepseek:deepseek-chat"):
         create_message_summarizer_agent()
-    finally:
-        current_small_model.reset(token)
 
     assert seen["model"] == "deepseek:deepseek-chat"
 

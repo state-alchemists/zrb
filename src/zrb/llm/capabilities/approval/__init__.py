@@ -9,7 +9,6 @@ from zrb.llm.capabilities.approval.any_approval_channel import (
     ApprovalContext,
     ApprovalResult,
 )
-from zrb.llm.capabilities.approval.approval_channel import current_approval_channel
 from zrb.llm.capabilities.approval.multiplex_approval_channel import (
     MultiplexApprovalChannel,
     resolve_approval_channel,
@@ -23,7 +22,6 @@ __all__ = [
     "AnyApprovalChannel",
     "ApprovalContext",
     "ApprovalResult",
-    "current_approval_channel",
     "MultiplexApprovalChannel",
     "NullApprovalChannel",
     "TerminalApprovalChannel",

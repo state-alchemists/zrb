@@ -363,20 +363,17 @@ def test_gate_follows_a_switch_flipped_after_the_turn_started(
     typed mid-answer can contain the call that follows it.
     """
     from zrb.config.config import CFG
-    from zrb.llm.contracts.shared.agent_state import current_ui
+    from zrb.llm.contracts.shared.agent_state import override_run_scope
 
     monkeypatch.setattr(CFG, "LLM_SANDBOX_ENABLED", False)
     session = _SessionUI()
     ctx = SimpleNamespace(deps=None)
     args = {"path": str(outside_root / "x.txt")}
 
-    token = current_ui.set(cast(Any, session))
-    try:
+    with override_run_scope(ui=cast(Any, session)):
         allowed = sandbox_gate("mystery", Capability.EDIT, args, ctx)
         session.tools.sandbox_override = True
         blocked = sandbox_gate("mystery", Capability.EDIT, args, ctx)
-    finally:
-        current_ui.reset(token)
 
     assert allowed is None
     assert blocked is not None and blocked.metadata.get("blocked") is True
@@ -390,25 +387,19 @@ def test_a_toggle_in_one_session_does_not_contain_another(outside_root, monkeypa
     switch is read from the session's own UI and the config is left alone.
     """
     from zrb.config.config import CFG
-    from zrb.llm.contracts.shared.agent_state import current_ui
+    from zrb.llm.contracts.shared.agent_state import override_run_scope
 
     monkeypatch.setattr(CFG, "LLM_SANDBOX_ENABLED", False)
     toggled, untouched = _SessionUI(), _SessionUI()
     ctx = SimpleNamespace(deps=None)
     args = {"path": str(outside_root / "x.txt")}
 
-    token = current_ui.set(cast(Any, toggled))
-    try:
+    with override_run_scope(ui=cast(Any, toggled)):
         toggled.tools.sandbox_override = True
         blocked = sandbox_gate("mystery", Capability.EDIT, args, ctx)
-    finally:
-        current_ui.reset(token)
 
-    token = current_ui.set(cast(Any, untouched))
-    try:
+    with override_run_scope(ui=cast(Any, untouched)):
         allowed = sandbox_gate("mystery", Capability.EDIT, args, ctx)
-    finally:
-        current_ui.reset(token)
 
     assert blocked is not None and blocked.metadata.get("blocked") is True
     assert allowed is None

@@ -20,7 +20,7 @@ from zrb.llm.capabilities.tool.shell.background.models import (
 from zrb.llm.capabilities.tool.shell.background.models import (
     format_ending_words as _ending_words,
 )
-from zrb.llm.contracts.shared.agent_state import current_ui
+from zrb.llm.contracts.shared.agent_state import override_run_scope
 
 
 class _QueueUI:
@@ -42,9 +42,8 @@ class _QueueUI:
 @pytest.fixture
 def ui():
     bound = _QueueUI()
-    token = current_ui.set(bound)  # type: ignore[arg-type]
-    yield bound
-    current_ui.reset(token)
+    with override_run_scope(ui=bound):  # type: ignore[arg-type]
+        yield bound
 
 
 @pytest_asyncio.fixture(autouse=True)

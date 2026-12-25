@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from zrb.llm.contracts.shared.agent_state import current_agent_run_scope
+from zrb.llm.contracts.shared.agent_state import override_run_scope
 from zrb.llm.engine.agent.run.runner import (
     _HOOK_BADGE_KEY_PREFIX,
     _hook_status_badge,
@@ -71,11 +71,8 @@ async def test_two_runs_on_one_screen_do_not_clear_each_other():
     report = _hook_status_badge(ui)
 
     def says(scope: str, name: str, running: bool) -> None:
-        token = current_agent_run_scope.set(scope)
-        try:
+        with override_run_scope(run_id=scope):
             report(name, running)
-        finally:
-            current_agent_run_scope.reset(token)
 
     says("parent-run", "finish-nudge", True)
     says("child-run", "memory-reviewer", True)

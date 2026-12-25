@@ -12,7 +12,10 @@ from zrb.llm.capabilities.approval import (
     ApprovalResult,
     NullApprovalChannel,
     TerminalApprovalChannel,
-    current_approval_channel,
+)
+from zrb.llm.contracts.shared.agent_state import (
+    get_current_approval_channel,
+    override_run_scope,
 )
 from zrb.llm.presentation.ui.any_ui import AnyUI
 
@@ -222,23 +225,20 @@ class TestTerminalApprovalChannel:
         await channel.notify("Tool executed successfully", context)
 
 
-class TestCurrentApprovalChannelContextVar:
-    """Tests for current_approval_channel ContextVar."""
+class TestCurrentApprovalChannelScope:
+    """Tests for the approval channel carried by the run scope."""
 
     def test_default_value_is_none(self):
         """Test that default value is None."""
-        assert current_approval_channel.get() is None
+        assert get_current_approval_channel() is None
 
     @pytest.mark.asyncio
     async def test_set_and_get_context_var(self):
         """Test setting and getting the approval channel context."""
         mock_channel = MagicMock(spec=AnyApprovalChannel)
 
-        token = current_approval_channel.set(mock_channel)
-        try:
-            assert current_approval_channel.get() is mock_channel
-        finally:
-            current_approval_channel.reset(token)
+        with override_run_scope(approval_channel=mock_channel):
+            assert get_current_approval_channel() is mock_channel
 
     @pytest.mark.asyncio
     async def test_context_var_propagation(self):
@@ -246,14 +246,11 @@ class TestCurrentApprovalChannelContextVar:
         mock_channel = MagicMock(spec=AnyApprovalChannel)
 
         async def inner():
-            return current_approval_channel.get()
+            return get_current_approval_channel()
 
-        token = current_approval_channel.set(mock_channel)
-        try:
+        with override_run_scope(approval_channel=mock_channel):
             result = await inner()
             assert result is mock_channel
-        finally:
-            current_approval_channel.reset(token)
 
 
 class TestApprovalChannelProtocol:
@@ -299,13 +296,6 @@ class TestIntegrationWithRunAgent:
 
         sig = inspect.signature(run_agent)
         assert "approval_channel" in sig.parameters
-
-    def test_current_approval_channel_in_run_agent_module(self):
-        """Test that current_approval_channel is available from run_agent module."""
-        from zrb.llm.engine.agent.run.runner import current_approval_channel as ctx_var
-
-        assert ctx_var.name == "current_approval_channel"
-        assert ctx_var.get() is None
 
 
 class TestApprovalChannelInLLMTask:

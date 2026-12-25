@@ -15,7 +15,6 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from zrb.config.config import CFG
-from zrb.llm.capabilities.approval.approval_channel import current_approval_channel
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.capabilities.permission.state import (
@@ -29,19 +28,8 @@ from zrb.llm.contracts.shared.agent_state import (
     UNBOUND_PARENT_RUN,
     AnyToolConfirmation,
     RunScope,
-    current_agent_run_scope,
-    current_hook_manager,
     current_hook_state_observer,
-    current_llm_limiter,
-    current_model,
-    current_multimodal_model,
-    current_nested_run,
     current_run_scope,
-    current_small_model,
-    current_tool_confirmation,
-    current_turn_id,
-    current_ui,
-    current_yolo,
     get_current_agent_run_scope,
     get_current_run_scope,
     pending_turn_id,
@@ -286,11 +274,8 @@ def _bind_run_context(
     env: RunEnvironment,
     run_scope: str,
 ) -> None:
-    """Bind per-run ContextVars and scopes onto *stack* for symmetric teardown.
-
-    The run's `RunScope` is bound beside the per-field variables, from the same
-    values, until their readers have moved to it.
-    """
+    """Bind the run's `RunScope` and ambient ContextVars onto *stack* for
+    symmetric teardown."""
     session = env.ui.session
     scope = RunScope(
         ui=env.ui,
@@ -311,21 +296,9 @@ def _bind_run_context(
         turn_id=pending_turn_id.get() or uuid.uuid4().hex,
     )
     bind_contextvar(stack, current_run_scope, scope)
-    bind_contextvar(stack, current_ui, scope.ui)
     bind_contextvar(stack, current_hook_state_observer, _hook_status_badge(env.ui))
-    bind_contextvar(stack, current_tool_confirmation, scope.tool_confirmation)
-    bind_contextvar(stack, current_yolo, scope.yolo)
-    bind_contextvar(stack, current_hook_manager, scope.hook_manager)
-    bind_contextvar(stack, current_small_model, scope.small_model)
-    bind_contextvar(stack, current_multimodal_model, scope.multimodal_model)
-    bind_contextvar(stack, current_model, scope.model)
-    bind_contextvar(stack, current_llm_limiter, scope.limiter)
     bind_contextvar(stack, current_shell_cut_signal, signal_for_run())
-    bind_contextvar(stack, current_agent_run_scope, scope.run_id)
-    bind_contextvar(stack, current_nested_run, env.nested)
-    bind_contextvar(stack, current_turn_id, scope.turn_id)
     bind_contextvar(stack, pending_turn_id, "")
-    bind_contextvar(stack, current_approval_channel, scope.approval_channel)
     bind_contextvar(stack, current_permission_policy, env.permission_policy)
     bind_contextvar(stack, current_sandbox_policy, env.sandbox_policy)
     if not env.nested:

@@ -3,12 +3,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from pydantic_ai import AgentRunResultEvent
 
-from zrb.contextvars import current_agent_run_scope
 from zrb.llm.capabilities.hook.builtin import BUILTIN_HOOK_FACTORIES
 from zrb.llm.capabilities.hook.contracts.interface import HookContext, HookResult
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.contracts.config.limiter import LLMLimiter
+from zrb.llm.contracts.shared.agent_state import override_run_scope
 from zrb.llm.engine.agent.run.runner import run_agent
 
 
@@ -297,8 +297,7 @@ async def test_stop_event_data_carries_turn_slice_and_wrote_files_flag(
     agent.run = _run_from(_gen)
 
     # A run started inside another run's scope is a delegated sub-agent's.
-    token = current_agent_run_scope.set("parent-run") if nested else None
-    try:
+    with override_run_scope(run_id="parent-run" if nested else ""):
         await run_agent(
             agent=agent,
             message="Hi",
@@ -306,9 +305,6 @@ async def test_stop_event_data_carries_turn_slice_and_wrote_files_flag(
             limiter=LLMLimiter(),
             hook_manager=manager,
         )
-    finally:
-        if token is not None:
-            current_agent_run_scope.reset(token)
 
     assert len(captured) == 1
     assert captured[0]["nested_run"] is nested

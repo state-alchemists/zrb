@@ -219,15 +219,14 @@ async def test_delegate_recursion_error_surfaces_suggestion(mock_sub_agent_manag
 @pytest.mark.asyncio
 async def test_delegate_swallows_hook_manager_errors(mock_sub_agent_manager):
     """A hook manager that raises must not break delegation (fire-and-forget)."""
-    from zrb.llm.engine.agent.run.runner import current_hook_manager
+    from zrb.llm.contracts.shared.agent_state import override_run_scope
 
     mock_sub_agent_manager.create_agent.return_value = MagicMock()
     boom_manager = MagicMock()
     boom_manager.execute_hooks = AsyncMock(side_effect=RuntimeError("hook boom"))
 
     tool = create_delegate_to_agent_tool(mock_sub_agent_manager)
-    token = current_hook_manager.set(boom_manager)
-    try:
+    with override_run_scope(hook_manager=boom_manager):
         with patch(
             "zrb.llm.contracts.shared.subagent_turn.run_agent", new_callable=AsyncMock
         ) as mock_run_agent:
@@ -235,8 +234,6 @@ async def test_delegate_swallows_hook_manager_errors(mock_sub_agent_manager):
             result = await tool(
                 agent_name="test-agent", deliverable="d", task="t", non_goals=[]
             )
-    finally:
-        current_hook_manager.reset(token)
 
     # Delegation succeeds despite the hook manager blowing up.
     assert "completed:" in result
@@ -249,17 +246,14 @@ async def test_fire_subagent_hook_swallows_cancelled_error():
     """`fire_subagent_hook` must swallow `CancelledError` (a BaseException) too."""
     from zrb.llm.capabilities.hook.contracts.types import HookEvent
     from zrb.llm.capabilities.tool.delegate import fire_subagent_hook
-    from zrb.llm.engine.agent.run.runner import current_hook_manager
+    from zrb.llm.contracts.shared.agent_state import override_run_scope
 
     cancelling_manager = MagicMock()
     cancelling_manager.execute_hooks = AsyncMock(side_effect=asyncio.CancelledError())
 
-    token = current_hook_manager.set(cancelling_manager)
-    try:
+    with override_run_scope(hook_manager=cancelling_manager):
         # Must not raise.
         await fire_subagent_hook(HookEvent.SUBAGENT_STOP, "test-agent", "abcd1234")
-    finally:
-        current_hook_manager.reset(token)
 
     cancelling_manager.execute_hooks.assert_awaited()
 

@@ -10,7 +10,10 @@ import pytest
 from zrb.llm.capabilities.hook.contracts.interface import HookResult
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
-from zrb.llm.contracts.shared.agent_state import current_nested_run
+from zrb.llm.contracts.shared.agent_state import (
+    UNBOUND_PARENT_RUN,
+    override_run_scope,
+)
 
 _EVENTS = [
     HookEvent.USER_PROMPT_SUBMIT,
@@ -33,12 +36,9 @@ async def _payloads(nested: bool) -> list[dict]:
 
     manager = HookManager(search_dirs=[])
     manager.add_hook(capture, events=_EVENTS)
-    token = current_nested_run.set(nested)
-    try:
+    with override_run_scope(parent=UNBOUND_PARENT_RUN if nested else None):
         for event in _EVENTS:
             await manager.execute_hooks(event, {"something": 1})
-    finally:
-        current_nested_run.reset(token)
     return seen
 
 
