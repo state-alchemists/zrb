@@ -103,6 +103,20 @@ UNBOUND_PARENT_RUN = RunScope(
     turn_id="",
 )
 
+
+def without_caller_authority(scope: RunScope) -> RunScope:
+    """*scope* with the UI, tool confirmation and approval channel cleared on
+    it and on every scope above it.
+
+    A hook must not reach the caller's UI or approval authority, and clearing
+    only the top scope would leave them one `.parent` away. The chain itself is
+    kept, so `is_nested` still answers as it did for the caller."""
+    parent = None if scope.parent is None else without_caller_authority(scope.parent)
+    return replace(
+        scope, ui=None, tool_confirmation=None, approval_channel=None, parent=parent
+    )
+
+
 current_run_scope: ContextVar["RunScope | None"] = ContextVar(
     "current_run_scope", default=None
 )
@@ -270,6 +284,7 @@ def get_current_multimodal_model() -> "str | Model | None":
 
 
 __all__ = [
+    "without_caller_authority",
     "RunScope",
     "UNBOUND_PARENT_RUN",
     "current_run_scope",

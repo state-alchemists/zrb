@@ -14,7 +14,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from zrb.llm.capabilities.hook.execution.executor import _copy_context_for_hook
+from zrb.llm.capabilities.hook.contracts.interface import HookResult
+from zrb.llm.capabilities.hook.execution.executor import (
+    ThreadPoolHookExecutor,
+    _copy_context_for_hook,
+)
 from zrb.llm.capabilities.sandbox.policy import SandboxPolicy
 from zrb.llm.contracts.shared import agent_state as state
 from zrb.llm.contracts.shared.agent_state import (
@@ -210,6 +214,50 @@ def test_hook_thread_context_hides_what_belongs_to_the_callers_loop():
         assert hooked.run(state.get_current_hook_manager) == "run-hooks"
         assert hooked.run(state.get_current_yolo) is True
         assert contextvars.copy_context().run(state.get_current_ui) is run.ui
+
+
+def _assert_no_authority_up_the_chain(scope: RunScope | None) -> int:
+    depth = 0
+    while scope is not None:
+        assert scope.ui is None
+        assert scope.tool_confirmation is None
+        assert scope.approval_channel is None
+        scope, depth = scope.parent, depth + 1
+    return depth
+
+
+def test_hook_thread_context_hides_the_callers_authority_up_the_chain():
+    with ExitStack() as outer:
+        top = _bind(outer, "top")
+        with ExitStack() as inner:
+            child = _bind(inner, "child", nested=True)
+            hooked = _copy_context_for_hook()
+            scope = hooked.run(get_current_run_scope)
+            assert _assert_no_authority_up_the_chain(scope) == 2
+            assert hooked.run(state.is_current_run_nested) is True
+            assert scope.parent.hook_manager == "top-hooks"
+            assert child.parent is top and top.ui is not None
+
+
+@pytest.mark.asyncio
+async def test_inline_hook_hides_the_callers_authority_up_the_chain():
+    seen: list[RunScope | None] = []
+
+    async def hook(context):
+        seen.append(get_current_run_scope())
+        return HookResult()
+
+    executor = ThreadPoolHookExecutor()
+    try:
+        with ExitStack() as outer:
+            _bind(outer, "top")
+            with ExitStack() as inner:
+                child = _bind(inner, "child", nested=True)
+                await executor.run_inline(hook, None, timeout=5)  # type: ignore[arg-type]
+                assert get_current_run_scope() is child
+        assert _assert_no_authority_up_the_chain(seen[0]) == 2
+    finally:
+        executor.shutdown()
 
 
 def test_a_scope_compares_by_identity():
