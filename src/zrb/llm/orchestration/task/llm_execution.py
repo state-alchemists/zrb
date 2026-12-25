@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
@@ -12,12 +13,14 @@ from zrb.llm.capabilities.permission import PermissionPolicyInput, resolve_polic
 from zrb.llm.capabilities.prompt.live_context.context import previous_git_baseline
 from zrb.llm.capabilities.sandbox import SandboxInput, coerce_sandbox
 from zrb.llm.contracts.config.model_resolver import apply_model_hooks
+from zrb.llm.contracts.shared.agent_state import current_turn_id, pending_turn_id
 from zrb.llm.contracts.shared.usage_log import CompactionDetail
 from zrb.llm.contracts.util.attachment import get_attachments
 from zrb.llm.contracts.util.spoken_reply import voice_output_type
 from zrb.llm.engine.summarizer import warn_forced_compaction
 from zrb.llm.orchestration.task.shared_getters import resolve_skip_approval
 from zrb.util.attr import get_attr, get_bool_attr
+from zrb.util.contextvar_scope import scoped
 
 if TYPE_CHECKING:
     from zrb.attr.type import BoolAttr, StrAttr
@@ -106,32 +109,36 @@ async def execute_llm_task_turn(
         inject_memory=not message_history,
         previous_live_context=previous_git_baseline(message_history),
     )
-    agent = create_task_agent(
-        task=task,
-        ctx=ctx,
-        config=config,
-        system_prompt=system_prompt,
-        toolsets=toolsets,
-        create_agent_fn=create_agent_fn,
-    )
-    effective_message, effective_attachments = task.get_effective_prompt(
-        ctx, user_message, user_attachments, message_history
-    )
-    output, new_history = await _run_agent_guarding_history(
-        task=task,
-        ctx=ctx,
-        config=config,
-        agent=agent,
-        history_manager=history_manager,
-        conversation_name=conversation_name,
-        message_history=message_history,
-        user_message=user_message,
-        effective_message=effective_message,
-        effective_attachments=effective_attachments,
-        system_prompt=system_prompt,
-        live_context=live_context,
-        run_agent_fn=run_agent_fn,
-    )
+    # The turn's id exists before its agent does, so the model resolution that
+    # builds the agent is traced under it; the run takes the same id.
+    turn_id = uuid.uuid4().hex
+    with scoped(current_turn_id, turn_id), scoped(pending_turn_id, turn_id):
+        agent = create_task_agent(
+            task=task,
+            ctx=ctx,
+            config=config,
+            system_prompt=system_prompt,
+            toolsets=toolsets,
+            create_agent_fn=create_agent_fn,
+        )
+        effective_message, effective_attachments = task.get_effective_prompt(
+            ctx, user_message, user_attachments, message_history
+        )
+        output, new_history = await _run_agent_guarding_history(
+            task=task,
+            ctx=ctx,
+            config=config,
+            agent=agent,
+            history_manager=history_manager,
+            conversation_name=conversation_name,
+            message_history=message_history,
+            user_message=user_message,
+            effective_message=effective_message,
+            effective_attachments=effective_attachments,
+            system_prompt=system_prompt,
+            live_context=live_context,
+            run_agent_fn=run_agent_fn,
+        )
     history_manager.update(conversation_name, new_history)
     await asyncio.to_thread(history_manager.save, conversation_name)
     ctx.log_debug(f"All messages: {new_history}")

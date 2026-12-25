@@ -86,6 +86,11 @@ current_nested_run: ContextVar[bool] = ContextVar("current_nested_run", default=
 # The id of the turn this run is working on, shared by the turn's request rows,
 # its Stop payload and its trace lines. Empty outside a run.
 current_turn_id: ContextVar[str] = ContextVar("current_turn_id", default="")
+# A turn id minted before its run exists: a task builds its agent (and resolves
+# the model) first, and those trace lines must carry the id the run then uses.
+# The run takes it, binds it as `current_turn_id` and clears this, so a nested
+# run started inside the turn mints its own.
+pending_turn_id: ContextVar[str] = ContextVar("pending_turn_id", default="")
 # The session's `/model small ...` / `/model multimodal ...` override, or None;
 # helpers fall back to `resolve_configured_small_model()`/`..._multimodal_model()`.
 current_small_model: ContextVar["str | Model | None"] = ContextVar(
@@ -173,6 +178,7 @@ __all__ = [
     "current_agent_run_scope",
     "current_nested_run",
     "current_turn_id",
+    "pending_turn_id",
     "is_current_run_nested",
     "current_small_model",
     "current_multimodal_model",

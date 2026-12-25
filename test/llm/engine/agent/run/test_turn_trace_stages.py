@@ -7,12 +7,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from zrb.context.shared_context import SharedContext
 from zrb.llm.capabilities.hook.contracts.interface import HookContext, HookResult
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.engine.agent.run.retry_loop import RetryState, handle_stream_error
 from zrb.llm.engine.agent.run.runner import run_agent
+from zrb.llm.orchestration.task.llm_task import LLMTask
+from zrb.session.session import Session
 
 
 @pytest.fixture
@@ -141,3 +144,29 @@ async def test_with_the_trace_off_a_run_writes_no_trace_file(tmp_path, monkeypat
     await _run()
 
     assert not [name for name in os.listdir(tmp_path) if name.startswith("trace-")]
+
+
+@pytest.mark.asyncio
+async def test_a_tasks_model_resolve_line_carries_its_turns_id(traced):
+    """The agent is built, and its model resolved, before the run starts; the
+    line must still join to the `turn_start` of the turn it was built for."""
+    agent = MagicMock()
+    result = MagicMock()
+    result.output = "done"
+    result.all_messages.return_value = []
+
+    async def fake_run(*args, **kwargs):
+        return result
+
+    agent.run = fake_run
+    task = LLMTask(name="trace-task", message="hello")
+    session = Session(shared_ctx=SharedContext(), state_logger=MagicMock())
+
+    with patch("zrb.llm.orchestration.task.llm_task.create_agent", return_value=agent):
+        await task.async_run(session)
+
+    lines = traced()
+    resolve = [line for line in lines if line["stage"] == "model_resolve"]
+    start = [line for line in lines if line["stage"] == "turn_start"]
+    assert len(start) == 1 and start[0]["turn"] != ""
+    assert resolve and {line["turn"] for line in resolve} == {start[0]["turn"]}
