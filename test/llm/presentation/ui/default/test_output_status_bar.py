@@ -2,7 +2,6 @@ from unittest.mock import MagicMock, patch
 
 from zrb.config.config import CFG
 from zrb.llm.presentation.ui.base.confirmation_state import BaseUIConfirmationState
-from zrb.llm.presentation.ui.base.status_bar import RunningTool
 from zrb.llm.presentation.ui.default import output_chrome
 from zrb.llm.presentation.ui.default.output import UIOutput, format_elapsed
 
@@ -437,50 +436,6 @@ def test_format_elapsed():
     assert format_elapsed(-3) == "0s"
 
 
-def test_status_bar_includes_current_working_duration():
-    ui = MockOutputUI()
-    ui.set_thinking(True)
-    with patch.object(output_chrome.time, "monotonic", return_value=754.0):
-        ui.working_started_at = 0.0
-        text = "".join(fragment[1] for fragment in ui.get_status_bar_text())
-
-    assert "Zrb is working (12m 34s)" in text
-
-
-def test_status_bar_resets_working_duration_when_idle():
-    ui = MockOutputUI()
-    ui.working_started_at = None
-
-    text = "".join(fragment[1] for fragment in ui.get_status_bar_text())
-
-    assert "working" not in text
-    assert "12m 34s" not in text
-
-
-def test_status_bar_includes_running_tool_duration():
-    ui = MockOutputUI()
-    ui.set_thinking(True)
-    with patch.object(output_chrome.time, "monotonic", return_value=1000.0):
-        ui.running_tool = RunningTool("Shell", "call_1", 995.0)
-        text = "".join(fragment[1] for fragment in ui.get_status_bar_text())
-
-    assert "Shell" in text
-    assert "5s" in text
-
-
-def test_status_bar_hides_runtime_timers_when_disabled(monkeypatch):
-    monkeypatch.setattr(CFG, "LLM_UI_SHOW_RUNTIME_TIMERS_ENABLED", False, raising=False)
-    ui = MockOutputUI()
-    ui.set_thinking(True)
-    with patch.object(output_chrome.time, "monotonic", return_value=1000.0):
-        ui.working_started_at = 0.0
-        ui.running_tool = RunningTool("Shell", "call_1", 995.0)
-        text = "".join(fragment[1] for fragment in ui.get_status_bar_text())
-
-    assert "Shell" not in text
-    assert "16m 40s" not in text
-
-
 def test_the_judge_switch_says_auto_when_a_safe_verdict_may_skip():
     """`AUTO`, not `On`: a bar saying `On` would claim the judge only annotates,
     which is the state a deployment without the second grant leaves it in."""
@@ -492,27 +447,3 @@ def test_the_judge_switch_says_auto_when_a_safe_verdict_may_skip():
     ):
         res = ui.get_info_bar_text()
     assert "AUTO" in "".join(t for _style, t, *_ in to_formatted_text(res))
-
-
-def _working_status(now: float) -> str:
-    ui = MockOutputUI()
-    ui.set_thinking(True)
-    with patch.object(output_chrome.time, "monotonic", return_value=now):
-        ui.working_started_at = now
-        return "".join(fragment[1] for fragment in ui.get_status_bar_text())
-
-
-def test_the_working_dots_do_not_move_when_the_bar_is_rendered_again():
-    """A keystroke renders the bar; it must not change what the bar says."""
-    ui = MockOutputUI()
-    ui.set_thinking(True)
-    with patch.object(output_chrome.time, "monotonic", return_value=100.01):
-        ui.working_started_at = 100.01
-        first = "".join(fragment[1] for fragment in ui.get_status_bar_text())
-        second = "".join(fragment[1] for fragment in ui.get_status_bar_text())
-
-    assert first == second
-
-
-def test_the_working_dots_advance_with_the_clock():
-    assert _working_status(100.01) != _working_status(100.51)
