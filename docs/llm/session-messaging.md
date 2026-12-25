@@ -42,6 +42,7 @@ If another chat still has the old conversation open, nothing moves and that chat
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `ZRB_LLM_SESSION_MESSAGE_ENABLED` | `on` | `off` removes the two tools and stops reading the inbox; messages already sent wait |
+| `ZRB_LLM_SESSION_MESSAGE_POLL_INTERVAL` | `2000` | How often (ms) a terminal chat reads its inbox and refreshes its presence; clamped to `500`-`10000`, since a longer wait would show a running chat offline; `5000` under `ZRB_LLM_UI_LOW_POWER_ENABLED`. Not run while the feature is `off`; turning it back on takes effect at the next start of the chat |
 | `ZRB_LLM_SESSION_MESSAGE_MAX_CONSECUTIVE` | `5` | The cap above |
 | `ZRB_LLM_SESSION_MESSAGE_DIR` | `~/.zrb/llm-session-message/` | The shared folder. Sessions reach each other only if they share it |
 

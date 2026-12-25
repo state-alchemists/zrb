@@ -11,6 +11,7 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, TextIO
 
+from zrb.config.config import CFG
 from zrb.llm.contracts.shared.output_chunk import (
     CollapsibleBlockSource,
     merge_into_block,
@@ -43,9 +44,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Safety ceiling for transcript length. Every append re-sets the document, so
-# dropping the oldest half past this ceiling keeps repaints bounded.
-_OUTPUT_TRIM_CHARS = 2_000_000
+# The least `LLM_UI_TRANSCRIPT_MAX_CHARS` may ask for. Under it a single long
+# reply would trim the pane on every chunk.
+_MIN_TRIM_CHARS = 10_000
 # One frame at 60 Hz: the least a coalesced repaint waits, whatever the setting.
 _COALESCE_SECONDS = 0.016
 
@@ -368,12 +369,13 @@ class UIOutput:
         return getattr(self._ui, "saved_main_output", None)
 
     def _trim_oversized_text(self, text: str) -> tuple[str, int, int]:
-        """Drop the oldest half of a transcript past `_OUTPUT_TRIM_CHARS`.
+        """Drop the oldest half of a transcript past `LLM_UI_TRANSCRIPT_MAX_CHARS`.
 
-        Returns `(trimmed_text, cut_offset, marker_length)` with zeroes when
-        no trim occurred.
+        Every append re-sets the document, so the ceiling keeps repaints
+        bounded. Returns `(trimmed_text, cut_offset, marker_length)` with zeroes
+        when no trim occurred.
         """
-        if len(text) <= _OUTPUT_TRIM_CHARS:
+        if len(text) <= max(_MIN_TRIM_CHARS, CFG.LLM_UI_TRANSCRIPT_MAX_CHARS):
             return text, 0, 0
         cut = text.find("\n", len(text) // 2)
         cut = len(text) // 2 if cut == -1 else cut + 1

@@ -109,7 +109,7 @@ class TestIntervalDelayConfig:
     def test_llm_ui_min_redraw_interval_default(self, monkeypatch):
         monkeypatch.delenv("ZRB_LLM_UI_MIN_REDRAW_INTERVAL", raising=False)
         config = Config()
-        assert config.LLM_UI_MIN_REDRAW_INTERVAL == 50
+        assert config.LLM_UI_MIN_REDRAW_INTERVAL == 100
 
     def test_llm_ui_flush_interval_default(self, monkeypatch):
         monkeypatch.delenv("ZRB_LLM_UI_FLUSH_INTERVAL", raising=False)

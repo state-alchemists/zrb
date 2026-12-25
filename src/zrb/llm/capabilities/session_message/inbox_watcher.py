@@ -1,7 +1,8 @@
 """The receiving side of session messaging: keep this chat's presence record
 fresh and hand what lands in its inbox to the chat (ADR-0091).
 
-One watcher runs per terminal chat. Every `POLL_SECONDS` it reads the open
+One watcher runs per terminal chat. Every `LLM_SESSION_MESSAGE_POLL_INTERVAL`
+(capped at `HEARTBEAT_SECONDS`, so a beat is never late) it reads the open
 conversation's name, so a `/load` or a rename moves it to the new inbox; it
 refreshes the presence record every `HEARTBEAT_SECONDS` and marks it ended when
 it stops. Delivery goes through the chat's own queue, the way a background
@@ -11,6 +12,11 @@ request, an idle chat takes a turn of its own.
 The loop guard is here rather than in the queue: a message over
 `LLM_SESSION_MESSAGE_MAX_CONSECUTIVE` is left in the inbox, not dropped, and is
 read once the user writes again and the queue's count goes back to zero.
+
+With `LLM_SESSION_MESSAGE_ENABLED` off the loop does not start, and one that is
+running when the setting is turned off ends its record and stops, so a chat that
+does not use the feature never wakes for it. Turning it back on takes effect at
+the next start of the chat.
 """
 
 from __future__ import annotations
@@ -32,7 +38,18 @@ from zrb.llm.capabilities.session_message.store import (
 )
 from zrb.util.string.name import get_conversation_key
 
-POLL_SECONDS = 1.0
+# The least the loop waits, whatever the setting, so a mistyped zero cannot spin
+# it.
+_MIN_POLL_SECONDS = 0.5
+
+
+def poll_seconds() -> float:
+    """Wait between two polls, from `LLM_SESSION_MESSAGE_POLL_INTERVAL`, read
+    per wait so a changed setting applies to the next one. Capped at
+    `HEARTBEAT_SECONDS`: the presence record is refreshed by a poll, and one
+    left longer than `PRESENCE_TTL_SECONDS` would show a running chat offline."""
+    seconds = max(_MIN_POLL_SECONDS, CFG.LLM_SESSION_MESSAGE_POLL_INTERVAL / 1000)
+    return min(seconds, HEARTBEAT_SECONDS)
 
 
 class SessionInboxWatcher:
@@ -58,16 +75,17 @@ class SessionInboxWatcher:
         self._is_holding = False
 
     async def run(self) -> None:
-        """Poll until cancelled; the presence record is ended on the way out."""
+        """Poll until cancelled or the feature is turned off; the presence
+        record is ended on the way out."""
         try:
-            while True:
+            while CFG.LLM_SESSION_MESSAGE_ENABLED:
                 try:
                     self.poll()
                 except OSError as e:
                     # A full disk or a vanished folder costs this poll, not the
                     # chat: the next one tries again.
                     CFG.LOGGER.debug(f"Session inbox poll failed: {e}")
-                await asyncio.sleep(POLL_SECONDS)
+                await asyncio.sleep(poll_seconds())
         finally:
             self.stop()
 

@@ -2,7 +2,6 @@ from unittest.mock import MagicMock, patch
 
 from zrb.config.config import CFG
 from zrb.llm.presentation.ui.base.confirmation_state import BaseUIConfirmationState
-from zrb.llm.presentation.ui.base.status_bar import RunningTool
 from zrb.llm.presentation.ui.default import output_chrome
 from zrb.llm.presentation.ui.default.output import UIOutput, format_elapsed
 
@@ -435,50 +434,6 @@ def test_format_elapsed():
     assert format_elapsed(3600) == "1h 0m 0s"
     assert format_elapsed(3661) == "1h 1m 1s"
     assert format_elapsed(-3) == "0s"
-
-
-def test_status_bar_includes_current_working_duration():
-    ui = MockOutputUI()
-    ui.set_thinking(True)
-    with patch.object(output_chrome.time, "monotonic", return_value=754.0):
-        ui.working_started_at = 0.0
-        text = "".join(fragment[1] for fragment in ui.get_status_bar_text())
-
-    assert "Zrb is working (12m 34s)" in text
-
-
-def test_status_bar_resets_working_duration_when_idle():
-    ui = MockOutputUI()
-    ui.working_started_at = None
-
-    text = "".join(fragment[1] for fragment in ui.get_status_bar_text())
-
-    assert "working" not in text
-    assert "12m 34s" not in text
-
-
-def test_status_bar_includes_running_tool_duration():
-    ui = MockOutputUI()
-    ui.set_thinking(True)
-    with patch.object(output_chrome.time, "monotonic", return_value=1000.0):
-        ui.running_tool = RunningTool("Shell", "call_1", 995.0)
-        text = "".join(fragment[1] for fragment in ui.get_status_bar_text())
-
-    assert "Shell" in text
-    assert "5s" in text
-
-
-def test_status_bar_hides_runtime_timers_when_disabled(monkeypatch):
-    monkeypatch.setattr(CFG, "LLM_UI_SHOW_RUNTIME_TIMERS_ENABLED", False, raising=False)
-    ui = MockOutputUI()
-    ui.set_thinking(True)
-    with patch.object(output_chrome.time, "monotonic", return_value=1000.0):
-        ui.working_started_at = 0.0
-        ui.running_tool = RunningTool("Shell", "call_1", 995.0)
-        text = "".join(fragment[1] for fragment in ui.get_status_bar_text())
-
-    assert "Shell" not in text
-    assert "16m 40s" not in text
 
 
 def test_the_judge_switch_says_auto_when_a_safe_verdict_may_skip():

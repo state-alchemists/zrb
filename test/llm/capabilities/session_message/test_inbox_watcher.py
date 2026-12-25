@@ -11,6 +11,8 @@ import pytest
 from zrb.llm.capabilities.session_message import inbox_watcher
 from zrb.llm.capabilities.session_message.inbox_watcher import SessionInboxWatcher
 from zrb.llm.capabilities.session_message.store import (
+    HEARTBEAT_SECONDS,
+    PRESENCE_TTL_SECONDS,
     SessionMessage,
     count_pending,
     find_presence,
@@ -164,7 +166,8 @@ def test_turned_off_it_delivers_nothing_and_ends_its_record(folder, monkeypatch)
 def test_a_failing_poll_does_not_stop_the_loop_and_cancel_ends_the_record(
     folder, monkeypatch
 ):
-    monkeypatch.setattr(inbox_watcher, "POLL_SECONDS", 0.01)
+    monkeypatch.setattr(inbox_watcher, "_MIN_POLL_SECONDS", 0.01)
+    monkeypatch.setenv("ZRB_LLM_SESSION_MESSAGE_POLL_INTERVAL", "10")
     chat = _Chat()
     watcher = chat.watcher()
     calls = []
@@ -239,3 +242,67 @@ def test_a_held_reader_counts_messages_sent_to_a_forwarded_name(folder, monkeypa
     assert chat.delivered == []
     assert len(chat.notices) == 1
     assert "2 more wait" in chat.notices[0]
+
+
+def test_a_poll_waits_the_configured_interval(monkeypatch):
+    monkeypatch.setenv("ZRB_LLM_SESSION_MESSAGE_POLL_INTERVAL", "7000")
+    assert inbox_watcher.poll_seconds() == 7.0
+
+
+@pytest.mark.parametrize("ms", ["0", "-1", "10"])
+def test_a_poll_never_waits_less_than_the_floor(monkeypatch, ms):
+    monkeypatch.setenv("ZRB_LLM_SESSION_MESSAGE_POLL_INTERVAL", ms)
+    assert inbox_watcher.poll_seconds() == 0.5
+
+
+def test_a_poll_never_waits_past_the_heartbeat(monkeypatch):
+    monkeypatch.setenv("ZRB_LLM_SESSION_MESSAGE_POLL_INTERVAL", "120000")
+    assert inbox_watcher.poll_seconds() == HEARTBEAT_SECONDS
+
+
+def test_presence_stays_live_across_the_ttl_with_a_huge_interval(folder, monkeypatch):
+    """A configured interval past the TTL must not show a running chat offline:
+    polled at the waits the loop would use, the record is live throughout."""
+    monkeypatch.setenv("ZRB_LLM_SESSION_MESSAGE_POLL_INTERVAL", "120000")
+    clock = [1_000_000.0]
+    monkeypatch.setattr(inbox_watcher.time, "time", lambda: clock[0])
+    watcher = _Chat().watcher()
+    start = clock[0]
+    while clock[0] < start + 2 * PRESENCE_TTL_SECONDS:
+        watcher.poll()
+        presence = find_presence("bold-arch-1234-docs")
+        assert presence.is_live(clock[0])
+        clock[0] += inbox_watcher.poll_seconds()
+
+
+def test_turned_off_at_the_start_the_loop_never_polls(folder, monkeypatch):
+    monkeypatch.setenv("ZRB_LLM_SESSION_MESSAGE_ENABLED", "off")
+    chat = _Chat()
+    watcher = chat.watcher()
+    polls = []
+    watcher.poll = lambda: polls.append(1)
+
+    asyncio.run(asyncio.wait_for(watcher.run(), timeout=1))
+
+    assert polls == []
+    assert find_presence("bold-arch-1234-docs") is None
+
+
+def test_turned_off_while_running_the_loop_ends_its_record_and_stops(
+    folder, monkeypatch
+):
+    monkeypatch.setattr(inbox_watcher, "_MIN_POLL_SECONDS", 0.01)
+    monkeypatch.setenv("ZRB_LLM_SESSION_MESSAGE_POLL_INTERVAL", "10")
+    chat = _Chat()
+    watcher = chat.watcher()
+
+    async def run_and_turn_off():
+        task = asyncio.create_task(watcher.run())
+        while find_presence("bold-arch-1234-docs") is None:
+            await asyncio.sleep(0.01)
+        monkeypatch.setenv("ZRB_LLM_SESSION_MESSAGE_ENABLED", "off")
+        await asyncio.wait_for(task, timeout=1)  # ends by itself, no cancel
+
+    asyncio.run(run_and_turn_off())
+
+    assert find_presence("bold-arch-1234-docs").ended_at is not None

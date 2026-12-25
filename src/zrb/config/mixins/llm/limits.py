@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from zrb.config.env_field import EnvField, on_off
+from zrb.config.mixins.llm.ui_runtime import get_low_power_default
 from zrb.util.string.conversion import to_boolean
 
 
@@ -52,6 +53,9 @@ class LLMLimitsMixin:
         # On: a message another session sends is addressed to this one, and a
         # session nobody is typing in is the case delivery has to wake.
         self.DEFAULT_LLM_SESSION_MESSAGE_ENABLED: str = "1"
+        # A message waits at most this long for a chat that is not mid-turn;
+        # each poll reads files on disk, so a longer gap is a quieter chat.
+        self.DEFAULT_LLM_SESSION_MESSAGE_POLL_INTERVAL: str = "2000"
         # The background wake-up's allowance: enough for two sessions to settle
         # a question between them, not enough to answer each other forever.
         self.DEFAULT_LLM_SESSION_MESSAGE_MAX_CONSECUTIVE: str = "5"
@@ -263,10 +267,25 @@ class LLMLimitsMixin:
         doc=(
             "Let separate zrb chat sessions on this machine message each other: "
             "the main agent gets ListSessions and SendMessageToSession, and a "
-            "terminal chat reads its inbox about once a second. A running turn "
+            "terminal chat reads its inbox every "
+            "{ENV_PREFIX}_LLM_SESSION_MESSAGE_POLL_INTERVAL ms. A running turn "
             "reads a message at its next model request; an idle session takes "
             "a turn of its own. Off removes the tools and stops reading the "
             "inbox; messages already sent wait there."
+        ),
+    )
+
+    LLM_SESSION_MESSAGE_POLL_INTERVAL = EnvField(
+        int,
+        default_factory=lambda c: get_low_power_default(
+            c, "LLM_SESSION_MESSAGE_POLL_INTERVAL"
+        ),
+        doc=(
+            "How often, in milliseconds, a terminal chat looks in its session "
+            "inbox and refreshes its presence record. A message can wait this "
+            "long before the chat sees it. Never below 500 and never above 10000, "
+            "so the presence record stays fresh. The reader "
+            "does not run while {ENV_PREFIX}_LLM_SESSION_MESSAGE_ENABLED is off."
         ),
     )
 
