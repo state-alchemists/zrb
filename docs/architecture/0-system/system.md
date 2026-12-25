@@ -128,6 +128,7 @@ For anything else — the engine, the web, history, the sandbox — or when you 
 
 ## See Also
 
+- [Bootstrap](bootstrap.md) — what runs at import, and the order `zrb llm chat` starts in
 - [Task Execution](../1-spine/task-execution.md) — the deterministic runtime, end to end
 - [The LLM Turn](../1-spine/llm-turn.md) — the agentic runtime, end to end
 - [Change Map](../change-map.md) — an intent or a symptom to the file that decides it
