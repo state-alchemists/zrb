@@ -19,9 +19,11 @@ from zrb.llm.contracts.shared.usage_log import (
     CompactionDetail,
 )
 from zrb.llm.engine.agent.summarizer import create_conversational_summarizer_agent
-from zrb.llm.engine.summarizer.history_splitter import (
-    split_history,
+from zrb.llm.engine.summarizer.cold_cache_mask import (
+    mask_cold_tool_results,
+    seconds_since_last_response,
 )
+from zrb.llm.engine.summarizer.history_splitter import split_history
 from zrb.llm.engine.summarizer.history_summarizer.history_assembly import (
     resolve_session_name,
 )
@@ -89,18 +91,24 @@ def create_summarizer_history_processor(
         # Snapshot before pruning: the archive must hold the text the
         # conversation had, not the pruned head and tail.
         verbatim_source: "list[ModelMessage]" = list(messages)
+        # Read here, on the history as it arrived: a compaction writes a fresh
+        # summary message, and the gap is the quiet before this turn.
+        gap_seconds = seconds_since_last_response(messages)
+        resolved_session = resolve_session_name(session_name, messages)
         pruned = await summarize_messages(
             messages,
             agent=message_agent,
             limiter=llm_limiter,
             message_token_threshold=message_token_threshold,
             conversational_token_threshold=active_conversational_threshold,
-            session_name=resolve_session_name(session_name, messages),
+            session_name=resolved_session,
             history_dir=history_dir,
         )
         if active_conversational_agent is None:
-            return pruned
-        return await _maybe_compress_history(
+            return _mask_cold_history(
+                pruned, llm_limiter, gap_seconds, resolved_session, history_dir
+            )
+        compressed = await _maybe_compress_history(
             pruned,
             agent=active_conversational_agent,
             summary_window=summary_window,
@@ -112,8 +120,54 @@ def create_summarizer_history_processor(
             history_dir=history_dir,
             verbatim_source=verbatim_source,
         )
+        return _mask_cold_history(
+            compressed, llm_limiter, gap_seconds, resolved_session, history_dir
+        )
 
     return process_history
+
+
+def _mask_cold_history(
+    messages: "list[ModelMessage]",
+    limiter: "LLMLimiter",
+    gap_seconds: float | None,
+    session_name: str,
+    history_dir: str | None,
+) -> "list[ModelMessage]":
+    """Mask old tool results when the quiet before this turn outlasted the cache.
+
+    Runs after the compaction decision so a summary is still written from the
+    full tool results. A file or encoding error is not raised into the turn: a
+    history that cannot be masked is sent as it is.
+    """
+    try:
+        outcome = mask_cold_tool_results(
+            messages,
+            limiter,
+            gap_seconds=gap_seconds,
+            session_name=session_name,
+            history_dir=history_dir,
+        )
+    except (OSError, ValueError, TypeError) as e:
+        CFG.LOGGER.warning("Cold-cache masking skipped: %s", e)
+        return messages
+    if outcome.masked_results:
+        CFG.LOGGER.warning(
+            "Cold-cache mask: %d tool results masked, ~%d tokens freed, after "
+            "%.0f idle seconds",
+            outcome.masked_results,
+            outcome.masked_tokens,
+            gap_seconds or 0.0,
+        )
+        zrb_print(
+            stylize_warning(
+                f"  Provider cache has lapsed ({(gap_seconds or 0) / 60:.0f} min "
+                f"idle): masked {outcome.masked_results} old tool results "
+                f"(~{outcome.masked_tokens} tokens)."
+            ),
+            plain=True,
+        )
+    return outcome.messages
 
 
 async def compact_idle_history(

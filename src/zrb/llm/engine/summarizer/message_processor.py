@@ -115,7 +115,7 @@ async def process_tool_return_part(
     # ANSI escapes inflate the token count and pollute the text read back.
     content = strip_ansi(_content_as_text(safe_copy_result(original_content)))
     call_id = str(getattr(part, "tool_call_id", "") or "")
-    if _is_condensed_result(content, call_id, session_name, history_dir):
+    if is_condensed_result(content, call_id, session_name, history_dir):
         return part, False
     content_tokens = limiter.count_tokens(content)
     if content_tokens <= message_threshold:
@@ -133,7 +133,7 @@ async def process_tool_return_part(
     return replace(part, content=pruned), True
 
 
-def _is_condensed_result(
+def is_condensed_result(
     content: str, call_id: str, session_name: str | None, history_dir: str | None
 ) -> bool:
     """Whether *content* is already a condensed result that must not be pruned again.
