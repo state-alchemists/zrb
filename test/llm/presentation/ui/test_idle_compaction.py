@@ -5,7 +5,7 @@ Pinned on a real `BaseUI`, whose message loop is the one that runs the job.
 
 import asyncio
 import time
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic_ai.messages import ModelRequest, UserPromptPart
@@ -59,6 +59,7 @@ def _history_manager(history: list) -> MagicMock:
 def _ui(history: list | None = None) -> _RecordingUI:
     manager = _history_manager(_history("one", "two") if history is None else history)
     llm_task = MagicMock()
+    llm_task.active_hook_manager.execute_hooks = AsyncMock(return_value=[])
     llm_task.get_conversation_name.return_value = "quiet-chat"
     llm_task.get_history_manager.return_value = manager
     ui = _RecordingUI(ctx=MagicMock(), llm_task=llm_task, history_manager=manager)
@@ -186,3 +187,23 @@ def test_the_job_is_no_message_a_paste_could_merge_into():
 
     assert job.kind == "compact"
     assert not job.is_editable
+
+
+@pytest.mark.asyncio
+async def test_the_job_fires_idle_before_it_compacts(compacted):
+    """Hooks holding work for later (the reviewer's waiting turns) get the quiet spell."""
+    order: list[str] = []
+    calls = compacted(keep=True)
+    ui = _ui()
+    fire = ui.llm_task.active_hook_manager.execute_hooks
+
+    async def record_fire(event, payload):
+        order.append(f"fire {event.value} {len(calls)}")
+        return []
+
+    fire.side_effect = record_fire
+
+    await run_idle_compaction(ui, ui.llm_task)
+
+    assert order == ["fire Idle 0"]
+    assert len(calls) == 1

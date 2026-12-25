@@ -6,6 +6,7 @@ import os
 from typing import TYPE_CHECKING
 
 from zrb.config.env_field import EnvField, on_off
+from zrb.config.mixins.hooks import parse_positive_int
 from zrb.util.string.conversion import to_boolean
 
 
@@ -38,6 +39,7 @@ class LLMMemoryMixin:
         self.DEFAULT_LLM_MEMORY_RECENT_MAX_CHARS: str = "1600"
         self.DEFAULT_LLM_MEMORY_RECENT_LOG_LINES: str = "4"
         self.DEFAULT_LLM_MEMORY_REVIEWER_ENABLED: str = "on"
+        self.DEFAULT_LLM_MEMORY_REVIEWER_BATCH_TURNS: str = "3"
         self.DEFAULT_LLM_MEMORY_GIT_ENABLED: str = "on"
         self.DEFAULT_LLM_MEMORY_LOG_RETENTION_DAYS: str = "0"
         self.DEFAULT_LLM_MEMORY_LOCK_TIMEOUT: str = "30"
@@ -150,8 +152,23 @@ class LLMMemoryMixin:
         doc=(
             "The background reviewer that reads each completed turn and writes "
             "what is durable. Its normal answer is 'nothing', so it costs one "
-            "small-model call on a turn that recorded nothing. Off leaves "
+            "small-model run per LLM_MEMORY_REVIEWER_BATCH_TURNS turns that "
+            "recorded nothing. Off leaves "
             "writing entirely to the agent's own Remember calls."
+        ),
+    )
+
+    LLM_MEMORY_REVIEWER_BATCH_TURNS = EnvField(
+        parse_positive_int,
+        doc=(
+            "Completed turns the reviewer reads in one run. The reviewer's "
+            "prompt, tool rounds and reasoning are a fixed cost per run, so "
+            "reading three turns together pays it once. Turns wait in memory "
+            "until this many are pending, and are also reviewed when the "
+            "history is compacted, when the chat sits quiet "
+            "(`LLM_IDLE_COMPACTION_DELAY_MINUTES`) and when the chat quits; a "
+            "killed process loses only the turns still waiting. 1 reviews every "
+            "turn on its own, as before."
         ),
     )
 

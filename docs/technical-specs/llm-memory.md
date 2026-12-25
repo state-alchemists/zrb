@@ -573,12 +573,14 @@ This is where ~90% of writes come from. The foreground model writes memory only 
 
 | Property | Value |
 |---|---|
-| Trigger | Every completed turn |
+| Trigger | A batch of `LLM_MEMORY_REVIEWER_BATCH_TURNS` completed turns (default 3), or what is waiting at a compaction, a quiet spell and the quit |
 | Concurrency | Asynchronous, fire-and-forget; never delays the reply |
 | Model | The main model by default, or a cheaper one |
 | Tools | `search`, `remember`, `forget` — it searches before adding, so it revises a subject rather than inventing a second one |
-| Inputs | The turn's transcript, the current core, today's diary entry, the last 20 log lines, the persona |
+| Inputs | The batch's transcripts, one per turn, the current core, today's diary entry, the last 20 log lines, the persona |
 | Effect | Optionally remembers, forgets, writes today's diary, or revises its handover |
+
+Turns are read in batches because a run's prompt, tool rounds and reasoning are a fixed cost and its normal answer is "nothing". A completed turn waits in the hook manager's memory (`memory_review_batch.py`) until the batch is full; it also leaves the wait when the date changes between two waiting turns, at a compaction (`PostCompact`), a quiet spell (`Idle`) and the quit (`SessionEnd`). The reviewer's prompt reads several turns under `### Turn i of n` headings, and its note dates the batch by its whole span. A sub-agent's events carry `nested_run` and neither join nor flush the batch. See [Batching the reviewer](../llm/hooks.md#batching-the-reviewer).
 
 The log line is not the reviewer's. A completed turn's event line is written by `memory-event-log`, a hook with no model behind it, registered whenever memory is on: a turn is worth a line whether or not it is worth re-reading, and `LLM_MEMORY_REVIEWER_ENABLED=off` must stop the per-turn model call without stopping the day's record.
 
@@ -668,7 +670,8 @@ Compaction re-emits the core and recent block, because a summary that drops the 
 | A fact or diary file is corrupt | Skipped with a warning; everything else still renders |
 | Memory directory empty | No `<memory>` block at all — silence, not an error message |
 | Git absent or unwritable | Writes still succeed; only the commit is skipped |
-| Reviewer fails or times out | Dropped; the turn's memory is lost, never the reply |
+| Reviewer fails or times out | Dropped; the batch's memory is lost, never the reply |
+| Process killed with turns waiting | The waiting turns (at most `LLM_MEMORY_REVIEWER_BATCH_TURNS - 1`) are never reviewed; their log lines were written per turn and survive |
 | The week note's model call fails | No note for that week; the next session finds it still owed and tries again |
 | A week note is deleted | The next session after its week finds it owed and writes it again from the same days |
 
@@ -723,6 +726,7 @@ Two lines the Journal section had are absent rather than zeroed. A search's **ou
 | `LLM_MEMORY_CLAIM_MAX_CHARS` | `160` | The one-sentence rule |
 | `LLM_MEMORY_GIT_ENABLED` | `on` | Commit per write |
 | `LLM_MEMORY_REVIEWER_ENABLED` | `on` | The post-turn reviewer |
+| `LLM_MEMORY_REVIEWER_BATCH_TURNS` | `3` | Turns read per reviewer run; `1` is one run per turn |
 | `LLM_MEMORY_LOCK_TIMEOUT` | `30` | Seconds a write waits for the lock |
 
 Four rows are still the design rather than the code: `LLM_MEMORY_HANDOVER_LOOKBACK_DAYS`,
@@ -847,7 +851,7 @@ than in the design.
 
 Measured cost of the first release: the block is the core (≤4,000 characters) plus
 `## Recent` (≤1,600), paid once per conversation under the prompt cache; the delta
-is at most three lines; the reviewer is one small-model call per completed turn
+is at most three lines; the reviewer is one small-model run per batch of completed turns
 whose normal answer is "nothing". Instrumentation to watch: refusal rate and core
 occupancy. A core that shrinks because pinning became expensive would look exactly
 like a core that is doing its job.

@@ -15,11 +15,14 @@ from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from typing import TYPE_CHECKING
 
+from zrb.config.config import CFG
 from zrb.context.any_context import current_ctx
+from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.contracts.shared.agent_state import current_model, current_small_model
 from zrb.llm.engine.summarizer import compact_idle_history
 from zrb.llm.presentation.ui.base.message_queue import QueuedMessage
 from zrb.llm.presentation.ui.turn_execution import create_turn_session
+from zrb.llm.presentation.ui.turn_hooks import get_turn_hook_manager
 from zrb.util.cli.style import stylize_muted
 from zrb.util.contextvar_scope import scoped
 
@@ -56,6 +59,12 @@ async def run_idle_compaction(ui: "TurnHost", llm_task: "LLMTask | None") -> Non
     """
     if llm_task is None:
         return
+    # The quiet spell is an event of its own, before the compaction: a hook that
+    # holds work for later (the memory reviewer's waiting turns) takes it now,
+    # and runs in the background, so the compaction below is not held for it.
+    await get_turn_hook_manager(llm_task).execute_hooks(
+        HookEvent.IDLE, {"quiet_minutes": CFG.LLM_IDLE_COMPACTION_DELAY_MINUTES}
+    )
     session = create_turn_session(ui, "", [])
     ctx = session.get_ctx(llm_task)
     ui.set_thinking(True)

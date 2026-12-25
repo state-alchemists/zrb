@@ -359,6 +359,7 @@ def _event_text(context: HookContext, config: AgentHookConfig) -> str:
     """
     payload = context.event_data
     if isinstance(payload, dict):
+        turns = payload.get("turns")
         messages = payload.get("turn") or payload.get("history")
         if messages:
             # lazy: heavy third-party (transitively imports pydantic_ai)
@@ -366,9 +367,17 @@ def _event_text(context: HookContext, config: AgentHookConfig) -> str:
                 format_history_as_text,
             )
 
-            return format_history_as_text(
-                messages, full=True, policy=_resolve_policy(config)
-            )
+            policy = _resolve_policy(config)
+            if isinstance(turns, list) and len(turns) > 1:
+                # A reviewer handed a batch: each turn rendered on its own under a
+                # heading, so "the transcript's first message is the person's"
+                # holds for every turn rather than only the first.
+                return "\n\n".join(
+                    f"### Turn {index} of {len(turns)}\n\n"
+                    + format_history_as_text(turn, full=True, policy=policy)
+                    for index, turn in enumerate(turns, start=1)
+                )
+            return format_history_as_text(messages, full=True, policy=policy)
     if payload:
         return str(payload)
     if context.prompt:

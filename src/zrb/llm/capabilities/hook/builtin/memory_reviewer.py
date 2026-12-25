@@ -1,9 +1,10 @@
-"""The memory reviewer: a Stop hook that writes what the turn taught.
+"""The memory reviewer: a Stop hook that writes what the turns taught.
 
-The reviewer reads one completed turn's transcript and the three memory tools,
-off the critical path, so "nothing durable" is the normal outcome. It is handed
-the day too when the page is full, because an append it cannot foresee is
-refused.
+The reviewer reads completed turns' transcripts and the memory tools, off the
+critical path, so "nothing durable" is the normal outcome. It reads
+`LLM_MEMORY_REVIEWER_BATCH_TURNS` turns per run (`memory_review_batch.py`); a
+setting of 1 is one run per turn. It is handed the day too when the page is full,
+because an append it cannot foresee is refused.
 
 The log line is appended here rather than by the model: a hook on a conversation
 event can describe the conversation and nothing else. An event log is exactly
@@ -21,6 +22,11 @@ import asyncio
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
+from zrb.llm.capabilities.hook.builtin.memory_review_batch import (
+    ReviewBatch,
+    batch_timeout,
+    create_review_flush_hook_config,
+)
 from zrb.llm.capabilities.hook.builtin.memory_reviewer_note import create_reviewer_note
 from zrb.llm.capabilities.hook.builtin.registration import register_callable_hook
 from zrb.llm.capabilities.hook.contracts.interface import HookResult
@@ -121,8 +127,9 @@ def create_memory_reviewer_hook_config() -> HookConfig:
         is_async=True,
         # Shutdown waits this long before cancelling, so a one-shot `zrb llm
         # chat` does not kill the reviewer mid-round. A deployment's slower
-        # model raises it, and quitting waits that much longer.
-        timeout=CFG.LLM_HOOK_MEMORY_REVIEWER_TIMEOUT,
+        # model raises it, and quitting waits that much longer. A batch of
+        # several turns gets proportionally more (a batch of one gets this).
+        timeout=batch_timeout(CFG.LLM_HOOK_MEMORY_REVIEWER_TIMEOUT),
     )
 
 
@@ -133,6 +140,11 @@ def register_memory_reviewer_hook(manager: "HookManager") -> None:
     completed turn's event line and a cancelled turn's — are on whenever memory
     is, because the day's record is not the reviewer's business; the reviewer
     joins them when `LLM_MEMORY_REVIEWER_ENABLED` says so.
+
+    When the reviewer reads more than one turn per run, its callable is swapped
+    for `ReviewBatch.collect_turn` and a fourth hook, `memory-review-flush`,
+    reviews the waiting turns at a compaction, an idle spell and the quit. With
+    a batch of one neither is installed: the reviewer is registered as it was.
     """
     if not CFG.LLM_MEMORY_ENABLED:
         return
@@ -145,8 +157,15 @@ def register_memory_reviewer_hook(manager: "HookManager") -> None:
     if CFG.LLM_MEMORY_REVIEWER_ENABLED:
         if _NAME in manager.registry.get_configs():
             return
-        manager.register_hook_config(
-            create_memory_reviewer_hook_config(), source="builtin"
+        config = create_memory_reviewer_hook_config()
+        registered = manager.register_hook_config(config, source="builtin")
+        if registered is None or CFG.LLM_MEMORY_REVIEWER_BATCH_TURNS <= 1:
+            return
+        batch = ReviewBatch(registered)
+        manager.remove_hook(registered)
+        manager.add_hook(batch.collect_turn, config.events, config)
+        register_callable_hook(
+            manager, create_review_flush_hook_config(), lambda: batch.flush_pending
         )
 
 

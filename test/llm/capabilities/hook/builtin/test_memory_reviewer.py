@@ -25,6 +25,16 @@ from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.contracts.memory import paths, store
 
 
+@pytest.fixture(autouse=True)
+def _one_turn_per_run(monkeypatch):
+    """This file pins the reviewer as it ships for a batch of one.
+
+    `test_memory_review_batch.py` owns the batched shape; here the hook list, the
+    timeout and the callable are what a run that reviews every turn has always had.
+    """
+    monkeypatch.setattr(CFG, "LLM_MEMORY_REVIEWER_BATCH_TURNS", 1, raising=False)
+
+
 @pytest.fixture
 def store_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(tmp_path / "memory"), raising=False)
