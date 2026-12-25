@@ -8,6 +8,7 @@ pointed at this session, the message runs, and the prior config is restored.
 from __future__ import annotations
 
 import asyncio
+import time
 import traceback
 from typing import TYPE_CHECKING, TypedDict
 
@@ -19,6 +20,11 @@ from zrb.llm.contracts.shared.ambient_state import (
 )
 from zrb.runner.chat.chat_session import ChatSession, QueuedMessage
 from zrb.runner.chat.chat_session_manager import ChatSessionManager
+from zrb.runner.chat.chat_session_quiet import (
+    fire_session_idle,
+    is_session_quiet,
+    mark_turn_finished,
+)
 from zrb.runner.chat.http_ui import create_http_ui_factory
 from zrb.session.session import Session
 from zrb.util.contextvar_scope import scoped
@@ -31,6 +37,7 @@ if TYPE_CHECKING:
     from zrb.llm.capabilities.history_manager.any_history_manager import (
         AnyHistoryManager,
     )
+    from zrb.llm.capabilities.hook.manager import HookManager
     from zrb.llm.orchestration.task.chat.task import LLMChatTask
     from zrb.llm.presentation.ui.any_ui import AnyUI
     from zrb.runner.chat.http_chat import HTTPChatApprovalChannel
@@ -44,6 +51,9 @@ class TaskConfigSnapshot(TypedDict):
     approval_channels: "list[AnyApprovalChannel]"
     history_manager: "AnyHistoryManager | None"
     include_default_ui: bool
+    hook_manager: "HookManager | None"
+    active_hook_manager: "HookManager | None"
+    hook_factories: "list[Callable[[HookManager], None]]"
 
 
 async def run_chat_session(
@@ -78,6 +88,8 @@ async def run_chat_session(
         while True:
             queued = await _next_queued_message(session, current_task)
             if queued is None:
+                if is_session_quiet(session, time.monotonic()):
+                    await fire_session_idle(session)
                 continue
 
             await _process_queued_message(
@@ -131,6 +143,7 @@ async def _process_queued_message(
         # Already broadcast; keep the loop alive for queued messages.
         CFG.LOGGER.error(f"LLM task error: {exception_summary(e)}")
     session_manager.set_processing(session.session_id, False)
+    mark_turn_finished(session, time.monotonic())
 
 
 async def _next_queued_message(
@@ -185,6 +198,7 @@ async def _run_one_message(
             history_manager=session_manager.history_manager,
             ui_factory=http_ui_factory,
             approval_channel=approval_channel,
+            hook_manager=session.hook_manager,
         )
         try:
             # create_task copies the context, so the run keeps this value.
@@ -205,6 +219,7 @@ async def _run_one_message(
             raise
         finally:
             session.chat_ui = None
+            _adopt_hook_manager(session, llm_chat_task)
             _apply_task_config(llm_chat_task, saved)
 
 
@@ -250,6 +265,9 @@ def _snapshot_task_config(llm_chat_task: "LLMChatTask") -> TaskConfigSnapshot:
         "approval_channels": list(llm_chat_task.approval_channels),
         "history_manager": llm_chat_task.history_manager,
         "include_default_ui": llm_chat_task.include_default_ui,
+        "hook_manager": llm_chat_task.hook_manager,
+        "active_hook_manager": llm_chat_task.active_hook_manager,
+        "hook_factories": list(llm_chat_task.hook_factories),
     }
 
 
@@ -258,12 +276,30 @@ def _apply_session_config(
     history_manager: "AnyHistoryManager",
     ui_factory: "Callable[..., AnyUI]",
     approval_channel: "HTTPChatApprovalChannel",
+    hook_manager: "HookManager | None",
 ) -> None:
-    """Point the shared task at this session's UI factory / approval channel / history."""
+    """Point the shared task at this session's UI factory / approval channel / history / hooks.
+
+    The hook manager is the conversation's own, so a hook's state outlives one
+    message. A message that has it runs no hook factory again: they registered on
+    it during the conversation's first message, and a second run would register
+    them twice. Until then `active_hook_manager` is cleared, so what the run
+    creates is what `_adopt_hook_manager` finds, never another session's.
+    """
     llm_chat_task.history_manager = history_manager
     llm_chat_task.ui_factories = [ui_factory]
     llm_chat_task.approval_channels = [approval_channel]
     llm_chat_task.include_default_ui = False
+    llm_chat_task.hook_manager = hook_manager
+    llm_chat_task.active_hook_manager = None
+    if hook_manager is not None:
+        llm_chat_task.set_hook_factories([])
+
+
+def _adopt_hook_manager(session: ChatSession, llm_chat_task: "LLMChatTask") -> None:
+    """Keep the manager the session's first message built for its later ones."""
+    if session.hook_manager is None:
+        session.hook_manager = llm_chat_task.active_hook_manager
 
 
 def _apply_task_config(
@@ -274,3 +310,6 @@ def _apply_task_config(
     llm_chat_task.approval_channels = config["approval_channels"]
     llm_chat_task.history_manager = config["history_manager"]
     llm_chat_task.include_default_ui = config["include_default_ui"]
+    llm_chat_task.hook_manager = config["hook_manager"]
+    llm_chat_task.active_hook_manager = config["active_hook_manager"]
+    llm_chat_task.set_hook_factories(config["hook_factories"])

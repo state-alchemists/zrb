@@ -58,4 +58,4 @@ A loop moves only when the turn shows its state changed: a merge, a new commit o
 - Never record a merge, a close or a state change the transcript does not show.
 - Never give the user a pronoun that a stored claim does not give; a name is not evidence of one. Use their name, or "the user".
 - Never put a path, a command or a stack trace in a claim; those belong in `body`.
-- Never write more than five memories for one turn, however many turns you are shown.
+- Never make more than five `Remember` calls in this review, across all the turns shown. The five are for the whole run, not for each turn: when more than five things are worth recording, keep the five that matter most.

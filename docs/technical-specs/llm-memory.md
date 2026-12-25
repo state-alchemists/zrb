@@ -573,7 +573,7 @@ This is where ~90% of writes come from. The foreground model writes memory only 
 
 | Property | Value |
 |---|---|
-| Trigger | A batch of `LLM_MEMORY_REVIEWER_BATCH_TURNS` completed turns (default 3), or what is waiting at a compaction, a quiet spell and the quit |
+| Trigger | A batch of `LLM_MEMORY_REVIEWER_BATCH_TURNS` completed turns (default 3), or what is waiting at a compaction, a quiet spell and the quit; in the web chat the quiet spell and the end are per conversation |
 | Concurrency | Asynchronous, fire-and-forget; never delays the reply |
 | Model | The main model by default, or a cheaper one |
 | Tools | `search`, `remember`, `forget` — it searches before adding, so it revises a subject rather than inventing a second one |
@@ -593,7 +593,7 @@ Remember(id="<today>", kind="diary", body=…, body_mode="a")
 Forget(id=…, reason="done")
 ```
 
-The tool surface is the validation. A diary call that names no date, or a claim over 160 characters, is refused by `Remember` itself rather than by a parser beside it. There is no `log` tool: the turn's log line is written by `memory-event-log` before the reviewer is asked anything, so the model has nothing to add to it.
+The reviewer may call `Remember` at most five times per run, across all the turns of the batch (a prompt rule; the tool does not count calls). The tool surface is the validation. A diary call that names no date, or a claim over 160 characters, is refused by `Remember` itself rather than by a parser beside it. There is no `log` tool: the turn's log line is written by `memory-event-log` before the reviewer is asked anything, so the model has nothing to add to it.
 
 The reviewer's day is today, which it names on every diary call like any other caller — the date is the entry's identity, so it is required even for an append. The entry is created if today has none and merged if it does.
 
@@ -671,7 +671,7 @@ Compaction re-emits the core and recent block, because a summary that drops the 
 | Memory directory empty | No `<memory>` block at all — silence, not an error message |
 | Git absent or unwritable | Writes still succeed; only the commit is skipped |
 | Reviewer fails or times out | Dropped; the batch's memory is lost, never the reply |
-| Process killed with turns waiting | The waiting turns (at most `LLM_MEMORY_REVIEWER_BATCH_TURNS - 1`) are never reviewed; their log lines were written per turn and survive |
+| Process killed with turns waiting | The waiting turns (at most `LLM_MEMORY_REVIEWER_BATCH_TURNS - 1` per conversation) are never reviewed; their log lines were written per turn and survive |
 | The week note's model call fails | No note for that week; the next session finds it still owed and tries again |
 | A week note is deleted | The next session after its week finds it owed and writes it again from the same days |
 

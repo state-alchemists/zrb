@@ -36,6 +36,7 @@ from zrb.runner.chat.chat_session_history import (
     list_sessions,
     scan_saved_sessions,
 )
+from zrb.runner.chat.chat_session_quiet import fire_session_end
 from zrb.util.string.name import get_random_name
 
 if TYPE_CHECKING:
@@ -63,6 +64,10 @@ class ChatSessionManager:
         # is read at run time; held per message so one session cannot clobber
         # another's in-flight run.
         self._task_lock = asyncio.Lock()
+        # Detached SessionEnd flushes of released sessions. A flush can run as
+        # long as a memory review does, so the request that released the session
+        # does not wait for it; the shutdown does (`settle_session_ends`).
+        self._session_end_tasks: set[asyncio.Task] = set()
 
     @classmethod
     async def get_instance(cls) -> "ChatSessionManager":
@@ -110,11 +115,22 @@ class ChatSessionManager:
         return tasks
 
     async def cancel_all_sessions(self) -> None:
-        """Shut every session down; one that fails to clean up does not spare the rest."""
+        """Shut every session down; one that fails to clean up does not spare the rest.
+
+        Waits for every SessionEnd flush, including those of sessions released
+        earlier, so a server stop lets the memory reviews finish like a quit does.
+        """
         async with self._lock:
             sessions = list(self._sessions.values())
             self._sessions.clear()
         await asyncio.gather(*(self._release_session(s) for s in sessions))
+        await self.settle_session_ends()
+
+    async def settle_session_ends(self) -> None:
+        """Wait for the SessionEnd flushes still running in the background."""
+        pending = list(self._session_end_tasks)
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
 
     def scan_sessions(self) -> list[tuple[str, float, int]]:
         """List saved conversations from their history files, newest first.
@@ -318,6 +334,10 @@ class ChatSessionManager:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         steps = (
+            # The conversation's last word to its hooks, under its own id: a
+            # memory review still waiting for a batch is read now, not lost.
+            # Detached: the review can outlast the request that released it.
+            lambda: self._detach_session_end(session),
             lambda: agent_activity_registry.clear(session_id=session_id),
             lambda: close_feature_sessions(session_id),
             lambda: _clear_live_subagents(session_id),
@@ -332,6 +352,22 @@ class ChatSessionManager:
                 CFG.LOGGER.warning(
                     f"Session {session_id!r} cleanup failed: {outcome!r}"
                 )
+
+    def _detach_session_end(self, session: ChatSession) -> None:
+        """Fire and drain *session*'s SessionEnd in a task nobody awaits inline."""
+        task = asyncio.ensure_future(fire_session_end(session))
+        self._session_end_tasks.add(task)
+        task.add_done_callback(
+            lambda done: self._on_session_end_done(session.session_id, done)
+        )
+
+    def _on_session_end_done(self, session_id: str, task: asyncio.Task) -> None:
+        self._session_end_tasks.discard(task)
+        if task.cancelled():
+            return
+        error = task.exception()
+        if error is not None:
+            CFG.LOGGER.warning(f"Session {session_id!r} cleanup failed: {error!r}")
 
     def _list_sessions(self) -> list[SessionListing]:
         """History + active sessions as display dicts, most recent first."""
