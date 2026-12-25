@@ -92,10 +92,9 @@ Speech-to-text chat input: microphone capture, backends, barge-in and the face p
 - `llm/presentation/dictation/words.py`
 - `llm/presentation/face_server/remote_microphone.py`
 
-**Wired in elsewhere** (2)
+**Wired in elsewhere** (1)
 
 - `builtin/llm/chat.py`
-- `llm/contracts/shared/input_source.py`
 
 ## Speech
 
@@ -156,11 +155,9 @@ Replies read aloud: text-to-speech backends, playback, and the audio helpers dic
 - `llm/presentation/speech/text.py`
 - `llm/presentation/speech/volume.py`
 
-**Wired in elsewhere** (4)
+**Wired in elsewhere** (2)
 
 - `builtin/llm/chat.py`
-- `llm/contracts/shared/feature_config.py`
-- `llm/contracts/shared/stream_observer.py`
 - `plugin/media.py`
 
 ## Voice backends
@@ -207,10 +204,9 @@ The reply's and the prompt's emotion, fired as a hook for the face page.
 - `llm/presentation/emotion/label.py`
 - `llm/presentation/emotion/reply.py`
 
-**Wired in elsewhere** (2)
+**Wired in elsewhere** (1)
 
 - `builtin/llm/chat.py`
-- `llm/capabilities/hook/contracts/types.py`
 
 ## Camera and screenshot
 

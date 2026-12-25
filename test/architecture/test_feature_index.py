@@ -62,6 +62,31 @@ def test_feature_names_are_unique():
     assert not repeated, f"Two features share a name, and so a heading: {repeated}"
 
 
+def test_wiring_counts_an_import_or_a_call_not_a_mention(tmp_path, monkeypatch):
+    sources = {
+        "commented.py": "# enable_widget turns it on\nx = 1\n",
+        "documented.py": '"""Call `enable_widget` to turn it on."""\n',
+        "quoted.py": '__all__ = ["enable_widget"]\n',
+        "defining.py": "def enable_widget(task):\n    return task\n",
+        "importing.py": "from zrb.widget import enable_widget\n",
+        "calling.py": "import zrb.widget\nzrb.widget.enable_widget(task)\n",
+        "widget/feature.py": "def enable_widget(task):\n    return task\n",
+    }
+    for path, source in sources.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(source, encoding="utf-8")
+    monkeypatch.setattr(build_feature_index, "SRC", tmp_path)
+    feature = build_feature_index.Feature(
+        "Widget", "A widget.", (r"widget/",), (r"\benable_widget\b",)
+    )
+    files = sorted(sources)
+    implementing = build_feature_index.files_of(feature, files)
+    assert build_feature_index.wiring_of(feature, files, implementing) == [
+        "calling.py",
+        "importing.py",
+    ]
+
+
 def test_every_wiring_pattern_names_a_file_outside_the_feature():
     files = build_feature_index.source_files()
     dead = []

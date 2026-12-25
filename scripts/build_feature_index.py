@@ -14,14 +14,17 @@ matched from the start) against each path relative to `src/zrb`, written with `/
 A file may belong to several features. Choose patterns that name the feature, not
 a word it happens to share with another.
 
-A feature may also name `wired_by`: regular expressions searched in the *source* of
-`.py` files, for the identifiers that switch it on from elsewhere
-(`enable_dictation` in `builtin/llm/chat.py`). Those files are listed apart, as
-"Wired in elsewhere", because they wire the feature in rather than implement it.
+A feature may also name `wired_by`: regular expressions for the identifiers that
+switch it on from elsewhere (`enable_dictation` in `builtin/llm/chat.py`). A `.py`
+file outside the feature is listed apart, as "Wired in elsewhere", when its syntax
+tree imports or calls a name a pattern matches: it wires the feature in rather than
+implements it. A mention in a comment, a docstring or a string constant does not
+count, and neither does a definition.
 """
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 from dataclasses import dataclass
@@ -53,7 +56,7 @@ FEATURES: tuple[Feature, ...] = (
         "Dictation",
         "Speech-to-text chat input: microphone capture, backends, barge-in and the face page's remote microphone.",
         (r"dictation", r"barge_in", r"remote_microphone", r"multimodal_audio"),
-        wired_by=(r"\benable_dictation\b", r"\bDICTATION_INPUT\b"),
+        wired_by=(r"\benable_dictation\b",),
     ),
     Feature(
         "Speech",
@@ -289,7 +292,7 @@ def files_of(feature: Feature, files: list[str]) -> list[str]:
 
 
 def wiring_of(feature: Feature, files: list[str], implementing: list[str]) -> list[str]:
-    """The `.py` files outside *implementing* whose source names a `wired_by` identifier."""
+    """The `.py` files outside *implementing* that import or call a `wired_by` identifier."""
     if not feature.wired_by:
         return []
     compiled = [re.compile(pattern) for pattern in feature.wired_by]
@@ -299,8 +302,26 @@ def wiring_of(feature: Feature, files: list[str], implementing: list[str]) -> li
         for path in files
         if path.endswith(".py")
         and path not in own
-        and any(rx.search(_source(path)) for rx in compiled)
+        and any(
+            rx.search(name)
+            for name in wired_names(_source(path))
+            for rx in compiled
+        )
     ]
+
+
+def wired_names(source: str) -> set[str]:
+    """The names *source* imports or calls; comments, docstrings and strings are not code."""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            names.update(alias.name.rsplit(".", 1)[-1] for alias in node.names)
+        elif isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name):
+                names.add(node.func.id)
+            elif isinstance(node.func, ast.Attribute):
+                names.add(node.func.attr)
+    return names
 
 
 def _source(path: str) -> str:
