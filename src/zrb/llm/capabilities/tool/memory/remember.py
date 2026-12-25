@@ -181,7 +181,7 @@ def remember(
         body_mode,
         body_digest,
     )
-    return f"{result} {cut_note}" if cut_note and _was_written(result) else result
+    return f"{result} {cut_note}" if cut_note and _is_write_report(result) else result
 
 
 def _remember(
@@ -259,7 +259,7 @@ def _fit_claim(claim: str | None) -> tuple[str | None, str]:
     )
 
 
-def _was_written(result: str) -> bool:
+def _is_write_report(result: str) -> bool:
     """Whether *result* reports a write that happened, not a refusal."""
     return result.startswith(("Remembered", "Appended"))
 
