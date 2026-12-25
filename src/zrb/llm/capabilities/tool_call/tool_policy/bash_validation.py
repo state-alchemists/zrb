@@ -113,6 +113,17 @@ def is_safe_command(command: str) -> bool:
         if dangerous in stripped:
             return False
 
+    return is_safe_simple_command(stripped)
+
+
+def is_safe_simple_command(command: str) -> bool:
+    """Whether *command*, one simple command, starts with an allowlisted prefix.
+
+    Takes no position on metacharacters: `is_safe_command` rejects them first,
+    and a caller that has already split the line on its own operators (the
+    read-only classifier the batch nudge uses) hands over one piece at a time.
+    """
+    stripped = command.strip()
     lower = stripped.lower()
     for prefix in _SAFE_PREFIXES:
         if (
@@ -146,7 +157,7 @@ def bash_safe_command_policy() -> ToolPolicy:
 
         # The allowlist vets POSIX shell syntax only; non-POSIX shells or
         # language runtimes (pwsh, cmd, node, python, etc.) must fall through.
-        if not _is_posix_shell(args):
+        if not is_posix_shell(args):
             return await next_handler(ui, call)
 
         if is_safe_command(shell_command(args)):
@@ -157,7 +168,7 @@ def bash_safe_command_policy() -> ToolPolicy:
     return _policy
 
 
-def _is_posix_shell(args: Mapping[str, object]) -> bool:
+def is_posix_shell(args: Mapping[str, object]) -> bool:
     """Whether *args*'s resolved shell uses the POSIX `-c` command flag."""
     raw_shell = args.get("shell", "")
     if raw_shell is None:

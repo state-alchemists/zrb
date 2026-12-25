@@ -1,6 +1,7 @@
 """The batch nudge: one reminder per turn, when lookups went out one call per round."""
 
 import asyncio
+import json
 
 from pydantic_ai.messages import (
     ModelRequest,
@@ -116,10 +117,68 @@ def test_calls_on_the_same_argument_are_not_independent():
 
 def test_a_tool_whose_calls_depend_on_each_other_is_never_nudged():
     messages: list = [_prompt()]
-    for command in ("pytest -q", "git status", "ruff check"):
+    for command in ("pytest -q", "git add .", "ruff check"):
         messages.extend([_call("Shell", command=command), _prompt()])
 
     assert _process(messages) == messages
+
+
+def _shell_streak(*commands: str) -> list:
+    messages: list = [_prompt()]
+    for command in commands:
+        messages.extend([_call("Shell", command=command), _result("Shell")])
+    return messages
+
+
+def test_a_streak_of_read_only_shell_commands_gets_one_nudge():
+    messages = _shell_streak("git status", "git log --oneline -5", "ls -la src")
+
+    result = _process(messages)
+
+    assert len(result) == len(messages) + 1
+    assert NUDGE_MARKER in _nudge_text(result)
+    assert "read-only `Shell`" in _nudge_text(result)
+
+
+def test_read_only_shell_and_file_lookups_count_together():
+    messages = [_prompt()]
+    messages.extend([_call("Read", path="a.py"), _result()])
+    messages.extend([_call("Shell", command="git diff | head"), _result("Shell")])
+    messages.extend([_call("Grep", pattern="x"), _result("Grep")])
+
+    result = _process(messages)
+
+    assert NUDGE_MARKER in _nudge_text(result)
+    assert "a single lookup" in _nudge_text(result)
+
+
+def test_one_writing_shell_command_breaks_the_streak():
+    messages = _shell_streak("git status", "git add .", "git diff")
+
+    assert _process(messages) == messages
+
+
+def test_read_only_shell_commands_are_counted_only_when_they_differ():
+    messages = _shell_streak("git status", "git status", "git status")
+
+    assert _process(messages) == messages
+
+
+def test_read_only_shell_commands_given_as_a_json_string_still_count():
+    messages: list = [_prompt()]
+    for command in ("git status", "ls", "git log"):
+        messages.append(
+            ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="Shell", args=json.dumps({"command": command})
+                    )
+                ]
+            )
+        )
+        messages.append(_result("Shell"))
+
+    assert NUDGE_MARKER in _nudge_text(_process(messages))
 
 
 def test_a_round_that_already_batched_silences_it():

@@ -8,12 +8,15 @@ turn that ignored it. A nudge silences the rest of its own turn and nothing
 past it: the turn after may be a new question, may arrive an hour later, or may
 be a conversation resumed from a compaction, and the model is told again.
 
-Only calls that are certainly independent are counted: a lookup tool calling
-once per round, over consecutive rounds, on *different* arguments. The tools
-may differ — a `Read` between two `Grep` calls is still three lookups issued
-one round apart, since none of them needs the last one's output. Writes and
-shell commands are never counted — there the next call usually depends on what
-the previous one printed, and batching them would be wrong.
+Only calls that are likely independent are counted: a lookup calling once per
+round, over consecutive rounds, on *different* arguments. The tools may differ —
+a `Read` between two `Grep` calls is still three lookups issued one round
+apart, since none of them needs the last one's output. A `Shell` call is a
+lookup only when `is_read_only_shell` says it merely reads (`git log`, `ls`,
+`rg`, ...); a build, a test run or any write is never counted — there the next
+call usually depends on what the previous one printed, and batching them would
+be wrong. A read-only command can still feed the next (`ls` then `cat` of what
+it listed), which is why the reminder is conditional and said once.
 """
 
 from __future__ import annotations
@@ -23,9 +26,12 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
+from zrb.llm.capabilities.tool_call.read_only_command import is_read_only_shell
+from zrb.llm.capabilities.tool_call.shell_call import SHELL_TOOL_NAME
 from zrb.llm.contracts.config.limiter import is_turn_start
 from zrb.llm.contracts.shared.agent_state import get_current_model
 from zrb.llm.contracts.util.capabilities import model_capabilities
+from zrb.llm.contracts.util.tool_args import parse_tool_args_value
 
 if TYPE_CHECKING:
     from zrb.llm.contracts.types import ModelMessage
@@ -33,7 +39,9 @@ if TYPE_CHECKING:
 # Lookups whose calls are interchangeable: reading one more file or directory
 # needs nothing from the last one's output.
 BATCHABLE_TOOLS = frozenset({"Read", "Grep", "Glob", "LS"})
-"""Tools a single-call streak may be made of."""
+"""Tools a single-call streak may be made of, whatever they are asked.
+
+`Shell` joins them only for a read-only command; see `_is_lookup`."""
 
 STREAK_LENGTH = 3
 """Single-call rounds in a row that count as evidence, not as a coincidence."""
@@ -99,8 +107,8 @@ def _single_call_streak_tools(messages: "list[ModelMessage]") -> list[str] | Non
             continue
         if not calls or len(calls) > 1:
             return None
-        tool_name, args = calls[0]
-        if tool_name not in BATCHABLE_TOOLS:
+        tool_name, args, raw_args = calls[0]
+        if not _is_lookup(tool_name, raw_args):
             return None
         collected.append((tool_name, args))
         if len(collected) == STREAK_LENGTH:
@@ -149,9 +157,22 @@ def _is_nudge(message: object) -> bool:
     return any(NUDGE_MARKER in text for text in _prompt_texts(message))
 
 
-def _tool_calls(message: object) -> list[tuple[str, str]] | None:
-    """The message's tool calls as ``(name, rendered args)``, or ``None`` when
-    it is not a model response.
+def _is_lookup(tool_name: str, raw_args: object) -> bool:
+    """Whether a call asks for something it can be asked alongside others.
+
+    A lookup tool always does; `Shell` only when its command merely reads.
+    """
+    if tool_name in BATCHABLE_TOOLS:
+        return True
+    if tool_name != SHELL_TOOL_NAME:
+        return False
+    args = parse_tool_args_value(raw_args)
+    return args is not None and is_read_only_shell(args)
+
+
+def _tool_calls(message: object) -> list[tuple[str, str, object]] | None:
+    """The message's tool calls as ``(name, rendered args, raw args)``, or
+    ``None`` when it is not a model response.
 
     Parts are read by `part_kind`, as `usage_log.count_tool_calls` does; the
     response check is the one thing needing the type, and it is imported here so
@@ -161,14 +182,15 @@ def _tool_calls(message: object) -> list[tuple[str, str]] | None:
 
     if not isinstance(message, ModelResponse):
         return None
-    calls: list[tuple[str, str]] = []
+    calls: list[tuple[str, str, object]] = []
     for part in getattr(message, "parts", None) or ():
         if getattr(part, "part_kind", "") != "tool-call":
             continue
         name = getattr(part, "tool_name", "")
         if not isinstance(name, str) or not name:
             continue
-        calls.append((name, _render_args(getattr(part, "args", None))))
+        raw_args = getattr(part, "args", None)
+        calls.append((name, _render_args(raw_args), raw_args))
     return calls
 
 
@@ -212,7 +234,12 @@ def _create_nudge(tool_names: list[str]) -> "ModelMessage":
     from zrb.llm.contracts.types import ModelRequest, UserPromptPart
 
     distinct = sorted(set(tool_names))
-    call = f"one `{distinct[0]}` call" if len(distinct) == 1 else "a single lookup"
+    if len(distinct) != 1:
+        call = "a single lookup"
+    elif distinct[0] == SHELL_TOOL_NAME:
+        call = "one read-only `Shell` call"
+    else:
+        call = f"one `{distinct[0]}` call"
     return ModelRequest(
         parts=[
             UserPromptPart(
