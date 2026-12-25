@@ -38,6 +38,7 @@ Review the snapshot diff as carefully as the code: it is the list of every calle
 
 - **`__all__` is for a facade.** It belongs in an `__init__.py` (the package's export list), in `zrb/contextvars.py` (the ContextVar index), in a module whose job is to re-export names it does not define, and in `agent_state.py` (the export list that index mirrors, pinned by a test). A regular module's public names are its definitions; an `__all__` there is a second list that drifts.
 - **A removed export** goes in `_RETIRED_EXPORTS` in `src/zrb/__init__.py`; a renamed or removed `CFG` knob keeps the old env key through `EnvField(aliases=[new, old], write_key=new)`, or goes in `RETIRED_SETTINGS` in `src/zrb/config/retired.py`. Both make zrb name the old name at startup instead of silently ignoring it.
+- **`zrb.plugin` is a second, stricter surface.** Names a plugin in another repository imports live in `zrb.plugin`, `zrb.plugin.ui` and `zrb.plugin.media`, pinned by `test/plugin_api_snapshot.json` and versioned by `PLUGIN_API_VERSION`: a new name is a minor, a removal or signature change is a major after a deprecation release. Nothing under `src/zrb` imports it. Move or rename an internal module freely, and update the one table row that names it ([ADR-0092](../adr/adr-0092.md), [Plugin API](../llm/plugin-api.md)).
 - **Docstrings are part of the surface.** Every public member of an exported class has one, and a class that adds constructor parameters documents them in its own `__init__` (`test/test_public_api_docs.py`).
 
 ## Naming

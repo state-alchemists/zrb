@@ -22,7 +22,7 @@ For maintainers, three maps have three jobs: the [Code Map](contributing/code-ma
 
 ## I. The Agent
 
-See the [LLM docs index](llm/README.md) for every page about `zrb llm chat`, `LLMTask` and `LLMChatTask`, grouped into using, configuring, and programming the agent.
+See the [LLM docs index](llm/README.md) for every page about `zrb llm chat`, `LLMTask` and `LLMChatTask`, grouped into using, configuring, and programming the agent. Writing a plugin in its own repository? Import from [`zrb.plugin`](llm/plugin-api.md), the versioned surface that survives zrb refactors.
 
 ## II. Core Concepts
 

@@ -1,0 +1,1080 @@
+{
+  "modules": {
+    "zrb.plugin": {
+      "__all__": [
+        "AgentHookConfig",
+        "AnyContext",
+        "BinaryContent",
+        "CFG",
+        "Capability",
+        "HookConfig",
+        "HookContext",
+        "HookEvent",
+        "HookManager",
+        "HookResult",
+        "HookType",
+        "InputProvenance",
+        "LLMChatTask",
+        "ModelResolver",
+        "PLUGIN_API_VERSION",
+        "PluginApiError",
+        "Skill",
+        "TriggerInput",
+        "TriggerMessage",
+        "TriggerReply",
+        "auto_approve",
+        "create_agent",
+        "create_image_tool_return",
+        "get_current_hook_manager",
+        "get_run_llm_limiter",
+        "model_resolver",
+        "on_chat",
+        "read_file_tool",
+        "require_plugin_api",
+        "run_agent",
+        "run_shell_command_tool",
+        "skill_registry",
+        "tag"
+      ],
+      "names": {
+        "AgentHookConfig": {
+          "init": [
+            "system_prompt:POSITIONAL_OR_KEYWORD:0",
+            "tools:POSITIONAL_OR_KEYWORD:1",
+            "model:POSITIONAL_OR_KEYWORD:1",
+            "auto_approve:POSITIONAL_OR_KEYWORD:1",
+            "input_note:POSITIONAL_OR_KEYWORD:1",
+            "render_policy:POSITIONAL_OR_KEYWORD:1",
+            "name:POSITIONAL_OR_KEYWORD:1",
+            "output_type:POSITIONAL_OR_KEYWORD:1",
+            "read_paths:POSITIONAL_OR_KEYWORD:1",
+            "thinking:POSITIONAL_OR_KEYWORD:1",
+            "fork:POSITIONAL_OR_KEYWORD:1"
+          ],
+          "kind": "class",
+          "members": []
+        },
+        "AnyContext": {
+          "init": [],
+          "kind": "class",
+          "members": [
+            "append_to_shared_log",
+            "args",
+            "attempt",
+            "env",
+            "get_logging_level",
+            "input",
+            "is_tty",
+            "is_web_mode",
+            "log_critical",
+            "log_debug",
+            "log_error",
+            "log_info",
+            "log_warning",
+            "print",
+            "print_err",
+            "render",
+            "render_bool",
+            "render_float",
+            "render_int",
+            "session",
+            "set_attempt",
+            "set_max_attempt",
+            "set_session",
+            "shared_log",
+            "shared_print",
+            "update_task_env",
+            "xcom"
+          ]
+        },
+        "BinaryContent": {
+          "fields": [
+            "_identifier:1",
+            "data:0",
+            "kind:1",
+            "media_type:0",
+            "vendor_metadata:1"
+          ],
+          "init": [],
+          "kind": "dataclass",
+          "members": []
+        },
+        "CFG": {
+          "kind": "instance of Config"
+        },
+        "Capability": {
+          "kind": "enum",
+          "members": [
+            "DELEGATE",
+            "EDIT",
+            "EXECUTE",
+            "META",
+            "NETWORK",
+            "READ",
+            "UNKNOWN"
+          ]
+        },
+        "HookConfig": {
+          "init": [
+            "name:POSITIONAL_OR_KEYWORD:0",
+            "events:POSITIONAL_OR_KEYWORD:0",
+            "type:POSITIONAL_OR_KEYWORD:0",
+            "config:POSITIONAL_OR_KEYWORD:0",
+            "description:POSITIONAL_OR_KEYWORD:1",
+            "matchers:POSITIONAL_OR_KEYWORD:1",
+            "is_async:POSITIONAL_OR_KEYWORD:1",
+            "enabled:POSITIONAL_OR_KEYWORD:1",
+            "timeout:POSITIONAL_OR_KEYWORD:1",
+            "env:POSITIONAL_OR_KEYWORD:1",
+            "priority:POSITIONAL_OR_KEYWORD:1"
+          ],
+          "kind": "class",
+          "members": []
+        },
+        "HookContext": {
+          "fields": [
+            "agent_id:1",
+            "agent_transcript_path:1",
+            "agent_type:1",
+            "command_args:1",
+            "command_handled:1",
+            "command_name:1",
+            "custom_instructions:1",
+            "cwd:1",
+            "emotion:1",
+            "emotion_source:1",
+            "error:1",
+            "error_type:1",
+            "event:0",
+            "event_data:0",
+            "hook_event_name:1",
+            "is_interrupt:1",
+            "last_assistant_message:1",
+            "message:1",
+            "metadata:1",
+            "model:1",
+            "notification_type:1",
+            "permission_mode:1",
+            "permission_suggestions:1",
+            "prompt:1",
+            "reason:1",
+            "session_id:1",
+            "source:1",
+            "stop_hook_active:1",
+            "task_description:1",
+            "task_id:1",
+            "task_subject:1",
+            "team_name:1",
+            "teammate_name:1",
+            "title:1",
+            "tool_input:1",
+            "tool_name:1",
+            "tool_response:1",
+            "tool_use_id:1",
+            "transcript_path:1",
+            "trigger:1"
+          ],
+          "init": [
+            "event:POSITIONAL_OR_KEYWORD:0",
+            "event_data:POSITIONAL_OR_KEYWORD:0",
+            "session_id:POSITIONAL_OR_KEYWORD:1",
+            "metadata:POSITIONAL_OR_KEYWORD:1",
+            "transcript_path:POSITIONAL_OR_KEYWORD:1",
+            "cwd:POSITIONAL_OR_KEYWORD:1",
+            "permission_mode:POSITIONAL_OR_KEYWORD:1",
+            "hook_event_name:POSITIONAL_OR_KEYWORD:1",
+            "prompt:POSITIONAL_OR_KEYWORD:1",
+            "command_name:POSITIONAL_OR_KEYWORD:1",
+            "command_args:POSITIONAL_OR_KEYWORD:1",
+            "command_handled:POSITIONAL_OR_KEYWORD:1",
+            "tool_name:POSITIONAL_OR_KEYWORD:1",
+            "tool_input:POSITIONAL_OR_KEYWORD:1",
+            "tool_response:POSITIONAL_OR_KEYWORD:1",
+            "tool_use_id:POSITIONAL_OR_KEYWORD:1",
+            "error:POSITIONAL_OR_KEYWORD:1",
+            "error_type:POSITIONAL_OR_KEYWORD:1",
+            "is_interrupt:POSITIONAL_OR_KEYWORD:1",
+            "message:POSITIONAL_OR_KEYWORD:1",
+            "title:POSITIONAL_OR_KEYWORD:1",
+            "notification_type:POSITIONAL_OR_KEYWORD:1",
+            "agent_id:POSITIONAL_OR_KEYWORD:1",
+            "agent_type:POSITIONAL_OR_KEYWORD:1",
+            "agent_transcript_path:POSITIONAL_OR_KEYWORD:1",
+            "stop_hook_active:POSITIONAL_OR_KEYWORD:1",
+            "teammate_name:POSITIONAL_OR_KEYWORD:1",
+            "team_name:POSITIONAL_OR_KEYWORD:1",
+            "task_id:POSITIONAL_OR_KEYWORD:1",
+            "task_subject:POSITIONAL_OR_KEYWORD:1",
+            "task_description:POSITIONAL_OR_KEYWORD:1",
+            "trigger:POSITIONAL_OR_KEYWORD:1",
+            "custom_instructions:POSITIONAL_OR_KEYWORD:1",
+            "reason:POSITIONAL_OR_KEYWORD:1",
+            "source:POSITIONAL_OR_KEYWORD:1",
+            "model:POSITIONAL_OR_KEYWORD:1",
+            "permission_suggestions:POSITIONAL_OR_KEYWORD:1",
+            "last_assistant_message:POSITIONAL_OR_KEYWORD:1",
+            "emotion:POSITIONAL_OR_KEYWORD:1",
+            "emotion_source:POSITIONAL_OR_KEYWORD:1"
+          ],
+          "kind": "dataclass",
+          "members": [
+            "to_claude_json"
+          ]
+        },
+        "HookEvent": {
+          "kind": "enum",
+          "members": [
+            "EMOTION",
+            "IDLE",
+            "NOTIFICATION",
+            "PERMISSION_REQUEST",
+            "PERMISSION_RESOLVED",
+            "POST_COMMAND",
+            "POST_COMPACT",
+            "POST_TOOL_USE",
+            "POST_TOOL_USE_FAILURE",
+            "PRE_COMMAND",
+            "PRE_COMPACT",
+            "PRE_TOOL_USE",
+            "SESSION_END",
+            "SESSION_START",
+            "STOP",
+            "STOP_FAILURE",
+            "SUBAGENT_START",
+            "SUBAGENT_STOP",
+            "USER_PROMPT_SUBMIT"
+          ]
+        },
+        "HookManager": {
+          "init": [
+            "search_dirs:POSITIONAL_OR_KEYWORD:1",
+            "max_depth:POSITIONAL_OR_KEYWORD:1",
+            "ignore_dirs:POSITIONAL_OR_KEYWORD:1",
+            "registry:POSITIONAL_OR_KEYWORD:1"
+          ],
+          "kind": "class",
+          "members": [
+            "add_hook",
+            "add_hook_factory",
+            "background_tasks",
+            "create_claude_format_configs",
+            "create_hook_configs",
+            "execute_hooks",
+            "execute_hooks_simple",
+            "has_pending_background_hooks",
+            "parse_and_register",
+            "parse_claude_format",
+            "register_hook_config",
+            "registry",
+            "reload",
+            "remove_event_hooks",
+            "remove_hook",
+            "scan",
+            "search_dirs",
+            "set_hooks",
+            "shutdown"
+          ]
+        },
+        "HookResult": {
+          "fields": [
+            "data:1",
+            "modifications:1",
+            "output:1",
+            "should_stop:1",
+            "success:1",
+            "tool_calls:1"
+          ],
+          "init": [
+            "success:POSITIONAL_OR_KEYWORD:1",
+            "output:POSITIONAL_OR_KEYWORD:1",
+            "data:POSITIONAL_OR_KEYWORD:1",
+            "modifications:POSITIONAL_OR_KEYWORD:1",
+            "should_stop:POSITIONAL_OR_KEYWORD:1",
+            "tool_calls:POSITIONAL_OR_KEYWORD:1"
+          ],
+          "kind": "dataclass",
+          "members": [
+            "to_claude_json"
+          ]
+        },
+        "HookType": {
+          "kind": "enum",
+          "members": [
+            "AGENT",
+            "COMMAND",
+            "PROMPT"
+          ]
+        },
+        "InputProvenance": {
+          "fields": [
+            "channel:0",
+            "idle_seconds:1",
+            "is_barge_in:1",
+            "is_over_speech:1",
+            "modality:1",
+            "spoken_seconds:1",
+            "tone:1",
+            "tone_score:1",
+            "transcription:1"
+          ],
+          "init": [
+            "channel:POSITIONAL_OR_KEYWORD:0",
+            "modality:POSITIONAL_OR_KEYWORD:1",
+            "transcription:POSITIONAL_OR_KEYWORD:1",
+            "tone:POSITIONAL_OR_KEYWORD:1",
+            "tone_score:POSITIONAL_OR_KEYWORD:1",
+            "spoken_seconds:POSITIONAL_OR_KEYWORD:1",
+            "is_barge_in:POSITIONAL_OR_KEYWORD:1",
+            "is_over_speech:POSITIONAL_OR_KEYWORD:1",
+            "idle_seconds:POSITIONAL_OR_KEYWORD:1"
+          ],
+          "kind": "dataclass",
+          "members": [
+            "render"
+          ]
+        },
+        "LLMChatTask": {
+          "init": [
+            "name:POSITIONAL_OR_KEYWORD:0",
+            "system_prompt:KEYWORD_ONLY:1",
+            "prompt_manager:KEYWORD_ONLY:1",
+            "hook_manager:KEYWORD_ONLY:1",
+            "active_skills:KEYWORD_ONLY:1",
+            "tools:KEYWORD_ONLY:1",
+            "toolsets:KEYWORD_ONLY:1",
+            "tool_factories:KEYWORD_ONLY:1",
+            "toolset_factories:KEYWORD_ONLY:1",
+            "message:KEYWORD_ONLY:1",
+            "attachment:KEYWORD_ONLY:1",
+            "history_processors:KEYWORD_ONLY:1",
+            "capabilities:KEYWORD_ONLY:1",
+            "llm_limiter:KEYWORD_ONLY:1",
+            "model:KEYWORD_ONLY:1",
+            "model_settings:KEYWORD_ONLY:1",
+            "model_getter:KEYWORD_ONLY:1",
+            "model_renderer:KEYWORD_ONLY:1",
+            "custom_model_names:KEYWORD_ONLY:1",
+            "conversation_name:KEYWORD_ONLY:1",
+            "history_manager:KEYWORD_ONLY:1",
+            "tool_confirmation:KEYWORD_ONLY:1",
+            "permissions:KEYWORD_ONLY:1",
+            "sandbox:KEYWORD_ONLY:1",
+            "yolo:KEYWORD_ONLY:1",
+            "ui:KEYWORD_ONLY:1",
+            "ui_factory:KEYWORD_ONLY:1",
+            "approval_channel:KEYWORD_ONLY:1",
+            "ui_config:KEYWORD_ONLY:1",
+            "custom_commands:KEYWORD_ONLY:1",
+            "triggers:KEYWORD_ONLY:1",
+            "response_handlers:KEYWORD_ONLY:1",
+            "tool_policies:KEYWORD_ONLY:1",
+            "argument_formatters:KEYWORD_ONLY:1",
+            "markdown_theme:KEYWORD_ONLY:1",
+            "enable_rewind:KEYWORD_ONLY:1",
+            "snapshot_dir:KEYWORD_ONLY:1",
+            "include_default_ui:KEYWORD_ONLY:1",
+            "interactive:KEYWORD_ONLY:1",
+            "kwargs:VAR_KEYWORD:0"
+          ],
+          "kind": "class",
+          "members": [
+            "action",
+            "active_hook_manager",
+            "active_skills",
+            "append_approval_channel",
+            "append_argument_formatter",
+            "append_capability_factory",
+            "append_custom_command",
+            "append_fallback",
+            "append_history_processor",
+            "append_hook_factory",
+            "append_readiness_check",
+            "append_response_handler",
+            "append_stream_observer",
+            "append_successor",
+            "append_tool",
+            "append_tool_factory",
+            "append_tool_policy",
+            "append_toolset",
+            "append_toolset_factory",
+            "append_trigger",
+            "append_ui",
+            "append_ui_factory",
+            "append_upstream",
+            "approval_channels",
+            "argument_formatters",
+            "async_run",
+            "attachment",
+            "before_session",
+            "capabilities",
+            "capability_factories",
+            "color",
+            "conversation_name",
+            "custom_commands",
+            "custom_model_names",
+            "description",
+            "enable_rewind",
+            "envs",
+            "exec",
+            "exec_action",
+            "exec_chain",
+            "exec_root_tasks",
+            "execute_condition",
+            "fallbacks",
+            "get_all_tools",
+            "get_all_toolsets",
+            "get_ctx",
+            "get_model",
+            "get_system_prompt",
+            "get_ui_conversation_name",
+            "history_config",
+            "history_manager",
+            "history_processors",
+            "hook_factories",
+            "hook_manager",
+            "icon",
+            "include_default_ui",
+            "inputs",
+            "interactive",
+            "is_cli_only",
+            "llm_limiter",
+            "markdown_theme",
+            "message",
+            "model",
+            "model_getter",
+            "model_renderer",
+            "model_settings",
+            "monitor_readiness",
+            "name",
+            "own_envs",
+            "own_inputs",
+            "permissions",
+            "prepend_approval_channel",
+            "prepend_argument_formatter",
+            "prepend_capability_factory",
+            "prepend_custom_command",
+            "prepend_history_processor",
+            "prepend_hook_factory",
+            "prepend_response_handler",
+            "prepend_stream_observer",
+            "prepend_tool",
+            "prepend_tool_factory",
+            "prepend_tool_policy",
+            "prepend_toolset",
+            "prepend_toolset_factory",
+            "prepend_trigger",
+            "prepend_ui",
+            "prepend_ui_factory",
+            "prompt_manager",
+            "readiness_check_delay",
+            "readiness_check_period",
+            "readiness_checks",
+            "readiness_failure_threshold",
+            "readiness_timeout",
+            "remove_approval_channel",
+            "remove_argument_formatter",
+            "remove_capability_factory",
+            "remove_custom_command",
+            "remove_history_processor",
+            "remove_hook_factory",
+            "remove_response_handler",
+            "remove_stream_observer",
+            "remove_tool",
+            "remove_tool_factory",
+            "remove_tool_policy",
+            "remove_toolset",
+            "remove_toolset_factory",
+            "remove_trigger",
+            "remove_ui",
+            "remove_ui_factory",
+            "response_handlers",
+            "retries",
+            "retry_if",
+            "retry_period",
+            "run",
+            "run_interactive_session",
+            "run_non_interactive_session",
+            "sandbox",
+            "set_argument_formatters",
+            "set_capability_factories",
+            "set_custom_commands",
+            "set_history_processors",
+            "set_hook_factories",
+            "set_response_handlers",
+            "set_stream_observers",
+            "set_tool_factories",
+            "set_tool_policies",
+            "set_tools",
+            "set_toolset_factories",
+            "set_toolsets",
+            "set_triggers",
+            "set_uis",
+            "snapshot_dir",
+            "stream_observers",
+            "successors",
+            "system_prompt",
+            "teardown_background_hooks",
+            "teardown_interactive_resources",
+            "to_function",
+            "tool_confirmation",
+            "tool_factories",
+            "tool_policies",
+            "tools",
+            "toolset_factories",
+            "toolsets",
+            "triggers",
+            "ui_config",
+            "ui_factories",
+            "uis",
+            "upstreams",
+            "yolo"
+          ]
+        },
+        "ModelResolver": {
+          "init": [],
+          "kind": "class",
+          "members": [
+            "model_getter",
+            "model_renderer",
+            "resolve"
+          ]
+        },
+        "PLUGIN_API_VERSION": {
+          "kind": "tuple",
+          "value": [
+            1,
+            0
+          ]
+        },
+        "PluginApiError": {
+          "init": [],
+          "kind": "class",
+          "members": []
+        },
+        "Skill": {
+          "init": [
+            "name:POSITIONAL_OR_KEYWORD:0",
+            "path:POSITIONAL_OR_KEYWORD:0",
+            "description:POSITIONAL_OR_KEYWORD:0",
+            "model_invocable:POSITIONAL_OR_KEYWORD:1",
+            "user_invocable:POSITIONAL_OR_KEYWORD:1",
+            "argument_hint:POSITIONAL_OR_KEYWORD:1",
+            "allowed_tools:POSITIONAL_OR_KEYWORD:1",
+            "model:POSITIONAL_OR_KEYWORD:1",
+            "context:POSITIONAL_OR_KEYWORD:1",
+            "agent:POSITIONAL_OR_KEYWORD:1",
+            "content:POSITIONAL_OR_KEYWORD:1",
+            "content_factory:POSITIONAL_OR_KEYWORD:1",
+            "companion_files:POSITIONAL_OR_KEYWORD:1",
+            "preload:POSITIONAL_OR_KEYWORD:1"
+          ],
+          "kind": "class",
+          "members": []
+        },
+        "TriggerInput": {
+          "fields": [
+            "attachments:1",
+            "source:1",
+            "text:1"
+          ],
+          "init": [
+            "text:POSITIONAL_OR_KEYWORD:1",
+            "attachments:POSITIONAL_OR_KEYWORD:1",
+            "source:POSITIONAL_OR_KEYWORD:1"
+          ],
+          "kind": "dataclass",
+          "members": []
+        },
+        "TriggerMessage": {
+          "init": [],
+          "kind": "class",
+          "members": []
+        },
+        "TriggerReply": {
+          "fields": [
+            "approval:1",
+            "send_now:1",
+            "source:1",
+            "started_at:1",
+            "text:0"
+          ],
+          "init": [
+            "text:POSITIONAL_OR_KEYWORD:0",
+            "approval:POSITIONAL_OR_KEYWORD:1",
+            "started_at:POSITIONAL_OR_KEYWORD:1",
+            "send_now:POSITIONAL_OR_KEYWORD:1"
+          ],
+          "kind": "dataclass",
+          "members": []
+        },
+        "auto_approve": {
+          "kind": "function",
+          "signature": [
+            "tool_name:POSITIONAL_OR_KEYWORD:0",
+            "kwargs_patterns:POSITIONAL_OR_KEYWORD:1"
+          ]
+        },
+        "create_agent": {
+          "kind": "function",
+          "signature": [
+            "kwargs:VAR_KEYWORD:0"
+          ]
+        },
+        "create_image_tool_return": {
+          "kind": "coroutine function",
+          "signature": [
+            "image:POSITIONAL_OR_KEYWORD:0",
+            "done:POSITIONAL_OR_KEYWORD:0"
+          ]
+        },
+        "get_current_hook_manager": {
+          "kind": "function",
+          "signature": []
+        },
+        "get_run_llm_limiter": {
+          "kind": "function",
+          "signature": []
+        },
+        "model_resolver": {
+          "kind": "instance of ModelResolver"
+        },
+        "on_chat": {
+          "kind": "function",
+          "signature": [
+            "configure:POSITIONAL_OR_KEYWORD:0"
+          ]
+        },
+        "read_file_tool": {
+          "kind": "coroutine function",
+          "signature": [
+            "purpose:POSITIONAL_OR_KEYWORD:0",
+            "path:POSITIONAL_OR_KEYWORD:0",
+            "start_line:POSITIONAL_OR_KEYWORD:1",
+            "end_line:POSITIONAL_OR_KEYWORD:1"
+          ]
+        },
+        "require_plugin_api": {
+          "kind": "function",
+          "signature": [
+            "major:POSITIONAL_OR_KEYWORD:0",
+            "minor:POSITIONAL_OR_KEYWORD:1",
+            "plugin:KEYWORD_ONLY:1"
+          ]
+        },
+        "run_agent": {
+          "kind": "coroutine function",
+          "signature": [
+            "kwargs:VAR_KEYWORD:0"
+          ]
+        },
+        "run_shell_command_tool": {
+          "kind": "coroutine function",
+          "signature": [
+            "purpose:POSITIONAL_OR_KEYWORD:0",
+            "command:POSITIONAL_OR_KEYWORD:0",
+            "cwd:POSITIONAL_OR_KEYWORD:1",
+            "timeout:POSITIONAL_OR_KEYWORD:1",
+            "max_chars:POSITIONAL_OR_KEYWORD:1",
+            "shell:POSITIONAL_OR_KEYWORD:1",
+            "dangerously_skip_sandbox:POSITIONAL_OR_KEYWORD:1",
+            "background:POSITIONAL_OR_KEYWORD:1",
+            "description:POSITIONAL_OR_KEYWORD:1"
+          ]
+        },
+        "skill_registry": {
+          "kind": "instance of SkillRegistry"
+        },
+        "tag": {
+          "kind": "function",
+          "signature": [
+            "fn:POSITIONAL_OR_KEYWORD:0",
+            "capability:POSITIONAL_OR_KEYWORD:0"
+          ]
+        }
+      }
+    },
+    "zrb.plugin.media": {
+      "__all__": [
+        "AnySpeechBackend",
+        "CameraConfig",
+        "SpeechAudio",
+        "SpeechConfig",
+        "capture_photo",
+        "enable_speech",
+        "get_camera_backend",
+        "get_listen_mode",
+        "get_remote_voice_url",
+        "get_speech_backend",
+        "get_talk_command",
+        "is_speaking"
+      ],
+      "names": {
+        "AnySpeechBackend": {
+          "init": [],
+          "kind": "class",
+          "members": [
+            "close",
+            "create_audio",
+            "create_utterance",
+            "is_local",
+            "name",
+            "needs_zrb_playback"
+          ]
+        },
+        "CameraConfig": {
+          "fields": [
+            "backend:1",
+            "commands:1",
+            "device:1",
+            "timeout:1",
+            "tool_enabled:1"
+          ],
+          "init": [
+            "commands:POSITIONAL_OR_KEYWORD:1",
+            "backend:POSITIONAL_OR_KEYWORD:1",
+            "device:POSITIONAL_OR_KEYWORD:1",
+            "timeout:POSITIONAL_OR_KEYWORD:1",
+            "tool_enabled:POSITIONAL_OR_KEYWORD:1"
+          ],
+          "kind": "dataclass",
+          "members": [
+            "enable_tool",
+            "resolve"
+          ]
+        },
+        "SpeechAudio": {
+          "init": [
+            "sample_rate:POSITIONAL_OR_KEYWORD:0",
+            "chunks:POSITIONAL_OR_KEYWORD:0",
+            "close:POSITIONAL_OR_KEYWORD:1",
+            "on_block:POSITIONAL_OR_KEYWORD:1"
+          ],
+          "kind": "class",
+          "members": [
+            "close"
+          ]
+        },
+        "SpeechConfig": {
+          "fields": [
+            "approval_actions:1",
+            "approval_message:1",
+            "approval_target_keys:1",
+            "approval_target_max_chars:1",
+            "backend:1",
+            "block_notice_enabled:1",
+            "chunk_max_chars:1",
+            "commands:1",
+            "drain_timeout:1",
+            "emotion_voices:1",
+            "enabled:1",
+            "events:1",
+            "gemini_model:1",
+            "gemini_prompt:1",
+            "gemini_style_prompt:1",
+            "lock_file:1",
+            "lock_timeout:1",
+            "openai_base_url:1",
+            "openai_model:1",
+            "player:1",
+            "player_block_frames:1",
+            "player_prebuffer_seconds:1",
+            "player_read_ahead:1",
+            "player_timeout:1",
+            "progress_interval:1",
+            "progress_phrases:1",
+            "progress_silent_tools:1",
+            "question_message:1",
+            "rate:1",
+            "render_timeout:1",
+            "repair_enabled:1",
+            "repair_model:1",
+            "repair_timeout:1",
+            "stall_timeout:1",
+            "stream:1",
+            "style:1",
+            "termux_engine:1",
+            "termux_language:1",
+            "termux_pitch:1",
+            "termux_rate:1",
+            "termux_region:1",
+            "termux_stream:1",
+            "timeout:1",
+            "voice:1",
+            "volume:1",
+            "wav_player:1"
+          ],
+          "init": [
+            "enabled:KEYWORD_ONLY:1",
+            "commands:KEYWORD_ONLY:1",
+            "backend:KEYWORD_ONLY:1",
+            "voice:KEYWORD_ONLY:1",
+            "style:KEYWORD_ONLY:1",
+            "rate:KEYWORD_ONLY:1",
+            "volume:KEYWORD_ONLY:1",
+            "stream:KEYWORD_ONLY:1",
+            "progress_interval:KEYWORD_ONLY:1",
+            "events:KEYWORD_ONLY:1",
+            "openai_model:KEYWORD_ONLY:1",
+            "openai_base_url:KEYWORD_ONLY:1",
+            "gemini_model:KEYWORD_ONLY:1",
+            "termux_language:KEYWORD_ONLY:1",
+            "termux_engine:KEYWORD_ONLY:1",
+            "termux_region:KEYWORD_ONLY:1",
+            "termux_rate:KEYWORD_ONLY:1",
+            "termux_pitch:KEYWORD_ONLY:1",
+            "termux_stream:KEYWORD_ONLY:1",
+            "timeout:KEYWORD_ONLY:1",
+            "wav_player:KEYWORD_ONLY:1",
+            "player:KEYWORD_ONLY:1",
+            "lock_file:KEYWORD_ONLY:1",
+            "lock_timeout:KEYWORD_ONLY:1",
+            "drain_timeout:KEYWORD_ONLY:1",
+            "player_timeout:KEYWORD_ONLY:1",
+            "question_message:KEYWORD_ONLY:1",
+            "approval_message:KEYWORD_ONLY:1",
+            "approval_target_keys:KEYWORD_ONLY:1",
+            "approval_target_max_chars:KEYWORD_ONLY:1",
+            "progress_silent_tools:KEYWORD_ONLY:1",
+            "gemini_prompt:KEYWORD_ONLY:1",
+            "gemini_style_prompt:KEYWORD_ONLY:1",
+            "render_timeout:KEYWORD_ONLY:1",
+            "stall_timeout:KEYWORD_ONLY:1",
+            "player_block_frames:KEYWORD_ONLY:1",
+            "player_read_ahead:KEYWORD_ONLY:1",
+            "progress_phrases:KEYWORD_ONLY:1",
+            "approval_actions:KEYWORD_ONLY:1",
+            "emotion_voices:KEYWORD_ONLY:1",
+            "player_prebuffer_seconds:KEYWORD_ONLY:1",
+            "chunk_max_chars:KEYWORD_ONLY:1",
+            "block_notice_enabled:KEYWORD_ONLY:1",
+            "repair_enabled:KEYWORD_ONLY:1",
+            "repair_model:KEYWORD_ONLY:1",
+            "repair_timeout:KEYWORD_ONLY:1"
+          ],
+          "kind": "dataclass",
+          "members": [
+            "missing_block_notice_enabled",
+            "resolve"
+          ]
+        },
+        "capture_photo": {
+          "kind": "coroutine function",
+          "signature": [
+            "backend:POSITIONAL_OR_KEYWORD:0",
+            "device:POSITIONAL_OR_KEYWORD:0"
+          ]
+        },
+        "enable_speech": {
+          "kind": "function",
+          "signature": [
+            "task:POSITIONAL_OR_KEYWORD:0",
+            "config:POSITIONAL_OR_KEYWORD:1"
+          ]
+        },
+        "get_camera_backend": {
+          "kind": "function",
+          "signature": [
+            "backend:POSITIONAL_OR_KEYWORD:0",
+            "config:POSITIONAL_OR_KEYWORD:0"
+          ]
+        },
+        "get_listen_mode": {
+          "kind": "function",
+          "signature": []
+        },
+        "get_remote_voice_url": {
+          "kind": "function",
+          "signature": []
+        },
+        "get_speech_backend": {
+          "kind": "function",
+          "signature": [
+            "backend:POSITIONAL_OR_KEYWORD:0",
+            "config:POSITIONAL_OR_KEYWORD:0"
+          ]
+        },
+        "get_talk_command": {
+          "kind": "function",
+          "signature": []
+        },
+        "is_speaking": {
+          "kind": "function",
+          "signature": [
+            "lock_file:POSITIONAL_OR_KEYWORD:1"
+          ]
+        }
+      }
+    },
+    "zrb.plugin.ui": {
+      "__all__": [
+        "AnyApprovalChannel",
+        "AnyUI",
+        "AnyUIPicker",
+        "ApprovalContext",
+        "ApprovalResult",
+        "ChoiceSpec",
+        "StdUI"
+      ],
+      "names": {
+        "AnyApprovalChannel": {
+          "init": [],
+          "kind": "class",
+          "members": [
+            "notify",
+            "request_approval"
+          ]
+        },
+        "AnyUI": {
+          "init": [],
+          "kind": "class",
+          "members": [
+            "append_to_output",
+            "display",
+            "input",
+            "is_local",
+            "multi_ui_parent",
+            "picker",
+            "run_async",
+            "session",
+            "tools"
+          ]
+        },
+        "AnyUIPicker": {
+          "init": [],
+          "kind": "class",
+          "members": [
+            "ask_user_choice"
+          ]
+        },
+        "ApprovalContext": {
+          "fields": [
+            "conversation_id:1",
+            "extra:1",
+            "session_id:1",
+            "tool_args:0",
+            "tool_call_id:0",
+            "tool_name:0",
+            "user_id:1"
+          ],
+          "init": [
+            "tool_name:POSITIONAL_OR_KEYWORD:0",
+            "tool_args:POSITIONAL_OR_KEYWORD:0",
+            "tool_call_id:POSITIONAL_OR_KEYWORD:0",
+            "session_id:POSITIONAL_OR_KEYWORD:1",
+            "conversation_id:POSITIONAL_OR_KEYWORD:1",
+            "user_id:POSITIONAL_OR_KEYWORD:1",
+            "extra:POSITIONAL_OR_KEYWORD:1"
+          ],
+          "kind": "dataclass",
+          "members": []
+        },
+        "ApprovalResult": {
+          "fields": [
+            "approved:0",
+            "message:1",
+            "override_args:1"
+          ],
+          "init": [
+            "approved:POSITIONAL_OR_KEYWORD:0",
+            "message:POSITIONAL_OR_KEYWORD:1",
+            "override_args:POSITIONAL_OR_KEYWORD:1"
+          ],
+          "kind": "dataclass",
+          "members": [
+            "to_pydantic_result"
+          ]
+        },
+        "ChoiceSpec": {
+          "keys": [
+            "context",
+            "header",
+            "index",
+            "multi_select",
+            "options",
+            "question",
+            "total"
+          ],
+          "kind": "typeddict",
+          "required": []
+        },
+        "StdUI": {
+          "init": [
+            "assistant_name:POSITIONAL_OR_KEYWORD:1"
+          ],
+          "kind": "class",
+          "members": [
+            "accumulate_usage",
+            "append_answer",
+            "append_markdown",
+            "append_to_output",
+            "ask_user",
+            "background_tasks",
+            "cancel_current_turn",
+            "cancel_pending_confirmations",
+            "collapse_text_block",
+            "collapse_thinking_block",
+            "conversation_session_name",
+            "deliver_queued_messages_early",
+            "display",
+            "end_tool_call",
+            "flush_to_parent",
+            "has_queued_message",
+            "history_manager",
+            "input",
+            "invalidate_ui",
+            "is_local",
+            "is_prompt_answered_since",
+            "is_thinking",
+            "is_turn_running",
+            "is_waiting_for_answer",
+            "last_output",
+            "llm_task",
+            "mark_text_block_start",
+            "mark_thinking_block_start",
+            "model",
+            "multi_ui_parent",
+            "multimodal_model",
+            "pending_answer_since",
+            "picker",
+            "plan_mode_active",
+            "record_submitted_message",
+            "record_tool_call_block",
+            "redraw_echo",
+            "redraw_echoes",
+            "remove_echo",
+            "replay_history",
+            "reset_context_usage",
+            "reset_transcript",
+            "run_async",
+            "run_interactive_command",
+            "sandbox_override",
+            "send_queued_messages_now",
+            "session",
+            "set_status_badge",
+            "set_stream_indentation",
+            "settle_text_block",
+            "small_model",
+            "snapshot_manager",
+            "start_tool_call",
+            "stream_to_parent",
+            "submit_answer",
+            "submit_message",
+            "take_pending_attachments",
+            "tool_call_handler",
+            "tools",
+            "track_echo_span",
+            "track_rendered_echo",
+            "update_system_info",
+            "wait_for_queued_message",
+            "withdraw_message",
+            "yolo"
+          ]
+        }
+      }
+    }
+  },
+  "plugin_api_version": [
+    1,
+    0
+  ]
+}
