@@ -430,3 +430,37 @@ async def test_a_later_compaction_records_its_own_time(monkeypatch):
     second = await _compress(_agent(_snapshot("two")), first, force=True)
     assert "2026-11-02T22:30:00+07:00" in _block(second)
     assert _block(second).count("Summarized at: ") == 1
+
+
+RESET_PATCH = (
+    "zrb.llm.engine.summarizer.history_summarizer.summary_flow"
+    ".reset_shown_after_compaction"
+)
+
+
+@pytest.mark.asyncio
+async def test_a_used_summary_frees_the_claims_it_dropped(tmp_path):
+    """The dropped messages took their claims with them, so recall may offer them."""
+    with patch(RESET_PATCH) as reset:
+        history = await _compress(
+            _agent(_snapshot("it")), _history(), history_dir=str(tmp_path)
+        )
+
+    assert SUMMARY_HEADER in _block(history)
+    reset.assert_called_once_with()
+
+
+@pytest.mark.asyncio
+async def test_a_refused_summary_frees_nothing(tmp_path, monkeypatch):
+    """The history is intact, so every claim it showed is still in front of the model."""
+    monkeypatch.setattr(
+        "zrb.llm.engine.summarizer.history_summarizer.summary_fitting.summary_cap",
+        lambda _threshold: 5,
+    )
+    with patch(RESET_PATCH) as reset:
+        await _compress(
+            _agent(_padded("long", 1200)), _history(), history_dir=str(tmp_path)
+        )
+        await _compress(_agent(""), _history(), history_dir=str(tmp_path))
+
+    reset.assert_not_called()

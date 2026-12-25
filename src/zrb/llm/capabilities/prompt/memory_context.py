@@ -40,8 +40,14 @@ def is_memory_on() -> bool:
     return bool(CFG.LLM_MEMORY_ENABLED)
 
 
-def render_memory_block() -> str | None:
-    """The injected block, or ``None`` when there is nothing to remember yet."""
+def render_memory_block(record: bool = True) -> str | None:
+    """The injected block, or ``None`` when there is nothing to remember yet.
+
+    *record* writes the state a later delta diffs against. It is off for a copy
+    that is not shown to this conversation's reader yet: a sub-agent's, or a
+    compaction's, which `reset_shown_after_compaction` records once the summary
+    is in.
+    """
     if not is_memory_on():
         return None
     try:
@@ -59,7 +65,8 @@ def render_memory_block() -> str | None:
     today_entry = store.load_diary(today_day, include_retired=False)
     core = render.cut_lines(render.render_core(facts, today_day), core_cap)
     recent = _render_recent(today_day, today_entry)
-    _record_block_baseline(facts, core, today_day, today_entry)
+    if record:
+        _record_block_baseline(facts, core, today_day, today_entry)
     if not core.strip() and not recent.strip():
         return None
     # The block carries its own address and budget: it tells the model to read
@@ -104,6 +111,28 @@ def render_memory_delta() -> str | None:
         plan.diary_key,
     )
     return plan.text
+
+
+def reset_shown_after_compaction() -> None:
+    """A compaction dropped the messages that showed claims: forget them.
+
+    `shown` becomes the claims the carried block's core states. A claim recalled
+    before the compaction is gone with its messages, so a cue may offer it again.
+    The cost of being wrong here is one claim shown twice; keeping the old list
+    would hide a claim the model no longer has, for the rest of the session.
+    """
+    if not is_memory_on():
+        return
+    try:
+        facts = store.load_facts()
+    except OSError:
+        return
+    today_day = store.today()
+    today_entry = store.load_diary(today_day, include_retired=False)
+    core = render.cut_lines(
+        render.render_core(facts, today_day), CFG.LLM_MEMORY_CORE_MAX_CHARS
+    )
+    _record_block_baseline(facts, core, today_day, today_entry, keep_shown=False)
 
 
 def get_core_claims() -> frozenset[str]:
@@ -167,7 +196,11 @@ def _render_recent(today_day: str, today_entry) -> str:
 
 
 def _record_block_baseline(
-    facts: "list[Fact]", core: str, today_day: str, today_entry
+    facts: "list[Fact]",
+    core: str,
+    today_day: str,
+    today_entry,
+    keep_shown: bool = True,
 ) -> None:
     """Write the state a later delta diffs against.
 
@@ -188,7 +221,8 @@ def _record_block_baseline(
     block had just printed, which contradicts the block beside it.
     """
     rendered = set(core.splitlines())
-    shown = _merge_shown_claim_ids(_get_core_claim_ids(facts, rendered, today_day))
+    core_ids = _get_core_claim_ids(facts, rendered, today_day)
+    shown = _merge_shown_claim_ids(core_ids) if keep_shown else core_ids
     _write_state(
         [render.claim_key(fact) for fact in facts],
         shown,
@@ -214,8 +248,7 @@ def _merge_shown_claim_ids(core_ids: list[str]) -> list[str]:
     already put a claim in front of the model and recorded it. Writing `shown`
     from the core alone would offer the same claim again on the next cue, and a
     claim retired after being shown would lose its "Forget this claim" line,
-    because the tombstone is decided from this list. A compaction re-renders the
-    block through this same function.
+    because the tombstone is decided from this list.
 
     The state file is keyed by conversation, so the union cannot carry another
     session's claims into this one.

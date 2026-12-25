@@ -10,6 +10,7 @@ from zrb.llm.capabilities.prompt.memory_context import (
     note_claims_shown,
     render_memory_block,
     render_memory_delta,
+    reset_shown_after_compaction,
     shown_claim_ids,
 )
 from zrb.llm.capabilities.tool.memory import forget, remember
@@ -401,8 +402,8 @@ def test_a_claim_recalled_before_the_block_stays_shown(store_dir):
     assert "staging-ssh-port" in shown_claim_ids()
 
 
-def test_a_compaction_keeps_what_the_cue_showed(store_dir):
-    """`render_carried_context` re-renders the block; it must not reset the ledger."""
+def test_rendering_the_carried_block_writes_nothing(store_dir):
+    """A sub-agent's copy, or a summary not yet used, is not the reader's."""
     remember("anchor", "An anchor claim.", pin=True)
     remember("staging-ssh-port", "Staging SSH is port 2222.")
     note_claims_shown(["staging-ssh-port"])
@@ -425,3 +426,38 @@ def test_a_recalled_claim_retired_afterwards_is_tombstoned(store_dir):
     delta = render_memory_delta()
     assert delta is not None
     assert "Forget this claim: Staging SSH is port 2222. [staging-ssh-port]" in delta
+
+
+def test_a_compaction_frees_a_recalled_claim(store_dir):
+    """The messages that showed the claim are gone, so a cue may offer it again."""
+    remember("anchor", "An anchor claim.", pin=True)
+    remember("staging-ssh-port", "Staging SSH is port 2222.")
+    assert render_memory_block() is not None
+    note_claims_shown(["staging-ssh-port"])
+
+    reset_shown_after_compaction()
+
+    assert shown_claim_ids() == frozenset({"anchor"})
+
+
+def test_a_compaction_moves_the_delta_baseline_to_the_carried_block(store_dir):
+    """The carried block stated the fact, so the next turn does not repeat it."""
+    assert render_memory_block() is None
+    remember("staging-ssh-port", "Staging SSH is port 2222.", pin=True)
+
+    reset_shown_after_compaction()
+
+    assert render_memory_delta() is None
+
+
+def test_a_carried_block_leaves_the_parent_delta_alone(store_dir):
+    """A sub-agent's block is not the parent's: the parent still gets its delta."""
+    remember("anchor", "An anchor claim.", pin=True)
+    assert render_memory_block() is not None
+    remember("staging-ssh-port", "Staging SSH is port 2222.", pin=True)
+
+    assert "Staging SSH is port 2222." in live_context.render_carried_context()
+
+    delta = render_memory_delta()
+    assert delta is not None
+    assert "Staging SSH is port 2222." in delta

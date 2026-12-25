@@ -124,8 +124,12 @@ def render_carried_context() -> str:
     A compaction replaces the messages that carried the block, and a sub-agent
     inherits the conversation without the turn it arrived in, so both have to be
     given it again. The memory block is the only store, so there is one answer.
+
+    Rendered only, never recorded: a sub-agent's copy is not the parent's, and a
+    compaction's summary can still be refused. The summarizer calls
+    `reset_shown_after_compaction` once the summary has replaced the history.
     """
-    return render_memory_block() or ""
+    return render_memory_block(record=False) or ""
 
 
 def _wire_ambient_state(ctx: AnyContext) -> tuple[str, bool]:
