@@ -23,7 +23,9 @@ def _with_interval(ms: int):
         application_module,
         "CFG",
         SimpleNamespace(
-            LLM_UI_MIN_REDRAW_INTERVAL=ms, LLM_UI_MOUSE_SUPPORT_ENABLED=True
+            LLM_UI_MIN_REDRAW_INTERVAL=ms,
+            LLM_UI_MOUSE_SUPPORT_ENABLED=True,
+            LLM_UI_SYNCHRONIZED_OUTPUT_ENABLED=True,
         ),
     )
 
