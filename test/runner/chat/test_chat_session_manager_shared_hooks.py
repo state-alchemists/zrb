@@ -8,6 +8,7 @@ import pytest
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.contracts.shared.ambient_state import get_current_chat_session_id
+from zrb.llm.orchestration.task.chat.teardown import settle_background_hooks
 from zrb.runner.chat.chat_session import ChatSession
 from zrb.runner.chat.chat_session_manager import ChatSessionManager
 from zrb.runner.chat.chat_session_quiet import fire_session_end
@@ -75,6 +76,24 @@ async def test_every_conversation_of_a_task_uses_its_configured_manager():
         assert session.hook_manager is configured
         assert session.owns_hook_manager is False
     assert applied == [configured], "the task's factories register once"
+
+
+@pytest.mark.asyncio
+async def test_a_message_ending_does_not_settle_the_shared_managers_hooks():
+    """Another conversation's background hooks may still be pending on it."""
+    session_manager = ChatSessionManager()
+    hooks = _shared_hooks()
+    task = _task_with(hooks)
+    task.async_run = AsyncMock(
+        side_effect=lambda *a, **k: settle_background_hooks(task)
+    )
+    session = ChatSession(session_id="web-a", session_name="web-a")
+    session.approval_channel = MagicMock()
+
+    await _run_one_message(session, task, session_manager)
+
+    task.async_run.assert_awaited_once()
+    hooks.shutdown.assert_not_awaited()
 
 
 @pytest.mark.asyncio

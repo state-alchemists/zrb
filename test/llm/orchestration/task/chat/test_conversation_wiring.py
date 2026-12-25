@@ -107,3 +107,25 @@ async def test_settling_a_conversations_run_drains_its_own_hook_manager():
 
     conversation_hooks.shutdown.assert_awaited_once()
     task.active_hook_manager.shutdown.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_settling_a_run_leaves_a_hook_manager_it_shares_alone():
+    task = _task()
+    task.active_hook_manager = MagicMock()
+    task.active_hook_manager.shutdown = AsyncMock()
+    shared_hooks = MagicMock()
+    shared_hooks.shutdown = AsyncMock()
+    wiring = ConversationWiring(
+        history_manager="chat_history",
+        ui_factories=("chat_ui",),
+        approval_channels=("chat_channel",),
+        hook_manager=shared_hooks,
+        owns_hook_manager=False,
+    )
+
+    with conversation_wiring_scope(wiring):
+        await settle_background_hooks(task)
+
+    shared_hooks.shutdown.assert_not_awaited()
+    task.active_hook_manager.shutdown.assert_not_awaited()

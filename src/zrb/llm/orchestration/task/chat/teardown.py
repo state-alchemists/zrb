@@ -65,11 +65,15 @@ async def settle_background_hooks(
     Detached hooks sit in their own process group, so nothing else reaps them.
     ``drain=True`` lets just-dispatched hooks finish, for up to *drain_seconds*
     (the hook manager's default when ``None``), before stragglers are cancelled.
-    A web conversation's run settles the conversation's own manager. Otherwise
-    it is the task's active one, falling back to the module singleton when no
-    per-run manager was created, matching ``run_agent``.
+    A web conversation's run settles the conversation's own manager, and leaves
+    a manager shared by every conversation alone: its pending hooks may belong
+    to another conversation, so the session manager settles it once at the end.
+    Otherwise it is the task's active one, falling back to the module singleton
+    when no per-run manager was created, matching ``run_agent``.
     """
     wiring = get_conversation_wiring()
+    if wiring is not None and not wiring.owns_hook_manager:
+        return
     active = (
         llm_chat_task.active_hook_manager if wiring is None else wiring.hook_manager
     )

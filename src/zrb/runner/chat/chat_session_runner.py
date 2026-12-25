@@ -239,6 +239,7 @@ def _create_conversation_wiring(
         ui_factories=(http_ui_factory,),
         approval_channels=(approval_channel,),
         hook_manager=session.hook_manager,
+        owns_hook_manager=session.owns_hook_manager,
     )
 
 
