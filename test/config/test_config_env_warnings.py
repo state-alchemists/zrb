@@ -1,6 +1,6 @@
 from zrb.config.config import Config
 from zrb.config.env_field import EnvField
-from zrb.config.retired import RETIRED_SETTINGS
+from zrb.config.retired import RETIRED_SETTING_VALUES, RETIRED_SETTINGS
 
 
 def test_a_near_miss_of_a_setting_is_reported_with_the_setting(monkeypatch):
@@ -123,3 +123,42 @@ def test_the_exemption_is_settable_in_code(monkeypatch):
     assert cfg.PROJECT_ENV_KEYS == ["LLM_PLUGIN_DIR", "LLM_PROXY_*"]
     cfg.PROJECT_ENV_KEYS = "LLM_PLUGIN_DIR,LLM_PROXY_*"
     assert cfg.PROJECT_ENV_KEYS == ["LLM_PLUGIN_DIR", "LLM_PROXY_*"]
+
+
+def test_a_retired_value_names_what_it_reads_as(monkeypatch):
+    monkeypatch.setenv("ZRB_LLM_DICTATION_MODE", "ptt")
+    assert Config().get_retired_env_values() == {
+        "ZRB_LLM_DICTATION_MODE=ptt": "ZRB_LLM_DICTATION_MODE=on_demand"
+    }
+
+
+def test_a_live_value_is_not_reported(monkeypatch):
+    """The setting still reads; only the spellings that lost their meaning
+    warn."""
+    for value in ("on_demand", "hands_free", "off"):
+        monkeypatch.setenv("ZRB_LLM_DICTATION_MODE", value)
+        assert Config().get_retired_env_values() == {}
+
+
+def test_a_retired_value_is_matched_the_way_it_is_read(monkeypatch):
+    """The mode is stripped and lowercased where it is read, so `  PTT ` is the
+    same mode and earns the same warning, named in the form it reads as."""
+    monkeypatch.setenv("ZRB_LLM_DICTATION_MODE", "  PTT ")
+    assert Config().get_retired_env_values() == {
+        "ZRB_LLM_DICTATION_MODE=ptt": "ZRB_LLM_DICTATION_MODE=on_demand"
+    }
+
+
+def test_the_exemption_covers_a_retired_value_too(monkeypatch):
+    monkeypatch.setenv("ZRB_PROJECT_ENV_KEYS", "LLM_DICTATION_MODE")
+    monkeypatch.setenv("ZRB_LLM_DICTATION_MODE", "ptt")
+    assert Config().get_retired_env_values() == {}
+
+
+def test_no_retired_value_replaces_itself_or_another_retired_one():
+    """Mapping a value to itself would warn forever, and mapping it onto
+    another retired value would send a reader in a circle."""
+    for name, values in RETIRED_SETTING_VALUES.items():
+        for value, instead in values.items():
+            assert value != instead, name
+            assert instead not in values, name

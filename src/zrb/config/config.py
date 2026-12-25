@@ -56,7 +56,7 @@ from zrb.config.mixins.llm.voice import LLMVoiceMixin
 from zrb.config.mixins.task_runtime import TaskRuntimeMixin
 from zrb.config.mixins.theme import ThemeMixin
 from zrb.config.mixins.web import WebMixin
-from zrb.config.retired import RETIRED_SETTINGS
+from zrb.config.retired import RETIRED_SETTING_VALUES, RETIRED_SETTINGS
 from zrb.util.string.suggestion import suggest_name
 
 # Similarity a set variable needs to count as a typo of a setting's name; a
@@ -205,6 +205,28 @@ class Config(
             if key in os.environ:
                 is_setting = instead.isupper() and " " not in instead
                 retired[key] = f"{self.ENV_PREFIX}_{instead}" if is_setting else instead
+        return retired
+
+    def get_retired_env_values(self) -> dict[str, str]:
+        """Each set value of a live setting that no longer means what it did,
+        mapped to the assignment to use instead.
+
+        The key is the variable and its value joined by `=`, so a caller can
+        report the whole assignment as one line. `CFG.PROJECT_ENV_KEYS` exempts
+        a project's own variables here too: a white label may read the same
+        setting under a name of its own.
+        """
+        project_keys = self.PROJECT_ENV_KEYS or []
+        retired: dict[str, str] = {}
+        for name, values in RETIRED_SETTING_VALUES.items():
+            if _is_project_env_key(name, project_keys):
+                continue
+            key = f"{self.ENV_PREFIX}_{name}"
+            # The mode is read case-insensitively, so the warning matches the
+            # way the value is read rather than only its exact spelling.
+            value = (os.getenv(key) or "").strip().lower()
+            if value in values:
+                retired[f"{key}={value}"] = f"{key}={values[value]}"
         return retired
 
     def is_env_set(self, name: str) -> bool:

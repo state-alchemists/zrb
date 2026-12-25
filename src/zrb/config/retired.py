@@ -120,3 +120,17 @@ RETIRED_SETTINGS: dict[str, str] = {
     # 2.54.0: the journal reminder.
     "LLM_INCLUDE_JOURNAL_REMINDER": "nothing: the journal tools replace the reminder",
 }
+
+# Values of a setting that is still read but no longer means what it did, mapped
+# to the value that replaces it. A retired name is ignored, so it is reported;
+# a retired value is silently coerced, which is the same surprise without the
+# paper trail, so it is reported the same way.
+RETIRED_SETTING_VALUES: dict[str, dict[str, str]] = {
+    # 4.20.0: push-to-talk became on-demand. Only `hands_free` is matched, so a
+    # config still saying `ptt` read as `on_demand` without saying so.
+    "LLM_DICTATION_MODE": {
+        "ptt": "on_demand",
+        "push_to_talk": "on_demand",
+        "push-to-talk": "on_demand",
+    },
+}

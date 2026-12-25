@@ -63,7 +63,7 @@ Every duration below is in **seconds** (a `float`), unlike the millisecond knobs
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `ZRB_LLM_DICTATION_MODE` | Mode a session starts in: `on_demand` or `hands_free` | `on_demand`, or as `ZRB_LLM_VOICE` sets it |
+| `ZRB_LLM_DICTATION_MODE` | Mode a session starts in: `on_demand` or `hands_free`. `ptt`, from 4.19 or earlier, is retired and reads as `on_demand`; startup says so | `on_demand`, or as `ZRB_LLM_VOICE` sets it |
 | `ZRB_LLM_DICTATION_COMMANDS` | Aliases that start and stop an on-demand recording | `/voice, /v` |
 | `ZRB_LLM_DICTATION_HANDS_FREE_COMMANDS` | Aliases that switch hands-free on and off | `/handsfree` |
 | `ZRB_LLM_DICTATION_BACKEND` | Speech-to-text service: `vosk` (offline, and the only one that transcribes while you speak), `whisper` / `moonshine` / `funasr` (local, on Pipecat), `sensevoice` (local, on sherpa-onnx), `openai`, `google`, or `multimodal` (uses `ZRB_LLM_MULTIMODAL_MODEL`) | `vosk` |

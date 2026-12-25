@@ -336,6 +336,20 @@ def test_a_retired_setting_variable_is_named_with_its_replacement(
     )
 
 
+def test_a_retired_value_of_a_live_setting_is_named_with_what_it_reads_as(
+    tmp_path, capsys, monkeypatch
+):
+    """`ptt` is a value, not a name: the setting still reads, so without this
+    nothing would ever say that the word stopped meaning push-to-talk."""
+    monkeypatch.setenv("ZRB_LLM_DICTATION_MODE", "ptt")
+    _run_failing_task(tmp_path, monkeypatch, "retiredvaluecheck")
+    captured = capsys.readouterr()
+    assert (
+        "ZRB_LLM_DICTATION_MODE=ptt is retired. "
+        "Set ZRB_LLM_DICTATION_MODE=on_demand instead." in captured.err
+    )
+
+
 def test_a_retired_setting_with_no_replacement_is_named_with_why(
     tmp_path, capsys, monkeypatch
 ):
