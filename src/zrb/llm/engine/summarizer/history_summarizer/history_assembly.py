@@ -1,11 +1,14 @@
 """The summarized history's shape: how it is assembled and what it keeps."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from zrb.context.any_context import zrb_print
-from zrb.llm.capabilities.skill.reattach import create_reattach_message
+from zrb.llm.capabilities.skill.reattach import (
+    REATTACH_HEADER,
+    create_reattach_message,
+)
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.shared.message import (
     ensure_alternating_roles,
@@ -13,6 +16,7 @@ from zrb.llm.contracts.shared.message import (
     validate_tool_pair_integrity,
 )
 from zrb.llm.contracts.shared.message_text import render_verbatim_messages
+from zrb.llm.contracts.util.history_text import format_multimodal_item
 from zrb.llm.contracts.util.synthetic_part import (
     VERBATIM_TAIL_HEADER,
     is_synthetic_user_part,
@@ -25,7 +29,7 @@ from zrb.util.markdown import create_markdown_section
 
 if TYPE_CHECKING:
 
-    from zrb.llm.contracts.types import ModelMessage
+    from zrb.llm.contracts.types import ModelMessage, ModelRequest, UserPromptPart
 else:
     ModelMessage = Any
 
@@ -48,8 +52,8 @@ def resolve_session_name(
     name = session_name() if callable(session_name) else session_name
     if name:
         return name
-    opening = _find_first_user_message(messages)
-    return conversation_key(_opening_text(opening) if opening is not None else "")
+    found = _find_opening(messages)
+    return conversation_key(_prompt_text(found[1]) if found is not None else "")
 
 
 def assemble_summarized_history(
@@ -63,8 +67,9 @@ def assemble_summarized_history(
     """Join the summary, the opening user turn, the re-attached skills, the
     rendered recent tail, and any still-unresolved tool call.
 
-    The opening user turn is kept verbatim (it holds the original goal);
-    `to_keep` only decides whether that turn already appears further down.
+    The opening user turn holds the original goal and is kept as the session's
+    first genuine prompt alone (see `_opening_turn`); `to_keep` only
+    decides whether that turn already appears further down.
     Skill bodies the summarized messages carried do not survive as messages, so
     the newest block per skill is re-attached (see
     `zrb.llm.capabilities.skill.reattach`), measured with the run's own
@@ -72,18 +77,20 @@ def assemble_summarized_history(
     trailing deferred tool call must stay resumable; the rest of the kept
     messages were rendered into `verbatim_tail_message` by the caller.
     """
-    first_user_message = _find_first_user_message(messages)
+    opening = _find_opening(messages)
     result: list[Any] = [summary_message]
     # The opening turn is re-appended on its own, so it survives even when the
     # split left it outside `to_keep`. It therefore counts as present for the
     # re-attach scan: a skill block inside it is still in the history, and
-    # re-attaching it would send the same instructions twice.
+    # re-attaching it would send the same instructions twice. Only the reduced
+    # opening is present, though: a skill block in a prompt the reduction left
+    # out (an earlier compaction's merged turns) is dropped like any other, so
+    # it is eligible for re-attachment.
     kept = list(to_keep)
-    if first_user_message is not None and all(
-        m is not first_user_message for m in to_keep
-    ):
-        result.append(first_user_message)
-        kept.append(first_user_message)
+    if opening is not None and all(m is not opening[0] for m in to_keep):
+        opening_turn = _opening_turn(*opening)
+        result.append(opening_turn)
+        kept.append(opening_turn)
     dropped = [m for m in messages if all(m is not surviving for surviving in kept)]
     reattached = create_reattach_message(dropped, kept, limiter)
     if reattached is not None:
@@ -206,26 +213,21 @@ def without_prior_summaries(messages: "list[ModelMessage]") -> "list[ModelMessag
     return result
 
 
-def _opening_text(message: object) -> str:
-    """The text of the first real user prompt in a request, or ``""``."""
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.contracts.types import UserPromptPart
-
-    for part in getattr(message, "parts", []):
-        if isinstance(part, UserPromptPart):
-            content = getattr(part, "content", "")
-            return content if isinstance(content, str) else str(content)
-    return ""
+def _prompt_text(part: object) -> str:
+    """The text of a user-prompt part's content, or ``""``."""
+    content = getattr(part, "content", "")
+    return content if isinstance(content, str) else str(content)
 
 
-def _find_first_user_message(messages: "list[ModelMessage]") -> Any:
-    """The first ModelRequest with a real user part, synthetic parts stripped.
+def _find_opening(
+    messages: "list[ModelMessage]",
+) -> "tuple[ModelRequest, UserPromptPart] | None":
+    """The first request holding a genuine user prompt, and that prompt part.
 
-    Compaction's own output does not count as the user speaking. A summary and a
-    rendered tail are one turn in the history (`ensure_alternating_roles` merges
-    them), so a naive "first user message" match finds the *previous compaction*
-    and carries its whole tail forward while the summary that replaced it is
-    re-derived right beside it.
+    Genuine means the user's own words: not a summary or rendered tail a
+    compaction wrote (`is_synthetic_user_part`), and not the skill turn a
+    compaction re-attached (`REATTACH_HEADER`) — a turn the summary may have
+    left as the first thing in the message.
     """
     # lazy: zrb internal (heavy via transitive)
     from zrb.llm.contracts.types import ModelRequest, UserPromptPart
@@ -233,12 +235,54 @@ def _find_first_user_message(messages: "list[ModelMessage]") -> Any:
     for msg in messages:
         if not isinstance(msg, ModelRequest):
             continue
-        if any(
-            isinstance(part, UserPromptPart) and not is_synthetic_user_part(part, msg)
-            for part in msg.parts
-        ):
-            return _remove_synthetic_parts(msg)
+        for part in msg.parts:
+            if (
+                isinstance(part, UserPromptPart)
+                and not is_synthetic_user_part(part, msg)
+                and not _is_reattach_part(part)
+            ):
+                return msg, part
     return None
+
+
+def _opening_turn(msg: "ModelRequest", part: "UserPromptPart") -> "ModelRequest":
+    """The session's opening turn: *msg* cut down to its genuine prompt *part*.
+
+    Compaction's own output does not count as the user speaking. A summary and a
+    rendered tail are one turn in the history (`ensure_alternating_roles` merges
+    them), so a naive "first user message" match finds the *previous compaction*
+    and carries its whole tail forward while the summary that replaced it is
+    re-derived right beside it.
+
+    The turns that follow are merged into the same message too: the prompts the
+    user typed after a compaction (each with its recall and live-context block),
+    the skills it re-attached. Stripping only the synthetic parts would carry
+    all of those forward and add the next compaction's on top, so the opening
+    grew on every compaction and every later request re-read it. The opening is
+    the first genuine prompt alone, as it was typed before any compaction; the
+    later prompts are in the summary and the tail, and the skills in dropped
+    prompts are re-attached from the messages that held them.
+
+    Binary and URL attachments in that prompt are reduced to the same one-line
+    placeholders the tail and the summarizer read (`format_multimodal_item`): a
+    screenshot costs the same tokens in every later request, and its words are
+    what the goal is.
+    """
+    return replace(msg, parts=[_without_attachments(part)])
+
+
+def _is_reattach_part(part: object) -> bool:
+    """Whether *part* is the skill turn a compaction re-attached."""
+    return _prompt_text(part).startswith(f"# {REATTACH_HEADER}")
+
+
+def _without_attachments(part: "UserPromptPart") -> "UserPromptPart":
+    """*part* with each non-text item of its content named instead of carried."""
+    content = getattr(part, "content", None)
+    if isinstance(content, str) or not isinstance(content, Sequence):
+        return part
+    rendered = "\n\n".join(format_multimodal_item(item) for item in content)
+    return replace(part, content=rendered)
 
 
 def _is_render_lossy(message: "ModelMessage") -> bool:
