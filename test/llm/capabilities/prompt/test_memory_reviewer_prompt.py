@@ -136,3 +136,14 @@ def test_a_loop_moves_only_on_the_turn_evidence():
     assert "a new commit or tag on the remote" in text
     assert "A thread the turn only mentions, or one it only asks about" in text
     assert "Never record a merge, a close or a state change" in text
+
+
+def test_the_remember_cap_is_per_review_run_not_per_turn():
+    """The owner's cap is five `Remember` calls for the whole run: a batch of
+    several turns must not read as five per turn."""
+    text = get_prompt("memory_reviewer")
+    assert (
+        "more than five `Remember` calls in this review, across all the turns shown"
+        in text
+    )
+    assert "for one turn" not in text

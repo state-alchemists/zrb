@@ -593,7 +593,7 @@ Remember(id="<today>", kind="diary", body=…, body_mode="a")
 Forget(id=…, reason="done")
 ```
 
-The tool surface is the validation. A diary call that names no date, or a claim over 160 characters, is refused by `Remember` itself rather than by a parser beside it. There is no `log` tool: the turn's log line is written by `memory-event-log` before the reviewer is asked anything, so the model has nothing to add to it.
+The reviewer may call `Remember` at most five times per run, across all the turns of the batch (a prompt rule; the tool does not count calls). The tool surface is the validation. A diary call that names no date, or a claim over 160 characters, is refused by `Remember` itself rather than by a parser beside it. There is no `log` tool: the turn's log line is written by `memory-event-log` before the reviewer is asked anything, so the model has nothing to add to it.
 
 The reviewer's day is today, which it names on every diary call like any other caller — the date is the entry's identity, so it is required even for an append. The entry is created if today has none and merged if it does.
 
