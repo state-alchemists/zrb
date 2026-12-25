@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from zrb.llm.contracts import types as _contract_types
 from zrb.llm.contracts.types import (
@@ -112,7 +112,7 @@ __all__ = [
 ]
 
 
-def __getattr__(name: str) -> Any:
+def __getattr__(name: str) -> object:
     if name == "MCPToolset":
         return _contract_types.MCPToolset
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

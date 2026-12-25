@@ -10,7 +10,7 @@ without MCP servers never touches, so the name resolves on first access.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from pydantic_ai import (
     AgentRunResultEvent,
@@ -119,7 +119,7 @@ __all__ = [
 ]
 
 
-def __getattr__(name: str) -> Any:
+def __getattr__(name: str) -> object:
     if name == "MCPToolset":
         # lazy: heavy third-party — `pydantic_ai.mcp` imports fastmcp and mcp.
         from pydantic_ai.mcp import MCPToolset
