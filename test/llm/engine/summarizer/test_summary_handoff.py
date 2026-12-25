@@ -430,3 +430,60 @@ async def test_a_later_compaction_records_its_own_time(monkeypatch):
     second = await _compress(_agent(_snapshot("two")), first, force=True)
     assert "2026-11-02T22:30:00+07:00" in _block(second)
     assert _block(second).count("Summarized at: ") == 1
+
+
+RESET_PATCH = (
+    "zrb.llm.engine.summarizer.history_summarizer.summary_flow"
+    ".reset_shown_after_compaction"
+)
+
+
+@pytest.mark.asyncio
+async def test_a_used_summary_frees_the_claims_it_dropped(tmp_path):
+    """The dropped messages took their claims with them, so recall may offer them."""
+    with patch(RESET_PATCH) as reset:
+        history = await _compress(
+            _agent(_snapshot("it")), _history(), history_dir=str(tmp_path)
+        )
+
+    assert SUMMARY_HEADER in _block(history)
+    reset.assert_called_once_with(block_carried=False)  # this store is empty
+
+
+@pytest.mark.asyncio
+async def test_a_carried_memory_block_counts_as_shown(tmp_path):
+    with (
+        patch(JOURNAL_PATCH, return_value="<memory>\nStaging SSH is 2222.\n</memory>"),
+        patch(RESET_PATCH) as reset,
+    ):
+        await _compress(_agent(_snapshot("it")), _history(), history_dir=str(tmp_path))
+
+    reset.assert_called_once_with(block_carried=True)
+
+
+@pytest.mark.asyncio
+async def test_a_memory_block_the_cap_dropped_counts_as_not_shown(tmp_path):
+    """The summary says the block was left out, so none of its claims reached the model."""
+    block = "<memory>\n" + "M" * 2000 * CHARS_PER_TOKEN + "\n</memory>"
+    agent = _agent(_padded("long", 1200), _padded("long", 1200), _padded("long", 1200))
+    with patch(JOURNAL_PATCH, return_value=block), patch(RESET_PATCH) as reset:
+        history = await _compress(agent, _history(), history_dir=str(tmp_path))
+
+    assert "left out of this summary" in _block(history)
+    reset.assert_called_once_with(block_carried=False)
+
+
+@pytest.mark.asyncio
+async def test_a_refused_summary_frees_nothing(tmp_path, monkeypatch):
+    """The history is intact, so every claim it showed is still in front of the model."""
+    monkeypatch.setattr(
+        "zrb.llm.engine.summarizer.history_summarizer.summary_fitting.summary_cap",
+        lambda _threshold: 5,
+    )
+    with patch(RESET_PATCH) as reset:
+        await _compress(
+            _agent(_padded("long", 1200)), _history(), history_dir=str(tmp_path)
+        )
+        await _compress(_agent(""), _history(), history_dir=str(tmp_path))
+
+    reset.assert_not_called()
