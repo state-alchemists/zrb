@@ -134,15 +134,42 @@ def _hook_that_waits(started: threading.Event, stopped: threading.Event):
     return hook
 
 
+def _expire_timeouts_once_started(
+    monkeypatch: pytest.MonkeyPatch, started: threading.Event
+) -> "asyncio.Future[None]":
+    """Run the loop's clock past any timeout the moment the hook is running.
+
+    A short real timeout races the pool thread: on a loaded runner it fires before
+    the hook enters its `try`, cancels a hook that never ran, and a test asserting
+    that the hook's `finally` ran fails for a reason that is not the code's. The
+    test gives the call a timeout it cannot reach, and this jumps the loop's clock
+    over it once `started` is set, so the timeout fires after the hook began and
+    never on a wall-clock race. Await the returned future to see the watcher end.
+    """
+    loop = asyncio.get_running_loop()
+    real_time = loop.time
+    skew = 0.0
+    monkeypatch.setattr(loop, "time", lambda: real_time() + skew)
+
+    async def expire() -> None:
+        nonlocal skew
+        assert await asyncio.to_thread(started.wait, 30), "the hook never started"
+        skew = 3600.0
+
+    return asyncio.ensure_future(expire())
+
+
 @pytest.mark.asyncio
-async def test_a_timed_out_hook_is_cancelled_not_left_running():
+async def test_a_timed_out_hook_is_cancelled_not_left_running(monkeypatch):
     executor = ThreadPoolHookExecutor(default_timeout=1)
     executor.start()
     started, stopped = threading.Event(), threading.Event()
+    watcher = _expire_timeouts_once_started(monkeypatch, started)
 
     result = await executor.execute_hook(
-        _hook_that_waits(started, stopped), _start_context(), timeout=0.2
+        _hook_that_waits(started, stopped), _start_context(), timeout=600
     )
+    await watcher
 
     assert result.success is False
     assert result.exit_code == 124
@@ -169,18 +196,24 @@ async def test_cancelling_the_caller_cancels_the_hook():
 
 
 @pytest.mark.asyncio
-async def test_a_hook_cancellation_cannot_reach_holds_its_caller_only_briefly():
+async def test_a_hook_cancellation_cannot_reach_holds_its_caller_only_briefly(
+    monkeypatch,
+):
     executor = ThreadPoolHookExecutor(default_timeout=60, cancel_grace_seconds=0.2)
     executor.start()
     release = threading.Event()
+    hook_started = threading.Event()
 
     async def blocked(ctx):
+        hook_started.set()
         release.wait(5)
         return HookResult(success=True)
 
+    watcher = _expire_timeouts_once_started(monkeypatch, hook_started)
     started = time.monotonic()
-    result = await executor.execute_hook(blocked, _start_context(), timeout=0.1)
+    result = await executor.execute_hook(blocked, _start_context(), timeout=600)
     elapsed = time.monotonic() - started
+    await watcher
 
     assert result.exit_code == 124
     assert elapsed < 2
