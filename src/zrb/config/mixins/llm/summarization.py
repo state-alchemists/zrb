@@ -25,6 +25,7 @@ class LLMSummarizationMixin:
         self.DEFAULT_LLM_CONVERSATIONAL_SUMMARIZATION_TOKEN_THRESHOLD: str = ""
         self.DEFAULT_LLM_IDLE_COMPACTION_DELAY_MINUTES: str = "15"
         self.DEFAULT_LLM_IDLE_COMPACTION_THRESHOLD_RATIO: str = "0.7"
+        self.DEFAULT_LLM_COLD_CACHE_MASK_MINUTES: str = "20"
         self.DEFAULT_LLM_MESSAGE_SUMMARIZATION_TOKEN_THRESHOLD: str = ""
         self.DEFAULT_LLM_REPO_ANALYSIS_EXTRACTION_TOKEN_THRESHOLD: str = ""
         self.DEFAULT_LLM_REPO_ANALYSIS_SUMMARIZATION_TOKEN_THRESHOLD: str = ""
@@ -139,6 +140,21 @@ class LLMSummarizationMixin:
             "to the trigger was going to pay that soon anyway. 0 compacts on "
             "every quiet spell; 1 only a history the next turn would compact "
             "regardless. Values outside 0-1 are clamped."
+        ),
+    )
+
+    LLM_COLD_CACHE_MASK_MINUTES = EnvField(
+        float,
+        fallback=20.0,
+        doc=(
+            "Minutes since the previous model response after which a turn "
+            "treats the provider's prefix cache as lapsed -- about 20 minutes "
+            "on the providers measured. The history is then re-read at full "
+            "price whatever it holds, so the tool results older than the most "
+            "recent 20 messages are replaced with a pointer to their verbatim "
+            "file before the request is sent, and the model can open the file "
+            "if it needs one. Applied at the start of a turn, after "
+            "compaction, and never to the recent messages. 0 turns it off."
         ),
     )
 

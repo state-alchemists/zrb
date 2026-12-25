@@ -133,6 +133,8 @@ The cut in step 1 is chosen by budget, not by count ([ADR-0041](../../adr/adr-00
 
 **Probing.** Every round boundary is measured and the measurement rides on the round's usage line: what the trigger would see (`count_tokens(history)` against the threshold less the system prompt, and the message window), how many model calls the turn has made, what the tool results older than twenty messages carry and what masking them would re-send, whether a deferred call is pending, and the wait since the previous round. Nothing acts on it. The processors run only before a turn's first round, so a tool-heavy turn can cross the threshold and stay past it; whether a mid-turn re-check pays depends on how many calls remain after the crossing, which these rows record.
 
+**Cold-cache masking.** The history processor ends with one more step (`mask_cold_tool_results`, `src/zrb/llm/engine/summarizer/cold_cache_mask.py`). The gap is read from the newest model response's timestamp in the history as it arrived, before compaction can add a fresh summary message. When it reaches `LLM_COLD_CACHE_MASK_MINUTES` (default 20, `0` off), every tool result older than `MASK_AGE_MESSAGES` (20) and at least 256 tokens is written verbatim to the same `.tool-results` file the pruner uses and replaced by a bare `PRUNED TOOL RESULT (zrb):` header naming it. That header is what `is_condensed_result` already recognises, so the step is idempotent and composes with pruning. It skips a history that ends on pending tool calls, and a result it could not save. It does not run in the idle compaction job.
+
 ### Variations
 
 | Case | Where it is decided | What is different |
@@ -143,6 +145,7 @@ The cut in step 1 is chosen by budget, not by count ([ADR-0041](../../adr/adr-00
 | The user cancels | `LLMTaskHistory.save_cancelled_history` | Saves the live messages, closes dangling calls, adds an "interrupted" reply |
 | `/compress` | `LLMTask`, before any agent is built | Runs `summarize_history` with `force=True`, even under the threshold |
 | A quiet chat near its threshold | `MessageQueue.get_ready_or_idle`, then `compact_idle_history` | After `LLM_IDLE_COMPACTION_DELAY_MINUTES` with no turn, a history at `LLM_IDLE_COMPACTION_THRESHOLD_RATIO` of the threshold is compacted as a queued job, forking the last turn's request; recorded as `idle` |
+| A turn opens after a long quiet gap | `create_summarizer_history_processor`, then `mask_cold_tool_results` | When the newest response is `LLM_COLD_CACHE_MASK_MINUTES` old, tool results beyond the newest 20 messages become pointers to their `.tool-results` files, since the provider's cache has lapsed and the history is re-read at full price |
 | A `PreCompact` hook blocks | `run_agent` history preparation | Summarization is skipped; the emergency prune to the last message still runs if the list does not fit |
 | A delegated sub-agent's transcript | `src/zrb/llm/contracts/util/subagent_session_naming.py` | Saved under `subagent/{agent}/` with no backup, and pruned by count — see [Sub-agents](../2-extension-surface/sub-agents.md) |
 | An old auto-named conversation | `FileHistoryManager` on its first save | Deleted once it is older than `LLM_HISTORY_RETENTION`, whether it still has just its generated name or a `-topic` after it (see `LLM_AUTO_NAME_ENABLED`); a name someone chose is never pruned. The conversation's backup set goes with it, and a set whose live transcript was renamed or removed outside the manager is collected by the same cutoff once its newest backup is older. A verbatim archive that no saved history refers to is deleted by the same cutoff |
@@ -153,6 +156,7 @@ The cut in step 1 is chosen by budget, not by count ([ADR-0041](../../adr/adr-00
 | --- | --- | --- |
 | Change naming or what a failed turn saves | `src/zrb/llm/orchestration/task/history.py` | `test/llm/orchestration/task/test_history.py` |
 | Change caching, file layout, backups or retention | `src/zrb/llm/capabilities/history_manager/file_history_manager/` | `test/llm/capabilities/history_manager/` |
+| Change the cold-cache mask | `src/zrb/llm/engine/summarizer/cold_cache_mask.py` | `test/llm/engine/summarizer/test_cold_cache_mask.py` |
 | Change when or how history is summarized | `src/zrb/llm/engine/summarizer/history_summarizer/summary_processor.py`, `src/zrb/llm/engine/summarizer/history_summarizer/summary_flow.py` | `test/llm/engine/summarizer/` |
 | Change what a round boundary records, or decide a mid-turn trigger check | `src/zrb/llm/engine/agent/run/round_budget.py` | `test/llm/engine/agent/run/test_round_budget.py` |
 | Change where the list may be cut | `src/zrb/llm/engine/summarizer/history_splitter.py` | `test/llm/engine/summarizer/` |

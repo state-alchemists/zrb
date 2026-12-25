@@ -59,6 +59,7 @@ Two details of that picture are easy to miss. The recent tail is rendered back i
 | `ZRB_LLM_SUMMARY_MAX_TOKEN_RATIO` | Share of the summarization threshold one summary may fill; a summary over it is shortened before it replaces the history. `0` disables the cap | `0.05` |
 | `ZRB_LLM_IDLE_COMPACTION_DELAY_MINUTES` | Minutes a chat must sit quiet after a turn before a history near the threshold is compacted while nobody waits; see [Compacting a quiet chat](#compacting-a-quiet-chat). `0` turns it off | `15` |
 | `ZRB_LLM_IDLE_COMPACTION_THRESHOLD_RATIO` | Share of the summarization threshold a quiet history must reach to be compacted then. `0` compacts on every quiet spell; `1` only a history the next turn would compact anyway. Values outside `0`–`1` are clamped | `0.7` |
+| `ZRB_LLM_COLD_CACHE_MASK_MINUTES` | Minutes since the previous model response after which the next turn treats the provider's prefix cache as lapsed and masks the tool results older than the newest 20 messages; see [Masking old tool results after a long gap](#masking-old-tool-results-after-a-long-gap). `0` turns it off | `20` |
 
 A tool result over `ZRB_LLM_MESSAGE_SUMMARIZATION_TOKEN_THRESHOLD` keeps the first 75% and last 12.5% of the remaining budget, inserting `[... N tokens pruned ...]` in the middle. The threshold covers the marker, pointer, and separators (with a floor of at least 64 tokens and the measured marker/pointer size so paths are never truncated).
 
@@ -86,6 +87,15 @@ The threshold is checked at the start of a turn, and after a break that is the w
 - **It is recorded as `idle`.** `/usage` lists it among the compaction fires with the history it saw and the gate it passed.
 
 This only moves a compaction that was coming anyway to a cheaper moment; `/compress` and the threshold work as usual.
+
+### Masking old tool results after a long gap
+
+A turn that opens after the provider's cache has lapsed re-reads the whole history at full price, and the tool results older than the newest 20 messages are most of its weight: a median ~58k tokens of a ~122k history on the logs this was measured on. When the previous model response is `ZRB_LLM_COLD_CACHE_MASK_MINUTES` or more behind (default 20), the turn replaces each such result with a short pointer before the request is sent.
+
+- **The pointer is the pruner's.** The result's full text is written to the conversation's `.tool-results` directory, the same file an over-budget result gets, and the placeholder opens with the same `PRUNED TOOL RESULT (zrb):` header naming it, so the model can open the file and the result is never pruned or masked a second time.
+- **Only old, large, saved results.** The newest 20 messages are never touched, nor is a history that ends on tool calls still waiting for their results; a result under 256 tokens stays as it is, and so does one whose file could not be written. Tool-call ids and pairing are unchanged.
+- **After compaction, not instead of it.** A summary is still written from the full text. The gap is read from the history as it arrived, so a compaction in between does not hide it, and whatever it left of the old part is masked the same way. The idle compaction at `ZRB_LLM_IDLE_COMPACTION_DELAY_MINUTES` does not mask: the cache is often still warm at 15 minutes, and a rewrite then would throw a warm prefix away.
+- **Visible.** The turn prints and logs how many results were masked and the tokens freed, and the next usage line's `tool_tokens` shows the old results gone.
 
 ### The archive
 

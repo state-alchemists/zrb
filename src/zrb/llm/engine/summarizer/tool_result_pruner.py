@@ -185,6 +185,24 @@ def prune_tool_result_content(
     return _render_header(total_tokens, 0, total_tokens, spill_path)
 
 
+def render_masked_tool_result(total_tokens: int, spill_path: str) -> str:
+    """The stand-in for a result masked whole: its size, its path, no body.
+
+    Written in the pruned header's shape, so `is_pruned_tool_result` and the
+    verbatim-file check recognise it as already handled and never prune or mask
+    it a second time. The second line says why it is bare and what to do about
+    it, because a reader who finds only a path has to guess whether the result
+    was lost.
+    """
+    header = _render_header(total_tokens, 0, total_tokens, spill_path)
+    return (
+        f"{header}\n\n"
+        "Masked to keep the request small: the provider's cache had lapsed, "
+        "so the whole history was being re-read at full price. Open the file "
+        "above if you still need this output."
+    )
+
+
 def effective_prune_budget(
     limiter: "LLMLimiter",
     total_tokens: int,
