@@ -56,7 +56,11 @@ class DelegationTask(TypedDict, total=False):
 
 
 def get_batch_spec_error(tasks: Sequence[Mapping[str, object]]) -> str | None:
-    """Reject a fan-out whose task dicts are missing required keys."""
+    """Reject a fan-out whose task dicts are missing keys or carry a bad `non_goals`.
+
+    `non_goals` is checked for its type because a string there would be walked
+    character by character as if each were a separate limit.
+    """
     required = ("agent_name", "deliverable", "task", "non_goals")
     for idx, spec in enumerate(tasks):
         missing = [k for k in required if k not in spec]
@@ -65,6 +69,16 @@ def get_batch_spec_error(tasks: Sequence[Mapping[str, object]]) -> str | None:
                 f"Error: tasks[{idx}] missing required keys: {missing}. "
                 "[SYSTEM SUGGESTION]: every task needs agent_name, "
                 "deliverable, task, and non_goals (list; [] allowed)."
+            )
+        non_goals = spec["non_goals"]
+        if not isinstance(non_goals, list) or not all(
+            isinstance(item, str) for item in non_goals
+        ):
+            return (
+                f"Error: tasks[{idx}].non_goals must be a list of strings, "
+                f"got {type(non_goals).__name__}. [SYSTEM SUGGESTION]: pass "
+                'non_goals as a JSON array, e.g. ["do not touch X"], or [] '
+                "for none."
             )
     return None
 
