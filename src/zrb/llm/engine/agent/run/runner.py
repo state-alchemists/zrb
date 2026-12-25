@@ -54,7 +54,10 @@ from zrb.llm.contracts.shared.stream_observer import (
     StreamObserver,
     create_observed_event_handler,
 )
-from zrb.llm.contracts.util.live_context_block import append_live_context
+from zrb.llm.contracts.util.live_context_block import (
+    add_hook_context,
+    append_live_context,
+)
 from zrb.llm.contracts.util.prompt import expand_prompt
 from zrb.llm.engine.agent.run.environment import RunEnvironment
 from zrb.llm.engine.agent.run.execution import run_execution_loop
@@ -109,6 +112,9 @@ if TYPE_CHECKING:
 _openai_patched = False
 
 _HOOK_BADGE_KEY_PREFIX = "hook:"
+
+# Labels the `UserPromptSubmit` hook's context inside the turn's `<live-context>`.
+_PROMPT_HOOK_SOURCE = HookEvent.USER_PROMPT_SUBMIT.value
 
 
 async def run_agent(
@@ -175,7 +181,12 @@ async def run_agent(
         )
 
         effective_message = expand_prompt(message) if message else message
-        effective_message, message_history, block_reason = await _run_startup_hooks(
+        (
+            effective_message,
+            message_history,
+            block_reason,
+            hook_context,
+        ) = await _run_startup_hooks(
             message,
             message_history,
             attachments,
@@ -184,6 +195,9 @@ async def run_agent(
         )
         if block_reason is not None:
             return block_reason, message_history
+        # The hook's context rides in the turn's `<live-context>` block, labelled
+        # as a hook's, so the user's own message is sent, stored and shown as typed.
+        live_context = add_hook_context(live_context, hook_context, _PROMPT_HOOK_SOURCE)
 
         prompt_content = _get_prompt_content(effective_message, attachments, print_fn)
         prompt_content = await _apply_multimodal_fallback(
@@ -321,7 +335,14 @@ async def _run_startup_hooks(
     attachments: Sequence[UserContent | None] | None,
     effective_hook_manager: HookManager,
     effective_message: str | None,
-) -> tuple[str | None, History, str | None]:
+) -> tuple[str | None, History, str | None, str]:
+    """Fire SessionStart and UserPromptSubmit.
+
+    Returns ``(message, history, block_reason, hook_context)``. *message* is
+    never changed by a hook; *hook_context* is the `UserPromptSubmit` hook's
+    `additionalContext` (``""`` when none), for the caller to carry in the
+    turn's live context rather than in the user's words.
+    """
     session_start_results = await effective_hook_manager.execute_hooks(
         HookEvent.SESSION_START,
         {
@@ -359,6 +380,7 @@ async def _run_startup_hooks(
             effective_message,
             message_history,
             block.reason or "Prompt blocked by hook",
+            "",
         )
     cont = extract_continue_decision(user_prompt_results)
     if cont.stop:
@@ -367,19 +389,16 @@ async def _run_startup_hooks(
             effective_message,
             message_history,
             cont.reason or "Stopped by hook (continue=false)",
+            "",
         )
 
-    prompt_context = extract_additional_context(user_prompt_results)
+    prompt_context = extract_additional_context(user_prompt_results) or ""
     if prompt_context:
         CFG.LOGGER.debug(
             f"USER_PROMPT_SUBMIT hook provided additionalContext: {prompt_context[:100]}..."
         )
-        if effective_message:
-            effective_message = f"{prompt_context}\n\n{effective_message}"
-        else:
-            effective_message = prompt_context
 
-    return effective_message, message_history, None
+    return effective_message, message_history, None, prompt_context
 
 
 def _with_session_context(message_history: History, context: str) -> History:

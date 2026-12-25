@@ -1,8 +1,10 @@
 """Appending and splitting the trailing ``<live-context>`` block of a user turn.
 
-The two functions are inverses and have no dependencies, so the engine, the
-history formatter, replay and the web chat all share them from here instead of
-reaching into ``prompt/``.
+``append_live_context`` and ``split_live_context`` are inverses and have no
+dependencies, so the engine, the history formatter, replay and the web chat all
+share them from here instead of reaching into ``prompt/``. ``add_hook_context``
+puts a hook's ``additionalContext`` inside the block as a labelled section, so
+it travels with the turn without being mistaken for the user's own words.
 """
 
 from __future__ import annotations
@@ -14,6 +16,31 @@ from typing import Any
 _LIVE_CONTEXT_BLOCK_RE = re.compile(
     r"\n\n(<live-context>.*</live-context>)\s*\Z", re.DOTALL
 )
+
+
+_LIVE_CONTEXT_CLOSE = "</live-context>"
+
+
+def add_hook_context(live_context: str, hook_context: str, source: str) -> str:
+    """*live_context* with *hook_context* as a labelled section just inside its end.
+
+    The section is ``<hook-context source="...">`` and sits after every other
+    section, so the block still ends the turn and ``split_live_context`` still
+    peels it off whole. With no block this turn (``""``), a block holding only
+    the section is made. A falsy *hook_context* leaves *live_context* as it was.
+    """
+    if not hook_context:
+        return live_context
+    section = (
+        f'<hook-context source="{source}">\n{hook_context.strip()}\n</hook-context>'
+    )
+    stripped = live_context.rstrip()
+    if stripped.endswith(_LIVE_CONTEXT_CLOSE):
+        body = stripped[: -len(_LIVE_CONTEXT_CLOSE)].rstrip("\n")
+        return f"{body}\n{section}\n{_LIVE_CONTEXT_CLOSE}"
+    # No block (or one that is not ours): the section opens a block of its own.
+    opening = f"{live_context.rstrip()}\n" if live_context.strip() else ""
+    return f"<live-context>\n{opening}{section}\n{_LIVE_CONTEXT_CLOSE}"
 
 
 def append_live_context(prompt_content: Any, live_context: str) -> Any:

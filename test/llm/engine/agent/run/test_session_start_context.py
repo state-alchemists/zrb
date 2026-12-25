@@ -31,7 +31,7 @@ async def test_session_start_context_is_not_stacked_on_a_history_that_has_it():
 
     history: list = []
     for _ in range(3):
-        _, history, _ = await _run_startup_hooks("hi", history, None, manager, "hi")
+        _, history, _, _ = await _run_startup_hooks("hi", history, None, manager, "hi")
 
     assert _system_contents(history) == ["INIT"]
 
@@ -50,6 +50,6 @@ async def test_session_start_context_that_changed_is_still_added():
 
     history: list = []
     for _ in range(2):
-        _, history, _ = await _run_startup_hooks("hi", history, None, manager, "hi")
+        _, history, _, _ = await _run_startup_hooks("hi", history, None, manager, "hi")
 
     assert _system_contents(history) == ["SECOND", "FIRST"]
