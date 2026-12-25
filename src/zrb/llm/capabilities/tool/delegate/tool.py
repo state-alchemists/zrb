@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Annotated
 
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 from zrb.llm.capabilities.permission import Capability, tag
 from zrb.llm.capabilities.tool.delegate import runner
@@ -32,6 +33,30 @@ from zrb.llm.presentation.ui.fallback.resolution import resolve_ui
 
 if TYPE_CHECKING:
     from zrb.llm.contracts.shared.delegation_api import SubAgentManagerAPI
+
+
+def _as_string_list(value: object) -> object:
+    """A `non_goals` the model sent as text, read as the array it meant.
+
+    Models write the array as a string (`"[\"a\", \"b\"]"`), and a string left
+    unclosed swallows every argument after it. The leading array is kept and
+    anything after it dropped, so the call then fails on whatever it lost with
+    a missing-argument error instead of a validation dump that echoes the whole
+    call. Text that is not an array is one limit, an empty one none.
+    """
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if not text:
+        return []
+    if text.startswith("["):
+        try:
+            parsed, _ = json.JSONDecoder().raw_decode(text)
+        except ValueError:
+            return [text]
+        if isinstance(parsed, list):
+            return parsed
+    return [text]
 
 
 def create_delegate_to_agent_tool(
@@ -74,6 +99,7 @@ def create_delegate_to_agent_tool(
         # schema free of an anyOf-null union.
         non_goals: Annotated[
             list[str],
+            BeforeValidator(_as_string_list),
             Field(
                 description=(
                     "Things the sub-agent must NOT do (scope clamp). Pass [] "
@@ -107,8 +133,9 @@ def create_delegate_to_agent_tool(
             Field(
                 description=(
                     "Fan out: a list of task dicts (agent_name, deliverable, "
-                    "task, non_goals, ...) to run concurrently in one call. "
-                    "When non-empty, the flat args above are ignored."
+                    "task, non_goals as required keys; additional_context, "
+                    "isolate_worktree optional) to run concurrently in one "
+                    "call. When non-empty, the flat args above are ignored."
                 )
             ),
         ] = [],  # noqa: B006
@@ -152,7 +179,10 @@ async def _execute_delegation(
         return (
             f"Error: missing required args: {missing}. "
             "[SYSTEM SUGGESTION]: provide agent_name, deliverable, and task "
-            "(non_goals defaults to []), or pass tasks=[...] to fan out."
+            "(non_goals defaults to []), or pass tasks=[...] to fan out. A "
+            "quote left open in an earlier argument swallows the arguments "
+            "after it. DelegateToAgent only starts work: to collect a "
+            "background run, call GetDelegationResult(handle)."
         )
     if background:
         if not sub_agent_manager.get_agent_definition(agent_name):
