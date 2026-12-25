@@ -461,3 +461,13 @@ def test_a_carried_block_leaves_the_parent_delta_alone(store_dir):
     delta = render_memory_delta()
     assert delta is not None
     assert "Staging SSH is port 2222." in delta
+
+
+def test_a_compaction_whose_block_was_dropped_shows_nothing(store_dir):
+    """The cap left the block out, so not even the core reached the model."""
+    remember("anchor", "An anchor claim.", pin=True)
+    assert render_memory_block() is not None
+
+    reset_shown_after_compaction(block_carried=False)
+
+    assert shown_claim_ids() == frozenset()

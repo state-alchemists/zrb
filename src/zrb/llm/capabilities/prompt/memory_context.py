@@ -113,13 +113,14 @@ def render_memory_delta() -> str | None:
     return plan.text
 
 
-def reset_shown_after_compaction() -> None:
+def reset_shown_after_compaction(block_carried: bool = True) -> None:
     """A compaction dropped the messages that showed claims: forget them.
 
-    `shown` becomes the claims the carried block's core states. A claim recalled
-    before the compaction is gone with its messages, so a cue may offer it again.
-    The cost of being wrong here is one claim shown twice; keeping the old list
-    would hide a claim the model no longer has, for the rest of the session.
+    `shown` becomes the claims the carried block's core states, or nothing when
+    the summary's cap left the block out. A claim recalled before the compaction
+    is gone with its messages, so a cue may offer it again. The cost of being
+    wrong here is one claim shown twice; keeping the old list would hide a claim
+    the model no longer has, for the rest of the session.
     """
     if not is_memory_on():
         return
@@ -132,7 +133,9 @@ def reset_shown_after_compaction() -> None:
     core = render.cut_lines(
         render.render_core(facts, today_day), CFG.LLM_MEMORY_CORE_MAX_CHARS
     )
-    _record_block_baseline(facts, core, today_day, today_entry, keep_shown=False)
+    _record_block_baseline(
+        facts, core if block_carried else "", today_day, today_entry, keep_shown=False
+    )
 
 
 def get_core_claims() -> frozenset[str]:

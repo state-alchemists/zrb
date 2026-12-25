@@ -447,7 +447,30 @@ async def test_a_used_summary_frees_the_claims_it_dropped(tmp_path):
         )
 
     assert SUMMARY_HEADER in _block(history)
-    reset.assert_called_once_with()
+    reset.assert_called_once_with(block_carried=False)  # this store is empty
+
+
+@pytest.mark.asyncio
+async def test_a_carried_memory_block_counts_as_shown(tmp_path):
+    with (
+        patch(JOURNAL_PATCH, return_value="<memory>\nStaging SSH is 2222.\n</memory>"),
+        patch(RESET_PATCH) as reset,
+    ):
+        await _compress(_agent(_snapshot("it")), _history(), history_dir=str(tmp_path))
+
+    reset.assert_called_once_with(block_carried=True)
+
+
+@pytest.mark.asyncio
+async def test_a_memory_block_the_cap_dropped_counts_as_not_shown(tmp_path):
+    """The summary says the block was left out, so none of its claims reached the model."""
+    block = "<memory>\n" + "M" * 2000 * CHARS_PER_TOKEN + "\n</memory>"
+    agent = _agent(_padded("long", 1200), _padded("long", 1200), _padded("long", 1200))
+    with patch(JOURNAL_PATCH, return_value=block), patch(RESET_PATCH) as reset:
+        history = await _compress(agent, _history(), history_dir=str(tmp_path))
+
+    assert "left out of this summary" in _block(history)
+    reset.assert_called_once_with(block_carried=False)
 
 
 @pytest.mark.asyncio

@@ -9,6 +9,7 @@ from zrb.context.any_context import zrb_print
 from zrb.llm.capabilities.prompt.memory_context import reset_shown_after_compaction
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.config.limiter import llm_limiter as default_llm_limiter
+from zrb.llm.contracts.memory.render import MEMORY_OPEN
 from zrb.llm.contracts.shared.usage_log import (
     CompactionDetail,
     UsageTotals,
@@ -284,8 +285,9 @@ async def _replace_with_summary(
     replacement = _assemble_replacement(
         create_summary_model_request(fitted.render()), messages, split, limiter
     )
-    # The summary is in: the claims the dropped messages showed are gone.
-    reset_shown_after_compaction()
+    # The summary is in: the claims the dropped messages showed are gone, and
+    # the carried block shows its own only if the cap kept it.
+    reset_shown_after_compaction(block_carried=MEMORY_OPEN in fitted.carried_block)
     return _archive_replaced_messages(
         replacement,
         fitted,
