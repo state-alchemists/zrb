@@ -194,3 +194,40 @@ async def test_a_forced_compaction_runs_under_its_turns_id():
         await task.async_run(session)
 
     assert seen and seen[0] != ""
+
+
+@pytest.mark.asyncio
+async def test_a_task_turn_inside_a_run_reads_its_own_turn_id():
+    """A task started from inside a run mints its turn's id; readers go through
+    the enclosing `RunScope`, so the id must be rebound there too or they would
+    answer with the enclosing run's."""
+    from dataclasses import replace
+
+    from zrb.llm.contracts.shared.agent_state import (
+        UNBOUND_PARENT_RUN,
+        current_run_scope,
+        get_current_turn_id,
+    )
+    from zrb.util.contextvar_scope import scoped
+
+    seen: list[str] = []
+
+    async def fake_forced_summarization(**kwargs):
+        seen.append(get_current_turn_id())
+        return "compacted"
+
+    task = LLMTask(name="trace-task", message="/compress")
+    session = Session(shared_ctx=SharedContext(), state_logger=MagicMock())
+    enclosing = replace(UNBOUND_PARENT_RUN, turn_id="enclosing-turn")
+
+    with (
+        scoped(current_run_scope, enclosing),
+        patch(
+            "zrb.llm.orchestration.task.llm_execution.handle_forced_summarization",
+            side_effect=fake_forced_summarization,
+        ),
+    ):
+        await task.async_run(session)
+        assert get_current_turn_id() == "enclosing-turn"
+
+    assert seen and seen[0] not in ("", "enclosing-turn")

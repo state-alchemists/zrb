@@ -207,3 +207,29 @@ async def test_the_job_fires_idle_before_it_compacts(compacted):
 
     assert order == ["fire Idle 0"]
     assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_conversations_model_reaches_readers_of_an_enclosing_run_scope(
+    compacted,
+):
+    """The scope speaks first when one is bound, so the conversation's `/model`
+    choice must be rebound on it beside the variable."""
+    from dataclasses import replace
+
+    from zrb.llm.contracts.shared.agent_state import (
+        UNBOUND_PARENT_RUN,
+        current_run_scope,
+    )
+    from zrb.util.contextvar_scope import scoped
+
+    calls = compacted(keep=True)
+    ui = _ui()
+    ui.model = "openai:the-session-model"
+    enclosing = replace(UNBOUND_PARENT_RUN, model="the-runs-model")
+
+    with scoped(current_run_scope, enclosing):
+        await run_idle_compaction(ui, ui.llm_task)
+        assert get_current_model() == "the-runs-model"
+
+    assert [call["model"] for call in calls] == ["openai:the-session-model"]

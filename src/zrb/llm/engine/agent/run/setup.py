@@ -14,7 +14,6 @@ from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
 from zrb.config.config import CFG
-from zrb.llm.capabilities.approval.approval_channel import current_approval_channel
 from zrb.llm.capabilities.approval.multiplex_approval_channel import (
     MultiplexApprovalChannel,
 )
@@ -23,12 +22,13 @@ from zrb.llm.capabilities.approval.terminal_approval_channel import (
 )
 from zrb.llm.capabilities.hook.manager import hook_manager as default_hook_manager
 from zrb.llm.contracts.shared.agent_state import (
-    current_hook_manager,
     current_model,
     current_small_model,
-    current_tool_confirmation,
-    current_ui,
-    current_yolo,
+    get_current_approval_channel,
+    get_current_hook_manager,
+    get_current_tool_confirmation,
+    get_current_ui,
+    get_current_yolo,
     override_run_scope,
 )
 from zrb.llm.presentation.ui.fallback.resolution import get_main_ui, resolve_ui
@@ -80,21 +80,21 @@ def session_model_scope(ui: "AnyUI | list[AnyUI] | None") -> "Iterator[None]":
 def resolve_context_dependencies(
     ui, tool_confirmation, yolo, approval_channel, hook_manager
 ):
-    effective_ui = resolve_ui(ui if ui is not None else current_ui.get())
+    effective_ui = resolve_ui(ui if ui is not None else get_current_ui())
 
-    effective_tool_confirmation = tool_confirmation or current_tool_confirmation.get()
+    effective_tool_confirmation = tool_confirmation or get_current_tool_confirmation()
     # A nested run inherits the manager its parent is running on, as it does the
     # UI, the confirmation mode and the approval channel: a deny rule a task
     # registered with `append_hook_factory` must bind a delegated sub-agent's
     # tools, which the process-wide singleton would not.
     effective_hook_manager = (
-        hook_manager or current_hook_manager.get() or default_hook_manager
+        hook_manager or get_current_hook_manager() or default_hook_manager
     )
     # None = inherit the parent run's YOLO state; an explicit False must stay
-    # False (a nested run opting out) — `yolo or current_yolo.get()` would
+    # False (a nested run opting out) — `yolo or get_current_yolo()` would
     # coerce that False back into inheritance instead.
-    effective_yolo = yolo if yolo is not None else current_yolo.get()
-    effective_approval_channel = approval_channel or current_approval_channel.get()
+    effective_yolo = yolo if yolo is not None else get_current_yolo()
+    effective_approval_channel = approval_channel or get_current_approval_channel()
 
     if effective_approval_channel is not None and effective_ui is not None:
         if not isinstance(effective_approval_channel, MultiplexApprovalChannel):
@@ -126,12 +126,12 @@ def log_startup(
     CFG.LOGGER.debug("run_agent === START ===")
     CFG.LOGGER.debug(f"tool_confirmation param: {tool_confirmation}")
     CFG.LOGGER.debug(
-        f"current_tool_confirmation.get(): {current_tool_confirmation.get()}"
+        f"get_current_tool_confirmation(): {get_current_tool_confirmation()}"
     )
     CFG.LOGGER.debug(f"effective_tool_confirmation: {effective_tool_confirmation}")
     CFG.LOGGER.debug(f"approval_channel param: {approval_channel}")
     CFG.LOGGER.debug(
-        f"current_approval_channel.get(): {current_approval_channel.get()}"
+        f"get_current_approval_channel(): {get_current_approval_channel()}"
     )
     CFG.LOGGER.debug(f"effective_approval_channel: {effective_approval_channel}")
 

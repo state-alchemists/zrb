@@ -13,7 +13,11 @@ from zrb.llm.capabilities.permission import PermissionPolicyInput, resolve_polic
 from zrb.llm.capabilities.prompt.live_context.context import previous_git_baseline
 from zrb.llm.capabilities.sandbox import SandboxInput, coerce_sandbox
 from zrb.llm.contracts.config.model_resolver import apply_model_hooks
-from zrb.llm.contracts.shared.agent_state import current_turn_id, pending_turn_id
+from zrb.llm.contracts.shared.agent_state import (
+    current_turn_id,
+    override_run_scope,
+    pending_turn_id,
+)
 from zrb.llm.contracts.shared.usage_log import CompactionDetail
 from zrb.llm.contracts.util.attachment import get_attachments
 from zrb.llm.contracts.util.spoken_reply import voice_output_type
@@ -93,7 +97,7 @@ async def execute_llm_task_turn(
     # One id for the whole turn, minted before anything it does is traced: a
     # `/compress`, the model resolution that builds the agent, and the run.
     turn_id = uuid.uuid4().hex
-    with scoped(current_turn_id, turn_id):
+    with scoped(current_turn_id, turn_id), override_run_scope(turn_id=turn_id):
         summary_reply = await handle_forced_summarization(
             ctx=ctx,
             history_manager=history_manager,
@@ -115,7 +119,11 @@ async def execute_llm_task_turn(
     )
     # The run takes the turn's id, so the agent's model resolution and the run
     # are traced under it.
-    with scoped(current_turn_id, turn_id), scoped(pending_turn_id, turn_id):
+    with (
+        scoped(current_turn_id, turn_id),
+        scoped(pending_turn_id, turn_id),
+        override_run_scope(turn_id=turn_id),
+    ):
         agent = create_task_agent(
             task=task,
             ctx=ctx,

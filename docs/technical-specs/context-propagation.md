@@ -35,7 +35,7 @@ The active `Context` for the executing task. Set at the start of `execute_task_a
 
 **Layer 2 — LLM agent execution** (`src/zrb/llm/contracts/shared/agent_state.py`). Sixteen of the seventeen are bound at the start of `run_agent()` and reset when its scope exits; `current_answer_presenter` is bound by the UI around the turn (`presentation/ui/turn_execution.py`), because only a UI has a surface to draw on.
 
-`current_run_scope` is the typed carrier; see [RunScope](#runscope-the-one-typed-carrier) below. The per-field variables that follow are bound beside it, from the same values, until their readers have moved to it:
+`current_run_scope` is the typed carrier; see [RunScope](#runscope-the-one-typed-carrier) below. The per-field variables that follow are bound beside it, from the same values, as the fallback the getters use outside a run; every reader now goes through a getter, and the last step removes the variables:
 
 | Variable | Type | Purpose |
 |---|---|---|
@@ -51,7 +51,7 @@ The active `Context` for the executing task. Set at the start of `execute_task_a
 | `current_small_model` | `str \| Model \| None` | The UI's own `small_model` (set by `/model small ...`), so the memory reviewer's model and other small-tier consumers resolve per-session instead of leaking one process-wide value across concurrent chat sessions |
 | `current_multimodal_model` | `str \| Model \| None` | The UI's own `multimodal_model` (set by `/model multimodal ...`), read by the attachment-description pipeline and the multimodal dictation backend, per-session for the same reason |
 | `current_model` | `str \| Model \| None` | The run's main model, so a helper needing its own model (the summarizer, the memory reviewer) falls back to it rather than to `CFG.LLM_MODEL` |
-| `current_turn_id` | `str` | The id of the turn this run is working on, shared by the turn's request rows, its Stop payload and its trace lines. `run_agent()` binds `pending_turn_id` if one was minted, else a fresh id. Empty outside a run |
+| `current_turn_id` | `str` | The id of the turn this run is working on, shared by the turn's request rows, its Stop payload and its trace lines. `run_agent()` binds `pending_turn_id` if one was minted, else a fresh id. Empty outside a run; read via `get_current_turn_id()` |
 | `pending_turn_id` | `str` | A turn id minted before its run exists: a task builds its agent (and resolves the model) first, and those trace lines must carry the id the run then uses. The run takes it as `current_turn_id` and clears this, so a nested run started inside the turn mints its own |
 | `current_hook_state_observer` | `Callable[[str, bool], None] \| None` | Told which hook holds the turn, by name, as it starts and finishes (the status-line badge). A ContextVar rather than state on the manager, because a manager can be shared by concurrent runs and would report one session's hooks to another's |
 | `current_answer_presenter` | `Callable[[str], None] \| None` | Draws a turn's finished answer the moment its text exists, before the Stop hooks run, so a judge reading the turn does not hold the answer off the screen. Unset in an engine run with no surface |
@@ -99,11 +99,11 @@ class RunScope:
 
 `_bind_run_context` builds it and binds `current_run_scope`, with `parent` the enclosing run's scope, so a sub-agent chains to its delegator, and that one to its own. A run marked `nested` with no run bound (a live sub-agent's continuation after its delegator ended) takes `UNBOUND_PARENT_RUN` as its parent, so `nested` still reads as "has a parent". A run explicitly marked top-level has none, even inside another run. Permission, sandbox and agent mode are not in it: they change mid-run (`gates.py`), so they stay ambient.
 
-**Transition.** The per-field variables stay bound until step two, which moves their readers to the scope and removes them. Until then:
+**Transition.** The per-field variables are still bound beside the scope, but nothing reads them directly any more: step two moved every reader to the scope, and step three removes the variables and their writers. Until then:
 
-- the typed getters (`get_current_ui`, `get_current_yolo`, `get_run_hook_manager`, `get_run_llm_limiter`, the model getters, `get_current_agent_run_scope`, `is_current_run_nested`, ...) read the scope first and fall back to the variable, and return what the variable always did;
-- a site that narrows or replaces part of a run's state rebinds the scope too, with `override_run_scope(**fields)`, or the getters would keep answering with the run's original value: the hook executor hiding the UI, tool confirmation and approval channel from a hook, a hook's agent marking itself nested, a sub-agent resuming under `AuthoritySnapshot`'s captured handler and channel, `session_model_scope`. It does nothing outside a run, where the variable alone speaks;
-- code that calls `.get()` on a per-field variable directly (`resolve_context_dependencies`, the run's own startup) still sees the variable, which is in step with the scope;
+- the typed getters (`get_current_ui`, `get_current_yolo`, `get_current_turn_id`, `get_run_hook_manager`, `get_run_llm_limiter`, the model getters, `get_current_agent_run_scope`, `is_current_run_nested`, ...) read the scope first and fall back to the variable, and return what the variable always did. `resolve_context_dependencies`, `TurnCursor` and the turn trace read through them like any other caller;
+- `test/architecture/test_run_scope_readers.py` fails on a `.get()` of a per-field variable outside `agent_state.py`, so a reader cannot creep back;
+- a site that narrows or replaces part of a run's state rebinds the scope too, with `override_run_scope(**fields)`, or the getters would keep answering with the run's original value: the hook executor hiding the UI, tool confirmation and approval channel from a hook, a hook's agent marking itself nested, a sub-agent resuming under `AuthoritySnapshot`'s captured handler and channel, `session_model_scope` and the idle-compaction model scope, a task minting its turn's id. It does nothing outside a run, where the variable alone speaks;
 - `AuthoritySnapshot` is not derived from the scope: half of it is policy, which is not in the scope, and `yolo` may be an explicit override. It captures through the scope-first getters, so what it holds agrees with the scope.
 
 `test/llm/engine/agent/run/test_run_scope.py` holds the parity: every old getter, the old variable and the scope agree in a top-level run, a nested run, an `AuthoritySnapshot` rebind and a narrowed hook scope.
