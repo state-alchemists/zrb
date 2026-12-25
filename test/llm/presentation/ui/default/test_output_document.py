@@ -131,3 +131,13 @@ def test_a_trim_through_a_real_buffer_moves_the_cursor_with_the_text(
     assert text.startswith("… ")
     assert len(text) <= 300
     assert real_ui.buffer.cursor_position == len(text)
+
+
+def test_without_prompt_toolkits_private_cache_it_is_a_plain_document(monkeypatch):
+    from zrb.llm.presentation.ui.default import output_document
+
+    monkeypatch.setattr(output_document, "_DocumentCache", None)
+    document = TranscriptDocument("one\ntwo", 5)
+    assert document.text == "one\ntwo"
+    assert document.cursor_position == 5
+    assert document.lines == Document("one\ntwo", 5).lines

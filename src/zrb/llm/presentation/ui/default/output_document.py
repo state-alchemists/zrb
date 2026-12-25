@@ -11,7 +11,14 @@ document built here skips the lookup and starts with empty caches.
 
 from __future__ import annotations
 
-from prompt_toolkit.document import Document, _DocumentCache
+from prompt_toolkit.document import Document
+
+try:
+    # Private to prompt_toolkit, whose pin is only `>=3`: a release that renames
+    # it costs the speed-up, never the chat.
+    from prompt_toolkit.document import _DocumentCache
+except ImportError:  # pragma: no cover - depends on the installed prompt_toolkit
+    _DocumentCache = None
 
 
 class TranscriptDocument(Document):
@@ -20,6 +27,9 @@ class TranscriptDocument(Document):
     __slots__ = ()
 
     def __init__(self, text: str, cursor_position: int) -> None:
+        if _DocumentCache is None:
+            super().__init__(text, cursor_position)
+            return
         # `Document.__init__` is not called: it is the lookup being avoided.
         self._text = text
         self._cursor_position = cursor_position
