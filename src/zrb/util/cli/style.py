@@ -149,12 +149,12 @@ def remove_selection_style(raw_text: str, start: int, text: str) -> str:
     """Strip styling from a copied selection.
 
     `text` is the selection prompt-toolkit took out of `raw_text` at `start`.
-    A selection can be cut inside a style sequence: mouse selection maps screen
-    cells back to buffer positions, and the `ESC` that opens a sequence occupies
-    no column at all, so a drag beginning at a colour boundary can start one
-    character *after* it. What survives is a parameter list with no escape in
-    front of it (`[0m`), or an escape with no terminating byte, and
-    `remove_style` must leave both alone — it only knows whole sequences.
+    A selection can be cut inside a style sequence: a mouse drag lands on painted
+    characters, but a keyboard selection moves through the raw buffer, sequences
+    included, so either edge can stop partway through one. What survives is a
+    parameter list with no escape in front of it (`[0m`), or an escape with no
+    terminating byte, and `remove_style` must leave both alone — it only knows
+    whole sequences.
 
     The orphan at the head goes only when `raw_text` proves the cut happened, so
     a selection of text that merely looks like a remainder keeps every
