@@ -32,12 +32,14 @@ from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
     ModelResponse,
+    TextPart,
     ToolCallPart,
     ToolReturnPart,
 )
 from pydantic_ai.models import Model, ModelRequestContext, ModelRequestParameters
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
+from pydantic_ai.tools import ToolDefinition
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.shared.request_log import prompt_digest
@@ -214,6 +216,13 @@ class ForkRequest(AbstractCapability[None]):
     runs and asks again; *reminder* is added to that refusal, so the retry is
     told again which tools it may use and what its one task is.
 
+    The turn's own output tool is the one call a model is most likely to repeat:
+    a reply-mode turn ended on it, so the conversation the fork replays shows
+    that call as how an answer is given. A side agent that holds no output tool
+    has no use for the call, and refusing it three times fails the run (a judge
+    that never judged). A response that is nothing but such calls is read as the
+    answer it is: the call's text arguments become the side agent's text reply.
+
     Each attempt logs one line: the request's shape, the digest the turn's own
     row in `request-YYYY-MM.jsonl` would carry, and whether the recorded
     messages changed since they were recorded. A cache miss is then read from
@@ -225,6 +234,9 @@ class ForkRequest(AbstractCapability[None]):
         # A plain snapshot keeps working: it forks the conversation it recorded.
         self._fork = fork if isinstance(fork, ForkPoint) else ForkPoint.continuing(fork)
         self._reminder = reminder
+        # The side agent's own output tools, read from the request before the
+        # fork replaces its parameters: a name it holds is its own to answer.
+        self._own_output_tools: frozenset[str] = frozenset()
 
     async def prepare_model_request(
         self,
@@ -233,6 +245,9 @@ class ForkRequest(AbstractCapability[None]):
     ) -> ModelRequestContext:
         fork = self._fork
         snapshot = fork.snapshot
+        self._own_output_tools = frozenset(
+            tool.name for tool in request_context.model_request_parameters.output_tools
+        )
         messages = [
             *fork.head(),
             *_with_reminder(request_context.messages, self._reminder),
@@ -244,6 +259,19 @@ class ForkRequest(AbstractCapability[None]):
             messages=messages,
             model_settings=snapshot.model_settings,
             model_request_parameters=parameters,
+        )
+
+    async def after_model_request(
+        self,
+        ctx: RunContext[None],
+        *,
+        request_context: ModelRequestContext,
+        response: ModelResponse,
+    ) -> ModelResponse:
+        return _answer_in_text(
+            response,
+            self._fork.snapshot.parameters.output_tools,
+            self._own_output_tools,
         )
 
 
@@ -473,6 +501,67 @@ def _reminded(part: object, reminder: str) -> object:
     ):
         return replace(part, content=f"{part.content} {reminder}")
     return part
+
+
+def _answer_in_text(
+    response: ModelResponse,
+    turn_output_tools: Sequence[ToolDefinition],
+    own_output_tools: frozenset[str],
+) -> ModelResponse:
+    """*response* with calls to the turn's output tool read as the text they carry.
+
+    Only a response made of such calls is rewritten: one that also calls a tool
+    the side agent holds is a step toward an answer, and stays as it is. The
+    text is the call's string arguments the tool's schema declares free-form,
+    in schema order, so a tone enum (`emotion`) is not mistaken for words. A
+    call carrying no text leaves the response alone, and the refusal that
+    follows names what the side agent may call.
+    """
+    turn_names = {tool.name: tool for tool in turn_output_tools}
+    calls = [part for part in response.parts if isinstance(part, ToolCallPart)]
+    if not _is_only_unheld_output_calls(calls, turn_names, own_output_tools):
+        return response
+    pieces = (_text_arguments(call, turn_names[call.tool_name]) for call in calls)
+    text = "\n\n".join(piece for piece in pieces if piece).strip()
+    if not text:
+        return response
+    CFG.LOGGER.info(
+        f"The fork called {calls[0].tool_name}, which it does not hold; "
+        f"its {len(text)} characters are read as the text reply."
+    )
+    kept = [part for part in response.parts if not isinstance(part, ToolCallPart)]
+    return replace(response, parts=[*kept, TextPart(content=text)])
+
+
+def _is_only_unheld_output_calls(
+    calls: Sequence[ToolCallPart],
+    turn_names: dict[str, ToolDefinition],
+    own_output_tools: frozenset[str],
+) -> bool:
+    """Whether *calls* is non-empty and every call is to an output tool the side
+    agent does not hold."""
+    return bool(calls) and all(
+        call.tool_name in turn_names and call.tool_name not in own_output_tools
+        for call in calls
+    )
+
+
+def _text_arguments(call: ToolCallPart, definition: ToolDefinition) -> str:
+    """The free-form string arguments of *call*, in the order its schema lists them."""
+    try:
+        arguments = call.args_as_dict()
+    except (ValueError, TypeError):
+        return ""
+    properties = definition.parameters_json_schema.get("properties", {})
+    return "\n\n".join(
+        value.strip()
+        for name, spec in properties.items()
+        if isinstance(spec, dict)
+        and spec.get("type") == "string"
+        and "enum" not in spec
+        and isinstance(value := arguments.get(name), str)
+        and value.strip()
+    )
 
 
 # What pydantic-ai itself answers an output tool with, so a fork reads the end of

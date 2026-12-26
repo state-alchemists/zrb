@@ -94,3 +94,47 @@ async def test_a_hook_on_another_model_refuses_the_fork(openai_endpoint):
     assert result.success is False
     assert "another-model" in (result.output or "")
     assert len(endpoint.bodies) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_judge_that_answers_through_the_turns_reply_tool_is_still_read(
+    openai_endpoint, tool_call_answer
+):
+    """A voice turn ends on `final_result`, so the judge repeats the call. It holds
+    only its read tools: the verdict in the call is kept, not refused until the
+    run fails and the turn goes unjudged."""
+    from zrb.llm.contracts.util.spoken_reply import SpokenReply
+
+    endpoint = openai_endpoint(
+        [
+            tool_call_answer("final_result", {"spoken": "Fixed.", "body": "a.txt"}),
+            tool_call_answer(
+                "final_result",
+                {"spoken": "", "body": "unfinished: the tests were never run."},
+            ),
+        ]
+    )
+    recorder = RecordRequest()
+    agent = create_agent(
+        model=endpoint.model(),
+        system_prompt="You are the turn's agent.",
+        tools=[Read],
+        output_type=SpokenReply,
+        yolo=True,
+        resolve_model=False,
+    )
+    await agent.run("Fix a.txt", capabilities=[recorder])
+
+    result = await run_llm_hook(
+        kind="agent",
+        model=endpoint.model(),
+        system_prompt="Judge the turn.",
+        user_prompt="The turn began with: Fix a.txt",
+        tools=[Read],
+        auto_approve=True,
+        fork=recorder.snapshot,
+    )
+
+    assert result.success is True
+    assert result.output == "unfinished: the tests were never run."
+    assert len(endpoint.bodies) == 2
