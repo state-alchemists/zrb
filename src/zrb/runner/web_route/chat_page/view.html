@@ -1,6 +1,6 @@
 {% extends "static/base.html" %}
 {% block extra_head %}
-<link rel="stylesheet" href="/static/katex/katex.min.css">
+<link rel="stylesheet" href="{{ static_url('katex/katex.min.css') }}">
 <style>
 {% include "chat_page/chat.css" %}
 </style>
@@ -74,11 +74,11 @@
      text. Loaded blocking (no async/defer) so they're guaranteed ready
      before chat.js runs -- these only fire from an SSE event handler, well
      after page load, but a race is a race. -->
-<script src="/static/marked.js"></script>
-<script src="/static/katex/katex.min.js"></script>
-<script src="/static/katex/auto-render.min.js"></script>
-<script src="/static/dompurify.min.js"></script>
-<script src="/static/mermaid.min.js"></script>
+<script src="{{ static_url('marked.js') }}"></script>
+<script src="{{ static_url('katex/katex.min.js') }}"></script>
+<script src="{{ static_url('katex/auto-render.min.js') }}"></script>
+<script src="{{ static_url('dompurify.min.js') }}"></script>
+<script src="{{ static_url('mermaid.min.js') }}"></script>
 <script>
 {% include "chat_page/chat.js" %}
 </script>
