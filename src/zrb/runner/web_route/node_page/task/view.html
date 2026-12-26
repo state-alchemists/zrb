@@ -84,9 +84,9 @@
 {% endblock %}
 {% block extra_scripts %}
 <script>const cfg = {{ json_cfg | safe }};</script>
-<script src="/static/session/common-util.js"></script>
-<script src="/static/session/past-session.js"></script>
-<script src="/static/session/current-session.js"></script>
-<script src="/static/session/event.js"></script>
-<script src="/static/mermaid.min.js" async onload="mermaid.initialize({ startOnLoad: false, theme: 'neutral' }); CURRENT_SESSION.showTaskGraph({});"></script>
+<script src="{{ static_url('session/common-util.js') }}"></script>
+<script src="{{ static_url('session/past-session.js') }}"></script>
+<script src="{{ static_url('session/current-session.js') }}"></script>
+<script src="{{ static_url('session/event.js') }}"></script>
+<script src="{{ static_url('mermaid.min.js') }}" async onload="mermaid.initialize({ startOnLoad: false, theme: 'neutral' }); CURRENT_SESSION.showTaskGraph({});"></script>
 {% endblock %}
