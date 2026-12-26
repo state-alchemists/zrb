@@ -91,56 +91,39 @@ async def run_shell_command(
     ] = "",
 ) -> str:
     """
-    Executes a non-interactive command in a shell. Returns truncated stdout/stderr.
+    Runs a non-interactive command in a shell and returns its output. Fill
+    ``purpose`` with why you are running it.
 
-    Say why you are calling it: fill ``purpose`` with the reason, in plain
-    words ("Getting the biggest file in the directory") — a user listening to
-    zrb hears that instead of "Running a command.".
+    Use it to RUN things: builds, tests, linters, git, package managers,
+    scripts. Use the file tools to look at or change files: Read (with
+    ``start_line``/``end_line``), Grep/Glob/LS to search and list, Edit/Write
+    to change, RM/MV to remove and move. ``cat``, ``find``, ``sed -i`` and
+    redirects into files are the wrong tool: the file tools check paths and
+    report errors a shell command skips. Filtering a command's own output is
+    fine (``git log | grep fix``). Call Shell, not Bash; pass
+    ``shell="bash"`` for bash.
 
-    Use this to RUN things — builds, tests, linters, git, package managers,
-    scripts. Not to touch files: Read/Write/Edit for contents (Read takes
-    ``start_line``/``end_line``, so no ``sed -n``), Grep/Glob/LS to search and
-    list, RM/MV to remove and move. ``cat``, ``find``, ``sed -i`` and shell
-    redirects on files are the wrong tool: the file tools carry diagnostics and
-    path validation a shell command bypasses, and Edit, Write and RM accept only
-    a file that Read or LS has shown. Filtering a command's own output is fine
-    (``git log | grep fix``, ``rg`` over a build log).
+    - Put commands that run in a known order in one call:
+      ``git fetch && git rebase origin/main`` (PowerShell 5 has no ``&&``,
+      use ``;``; for node/ruby/php write one small script). Put independent
+      checks in one call or in parallel calls. Never chain a step that needs
+      this one's output.
+    - stdin is closed: pass ``-y``, ``--yes`` or ``CI=true`` for prompts.
+    - Output is truncated (a success keeps its end, a failure its start and
+      end); the full output is saved to a temp file whose path is reported.
+      Prefer bounded commands: ``git diff --stat`` before ``git diff``,
+      ``head``/``wc -l`` before a raw dump.
+    - A pipeline exits with its last stage's status: ``pytest | tail``
+      returns 0 even when pytest fails. The result lists every stage's status,
+      but only for the command's last pipeline, so end the command with it.
 
-    Call Shell, not Bash; pass ``shell="bash"`` for bash.
-
-    Several commands already known to run in order belong in one call: ``&&``
-    in bash/zsh/sh and cmd, a ``;`` sequence in PowerShell 5 (which has no
-    ``&&``), one small script for node/ruby/php. Never chain a step that needs
-    this one's output; each extra call re-sends the conversation. Independent
-    read-only checks (``git status``, ``git log``, ``ls``) go in one call the
-    same way, or as several Shell calls in one response.
-
-    stdin is closed — pass ``-y``, ``--yes``, or ``CI=true`` for prompts.
-    Output is truncated: a successful command keeps its tail, a failed one
-    keeps its beginning and its end. Full output is saved to a temp file whose
-    path is reported — Grep/Read it.
-    A pipeline exits with its last stage's status, so ``pytest | tail`` reports 0
-    even when pytest failed; the result then lists that pipeline's stage
-    statuses. Only the command's last pipeline is checked: in ``pytest | tail;
-    echo done`` the failure is not reported, so end with the pipeline.
-
-    A command that outruns its ``timeout`` is not killed: it moves to the
-    background and the result carries a handle, so the work it already did is
-    not lost and no second copy has to be started. A delay moves the same way —
-    to wait for something, start it with ``background=True`` and call
-    ``MonitorProcess(wait=N)``, because a ``sleep`` past the timeout buys a
-    handle and waits for nothing.
-    While the Linux sandbox gives a command its own PID namespace, background
-    shells are refused, a timed-out command is killed instead, and its
-    namespace-local PIDs are not reported as background PIDs (they are not
-    host PIDs). Run it in the foreground, or set the OS shell sandbox to off
-    to use those features.
-
-    Prefer the bounded form: ``git diff --stat`` before ``git diff``,
-    ``--name-only`` before full contents, ``head``/``wc -l`` before a raw dump.
-    An unscoped command can emit hundreds of megabytes and be killed by its own
-    timeout. Prefer one call to several, too: ``git fetch && git rebase
-    origin/main`` costs one round where two calls cost two.
+    Long commands: a command that outruns ``timeout`` is not killed. It moves
+    to the background and you get a handle. To wait for slow work, start it
+    with ``background=True`` (or let it time out) and wait with
+    ``MonitorProcess(handle, wait=N)``. Never ``sleep`` or loop in the shell
+    to wait: it blocks you, and a sleep past the timeout only buys a handle.
+    Under the Linux PID-namespace sandbox, background shells are refused and
+    a timed-out command is killed instead.
     """
     cwd = _resolve_shell_cwd(cwd)
     record_named_temp_paths(command)

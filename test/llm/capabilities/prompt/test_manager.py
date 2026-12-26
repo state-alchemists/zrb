@@ -26,7 +26,7 @@ def test_profile_section_uses_the_active_profile(monkeypatch):
         include_sections=["profile"], skill_manager=None
     ).compose_prompt()(_ctx())
 
-    assert "batch independent investigation" in prompt
+    assert "batch independent checks in one response" in prompt
 
 
 def test_appended_prompts_and_middleware_remain_supported():

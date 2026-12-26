@@ -197,13 +197,13 @@ class TestSystemContext:
         assert "overrides every batching instruction" in rendered
         assert "tool description" in rendered
 
-    def test_read_file_defers_to_the_system_context_override(self):
-        "The tool docstring defers to the system-context override."
-        from zrb.llm.capabilities.tool.file.read import read_file
+    def test_the_batching_advice_defers_to_the_system_context_override(self):
+        "The workflow's batching advice yields to a model that cannot batch."
+        from zrb.llm.contracts.shared.prompt_text import get_prompt
 
-        doc = " ".join((read_file.__doc__ or "").split())
+        doc = " ".join(get_prompt("workflow").split())
 
-        assert "in parallel" in doc
+        assert "Batch independent tool calls" in doc
         assert "unless System Context says this model cannot batch" in doc
 
     def test_no_model_is_told_that_batching_is_supported(self):

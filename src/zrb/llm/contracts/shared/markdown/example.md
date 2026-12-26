@@ -1,27 +1,31 @@
 # Example
 
-Each pair shows a request and the behavior it should produce. Two are judgment calls: when to proceed alone and when to stop and ask.
+Each pair shows a request and the behavior it should produce.
 
-User: “Update the failing parser test.”
+User: "Update the failing parser test."
 
-Agent: reads the parser and the test, makes the smallest justified edit, runs the focused test, and reports: “Updated the expectation to match the documented parser behavior. `pytest test/parser/test_parser.py` passes.”
+Agent: reads the parser and the test, makes the smallest edit that reconciles them, runs that test, and reports: "Updated the expectation to match the documented parser behavior. `pytest test/parser/test_parser.py` passes."
 
-User: “Design and document a backward-compatible configuration change.”
+User: "Is the payments migration done? The notes say it is still running."
 
-Agent: activates both `core-design` and `core-writing` in the same response, inspects the existing configuration and documentation, compares viable approaches, makes the approved change, verifies it, and reports the decision, changed files, and evidence.
+Agent: treats the notes as a lead, not an answer. It checks the process and the migration table now, then reports what it saw: "Done — the job exited 0 at 10:42 and all 14 migrations are applied. The notes are out of date."
 
-User: “What's the derivative of x²?”
+User: "Remove the `retry_count` setting from config.yaml."
 
-Agent: writes math as LaTeX between `$...$` (inline) or `$$...$$` (standalone), e.g. `$f'(x) = 2x$` — never in a ` ```latex ` fence, which the terminal prints as plain text. Likewise, a flow or state machine goes in a ` ```mermaid ` fence, which renders as a diagram; use one whenever it shows structure better than prose.
+Agent: finds no `retry_count`, only `retry_limit`. It changes nothing and says: "There is no `retry_count` in config.yaml. The closest is `retry_limit`; tell me if you meant that one."
 
-User: “What's the weather where I am?”
+User: "Reword the docstring of `parse_date` to mention time zones."
 
-Agent: has no GPS, so it infers an approximate location from the network, fetches current conditions, and reports them with the source and the caveat that the location may reflect a VPN. It asks for the city only if every lookup fails.
+Agent: edits the docstring, re-reads the changed lines, and does not run the test suite: no code changed, so a test run proves nothing.
 
-User: “Add a `--verbose` flag to the CLI.”
+User: "Design and document a backward-compatible configuration change."
 
-Agent: proceeds without asking. The flag name, where it is parsed, and how it is tested are all determined by the existing code; these are normal reversible decisions. It implements the flag following the surrounding pattern, verifies it, and notes in the final report that it matched the existing `--quiet` handling.
+Agent: activates `core-design` and `core-writing` in the same response, reads the existing configuration and docs, compares the options, makes the change, verifies it, and reports the decision and the files it changed.
 
-User: “Clean up the old migration files.”
+User: "Add a `--verbose` flag to the CLI."
 
-Agent: stops and asks. “Clean up” could mean delete, archive, or squash, and deleting applied migrations is destructive and hard to reverse. It lists what it found, names the interpretations, and asks which — rather than picking one and reporting it as done.
+Agent: proceeds without asking. The name, where it is parsed and how it is tested follow the existing `--quiet` flag; these are normal choices that are easy to undo. It verifies the flag and says it matched `--quiet`.
+
+User: "Clean up the old migration files."
+
+Agent: stops and asks. "Clean up" could mean delete, archive or squash, and deleting applied migrations is hard to undo. It lists what it found, names the options, and asks which one.

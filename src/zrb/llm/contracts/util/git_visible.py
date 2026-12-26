@@ -7,7 +7,9 @@ repository refuses to track, makes one directory look like two repositories.
 
 A path survives only if git lists it: tracked, or untracked but not ignored.
 When the directory is not inside a checkout, or git cannot run, nothing is
-filtered — a missing git is not evidence that every file is ignored.
+filtered — a missing git is not evidence that every file is ignored. Nor is a
+directory that is itself ignored: git lists nothing under it, and an empty
+listing of a folder full of files reads as a folder with nothing in it.
 """
 
 import os
@@ -19,36 +21,21 @@ from zrb.config.config import CFG
 def git_visible_files(dir_path: str) -> set[str] | None:
     """Paths git would show under *dir_path*, relative to it.
 
-    ``None`` when this is not a checkout or git is unavailable, so the caller
-    keeps the unfiltered walk instead of hiding everything.
+    ``None`` when this is not a checkout, git is unavailable, or *dir_path* is
+    itself ignored, so the caller keeps the unfiltered walk instead of hiding
+    everything.
     """
-    try:
-        result = subprocess.run(
-            [
-                "git",
-                "-C",
-                dir_path,
-                # A model-chosen directory carries configuration zrb did not
-                # write, and both of these name a program git runs on its own:
-                # `core.fsmonitor` its monitor, a hooks path its hooks. Probe
-                # with them off; `-c` must precede the subcommand.
-                "-c",
-                "core.fsmonitor=false",
-                "-c",
-                "core.hooksPath=/dev/null",
-                "ls-files",
-                "--cached",
-                "--others",
-                "--exclude-standard",
-                "-z",
-            ],
-            capture_output=True,
-            timeout=CFG.LLM_GIT_CMD_TIMEOUT / 1000,
-        )
-    except (OSError, subprocess.SubprocessError):
+    result = _run_git(
+        dir_path, "ls-files", "--cached", "--others", "--exclude-standard", "-z"
+    )
+    if result is None or result.returncode != 0:
         return None
-    if result.returncode != 0:
-        return None
+    if not result.stdout:
+        # Nothing visible: an empty directory, or one `.gitignore` hides whole.
+        # Asked to look inside an ignored directory, show what is there.
+        ignored = _run_git(dir_path, "check-ignore", "-q", ".")
+        if ignored is not None and ignored.returncode == 0:
+            return None
     # `-z` gives each path raw and NUL-terminated. The line-oriented default
     # C-quotes anything unusual, so `café.py` would arrive as
     # `"caf\303\251.py"` and never match the name on disk.
@@ -64,6 +51,30 @@ def git_visible_files(dir_path: str) -> set[str] | None:
         for path in stdout.split("\x00")
         if path
     }
+
+
+def _run_git(dir_path: str, *args: str) -> subprocess.CompletedProcess | None:
+    try:
+        return subprocess.run(
+            [
+                "git",
+                "-C",
+                dir_path,
+                # A model-chosen directory carries configuration zrb did not
+                # write, and both of these name a program git runs on its own:
+                # `core.fsmonitor` its monitor, a hooks path its hooks. Probe
+                # with them off; `-c` must precede the subcommand.
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                *args,
+            ],
+            capture_output=True,
+            timeout=CFG.LLM_GIT_CMD_TIMEOUT / 1000,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 def without_gitignored(dir_path: str, paths: list[str]) -> list[str]:

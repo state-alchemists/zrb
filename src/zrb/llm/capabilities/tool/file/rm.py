@@ -25,19 +25,13 @@ def remove_file(
     ] = False,
     purpose: Purpose = "",
 ) -> str:
-    """
-    Removes a file or directory. Use it instead of Shell `rm`. Irreversible —
-    there is no trash; the bytes are gone.
+    """Deletes a file or directory. Use it instead of Shell ``rm``. It cannot be
+    undone: there is no trash.
 
-    Refused unless this session has Read the file, or LS/Glob'd its parent
-    directory (or, for `recursive=True`, LS/Glob'd the directory itself) —
-    see the `[SYSTEM SUGGESTION]` on refusal for the exact fix. That check only
-    confirms the path was *named* somewhere this session, not that it is the
-    *right* one among similarly-named candidates (e.g. a listing showing both
-    `config.json` and `config.old.json`) — verify it is the one you mean
-    before removing.
-    A temp-directory path that a Shell command of yours named (a redirect
-    target, a download, a saved output) counts as seen too.
+    Refused until this session has Read the file or listed its folder (for
+    ``recursive=True``, listed the directory itself); a temp path a Shell command
+    of yours named also counts. That check only proves you saw the path — make
+    sure it is the one you mean, not a similar name next to it.
     """
     abs_path = resolve_worktree_path(path)
     if not os.path.exists(abs_path):

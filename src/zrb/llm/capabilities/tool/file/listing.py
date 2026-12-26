@@ -70,18 +70,12 @@ def list_files(
     ] = False,
     purpose: Purpose = "",
 ) -> dict[str, object]:
-    """
-    Lists a directory tree, for orienting in an unfamiliar area of a project.
+    """Lists a directory tree, to get your bearings in an unfamiliar part of a
+    project.
 
-    When you already know the name or extension you want, Glob is narrower;
-    when you want what is *inside* the files, Grep. Listing a large tree to
-    locate one file you could have named is the expensive way to find it.
-
-    A git checkout hides what `.gitignore` excludes (generated coverage HTML,
-    build output), so the listing is the repository's real shape.
-
-    Listing several places? Put every call in one response, not one call per
-    round — unless System Context says this model cannot batch.
+    If you know the file name or extension, Glob is faster; to search inside
+    files, use Grep. In a git checkout, files `.gitignore` excludes are hidden.
+    List several places in one response.
     """
     abs_path = resolve_worktree_path(path)
     if not os.path.exists(abs_path):
@@ -120,21 +114,12 @@ def glob_files(
     ] = True,
     purpose: Purpose = "",
 ) -> dict[str, object]:
-    """
-    Finds files by name or extension, anywhere under a directory.
+    """Finds files by name or extension (e.g. ``**/*.py``) under a directory. It
+    matches paths, not contents: use Grep for contents.
 
-    This searches paths, not contents — use Grep to search what is inside the
-    files, and LS when you do not yet know what you are looking for.
-
-    The pattern is relative to `path`: an absolute one, or one that climbs out
-    with `..`, names files the sandbox never judged and is refused. A match that
-    resolves into a sandbox deny-read root anyway — a symlinked segment inside
-    the searched directory — is left out and counted in `warning`.
-
-    A git checkout hides what `.gitignore` excludes, matching LS.
-
-    Looking for several patterns? Put every call in one response, not one call
-    per round — unless System Context says this model cannot batch.
+    The pattern is relative to ``path``; an absolute pattern or one with ``..``
+    is refused. In a git checkout, files `.gitignore` excludes are hidden. Run
+    several patterns in one response.
     """
     abs_path = resolve_worktree_path(path)
     if not os.path.exists(abs_path):
