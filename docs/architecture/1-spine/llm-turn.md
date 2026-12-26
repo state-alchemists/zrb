@@ -37,7 +37,7 @@ One turn is several model calls, and each one can go wrong in a different way:
 
 2. **zrb owns the history.** History processors (summarization) run once, before the first model call of a turn, by zrb rather than by the framework. Between the rounds of one turn the history is carried forward untouched, so compaction can never drop the message holding an approved tool call. → [ADR-0041](../../adr/adr-0041.md), [ADR-0040](../../adr/adr-0040.md)
 
-3. **Each kind of failure gets its own one-shot fix.** A stream error is classified first: back off on 429, drop the oldest turn on prompt-too-long, correct a bad tool call once, fall back to text-only history last. A tool that already ran is committed to history before any retry, never resent. → [ADR-0039](../../adr/adr-0039.md)
+3. **Each kind of failure gets its own one-shot fix.** A stream error is classified first: back off on 429 or a tool call the provider could not parse, drop the oldest turn on prompt-too-long, correct a bad tool call once, fall back to text-only history last. A tool that already ran is committed to history before any retry, never resent. → [ADR-0039](../../adr/adr-0039.md)
 
 4. **Per-run facts are ambient and scoped.** The run binds the UI, policies, model and limiter as context variables for its whole life and resets them all when it returns. An explicit argument always beats the inherited value, which is how a sub-agent inherits from its parent without being handed everything. → [ADR-0004](../../adr/adr-0004.md)
 

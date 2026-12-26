@@ -186,7 +186,7 @@ task = LLMChatTask(
 | `ZRB_LLM_MAX_CONTEXT_RETRIES` | Maximum retries when the LLM returns a context-window error | `5` |
 | `ZRB_LLM_TOOL_MAX_RETRIES` | Maximum retries for individual tool calls, and for an answer that came back in the wrong shape | `3` |
 | `ZRB_LLM_MCP_MAX_RETRIES` | Maximum retries for a failing MCP tool call | `3` |
-| `ZRB_LLM_API_MAX_RETRIES` | Total retry attempts for transient provider errors (429, 5xx). `1` disables retrying. Works for all providers. | `3` |
+| `ZRB_LLM_API_MAX_RETRIES` | Total retry attempts for transient provider errors (429, 5xx, a tool call the provider could not parse; a broken tool schema reads the same, so it fails only once the retries run out). `1` disables retrying. Works for all providers. | `3` |
 | `ZRB_LLM_API_MAX_WAIT` | Maximum seconds to wait between retries. Honors the `Retry-After` response header when present. | `60` |
 | `ZRB_LLM_API_OUTAGE_WAIT` | Seconds a run keeps retrying while the provider cannot be reached at all: a DNS failure, a refused or reset connection, or a gateway 502 that says so. These retries back off up to `ZRB_LLM_API_MAX_WAIT` and do not spend `ZRB_LLM_API_MAX_RETRIES`, which suits a provider's bad moment rather than an outage. `0` leaves them to `ZRB_LLM_API_MAX_RETRIES`. | `300` |
 

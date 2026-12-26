@@ -88,6 +88,16 @@ _UNREACHABLE_PHRASES = (
     "dial tcp",
 )
 
+# A provider that could not parse the tool call the model generated. The request
+# was fine and the model is not at fault in a way it can learn from: the next
+# sample is usually well formed, so the same request is simply sent again.
+# Ollama's cloud and local wordings; the second form carries the raw call after it.
+_UNPARSABLE_TOOL_CALL_PHRASES = (
+    "tool call that could not be parsed",
+    "error parsing tool call",
+    "failed to parse tool call",
+)
+
 # Categories `classify_error_type` returns that no amount of retrying can fix:
 # the credentials, the model name, or the request itself is wrong.
 _PERMANENT_ERROR_TYPES = frozenset(
@@ -123,19 +133,23 @@ def get_body_message(e: Exception) -> str:
     ``{"message": ...}``, Anthropic nests it as ``{"error": {"message": ...}}``,
     and Bedrock capitalises both keys as ``{"Error": {"Message": ...}}``.
     """
+    messages = _get_body_messages(e)
+    return messages[0] if messages else str(e)
+
+
+def _get_body_messages(e: Exception) -> list[str]:
+    """Every non-empty message the body carries, top-level first."""
     body = getattr(e, "body", None)
-    if isinstance(body, dict):
-        messages = [body.get("message")]
-        error = body.get("error")
-        if isinstance(error, dict):
-            messages.append(error.get("message"))
-        bedrock_error = body.get("Error")
-        if isinstance(bedrock_error, dict):
-            messages.append(bedrock_error.get("Message"))
-        for message in messages:
-            if isinstance(message, str) and message:
-                return message
-    return str(e)
+    if not isinstance(body, dict):
+        return []
+    candidates = [body.get("message")]
+    error = body.get("error")
+    if isinstance(error, dict):
+        candidates.append(error.get("message"))
+    bedrock_error = body.get("Error")
+    if isinstance(bedrock_error, dict):
+        candidates.append(bedrock_error.get("Message"))
+    return [m for m in candidates if isinstance(m, str) and m]
 
 
 def brief_error_message(e: Exception) -> str:
@@ -171,6 +185,19 @@ def is_invalid_tool_call_error(e: Exception) -> bool:
         return False
     message = get_body_message(e)
     return any(pattern.search(message) for pattern in _INVALID_TOOL_PATTERNS)
+
+
+def is_unparsable_tool_call_error(e: Exception) -> bool:
+    """True when the provider could not parse a tool call the model generated.
+
+    It can arrive mid-stream with no status code, or as a 400 or a 500, so only
+    the wording decides. Not an invalid tool name (`is_invalid_tool_call_error`):
+    the model named a real tool, and the call came out malformed this time.
+    Every message in the body is read: a generic top-level "Bad Request" can
+    sit above the nested one that says what went wrong.
+    """
+    message = " ".join([*_get_body_messages(e), str(e)]).lower()
+    return any(phrase in message for phrase in _UNPARSABLE_TOOL_CALL_PHRASES)
 
 
 def is_missing_reasoning_content_error(e: Exception) -> bool:
@@ -229,6 +256,9 @@ def is_retryable_error(e: Exception) -> bool:
     """
     if _is_typed_model_error(e, "quota"):
         return False
+    if is_unparsable_tool_call_error(e):
+        # Resampling fixes it; read first, since it may come as a 400.
+        return True
     if _is_typed_model_error(
         e, "rate_limit", "unavailable", "overloaded", "server", "connection", "timeout"
     ):
@@ -278,7 +308,13 @@ def classify_error_type(e: Exception) -> str:
     no distinguishing code. The status and keyword branches below stay for errors
     that arrive untyped — a raw SDK exception, or a provider path that has not
     been classified yet.
+
+    A tool call the provider could not parse is `server_error` even when it
+    comes as a 400: the request was fine, the provider failed on what the model
+    generated, and the hook's token set has no closer word.
     """
+    if is_unparsable_tool_call_error(e):
+        return "server_error"
     typed = _classify_typed_model_error(e)
     if typed is not None:
         return typed
