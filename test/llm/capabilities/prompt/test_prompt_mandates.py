@@ -52,6 +52,52 @@ def test_workflow_says_how_to_explain_a_system():
     assert "The test is prediction" in prompt
 
 
+def test_principle_treats_handed_context_as_a_snapshot():
+    """A worktree list, a remembered blocker or a summary's state was true when
+    written. Reporting it as current without a check is the stale-snapshot
+    failure: two merged branches called "still open" from the context block."""
+    prompt = get_prompt("principle")
+    assert "is a snapshot from when it was written" in prompt
+    assert "confirm it with a tool in this turn" in prompt
+
+
+def test_principle_keeps_the_users_method_and_the_agents_word():
+    """Naming a tool, an agent to consult or a place to work is part of the request, and
+    "let me read it with the board tool" followed by curl is a broken promise.
+    Scope that reads two ways gets one question, and disagreement is said."""
+    prompt = get_prompt("principle")
+    assert "How the user says to do the work is part of the request" in prompt
+    assert "When you say what you will do next, do that" in prompt
+    assert "ask the one question that tells them apart" in prompt
+    assert "say so in one line instead of quietly doing it your way" in prompt
+
+
+def test_principle_ties_quoted_commands_to_this_turns_tool_calls():
+    prompt = get_prompt("principle")
+    assert "must come from a tool call in this turn" in prompt
+
+
+def test_workflow_answers_a_direct_question_first():
+    """A question asked mid-task was left behind while the agent pushed four
+    repos of housekeeping; the user had to ask again."""
+    prompt = get_prompt("workflow")
+    assert "A direct question from the user is answered first" in prompt
+
+
+def test_workflow_says_a_started_check_has_not_passed():
+    """Launching the gate or a CI poll and reporting done before reading it."""
+    prompt = get_prompt("workflow")
+    assert "A check you started is not a check that passed" in prompt
+    assert "never as done" in prompt
+
+
+def test_finish_nudge_does_not_excuse_an_unchecked_state_report():
+    """`not-mine` excused any answered question, so a question answered from a
+    stale snapshot was never judged."""
+    prompt = get_prompt("finish_nudge")
+    assert "which no tool call in the turn shows is `unfinished`" in prompt
+
+
 def test_example_models_a_multi_methodology_task():
     prompt = get_prompt("example")
     assert "core-design" in prompt
