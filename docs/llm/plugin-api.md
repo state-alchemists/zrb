@@ -242,7 +242,7 @@ For a plugin that gives zrb a voice, an ear or an eye.
 - **Each facade is pinned.** `test/plugin_api_snapshot.json` records every export's kind, signature, members, dataclass fields and enum members, and refuses to regenerate across a breaking change unless the major went up.
 - **The core never imports `zrb.plugin`.** It is a layer plugins sit on; zrb's own code keeps using its internal modules.
 
-Names a plugin needs that are not here yet are added in a minor release. Open an issue or a pull request that adds the name to the facade and the manifest `test/architecture/plugin_needs.json`, which lists what each known plugin imports.
+Names a plugin needs that are not here yet are added in a minor release. Open an issue or a pull request that adds the name to the facade, and regenerate `test/plugin_api_snapshot.json` with the minor bump.
 
 ## Keeping a plugin on the API
 
