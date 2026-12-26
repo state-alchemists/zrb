@@ -95,8 +95,8 @@ class HooksMixin:
             "Milliseconds the chat TUI waits, as it exits, for hooks still "
             "running — a Stop hook Ctrl+C fired, then SessionEnd and detached "
             "hooks sharing one budget — before cancelling them. An agent "
-            "hook gets no more, and a cancelled hook's grace to stop is part "
-            "of it: a memory review cut here stays queued."
+            "hook gets no more, and a cancelled hook's grace to stop (up to "
+            "0.5 s) comes out of it: a memory review cut here stays queued."
         ),
     )
 

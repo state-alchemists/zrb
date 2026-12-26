@@ -43,7 +43,8 @@ if TYPE_CHECKING:
 _FEATURE_CLOSE_SECONDS = 3.0
 
 # The part of the quit's hook budget kept for cancelled hooks to stop in: a
-# command hook's process tree is killed in its cancel handler.
+# command hook's process tree is killed in its cancel handler. Kept even when
+# SessionEnd spent the budget, so the quit can overrun it by this much at most.
 _CANCEL_GRACE_SECONDS = 0.5
 
 
@@ -151,15 +152,19 @@ async def _release_all(llm_chat_task: "LLMChatTask") -> None:
 async def _settle_hooks_at_quit(llm_chat_task: "LLMChatTask", seconds: float) -> None:
     """Settle the detached hooks within *seconds*, and say what that meant.
 
-    The whole settle fits the budget: a person is waiting on the prompt, and an
-    agent hook's own timeout (a memory review's is minutes) must not replace it.
-    The grace the cancelled stragglers get to stop is taken out of *seconds*,
-    not added after it. A memory review cut here keeps its turns queued on disk.
+    The settle fits the budget: a person is waiting on the prompt, and an agent
+    hook's own timeout (a memory review's is minutes) must not replace it. The
+    grace the cancelled stragglers get to stop is taken out of *seconds* while
+    any is left, and never dropped to nothing: a cancel handler (a command
+    hook's process-tree kill) runs only when the loop turns, and a grace of 0
+    returns before it does. The wait ends as soon as the cancels finish, in
+    milliseconds, so the grace is a ceiling, not a cost. A memory review cut
+    here keeps its turns queued on disk.
     A one-shot `zrb llm chat` settles through `settle_background_hooks` instead,
     uncapped, because nobody is waiting there.
     """
-    grace = min(_CANCEL_GRACE_SECONDS, seconds)
-    drain = seconds - grace
+    grace = _CANCEL_GRACE_SECONDS
+    drain = max(0.0, seconds - grace)
     abandoned = await settle_background_hooks(
         llm_chat_task,
         drain_seconds=drain,
