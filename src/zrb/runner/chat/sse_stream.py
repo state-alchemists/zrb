@@ -87,10 +87,9 @@ class SSEStreamResponse(StreamingResponse):
 
 
 def _format_event(item) -> str:
+    event = {"type": "text", "text": item}
     if isinstance(item, dict):
-        text = item.get("text", "")
-        kind = item.get("kind", "text")
-    else:
-        text = item
-        kind = "text"
-    return f"data: {json.dumps({'type': kind, 'text': text}, ensure_ascii=False)}\n\n"
+        event = {"type": item.get("kind", "text"), "text": item.get("text", "")}
+        if "detail" in item:
+            event["detail"] = item["detail"]
+    return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"

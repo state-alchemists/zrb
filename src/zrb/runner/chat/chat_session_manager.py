@@ -242,12 +242,20 @@ class ChatSessionManager:
         session_name = session.session_name if session else session_id
         return list_messages(self._history_manager, session_name)
 
-    async def broadcast(self, session_id: str, text: str, kind: str = "text") -> bool:
+    async def broadcast(
+        self,
+        session_id: str,
+        text: str,
+        kind: str = "text",
+        detail: str | None = None,
+    ) -> bool:
         session = self._sessions.get(session_id)
         if session is None:
             return False
         session.touch()
         chunk: StreamChunk = {"text": text, "kind": kind}
+        if detail is not None:
+            chunk["detail"] = detail
         if session.output_queue.full():
             # Nobody is reading fast enough (or at all): keep the newest output.
             session.output_queue.get_nowait()

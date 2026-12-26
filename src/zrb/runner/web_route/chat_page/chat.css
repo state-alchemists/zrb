@@ -284,6 +284,38 @@
     opacity: 0.82;
 }
 
+/* A tool row with a full form: click (or Enter) expands it, like the CLI's
+   Ctrl+O. A long expansion scrolls inside the row. */
+.message.tool-call.expandable {
+    cursor: pointer;
+    text-align: left;
+}
+
+.message.tool-call.expandable:hover,
+.message.tool-call.expandable:focus-visible {
+    opacity: 1;
+    outline: none;
+    border-left-color: var(--pico-primary);
+}
+
+.message.tool-call.expandable::after {
+    content: "▸ expand";
+    display: block;
+    margin-top: 0.2rem;
+    font-size: 0.7rem;
+    opacity: 0.6;
+}
+
+.message.tool-call.expandable[aria-expanded="true"] {
+    opacity: 1;
+    max-height: 28rem;
+    overflow: auto;
+}
+
+.message.tool-call.expandable[aria-expanded="true"]::after {
+    content: "▾ collapse";
+}
+
 /* Live context auto-appended to a user turn — de-emphasised runtime
    metadata (time, git, todos...), not something the user typed */
 .message.live-context {
@@ -336,10 +368,86 @@
     line-height: 1.55;
 }
 
-/* Rendered markdown ends on a block (p, ul, pre) whose bottom margin would
-   pad the bubble unevenly. */
-.message-content > :last-child {
+/* Rendered markdown: marked's output is HTML, and the newlines between its
+   tags would each draw a blank line under pre-wrap. Spacing comes from the
+   blocks instead, kept tight so a reply reads as one message, not a page. */
+.message-content.markdown {
+    white-space: normal;
+}
+
+.message-content.markdown > :first-child {
+    margin-top: 0;
+}
+
+.message-content.markdown > :last-child {
     margin-bottom: 0;
+}
+
+.message-content.markdown :is(p, ul, ol, pre, table, blockquote, hr) {
+    margin: 0 0 0.6rem;
+}
+
+.message-content.markdown :is(ul, ol) {
+    padding-left: 1.25rem;
+}
+
+.message-content.markdown li {
+    margin-bottom: 0.15rem;
+}
+
+.message-content.markdown li > :is(ul, ol) {
+    margin: 0.15rem 0 0;
+}
+
+.message-content.markdown :is(h1, h2, h3, h4, h5, h6) {
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin: 0.8rem 0 0.4rem;
+}
+
+.message-content.markdown blockquote {
+    padding: 0 0 0 0.75rem;
+    border-left: 3px solid var(--pico-muted-border-color, var(--pico-border-color));
+    color: var(--pico-muted-color);
+}
+
+.message-content.markdown hr {
+    border: none;
+    border-top: 1px solid var(--pico-muted-border-color, var(--pico-border-color));
+}
+
+.message-content.markdown code {
+    font-size: 0.82em;
+    padding: 0.1em 0.3em;
+}
+
+/* Code never wraps: a wrapped command reads as two commands. */
+.message-content.markdown pre {
+    padding: 0.6rem 0.8rem;
+    border-radius: 0.4rem;
+    overflow-x: auto;
+    line-height: 1.45;
+}
+
+.message-content.markdown pre code {
+    padding: 0;
+    font-size: 0.8rem;
+    white-space: pre;
+}
+
+.message-content.markdown table {
+    display: block;
+    overflow-x: auto;
+    max-width: 100%;
+    font-size: 0.85rem;
+}
+
+.message-content.markdown :is(th, td) {
+    padding: 0.3rem 0.6rem;
+}
+
+.message-content.markdown img {
+    max-width: 100%;
 }
 
 /* Rendered math/diagrams (finalizeAssistantBubble / loadMessages in chat.js)

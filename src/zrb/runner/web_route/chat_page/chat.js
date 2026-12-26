@@ -56,8 +56,38 @@ function renderMathAndDiagrams(rootEl) {
     }
 }
 
+// A tool call or return: its short line, and when the server sent one, the
+// full form it expands to on click or Enter -- the CLI's Ctrl+O.
+function createToolRow(text, detail) {
+    const row = document.createElement('div');
+    row.className = 'message tool-call';
+    const content = document.createElement('div');
+    content.className = 'message-content';
+    content.textContent = text;
+    row.appendChild(content);
+    if (detail) {
+        row.classList.add('expandable');
+        row.tabIndex = 0;
+        // No role="button": Pico would style the row as a button.
+        row.setAttribute('aria-expanded', 'false');
+        row.title = 'Click to expand';
+        row.dataset.collapsed = text;
+        row.dataset.detail = detail;
+    }
+    return row;
+}
+
+function toggleToolRow(row) {
+    const isExpanded = row.getAttribute('aria-expanded') === 'true';
+    row.setAttribute('aria-expanded', String(!isExpanded));
+    row.title = isExpanded ? 'Click to expand' : 'Click to collapse';
+    row.querySelector('.message-content').textContent =
+        isExpanded ? row.dataset.collapsed : row.dataset.detail;
+}
+
 function finalizeAssistantBubble(contentEl, rawMarkdown) {
     contentEl.innerHTML = renderAssistantMarkdown(rawMarkdown);
+    contentEl.classList.add('markdown');
     renderMathAndDiagrams(contentEl);
 }
 
@@ -186,20 +216,41 @@ async function loadMessages() {
     const data = await response.json();
     
     const messagesDiv = document.getElementById('messages');
-    messagesDiv.innerHTML = data.messages.map(msg => {
-        const role = msg.role === 'user' ? 'user' : 'assistant';
-        const content = role === 'assistant'
+    // A row per stored part, the way the CLI replays a session: what the user
+    // typed, the answer, the thinking and each tool call and return. The
+    // classes are the ones the live stream gives the same rows.
+    const rowClasses = {
+        user: 'user',
+        assistant: 'assistant',
+        thinking: 'assistant thinking',
+        tool_call: 'tool-call',
+    };
+    messagesDiv.replaceChildren();
+    for (const msg of data.messages) {
+        const rowClass = rowClasses[msg.role] || 'assistant';
+        if (rowClass === 'tool-call') {
+            messagesDiv.appendChild(createToolRow(msg.content || '', msg.detail));
+            continue;
+        }
+        const isMarkdown = rowClass === 'assistant';
+        const content = isMarkdown
             ? renderAssistantMarkdown(msg.content || '')
             : escapeHtml(msg.content || '');
-        let html = `<div class="message ${role}"><div class="message-content">${content}</div></div>`;
+        const contentClass = isMarkdown ? 'message-content markdown' : 'message-content';
+        messagesDiv.insertAdjacentHTML(
+            'beforeend',
+            `<div class="message ${rowClass}"><div class="${contentClass}">${content}</div></div>`
+        );
         if (msg.live_context) {
             // Runtime state (time, git, todos...) auto-appended to the turn --
             // not something the user typed, so it renders as separate, faint
             // metadata rather than inside the user's own bubble.
-            html += `<div class="message live-context"><div class="message-content">${escapeHtml(msg.live_context)}</div></div>`;
+            messagesDiv.insertAdjacentHTML(
+                'beforeend',
+                `<div class="message live-context"><div class="message-content">${escapeHtml(msg.live_context)}</div></div>`
+            );
         }
-        return html;
-    }).join('');
+    }
     renderMathAndDiagrams(messagesDiv);
 
     messagesDiv.scrollTop = messagesDiv.scrollHeight;
@@ -267,13 +318,7 @@ function connectSSE() {
 
             } else if (kind === 'tool_call') {
                 // Persistent tool call row (not ephemeral)
-                const row = document.createElement('div');
-                row.className = 'message tool-call';
-                const content = document.createElement('div');
-                content.className = 'message-content';
-                content.textContent = data.text;
-                row.appendChild(content);
-                messagesDiv.appendChild(row);
+                messagesDiv.appendChild(createToolRow(data.text, data.detail));
 
             } else if (kind === 'usage') {
                 if (streamingBubble) {
@@ -581,6 +626,19 @@ function pollApproval() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    const messagesDiv = document.getElementById('messages');
+    messagesDiv.addEventListener('click', (event) => {
+        const row = event.target.closest('.message.tool-call.expandable');
+        // A drag that selects text is a copy, not a toggle.
+        if (row && !window.getSelection().toString()) toggleToolRow(row);
+    });
+    messagesDiv.addEventListener('keydown', (event) => {
+        const row = event.target.closest('.message.tool-call.expandable');
+        if (row && (event.key === 'Enter' || event.key === ' ')) {
+            event.preventDefault();
+            toggleToolRow(row);
+        }
+    });
     document.getElementById('new-session-btn').addEventListener('click', createNewSession);
     document.getElementById('back-to-sessions').addEventListener('click', backToSessions);
     document.getElementById('delete-session-btn').addEventListener('click', deleteSession);

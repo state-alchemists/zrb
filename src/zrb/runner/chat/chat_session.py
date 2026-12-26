@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from zrb.llm.contracts.shared.input_source import InputProvenance
 
@@ -41,6 +41,8 @@ class StreamChunk(TypedDict):
 
     text: str
     kind: str
+    # A tool row's full form, shown when the row is expanded (the CLI's Ctrl+O).
+    detail: NotRequired[str]
 
 
 class SessionListing(TypedDict):
@@ -61,6 +63,8 @@ class MessageListing(TypedDict):
     role: str
     content: str
     live_context: str | None
+    # A tool row's full form, shown when the row is expanded; None for others.
+    detail: str | None
     # Whatever a live message carries; a message replayed from history has none.
     timestamp: object
 

@@ -7,6 +7,12 @@ disk and in the history manager.
 import os
 
 from zrb.llm.capabilities.history_manager.file_history_manager import FileHistoryManager
+from zrb.llm.contracts.util.history_formatter import (
+    format_args,
+    outcome_icon,
+    render_user_prompt_content,
+    truncate,
+)
 from zrb.llm.contracts.util.live_context_block import split_live_context
 from zrb.llm.contracts.util.spoken import shown_text
 from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME, render_output_call
@@ -14,6 +20,7 @@ from zrb.llm.contracts.util.subagent_session_naming import (
     parse_delegated_session,
     subagent_history_directories,
 )
+from zrb.llm.contracts.util.synthetic_part import is_synthetic_user_part
 from zrb.runner.chat.chat_session import ChatSession, MessageListing, SessionListing
 
 
@@ -71,12 +78,33 @@ def list_sessions(
 def list_messages(
     history_manager: FileHistoryManager, session_name: str
 ) -> list[MessageListing]:
-    """The transcript of *session_name*, minus messages with nothing to show."""
+    """The transcript of *session_name*, row by row the way the CLI replays it.
+
+    A stored message is a request or a response, and each holds parts of
+    several kinds: a request carries what the user typed beside the tool
+    returns of the last turn. Each part is its own row, so a tool's output
+    never reads as something the user said.
+    """
     result: list[MessageListing] = []
+    announced_synthetic = False
     for msg in history_manager.load(session_name):
-        listing = _create_message_listing(msg)
-        if listing is not None:
-            result.append(listing)
+        parts = list(getattr(msg, "parts", None) or [])
+        if getattr(msg, "kind", None) == "request":
+            kept = [part for part in parts if not is_synthetic_user_part(part, msg)]
+            if len(kept) != len(parts) and not announced_synthetic:
+                result.append(
+                    _create_listing(
+                        "thinking",
+                        "🧠 Earlier turns were summarized to fit the window.",
+                        msg,
+                    )
+                )
+                announced_synthetic = True
+            parts = kept
+        for part in parts:
+            listing = _create_part_listing(part, msg)
+            if listing is not None:
+                result.append(listing)
     return result
 
 
@@ -127,51 +155,82 @@ def _create_unsaved_listing(session: ChatSession) -> SessionListing:
     }
 
 
-def _create_message_listing(msg: object) -> MessageListing | None:
-    if hasattr(msg, "kind"):
-        role = "user" if getattr(msg, "kind") == "request" else "assistant"
-    else:
-        role = "unknown"
-    content = _get_shown_content(msg)
-    if content is None:
+def _create_part_listing(part: object, msg: object) -> MessageListing | None:
+    """One stored part as a transcript row; None when it has nothing to show."""
+    part_kind = getattr(part, "part_kind", None)
+    if getattr(part, "tool_name", None) == OUTPUT_TOOL_NAME:
+        # A voice answer is the call's arguments; the return beside it only
+        # says the call was processed. A call naming no reply field is no
+        # answer, and a transcript has nothing to show for it.
+        if part_kind != "tool-call":
+            return None
+        answer = render_output_call(getattr(part, "args", None))
+        return None if not answer else _create_listing("assistant", answer, msg)
+    if part_kind == "system-prompt":
         return None
-    live_context = None
-    if role == "user":
-        content, live_context = split_live_context(content)
-    else:
-        # History keeps the `<spoken>` markers, because speech reads the same
-        # text at stop; a transcript is a screen and shows none.
-        content = shown_text(content)
+    if part_kind in _TOOL_PART_KINDS:
+        listing = _create_listing("tool_call", _get_tool_row_text(part), msg)
+        detail = _get_tool_row_text(part, full=True)
+        listing["detail"] = detail if detail != listing["content"] else None
+        return listing
+    if part_kind == "thinking":
+        content = str(getattr(part, "content", "") or "").strip()
+        return _create_listing("thinking", content, msg) if content else None
+    if not hasattr(part, "content"):
+        return None
+    if getattr(msg, "kind", None) == "request":
+        return _create_user_listing(part, msg)
+    # History keeps the `<spoken>` markers, because speech reads the same
+    # text at stop; a transcript is a screen and shows none.
+    content = shown_text(str(getattr(part, "content")))
+    # Nothing to show: an empty answer leaves no blank row behind it.
+    return _create_listing("assistant", content, msg) if content else None
+
+
+# `retry-prompt` is the deprecated part, kept so history written before
+# pydantic-ai 2.60 still replays.
+_TOOL_PART_KINDS = ("tool-call", "tool-return", "retry-prompt", "retry-feedback")
+
+
+def _get_tool_row_text(part: object, full: bool = False) -> str:
+    """A tool call, return or retry, worded as the CLI's replay words it.
+
+    *full* is the row expanded, as Ctrl+O shows it: every argument and the
+    whole return instead of their first lines.
+    """
+    part_kind = getattr(part, "part_kind", None)
+    tool_name = getattr(part, "tool_name", None)
+    tool_call_id = getattr(part, "tool_call_id", None) or "?"
+    content = str(getattr(part, "content", "") or "")
+    if part_kind == "tool-call":
+        args = format_args(getattr(part, "args", None), full=full)
+        return f"🧰 {tool_call_id} | {tool_name} {args}"
+    if part_kind == "tool-return":
+        icon = outcome_icon(getattr(part, "outcome", "success"))
+        body = content if full else truncate(content, 200)
+        shown = body.split("\n") if full else body.split("\n")[:3]
+        lines = [f"    {line}" for line in shown if body.strip()]
+        return "\n".join([f"🔠 {tool_call_id} | {tool_name} {icon}"] + lines)
+    return f"🔄 Retry: {content if full else truncate(content, 200)}"
+
+
+def _create_user_listing(part: object, msg: object) -> MessageListing | None:
+    # Multimodal content is a list of text and attachment items; `str()` on it
+    # would paste the attachment's bytes into the transcript.
+    text = render_user_prompt_content(getattr(part, "content", ""))
+    content, live_context = split_live_context(text)
     if not content and not live_context:
-        # Nothing to show: an empty answer leaves no blank row behind it.
         return None
+    listing = _create_listing("user", content, msg)
+    listing["live_context"] = live_context
+    return listing
+
+
+def _create_listing(role: str, content: str, msg: object) -> MessageListing:
     return {
         "role": role,
         "content": content,
-        "live_context": live_context,
+        "live_context": None,
+        "detail": None,
         "timestamp": getattr(msg, "timestamp", None),
     }
-
-
-def _get_shown_content(msg: object) -> str | None:
-    """A stored message's transcript text; None when it has nothing to show."""
-    parts = getattr(msg, "parts", None)
-    if not parts:
-        return ""
-    content = ""
-    shown = False
-    for part in parts:
-        if getattr(part, "tool_name", None) == OUTPUT_TOOL_NAME:
-            # A voice answer is the call's arguments; the return beside it only
-            # says the call was processed. A call naming no reply field is no
-            # answer, and a transcript has nothing to show for it.
-            if getattr(part, "part_kind", None) == "tool-call":
-                answer = render_output_call(getattr(part, "args", None))
-                if answer is not None:
-                    content += answer
-                    shown = True
-            continue
-        if hasattr(part, "content"):
-            content += str(getattr(part, "content"))
-            shown = True
-    return content if shown else None

@@ -84,6 +84,19 @@ async def test_get_messages(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_get_messages_passes_a_tool_rows_full_form(client: AsyncClient):
+    """The page expands a tool row to its full form, so the API must send it."""
+    _mock_sm.get_messages.return_value = [
+        {"role": "tool_call", "content": "short", "detail": "long"},
+        {"role": "user", "content": "hi", "detail": None},
+    ]
+    response = await client.get("/api/v1/chat/sessions/test/messages")
+    tool_row, user_row = response.json()["messages"]
+    assert tool_row["detail"] == "long"
+    assert "detail" not in user_row
+
+
+@pytest.mark.asyncio
 async def test_post_message_creates_session(client: AsyncClient):
     _mock_sm.get_session.return_value = None
     mock_session = MagicMock(chat_ui=None)
