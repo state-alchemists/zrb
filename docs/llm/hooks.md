@@ -388,7 +388,7 @@ A small sub-agent reads completed turns and writes what is durable: a fact, a co
 
 #### Batching the reviewer
 
-Waiting turns are kept on disk, one file per conversation under the memory store (`.state/pending/`, which git ignores, so a queue write is never a commit). A turn leaves the wait by one of five doors, and these are all of them:
+Waiting turns are kept on disk, one file per conversation under the memory store (`.state/pending/`, which git ignores, so a queue write is never a commit). A turn leaves the wait by one of six doors, and these are all of them:
 
 | Door | When |
 |------|------|
@@ -397,6 +397,7 @@ Waiting turns are kept on disk, one file per conversation under the memory store
 | A compaction | `PostCompact` with `compacted: true`. The waiting turns hold their own messages, so a compaction could not lose them; they are reviewed now rather than after a quiet that may not come |
 | A quiet spell | The `Idle` event, `ZRB_LLM_IDLE_COMPACTION_DELAY_MINUTES` after the last turn |
 | Quitting | `SessionEnd`, best effort within `ZRB_HOOKS_EXIT_TIMEOUT`: what the quit cannot finish stays queued, and the terminal says so. A second Ctrl+C leaves at once: background shells and sub-agents are already stopped by then, and only the hook drain and the hook worker threads are cut, which the process exit takes with it |
+| The next session | An interactive chat, as it starts and before its first prompt, reviews every queue a conversation that has ended left, oldest first, for up to `ZRB_LLM_MEMORY_REVIEW_REPLAY_SECONDS` (60). A queue whose conversation is still running in another process is left to it. Each is reviewed under the name it was recorded with, given in the reviewer's note, and dated by its turns: a turn that ended at 23:58 is written under that day however late the replay runs. What the budget does not reach stays queued for the next start |
 
 The web chat reaches the last two doors too, per conversation (below).
 

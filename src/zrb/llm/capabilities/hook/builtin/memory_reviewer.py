@@ -19,7 +19,9 @@ nothing, and neither is an error.
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import TYPE_CHECKING
+from weakref import WeakKeyDictionary
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.builtin.memory_review_batch import (
@@ -29,7 +31,7 @@ from zrb.llm.capabilities.hook.builtin.memory_review_batch import (
 )
 from zrb.llm.capabilities.hook.builtin.memory_reviewer_note import create_reviewer_note
 from zrb.llm.capabilities.hook.builtin.registration import register_callable_hook
-from zrb.llm.capabilities.hook.contracts.interface import HookResult
+from zrb.llm.capabilities.hook.contracts.interface import HookContext, HookResult
 from zrb.llm.capabilities.hook.contracts.schema import (
     AgentHookConfig,
     HookConfig,
@@ -49,7 +51,9 @@ from zrb.llm.contracts.shared.prompt_text import get_prompt
 from zrb.llm.contracts.util.spoken import split_spoken
 
 if TYPE_CHECKING:
-    from zrb.llm.capabilities.hook.contracts.interface import HookCallable, HookContext
+    from collections.abc import Callable
+
+    from zrb.llm.capabilities.hook.contracts.interface import HookCallable
     from zrb.llm.capabilities.hook.manager import HookManager
 
 _NAME = "memory-reviewer"
@@ -79,6 +83,10 @@ _LOG_LINE_MAX_CHARS = 140
 # place where the assistant's own output can become a persistent payload; the
 # event stays, the words do not.
 WITHHELD_LOG_TEXT = "a reply was kept out of the log: its text reads as an instruction"
+
+# The batching reviewer each manager registered, for the session-start replay.
+# Weak, so a manager that is gone takes its batch with it.
+_review_batches: "WeakKeyDictionary[HookManager, ReviewBatch]" = WeakKeyDictionary()
 
 
 def create_memory_reviewer_hook_config() -> HookConfig:
@@ -164,6 +172,7 @@ def register_memory_reviewer_hook(manager: "HookManager") -> None:
         if registered is None:
             return
         batch = ReviewBatch(registered)
+        _review_batches[manager] = batch
         if CFG.LLM_MEMORY_REVIEWER_BATCH_TURNS > 1:
             manager.remove_hook(registered)
             manager.add_hook(batch.collect_turn, config.events, config)
@@ -173,6 +182,27 @@ def register_memory_reviewer_hook(manager: "HookManager") -> None:
         register_callable_hook(
             manager, create_review_flush_hook_config(), lambda: batch.flush_pending
         )
+
+
+async def replay_memory_reviews(
+    manager: "HookManager", on_start: "Callable[[int], None] | None" = None
+) -> int:
+    """Review the turns earlier conversations left queued; how many were read.
+
+    The interactive session calls this before its first turn, so the memory
+    block that turn reads already holds yesterday's claim, and a week note is
+    not written from a week still missing a day. *manager* is the session's own:
+    its reviewer is the one registered with this session's model and settings.
+    A manager without a reviewer (memory or the reviewer off) has nothing to
+    replay; a batch of one still replays what a larger batch left.
+    """
+    batch = _review_batches.get(manager)
+    if batch is None:
+        return 0
+    context = HookContext(event=HookEvent.STOP, event_data={}, cwd=os.getcwd())
+    return await batch.replay_pending(
+        context, CFG.LLM_MEMORY_REVIEW_REPLAY_SECONDS, on_start
+    )
 
 
 def create_interrupt_log_hook_config() -> HookConfig:

@@ -47,10 +47,29 @@ def create_reviewer_note(context: "HookContext") -> str:
     """What the reviewer is told beyond the transcript: the day, then the loops.
 
     Two subjects in one note because the hook carries one note: the day this turn
-    belongs to, and the debts a turn can close.
+    belongs to, and the debts a turn can close. A replayed batch adds a third
+    first: which conversation the turns came from.
     """
-    parts = (_day_note(context), _open_loops_note())
+    parts = (_conversation_note(context), _day_note(context), _open_loops_note())
     return "\n\n".join(part for part in parts if part)
+
+
+def _conversation_note(context: "HookContext") -> str:
+    """Where replayed turns came from: an earlier conversation, by its own name.
+
+    A replay reviews a quit conversation's turns at the start of a later session,
+    under that session's ambient state. Naming the source here is how the
+    reviewer attributes them without the replay pretending to be that session.
+    """
+    data = context.event_data if isinstance(context.event_data, dict) else {}
+    name = data.get("conversation_name")
+    if not isinstance(name, str) or not name:
+        return ""
+    return (
+        f"These turns come from the conversation `{name}`, which has ended; they "
+        "are reviewed at the start of a later session. Date what you write by "
+        "the day below, which is when the turns ran."
+    )
 
 
 def _day_note(context: "HookContext") -> str:
@@ -107,6 +126,8 @@ def _open_loops_note() -> str:
         reverse=True,
     )
     named = _select_loops_to_name(loops)
+    # The turn's day inside a review (`store.as_of`): a loop's age is counted
+    # to when the turns ran, not to when a replay reads them.
     today = store.today()
     lines = [line for line in (render.core_line(fact, today) for fact in named) if line]
     if not lines:

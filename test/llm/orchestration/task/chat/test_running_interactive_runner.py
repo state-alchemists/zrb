@@ -29,3 +29,43 @@ async def test_an_interactive_run_with_no_runner_says_so(monkeypatch):
             initial_yolo=False,
             initial_attachments=[],
         )
+
+
+@pytest.mark.asyncio
+async def test_the_memory_replay_runs_before_the_session_presents_itself(
+    monkeypatch,
+):
+    """The first prompt's memory block must already hold what the replay wrote."""
+    from zrb.llm.orchestration.task.chat import running
+
+    order: list[str] = []
+
+    async def replay(manager, on_start=None):
+        order.append("replay")
+        on_start(2)
+        return 2
+
+    async def runner(*args, **kwargs):
+        order.append("session")
+        return "done"
+
+    monkeypatch.setattr(running, "replay_memory_reviews", replay)
+    monkeypatch.setattr(session_presentation, "_runner", runner)
+    task = _ChatTask()
+    task.active_hook_manager = MagicMock()  # type: ignore[attr-defined]
+    ctx = MagicMock()
+
+    result = await ChatRunning(task).run_interactive_session(  # type: ignore[arg-type]
+        ctx=ctx,
+        llm_task_core=MagicMock(),
+        history_manager=MagicMock(),
+        ui_commands={},
+        initial_message=None,
+        initial_conversation_name="sess1",
+        initial_yolo=False,
+        initial_attachments=[],
+    )
+
+    assert result == "done"
+    assert order == ["replay", "session"]
+    assert "Reviewing 2 turn(s)" in ctx.print.call_args.args[0]

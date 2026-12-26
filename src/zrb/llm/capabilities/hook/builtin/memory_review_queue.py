@@ -72,6 +72,17 @@ class PendingQueue:
     # The conversation's display name, for a review that runs outside it.
     name: str = ""
     turns: list[PendingTurn] = field(default_factory=list)
+    # The process that last queued a turn here: the conversation's own.
+    owner: str | None = None
+
+    @property
+    def is_owned_elsewhere(self) -> bool:
+        """Whether another running process is this conversation's, and may review it."""
+        return self.owner != _process_claim() and _is_claim_live(self.owner)
+
+    def take_ownership(self) -> None:
+        """Name this process as the conversation's: it queues turns here now."""
+        self.owner = _process_claim()
 
     def list_waiting(self) -> list[PendingTurn]:
         """The turns no running review holds, oldest first."""
@@ -139,6 +150,32 @@ def open_queue(key: str, name: str = "") -> Iterator[PendingQueue]:
         _write_queue(queue)
 
 
+def list_pending_keys() -> list[str]:
+    """The key of every queue in the store, whichever conversation wrote it.
+
+    The store is shared by every project and every process on the machine, so
+    a caller that reads these must not take them for its own: a queue's file
+    records the key it belongs to and the name it was written under.
+    """
+    try:
+        names = sorted(os.listdir(paths.pending_dir()))
+    except OSError:
+        return []
+    keys: list[str] = []
+    for name in names:
+        if not name.endswith(".json"):
+            continue
+        text = store.read_document_strict(os.path.join(paths.pending_dir(), name))
+        try:
+            payload = json.loads(text) if text is not None else None
+        except ValueError:
+            continue
+        key = payload.get("key") if isinstance(payload, dict) else None
+        if isinstance(key, str) and key and paths.pending_path(key).endswith(name):
+            keys.append(key)
+    return keys
+
+
 def _read_queue(key: str) -> PendingQueue:
     path = paths.pending_path(key)
     if not os.path.exists(path):
@@ -161,7 +198,10 @@ def _read_queue(key: str) -> PendingQueue:
     ]
     name = payload.get("name")
     return PendingQueue(
-        key=key, name=name if isinstance(name, str) else "", turns=turns
+        key=key,
+        name=name if isinstance(name, str) else "",
+        turns=turns,
+        owner=_text_or_none(payload.get("owner")),
     )
 
 
@@ -199,6 +239,7 @@ def _write_queue(queue: PendingQueue) -> None:
     payload = {
         "key": queue.key,
         "name": queue.name,
+        "owner": queue.owner,
         "turns": [_dump_turn(turn) for turn in queue.turns],
     }
     store.write_document(path, json.dumps(payload))
