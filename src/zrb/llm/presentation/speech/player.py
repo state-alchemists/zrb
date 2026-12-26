@@ -192,7 +192,9 @@ class Speaker:
     def close(self) -> None:
         """Stop playback and release the lock file."""
         self._cut_off()
-        self._release_backends(self._stop(join_timeout=0))
+        worker = self._speech_thread()
+        self._stop(join_timeout=0)
+        self._release_backends(worker)
         wait_for_streams_to_close(_STREAM_CLOSE_WAIT_SECONDS)
 
     def drain(self) -> None:
@@ -200,9 +202,10 @@ class Speaker:
         with self._lock:
             self._is_closed = True
             self._unpaused.notify_all()
-        worker = None
+        # Taken before the join, which Ctrl-C can interrupt.
+        worker = self._speech_thread()
         try:
-            worker = self._stop(self._config.drain_timeout)
+            self._stop(self._config.drain_timeout)
         finally:
             self._cut_off()
             self._release_backends(worker)
@@ -473,10 +476,13 @@ class Speaker:
         if playing is not None:
             playing.stop()
 
-    def _stop(self, join_timeout: float | None) -> "threading.Thread | None":
-        """Ask the speech threads to end and wait *join_timeout* for them.
-        Returns the thread that makes sentences, which lets the backends go
-        when it ends, or None when speech never started one."""
+    def _speech_thread(self) -> "threading.Thread | None":
+        """The thread that makes sentences, which lets the backends go when it
+        ends, or None when speech never started one."""
+        with self._lock:
+            return self._worker
+
+    def _stop(self, join_timeout: float | None) -> None:
         if self._lock_file_held:
             self._lock_file_held = False
             unregister_lock_file(self._lock_file)
@@ -491,7 +497,6 @@ class Speaker:
             if player is not None:
                 remaining = None if deadline is None else deadline - time.monotonic()
                 player.join(None if remaining is None else max(remaining, 0))
-        return worker
 
     def _release_backends(self, worker: "threading.Thread | None") -> None:
         """Wait, for a bounded time, until the backends zrb built are let go.

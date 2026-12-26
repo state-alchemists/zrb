@@ -1,5 +1,7 @@
 """Pin Speaker cleanup, silence after close, and lock-file deregistration."""
 
+import os
+import signal
 import threading
 import time
 
@@ -246,6 +248,41 @@ def test_close_stops_waiting_for_a_speech_thread_that_is_still_busy(
     assert elapsed < 2
     assert not was_closed
     assert "still busy" in caplog.text
+
+
+def test_an_interrupted_drain_does_not_close_a_backend_still_making_a_sentence(
+    lock_file, monkeypatch
+):
+    """Ctrl-C while draining skips the join, but the speech thread still owns
+    the backend until its sentence is made."""
+    monkeypatch.setattr(
+        "zrb.llm.presentation.speech.player.BACKEND_RELEASE_WAIT_SECONDS", 0.05
+    )
+    created = threading.Event()
+    release = threading.Event()
+
+    class SlowBackend(ClosingBackend):
+        def create_utterance(self, text):
+            created.set()
+            release.wait(5)
+            return super().create_utterance(text)
+
+    backend = _built_by_zrb(monkeypatch, slow=SlowBackend())
+    speaker = Speaker(_config("slow", lock_file, drain_timeout=5))
+    speaker.say("slow")
+    assert created.wait(5)
+    interrupter = threading.Timer(0.1, os.kill, (os.getpid(), signal.SIGINT))
+    interrupter.start()
+
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            speaker.drain()
+        was_closed = backend.closed
+    finally:
+        interrupter.cancel()
+        release.set()
+
+    assert not was_closed
 
 
 def test_a_backend_is_not_let_go_while_its_last_sentence_is_still_playing(
