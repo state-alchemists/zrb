@@ -58,9 +58,7 @@ KNOWN_UNMIRRORED = {
     "runner/web_route/home_page",
     "runner/web_route/login_page",
     "runner/web_route/logout_page",
-    "runner/web_route/node_page",
     "runner/web_route/node_page/group",
-    "runner/web_route/node_page/task",
     "session_state_log",
 }
 
