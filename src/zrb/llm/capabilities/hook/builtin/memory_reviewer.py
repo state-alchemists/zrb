@@ -125,10 +125,11 @@ def create_memory_reviewer_hook_config() -> HookConfig:
             ),
         ],
         is_async=True,
-        # Shutdown waits this long before cancelling, so a one-shot `zrb llm
-        # chat` does not kill the reviewer mid-round. A deployment's slower
-        # model raises it, and quitting waits that much longer. A batch of
-        # several turns gets proportionally more (a batch of one gets this).
+        # A one-shot `zrb llm chat` waits this long before cancelling, so it
+        # does not kill the reviewer mid-round; the interactive quit caps it at
+        # `HOOKS_EXIT_TIMEOUT`, and what it cuts stays queued. A deployment's
+        # slower model raises it. A batch of several turns gets proportionally
+        # more (a batch of one gets this).
         timeout=batch_timeout(CFG.LLM_HOOK_MEMORY_REVIEWER_TIMEOUT),
     )
 

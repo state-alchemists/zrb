@@ -235,7 +235,7 @@ Scanning is lazy: nothing is read from disk until the first lookup, so `scan()` 
 
 - `await execute_hooks(event, event_data, session_id=None, metadata=None, ...)` returns each hook's raw execution result.
 - `await execute_hooks_simple(event, event_data, session_id=None, metadata=None)` returns them flattened into `HookResult` objects.
-- `await shutdown(grace_seconds=2.0, drain=False, drain_seconds=None)` cancels pending background hooks and waits up to `grace_seconds` for them to stop. With `drain=True` it first lets them run to completion for `drain_seconds` (`grace_seconds` when `None`, extended to a pending agent hook's own timeout), and cancels only what is left.
+- `await shutdown(grace_seconds=2.0, drain=False, drain_seconds=None, drain_cap_seconds=None, on_drain=None)` cancels pending background hooks, waits up to `grace_seconds` for them to stop, and returns the names of the hooks it cancelled. With `drain=True` it first lets them run to completion for `drain_seconds` (`grace_seconds` when `None`, extended to a pending agent hook's own timeout but never past `drain_cap_seconds` when that is given), and cancels only what is left. `on_drain`, when given, is called with the names of the hooks the drain waits for, before it waits.
 
 `ToolRegistry` has two methods beyond its verbs:
 

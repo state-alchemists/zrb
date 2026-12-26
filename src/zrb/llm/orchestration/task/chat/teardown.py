@@ -16,6 +16,7 @@ import time
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
+from zrb.context.any_context import zrb_print
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.execution import executor as hook_executor
 from zrb.llm.capabilities.hook.manager import hook_manager
@@ -30,8 +31,12 @@ from zrb.llm.contracts.shared.feature_config import close_feature_sessions
 from zrb.llm.orchestration.subagent.live_session import live_subagent_session_registry
 from zrb.llm.orchestration.task.chat.conversation_wiring import get_conversation_wiring
 from zrb.util.async_thread import run_in_daemon
+from zrb.util.cli.style import stylize_muted
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from zrb.llm.capabilities.hook.manager import HookManager
     from zrb.llm.orchestration.task.chat.task import LLMChatTask
 
 # How long a feature gets to close at exit before it is left to the process.
@@ -41,9 +46,12 @@ _FEATURE_CLOSE_SECONDS = 3.0
 async def release_chat_resources(llm_chat_task: "LLMChatTask") -> None:
     """Release every process-global resource an interactive chat holds.
 
-    Held against cancellation: a Ctrl+C cancels the main task, and cutting this
-    short would strand language servers and detached hooks. The cancellation is
-    re-raised once the last step ends.
+    Held against one cancellation: a Ctrl+C cancels the main task, and cutting
+    this short would strand language servers and detached hooks, so the first
+    is re-raised once the last step ends. A second is the person asking again
+    to leave now: the release is cancelled where it stands and the process
+    goes. Every store write is an atomic replace, so a cut leaves no half-written
+    file, and the memory review it stops keeps its turns queued on disk.
     """
     release = asyncio.ensure_future(_release_all(llm_chat_task))
     cancellation: asyncio.CancelledError | None = None
@@ -51,6 +59,9 @@ async def release_chat_resources(llm_chat_task: "LLMChatTask") -> None:
         try:
             await asyncio.shield(release)
         except asyncio.CancelledError as exc:
+            if cancellation is not None:
+                release.cancel()
+                raise
             cancellation = exc
     release.result()
     if cancellation is not None:
@@ -58,32 +69,53 @@ async def release_chat_resources(llm_chat_task: "LLMChatTask") -> None:
 
 
 async def settle_background_hooks(
-    llm_chat_task: "LLMChatTask", drain_seconds: float | None = None
-) -> None:
+    llm_chat_task: "LLMChatTask",
+    drain_seconds: float | None = None,
+    drain_cap_seconds: float | None = None,
+    on_drain: "Callable[[list[str]], None] | None" = None,
+) -> list[str]:
     """Settle this run's detached (``async: true``) hooks.
 
     Detached hooks sit in their own process group, so nothing else reaps them.
     ``drain=True`` lets just-dispatched hooks finish, for up to *drain_seconds*
-    (the hook manager's default when ``None``), before stragglers are cancelled.
+    (the hook manager's default when ``None``, extended to a pending agent hook's
+    own timeout but never past *drain_cap_seconds*), before stragglers are
+    cancelled; their names are returned.
     A web conversation's run settles the conversation's own manager, and leaves
     a manager shared by every conversation alone: its pending hooks may belong
     to another conversation, so the session manager settles it once at the end.
     Otherwise it is the task's active one, falling back to the module singleton
     when no per-run manager was created, matching ``run_agent``.
     """
+    manager = _select_hook_manager(llm_chat_task)
+    if manager is None:
+        return []
+    try:
+        return await manager.shutdown(
+            drain=True,
+            drain_seconds=drain_seconds,
+            drain_cap_seconds=drain_cap_seconds,
+            on_drain=on_drain,
+        )
+    except Exception as e:
+        CFG.LOGGER.debug(f"Background-hook shutdown at teardown failed: {e}")
+        return []
+
+
+def _select_hook_manager(llm_chat_task: "LLMChatTask") -> "HookManager | None":
+    """The manager whose detached hooks this run settles, or `None` for none.
+
+    A web conversation's run settles the conversation's own manager, and leaves
+    a manager shared by every conversation alone. Otherwise it is the task's
+    active one, falling back to the module singleton.
+    """
     wiring = get_conversation_wiring()
     if wiring is not None and not wiring.owns_hook_manager:
-        return
+        return None
     active = (
         llm_chat_task.active_hook_manager if wiring is None else wiring.hook_manager
     )
-    try:
-        if active is not None:
-            await active.shutdown(drain=True, drain_seconds=drain_seconds)
-            return
-        await hook_manager.shutdown(drain=True, drain_seconds=drain_seconds)
-    except Exception as e:
-        CFG.LOGGER.debug(f"Background-hook shutdown at teardown failed: {e}")
+    return active if active is not None else hook_manager
 
 
 async def _release_all(llm_chat_task: "LLMChatTask") -> None:
@@ -98,7 +130,7 @@ async def _release_all(llm_chat_task: "LLMChatTask") -> None:
     # Settle detached hooks before releasing the worker pool, so their
     # cancellation handlers can kill process trees that sit in their own
     # process group and never see the terminal's Ctrl+C.
-    await settle_background_hooks(llm_chat_task, _seconds_left(deadline))
+    await _settle_hooks_at_quit(llm_chat_task, _seconds_left(deadline))
     # Reap background subprocesses while the loop is alive; otherwise their
     # exit logs "Loop <...> that handles pid N is closed".
     await _cancel_background_work()
@@ -106,6 +138,36 @@ async def _release_all(llm_chat_task: "LLMChatTask") -> None:
     # Nothing runs after this, so the manager is cleared: a second teardown
     # would otherwise fire SESSION_END on a run that has already ended.
     llm_chat_task.active_hook_manager = None
+
+
+async def _settle_hooks_at_quit(llm_chat_task: "LLMChatTask", seconds: float) -> None:
+    """Settle the detached hooks within *seconds*, and say what that meant.
+
+    The drain is capped at the budget: a person is waiting on the prompt, and an
+    agent hook's own timeout (a memory review's is minutes) must not replace it.
+    A memory review cut here loses nothing; its turns stay queued on disk. A
+    one-shot `zrb llm chat` settles through `settle_background_hooks` instead,
+    uncapped, because nobody is waiting there.
+    """
+    abandoned = await settle_background_hooks(
+        llm_chat_task,
+        drain_seconds=seconds,
+        drain_cap_seconds=seconds,
+        on_drain=lambda pending: _say(
+            f"Finishing {_join(pending)}; press Ctrl+C twice to leave now."
+        ),
+    )
+    if abandoned:
+        _say(f"Stopped before finishing: {_join(abandoned)}.")
+
+
+def _say(text: str) -> None:
+    """One muted line on the terminal the chat just left."""
+    zrb_print(stylize_muted(text), plain=True)
+
+
+def _join(names: list[str]) -> str:
+    return ", ".join(names)
 
 
 async def _fire_session_end(llm_chat_task: "LLMChatTask", deadline: float) -> None:
