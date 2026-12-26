@@ -28,6 +28,15 @@ logger = logging.getLogger(__name__)
 
 # How long a drop of captured audio waits before it is reported again.
 _OVERFLOW_REPORT_SECONDS = 5.0
+# A stream that dies within this long of opening was never working: the page's
+# route that ends as it is answered, a device PortAudio lost. One that lived
+# longer died of something that happened to it, and is reopened at once.
+_STABLE_STREAM_SECONDS = 10.0
+# The wait before reopening a stream that keeps dying at once: it doubles with
+# each death from the second, up to the maximum, and starts over after a stable
+# stream.
+_REOPEN_BACKOFF_SECONDS = 1.0
+_REOPEN_BACKOFF_MAX_SECONDS = 30.0
 _ECHO_CANCEL_DIED = (
     "macOS stopped voice processing (the audio devices changed); listening "
     "without echo cancellation until the microphone is opened again"
@@ -49,7 +58,8 @@ class CapturedBlock:
 class MicrophoneSource:
     """The open microphone stream and the blocks it delivers. `read` reopens the
     stream when the audio devices change or it dies, and marks the gap so the
-    reader never joins audio across it."""
+    reader never joins audio across it. A stream that dies again soon after each
+    reopening is reopened after a growing wait, not in a loop."""
 
     def __init__(
         self,
@@ -65,9 +75,14 @@ class MicrophoneSource:
         self._watcher = watcher
         self._read_timeout = read_timeout
         self._stream: Any = None
+        self._opened_at = 0.0
+        # Deaths in a row of a stream that had not lived `_STABLE_STREAM_SECONDS`.
+        self._quick_deaths = 0
+        # While a dead stream waits out its backoff: when to reopen it.
+        self._reopen_at: float | None = None
 
     async def open(self) -> None:
-        self._stream = await self._open_stream()
+        await self._start_stream()
 
     async def read(self) -> CapturedBlock | None:
         """The oldest captured block, or ``None`` if none arrived in time."""
@@ -88,18 +103,56 @@ class MicrophoneSource:
         logger.warning("The audio devices changed; reopening it")
         await close_microphone(self._stream.close, "the old microphone")
         self._backlog.mark_gap()
+        await self._start_stream()
+
+    async def _start_stream(self) -> None:
         self._stream = await self._open_stream()
+        self._opened_at = time.monotonic()
+        self._reopen_at = None
 
     async def _reopen_if_dead(self) -> None:
-        if self._stream.active:
-            return
-        logger.warning("The microphone stream died; reopening it")
+        """Reopen a dead stream, once its backoff is over. The wait is not slept
+        here: each `read` that finds nothing comes back to check, so the caller
+        keeps watching whether to stop."""
+        if self._reopen_at is None:
+            if self._stream.active:
+                return
+            await self._retire_dead_stream()
+        if self._reopen_at is not None and time.monotonic() >= self._reopen_at:
+            self._backlog.mark_gap()
+            await self._start_stream()
+
+    async def _retire_dead_stream(self) -> None:
+        """Close the dead stream and decide when to reopen it."""
+        now = time.monotonic()
+        if now - self._opened_at >= _STABLE_STREAM_SECONDS:
+            self._quick_deaths = 0
+        self._quick_deaths += 1
+        wait = _get_reopen_wait(self._quick_deaths)
+        if wait:
+            logger.warning(
+                f"The microphone stream died again within "
+                f"{_STABLE_STREAM_SECONDS:g} seconds of opening; "
+                f"reopening it in {wait:g} seconds"
+            )
+        else:
+            logger.warning("The microphone stream died; reopening it")
         await close_microphone(self._stream.close, "the dead microphone")
         if is_echo_cancelled_stream(self._stream):
             logger.warning(_ECHO_CANCEL_DIED)
             self._open_stream = partial(self._open_stream, is_echo_cancelled=False)
-        self._backlog.mark_gap()
-        self._stream = await self._open_stream()
+        self._reopen_at = now + wait
+
+
+def _get_reopen_wait(quick_deaths: int) -> float:
+    """Seconds to wait before reopening after the *quick_deaths*-th death in a
+    row: none for the first, then doubling up to the maximum."""
+    if quick_deaths < 2:
+        return 0.0
+    return min(
+        _REOPEN_BACKOFF_SECONDS * 2 ** (quick_deaths - 2),
+        _REOPEN_BACKOFF_MAX_SECONDS,
+    )
 
 
 class Backlog:

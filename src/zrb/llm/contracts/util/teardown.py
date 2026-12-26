@@ -58,13 +58,18 @@ async def cancel_and_wait(
 def shut_down_socket(source: BinaryIO) -> None:
     """End a read blocked on *source*'s socket, from another thread. Closing
     the reader itself would wait for the read, which holds its lock; a source
-    not backed by a socket is left alone.
+    not backed by a socket is left alone — a file object that is already closed
+    (an `HTTPResponse` at the end of its body: its `fileno` reaches for a file
+    it dropped) as much as one that never had one.
 
     The socket is wrapped in place and detached, never closed, so the reader
     keeps its descriptor. It is not duplicated: on Windows the number is a
     socket handle, which `os.dup` rejects."""
     try:
         handle = source.fileno()
+    except (OSError, ValueError, AttributeError):
+        return
+    try:
         sock = socket.socket(fileno=handle)
     except (OSError, ValueError):
         return
