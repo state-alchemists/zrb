@@ -163,11 +163,11 @@ class LLMMemoryMixin:
         doc=(
             "Completed turns the reviewer reads in one run. The reviewer's "
             "prompt, tool rounds and reasoning are a fixed cost per run, so "
-            "reading three turns together pays it once. Turns wait in memory "
+            "reading three turns together pays it once. Turns wait on disk "
             "until this many are pending, and are also reviewed when the "
             "history is compacted, when the chat sits quiet "
             "(`LLM_IDLE_COMPACTION_DELAY_MINUTES`) and when the chat quits; a "
-            "killed process loses only the turns still waiting. 1 reviews every "
+            "killed process leaves them queued for the next one. 1 reviews every "
             "turn on its own, as before."
         ),
     )

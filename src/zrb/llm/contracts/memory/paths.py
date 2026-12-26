@@ -33,6 +33,7 @@ LOG_DIR = "log"
 LOCK_FILE = ".lock"
 GITIGNORE_FILE = ".gitignore"
 STATE_DIR = ".state"
+PENDING_DIR = "pending"
 NOTES_VERSION_FILE = ".version"
 
 # What a converted notes directory says. A marker is evidence that somebody has
@@ -165,8 +166,21 @@ def relative(path: str) -> str:
 
 def state_path(key: str) -> str:
     """A per-conversation state file. *key* is hashed, so no name leaves the store."""
-    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
-    return os.path.join(memory_dir(), STATE_DIR, f"{digest}.json")
+    return os.path.join(memory_dir(), STATE_DIR, f"{_hash_key(key)}.json")
+
+
+def pending_dir() -> str:
+    """Where the turns waiting for a memory review are kept, one file per conversation."""
+    return os.path.join(memory_dir(), STATE_DIR, PENDING_DIR)
+
+
+def pending_path(key: str) -> str:
+    """The queue of conversation *key*. Hashed, like `state_path`."""
+    return os.path.join(pending_dir(), f"{_hash_key(key)}.json")
+
+
+def _hash_key(key: str) -> str:
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
 def ensure_store() -> str:

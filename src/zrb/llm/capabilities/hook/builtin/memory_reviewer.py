@@ -142,9 +142,10 @@ def register_memory_reviewer_hook(manager: "HookManager") -> None:
     joins them when `LLM_MEMORY_REVIEWER_ENABLED` says so.
 
     When the reviewer reads more than one turn per run, its callable is swapped
-    for `ReviewBatch.collect_turn` and a fourth hook, `memory-review-flush`,
+    for `ReviewBatch.collect_turn`. A fourth hook, `memory-review-flush`,
     reviews the waiting turns at a compaction, an idle spell and the quit. With
-    a batch of one neither is installed: the reviewer is registered as it was.
+    a batch of one the reviewer reads each turn as it always did, and the flush
+    hook still drains a queue an earlier run with a larger batch left.
     """
     if not CFG.LLM_MEMORY_ENABLED:
         return
@@ -159,11 +160,15 @@ def register_memory_reviewer_hook(manager: "HookManager") -> None:
             return
         config = create_memory_reviewer_hook_config()
         registered = manager.register_hook_config(config, source="builtin")
-        if registered is None or CFG.LLM_MEMORY_REVIEWER_BATCH_TURNS <= 1:
+        if registered is None:
             return
         batch = ReviewBatch(registered)
-        manager.remove_hook(registered)
-        manager.add_hook(batch.collect_turn, config.events, config)
+        if CFG.LLM_MEMORY_REVIEWER_BATCH_TURNS > 1:
+            manager.remove_hook(registered)
+            manager.add_hook(batch.collect_turn, config.events, config)
+        # Installed whatever the batch size: a queue left on disk by a run with
+        # a larger batch is drained by its conversation's next door, not
+        # stranded because this run reviews each turn on its own.
         register_callable_hook(
             manager, create_review_flush_hook_config(), lambda: batch.flush_pending
         )

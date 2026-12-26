@@ -31,7 +31,7 @@ For when you already know what you want. The [tier pages](README.md) teach the s
 | Change the system prompt or a mandate | `src/zrb/llm/capabilities/prompt/manager.py` | [Prompts](2-extension-surface/prompts.md) |
 | Add a hook point, or change matching | `src/zrb/llm/capabilities/hook/manager/manager.py` | [Hooks](2-extension-surface/hooks.md) |
 | Change what a hook's result does to the turn (block, stop, `additionalContext`) | `src/zrb/llm/engine/agent/run/runner.py` (`_run_startup_hooks`), `src/zrb/llm/engine/agent/run/hook_result_extractor.py`. The manager only runs hooks; the engine applies what they return | [Hooks](2-extension-surface/hooks.md) |
-| Change the memory reviewer, its batching, or recall | `src/zrb/llm/capabilities/hook/builtin/memory_reviewer.py`, `memory_review_batch.py`, `memory_recall.py`. The store itself is `src/zrb/llm/contracts/memory/` | [Memory spec](../technical-specs/llm-memory.md) |
+| Change the memory reviewer, its batching, or recall | `src/zrb/llm/capabilities/hook/builtin/memory_reviewer.py`, `memory_review_batch.py`, `memory_review_queue.py`, `memory_recall.py`. The store itself is `src/zrb/llm/contracts/memory/` | [Memory spec](../technical-specs/llm-memory.md) |
 | Add a config knob | `src/zrb/config/mixins/` | [Config](2-extension-surface/config.md) |
 | Change what a sub-agent inherits | `src/zrb/llm/engine/agent/run/authority_snapshot.py` | [Sub-agents](2-extension-surface/sub-agents.md) |
 | Add an HTTP route or a page | `src/zrb/runner/web_route/` | [Web Requests](3-peripheral-flow/web-requests.md) |

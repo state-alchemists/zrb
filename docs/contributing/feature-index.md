@@ -14,10 +14,10 @@ Every file under `src/zrb/` that implements a feature, grouped by layer. Paths a
 | [Emotion](#emotion) | 10 | The reply's and the prompt's emotion, fired as a hook for the face page. |
 | [Camera and screenshot](#camera-and-screenshot) | 22 | The `/photo` and `/screenshot` chat inputs and their capture backends. |
 | [Typed input](#typed-input) | 4 | A line typed on the face page's text box, delivered to the chat as a user turn. |
-| [Memory](#memory) | 31 | The persistent store behind Remember, Forget and SearchMemory, its recall and its reviewer. |
+| [Memory](#memory) | 32 | The persistent store behind Remember, Forget and SearchMemory, its recall and its reviewer. |
 | [Compaction and summarizing](#compaction-and-summarizing) | 23 | Two-tier conversation summarization, idle compaction and the verbatim archive. |
 | [History manager](#history-manager) | 18 | Conversation persistence, naming, edits and repair of stored messages. |
-| [Hooks](#hooks) | 42 | Claude-compatible lifecycle hooks, and the built-in hooks (finish nudge, memory) that use them. |
+| [Hooks](#hooks) | 43 | Claude-compatible lifecycle hooks, and the built-in hooks (finish nudge, memory) that use them. |
 | [Sub-agents and delegation](#sub-agents-and-delegation) | 41 | Sub-agent definitions, discovery, live sessions, the delegate tools and parallel fan-out. |
 | [Approval and permissions](#approval-and-permissions) | 31 | Tool-call approval channels, the permission ruleset, tool policies and the shell judge. |
 | [Sandbox](#sandbox) | 8 | The opt-in filesystem sandbox: policy, state and the bwrap and seatbelt back ends. |
@@ -268,7 +268,7 @@ A line typed on the face page's text box, delivered to the chat as a user turn.
 
 The persistent store behind Remember, Forget and SearchMemory, its recall and its reviewer.
 
-31 files.
+32 files.
 
 **builtin** (1)
 
@@ -278,10 +278,11 @@ The persistent store behind Remember, Forget and SearchMemory, its recall and it
 
 - `config/mixins/llm/memory.py`
 
-**llm/capabilities** (13)
+**llm/capabilities** (14)
 
 - `llm/capabilities/hook/builtin/memory_recall.py`
 - `llm/capabilities/hook/builtin/memory_review_batch.py`
+- `llm/capabilities/hook/builtin/memory_review_queue.py`
 - `llm/capabilities/hook/builtin/memory_reviewer.py`
 - `llm/capabilities/hook/builtin/memory_reviewer_note.py`
 - `llm/capabilities/hook/builtin/memory_week.py`
@@ -403,13 +404,13 @@ Conversation persistence, naming, edits and repair of stored messages.
 
 Claude-compatible lifecycle hooks, and the built-in hooks (finish nudge, memory) that use them.
 
-42 files.
+43 files.
 
 **config** (1)
 
 - `config/mixins/hooks.py`
 
-**llm/capabilities** (38)
+**llm/capabilities** (39)
 
 - `llm/capabilities/hook/__init__.py`
 - `llm/capabilities/hook/agent_hook_registry.py`
@@ -421,6 +422,7 @@ Claude-compatible lifecycle hooks, and the built-in hooks (finish nudge, memory)
 - `llm/capabilities/hook/builtin/finish_nudge_verdict.py`
 - `llm/capabilities/hook/builtin/memory_recall.py`
 - `llm/capabilities/hook/builtin/memory_review_batch.py`
+- `llm/capabilities/hook/builtin/memory_review_queue.py`
 - `llm/capabilities/hook/builtin/memory_reviewer.py`
 - `llm/capabilities/hook/builtin/memory_reviewer_note.py`
 - `llm/capabilities/hook/builtin/memory_week.py`

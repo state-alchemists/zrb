@@ -5,6 +5,7 @@ agent, so the registration, the matchers and the background dispatch are the one
 a chat uses and only the model call is replaced.
 """
 
+import os
 import re
 from unittest.mock import patch
 
@@ -287,7 +288,8 @@ async def test_a_batch_of_one_reviews_every_turn_with_the_payload_it_was_given(
     assert reviews.runs[0].event_data["turn"] is payload["turn"]
 
 
-def test_a_batch_of_one_registers_exactly_the_hooks_it_always_did(monkeypatch):
+def test_a_batch_of_one_registers_the_same_hooks_as_a_larger_batch(monkeypatch):
+    """The flush stays, so a batch of one still drains a queue left on disk."""
     names = {}
     for batch_turns in (1, 3):
         monkeypatch.setattr(CFG, "LLM_MEMORY_REVIEWER_BATCH_TURNS", batch_turns)
@@ -297,8 +299,23 @@ def test_a_batch_of_one_registers_exactly_the_hooks_it_always_did(monkeypatch):
             config.name for config in manager.registry.get_configs().values()
         )
 
-    assert FLUSH_NAME not in names[1]
-    assert names[3] == sorted(names[1] + [FLUSH_NAME])
+    assert FLUSH_NAME in names[1]
+    assert names[1] == names[3]
+
+
+@pytest.mark.asyncio
+async def test_a_queue_left_by_a_larger_batch_is_drained_after_a_switch_to_one(
+    reviews, monkeypatch
+):
+    before = _manager(_Reviews(), 3, monkeypatch)
+    await _fire(before, HookEvent.STOP, _stop_payload("queued"))
+
+    after = _manager(reviews, 1, monkeypatch)
+    await _fire(after, HookEvent.STOP, _stop_payload("direct"))
+    await _fire(after, HookEvent.SESSION_END, {"reason": "exit"})
+
+    assert reviews.turn_texts == [["direct"], ["queued"]]
+    assert not os.path.exists(paths.pending_path("default"))
 
 
 def test_the_reviewer_timeout_is_unchanged_for_a_batch_of_one(monkeypatch):
@@ -339,14 +356,17 @@ async def test_a_sub_agent_neither_batches_nor_flushes_the_parents_turns(
 
 
 @pytest.mark.asyncio
-async def test_two_managers_keep_their_own_waiting_turns(reviews, monkeypatch):
-    first = _manager(reviews, 3, monkeypatch)
-    second = _manager(_Reviews(), 3, monkeypatch)
+async def test_a_second_manager_of_the_conversation_reads_the_same_queue(
+    reviews, monkeypatch
+):
+    """The queue is the conversation's, not the manager's: a restart inherits it."""
+    first = _manager(_Reviews(), 3, monkeypatch)
+    second = _manager(reviews, 3, monkeypatch)
     await _fire(first, HookEvent.STOP, _stop_payload("one"))
 
     await _fire(second, HookEvent.SESSION_END, {"reason": "exit"})
 
-    assert reviews.runs == []
+    assert reviews.turn_texts == [["one"]]
 
 
 # ---- conversations sharing a manager -------------------------------------------
