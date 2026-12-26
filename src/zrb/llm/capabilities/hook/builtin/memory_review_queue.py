@@ -72,7 +72,9 @@ class PendingQueue:
     # The conversation's display name, for a review that runs outside it.
     name: str = ""
     turns: list[PendingTurn] = field(default_factory=list)
-    # The process that last queued a turn here: the conversation's own.
+    # The process that last queued a turn here, while the conversation runs in
+    # it: cleared on its `SessionEnd`, so a process that outlives the
+    # conversation (a web server) does not keep its queue from a replay.
     owner: str | None = None
     # The directory the conversation ran in, for a review that runs elsewhere.
     cwd: str = ""
@@ -85,6 +87,11 @@ class PendingQueue:
     def take_ownership(self) -> None:
         """Name this process as the conversation's: it queues turns here now."""
         self.owner = _process_claim()
+
+    def release_ownership(self) -> None:
+        """The conversation has ended in this process: any session may review it."""
+        if self.owner == _process_claim():
+            self.owner = None
 
     def list_waiting(self) -> list[PendingTurn]:
         """The turns no running review holds, oldest first."""

@@ -146,9 +146,10 @@ class ReviewBatch:
         # conversation's turns would be read, and their claims filed, under the
         # wrong one.
         key = get_session_ownership_key()
+        has_ended = context.event is HookEvent.SESSION_END
         try:
             batches = await _claim_off_loop(
-                lambda: _claim_waiting(key),
+                lambda: _claim_waiting(key, has_ended),
                 lambda claimed: _release_batches(key, claimed),
             )
         except OSError as error:
@@ -179,7 +180,8 @@ class ReviewBatch:
         fails stays queued and the replay moves to the next queue. The replay
         stops at *seconds*; what it did not reach stays queued, for the next
         session. *on_start* is told how many turns wait, before the first
-        review, so a person waiting on the prompt can be told why.
+        review, so a person waiting on the prompt can be told why: the most
+        this replay will read, since another session may take a queue first.
         """
         try:
             queues = await asyncio.to_thread(_list_replayable)
@@ -295,9 +297,16 @@ def _queue_turn(
         return queue.claim(batches)
 
 
-def _claim_waiting(key: str) -> list[list[PendingTurn]]:
-    """Every turn *key*'s queue holds that no review holds, in batches, claimed."""
+def _claim_waiting(key: str, has_ended: bool = False) -> list[list[PendingTurn]]:
+    """Every turn *key*'s queue holds that no review holds, in batches, claimed.
+
+    When the conversation *has_ended*, its queue stops being this process's: a
+    review this flush does not finish is the next session's to replay, even
+    while this process (a web server) keeps running.
+    """
     with open_queue(key) as queue:
+        if has_ended:
+            queue.release_ownership()
         return queue.claim(
             _split(queue.list_waiting(), CFG.LLM_MEMORY_REVIEWER_BATCH_TURNS)
         )

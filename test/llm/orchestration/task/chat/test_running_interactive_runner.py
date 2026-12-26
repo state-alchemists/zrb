@@ -68,4 +68,4 @@ async def test_the_memory_replay_runs_before_the_session_presents_itself(
 
     assert result == "done"
     assert order == ["replay", "session"]
-    assert "Reviewing 2 turn(s)" in ctx.print.call_args.args[0]
+    assert "Reviewing up to 2 turn(s)" in ctx.print.call_args.args[0]

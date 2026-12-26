@@ -26,9 +26,11 @@ from zrb.llm.capabilities.hook.builtin.memory_reviewer_note import create_review
 from zrb.llm.capabilities.hook.builtin.memory_week import week_note_request
 from zrb.llm.capabilities.hook.contracts.interface import HookContext, HookResult
 from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig
+from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.contracts.memory import paths, store
 from zrb.llm.contracts.memory.model import Diary
+from zrb.llm.contracts.shared.ambient_state import get_session_ownership_key
 
 from .test_memory_review_batch import (  # noqa: F401 (fixtures are collected here)
     _memory_on,
@@ -132,6 +134,30 @@ async def test_a_queue_another_running_conversation_owns_is_left_to_it(monkeypat
 
     assert [run["texts"] for run in replays.runs] == [["ours"]]
     assert [turn.attempts for turn in _queued("live")] == [0]
+
+
+@pytest.mark.parametrize(
+    "event, is_released",
+    [(HookEvent.SESSION_END, True), (HookEvent.IDLE, False)],
+    ids=["session-end-releases", "idle-keeps"],
+)
+@pytest.mark.asyncio
+async def test_a_conversation_that_ends_gives_up_its_queue(
+    monkeypatch, event, is_released
+):
+    """A web server outlives its conversations: their queues must not stay its."""
+    me = psutil.Process()
+    owner = f"{me.pid}:{me.create_time()}"
+    _leave(get_session_ownership_key(), "web chat", "cut", owner=owner)
+    manager = _session(_Replays("fail"), monkeypatch)
+
+    await manager.execute_hooks(event, {})
+    await manager.shutdown(drain=True)
+
+    with open_queue(get_session_ownership_key()) as queue:
+        assert queue.owner == (None if is_released else owner)
+        # The flush's review failed: the turn waits for the next session.
+        assert [turn.attempts for turn in queue.list_waiting()] == [1]
 
 
 @pytest.mark.asyncio

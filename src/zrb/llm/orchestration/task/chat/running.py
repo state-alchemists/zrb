@@ -200,7 +200,7 @@ class ChatRunning:
         def say_started(turns: int) -> None:
             ctx.print(
                 stylize_muted(
-                    f"Reviewing {turns} turn(s) an earlier conversation left for "
+                    f"Reviewing up to {turns} turn(s) an earlier conversation left for "
                     f"memory (up to {CFG.LLM_MEMORY_REVIEW_REPLAY_SECONDS}s)..."
                 ),
                 plain=True,
