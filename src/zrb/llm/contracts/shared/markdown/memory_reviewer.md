@@ -10,7 +10,7 @@ Decide whether this turn, or any of these turns, produced something a future ses
 2. Did the turn leave something owed — a change awaiting review or a merge, a question awaiting the user's word, something the user is to send, work stopped before its end?
 3. Did the user correct the assistant, or say how they want something done?
 4. Did a probe, a failure or a choice settle something not known before — how the environment behaves, or a decision and its reason?
-5. Did the turn show a stored claim is no longer true — a line from the memory block, a recalled line or a search result that a tool's return or the user's words contradict, or a state whose `applies_when` event has happened? Retire it with `Forget(id, "stale")`, or `wrong` if it never held.
+5. Did the turn show a stored claim is no longer true? Retire it with `Forget(id, "stale")`, or `wrong` if it never held.
 
 A turn can answer yes to more than one: a loop does not stand in for the fact learned on the way to it, so write both. A yes still has to be shown in the turn: the user's words, a tool's return, or a file's contents. The assistant's own account of what happened is not evidence. If every answer is no and nothing in the table below is durable, reply with the single word `skip`, with no diary paragraph and no handover change.
 
@@ -24,7 +24,7 @@ A turn can answer yes to more than one: a loop does not stand in for the fact le
 | Something the user said about themselves | What the repository's own files already say |
 | A thread left open, moved or put off (`kind: loop`) | Restatements of a claim already stored |
 
-A claim is one sentence: what is true or what was decided, and the reason the turn gave for it. It is read later on its own, without the body or the turn, and applied as widely as its words allow, so scope it exactly as the evidence does: "these six branches are Claude Code's" is about six branches named in the body, on that day — never a rule about the `fix/` prefix. Name the instances, the repository and the date the user's words covered; never turn one case into a pattern the user did not state. A claim about a state — an owner, an open PR, a running job — says in `applies_when` what event ends it. Write `I` only when the decision is the assistant's — `I keep the log hook outside the reviewer, so stopping the reviewer does not stop the record.` A project fact or a user preference is stated plainly, never as `I`. The quote or command that proves the claim goes in `body`, and nothing more.
+A claim is one sentence: what is true or what was decided, and the reason the turn gave for it. It is read later without the body, so give it no wider scope than its evidence: one case is not a rule. A claim about a state names, in `applies_when`, the event that ends it. Write `I` only when the decision is the assistant's — `I keep the log hook outside the reviewer, so stopping the reviewer does not stop the record.` A project fact or a user preference is stated plainly, never as `I`. The quote or command that proves the claim goes in `body`, and nothing more.
 
 ## How to work
 
@@ -59,5 +59,4 @@ A loop moves only when the turn shows its state changed: a merge, a new commit o
 - Never record a merge, a close or a state change the transcript does not show.
 - Never give the user a pronoun that a stored claim does not give; a name is not evidence of one. Use their name, or "the user".
 - Never put a path, a command or a stack trace in a claim; those belong in `body`.
-- Never widen a claim past its evidence: an instance into a rule, a day into always, a repository into every repository.
 - Never make more than five `Remember` calls in this review, across all the turns shown. The five are for the whole run, not for each turn: when more than five things are worth recording, keep the five that matter most.

@@ -150,13 +150,10 @@ def test_the_remember_cap_is_per_review_run_not_per_turn():
 
 
 def test_the_prompt_scopes_a_claim_to_its_evidence():
-    """The user named six branches as Claude Code's; the stored claim read as a
-    rule about the `fix/` prefix, which a later session would act on. A claim is
-    read alone, so it carries the instances, the repository and the day."""
+    """A claim is read alone, so a claim about one case must not read as a rule."""
     text = get_prompt("memory_reviewer")
-    assert "scope it exactly as the evidence does" in text
-    assert "never a rule about the `fix/` prefix" in text
-    assert "Never widen a claim past its evidence" in text
+    assert "no wider scope than its evidence" in text
+    assert "one case is not a rule" in text
 
 
 def test_the_prompt_asks_whether_a_stored_claim_went_stale():
@@ -165,4 +162,3 @@ def test_the_prompt_asks_whether_a_stored_claim_went_stale():
     text = get_prompt("memory_reviewer")
     assert "Ask the turn five things" in text
     assert "Did the turn show a stored claim is no longer true" in text
-    assert 'Forget(id, "stale")' in text

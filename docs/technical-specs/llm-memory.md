@@ -115,7 +115,7 @@ refused. Related: [[deploy-pipeline]]
 | `status` | yes | `active` \| `retired` | Only `active` renders and, by default, only `active` is searched. |
 | `pin` | no | `true` \| `false` | `true` ⇒ the claim is rendered into `core.md`. Ignored for `loop`; **refused** for `diary`. |
 | `tags` | no | comma list | Free vocabulary, searchable, zero code. This is where `person`, `lesson`, `identity-proposal` live. |
-| `applies_when` | no | prose | When the claim stops being true. A claim about a state (an owner, an open PR, a running job) names the event that ends it, so the session that sees the event forgets the claim. Prose, never evaluated — see §10. |
+| `applies_when` | no | prose | When the claim stops being true; a claim about a state names the event that ends it. Prose, never evaluated — see §10. |
 | `source` | no | `session <date>` \| `user` \| `observed` \| `migrated` | Where it came from. The basis for "you told me" vs "I inferred". |
 | `updated` | yes | ISO datetime | Ordering and the session-delta comparison. |
 | `reason` | retired only | `wrong` \| `stale` \| `done` | Why it was retired. |
