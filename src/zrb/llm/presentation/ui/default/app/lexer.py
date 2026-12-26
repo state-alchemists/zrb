@@ -145,7 +145,12 @@ def apply_style_escape_mapping(text_area: "TextArea") -> None:
     highlights) first, each reading positions through the maps before it, so
     the mapping must come before them or the highlight lands where the copy
     does not. The defaults are listed here instead, after it.
+
+    Only `CLIStyleLexer` hides the escapes; under any other lexer they are
+    painted, a column is already a buffer position, and nothing is installed.
     """
+    if not isinstance(text_area.lexer, CLIStyleLexer):
+        return
     control = text_area.control
     control.input_processors = [
         StyleEscapeProcessor(),

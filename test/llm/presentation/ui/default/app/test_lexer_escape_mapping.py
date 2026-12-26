@@ -8,6 +8,7 @@ from prompt_toolkit.layout.processors import (
     HighlightSelectionProcessor,
     TransformationInput,
 )
+from prompt_toolkit.lexers import SimpleLexer
 from prompt_toolkit.mouse_events import MouseButton, MouseEvent, MouseEventType
 from prompt_toolkit.widgets import TextArea
 
@@ -78,6 +79,26 @@ def test_style_escape_mapping_runs_before_the_selection_highlight():
         isinstance(processor, HighlightSelectionProcessor)
         for processor in control.input_processors[1:]
     )
+
+
+def test_a_lexer_that_paints_the_escapes_gets_no_mapping():
+    """Under any other lexer the escapes are painted, so a column already is
+    a buffer position."""
+    text_area = TextArea(lexer=SimpleLexer())
+    processors_before = list(text_area.control.input_processors)
+    apply_style_escape_mapping(text_area)
+    control = text_area.control
+    assert control.include_default_input_processors is True
+    assert control.input_processors == processors_before
+
+
+def test_a_drag_over_painted_escapes_copies_what_it_covers():
+    output_field = create_output_field("", SimpleLexer())
+    output_field.buffer.set_document(
+        Document("\x1b[31mred\x1b[0m\n"), bypass_readonly=True
+    )
+    # Columns 0-5 paint `\x1b[31m`, then `red`: no escape is hidden.
+    assert _drag(output_field, 0, 5, 8) == "red"
 
 
 def _drag(output_field: TextArea, row: int, start: int, end: int) -> str:

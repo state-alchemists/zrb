@@ -113,7 +113,7 @@ def create_output_field(
         style="class:output_field",
         dont_extend_height=False,
     )
-    # The transcript holds raw ANSI escapes the lexer does not paint.
+    # The transcript holds raw ANSI escapes `CLIStyleLexer` does not paint.
     apply_style_escape_mapping(text_area)
     if key_bindings is None and input_field is not None:
         # PageUp/PageDown scroll this pane whichever pane has the focus, so it
