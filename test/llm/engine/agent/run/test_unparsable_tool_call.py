@@ -31,7 +31,7 @@ def test_an_unparsable_tool_call_is_retried():
     assert is_retryable_error(streamed) is True
 
     local = Exception("error parsing tool call: raw='{\"path\": ', err=EOF")
-    local.status_code = 500
+    local.status_code = 400  # a 500 would be retried on its status alone
     assert is_retryable_error(local) is True
 
     as_400 = Exception("Bad request")
