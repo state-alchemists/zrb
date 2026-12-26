@@ -72,6 +72,24 @@ class FakeResponse:
         self.is_closed = True
 
 
+class AutoClosingResponse(FakeResponse):
+    """A response that, like `HTTPResponse`, lets its file go at the end of the
+    body, after which `fileno` reaches for a file that is no longer there."""
+
+    def __init__(self, body):
+        super().__init__(body)
+        self.fp = object()
+
+    def read1(self, size):
+        data = super().read1(size)
+        if not data:
+            self.fp = None
+        return data
+
+    def fileno(self):
+        return self.fp.fileno()
+
+
 class FakeStream:
     """The `sounddevice.InputStream` the local path opens."""
 
@@ -418,3 +436,18 @@ def test_a_close_that_cannot_wake_the_read_leaves_the_response_to_the_reader():
             time.sleep(0.05)
         assert response.fp is None  # closed by the reader once its read ended
         assert not _reading_thread_is_alive()
+
+
+def test_a_route_that_ended_closes_without_failing(monkeypatch):
+    """The page went away: the server ended the body, the response closed
+    itself, and `close` must still release the route rather than raise."""
+    response = AutoClosingResponse(b"")
+    _serve(monkeypatch, response)
+    microphone, _ = _remote_microphone()
+    microphone.start()
+    _wait_for(lambda: not microphone.active)
+
+    microphone.close()  # does not raise
+
+    assert not microphone.active
+    assert response.is_closed
