@@ -1,10 +1,11 @@
-"""A task page: its inputs, and the URLs its scripts post to for a run.
+"""A task page: its inputs, its task graph, and the URLs its scripts post to.
 
 Each input's value is put into the context before render, so the form shows
 what a run would use. Starting that run is the task-session API's.
 """
 
 import json
+from typing import TypedDict
 
 from zrb.config.config import CFG
 from zrb.group.any_group import AnyGroup
@@ -13,6 +14,15 @@ from zrb.runner.web_schema.user import User
 from zrb.runner.web_util.html import get_html_auth_link
 from zrb.session.any_session import AnySession
 from zrb.task.any_task import AnyTask
+
+
+class TaskGraphNode(TypedDict):
+    """One task on the page's dependency graph, its edges named by task."""
+
+    name: str
+    upstreams: list[str]
+    successors: list[str]
+    fallbacks: list[str]
 
 
 def show_task_page(
@@ -69,8 +79,31 @@ def show_task_page(
                     "UI_URL": ui_url,
                     "SESSION_NAME": session_name,
                     "PAGE": 0,
+                    "TASK_GRAPH": get_task_graph(task),
                 }
             ),
         )
     )
     return HTMLResponse(html)
+
+
+def get_task_graph(task: AnyTask) -> list[TaskGraphNode]:
+    """Every task a run of `task` can touch, with its edges, keyed by task name.
+
+    The page draws it as a dependency graph and colours each node from the
+    session's task status, which is keyed by task name too.
+    """
+    graph: dict[str, TaskGraphNode] = {}
+    pending = [task]
+    while pending:
+        current = pending.pop(0)
+        if current.name in graph:
+            continue
+        graph[current.name] = {
+            "name": current.name,
+            "upstreams": [upstream.name for upstream in current.upstreams],
+            "successors": [successor.name for successor in current.successors],
+            "fallbacks": [fallback.name for fallback in current.fallbacks],
+        }
+        pending += current.upstreams + current.successors + current.fallbacks
+    return list(graph.values())

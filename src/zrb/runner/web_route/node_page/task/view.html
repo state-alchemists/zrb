@@ -48,7 +48,14 @@
     <article>
         <h2>{{ name }}</h2>
         <p>{{ description }}</p>
-        <div id="history-gantt" style="width: 100%; overflow-x: auto; min-height: 2rem;"></div>
+        <section class="task-chart">
+            <h3>Dependencies</h3>
+            <div id="task-graph"></div>
+        </section>
+        <section class="task-chart">
+            <h3>Timeline</h3>
+            <div id="history-gantt"><small>Run a session to see its timeline.</small></div>
+        </section>
     </article>
     <article>
         <form id="submit-task-form" onsubmit="submitNewSessionForm(event)">
@@ -61,13 +68,11 @@
     <article>
         <label>
             Result
-            <textarea id="result-textarea" rows="1" readonly style="font-family:monospace;">
-            </textarea>
+            <textarea id="result-textarea" class="session-output" rows="1" readonly></textarea>
         </label>
         <label>
             Log
-            <textarea id="log-textarea" rows="5" readonly style="font-family:monospace;">
-            </textarea>
+            <textarea id="log-textarea" class="session-output" rows="12" readonly></textarea>
         </label>
     </article>
 </main>
@@ -78,5 +83,5 @@
 <script src="/static/session/past-session.js"></script>
 <script src="/static/session/current-session.js"></script>
 <script src="/static/session/event.js"></script>
-<script src="/static/mermaid.min.js" async onload="mermaid.initialize({ startOnLoad: false, theme: 'neutral' })"></script>
+<script src="/static/mermaid.min.js" async onload="mermaid.initialize({ startOnLoad: false, theme: 'neutral' }); CURRENT_SESSION.showTaskGraph({});"></script>
 {% endblock %}

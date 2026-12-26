@@ -67,7 +67,7 @@ Once the server is running, open your web browser and navigate to the specified 
 | Task Browsing | Navigate through your task hierarchy |
 | Input Forms | Auto-generated web forms for task inputs |
 | Execution | Trigger tasks directly from browser |
-| Monitoring | View task status and logs |
+| Monitoring | View the dependency graph (coloured by task status), the run timeline, the result and the logs |
 
 ![Zrb Web UI](https://raw.githubusercontent.com/state-alchemists/zrb/main/_images/zrb-web-ui.png)
 
