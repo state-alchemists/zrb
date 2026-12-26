@@ -346,7 +346,11 @@ The deployment's key beats the value the hook ships with, because a built-in's m
 
 A timeout key is a positive whole number of seconds; zero, a negative or a non-number is reported under the key that carried it, like any other integer setting. Unset, each hook keeps the timeout it shipped with, so nothing changes until you set one. The judge has no key here: it already has `ZRB_LLM_FINISH_NUDGE_TIMEOUT` below.
 
-Raise `ZRB_LLM_HOOK_MEMORY_REVIEWER_TIMEOUT` when moving the reviewer to a slower model: a review that times out records nothing. The trade-off is shutdown latency: quitting `zrb llm chat` waits for an in-flight agent hook up to its own timeout before cancelling it.
+Raise `ZRB_LLM_HOOK_MEMORY_REVIEWER_TIMEOUT` when moving the reviewer to a slower model: a review that is cancelled at its timeout keeps only what it had already written. The trade-off is shutdown latency: quitting `zrb llm chat` waits for an in-flight agent hook up to its own timeout before cancelling it.
+
+#### A review that wraps up before its timeout
+
+A fire-and-forget agent hook is told how long it has: the manager binds the hook's timeout for the length of the call, and the agent reads it. Once 60% of the budget is spent, or the run is on its eighth model request, the hook's lookup tools (`SearchMemory`, `Read`) are no longer offered, so the next round can only write what the run has already decided. At 80% of the budget, or the fourteenth request, no tool is offered and the next response is the answer. The request that carries a change also carries a `[SYSTEM NOTICE]` line saying so, and nothing else is rewritten, so the cached prompt in front of it is read as before. The limits are not settings. The timeout stays the cancel of last resort: a model request that hangs still hits it, and a review that is cancelled, or that fails, returns its turns to the front of the waiting queue, so the next door reviews them first. A turn is given two runs; the one that does not finish twice is dropped and the log says so.
 
 The request log (`request-*.jsonl`) names the model that answered, so a hook's row carries its own model and a cost report stays right.
 
@@ -395,6 +399,8 @@ Waiting turns are held in memory by the hook manager of the chat, per conversati
 | Quitting | `SessionEnd`, which the quit drains like any reviewer run |
 
 The web chat reaches the last two doors too, per conversation (below).
+
+A turn is not gone when a door takes it: a review that fails or is cancelled at its timeout hands its turns back to the front of the conversation's queue, and a backlog is reviewed in batches of at most the setting and never across a date.
 
 The second and fourth doors are `memory-review-flush`, a fourth built-in hook with no model behind it; it is registered only when the batch is larger than one. A sub-agent's `Stop`, compaction and idle spell carry `nested_run: true` and neither join nor flush the parent's turns.
 

@@ -47,8 +47,9 @@ _PER_HOOK_THINKING_DOC = (
 # The timeout keys share one consequence, so the sentence is written once.
 _PER_HOOK_TIMEOUT_DOC = (
     "Seconds this hook may run before it is cancelled, for this hook alone. "
-    "Raise it when moving the hook to a slower model: a run that times out "
-    "records nothing. A larger value also makes quitting `zrb llm chat` wait "
+    "A run wraps up before it: lookups are withdrawn at 60% of this and every "
+    "tool at 80%. Raise it when moving the hook to a slower model: a run that "
+    "is cancelled keeps only what it had already written. A larger value also makes quitting `zrb llm chat` wait "
     "longer while the hook is still running, because shutdown waits an agent "
     "hook's own timeout before cancelling it. A positive whole number. "
 )

@@ -670,7 +670,7 @@ Compaction re-emits the core and recent block, because a summary that drops the 
 | A fact or diary file is corrupt | Skipped with a warning; everything else still renders |
 | Memory directory empty | No `<memory>` block at all — silence, not an error message |
 | Git absent or unwritable | Writes still succeed; only the commit is skipped |
-| Reviewer fails or times out | Dropped; the batch's memory is lost, never the reply |
+| Reviewer fails or times out | The run wraps up before its timeout (lookups withdrawn at 60% of the budget or the 8th request, every tool at 80% or the 14th); a run that is still cancelled or fails keeps what it had written and returns its turns to the front of the queue for one more run; the turn that does not finish twice is dropped and logged. The reply is never lost |
 | Process killed with turns waiting | The waiting turns (at most `LLM_MEMORY_REVIEWER_BATCH_TURNS - 1` per conversation) are never reviewed; their log lines were written per turn and survive |
 | The week note's model call fails | No note for that week; the next session finds it still owed and tries again |
 | A week note is deleted | The next session after its week finds it owed and writes it again from the same days |

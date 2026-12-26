@@ -110,7 +110,7 @@ sequenceDiagram
 
 | Case | Where it is decided | What is different |
 | --- | --- | --- |
-| `async: true` command or agent hook | `HookManager.execute_hooks` | Matched, then started in the background on the main loop. Concurrency and backlog are capped; extra hooks are dropped. A hook that outlives its `timeout` (`ZRB_HOOKS_TIMEOUT` when it has none) is cancelled and frees its slot |
+| `async: true` command or agent hook | `HookManager.execute_hooks` | Matched, then started in the background on the main loop. Concurrency and backlog are capped; extra hooks are dropped. A hook that outlives its `timeout` (`ZRB_HOOKS_TIMEOUT` when it has none) is cancelled and frees its slot. An agent hook reads that budget (`hook_deadline.py`) and wraps up first: `hook_budget.py` withdraws its lookup tools at 60% of the timeout and every tool at 80%, so the run answers instead of being cancelled |
 | Agent-type hook with no builder installed | `get_agent_hook_builder` returns `None` | Logs a warning and returns a failed result; only reachable in an isolated test |
 | A hook declared in a skill's frontmatter | `src/zrb/llm/capabilities/hook/skill_frontmatter.py` | Kept in a process-wide record and replayed onto every manager, including fresh per-run ones and after `reload` |
 | A run started inside another run | `resolve_context_dependencies` in `src/zrb/llm/engine/agent/run/setup.py` | Inherits the parent run's manager, so a sub-agent's tools see the parent's hooks |

@@ -29,6 +29,10 @@ REGISTRY = SRC / "contextvars.py"
 # A private var stays out so that the registry's `__all__` is the surface an
 # embedder may bind, not every cell the engine keeps for itself.
 PRIVATE = {
+    ("llm/capabilities/hook/execution/hook_deadline.py", "_current_hook_deadline"): (
+        "the budget a fire-and-forget hook runs under, bound only by "
+        "`hook_deadline()` and read through `get_hook_deadline()`"
+    ),
     ("llm/capabilities/hook/manager/execution.py", "_active_hook_scopes"): (
         "the run scopes inside a hook chain, read by `_run_hook_chain` alone so "
         "only the outermost chain reports a hook's name"
