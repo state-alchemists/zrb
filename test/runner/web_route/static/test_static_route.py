@@ -39,3 +39,15 @@ def test_refresh_token_js_still_refreshes_when_auth_is_enabled():
 
     assert "/api/v1/refresh-token" in body
     assert "setInterval" in body
+
+
+def test_static_files_are_revalidated_on_every_load():
+    """A cached stylesheet or script must not outlive a server upgrade."""
+    client = _client(enable_auth=False)
+    response = client.get("/static/common.css")
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-cache"
+    etag = response.headers["etag"]
+    revalidated = client.get("/static/common.css", headers={"if-none-match": etag})
+    assert revalidated.status_code == 304

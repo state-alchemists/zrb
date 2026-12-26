@@ -92,8 +92,6 @@ const CURRENT_SESSION = {
     },
 
     buildTaskGraphDefinition(taskGraph, allTaskStatus) {
-        const nodeIds = {};
-        taskGraph.forEach((node, index) => { nodeIds[node.name] = `t${index}`; });
         const lines = [
             "flowchart LR",
             "    classDef none fill:#ffffff,stroke:#adb5bd,color:#495057",
@@ -108,21 +106,21 @@ const CURRENT_SESSION = {
         for (const node of taskGraph) {
             const label = node.name.replace(/"/g, "#quot;");
             const statusClass = this.getTaskGraphClass(allTaskStatus[node.name]);
-            lines.push(`    ${nodeIds[node.name]}["${label}"]:::${statusClass}`);
+            lines.push(`    t${node.id}["${label}"]:::${statusClass}`);
         }
         for (const node of taskGraph) {
-            const nodeId = nodeIds[node.name];
+            const nodeId = `t${node.id}`;
             for (const upstream of node.upstreams) {
-                lines.push(`    ${nodeIds[upstream]} --> ${nodeId}`);
+                lines.push(`    t${upstream} --> ${nodeId}`);
             }
             for (const successor of node.successors) {
-                lines.push(`    ${nodeId} -.->|then| ${nodeIds[successor]}`);
+                lines.push(`    ${nodeId} -.->|then| t${successor}`);
             }
             for (const fallback of node.fallbacks) {
-                lines.push(`    ${nodeId} -.->|on fail| ${nodeIds[fallback]}`);
+                lines.push(`    ${nodeId} -.->|on fail| t${fallback}`);
             }
             for (const check of node.readiness_checks) {
-                lines.push(`    ${nodeId} -.->|ready?| ${nodeIds[check]}`);
+                lines.push(`    ${nodeId} -.->|ready?| t${check}`);
             }
         }
         return lines.join("\n");
