@@ -11,7 +11,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from zrb.config.config import CFG
 from zrb.context.shared_context import SharedContext
+from zrb.llm.capabilities.hook.builtin.memory_reviewer import replay_memory_reviews
 from zrb.llm.contracts.shared.feature_config import bound_session_ui
 from zrb.llm.contracts.shared.session_presentation import get_interactive_runner
 from zrb.llm.contracts.util.spoken import shown_text
@@ -19,6 +21,7 @@ from zrb.llm.orchestration.custom_command.message_expansion import expand_messag
 from zrb.llm.orchestration.custom_command.resolver import resolve_custom_commands
 from zrb.llm.orchestration.task.chat.conversation_wiring import resolve_ui_factories
 from zrb.session.session import Session
+from zrb.util.cli.style import stylize_muted
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -167,6 +170,7 @@ class ChatRunning:
                 "one; a task run another way can only run one-shot "
                 "(run_non_interactive_session)."
             )
+        await self._replay_memory_reviews(ctx)
         return await runner(
             self._llm_chat_task,
             ctx=ctx,
@@ -180,6 +184,32 @@ class ChatRunning:
             enable_rewind=enable_rewind,
             snapshot_dir=snapshot_dir,
         )
+
+    async def _replay_memory_reviews(self, ctx: "AnyContext") -> None:
+        """Review what earlier conversations left queued, before the first prompt.
+
+        Here, not on `SessionStart`: that fires per run, and the first turn's
+        memory block, and the week note it may write, both read the day's claim
+        this replay can write. A quit no longer waits for its review, so this is
+        where a review the quit cut is guaranteed to happen.
+        """
+        manager = self._llm_chat_task.active_hook_manager
+        if manager is None:
+            return
+
+        def say_started(turns: int) -> None:
+            ctx.print(
+                stylize_muted(
+                    f"Reviewing up to {turns} turn(s) an earlier conversation left for "
+                    f"memory (up to {CFG.LLM_MEMORY_REVIEW_REPLAY_SECONDS}s)..."
+                ),
+                plain=True,
+            )
+
+        # Nothing here may keep the chat from starting, and nothing raises: a
+        # queue that cannot be read is logged and left, and a reviewer that
+        # fails returns a failed result, which leaves its turns queued.
+        await replay_memory_reviews(manager, say_started)
 
     def _attach_ui_factories(
         self,

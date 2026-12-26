@@ -25,6 +25,8 @@ class MockLLMChatTask:
     def __init__(self):
         self.uis = []
         self.ui_factories = []
+        # No manager: the session-start memory replay has nothing to run on.
+        self.active_hook_manager = None
         self.include_default_ui = True
         self.approval_channels = []
         self.ui_config = UIConfig()

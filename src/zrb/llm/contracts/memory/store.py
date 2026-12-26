@@ -18,6 +18,7 @@ import os
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime, timedelta
 
 from zrb.config.config import CFG
@@ -34,6 +35,7 @@ from zrb.llm.contracts.memory.model import (
     week_span,
 )
 from zrb.llm.contracts.memory.render import render_core
+from zrb.util.contextvar_scope import scoped
 from zrb.util.file_lock import hold_file_lock
 from zrb.util.owner_only import makedirs_owner_only, write_text_owner_only
 
@@ -50,8 +52,27 @@ _WEEK_NOTE_MAX_AGE_DAYS = 14
 _TIME_FORMAT = "%H:%M"
 
 
+# The day a memory review is dated by, while one runs (`as_of`). Empty outside.
+_as_of_day: ContextVar[str] = ContextVar("memory_as_of_day", default="")
+
+
 def today() -> str:
-    return date.today().isoformat()
+    """Today's date, or the day of the turn under review inside `as_of`."""
+    return _as_of_day.get() or date.today().isoformat()
+
+
+@contextmanager
+def as_of(day: str) -> Iterator[None]:
+    """Read *day* as today for the block: a review is dated by its turn, not its run.
+
+    A review replayed the next morning, or one that runs past midnight, still
+    writes a retirement, a loop's age and a log line under the day the turn
+    ended. A blank *day* (a turn with no end time) leaves the clock as it is.
+    The value is a context variable, so the reviewer's own tool calls, which run
+    in tasks and threads copied from it, read the same day.
+    """
+    with scoped(_as_of_day, day):
+        yield
 
 
 def now() -> str:

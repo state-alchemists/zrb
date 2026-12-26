@@ -40,6 +40,7 @@ class LLMMemoryMixin:
         self.DEFAULT_LLM_MEMORY_RECENT_LOG_LINES: str = "4"
         self.DEFAULT_LLM_MEMORY_REVIEWER_ENABLED: str = "on"
         self.DEFAULT_LLM_MEMORY_REVIEWER_BATCH_TURNS: str = "3"
+        self.DEFAULT_LLM_MEMORY_REVIEW_REPLAY_SECONDS: str = "60"
         self.DEFAULT_LLM_MEMORY_GIT_ENABLED: str = "on"
         self.DEFAULT_LLM_MEMORY_LOG_RETENTION_DAYS: str = "0"
         self.DEFAULT_LLM_MEMORY_LOCK_TIMEOUT: str = "30"
@@ -169,6 +170,15 @@ class LLMMemoryMixin:
             "(`LLM_IDLE_COMPACTION_DELAY_MINUTES`) and when the chat quits; a "
             "killed process leaves them queued for the next one. 1 reviews every "
             "turn on its own, as before."
+        ),
+    )
+
+    LLM_MEMORY_REVIEW_REPLAY_SECONDS = EnvField(
+        parse_positive_int,
+        doc=(
+            "Seconds an interactive chat spends, as it starts, reviewing the "
+            "turns earlier conversations left queued, before its first prompt. "
+            "What it cannot finish stays queued for the next start."
         ),
     )
 
