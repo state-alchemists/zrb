@@ -84,7 +84,7 @@ flowchart TD
 
 **Speaking.** The speech feature splits a streamed reply into sentences. When `CFG.LLM_SPEECH_BACKEND` selects a Pipecat service, each sentence goes to its `TTSPipeline` as a `TTSSpeakFrame`, and the service answers with `TTSAudioRawFrame`s; the other backends produce audio their own way. Either way zrb plays it through `Speaker`, so a barge-in can pause or stop it out of the microphone.
 
-**Lifetime.** A service loads its model when it is built, so each pipeline is built once per backend and kept for the session. Between utterances it receives nothing, which is normal. Every worker zrb builds passes `idle_timeout_secs=None`, so Pipecat's idle monitor never cancels it, and zrb closes each pipeline at session teardown. A pipeline whose worker stopped anyway reports itself closed, and the backend builds a fresh one before the next utterance.
+**Lifetime.** A service loads its model when it is built, so each pipeline is built once per backend and kept for the session. Between utterances it receives nothing, which is normal. Every worker zrb builds passes `idle_timeout_secs=None`, so Pipecat's idle monitor never cancels it, and zrb closes each pipeline at session teardown, which waits (bounded) for the close to finish so that exiting the process cannot cut a pipeline off mid-cancel. A pipeline whose worker stopped anyway reports itself closed, and the backend builds a fresh one before the next utterance.
 
 ### What zrb keeps, and why
 
