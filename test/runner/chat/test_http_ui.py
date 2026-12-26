@@ -220,3 +220,34 @@ def test_the_factory_binds_its_ui_to_the_session():
     )
 
     assert session.chat_ui is ui
+
+
+@pytest.mark.asyncio
+async def test_a_tool_row_is_broadcast_with_its_full_form(mock_deps):
+    """The page expands a tool row on click, the way Ctrl+O does in the CLI."""
+    ui, session_manager, _ = mock_deps
+    session_manager.broadcast.reset_mock()
+
+    ui.record_tool_call_block("🧰 c1 | Read {path: a}", "🧰 c1 | Read {path: a, n: 9}")
+
+    await asyncio.sleep(0)
+    session_manager.broadcast.assert_called_once_with(
+        "test-id",
+        "🧰 c1 | Read {path: a}",
+        kind="tool_call",
+        detail="🧰 c1 | Read {path: a, n: 9}",
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_tool_row_keeps_its_place_among_printed_lines(mock_deps):
+    ui, session_manager, _ = mock_deps
+    session_manager.broadcast.reset_mock()
+
+    ui.append_to_output("before", kind="text")
+    ui.record_tool_call_block("short", "long")
+    ui.append_to_output("after", kind="text")
+
+    await asyncio.sleep(0)
+    texts = [c.args[1] for c in session_manager.broadcast.call_args_list]
+    assert texts == ["before\n", "short", "after\n"]

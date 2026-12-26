@@ -284,6 +284,38 @@
     opacity: 0.82;
 }
 
+/* A tool row with a full form: click (or Enter) expands it, like the CLI's
+   Ctrl+O. A long expansion scrolls inside the row. */
+.message.tool-call.expandable {
+    cursor: pointer;
+    text-align: left;
+}
+
+.message.tool-call.expandable:hover,
+.message.tool-call.expandable:focus-visible {
+    opacity: 1;
+    outline: none;
+    border-left-color: var(--pico-primary);
+}
+
+.message.tool-call.expandable::after {
+    content: "▸ expand";
+    display: block;
+    margin-top: 0.2rem;
+    font-size: 0.7rem;
+    opacity: 0.6;
+}
+
+.message.tool-call.expandable[aria-expanded="true"] {
+    opacity: 1;
+    max-height: 28rem;
+    overflow: auto;
+}
+
+.message.tool-call.expandable[aria-expanded="true"]::after {
+    content: "▾ collapse";
+}
+
 /* Live context auto-appended to a user turn — de-emphasised runtime
    metadata (time, git, todos...), not something the user typed */
 .message.live-context {

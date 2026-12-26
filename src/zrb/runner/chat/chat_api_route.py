@@ -314,6 +314,8 @@ async def _handle_get_chat_messages(
         }
         if msg.get("live_context"):
             msg_dict["live_context"] = msg["live_context"]
+        if msg.get("detail"):
+            msg_dict["detail"] = msg["detail"]
         if "timestamp" in msg and msg["timestamp"]:
             msg_dict["timestamp"] = str(msg["timestamp"])
         serializable_messages.append(msg_dict)

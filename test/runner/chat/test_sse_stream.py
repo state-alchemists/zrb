@@ -233,3 +233,14 @@ class TestSSEStreamTracksReaders:
         response.close()
         await generator.aclose()
         assert session.active_streams == 0
+
+
+def test_a_tool_row_event_carries_its_full_form():
+    from zrb.runner.chat.sse_stream import _format_event
+
+    event = json.loads(
+        _format_event({"text": "short", "kind": "tool_call", "detail": "long"})[6:]
+    )
+    assert event == {"type": "tool_call", "text": "short", "detail": "long"}
+    plain = json.loads(_format_event({"text": "hi", "kind": "text"})[6:])
+    assert "detail" not in plain

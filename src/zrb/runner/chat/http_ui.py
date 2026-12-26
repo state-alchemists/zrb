@@ -90,6 +90,33 @@ class _HTTPUI(EventDrivenUI):
         if clean.strip():
             await self._session_manager.broadcast(self._session_id, clean, kind=kind)
 
+    def record_tool_call_block(self, collapsed: str, full: str) -> None:
+        """Send a tool row with its full form, for the page to expand on click.
+
+        Scheduled the way `append_to_output` schedules a print, so the row keeps
+        its place among the lines around it.
+        """
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            self.append_to_output(collapsed, end="", kind="tool_call")
+            return
+        task = loop.create_task(self._broadcast_tool_block(collapsed, full))
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+
+    async def _broadcast_tool_block(self, collapsed: str, full: str) -> None:
+        clean_collapsed = remove_style(collapsed)
+        if not clean_collapsed.strip():
+            return
+        clean_full = remove_style(full)
+        await self._session_manager.broadcast(
+            self._session_id,
+            clean_collapsed,
+            kind="tool_call",
+            detail=clean_full if clean_full != clean_collapsed else None,
+        )
+
     def append_markdown(self, markdown_text: str) -> None:
         """Send raw markdown for the browser to render, skipping the CLI renderer."""
         self.append_to_output(markdown_text, kind="markdown")

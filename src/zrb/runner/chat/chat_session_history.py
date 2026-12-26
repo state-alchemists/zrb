@@ -169,7 +169,10 @@ def _create_part_listing(part: object, msg: object) -> MessageListing | None:
     if part_kind == "system-prompt":
         return None
     if part_kind in _TOOL_PART_KINDS:
-        return _create_listing("tool_call", _get_tool_row_text(part), msg)
+        listing = _create_listing("tool_call", _get_tool_row_text(part), msg)
+        detail = _get_tool_row_text(part, full=True)
+        listing["detail"] = detail if detail != listing["content"] else None
+        return listing
     if part_kind == "thinking":
         content = str(getattr(part, "content", "") or "").strip()
         return _create_listing("thinking", content, msg) if content else None
@@ -189,20 +192,26 @@ def _create_part_listing(part: object, msg: object) -> MessageListing | None:
 _TOOL_PART_KINDS = ("tool-call", "tool-return", "retry-prompt", "retry-feedback")
 
 
-def _get_tool_row_text(part: object) -> str:
-    """A tool call, return or retry, worded as the CLI's replay words it."""
+def _get_tool_row_text(part: object, full: bool = False) -> str:
+    """A tool call, return or retry, worded as the CLI's replay words it.
+
+    *full* is the row expanded, as Ctrl+O shows it: every argument and the
+    whole return instead of their first lines.
+    """
     part_kind = getattr(part, "part_kind", None)
     tool_name = getattr(part, "tool_name", None)
     tool_call_id = getattr(part, "tool_call_id", None) or "?"
     content = str(getattr(part, "content", "") or "")
     if part_kind == "tool-call":
-        return f"🧰 {tool_call_id} | {tool_name} {format_args(getattr(part, 'args', None))}"
+        args = format_args(getattr(part, "args", None), full=full)
+        return f"🧰 {tool_call_id} | {tool_name} {args}"
     if part_kind == "tool-return":
         icon = outcome_icon(getattr(part, "outcome", "success"))
-        body = truncate(content, 200)
-        lines = [f"    {line}" for line in body.split("\n")[:3] if body.strip()]
+        body = content if full else truncate(content, 200)
+        shown = body.split("\n") if full else body.split("\n")[:3]
+        lines = [f"    {line}" for line in shown if body.strip()]
         return "\n".join([f"🔠 {tool_call_id} | {tool_name} {icon}"] + lines)
-    return f"🔄 Retry: {truncate(content, 200)}"
+    return f"🔄 Retry: {content if full else truncate(content, 200)}"
 
 
 def _create_user_listing(part: object, msg: object) -> MessageListing | None:
@@ -222,5 +231,6 @@ def _create_listing(role: str, content: str, msg: object) -> MessageListing:
         "role": role,
         "content": content,
         "live_context": None,
+        "detail": None,
         "timestamp": getattr(msg, "timestamp", None),
     }

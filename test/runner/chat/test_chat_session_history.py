@@ -127,3 +127,31 @@ def test_a_response_with_only_tool_calls_leaves_no_blank_assistant_row():
     )
 
     assert [role for role, _ in rows] == ["tool_call", "tool_call"]
+
+
+def test_a_tool_row_carries_its_full_form_for_expanding():
+    """Expanding a row shows what Ctrl+O shows: every line of the return."""
+    history_manager = MagicMock()
+    history_manager.load.return_value = [
+        ModelRequest(
+            parts=[
+                ToolReturnPart(
+                    tool_name="Read",
+                    content="one\ntwo\nthree\nfour\nfive",
+                    tool_call_id="r1",
+                )
+            ]
+        ),
+        ModelRequest(parts=[UserPromptPart(content="thanks")]),
+    ]
+
+    tool_row, user_row = list_messages(history_manager, "session")
+
+    assert tool_row["detail"].split("\n")[1:] == [
+        "    one",
+        "    two",
+        "    three",
+        "    four",
+        "    five",
+    ]
+    assert user_row["detail"] is None
