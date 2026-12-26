@@ -11,6 +11,9 @@ from zrb.llm.capabilities.hook.contracts.types import HookType
 from zrb.llm.capabilities.hook.execution.hook_deadline import hook_deadline
 from zrb.llm.capabilities.hook.registry import HookRegistry
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 logger = logging.getLogger(__name__)
 
 # Bound fire-and-forget hooks: an unbounded pile of subprocesses from a
@@ -56,20 +59,39 @@ class HookManagerBackground:
         *,
         drain: bool = False,
         drain_seconds: float | None = None,
-    ) -> None:
-        """Drain or cancel pending background hooks.
+        drain_cap_seconds: float | None = None,
+        on_drain: Callable[[list[str]], None] | None = None,
+    ) -> list[str]:
+        """Drain or cancel pending background hooks; the names of those cancelled.
 
         With *drain*, pending hooks get *drain_seconds* (default
         *grace_seconds*) to finish, extended to a pending agent hook's own
-        timeout. Stragglers are then cancelled and get *grace_seconds* to
-        kill their processes, however little drain time was left.
+        timeout, but never past *drain_cap_seconds* when that is given: a
+        caller with a person waiting on it names the most it may wait.
+        *on_drain* is handed the names of the hooks the drain waits for, before
+        it waits, so that caller can say why it is waiting. The stragglers are
+        then cancelled and get *grace_seconds* to kill their processes, however
+        little drain time was left, and even when the drain itself failed (an
+        *on_drain* that cannot write to a closed terminal): that error is
+        raised once the stragglers are cancelled.
         """
-        if drain:
-            drain_for = grace_seconds if drain_seconds is None else drain_seconds
-            await self._settle_background_hooks(
-                self._effective_grace_seconds(drain_for)
-            )
+        pending = [task for task in self._background_tasks if not task.done()]
+        try:
+            if drain and pending:
+                drain_for = grace_seconds if drain_seconds is None else drain_seconds
+                await self._drain(
+                    pending,
+                    self._effective_grace_seconds(drain_for, drain_cap_seconds),
+                    on_drain,
+                )
+        finally:
+            cancelled = await self._cancel_background_hooks(grace_seconds)
+        return cancelled
+
+    async def _cancel_background_hooks(self, grace_seconds: float) -> list[str]:
+        """Cancel the hooks still running; the names of those cancelled."""
         tasks = [task for task in self._background_tasks if not task.done()]
+        cancelled = self._get_hook_names(tasks)
         for task in tasks:
             task.cancel()
         if tasks:
@@ -78,6 +100,29 @@ class HookManagerBackground:
         # left never settled and has_pending_background_hooks must report it.
         # The semaphore is bound to its loop; a later session builds its own.
         self._bg_semaphore = None
+        return cancelled
+
+    async def _drain(
+        self,
+        pending: list[asyncio.Task],
+        seconds: float,
+        on_drain: Callable[[list[str]], None] | None,
+    ) -> None:
+        """Let *pending* finish for *seconds*, telling *on_drain* which they are."""
+        if on_drain is not None:
+            on_drain(self._get_hook_names(pending))
+        await self._settle_background_hooks(seconds)
+
+    def _get_hook_names(self, tasks: list[asyncio.Task]) -> list[str]:
+        """The names of the hooks *tasks* run, once each, in order."""
+        return _unique([self._get_hook_name(task) for task in tasks])
+
+    def _get_hook_name(self, task: asyncio.Task) -> str:
+        hook = self._background_task_hook.get(task)
+        if hook is None:
+            return "a background hook"
+        cfg = self._registry.get_hook_config(hook)
+        return cfg.name if cfg is not None else getattr(hook, "__name__", str(hook))
 
     def _has_spawned_background_hook(
         self, hook: HookCallable, context: HookContext
@@ -137,8 +182,13 @@ class HookManagerBackground:
             except Exception:
                 logger.debug("Background hook raised", exc_info=True)
 
-    def _effective_grace_seconds(self, fallback: float) -> float:
-        """Return the drain grace period, extended for pending agent hooks."""
+    def _effective_grace_seconds(
+        self, fallback: float, cap: float | None = None
+    ) -> float:
+        """Return the drain grace period, extended for pending agent hooks.
+
+        The extension never passes *cap*, when one is given.
+        """
         configured = [
             cfg.timeout
             for task in self._background_tasks
@@ -148,7 +198,8 @@ class HookManagerBackground:
             and cfg.type == HookType.AGENT
             and cfg.timeout is not None
         ]
-        return max([fallback, *configured]) if configured else fallback
+        extended = max([fallback, *configured]) if configured else fallback
+        return extended if cap is None else min(extended, cap)
 
     async def _settle_background_hooks(self, timeout: float) -> None:
         """Wait up to *timeout* for the pending background hooks to finish."""
@@ -162,13 +213,19 @@ class HookManagerBackground:
             timeout,
             len(tasks),
         )
-        try:
-            await asyncio.wait_for(
-                asyncio.gather(*tasks, return_exceptions=True), timeout=timeout
-            )
-        except asyncio.TimeoutError:
+        # `wait`, not `wait_for(gather(...))`: a gather that times out cancels
+        # every hook it holds and then waits, unbounded, for them to finish
+        # cancelling. Here the stragglers are left running, for `shutdown` to
+        # name, cancel, and bound by its grace.
+        _done, unsettled = await asyncio.wait(tasks, timeout=timeout)
+        if unsettled:
             logger.debug(
                 "%d background hook(s) did not settle within %ss",
-                len(tasks),
+                len(unsettled),
                 timeout,
             )
+
+
+def _unique(names: list[str]) -> list[str]:
+    """*names* in order, each once."""
+    return list(dict.fromkeys(names))

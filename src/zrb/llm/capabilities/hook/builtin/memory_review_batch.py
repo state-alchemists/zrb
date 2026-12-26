@@ -294,8 +294,9 @@ def create_review_flush_hook_config() -> HookConfig:
 
     It builds no agent: the `AgentHookConfig` is the shape registration needs,
     and the callable swapped in is `ReviewBatch.flush_pending`. Its timeout is
-    the reviewer's, because quitting waits an agent hook's own timeout and this
-    is the hook that holds the reviewer's run at that moment.
+    the reviewer's, because the end of a one-shot run waits an agent hook's own
+    timeout and this is the hook that holds the reviewer's run at that moment.
+    The interactive quit caps that wait, and the turns it cuts stay queued.
     """
     return HookConfig(
         name=FLUSH_NAME,
