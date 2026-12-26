@@ -301,7 +301,13 @@ def test_all_three_hooks_register_while_both_switches_are_on(monkeypatch):
     register_memory_reviewer_hook(manager)
     assert [
         call.args[0].name for call in manager.register_hook_config.call_args_list
-    ] == ["memory-event-log", "memory-interrupt-log", "memory-reviewer"]
+    ] == [
+        "memory-event-log",
+        "memory-interrupt-log",
+        "memory-reviewer",
+        # Even with a batch of one: it drains a queue a larger batch left.
+        "memory-review-flush",
+    ]
 
 
 def test_nothing_registers_when_memory_is_off(monkeypatch):
@@ -348,7 +354,7 @@ def test_a_log_hook_already_registered_is_not_registered_again(monkeypatch):
     register_memory_reviewer_hook(manager)
     assert [
         call.args[0].name for call in manager.register_hook_config.call_args_list
-    ] == ["memory-reviewer"]
+    ] == ["memory-reviewer", "memory-review-flush"]
 
 
 def test_the_reviewer_is_not_registered_twice_on_one_manager(monkeypatch, store_dir):
@@ -381,7 +387,8 @@ def test_the_log_hooks_are_added_with_their_own_callables(monkeypatch):
     manager.register_hook_config.return_value = MagicMock()
     register_memory_reviewer_hook(manager)
     names = [call.args[2].name for call in manager.add_hook.call_args_list]
-    assert names == ["memory-event-log", "memory-interrupt-log"]
+    # The flush hook is swapped the same way: it builds no agent either.
+    assert names == ["memory-event-log", "memory-interrupt-log", "memory-review-flush"]
 
 
 def test_the_interrupt_log_does_not_stretch_the_exit_drain():

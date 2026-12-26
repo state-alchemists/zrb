@@ -37,9 +37,9 @@ exception a hung request causes, not the usual end of a long review.
 
 A process that is killed leaves its queue on disk, and the next process filed
 under the same conversation reviews it at its first door, with the attempt the
-killed review spent already counted. A batch of one skips this module
-(`register_memory_reviewer_hook` does not install it), so that setting
-reproduces the one-run-per-turn behaviour exactly.
+killed review spent already counted. With a batch of one the reviewer reads
+each turn directly, as it always did; only the flush hook is installed, so a
+queue a run with a larger batch left is still drained, not stranded.
 
 The reviewer a `ReviewBatch` calls belongs to the hook manager that registered
 it, so a sub-agent's hooks (which the matchers already exclude) cannot reach it.

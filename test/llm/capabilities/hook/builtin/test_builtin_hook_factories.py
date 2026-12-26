@@ -27,6 +27,7 @@ _EXPECTED_HOOK_NAMES = {
     "memory-event-log",
     "memory-interrupt-log",
     "memory-recall",
+    "memory-review-flush",
     "memory-reviewer",
     "memory-week",
 }
