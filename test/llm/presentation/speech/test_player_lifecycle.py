@@ -163,6 +163,9 @@ def test_a_backend_zrb_built_is_let_go_when_speech_never_started_a_thread(
 def test_a_backend_still_synthesizing_at_close_is_let_go_only_after(
     lock_file, monkeypatch
 ):
+    monkeypatch.setattr(
+        "zrb.llm.presentation.speech.player.BACKEND_RELEASE_WAIT_SECONDS", 0.05
+    )
     created = threading.Event()
     release = threading.Event()
     closed_while_synthesizing = []
@@ -188,10 +191,70 @@ def test_a_backend_still_synthesizing_at_close_is_let_go_only_after(
     assert backend.utterances[0].cleaned
 
 
+def test_close_returns_only_once_the_backends_are_let_go(lock_file, monkeypatch):
+    """A Pipecat backend cancels its pipeline's tasks when it closes. Closing
+    left that to the speech thread, a daemon one, and returned at once: a
+    process exiting right after took the thread down mid-cancel, and the
+    loop reported every task of the pipeline destroyed while pending."""
+    release_started = threading.Event()
+
+    class SlowClosingBackend(ClosingBackend):
+        def close(self):
+            release_started.set()
+            time.sleep(0.3)
+            super().close()
+
+    backend = _built_by_zrb(monkeypatch, slow=SlowClosingBackend())
+    speaker = Speaker(_config("slow", lock_file))
+    speaker.say("one")
+    assert backend.done.wait(5)
+
+    speaker.close()
+
+    assert release_started.is_set()
+    assert backend.closed
+
+
+def test_close_stops_waiting_for_a_speech_thread_that_is_still_busy(
+    lock_file, monkeypatch, caplog
+):
+    """A sentence still being made holds its backend: closing waits a bounded
+    time for it, then leaves the release to the thread."""
+    monkeypatch.setattr(
+        "zrb.llm.presentation.speech.player.BACKEND_RELEASE_WAIT_SECONDS", 0.05
+    )
+    created = threading.Event()
+    release = threading.Event()
+
+    class SlowBackend(ClosingBackend):
+        def create_utterance(self, text):
+            created.set()
+            release.wait(5)
+            return super().create_utterance(text)
+
+    backend = _built_by_zrb(monkeypatch, slow=SlowBackend())
+    speaker = Speaker(_config("slow", lock_file))
+    speaker.say("slow")
+    assert created.wait(5)
+
+    started = time.monotonic()
+    speaker.close()
+    elapsed = time.monotonic() - started
+    was_closed = backend.closed
+    release.set()
+
+    assert elapsed < 2
+    assert not was_closed
+    assert "still busy" in caplog.text
+
+
 def test_a_backend_is_not_let_go_while_its_last_sentence_is_still_playing(
     lock_file, monkeypatch
 ):
     """A backend remains until the player finishes its final sentence."""
+    monkeypatch.setattr(
+        "zrb.llm.presentation.speech.player.BACKEND_RELEASE_WAIT_SECONDS", 0.05
+    )
     let_go_while_playing: "list[bool]" = []
     let_go = threading.Event()
 

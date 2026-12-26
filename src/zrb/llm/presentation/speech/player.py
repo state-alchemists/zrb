@@ -43,6 +43,10 @@ _STALE_POLL_SECONDS = 0.1
 _PLAYERS = ("auto", "command")
 _DEVICE_RETRY_SECONDS = 3.0
 _STREAM_CLOSE_WAIT_SECONDS = 2.0
+# How long closing waits for the speech thread to let the backends go. A local
+# service is mid-teardown on that daemon thread, and a process that exits under
+# it leaves the service's tasks pending on a loop that never runs again.
+BACKEND_RELEASE_WAIT_SECONDS = 5.0
 IsStale = Callable[[], bool] | None
 _QueuedSpeech = tuple["str | Callable[[], str]", IsStale, int, str, bool]
 _ReadySpeech = tuple["Utterance", IsStale, int, bool]
@@ -188,7 +192,7 @@ class Speaker:
     def close(self) -> None:
         """Stop playback and release the lock file."""
         self._cut_off()
-        self._stop(join_timeout=0)
+        self._release_backends(self._stop(join_timeout=0))
         wait_for_streams_to_close(_STREAM_CLOSE_WAIT_SECONDS)
 
     def drain(self) -> None:
@@ -196,10 +200,12 @@ class Speaker:
         with self._lock:
             self._is_closed = True
             self._unpaused.notify_all()
+        worker = None
         try:
-            self._stop(self._config.drain_timeout)
+            worker = self._stop(self._config.drain_timeout)
         finally:
             self._cut_off()
+            self._release_backends(worker)
 
     def _is_speaker_closed(self) -> bool:
         with self._lock:
@@ -467,7 +473,10 @@ class Speaker:
         if playing is not None:
             playing.stop()
 
-    def _stop(self, join_timeout: float | None) -> None:
+    def _stop(self, join_timeout: float | None) -> "threading.Thread | None":
+        """Ask the speech threads to end and wait *join_timeout* for them.
+        Returns the thread that makes sentences, which lets the backends go
+        when it ends, or None when speech never started one."""
         if self._lock_file_held:
             self._lock_file_held = False
             unregister_lock_file(self._lock_file)
@@ -482,8 +491,25 @@ class Speaker:
             if player is not None:
                 remaining = None if deadline is None else deadline - time.monotonic()
                 player.join(None if remaining is None else max(remaining, 0))
-        else:
+        return worker
+
+    def _release_backends(self, worker: "threading.Thread | None") -> None:
+        """Wait, for a bounded time, until the backends zrb built are let go.
+
+        The speech thread lets them go once its last sentence is made and
+        played, so a speaker that never started one lets them go here. A caller
+        that returned without waiting let the process exit while a Pipecat
+        pipeline was still being cancelled on that daemon thread, and the
+        pipeline's tasks were destroyed pending."""
+        if worker is None:
             self._pool.close()
+            return
+        worker.join(BACKEND_RELEASE_WAIT_SECONDS)
+        if worker.is_alive():
+            logger.warning(
+                "The speech thread is still busy with its last sentence; "
+                "its backends are let go when it ends"
+            )
 
 
 def _resolve_player(player: str | None) -> str:
