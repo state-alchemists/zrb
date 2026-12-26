@@ -90,6 +90,16 @@ _UNREACHABLE_PHRASES = (
 
 # Categories `classify_error_type` returns that no amount of retrying can fix:
 # the credentials, the model name, or the request itself is wrong.
+# A provider that could not parse the tool call the model generated. The request
+# was fine and the model is not at fault in a way it can learn from: the next
+# sample is usually well formed, so the same request is simply sent again.
+# Ollama's cloud and local wordings; the second form carries the raw call after it.
+_UNPARSABLE_TOOL_CALL_PHRASES = (
+    "tool call that could not be parsed",
+    "error parsing tool call",
+    "failed to parse tool call",
+)
+
 _PERMANENT_ERROR_TYPES = frozenset(
     {"authentication_failed", "model_not_found", "invalid_request", "context_length"}
 )
@@ -173,6 +183,17 @@ def is_invalid_tool_call_error(e: Exception) -> bool:
     return any(pattern.search(message) for pattern in _INVALID_TOOL_PATTERNS)
 
 
+def is_unparsable_tool_call_error(e: Exception) -> bool:
+    """True when the provider could not parse a tool call the model generated.
+
+    It can arrive mid-stream with no status code, or as a 400 or a 500, so only
+    the wording decides. Not an invalid tool name (`is_invalid_tool_call_error`):
+    the model named a real tool, and the call came out malformed this time.
+    """
+    message = f"{get_body_message(e)} {e}".lower()
+    return any(phrase in message for phrase in _UNPARSABLE_TOOL_CALL_PHRASES)
+
+
 def is_missing_reasoning_content_error(e: Exception) -> bool:
     """Returns True if the provider rejects history over reasoning_content.
 
@@ -229,6 +250,9 @@ def is_retryable_error(e: Exception) -> bool:
     """
     if _is_typed_model_error(e, "quota"):
         return False
+    if is_unparsable_tool_call_error(e):
+        # Resampling fixes it; read first, since it may come as a 400.
+        return True
     if _is_typed_model_error(
         e, "rate_limit", "unavailable", "overloaded", "server", "connection", "timeout"
     ):
@@ -259,6 +283,9 @@ def is_permanent_error(e: BaseException) -> bool:
     if _is_typed_model_error(e, "quota"):
         return True
     if not isinstance(e, Exception):
+        return False
+    if is_unparsable_tool_call_error(e):
+        # Even as a 400: the same request succeeds once the sample is well formed.
         return False
     return classify_error_type(e) in _PERMANENT_ERROR_TYPES
 

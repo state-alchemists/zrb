@@ -1,7 +1,8 @@
 """Stream-error retry decisions for `run_agent`.
 
 - provider unreachable (DNS, refused, reset): backoff until `LLM_API_OUTAGE_WAIT`
-- transient provider errors (429/5xx): backoff, capped count
+- transient provider errors (429/5xx, a tool call the provider could not parse):
+  backoff, capped count
 - prompt-too-long: drop one history turn, capped count
 - invalid tool call: inject one corrective message
 - missing reasoning_content: strip thinking parts, once
