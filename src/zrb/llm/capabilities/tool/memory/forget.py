@@ -46,6 +46,14 @@ def forget(
 ) -> str:
     """Retires a claim without deleting it.
 
+    Forget the moment a turn shows a stored claim is no longer true: a core or
+    recalled line the tools or the user contradict, a state whose
+    `applies_when` event has happened (the PR merged, the branch was deleted,
+    the user answered), a loop whose thread ended. A claim left active is read as
+    true in every later session, and stale ones pile up for months. To narrow or
+    correct a claim, revise it under its own id with `Remember`; never file the
+    correction beside it and leave both active.
+
     The file stays, with its reason and the date, so "what did I believe, and why
     did I stop" stays answerable through `SearchMemory(scope='retired')`. A retired
     fact leaves the core on the next write, which is what makes forgetting visible

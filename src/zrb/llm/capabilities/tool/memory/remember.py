@@ -53,7 +53,11 @@ def remember(
             description=(
                 "One sentence, at most 160 characters, saying what is true; a "
                 "longer one is stored cut and the result says what was kept. This "
-                "is what a future session reads; the evidence goes in `body`. "
+                "is what a future session reads, alone, without the body or this "
+                "conversation, and it applies the line as widely as its words "
+                "allow: name the subject as narrowly as the evidence does — the "
+                "six branches by name, not `fix/*`; this repository, not every "
+                "one; today, not always. The evidence goes in `body`. "
                 "Omit it only when revising a diary that already has one — a "
                 "handover that moved does not rewrite the day's claim."
             )
@@ -88,7 +92,10 @@ def remember(
         Field(
             description=(
                 "Prose saying when the claim stops being true, e.g. 'until "
-                "hosts/staging.yml changes'. Read by a later session, never "
+                "hosts/staging.yml changes'. A claim about a state — who owns "
+                "something, what is open, running or awaiting — names the event "
+                "that ends it ('until PR #1388 merges'), so the session that sees "
+                "that event can forget it. Read by a later session, never "
                 "evaluated by code."
             )
         ),
@@ -161,6 +168,12 @@ def remember(
     about a host or a repository, or a thread left open. A moment between you and
     the user belongs in the diary's body, quoted, with one line of why it
     mattered — a note may not, because a note is a claim about the world.
+
+    Scope a claim to what the evidence covers. The user saying "these six
+    branches are Claude Code's" is a claim about six named branches today, not a
+    rule about the `fix/` prefix; widening it turns a true sentence into a false
+    one that a later session will act on. A state that will change is written
+    with the event that ends it in `applies_when`, and forgotten when it ends.
 
     The core is capped and enforced by refusal: if pinning would exceed it,
     nothing is written and the refusal names the deficit. Forget something first

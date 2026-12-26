@@ -1,6 +1,7 @@
 """The two verbs and the search: validation, merge, refusal, revival."""
 
 import os
+import typing
 
 import pytest
 
@@ -463,3 +464,22 @@ def test_the_tool_description_states_the_limits_the_code_enforces():
     assert str(body_limit("diary")) in description
     assert str(compact_at("diary")) in description
     assert str(CFG.LLM_MEMORY_HANDOVER_MAX_CHARS) in description
+
+
+def test_remember_tells_the_writer_to_scope_a_claim_and_end_a_state():
+    """The tool description is the main agent's only guide to writing a claim."""
+    hints = typing.get_type_hints(remember, include_extras=True)
+    claim = hints["claim"].__metadata__[0].description
+    applies_when = hints["applies_when"].__metadata__[0].description
+    assert "applies the line as widely as its words allow" in claim
+    assert "not `fix/*`" in claim
+    assert "names the event that ends it" in applies_when
+    assert "Scope a claim to what the evidence covers" in remember.__doc__
+
+
+def test_forget_says_when_to_forget():
+    """Without a trigger, forgetting happened only to loops and disproved claims."""
+    assert "Forget the moment a turn shows a stored claim is no longer true" in (
+        forget.__doc__
+    )
+    assert "revise it under its own id" in " ".join(forget.__doc__.split())
