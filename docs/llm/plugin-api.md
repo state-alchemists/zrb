@@ -8,13 +8,35 @@ Reach for it instead of `zrb.llm.capabilities.hook` or `zrb.llm.engine.agent`: t
 
 ## Loading a plugin
 
-zrb imports the modules named in `ZRB_INIT_MODULES` at startup, before it loads any `zrb_init.py` (see [Environment Variables](../configuration/env-vars.md)). A plugin is an installed package whose module registers its pieces when imported:
+`ZRB_INIT_MODULES` takes importable module names, comma-separated (a colon also separates them). zrb imports each one at startup, before the `zrb_init.py` files it discovers (see [Environment Variables](../configuration/env-vars.md)).
+
+A plugin is an installed package, and the package is its own init module: the name to give is `zrb_nudge`. `import zrb_nudge` runs the package's `__init__.py`, so that file is where the plugin registers — `require_plugin_api` first, then its tools, tasks and hooks:
 
 ```bash
 pip install zrb-nudge
-export ZRB_INIT_MODULES=zrb_nudge.zrb_init
+export ZRB_INIT_MODULES=zrb_nudge
 zrb llm chat
 ```
+
+Naming the package rather than a module inside it keeps one entry point and leaves the package free to add modules around it. Any importable module is legal here, including a submodule, when a package wants its `__init__.py` to stay cheap.
+
+### Keep the package importable without zrb
+
+A package that also ships a console command of its own has to import on a machine where zrb is absent. Keep the registration in a private module and import it only when the facade is there:
+
+```python
+try:
+    import zrb.plugin  # noqa: F401
+except ModuleNotFoundError as missing:
+    if missing.name not in ("zrb", "zrb.plugin"):
+        raise
+else:
+    from my_plugin import zrb_side  # noqa: F401
+```
+
+The `missing.name` test separates the two absences. No zrb at all, or a zrb older than the facade, falls through and the console command still runs. A zrb that is installed but broken raises, and the error says so. Swallowing every `ModuleNotFoundError` registers nothing and reports nothing.
+
+Code that is not an importable package goes in `ZRB_INIT_SCRIPTS` as an absolute path instead: a single file of tasks, a checkout with no `pyproject.toml`. Both variables may be set, and zrb loads the modules first.
 
 A plugin that raises while loading is reported with its file, line and exception type, and zrb carries on. Set `ZRB_INIT_STRICT` to make the failure fatal.
 
