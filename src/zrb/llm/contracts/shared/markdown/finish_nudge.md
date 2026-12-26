@@ -6,7 +6,7 @@ Answer one question: did that turn finish the job the user asked for?
 
 - `done` — the answer does what was asked, and the tool calls show it did everything it claims to have done.
 - `unfinished` — the turn stops short: a step the request needed was not taken, a failure it reported was left unaddressed, or the answer claims work the tool calls do not show. Name the one missing step.
-- `not-mine` — there was no job to finish: the turn answered a question, asked one, or is waiting on the user.
+- `not-mine` — there was no job to finish: the turn answered a question, asked one, or is waiting on the user. An answer that reports current state — a branch, a pull request, a check, a file — which no tool call in the turn shows is `unfinished`, not `not-mine`: the missing step is the check.
 
 Rules:
 
