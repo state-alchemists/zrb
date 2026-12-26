@@ -106,7 +106,7 @@ sequenceDiagram
     T->>T: run graph, write state log
 ```
 
-The run gets a fresh `Session` with a web-mode `SharedContext`. Its asyncio task goes into a list the app owns, and is removed when it finishes. The browser then polls `GET` on the same path plus the session name, which reads the state log the engine has been writing ([Task Execution](../1-spine/task-execution.md)). The response maps inputs back to their original names.
+The run gets a fresh `Session` with a web-mode `SharedContext`. Its asyncio task goes into a list the app owns, and is removed when it finishes. The browser then polls `GET` on the same path plus the session name, which reads the state log the engine has been writing ([Task Execution](../1-spine/task-execution.md)). The response maps inputs back to their original names. The asyncio task is named after the session, so the response also says `is_running`: whether this server still runs it. The page stops polling when the run finishes, or when it is unfinished and `is_running` is false on two polls a second apart. That happens when the server that ran it was stopped, and the page then shows the run as interrupted instead of waiting forever.
 
 **Chat.** Opening `/api/v1/chat/sessions/<id>/streaming` creates the session if needed, gives it an `HTTPChatApprovalChannel`, starts `run_chat_session` as a background task, and returns an `SSEStreamResponse`. Messages arrive separately:
 

@@ -13,7 +13,7 @@ from zrb.config.config import CFG
 from zrb.config.web_auth_config import WebAuthConfig
 from zrb.context.shared_context import SharedContext
 from zrb.group.any_group import AnyGroup
-from zrb.runner.web_schema.session import NewSessionResponse
+from zrb.runner.web_schema.session import NewSessionResponse, TaskSessionResponse
 from zrb.runner.web_util.error_response import create_error_response
 from zrb.runner.web_util.task_lookup import find_task
 from zrb.runner.web_util.user import get_user_from_request
@@ -62,7 +62,7 @@ def serve_task_session_api(
 
     @app.get(
         "/api/v1/task-sessions/{path:path}",
-        response_model=SessionStateLog | SessionStateLogList,
+        response_model=TaskSessionResponse | SessionStateLogList,
     )
     async def get_task_session_api(
         path: str,
@@ -71,7 +71,7 @@ def serve_task_session_api(
         max_start_query: str = Query(default=None, alias="to"),
         page: int = Query(default=0, alias="page"),
         limit: int = Query(default=CFG.WEB_TASK_SESSION_PAGE_SIZE, alias="limit"),
-    ) -> "SessionStateLog | SessionStateLogList":
+    ) -> "TaskSessionResponse | SessionStateLogList":
         """
         Get an existing session, or list the task's sessions.
         """
@@ -99,7 +99,11 @@ def serve_task_session_api(
             root_group, task, session_state_log
         ):
             return create_error_response(404)  # pyright: ignore[reportReturnType]
-        return sanitize_session_state_log(task, session_state_log)
+        sanitized = sanitize_session_state_log(task, session_state_log)
+        return TaskSessionResponse(
+            **sanitized.model_dump(),
+            is_running=is_session_running(coroutines, session_state_log.name),
+        )
 
 
 def read_task_session_state_log(
@@ -111,6 +115,13 @@ def read_task_session_state_log(
     except (OSError, ValueError):
         # ValueError covers JSON decode errors and pydantic's ValidationError.
         return None
+
+
+def is_session_running(coroutines: list, session_name: str) -> bool:
+    """Whether this server still runs *session_name*: its task is named after it."""
+    return any(
+        coro.get_name() == session_name and not coro.done() for coro in coroutines
+    )
 
 
 def is_session_for_task(
@@ -171,7 +182,10 @@ def _start_task_session(
 ) -> "NewSessionResponse":
     shared_ctx = SharedContext(is_web_mode=True)
     session = Session(shared_ctx=shared_ctx, root_group=root_group)
-    coro = asyncio.create_task(task.async_run(session, str_kwargs=inputs))
+    # Named after the session, so a read of its log can tell it is still live.
+    coro = asyncio.create_task(
+        task.async_run(session, str_kwargs=inputs), name=session.name
+    )
     coroutines.append(coro)
     coro.add_done_callback(lambda done: _settle_task_run(coroutines, done))
     return NewSessionResponse(session_name=session.name)

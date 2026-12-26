@@ -10,6 +10,8 @@ const CURRENT_SESSION = {
         let isFinished = false;
         let isInputUpdated = false;
         let errorCount = 0;
+        // Polls in a row that found the run unfinished with nothing running it.
+        let deadPollCount = 0;
         while (!isFinished) {
             try {
                 const data = await this.getCurrentSession();
@@ -32,12 +34,19 @@ const CURRENT_SESSION = {
                 if (isLogAtBottom) {
                     logTextarea.scrollTop = logTextarea.scrollHeight;
                 }
-                await this.showTaskGraph(data.task_status);
-                await this.showCurrentSession(data.task_status, data.finished);
-                if (data.finished) {
+                // A run whose server stopped stays unfinished on disk forever.
+                // The server says whether it still runs this session; asking
+                // twice, a second apart, rules out the moment between a run's
+                // last write and its end.
+                deadPollCount = (data.finished || data.is_running !== false) ? 0 : deadPollCount + 1;
+                const isInterrupted = deadPollCount >= 2;
+                await this.showTaskGraph(data.task_status, isInterrupted);
+                await this.showCurrentSession(data.task_status, isInterrupted);
+                document.getElementById("session-interrupted").hidden = !isInterrupted;
+                if (data.finished || isInterrupted) {
                     isFinished = true;
                 } else {
-                    await UTIL.delay(200);
+                    await UTIL.delay(deadPollCount > 0 ? 1000 : 200);
                 }
             } catch (error) {
                 console.error("Error fetching session status:", error);
@@ -46,6 +55,7 @@ const CURRENT_SESSION = {
                     console.error("Exceeding maximum error count, quitting");
                     return;
                 }
+                await UTIL.delay(500);
             }
         }
     },
@@ -58,11 +68,11 @@ const CURRENT_SESSION = {
         return await response.json();
     },
 
-    async showCurrentSession(allTaskStatus, finished) {
+    async showCurrentSession(allTaskStatus, isInterrupted) {
         const ganttDiv = document.getElementById("history-gantt");
         if (!ganttDiv) return;
         if (typeof mermaid === "undefined") return;
-        const definition = this.buildGanttDefinition(allTaskStatus, finished);
+        const definition = this.buildGanttDefinition(allTaskStatus, isInterrupted);
         if (!definition) return;
         try {
             _ganttRenderCount++;
@@ -73,11 +83,11 @@ const CURRENT_SESSION = {
         }
     },
 
-    async showTaskGraph(allTaskStatus) {
+    async showTaskGraph(allTaskStatus, isInterrupted = false) {
         const graphDiv = document.getElementById("task-graph");
         if (!graphDiv) return;
         if (typeof mermaid === "undefined") return;
-        const definition = this.buildTaskGraphDefinition(cfg.TASK_GRAPH, allTaskStatus);
+        const definition = this.buildTaskGraphDefinition(cfg.TASK_GRAPH, allTaskStatus, isInterrupted);
         // The graph only changes when a task changes state: skip the redraw
         // (and its flicker) on polls that bring nothing new.
         if (definition === _taskGraphDefinition) return;
@@ -91,7 +101,7 @@ const CURRENT_SESSION = {
         }
     },
 
-    buildTaskGraphDefinition(taskGraph, allTaskStatus) {
+    buildTaskGraphDefinition(taskGraph, allTaskStatus, isInterrupted) {
         const lines = [
             "flowchart LR",
             "    classDef none fill:#ffffff,stroke:#adb5bd,color:#495057",
@@ -105,7 +115,7 @@ const CURRENT_SESSION = {
         ];
         for (const node of taskGraph) {
             const label = node.name.replace(/"/g, "#quot;");
-            const statusClass = this.getTaskGraphClass(allTaskStatus[node.name]);
+            const statusClass = this.getTaskGraphClass(allTaskStatus[node.name], isInterrupted);
             lines.push(`    t${node.id}["${label}"]:::${statusClass}`);
         }
         for (const node of taskGraph) {
@@ -126,7 +136,7 @@ const CURRENT_SESSION = {
         return lines.join("\n");
     },
 
-    getTaskGraphClass(taskStatus) {
+    getTaskGraphClass(taskStatus, isInterrupted) {
         if (!taskStatus || taskStatus.history.length === 0) return "none";
         const finalStatus = UTIL.getFinalTaskStatus(taskStatus);
         switch (finalStatus) {
@@ -143,15 +153,16 @@ const CURRENT_SESSION = {
                 // that wasn't needed, say): only a started one was cut short.
                 return taskStatus.history.some(h => h.status === "started") ? "failed" : "none";
             case "started":
-                return "running";
             case "ready":
-                return "ready";
+                // An interrupted run left it mid-way: it never finished.
+                if (isInterrupted) return "failed";
+                return finalStatus === "ready" ? "ready" : "running";
             default:
                 return "queued";
         }
     },
 
-    buildGanttDefinition(allTaskStatus, finished) {
+    buildGanttDefinition(allTaskStatus, isInterrupted) {
         const now = Date.now();
         const taskNames = Object.keys(allTaskStatus).filter(
             name => allTaskStatus[name].history.length > 0
@@ -170,7 +181,7 @@ const CURRENT_SESSION = {
             const startTime = new Date(taskStatus.history[0].time).getTime();
             const endTime = Math.max(
                 startTime + 1,
-                this.getTaskEndDateTime(taskStatus, now).getTime()
+                this.getTaskEndDateTime(taskStatus, now, isInterrupted).getTime()
             );
             const finalStatus = UTIL.getFinalTaskStatus(taskStatus);
             let mermaidStatus;
@@ -188,8 +199,10 @@ const CURRENT_SESSION = {
         return lines.join("\n");
     },
 
-    getTaskEndDateTime(taskStatus, now) {
+    getTaskEndDateTime(taskStatus, now, isInterrupted) {
+        // An interrupted run's tasks stopped at their last record, not now.
         if (
+            isInterrupted ||
             taskStatus.is_completed ||
             taskStatus.is_terminated ||
             taskStatus.is_skipped ||

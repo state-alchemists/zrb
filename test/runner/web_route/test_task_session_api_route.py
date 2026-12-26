@@ -86,6 +86,10 @@ def test_create_new_task_session_api_success(app_deps, mock_user):
         assert "session_name" in response.json()
         assert len(coroutines) == 1
         assert coroutines[0] == mock_coro
+        # Named after its session, so a read of the log can tell it is live.
+        assert mock_create_task.call_args.kwargs["name"] == (
+            response.json()["session_name"]
+        )
 
         # Clean up the unawaited coroutine to prevent RuntimeWarning
         coro = mock_create_task.call_args[0][0]
@@ -163,6 +167,7 @@ def test_get_task_session_api_read(app_deps, mock_user):
         response = client.get("/api/v1/task-sessions/my/task/sess1")
         assert response.status_code == 200
         assert response.json()["name"] == "sess1"
+        assert response.json()["is_running"] is False
 
 
 def test_get_task_session_api_read_foreign_session(app_deps, mock_user):
@@ -355,3 +360,19 @@ async def test_a_cancelled_run_is_forgotten_without_error():
     _settle_task_run(coroutines, task)
 
     assert coroutines == []
+
+
+def test_is_session_running_only_for_a_live_task_named_after_it():
+    """An unfinished log whose run this server no longer holds is not running."""
+    from zrb.runner.web_route.task_session_api_route import is_session_running
+
+    live = MagicMock()
+    live.get_name.return_value = "sess1"
+    live.done.return_value = False
+    done = MagicMock()
+    done.get_name.return_value = "sess2"
+    done.done.return_value = True
+
+    assert is_session_running([live, done], "sess1") is True
+    assert is_session_running([live, done], "sess2") is False
+    assert is_session_running([live, done], "sess3") is False
