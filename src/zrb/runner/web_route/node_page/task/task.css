@@ -53,3 +53,12 @@ textarea.session-output {
     white-space: pre-wrap;
     resize: vertical;
 }
+
+/* ── Task page: a run its server stopped ────────────────────── */
+.session-interrupted {
+    padding: 0.5rem 0.75rem;
+    border-left: 3px solid #e03131;
+    border-radius: var(--pico-border-radius);
+    background: var(--pico-card-sectioning-background-color);
+    font-size: 0.85rem;
+}
