@@ -58,6 +58,7 @@ function renderMathAndDiagrams(rootEl) {
 
 function finalizeAssistantBubble(contentEl, rawMarkdown) {
     contentEl.innerHTML = renderAssistantMarkdown(rawMarkdown);
+    contentEl.classList.add('markdown');
     renderMathAndDiagrams(contentEl);
 }
 
@@ -186,12 +187,23 @@ async function loadMessages() {
     const data = await response.json();
     
     const messagesDiv = document.getElementById('messages');
+    // A row per stored part, the way the CLI replays a session: what the user
+    // typed, the answer, the thinking and each tool call and return. The
+    // classes are the ones the live stream gives the same rows.
+    const rowClasses = {
+        user: 'user',
+        assistant: 'assistant',
+        thinking: 'assistant thinking',
+        tool_call: 'tool-call',
+    };
     messagesDiv.innerHTML = data.messages.map(msg => {
-        const role = msg.role === 'user' ? 'user' : 'assistant';
-        const content = role === 'assistant'
+        const rowClass = rowClasses[msg.role] || 'assistant';
+        const isMarkdown = rowClass === 'assistant';
+        const content = isMarkdown
             ? renderAssistantMarkdown(msg.content || '')
             : escapeHtml(msg.content || '');
-        let html = `<div class="message ${role}"><div class="message-content">${content}</div></div>`;
+        const contentClass = isMarkdown ? 'message-content markdown' : 'message-content';
+        let html = `<div class="message ${rowClass}"><div class="${contentClass}">${content}</div></div>`;
         if (msg.live_context) {
             // Runtime state (time, git, todos...) auto-appended to the turn --
             // not something the user typed, so it renders as separate, faint
