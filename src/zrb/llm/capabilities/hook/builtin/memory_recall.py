@@ -55,7 +55,8 @@ _MIN_TERMS = 2
 # the same turn as the user's request and could mistake for part of it.
 RECALL_HEADER = (
     "Stored claims this prompt may be reaching for (recalled by its words; "
-    "nothing was written now):"
+    "nothing was written now). A line this turn shows is no longer true is "
+    'retired with `Forget(id, "stale")`:'
 )
 
 

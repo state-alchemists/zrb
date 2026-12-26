@@ -53,7 +53,8 @@ def remember(
             description=(
                 "One sentence, at most 160 characters, saying what is true; a "
                 "longer one is stored cut and the result says what was kept. This "
-                "is what a future session reads; the evidence goes in `body`. "
+                "is what a future session reads, without the body, so give it no "
+                "wider scope than its evidence. The evidence goes in `body`. "
                 "Omit it only when revising a diary that already has one — a "
                 "handover that moved does not rewrite the day's claim."
             )
@@ -88,8 +89,9 @@ def remember(
         Field(
             description=(
                 "Prose saying when the claim stops being true, e.g. 'until "
-                "hosts/staging.yml changes'. Read by a later session, never "
-                "evaluated by code."
+                "hosts/staging.yml changes'. A claim about a state names the "
+                "event that ends it. Read by a later session, never evaluated by "
+                "code."
             )
         ),
     ] = None,
@@ -161,6 +163,8 @@ def remember(
     about a host or a repository, or a thread left open. A moment between you and
     the user belongs in the diary's body, quoted, with one line of why it
     mattered — a note may not, because a note is a claim about the world.
+
+    Scope a claim to its evidence: one case is not a rule.
 
     The core is capped and enforced by refusal: if pinning would exceed it,
     nothing is written and the refusal names the deficit. Forget something first

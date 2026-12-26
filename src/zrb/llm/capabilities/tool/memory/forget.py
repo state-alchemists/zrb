@@ -46,6 +46,10 @@ def forget(
 ) -> str:
     """Retires a claim without deleting it.
 
+    Forget a claim as soon as a turn shows it is no longer true or its
+    `applies_when` event has happened. To correct a claim, revise it under its
+    own id with `Remember` instead of filing a second one.
+
     The file stays, with its reason and the date, so "what did I believe, and why
     did I stop" stays answerable through `SearchMemory(scope='retired')`. A retired
     fact leaves the core on the next write, which is what makes forgetting visible

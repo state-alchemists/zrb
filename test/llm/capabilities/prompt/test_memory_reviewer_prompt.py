@@ -147,3 +147,18 @@ def test_the_remember_cap_is_per_review_run_not_per_turn():
         in text
     )
     assert "for one turn" not in text
+
+
+def test_the_prompt_scopes_a_claim_to_its_evidence():
+    """A claim is read alone, so a claim about one case must not read as a rule."""
+    text = get_prompt("memory_reviewer")
+    assert "no wider scope than its evidence" in text
+    assert "one case is not a rule" in text
+
+
+def test_the_prompt_asks_whether_a_stored_claim_went_stale():
+    """Claims about open PRs and blocked loops stayed active for months because
+    no question asked the reviewer to retire what a turn disproved."""
+    text = get_prompt("memory_reviewer")
+    assert "Ask the turn five things" in text
+    assert "Did the turn show a stored claim is no longer true" in text
