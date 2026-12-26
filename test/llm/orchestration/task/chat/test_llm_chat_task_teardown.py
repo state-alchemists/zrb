@@ -177,7 +177,9 @@ async def test_the_quit_does_not_wait_for_an_agent_hooks_own_timeout(monkeypatch
     with patch("zrb.llm.capabilities.hook.execution.executor.shutdown_hook_executor"):
         await task.teardown_interactive_resources()
 
-    assert time.monotonic() - started < 3
+    # The 300 ms budget, cancel grace included, plus slack for a slow runner:
+    # the old 2 s grace added after the drain would land at 2.3 s.
+    assert time.monotonic() - started < 0.8
     assert cancelled.is_set()
     assert said == [
         "Finishing memory-review-flush; press Ctrl+C twice to leave now.",
@@ -368,7 +370,7 @@ async def test_a_quit_with_a_memory_review_pending_leaves_its_turns_queued(
     monkeypatch.setattr(CFG, "LLM_MEMORY_REVIEWER_ENABLED", True, raising=False)
     monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", False, raising=False)
     monkeypatch.setattr(CFG, "LLM_MEMORY_REVIEWER_BATCH_TURNS", 3)
-    monkeypatch.setattr(CFG, "HOOKS_EXIT_TIMEOUT", 300)
+    monkeypatch.setattr(CFG, "HOOKS_EXIT_TIMEOUT", 1000)
 
     def builder(config, name=""):
         async def reviewer(context):
@@ -402,7 +404,10 @@ async def test_a_quit_with_a_memory_review_pending_leaves_its_turns_queued(
     with patch("zrb.llm.capabilities.hook.execution.executor.shutdown_hook_executor"):
         await task.teardown_interactive_resources()
 
-    assert time.monotonic() - started < 3
+    # The 1 s budget, cancel grace included, plus slack for a slow runner: the
+    # old 2 s grace added after the drain would land at 3 s. (A budget this
+    # size, not 300 ms, so the review is running, not still claiming, at the cut.)
+    assert time.monotonic() - started < 1.5
     with open_queue("default") as queue:
         (turn,) = queue.turns
     assert turn.claim is None and turn.attempts == 1

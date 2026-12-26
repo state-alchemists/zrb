@@ -42,6 +42,10 @@ if TYPE_CHECKING:
 # How long a feature gets to close at exit before it is left to the process.
 _FEATURE_CLOSE_SECONDS = 3.0
 
+# The part of the quit's hook budget kept for cancelled hooks to stop in: a
+# command hook's process tree is killed in its cancel handler.
+_CANCEL_GRACE_SECONDS = 0.5
+
 
 async def release_chat_resources(llm_chat_task: "LLMChatTask") -> None:
     """Release every process-global resource an interactive chat holds.
@@ -73,6 +77,7 @@ async def settle_background_hooks(
     drain_seconds: float | None = None,
     drain_cap_seconds: float | None = None,
     on_drain: "Callable[[list[str]], None] | None" = None,
+    grace_seconds: float = 2.0,
 ) -> list[str]:
     """Settle this run's detached (``async: true``) hooks.
 
@@ -92,6 +97,7 @@ async def settle_background_hooks(
         return []
     try:
         return await manager.shutdown(
+            grace_seconds=grace_seconds,
             drain=True,
             drain_seconds=drain_seconds,
             drain_cap_seconds=drain_cap_seconds,
@@ -127,13 +133,15 @@ async def _release_all(llm_chat_task: "LLMChatTask") -> None:
     # A feature's close can block for good, so it runs off this thread.
     await _close_feature_sessions(deadline)
     await _shutdown_language_servers()
+    # Reap background subprocesses while the loop is alive; otherwise their
+    # exit logs "Loop <...> that handles pid N is closed". Before the hook
+    # drain, the one step a second Ctrl+C cuts: the shells and sub-agents sit
+    # in their own process group, and nothing else would stop them.
+    await _cancel_background_work()
     # Settle detached hooks before releasing the worker pool, so their
     # cancellation handlers can kill process trees that sit in their own
     # process group and never see the terminal's Ctrl+C.
     await _settle_hooks_at_quit(llm_chat_task, _seconds_left(deadline))
-    # Reap background subprocesses while the loop is alive; otherwise their
-    # exit logs "Loop <...> that handles pid N is closed".
-    await _cancel_background_work()
     _shutdown_hook_executor()
     # Nothing runs after this, so the manager is cleared: a second teardown
     # would otherwise fire SESSION_END on a run that has already ended.
@@ -143,16 +151,20 @@ async def _release_all(llm_chat_task: "LLMChatTask") -> None:
 async def _settle_hooks_at_quit(llm_chat_task: "LLMChatTask", seconds: float) -> None:
     """Settle the detached hooks within *seconds*, and say what that meant.
 
-    The drain is capped at the budget: a person is waiting on the prompt, and an
+    The whole settle fits the budget: a person is waiting on the prompt, and an
     agent hook's own timeout (a memory review's is minutes) must not replace it.
-    A memory review cut here loses nothing; its turns stay queued on disk. A
-    one-shot `zrb llm chat` settles through `settle_background_hooks` instead,
+    The grace the cancelled stragglers get to stop is taken out of *seconds*,
+    not added after it. A memory review cut here keeps its turns queued on disk.
+    A one-shot `zrb llm chat` settles through `settle_background_hooks` instead,
     uncapped, because nobody is waiting there.
     """
+    grace = min(_CANCEL_GRACE_SECONDS, seconds)
+    drain = seconds - grace
     abandoned = await settle_background_hooks(
         llm_chat_task,
-        drain_seconds=seconds,
-        drain_cap_seconds=seconds,
+        drain_seconds=drain,
+        drain_cap_seconds=drain,
+        grace_seconds=grace,
         on_drain=lambda pending: _say(
             f"Finishing {_join(pending)}; press Ctrl+C twice to leave now."
         ),

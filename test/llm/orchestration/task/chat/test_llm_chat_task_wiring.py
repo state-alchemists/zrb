@@ -235,7 +235,11 @@ async def test_non_interactive_run_settles_its_background_hooks():
 
     # No exit budget: a one-shot run drains for the hook manager's default.
     mock_shutdown.assert_awaited_once_with(
-        drain=True, drain_seconds=None, drain_cap_seconds=None, on_drain=None
+        grace_seconds=2.0,
+        drain=True,
+        drain_seconds=None,
+        drain_cap_seconds=None,
+        on_drain=None,
     )
 
 

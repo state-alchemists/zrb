@@ -60,7 +60,7 @@ class HookManagerBackground:
         drain: bool = False,
         drain_seconds: float | None = None,
         drain_cap_seconds: float | None = None,
-        on_drain: "Callable[[list[str]], None] | None" = None,
+        on_drain: Callable[[list[str]], None] | None = None,
     ) -> list[str]:
         """Drain or cancel pending background hooks; the names of those cancelled.
 
@@ -73,9 +73,11 @@ class HookManagerBackground:
         then cancelled and get *grace_seconds* to kill their processes, however
         little drain time was left.
         """
-        if drain:
+        pending = [task for task in self._background_tasks if not task.done()]
+        if drain and pending:
             drain_for = grace_seconds if drain_seconds is None else drain_seconds
             await self._drain(
+                pending,
                 self._effective_grace_seconds(drain_for, drain_cap_seconds),
                 on_drain,
             )
@@ -92,11 +94,13 @@ class HookManagerBackground:
         return cancelled
 
     async def _drain(
-        self, seconds: float, on_drain: "Callable[[list[str]], None] | None"
+        self,
+        pending: list[asyncio.Task],
+        seconds: float,
+        on_drain: Callable[[list[str]], None] | None,
     ) -> None:
-        """Let the pending hooks finish for *seconds*, telling *on_drain* which."""
-        pending = [task for task in self._background_tasks if not task.done()]
-        if pending and on_drain is not None:
+        """Let *pending* finish for *seconds*, telling *on_drain* which they are."""
+        if on_drain is not None:
             on_drain(self._get_hook_names(pending))
         await self._settle_background_hooks(seconds)
 
