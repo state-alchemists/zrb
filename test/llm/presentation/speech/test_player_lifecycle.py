@@ -1,7 +1,5 @@
 """Pin Speaker cleanup, silence after close, and lock-file deregistration."""
 
-import os
-import signal
 import threading
 import time
 
@@ -271,16 +269,23 @@ def test_an_interrupted_drain_does_not_close_a_backend_still_making_a_sentence(
     speaker = Speaker(_config("slow", lock_file, drain_timeout=5))
     speaker.say("slow")
     assert created.wait(5)
-    interrupter = threading.Timer(0.1, os.kill, (os.getpid(), signal.SIGINT))
-    interrupter.start()
 
+    def interrupted(*_args):
+        # Ctrl-C reaches the drain while it is stopping the speech threads.
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(
+        "zrb.llm.presentation.speech.player.unregister_lock_file", interrupted
+    )
     try:
         with pytest.raises(KeyboardInterrupt):
             speaker.drain()
         was_closed = backend.closed
     finally:
-        interrupter.cancel()
+        monkeypatch.undo()
         release.set()
+        # Let the speech thread end, so none outlives the test.
+        speaker.close()
 
     assert not was_closed
 
