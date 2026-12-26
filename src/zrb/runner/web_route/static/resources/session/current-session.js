@@ -104,14 +104,17 @@ const CURRENT_SESSION = {
     buildTaskGraphDefinition(taskGraph, allTaskStatus, isInterrupted) {
         const lines = [
             "flowchart LR",
+            // Four colours, shared with the timeline (task.css): white not
+            // started, blue running, green success, red error. A skipped task
+            // never ran, so it is white too, its border dashed.
             "    classDef none fill:#ffffff,stroke:#adb5bd,color:#495057",
-            "    classDef queued fill:#e9ecef,stroke:#868e96,color:#343a40",
+            "    classDef queued fill:#ffffff,stroke:#adb5bd,color:#495057",
+            "    classDef skipped fill:#ffffff,stroke:#adb5bd,color:#495057,stroke-dasharray:4 3",
             "    classDef running fill:#a5d8ff,stroke:#1c7ed6,color:#0b3d6e",
-            "    classDef ready fill:#96f2d7,stroke:#0ca678,color:#08473a",
+            "    classDef ready fill:#a5d8ff,stroke:#1c7ed6,color:#0b3d6e",
             "    classDef success fill:#b2f2bb,stroke:#2f9e44,color:#0b4a1a",
-            "    classDef skipped fill:#fcc2d7,stroke:#d6336c,color:#5c1130",
             "    classDef failed fill:#ffc9c9,stroke:#e03131,color:#6e0b0b",
-            "    classDef retrying fill:#ffec99,stroke:#f08c00,color:#5c3800",
+            "    classDef retrying fill:#ffc9c9,stroke:#e03131,color:#6e0b0b",
         ];
         for (const node of taskGraph) {
             const label = node.name.replace(/"/g, "#quot;");
@@ -184,11 +187,19 @@ const CURRENT_SESSION = {
                 this.getTaskEndDateTime(taskStatus, now, isInterrupted).getTime()
             );
             const finalStatus = UTIL.getFinalTaskStatus(taskStatus);
+            // Mermaid's tags pick the bar's colour (task.css): done green,
+            // crit red, active blue, none white.
             let mermaidStatus;
-            if (finalStatus === "completed" || finalStatus === "skipped") {
+            if (finalStatus === "completed") {
                 mermaidStatus = "done, ";
+            } else if (finalStatus === "skipped") {
+                mermaidStatus = "";
             } else if (finalStatus === "failed" || finalStatus === "permanently-failed") {
                 mermaidStatus = "crit, ";
+            } else if (finalStatus === "terminated") {
+                // Only a task that started was cut short; one it never ran wasn't.
+                const wasStarted = taskStatus.history.some(h => h.status === "started");
+                mermaidStatus = wasStarted ? "crit, " : "";
             } else if (isInterrupted) {
                 // The run stopped with this task mid-way: it is not running.
                 mermaidStatus = "crit, ";
