@@ -13,16 +13,12 @@ import logging
 from unittest.mock import MagicMock
 
 import pytest
-from pydantic_ai.messages import (
-    ModelRequest,
-    ModelResponse,
-    TextPart,
-    UserPromptPart,
-)
+from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.shared.usage_log import LIMIT_TOKEN, CompactionDetail
 from zrb.llm.engine.summarizer import history_summarizer
+from zrb.llm.engine.summarizer.history_summarizer import summary_flow
 
 
 class FixedLimiter(LLMLimiter):
@@ -152,3 +148,30 @@ async def test_a_fire_that_reached_no_model_does_not_vanish_from_usage(caplog):
     (line,) = [text for text in said if "reached no model" in text]
     assert "no usage line" in line
     assert "2 messages were left as they were" in line
+
+
+@pytest.mark.asyncio
+async def test_a_compaction_that_failed_says_why_in_the_log(caplog, monkeypatch):
+    """A failure was printed to the screen alone, so the log showed a fire and
+    then "reached no model" with nothing between them to say what went wrong."""
+
+    async def _down(*args, **kwargs):
+        raise RuntimeError("provider down")
+
+    monkeypatch.setattr(summary_flow, "create_fitted_summary", _down)
+    history = _turns(4)
+
+    with caplog.at_level(logging.WARNING):
+        kept = await history_summarizer.summarize_history(
+            history,
+            limiter=FixedLimiter(per_message=10),
+            conversational_token_threshold=1_000,
+            force=True,
+            compaction=CompactionDetail.forced(len(history)),
+        )
+
+    assert kept is history
+    said = [entry.getMessage() for entry in caplog.records]
+    (line,) = [text for text in said if "Compaction failed" in text]
+    assert "8 messages were left as they were" in line
+    assert "provider down" in line

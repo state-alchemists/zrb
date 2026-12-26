@@ -179,6 +179,13 @@ async def summarize_history(
         return result
     except Exception as e:
         zrb_print(stylize_error(f"  Error in summarize_history: {e}"), plain=True)
+        # The screen is gone once the chat scrolls; a compaction that failed must
+        # leave its reason where the fire line and "reached no model" already are.
+        CFG.LOGGER.warning(
+            "Compaction failed, so %d messages were left as they were: %s",
+            len(messages or ()),
+            e,
+        )
         return messages
     finally:
         record_compaction_usage(
@@ -227,18 +234,26 @@ def find_compaction_fork(
         find_request_for,
     )
 
-    snapshot = find_request_for(verbatim_source) if verbatim_source else None
-    if snapshot is None:
-        snapshot = find_request_for(messages)
+    # The raw copy first: it is the history the last turn's request was cut from.
+    # The pruned copy differs from it wherever this turn's pruning rewrote a
+    # result, and a recorded request holding the raw result is not a prefix of it.
+    candidates = [verbatim_source, messages] if verbatim_source else [messages]
+    snapshot = next(
+        (found for found in map(find_request_for, candidates) if found is not None),
+        None,
+    )
     if snapshot is not None:
         point = ForkPoint.continuing(snapshot)
     else:
-        point = find_extended_request(messages)
+        point = next(
+            (found for found in map(find_extended_request, candidates) if found),
+            None,
+        )
     if point is None:
         CFG.LOGGER.warning(
             "Compaction cannot fork a request, so the summary is written from "
             "the quoted history: %s.",
-            describe_history_divergence(messages),
+            describe_history_divergence(candidates[0]),
         )
         return None
     mismatch = describe_fork_mismatch(point.snapshot, model)
