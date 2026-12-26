@@ -3,12 +3,27 @@
 One pass records the style state each line starts in, so a redraw tokenizes only
 the lines it must, and a code applied mid-line carries on into the next. Nothing
 here decides a line's text or the shape around it; the escapes are all it reads.
+
+The lexer drops the escapes from what is painted, so a painted column is no longer
+the same as a position in the buffer. `StyleEscapeProcessor` tells prompt_toolkit
+how the two map, so a click, a drag, the selection highlight and the cursor all
+land on the character under them.
 """
 
 import re
+from bisect import bisect_left
+from typing import TYPE_CHECKING
 
 from prompt_toolkit.formatted_text import StyleAndTextTuples
+from prompt_toolkit.layout.processors import (
+    Processor,
+    Transformation,
+    TransformationInput,
+)
 from prompt_toolkit.lexers import Lexer
+
+if TYPE_CHECKING:
+    from prompt_toolkit.widgets import TextArea
 
 # ANSI palette indices 0-7 for SGR 30-37/40-47 and 90-97.
 _STANDARD_FG = [
@@ -88,6 +103,72 @@ class CLIStyleLexer(Lexer):
         self._previous_text = text
         self._previous_starts = starts
         return starts
+
+
+class StyleEscapeProcessor(Processor):
+    """Map buffer positions past the escapes `CLIStyleLexer` leaves unpainted.
+
+    prompt_toolkit turns a mouse column into a buffer position through the
+    processors' `display_to_source`, and a lexer has no say in it: without this,
+    column 80 is character 80 of the raw line, short by every escape before it,
+    so a drag to the end of a styled path copied it cut off. The fragments pass
+    through unchanged; only the two position maps are replaced.
+    """
+
+    def apply_transformation(
+        self, transformation_input: TransformationInput
+    ) -> Transformation:
+        fragments = transformation_input.fragments
+        line = transformation_input.document.lines[transformation_input.lineno]
+        if "\x1b" not in line and "\\033" not in line:
+            return Transformation(fragments)
+        visible = _list_visible_positions(line)
+        if len(visible) == len(line):
+            return Transformation(fragments)
+        line_length = len(line)
+
+        def source_to_display(position: int) -> int:
+            return bisect_left(visible, position)
+
+        def display_to_source(column: int) -> int:
+            if column < len(visible):
+                return visible[column]
+            return line_length
+
+        return Transformation(fragments, source_to_display, display_to_source)
+
+
+def apply_style_escape_mapping(text_area: "TextArea") -> None:
+    """Put `StyleEscapeProcessor` ahead of every processor of `text_area`.
+
+    prompt_toolkit runs its default processors (the selection and search
+    highlights) first, each reading positions through the maps before it, so
+    the mapping must come before them or the highlight lands where the copy
+    does not. The defaults are listed here instead, after it.
+
+    Only `CLIStyleLexer` hides the escapes; under any other lexer they are
+    painted, a column is already a buffer position, and nothing is installed.
+    """
+    if not isinstance(text_area.lexer, CLIStyleLexer):
+        return
+    control = text_area.control
+    control.input_processors = [
+        StyleEscapeProcessor(),
+        *control.default_input_processors,
+        *(control.input_processors or []),
+    ]
+    control.include_default_input_processors = False
+
+
+def _list_visible_positions(line: str) -> list[int]:
+    """The buffer position of each character of `line` the lexer paints."""
+    positions: list[int] = []
+    last_end = 0
+    for match in _ANSI_ESCAPE.finditer(line):
+        positions.extend(range(last_end, match.start()))
+        last_end = match.end()
+    positions.extend(range(last_end, len(line)))
+    return positions
 
 
 def _create_style(attrs: set[str], fg: str, bg: str) -> str:

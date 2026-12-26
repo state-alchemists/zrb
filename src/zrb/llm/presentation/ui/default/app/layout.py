@@ -35,6 +35,7 @@ from zrb.llm.presentation.ui.default.app.keybinding import (
     bind_choice_navigation,
     create_output_keybindings,
 )
+from zrb.llm.presentation.ui.default.app.lexer import apply_style_escape_mapping
 
 if TYPE_CHECKING:
     from zrb.llm.presentation.ui.default.app.follow import OutputFollow
@@ -112,6 +113,8 @@ def create_output_field(
         style="class:output_field",
         dont_extend_height=False,
     )
+    # The transcript holds raw ANSI escapes `CLIStyleLexer` does not paint.
+    apply_style_escape_mapping(text_area)
     if key_bindings is None and input_field is not None:
         # PageUp/PageDown scroll this pane whichever pane has the focus, so it
         # is handed over rather than left to the focused one.

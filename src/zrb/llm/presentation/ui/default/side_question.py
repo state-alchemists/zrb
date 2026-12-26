@@ -357,7 +357,10 @@ class UISideQuestion:
         from prompt_toolkit.widgets import TextArea
 
         # lazy: heavy third-party — the ANSI lexer the output pane also uses
-        from zrb.llm.presentation.ui.default.app.lexer import CLIStyleLexer
+        from zrb.llm.presentation.ui.default.app.lexer import (
+            CLIStyleLexer,
+            apply_style_escape_mapping,
+        )
 
         panel = TextArea(
             text="",
@@ -369,6 +372,7 @@ class UISideQuestion:
             lexer=CLIStyleLexer(),
             style="class:side-question",
         )
+        apply_style_escape_mapping(panel)
         # TextArea takes no `key_bindings` argument; attach them to its control.
         panel.control.key_bindings = create_side_question_keybindings(
             self, self._ui, PANEL_PAGE_ROWS
