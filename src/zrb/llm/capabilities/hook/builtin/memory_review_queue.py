@@ -74,6 +74,8 @@ class PendingQueue:
     turns: list[PendingTurn] = field(default_factory=list)
     # The process that last queued a turn here: the conversation's own.
     owner: str | None = None
+    # The directory the conversation ran in, for a review that runs elsewhere.
+    cwd: str = ""
 
     @property
     def is_owned_elsewhere(self) -> bool:
@@ -202,6 +204,7 @@ def _read_queue(key: str) -> PendingQueue:
         name=name if isinstance(name, str) else "",
         turns=turns,
         owner=_text_or_none(payload.get("owner")),
+        cwd=_text_or_none(payload.get("cwd")) or "",
     )
 
 
@@ -240,6 +243,7 @@ def _write_queue(queue: PendingQueue) -> None:
         "key": queue.key,
         "name": queue.name,
         "owner": queue.owner,
+        "cwd": queue.cwd,
         "turns": [_dump_turn(turn) for turn in queue.turns],
     }
     store.write_document(path, json.dumps(payload))

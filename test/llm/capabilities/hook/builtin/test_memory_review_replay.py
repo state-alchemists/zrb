@@ -53,10 +53,13 @@ class _Replays:
                     "name": data.get("conversation_name"),
                     "today": store.today(),
                     "note": create_reviewer_note(context),
+                    "cwd": context.cwd,
                 }
             )
             if self.outcome == "hang":
                 await asyncio.sleep(3600)
+            if self.outcome == "fail":
+                return HookResult(success=False)
             if self.outcome == "write-diary":
                 store.save_diary(Diary(id=store.today(), claim="Sunday was quiet."))
             return HookResult()
@@ -81,10 +84,12 @@ def _leave(
     text: str,
     ended: str = "2026-12-25T10:00:00+07:00",
     owner: str | None = None,
+    cwd: str = "",
 ) -> None:
     """A turn a conversation queued and never had reviewed."""
     with open_queue(key, name) as queue:
         queue.owner = owner
+        queue.cwd = cwd
         queue.append(
             PendingTurn(messages=_turn(text), started_at=ended, ended_at=ended)
         )
@@ -159,20 +164,57 @@ async def test_a_monday_replay_of_a_sunday_queue_completes_the_week(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_a_replay_cut_at_its_budget_leaves_every_turn_queued_once_spent(
+async def test_a_replay_cut_at_its_budget_spends_only_the_batch_under_review(
     monkeypatch,
 ):
+    """Starting and leaving twice must not drop turns no review ever read."""
     monkeypatch.setattr(CFG, "LLM_MEMORY_REVIEW_REPLAY_SECONDS", 1)
     _leave("first", "first", "a", ended="2026-12-24T09:00:00+07:00")
     _leave("second", "second", "b")
-    replays = _Replays(outcome="hang")
 
-    reviewed = await replay_memory_reviews(_session(replays, monkeypatch))
+    for _session_start in range(2):
+        replays = _Replays(outcome="hang")
+        reviewed = await replay_memory_reviews(_session(replays, monkeypatch))
+        assert reviewed == 0
+        assert [run["texts"] for run in replays.runs] == [["a"]]
+        if _session_start == 0:
+            (turn,) = _queued("first")
+            assert turn.claim is None and turn.attempts == 1
 
+    # The batch that was under review twice has had its two runs; the queue
+    # behind it was never claimed, so it waits with every attempt left.
+    assert _queued("first") == []
+    (turn,) = _queued("second")
+    assert turn.claim is None and turn.attempts == 0
+
+
+@pytest.mark.asyncio
+async def test_a_failed_review_is_not_counted_and_its_queue_is_left(monkeypatch):
+    _leave("failing", "failing", "a", ended="2026-12-24T09:00:00+07:00")
+    _leave("failing", "failing", "b", ended="2026-12-24T09:00:00+07:00")
+    replays = _Replays(outcome="fail")
+
+    reviewed = await replay_memory_reviews(_session(replays, monkeypatch, 1))
+
+    # One failed run, then the replay moves on: retrying at once would spend
+    # the batch's last attempt in the same replay.
     assert reviewed == 0
-    for key in ("first", "second"):
-        (turn,) = _queued(key)
-        assert turn.claim is None and turn.attempts == 1
+    assert [run["texts"] for run in replays.runs] == [["a"]]
+    assert [turn.attempts for turn in _queued("failing")] == [1, 0]
+
+
+@pytest.mark.asyncio
+async def test_a_replay_reviews_in_the_directory_the_conversation_ran_in(
+    monkeypatch,
+):
+    _leave("elsewhere", "other project", "a", cwd="/work/other-project")
+    replays = _Replays()
+
+    await replay_memory_reviews(_session(replays, monkeypatch))
+
+    (run,) = replays.runs
+    assert run["cwd"] == "/work/other-project"
+    assert "They ran in `/work/other-project`" in run["note"]
 
 
 @pytest.mark.asyncio

@@ -65,10 +65,16 @@ def _conversation_note(context: "HookContext") -> str:
     name = data.get("conversation_name")
     if not isinstance(name, str) or not name:
         return ""
+    where = (
+        f" They ran in `{context.cwd}`: a relative path in them is relative to "
+        "that directory, so read it by its full path."
+        if context.cwd
+        else ""
+    )
     return (
         f"These turns come from the conversation `{name}`, which has ended; they "
         "are reviewed at the start of a later session. Date what you write by "
-        "the day below, which is when the turns ran."
+        f"the day below, which is when the turns ran.{where}"
     )
 
 

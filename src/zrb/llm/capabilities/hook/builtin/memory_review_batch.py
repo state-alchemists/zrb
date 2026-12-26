@@ -55,6 +55,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
+import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeVar
 
@@ -120,9 +121,10 @@ class ReviewBatch:
         )
         key = get_session_ownership_key()
         name = get_current_context_session()
+        cwd = context.cwd or os.getcwd()
         try:
             batches = await _claim_off_loop(
-                lambda: _queue_turn(key, name, turn),
+                lambda: _queue_turn(key, name, cwd, turn),
                 lambda claimed: _release_batches(key, claimed),
             )
         except (OSError, ValueError, TypeError) as error:
@@ -166,46 +168,65 @@ class ReviewBatch:
         memory block: a quit no longer waits for its review, so the turns it
         left are this session's to read, whichever conversation queued them.
         A queue whose conversation is still running in another process is left
-        to that process. Each queue is reviewed under the name it was recorded
-        with, in the reviewer's note, never by borrowing that session's state.
+        to that process. Each queue is reviewed under the name and in the
+        directory it was recorded with, given to the reviewer in its note, never
+        by borrowing that session's state.
 
-        Every turn is claimed up front, so a replay that is killed has spent one
-        attempt on each turn it did not finish. The replay stops at *seconds*;
-        what it did not reach stays queued, for the next session. *on_start* is
-        told how many turns were claimed, before the first review, so a person
-        waiting on the prompt can be told why.
+        One batch is claimed at a time, just before its review: a replay that is
+        cut or killed has spent an attempt only on the batch it was reviewing,
+        and the queues behind it are untouched, so starting and leaving the chat
+        twice never drops a turn that was not reviewed. A batch whose review
+        fails stays queued and the replay moves to the next queue. The replay
+        stops at *seconds*; what it did not reach stays queued, for the next
+        session. *on_start* is told how many turns wait, before the first
+        review, so a person waiting on the prompt can be told why.
         """
         try:
-            queues = await _claim_off_loop(_claim_replayable, _release_queues)
+            queues = await asyncio.to_thread(_list_replayable)
         except OSError as error:
             logger.warning("Memory review queue unavailable (%s).", error)
             return 0
-        remaining = list(queues)
+        waiting = sum(count for _key, count in queues)
+        if waiting and on_start is not None:
+            on_start(waiting)
         reviewed = 0
-        claimed = sum(len(b) for queue in queues for b in queue.batches)
-        if claimed and on_start is not None:
-            on_start(claimed)
         try:
             with hook_deadline(seconds):
                 async with asyncio.timeout(seconds):
-                    while remaining:
-                        queue = remaining[0]
-                        await self._review_batches(
-                            context, queue.key, queue.batches, queue.name
-                        )
-                        reviewed += sum(len(batch) for batch in queue.batches)
-                        remaining.pop(0)
+                    for key, _count in queues:
+                        reviewed += await self._replay_queue(context, key)
         except TimeoutError:
             logger.warning(
                 "Memory review replay stopped after %ss; the rest waits for the "
                 "next session.",
                 seconds,
             )
-        finally:
-            # Released twice for the queue a timeout cut (`_review_batches`
-            # released it too), which changes nothing the second time.
-            _release_queues(remaining)
         return reviewed
+
+    async def _replay_queue(self, context: "HookContext", key: str) -> int:
+        """Review *key*'s queue a batch at a time; how many turns were reviewed."""
+        reviewed = 0
+        while True:
+            try:
+                claimed = await _claim_off_loop(
+                    lambda: _claim_next_batch(key), _release_claimed_batch
+                )
+            except OSError as error:
+                logger.warning("Memory review queue unavailable (%s).", error)
+                return reviewed
+            if claimed is None:
+                return reviewed
+            result = await self._review_batches(
+                dataclasses.replace(context, cwd=claimed.cwd or context.cwd),
+                key,
+                [claimed.batch],
+                claimed.name,
+            )
+            if not result.success:
+                # Released and waiting again: claiming it at once would spend
+                # its last attempt in this same replay.
+                return reviewed
+            reviewed += len(claimed.batch)
 
     async def _review_batches(
         self,
@@ -249,11 +270,16 @@ class ReviewBatch:
         return result
 
 
-def _queue_turn(key: str, name: str, turn: PendingTurn) -> list[list[PendingTurn]]:
+def _queue_turn(
+    key: str, name: str, cwd: str, turn: PendingTurn
+) -> list[list[PendingTurn]]:
     """Append *turn* to *key*'s queue; the batches it completes, claimed."""
     size = CFG.LLM_MEMORY_REVIEWER_BATCH_TURNS
     with open_queue(key, name) as queue:
         queue.take_ownership()
+        # Where the conversation runs: a replay in another project reads the
+        # turns' relative paths against this, not its own directory.
+        queue.cwd = cwd
         waiting = queue.list_waiting()
         batches: list[list[PendingTurn]] = []
         if waiting and waiting[-1].day != turn.day:
@@ -278,37 +304,50 @@ def _claim_waiting(key: str) -> list[list[PendingTurn]]:
 
 
 @dataclass(frozen=True)
-class _ClaimedQueue:
-    """One conversation's turns a replay holds, in the batches it reviews them in."""
+class _ClaimedBatch:
+    """The batch a replay holds, with where its conversation ran and its name."""
 
     key: str
     name: str
-    batches: list[list[PendingTurn]]
+    cwd: str
+    batch: list[PendingTurn]
 
 
-def _claim_replayable() -> list[_ClaimedQueue]:
-    """Every queue no running conversation owns, claimed in batches, oldest first."""
-    claimed: list[_ClaimedQueue] = []
+def _list_replayable() -> list[tuple[str, int]]:
+    """``(key, waiting turns)`` of every queue no running conversation owns.
+
+    Oldest first, by the first waiting turn's end. Nothing is claimed here:
+    each batch is claimed just before its review (`_claim_next_batch`).
+    """
+    found: list[tuple[str, str, int]] = []
     for key in list_pending_keys():
         try:
             with open_queue(key) as queue:
-                if queue.is_owned_elsewhere:
-                    continue
-                batches = queue.claim(
-                    _split(queue.list_waiting(), CFG.LLM_MEMORY_REVIEWER_BATCH_TURNS)
-                )
+                waiting = [] if queue.is_owned_elsewhere else queue.list_waiting()
         except OSError as error:
             # One queue that cannot be read must not cost the others theirs.
             logger.warning("Memory review queue unavailable (%s).", error)
             continue
-        if batches:
-            claimed.append(_ClaimedQueue(key, queue.name, batches))
-    return sorted(claimed, key=lambda queue: queue.batches[0][0].ended_at or "")
+        if waiting:
+            found.append((waiting[0].ended_at or "", key, len(waiting)))
+    return [(key, count) for _ended, key, count in sorted(found)]
 
 
-def _release_queues(queues: list[_ClaimedQueue]) -> None:
-    for queue in queues:
-        _release_batches(queue.key, queue.batches)
+def _claim_next_batch(key: str) -> "_ClaimedBatch | None":
+    """Claim the oldest waiting batch of *key*'s queue, or `None` when none waits."""
+    with open_queue(key) as queue:
+        if queue.is_owned_elsewhere:
+            return None
+        batches = _split(queue.list_waiting(), CFG.LLM_MEMORY_REVIEWER_BATCH_TURNS)
+        if not batches:
+            return None
+        (batch,) = queue.claim(batches[:1])
+        return _ClaimedBatch(key, queue.name, queue.cwd, batch)
+
+
+def _release_claimed_batch(claimed: "_ClaimedBatch | None") -> None:
+    if claimed is not None:
+        _release_batches(claimed.key, [claimed.batch])
 
 
 def _release_batches(key: str, batches: list[list[PendingTurn]]) -> None:
