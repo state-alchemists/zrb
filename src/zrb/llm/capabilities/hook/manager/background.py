@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from zrb.llm.capabilities.hook.contracts.interface import HookCallable, HookContext
 from zrb.llm.capabilities.hook.contracts.types import HookType
+from zrb.llm.capabilities.hook.execution.hook_deadline import hook_deadline
 from zrb.llm.capabilities.hook.registry import HookRegistry
 
 logger = logging.getLogger(__name__)
@@ -115,7 +116,11 @@ class HookManagerBackground:
         )
         async with self._bg_semaphore:
             try:
-                await asyncio.wait_for(hook(context), timeout=timeout)
+                # The hook may read how much of its timeout is left, so an agent
+                # hook wraps up while it can still answer rather than being cut
+                # off with what it had decided unwritten.
+                with hook_deadline(timeout):
+                    await asyncio.wait_for(hook(context), timeout=timeout)
             except TimeoutError:
                 name = (
                     cfg.name

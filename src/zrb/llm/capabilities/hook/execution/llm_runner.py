@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from zrb.llm.capabilities.hook.contracts.interface import HookContext, HookResult
 from zrb.llm.capabilities.hook.execution.command_runner import parse_json_object
+from zrb.llm.capabilities.hook.execution.hook_deadline import get_hook_deadline
 from zrb.llm.capabilities.permission.capability import Capability, tool_capability
 from zrb.llm.capabilities.sandbox.policy import SandboxPolicy
 from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
@@ -75,6 +76,21 @@ def prepare_fork_capability(
         )
     merged_prompt = f"{user_prompt}\n\n{system_prompt}".strip()
     return [ForkRequest(fork, _create_fork_reminder(tools))], merged_prompt, "", None
+
+
+def prepare_budget_capability() -> list[object]:
+    """`HookBudget` for the budget this hook runs under, or none when it has none.
+
+    Only a hook the manager bounds binds a budget (`hook_deadline`); a hook run
+    any other way keeps running until its own call returns.
+    """
+    deadline = get_hook_deadline()
+    if deadline is None:
+        return []
+    # lazy: heavy third-party — pydantic_ai's capability base.
+    from zrb.llm.capabilities.hook.execution.hook_budget import HookBudget
+
+    return [HookBudget(deadline)]
 
 
 def create_hook_sandbox_policy(read_paths: tuple[str, ...]) -> SandboxPolicy | None:

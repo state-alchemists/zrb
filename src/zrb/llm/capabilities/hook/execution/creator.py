@@ -29,6 +29,7 @@ from zrb.llm.capabilities.hook.execution.llm_runner import (
     create_hook_sandbox_policy,
     find_read_boundary_escape,
     parse_hook_output,
+    prepare_budget_capability,
     prepare_fork_capability,
     render_prompt_template,
 )
@@ -140,7 +141,7 @@ async def run_llm_hook(
             tools=tools or [],
             resolve_model=False,
             yolo=auto_approve,
-            capabilities=capabilities,
+            capabilities=[*capabilities, *prepare_budget_capability()],
             **({"output_type": output_type} if output_type else {}),
             **(
                 {"model_settings": {"thinking": thinking}}
