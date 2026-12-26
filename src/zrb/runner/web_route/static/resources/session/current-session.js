@@ -189,6 +189,9 @@ const CURRENT_SESSION = {
                 mermaidStatus = "done, ";
             } else if (finalStatus === "failed" || finalStatus === "permanently-failed") {
                 mermaidStatus = "crit, ";
+            } else if (isInterrupted) {
+                // The run stopped with this task mid-way: it is not running.
+                mermaidStatus = "crit, ";
             } else {
                 mermaidStatus = "active, ";
             }
