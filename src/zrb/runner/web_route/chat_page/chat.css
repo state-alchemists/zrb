@@ -201,6 +201,13 @@
     scroll-behavior: smooth;
 }
 
+/* The list scrolls; its rows never give up height to fit it. A flex item
+   that scrolls (an expanded tool row) has no minimum height, so without this
+   it is squeezed to a sliver instead of the list growing. */
+.messages > * {
+    flex-shrink: 0;
+}
+
 /* ── Base message bubble ────────────────────────────────────── */
 .message {
     max-width: 80%;
