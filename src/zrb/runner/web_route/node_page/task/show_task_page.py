@@ -17,13 +17,14 @@ from zrb.task.any_task import AnyTask
 
 
 class TaskGraphNode(TypedDict):
-    """One task on the page's dependency graph, its edges named by task."""
+    """One task on the page's dependency graph, its edges given by node id."""
 
+    id: int
     name: str
-    upstreams: list[str]
-    successors: list[str]
-    fallbacks: list[str]
-    readiness_checks: list[str]
+    upstreams: list[int]
+    successors: list[int]
+    fallbacks: list[int]
+    readiness_checks: list[int]
 
 
 def show_task_page(
@@ -89,28 +90,34 @@ def show_task_page(
 
 
 def get_task_graph(task: AnyTask) -> list[TaskGraphNode]:
-    """Every task a run of `task` can touch, with its edges, keyed by task name.
+    """Every task a run of `task` can touch, one node per task, with its edges.
 
-    The page draws it as a dependency graph and colours each node from the
-    session's task status, which is keyed by task name too.
+    Nodes follow task identity, not name: two tasks that share a name are two
+    nodes. The page colours each node from the session's task status, which
+    is keyed by name, so such a pair shows the same status.
     """
-    graph: dict[str, TaskGraphNode] = {}
-    pending = [task]
-    while pending:
-        current = pending.pop(0)
-        if current.name in graph:
-            continue
-        graph[current.name] = {
-            "name": current.name,
-            "upstreams": [upstream.name for upstream in current.upstreams],
-            "successors": [successor.name for successor in current.successors],
-            "fallbacks": [fallback.name for fallback in current.fallbacks],
-            "readiness_checks": [check.name for check in current.readiness_checks],
-        }
-        pending += (
-            current.upstreams
-            + current.successors
-            + current.fallbacks
-            + current.readiness_checks
+    node_ids: dict[AnyTask, int] = {}
+    tasks: list[AnyTask] = []
+
+    def get_node_id(node_task: AnyTask) -> int:
+        if node_task not in node_ids:
+            node_ids[node_task] = len(tasks)
+            tasks.append(node_task)
+        return node_ids[node_task]
+
+    get_node_id(task)
+    graph: list[TaskGraphNode] = []
+    # `tasks` grows as edges reach new tasks: walk until every one has a node.
+    while len(graph) < len(tasks):
+        current = tasks[len(graph)]
+        graph.append(
+            {
+                "id": len(graph),
+                "name": current.name,
+                "upstreams": [get_node_id(t) for t in current.upstreams],
+                "successors": [get_node_id(t) for t in current.successors],
+                "fallbacks": [get_node_id(t) for t in current.fallbacks],
+                "readiness_checks": [get_node_id(t) for t in current.readiness_checks],
+            }
         )
-    return list(graph.values())
+    return graph
