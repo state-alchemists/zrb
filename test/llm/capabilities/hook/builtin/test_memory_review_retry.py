@@ -142,12 +142,14 @@ async def test_a_cancelled_review_waits_in_front_of_the_turns_that_came_after(
     """The turns that were under review come back first, then the newer ones."""
     runs: list[list[str]] = []
     gate = asyncio.Event()
+    reviewing = asyncio.Event()
 
     async def review(context: HookContext) -> HookResult:
         data = context.event_data
         texts = [message.parts[0].content for message in data["turn"]]
         runs.append(texts)
         if len(runs) == 1:
+            reviewing.set()
             await gate.wait()
         return HookResult()
 
@@ -161,7 +163,8 @@ async def test_a_cancelled_review_waits_in_front_of_the_turns_that_came_after(
 
     await collect("t1")
     running = asyncio.create_task(collect("t2"))  # blocks in its review
-    await asyncio.sleep(0)
+    # The claim is written in a thread, so one tick is not enough to reach it.
+    await asyncio.wait_for(reviewing.wait(), timeout=5)
     await collect("t3")  # waits: the batch is under review
     running.cancel()
     with pytest.raises(asyncio.CancelledError):

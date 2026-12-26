@@ -339,14 +339,17 @@ async def test_a_sub_agent_neither_batches_nor_flushes_the_parents_turns(
 
 
 @pytest.mark.asyncio
-async def test_two_managers_keep_their_own_waiting_turns(reviews, monkeypatch):
-    first = _manager(reviews, 3, monkeypatch)
-    second = _manager(_Reviews(), 3, monkeypatch)
+async def test_a_second_manager_of_the_conversation_reads_the_same_queue(
+    reviews, monkeypatch
+):
+    """The queue is the conversation's, not the manager's: a restart inherits it."""
+    first = _manager(_Reviews(), 3, monkeypatch)
+    second = _manager(reviews, 3, monkeypatch)
     await _fire(first, HookEvent.STOP, _stop_payload("one"))
 
     await _fire(second, HookEvent.SESSION_END, {"reason": "exit"})
 
-    assert reviews.runs == []
+    assert reviews.turn_texts == [["one"]]
 
 
 # ---- conversations sharing a manager -------------------------------------------

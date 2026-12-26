@@ -55,6 +55,8 @@ ${LLM_MEMORY_DIR}                 default: ${LLM_NOTES_DIR}/memory-v1 — ~/.zrb
 ├── log/
 │   └── 2026-11-03.md             append-only, one file per day
 ├── .lock                         serialises write transactions (gitignored)
+├── .state/                       this machine's bookkeeping (gitignored)
+│   └── pending/<key>.json        turns waiting for the reviewer, per conversation
 └── .git/                         one commit per write
 ```
 
@@ -580,7 +582,7 @@ This is where ~90% of writes come from. The foreground model writes memory only 
 | Inputs | The batch's transcripts, one per turn, the current core, today's diary entry, the last 20 log lines, the persona |
 | Effect | Optionally remembers, forgets, writes today's diary, or revises its handover |
 
-Turns are read in batches because a run's prompt, tool rounds and reasoning are a fixed cost and its normal answer is "nothing". A completed turn waits in the hook manager's memory (`memory_review_batch.py`) until the batch is full; it also leaves the wait when the date changes between two waiting turns, at a compaction (`PostCompact`), a quiet spell (`Idle`) and the quit (`SessionEnd`). The reviewer's prompt reads several turns under `### Turn i of n` headings, and its note dates the batch by its whole span. A sub-agent's events carry `nested_run` and neither join nor flush the batch. See [Batching the reviewer](../llm/hooks.md#batching-the-reviewer).
+Turns are read in batches because a run's prompt, tool rounds and reasoning are a fixed cost and its normal answer is "nothing". A completed turn waits in its conversation's queue file, `.state/pending/<key>.json` (`memory_review_batch.py`, `memory_review_queue.py`), until the batch is full; it also leaves the wait when the date changes between two waiting turns, at a compaction (`PostCompact`), a quiet spell (`Idle`) and the quit (`SessionEnd`). The reviewer's prompt reads several turns under `### Turn i of n` headings, and its note dates the batch by its whole span. A sub-agent's events carry `nested_run` and neither join nor flush the batch. See [Batching the reviewer](../llm/hooks.md#batching-the-reviewer).
 
 The log line is not the reviewer's. A completed turn's event line is written by `memory-event-log`, a hook with no model behind it, registered whenever memory is on: a turn is worth a line whether or not it is worth re-reading, and `LLM_MEMORY_REVIEWER_ENABLED=off` must stop the per-turn model call without stopping the day's record.
 
@@ -671,7 +673,7 @@ Compaction re-emits the core and recent block, because a summary that drops the 
 | Memory directory empty | No `<memory>` block at all — silence, not an error message |
 | Git absent or unwritable | Writes still succeed; only the commit is skipped |
 | Reviewer fails or times out | The run wraps up before its timeout (lookups withdrawn at 60% of the budget or the 8th request, every tool at 80% or the 14th); a run that is still cancelled or fails keeps what it had written and returns its turns to the front of the queue for one more run; the turn that does not finish twice is dropped and logged. The reply is never lost |
-| Process killed with turns waiting | The waiting turns (at most `LLM_MEMORY_REVIEWER_BATCH_TURNS - 1` per conversation) are never reviewed; their log lines were written per turn and survive |
+| Process killed with turns waiting | The queue file survives; the conversation's next process reviews the turns at its first door. A review killed mid-run has spent one of the turn's two attempts |
 | The week note's model call fails | No note for that week; the next session finds it still owed and tries again |
 | A week note is deleted | The next session after its week finds it owed and writes it again from the same days |
 
