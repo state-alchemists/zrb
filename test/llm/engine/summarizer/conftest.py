@@ -7,7 +7,7 @@ and exercises the real fork against a fake endpoint.
 import pytest
 
 #: The opt-out: a test file that records real requests and forks them.
-_REAL_FORK_FILES = {"test_summary_fork.py"}
+_REAL_FORK_FILES = {"test_summary_fork.py", "test_summary_fork_pruned.py"}
 
 
 @pytest.fixture(autouse=True)
