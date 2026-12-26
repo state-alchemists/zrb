@@ -83,17 +83,13 @@ def search_files(
     case_sensitive: Annotated[bool, Field(description="False ignores case.")] = True,
     purpose: Purpose = "",
 ) -> dict[str, object]:
-    """
-    Searches file *contents* for a regular expression (to find files by name,
-    use Glob). Results include line numbers and context; lines are truncated at
-    1000 chars. Binary files and files over 10 MB are skipped.
+    """Searches inside files for a regular expression and returns matching lines
+    with line numbers and context. To find files by name, use Glob. Binary files
+    and files over 10 MB are skipped; long lines are cut at 1000 characters.
 
-    No matches rules out the pattern, not the behavior. Before reporting that
-    something is absent — or that a removal is complete — say which pattern and
-    path you searched, so the claim carries its own evidence.
-
-    Searching several patterns? Put every call in one response, not one call
-    per round — unless System Context says this model cannot batch.
+    No match only rules out that pattern. Before saying something is absent, or
+    that a removal is complete, name the pattern and path you searched. Run
+    several searches in one response.
     """
     start_time = time.time()
     flags = 0 if case_sensitive else re.IGNORECASE

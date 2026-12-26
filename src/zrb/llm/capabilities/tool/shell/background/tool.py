@@ -51,20 +51,18 @@ def create_monitor_process_tool():
         ] = False,
         purpose: Purpose = "",
     ) -> str:
-        """Check or kill a process started with `background=True`.
+        """Wait for, check, or kill a background process (started with
+        `background=True`, or moved there when a command outran its timeout).
 
-        Returns only what the process printed since the last `MonitorProcess`
-        read, under a one-line header with the number of characters: each call
-        reads the handle forward, so repeated polls do not copy the same log
-        into the transcript again, and a read with nothing new says so and names
-        how much is still retained. Pass `full=True` to read everything the
-        handle retains — the way back to an earlier read that is no longer in
-        front of you. With no `wait`, the call blocks up to two minutes for the
-        process to exit; `wait=N` blocks up to N (capped by
-        LLM_BACKGROUND_WAIT_MAX), and `wait=0` returns at once. A wait returns
-        the instant the process exits; on timeout it returns the running status
-        with how long the process has been going, so the next `wait` can cover
-        what is left — or `kill=True` to terminate.
+        This is how you wait for slow work: call it with `wait=N` instead of
+        running `sleep` in Shell. It returns the moment the process exits, or
+        after N seconds with the process still running and how long it has run,
+        so you can wait again or pass `kill=True`. No `wait` blocks up to two
+        minutes; `wait=0` returns at once.
+
+        Each call returns only the output printed since the last read, so polls
+        do not repeat the log. Pass `full=True` to read everything still kept.
+        If the user sends a message while you wait, answer it first.
         """
         registry = get_shell_background_registry()
         if kill:

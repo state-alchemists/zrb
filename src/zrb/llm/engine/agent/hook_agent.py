@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Mapping
-from typing import Any, TypeVar, cast
+from typing import Any, cast
 
 from zrb.config.config import CFG
 from zrb.context.context import Context
@@ -109,41 +109,8 @@ def resolve_agent_hook_tools(names: list[str]) -> list:
     # holds the one gate and the error containment (a `[SYSTEM SUGGESTION]` error
     # returns as a tool result instead of aborting the hook run).
     return [
-        wrap_tool(_optional_purpose(_undeferred(tool)), guarded=False)
-        for tool in _first_by_name(resolved)
+        wrap_tool(_undeferred(tool), guarded=False) for tool in _first_by_name(resolved)
     ]
-
-
-_ToolLike = TypeVar("_ToolLike")
-
-
-def _optional_purpose(tool: _ToolLike) -> _ToolLike:
-    """The tool with `purpose` no longer required in the schema a model reads.
-
-    A hook runs with nobody at the desk, so the phrase is narration to an empty
-    room: a `Grep` that omits it fails for a sentence no one was going to hear.
-    The function is copied rather than edited — the way `_undeferred` copies a
-    tool — so the registry's own entry, and the main agent that reads it, keeps
-    the requirement. A tool the registry holds as a bare callable is copied as
-    it is; one a host registered as a `Tool` keeps its other fields.
-    """
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.capabilities.tool.purpose import optional_purpose
-
-    function = getattr(tool, "function", None)
-    if callable(function):
-        relaxed = optional_purpose(function)
-        if relaxed is function:
-            return tool
-        try:
-            return cast(
-                _ToolLike, dataclasses.replace(cast(Any, tool), function=relaxed)
-            )
-        except TypeError:
-            return tool
-    if callable(tool):
-        return cast(_ToolLike, optional_purpose(tool))
-    return tool
 
 
 def _hook_tool_surface() -> "tuple[dict[str, Any], list[Any]]":

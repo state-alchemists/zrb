@@ -126,6 +126,9 @@ def create_safe_wrapper(
     async def call_func(*args, **kwargs):
         if not passes_purpose:
             kwargs.pop("purpose", None)
+        else:
+            # The schema offers it as optional (`relax_purpose`); the body may not.
+            kwargs.setdefault("purpose", "")
         if inspect.iscoroutinefunction(func):
             result = await func(*args, **kwargs)
         else:
@@ -220,28 +223,43 @@ def wrap_toolset(
 def _resolve_purpose_signature(
     func: Callable, takes_context: bool
 ) -> tuple[bool, inspect.Signature | None]:
-    """Determine whether *func* declares ``purpose`` and whether to synthesize one."""
+    """Whether *func* declares ``purpose``, and the signature the model's schema uses.
+
+    A declared ``purpose`` is relaxed to optional; a missing one is added, optional.
+    ``None`` leaves the wrapper with *func*'s own signature.
+    """
     # lazy: zrb internal (transitively imports pydantic)
-    from zrb.llm.capabilities.tool.purpose import has_purpose
+    from zrb.llm.capabilities.tool.purpose import (
+        add_optional_purpose,
+        has_purpose,
+        relax_purpose,
+    )
 
     passes_purpose = has_purpose(func)
-    signature = None if passes_purpose else inspect.signature(func)
-    if signature is not None and takes_context and not signature.parameters:
-        signature = None
-    return passes_purpose, signature
+    if passes_purpose:
+        try:
+            own = inspect.signature(func)
+        except (TypeError, ValueError):
+            return passes_purpose, None
+        relaxed = relax_purpose(own)
+        return passes_purpose, None if relaxed is own else relaxed
+    signature = inspect.signature(func)
+    if takes_context and not signature.parameters:
+        return passes_purpose, None
+    return passes_purpose, add_optional_purpose(signature)
 
 
 def _apply_wrapper_metadata(
     wrapper: Callable, func: Callable, signature: inspect.Signature | None
 ) -> None:
-    """Attach annotations, optional ``purpose`` signature, and live description."""
+    """Attach annotations, the optional ``purpose`` signature, and live description."""
     annotations = dict(getattr(func, "__annotations__", {}))
     if signature is not None:
         # lazy: zrb internal (transitively imports pydantic)
-        from zrb.llm.capabilities.tool.purpose import Purpose, add_optional_purpose
+        from zrb.llm.capabilities.tool.purpose import Purpose
 
-        annotations["purpose"] = Purpose
-        setattr(wrapper, "__signature__", add_optional_purpose(signature))
+        annotations.setdefault("purpose", Purpose)
+        setattr(wrapper, "__signature__", signature)
     setattr(wrapper, "__annotations__", annotations)
 
     describe = getattr(func, "__description__", None)

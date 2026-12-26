@@ -4,7 +4,7 @@ Every tool zrb builds declares a ``purpose``, and an MCP server's schema is edit
 to declare one, but ``search_tools`` belongs to neither: pydantic-ai emits it for
 the tools marked ``defer_loading`` and assembles the definition inside its own
 toolset, after zrb has wrapped the toolsets it wraps, so `add_optional_purpose`
-never sees it. The model, told "Always fill this" by every other tool, writes the
+never sees it. The model, told "Always fill" by every other tool, writes the
 line here too; the framework's validator answers ``extra_forbidden`` and the round
 is spent again on the same context.
 

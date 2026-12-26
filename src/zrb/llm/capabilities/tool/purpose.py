@@ -2,8 +2,10 @@
 
 The narrator reads it from a call's arguments before the tool runs and speaks it
 in place of the tool's own phrase; no tool body reads it. `requires_purpose` makes
-it required in the schema of a tool zrb builds, whether the call acts or only
-looks; `add_optional_purpose` gives it to a wrapped tool that never asked for one;
+it required in the signature of a tool zrb builds, whether the call acts or only
+looks; `relax_purpose` makes it optional again in the schema the model reads, so a
+model that leaves it out loses a spoken line rather than the call;
+`add_optional_purpose` gives it to a wrapped tool that never asked for one;
 `with_declared_purpose` adds it to a schema zrb does not own; and
 `search_tool.SearchToolDeclaration` covers `search_tools`, whose schema pydantic-ai
 builds itself.
@@ -18,8 +20,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Mapping
-from functools import update_wrapper
-from typing import TYPE_CHECKING, Annotated, Callable, TypeVar, cast
+from typing import TYPE_CHECKING, Annotated, Callable, TypeVar
 
 from pydantic import Field
 
@@ -27,8 +28,8 @@ if TYPE_CHECKING:
     from pydantic_ai.tools import ObjectJsonSchema
 
 PURPOSE_DESCRIPTION = (
-    "Always fill this: one short phrase saying what this call is FOR — the "
-    "intent, not the arguments or the tool's name. It is read aloud to the user."
+    "Always fill: a short phrase saying what this call is FOR (the intent, not "
+    "the arguments); it is read aloud to the user."
 )
 
 Purpose = Annotated[str, Field(description=PURPOSE_DESCRIPTION)]
@@ -88,42 +89,31 @@ def requires_purpose(fn: _Tool) -> _Tool:
     return fn
 
 
-def optional_purpose(fn: _Tool) -> _Tool:
-    """A copy of *fn* whose ``purpose`` may be left out of a call.
+def relax_purpose(signature: inspect.Signature) -> inspect.Signature:
+    """*signature* with ``purpose`` optional, placed after the required arguments.
 
-    For a caller with nobody at the desk: an agent hook narrates to no one, so a
-    call that omits the phrase is not worth failing for. The copy carries the
-    signature, the name and the attributes, so a capability tag still reads the
-    same; the original keeps its required argument, which is what every other
-    agent sees.
+    The model reads the schema pydantic-ai builds from this, so the field is still
+    offered with its "Always fill" description; it is optional because a small
+    model that forgets a narration line would otherwise spend every retry on it
+    and lose the call — a finished write refused three times over a label. A
+    signature without ``purpose``, or with it optional already, is returned as is.
     """
-    signature = inspect.signature(fn)
     purpose = signature.parameters.get("purpose")
     if purpose is None or purpose.default is not inspect.Parameter.empty:
-        return fn
+        return signature
     others = [p for p in signature.parameters.values() if p.name != "purpose"]
     at = _find_relaxed_purpose_index(others)
     relaxed = purpose.replace(default="")
-    wrapped: Callable[..., object]
-    if inspect.iscoroutinefunction(fn):
-
-        async def async_call(*args: object, **kwargs: object) -> object:
-            return await fn(*args, **kwargs)
-
-        wrapped = async_call
-    else:
-
-        def sync_call(*args: object, **kwargs: object) -> object:
-            return fn(*args, **kwargs)
-
-        wrapped = sync_call
-    update_wrapper(wrapped, fn)
-    setattr(
-        wrapped,
-        "__signature__",
-        signature.replace(parameters=[*others[:at], relaxed, *others[at:]]),
-    )
-    return cast(_Tool, wrapped)
+    try:
+        return signature.replace(parameters=[*others[:at], relaxed, *others[at:]])
+    except ValueError:
+        # A keyword-only `purpose` cannot sit among positional parameters.
+        return signature.replace(
+            parameters=[
+                relaxed if p.name == "purpose" else p
+                for p in signature.parameters.values()
+            ]
+        )
 
 
 def has_purpose(fn: Callable[..., object]) -> bool:
@@ -139,7 +129,7 @@ def add_optional_purpose(signature: inspect.Signature) -> inspect.Signature:
     """The same signature with an optional ``purpose`` added.
 
     For a tool that never asked for one: a user's own, a plugin's. The model obeys
-    "Always fill this" on every call, so a schema with nowhere to put the line
+    "Always fill" on every call, so a schema with nowhere to put the line
     answers `extra_forbidden` and the round is spent again.
 
     Added last, or before a ``**kwargs`` when the signature has one, so the

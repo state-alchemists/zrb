@@ -1,10 +1,12 @@
-"""`requires_purpose`: required for the model, optional for a caller.
+"""`requires_purpose` and `relax_purpose`: asked of the model, never fatal.
 
 A tool's ``purpose`` is what a listener hears in place of the phrase map's
-generic line, so a model that can leave it out will. The decorator moves the
-parameter to the front without a default — the shape pydantic-ai reads into a
-schema — while the Python default stays, because nothing in a tool's body reads
-it and a test or another tool calls these functions directly.
+generic line. The decorator moves the parameter to the front without a default —
+the published signature — while the Python default stays, because nothing in a
+tool's body reads it and a test or another tool calls these functions directly.
+The wrapper then relaxes it in the schema the model reads: the description still
+says "Always fill", but a small model that forgets the label loses a spoken line,
+not the call.
 
 The other half is the opposite rule, for the tools that act on the harness
 rather than on the repository — `ActivateSkill`, `SearchSkill`,
@@ -15,6 +17,7 @@ obedience with `extra_forbidden` instead of doing the work.
 """
 
 import asyncio
+import inspect
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
@@ -28,7 +31,7 @@ from zrb.llm.capabilities.tool.delegate.background import (
 from zrb.llm.capabilities.tool.delegate.message import (
     create_send_message_to_subagent_tool,
 )
-from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
+from zrb.llm.capabilities.tool.purpose import Purpose, relax_purpose, requires_purpose
 from zrb.llm.capabilities.tool.skill import (
     create_activate_skill_tool,
     create_search_skill_tool,
@@ -86,7 +89,7 @@ _TOOLS_THAT_DO_NOT_ACT = {
 
 @pytest.mark.parametrize("name,factory", list(_TOOLS_THAT_DO_NOT_ACT.items()))
 def test_a_tool_that_does_not_act_still_offers_a_purpose(name, factory):
-    """The model reads "Always fill this" once, from the shared field, and obeys
+    """The model reads "Always fill" once, from the shared field, and obeys
     it on every tool — including these. When the schema leaves `purpose` out,
     pydantic answers `extra_forbidden` and the call never runs; the argument is
     offered, not required — nothing in these bodies reads it, and demanding a
@@ -209,7 +212,39 @@ def test_a_tool_that_takes_any_keyword_keeps_a_valid_signature():
     assert "ok" in str(getattr(answer, "return_value", answer))
 
 
-def test_wrapping_does_not_make_a_required_line_optional():
-    """A tool that acts declares `purpose` without a default, and wrapping it must
-    not quietly offer the model a way to skip what the narrator reads aloud."""
-    assert "purpose" in _schema(_tool)["required"]
+def test_wrapping_offers_the_line_without_requiring_it():
+    """The wrapped schema keeps `purpose`, after the required arguments, and a
+    call that leaves it out still runs: a small model once spent three retries on
+    the label of a finished write and lost the write."""
+    schema = _schema(_tool)
+    assert "purpose" not in schema.get("required", []), schema.get("required")
+    assert list(schema["properties"])[:2] == ["path", "purpose"]
+    assert "FOR" in schema["properties"]["purpose"]["description"]
+
+
+def test_a_wrapped_call_without_the_line_reaches_the_body():
+    seen = {}
+
+    def needs_it(path: str, purpose: Purpose) -> str:
+        """Records what it was called with."""
+        seen["purpose"] = purpose
+        return path
+
+    wrapped: Any = cast(Any, wrap_tool)(needs_it)
+    answer = asyncio.run(wrapped.function(path="a.txt"))
+    assert "a.txt" in str(getattr(answer, "return_value", answer))
+    assert seen == {"purpose": ""}
+
+
+def test_relaxing_leaves_an_optional_or_missing_line_alone():
+    def optional(path: str, purpose: Purpose = "") -> str:
+        """Does a thing."""
+        return path
+
+    def plain(path: str) -> str:
+        """Does a thing."""
+        return path
+
+    for fn in (optional, plain):
+        signature = inspect.signature(fn)
+        assert relax_purpose(signature) is signature

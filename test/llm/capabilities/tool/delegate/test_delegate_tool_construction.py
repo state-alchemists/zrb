@@ -67,20 +67,20 @@ def test_delegate_tool_description_says_when_to_delegate(mock_sub_agent_manager)
     tool = create_delegate_to_agent_tool(mock_sub_agent_manager)
     description = Tool(tool).description or ""
 
-    assert "fan out when the units are separable" in description
+    assert "Delegate when the units are separable" in description
     # The clause that stops "inline, because the context is free" is the whole
     # point of the rule: without it the per-unit cost reads as a veto.
-    assert "free context is never a reason" in description
+    assert "Free context is never a reason" in description
     # The budget is stated in the envelope, not enforced by the tool: no rounds
     # knob exists, and a kill returns no report, so the description has to say
     # both or the model will expect a bound it cannot get.
-    assert "state its budget in additional_context" in description
+    assert "State its budget in additional_context" in description
     assert "a kill returns no report" in description
-    assert "reproduce the finding that decides the verdict" in description
+    assert "re-check the finding that decides the answer" in description
     # Isolation is for writers that may collide, not for every writer: an
     # isolated worktree keeps its branch unmerged, so a lone writing unit that
     # is isolated hands the parent nothing it can use.
-    assert "only for concurrent units that may write the same files" in description
+    assert "only for parallel units that may write the same files" in description
 
 
 def test_delegate_to_agent_params_carry_descriptions(mock_sub_agent_manager):

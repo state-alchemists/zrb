@@ -43,19 +43,17 @@ async def write_file(
     ] = "w",
     purpose: Purpose = "",
 ) -> str:
-    """
-    Creates a file (and missing parent dirs), replaces one, or appends to one. Use Edit to change part
-    of an existing file — rewriting a file you have not just read drops
-    everything you did not reproduce, and nothing reports that loss.
+    """Creates a file (with missing parent folders), replaces one, or appends to one.
 
-    An existing file whose bytes aren't valid UTF-8 (a binary) is refused in
-    every mode — this tool writes UTF-8 text only and would corrupt it.
+    To change part of an existing file, use Edit: rewriting a file loses
+    whatever you did not copy back, and nothing warns you. Overwriting an
+    existing file is refused until you have Read it in this session. Binary
+    files are refused.
 
-    LSP/static checks run after the write. When they find errors, the result
-    opens with `FAILED` and a `[DIAGNOSTIC]` list: the bytes did reach disk,
-    so do not re-send them. Read the file and make a targeted fix — the
-    requested change is not complete until those errors are gone. Import and
-    type findings from the language server are only a `[NOTE]`: verify if relevant.
+    After writing, checks run on the file. If the result starts with `FAILED`
+    and lists `[DIAGNOSTIC]` errors, the content was still saved: do not send it
+    again — Read the file and fix those errors. A `[NOTE]` is advice; check it
+    if it matters.
     """
     if mode not in ("w", "a"):
         # The overwrite gate below keys on "w": any other open() mode would skip it.

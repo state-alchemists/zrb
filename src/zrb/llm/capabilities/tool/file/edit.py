@@ -53,31 +53,19 @@ async def replace_in_file(
     ] = -1,
     purpose: Purpose = "",
 ) -> str:
-    """
-    Replaces text in a file. Use it to change part of an existing file; Write
-    creates or replaces a whole one. Always Read the file first to get exact
-    text.
+    """Replaces text in an existing file. Read the file first and copy ``old_text``
+    exactly, without Read's line-number prefix (the number and tab).
 
-    Read prefixes every line with its number (`cat -n` style: six columns, then
-    a tab). That prefix is not in the file — strip it from old_text and
-    new_text.
+    Read the result, not only its status: it says how many places changed, and
+    whether ``old_text`` only matched after ignoring whitespace (that match can
+    land on a block at another indentation). If either surprises you, Read the
+    file before anything else. Pass ``count=1`` unless you want every match
+    replaced.
 
-    Read the result, not just its status. It reports how many replacements
-    happened, and says so when old_text matched only after whitespace was
-    normalized — a fuzzy match can land on a block at a different indentation
-    level. If either is not what you expected, Read the file before doing
-    anything else.
-
-    Keep the result structurally valid — indentation, imports, syntax. A
-    result the tool cannot parse is refused: nothing is written, and the
-    error is returned. A trailing newline dropped from `new_text` is
-    restored and reported.
-
-    LSP/static checks run after the write. When they find errors, the result
-    opens with `FAILED` and a `[DIAGNOSTIC]` list: the replacement did reach
-    disk, so do not re-issue it. Read the file and make a targeted fix — the
-    requested change is not complete until those errors are gone. Import and
-    type findings from the language server are only a `[NOTE]`: verify if relevant.
+    An edit that would leave the file unparsable is refused and nothing is
+    written. If the result starts with `FAILED` and lists `[DIAGNOSTIC]` errors,
+    the edit was saved: do not repeat it — Read the file and fix those errors. A
+    `[NOTE]` is advice; check it if it matters.
     """
     if old_text == "":
         # str.replace("", x) would insert x between every character.
