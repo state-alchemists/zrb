@@ -71,16 +71,25 @@ class HookManagerBackground:
         *on_drain* is handed the names of the hooks the drain waits for, before
         it waits, so that caller can say why it is waiting. The stragglers are
         then cancelled and get *grace_seconds* to kill their processes, however
-        little drain time was left.
+        little drain time was left, and even when the drain itself failed (an
+        *on_drain* that cannot write to a closed terminal): that error is
+        raised once the stragglers are cancelled.
         """
         pending = [task for task in self._background_tasks if not task.done()]
-        if drain and pending:
-            drain_for = grace_seconds if drain_seconds is None else drain_seconds
-            await self._drain(
-                pending,
-                self._effective_grace_seconds(drain_for, drain_cap_seconds),
-                on_drain,
-            )
+        try:
+            if drain and pending:
+                drain_for = grace_seconds if drain_seconds is None else drain_seconds
+                await self._drain(
+                    pending,
+                    self._effective_grace_seconds(drain_for, drain_cap_seconds),
+                    on_drain,
+                )
+        finally:
+            cancelled = await self._cancel_background_hooks(grace_seconds)
+        return cancelled
+
+    async def _cancel_background_hooks(self, grace_seconds: float) -> list[str]:
+        """Cancel the hooks still running; the names of those cancelled."""
         tasks = [task for task in self._background_tasks if not task.done()]
         cancelled = self._get_hook_names(tasks)
         for task in tasks:

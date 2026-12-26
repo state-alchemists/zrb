@@ -283,6 +283,40 @@ async def test_a_drain_cap_bounds_the_agent_hook_extension(cap, extended):
 
 
 @pytest.mark.asyncio
+async def test_a_failing_drain_callback_still_cancels_the_pending_hooks():
+    """A quit that cannot print its "Finishing ..." line must not leave hooks running."""
+    manager = HookManager(search_dirs=[])
+    _register_slow_judge(manager)
+    agent_instance = MagicMock()
+
+    async def _slow_run(*args, **kwargs):
+        await asyncio.sleep(5)
+
+    agent_instance.run = AsyncMock(side_effect=_slow_run)
+
+    def _broken_terminal(names: list[str]) -> None:
+        raise BrokenPipeError("stderr is closed")
+
+    with (
+        patch(
+            "zrb.llm.capabilities.hook.execution.creator.resolve_configured_model",
+            return_value="resolved",
+        ),
+        patch(
+            "zrb.llm.capabilities.hook.execution.creator.create_agent",
+            MagicMock(return_value=agent_instance),
+        ),
+    ):
+        await manager.execute_hooks(HookEvent.STOP, {})
+        with pytest.raises(BrokenPipeError):
+            await manager.shutdown(
+                grace_seconds=0.1, drain=True, on_drain=_broken_terminal
+            )
+
+    assert not manager.has_pending_background_hooks
+
+
+@pytest.mark.asyncio
 async def test_per_run_hook_managers_are_isolated_from_the_developers_real_hooks():
     "Guard for the `_disable_real_filesystem_hooks` fixture in test/conftest.py."
     import zrb.llm.orchestration.task.building as llm_task_building
