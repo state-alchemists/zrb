@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from zrb.llm.engine.agent.run.error_classifier import (
+    classify_error_type,
     is_permanent_error,
     is_retryable_error,
     is_unparsable_tool_call_error,
@@ -38,6 +39,25 @@ def test_an_unparsable_tool_call_is_retried():
     as_400.body = {"error": {"message": "failed to parse tool call arguments"}}
     assert is_retryable_error(as_400) is True
     assert is_permanent_error(as_400) is False
+
+
+def test_a_parse_failure_nested_under_a_generic_message_is_found():
+    e = Exception("status_code: 400")
+    e.status_code = 400
+    e.body = {
+        "message": "Bad Request",
+        "error": {"message": "failed to parse tool call arguments"},
+    }
+    assert is_unparsable_tool_call_error(e) is True
+    assert is_retryable_error(e) is True
+
+
+def test_an_unparsable_call_that_exhausts_its_retries_reports_server_error():
+    """The request was fine, so the stop hook is not told `invalid_request`."""
+    e = Exception("Bad request")
+    e.status_code = 400
+    e.body = {"error": {"message": "failed to parse tool call arguments"}}
+    assert classify_error_type(e) == "server_error"
 
 
 def test_a_bad_request_is_not_mistaken_for_an_unparsable_call():
