@@ -121,6 +121,9 @@ const CURRENT_SESSION = {
             for (const fallback of node.fallbacks) {
                 lines.push(`    ${nodeId} -.->|on fail| ${nodeIds[fallback]}`);
             }
+            for (const check of node.readiness_checks) {
+                lines.push(`    ${nodeId} -.->|ready?| ${nodeIds[check]}`);
+            }
         }
         return lines.join("\n");
     },

@@ -23,6 +23,7 @@ class TaskGraphNode(TypedDict):
     upstreams: list[str]
     successors: list[str]
     fallbacks: list[str]
+    readiness_checks: list[str]
 
 
 def show_task_page(
@@ -104,6 +105,12 @@ def get_task_graph(task: AnyTask) -> list[TaskGraphNode]:
             "upstreams": [upstream.name for upstream in current.upstreams],
             "successors": [successor.name for successor in current.successors],
             "fallbacks": [fallback.name for fallback in current.fallbacks],
+            "readiness_checks": [check.name for check in current.readiness_checks],
         }
-        pending += current.upstreams + current.successors + current.fallbacks
+        pending += (
+            current.upstreams
+            + current.successors
+            + current.fallbacks
+            + current.readiness_checks
+        )
     return list(graph.values())
