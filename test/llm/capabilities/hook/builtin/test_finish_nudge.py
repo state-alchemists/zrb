@@ -92,6 +92,26 @@ async def test_an_unfinished_turn_is_nudged_once_and_only_once(gate, stop, block
 
 
 @pytest.mark.asyncio
+async def test_a_message_typed_mid_turn_opens_the_nudge_again(gate, stop, blocked):
+    """The user's new words join the running turn; they are a new ask, and a
+    budget spent on the first one must not pass the second unchecked."""
+    with gate(report="unfinished — the CI checks were never watched."):
+        manager = HookManager(search_dirs=[])
+        turn = [_asked(), _said("The parser is fixed.")]
+        first = await stop(manager, turn=turn, turn_id="t1")
+        nudged = [*turn, _asked("[SYSTEM FINISH-NUDGE] gap"), _said("Fixed.")]
+        repeat = await stop(manager, turn=nudged, turn_id="t1", stop_hook_active=True)
+        steered = [*nudged, _asked("Here are the findings."), _said("Pushed.")]
+        after_user = await stop(
+            manager, turn=steered, turn_id="t1", stop_hook_active=True
+        )
+
+    assert len(blocked(first)) == 1
+    assert blocked(repeat) == [], "a system note is not the user speaking again"
+    assert len(blocked(after_user)) == 1
+
+
+@pytest.mark.asyncio
 async def test_a_turn_with_no_job_to_finish_is_left_alone(gate, stop, blocked):
     """`not-mine` covers the question answered and the question asked."""
     with gate(report="not-mine"):

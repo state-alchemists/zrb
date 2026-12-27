@@ -24,7 +24,10 @@ from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.agent_hook_registry import get_agent_hook_builder
 from zrb.llm.capabilities.hook.builtin.finish_nudge_checks import find_turn_gaps
 from zrb.llm.capabilities.hook.builtin.finish_nudge_goal import block_for_open_goal
-from zrb.llm.capabilities.hook.builtin.finish_nudge_request import create_judge_request
+from zrb.llm.capabilities.hook.builtin.finish_nudge_request import (
+    count_typed_messages,
+    create_judge_request,
+)
 from zrb.llm.capabilities.hook.builtin.finish_nudge_verdict import read_verdict
 from zrb.llm.capabilities.hook.contracts.interface import (
     HookCallable,
@@ -83,7 +86,9 @@ def create_finish_nudge_hook() -> HookCallable:
 
     The judge blocks a turn once, and the free checks (`finish_nudge_checks`)
     block it once, in their own record: a turn holds at most two nudges, one
-    from each, so neither can loop. Each record keeps its entries past a turn
+    from each, so neither can loop. A message the user sends mid-turn opens
+    both again (`_read_budget_key`): it is a new ask the earlier nudges never
+    saw. Each record keeps its entries past a turn
     that ends mid-continuation, so at most `CFG.LLM_FINISH_NUDGE_MAX_TRACKED_TURNS`
     are held, oldest dropped first. A second block could only report what the
     first one did, and a judge that must insist twice has already lost.
@@ -106,7 +111,7 @@ def create_finish_nudge_hook() -> HookCallable:
         goal_block = block_for_open_goal(payload)
         if goal_block is not None:
             return goal_block
-        turn = str(payload.get("turn_id") or payload.get("run_scope") or "")
+        turn = _read_budget_key(payload)
         # Free before paid: a gap the record shows needs no judge to name it. The
         # judge still runs on the answer that follows.
         if turn not in checked:
@@ -144,6 +149,19 @@ def create_finish_nudge_hook_config(fork: "RequestSnapshot") -> AgentHookConfig:
         read_paths=resolved_writable_roots(get_effective_sandbox_policy()),
         fork=fork,
     )
+
+
+def _read_budget_key(payload: dict[str, object]) -> str:
+    """The key the once-per-turn budgets are kept under.
+
+    The turn, and how many messages the user has typed into it. A message sent
+    mid-turn joins the running turn, so a turn keyed alone spent its nudges
+    on the first job and passed whatever the user asked after it unchecked.
+    """
+    turn = str(payload.get("turn_id") or payload.get("run_scope") or "")
+    if not turn:
+        return ""
+    return f"{turn}#{count_typed_messages(payload.get('turn'))}"
 
 
 def _is_work_in_flight(payload: dict[str, object]) -> bool:

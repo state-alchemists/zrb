@@ -521,8 +521,8 @@ class BaseUI(
         return self._base_messaging.effective_message_queue
 
     async def wait_for_queued_message(self) -> None:
-        """Return when a message is queued; see `AnyUIInput`."""
-        await self.effective_message_queue.wait_for_an_item()
+        """Return when a queued message is ready to deliver; see `AnyUIInput`."""
+        await self.effective_message_queue.wait_for_a_ready_item()
 
     def has_queued_message(self) -> bool:
         """Whether the user's words are waiting for a turn to read them."""

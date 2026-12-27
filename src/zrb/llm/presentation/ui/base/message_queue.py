@@ -55,6 +55,11 @@ of the key — so a message waits this long first, and `Ctrl+G` skips the wait
 for a user who means it now.
 """
 
+#: How often a wait for a ready entry looks again while the user edits one.
+_EDIT_RECHECK_SECONDS = 0.1
+#: The shortest pause between two looks, so a rounding error cannot spin.
+_MIN_RECHECK_SECONDS = 0.01
+
 
 @dataclass
 class EchoSpan:
@@ -194,6 +199,41 @@ class MessageQueue(asyncio.Queue):
         model request.
         """
         await self._has_items.wait()
+
+    async def wait_for_a_ready_item(
+        self, grace: float = EARLY_DELIVERY_GRACE_SECONDS
+    ) -> None:
+        """Return once the next checkpoint would hand an entry to the turn.
+
+        A wait that ends on Enter ends inside the entry's grace window, so the
+        model request that follows goes out without it: the tool result says
+        the user wrote, and the words arrive one request later. This waits out
+        the grace, and an entry being edited, before it returns. An `/exec` job
+        at the head returns at once: no checkpoint delivers it, and only the
+        turn ending lets it run.
+        """
+        while True:
+            await self.wait_for_an_item()
+            now = time.monotonic()
+            if self._has_exec_job_first() or self.deliverable(now, grace):
+                return
+            await asyncio.sleep(self._read_seconds_until_ready(now, grace))
+
+    def _has_exec_job_first(self) -> bool:
+        return bool(self._queue) and not self._queue[0].is_editable
+
+    def _read_seconds_until_ready(self, now: float, grace: float) -> float:
+        """Seconds until the first waiting entry leaves its grace window.
+
+        An entry being edited has no end the queue can see, so the wait looks
+        again after a short pause.
+        """
+        waits = [
+            entry.queued_at + grace - now
+            for entry in self._queue
+            if entry.is_editable and not entry.is_being_edited
+        ]
+        return max(min(waits, default=_EDIT_RECHECK_SECONDS), _MIN_RECHECK_SECONDS)
 
     def peek_latest(self) -> "QueuedMessage | None":
         """The newest not-yet-started entry, or None."""

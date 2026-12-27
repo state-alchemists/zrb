@@ -46,6 +46,46 @@ def _describe_notes_and_goal(payload: dict[str, object]) -> str:
     return f"{notes_section}{goal_section}"
 
 
+def count_typed_messages(turn: object) -> int:
+    """How many requests in *turn* carry words the user typed.
+
+    A message the user sends mid-turn joins the running turn instead of starting
+    a new one, and it can change the job. The gate counts these so a turn the
+    user has spoken into again gets its checks again.
+    """
+    from zrb.llm.contracts.types import (  # lazy: zrb internal (heavy via transitive)
+        ModelRequest,
+        UserPromptPart,
+    )
+
+    if not isinstance(turn, (list, tuple)):
+        return 0
+    return sum(
+        1
+        for message in turn
+        if isinstance(message, ModelRequest)
+        and any(
+            isinstance(part, UserPromptPart) and _is_typed(part.content)
+            for part in getattr(message, "parts", [])
+        )
+    )
+
+
+def _is_typed(content: object) -> bool:
+    """Whether a user-prompt part's content is words the user typed.
+
+    A message with an attachment arrives as a list whose text item carries the
+    words, so a list counts by its first text.
+    """
+    if not isinstance(content, str):
+        content = (
+            next((item for item in content if isinstance(item, str)), "")
+            if isinstance(content, (list, tuple))
+            else ""
+        )
+    return bool(content.strip()) and not _SYSTEM_NOTE_RE.match(content)
+
+
 def _read_last_user_text(turn: object) -> str:
     """What the user asked in this turn, or ""; a turn with only system notes
     takes them as the ask, since the system's errand is then the whole job."""
