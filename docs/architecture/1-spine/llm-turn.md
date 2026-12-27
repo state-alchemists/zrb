@@ -117,7 +117,7 @@ sequenceDiagram
 Inside `run_agent`, each round of the loop does the same steps:
 
 1. `sanitize_history` repairs the history, and `TurnCursor.begin_round` installs it.
-2. `agent.run` streams the round. The event handler sends each event to the UI and any stream observers. On a checkpoint boundary — the history has grown and ends in a model request, so the next request is about to be assembled — it asks the UI to hand the ready queued messages to this run (`BaseUI.deliver_queued_messages_early`), and saves a checkpoint in the background.
+2. `agent.run` streams the round. Before each model request is built, `DeliverQueuedMessages` (`queue_checkpoint.py`) asks the UI to hand the ready queued messages to this run (`BaseUI.deliver_queued_messages_early`) from its `process_history` hook, so that request carries them. The event handler sends each event to the UI and any stream observers, and on a history that has grown and ends in a model request saves a checkpoint in the background. It does not hand messages over: its first event of a round arrives once the request was sent.
 3. The round ends one of four ways. A stream error goes to `handle_stream_error`. Tool calls that need approval go to `process_deferred_requests`, and the loop goes round again with their results. An empty answer is regenerated, up to `max_empty_completion_retries` times. A real answer goes to the `Stop` hook.
 4. `Stop` either ends the turn or, when a hook blocks it, starts one more round with the hook's reason as the message.
 

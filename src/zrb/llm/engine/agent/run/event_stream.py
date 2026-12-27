@@ -53,10 +53,6 @@ def create_event_stream_handler(
                 await effective_event_handler(event)
             if _is_checkpoint_boundary(ctx.messages, last_checkpoint_len):
                 last_checkpoint_len = len(ctx.messages)
-                # A structurally complete history: the moment a message held in
-                # the queue can join this turn and be read by its next request
-                # (ADR-0076).
-                deliver_queued_messages(effective_ui)
                 if checkpoint_writer is not None:
                     # Copy now: the source list keeps growing.
                     checkpoint_writer.submit(
@@ -97,11 +93,11 @@ def _is_checkpoint_boundary(messages: History, last_checkpoint_len: int) -> bool
 
 
 def deliver_queued_messages(effective_ui: AnyUI | None) -> None:
-    """Hand the ready queued messages to this run, on a checkpoint boundary.
+    """Hand the ready queued messages to this run.
 
     A message typed while a turn runs joins that turn here instead of waiting
-    for it to end: the history is complete, so the request being assembled reads
-    it. Only entries the queue calls ready go — not the one the user is editing,
+    for it to end. `DeliverQueuedMessages` calls it before each request is
+    built, so the request reads it. Only entries the queue calls ready go — not the one the user is editing,
     and none inside its grace window — and nothing is interrupted, since the
     model is asking again anyway. A UI that cannot deliver (a custom one, or one
     with no queue) reports that nothing moved.

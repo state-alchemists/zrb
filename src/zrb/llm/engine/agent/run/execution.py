@@ -284,7 +284,13 @@ async def _stream_one_round(
         # Docs: https://ai.pydantic.dev/agents/#streaming-all-events
         CFG.LOGGER.debug(f"Run started, current_results={cursor.results}")
         result = await _call_agent(
-            agent, cursor, handler, sandbox_deps, model, send_history=send_history
+            agent,
+            cursor,
+            handler,
+            sandbox_deps,
+            model,
+            send_history=send_history,
+            effective_ui=effective_ui,
         )
         await _record_round_result(
             result,
@@ -443,6 +449,7 @@ async def _call_agent(
     sandbox_deps: "SandboxPolicy | None",
     model: "Model | None" = None,
     send_history: History | None = None,
+    effective_ui: AnyUI | None = None,
 ) -> Any:
     """Call `agent.run()` outside the turn loop.
 
@@ -454,6 +461,9 @@ async def _call_agent(
     *send_history* overrides `cursor.history` only for the outbound provider
     request (for example, flattening undeclared `final_result` calls on a
     text-only turn without mutating the stored record).
+
+    *effective_ui* is the UI whose queued messages join the run before each of
+    its requests (`DeliverQueuedMessages`).
     """
     # lazy: heavy third-party
     from pydantic_ai import UsageLimits
@@ -463,6 +473,9 @@ async def _call_agent(
         RecordRequest,
         remember_request,
     )
+
+    # lazy: heavy third-party — the hand-over is a pydantic-ai capability.
+    from zrb.llm.engine.agent.run.queue_checkpoint import DeliverQueuedMessages
 
     recorder = RecordRequest()
     try:
@@ -476,7 +489,7 @@ async def _call_agent(
             # deps_type is pinned to None (see create_agent); `sandbox_gate` reads
             # `ctx.deps` regardless.
             deps=cast(Any, sandbox_deps),
-            capabilities=[recorder],
+            capabilities=[recorder, DeliverQueuedMessages(effective_ui)],
         )
     finally:
         cursor.prefix_changes = recorder.prefix_changes
