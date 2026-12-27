@@ -276,3 +276,29 @@ def test_build_skill_replacements_counts_a_plugin_skill_as_the_users_own(tmp_pat
     assert _position(r["AVAILABLE_SKILLS"], "zzz-plugin") < _position(
         r["AVAILABLE_SKILLS"], "aaa-synced"
     )
+
+
+def test_build_skill_replacements_does_not_take_a_synced_directory_for_a_bundle(
+    tmp_path,
+):
+    """A project that happens to sit under a directory called `synced` is the
+    user's own tree. Only the pair `skills/synced` is a claude.ai download."""
+    sm = _path_manager(
+        tmp_path,
+        [
+            (
+                "aaa-own",
+                str(tmp_path / "work" / "synced" / "project" / "skills" / "aaa-own"),
+            ),
+            (
+                "zzz-bundled",
+                str(tmp_path / "skills" / "synced" / "bucket" / "zzz-bundled"),
+            ),
+        ],
+    )
+
+    r = create_skill_replacements(sm)
+
+    assert _position(r["AVAILABLE_SKILLS"], "aaa-own") < _position(
+        r["AVAILABLE_SKILLS"], "zzz-bundled"
+    )

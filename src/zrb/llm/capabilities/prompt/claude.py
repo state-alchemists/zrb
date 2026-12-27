@@ -103,19 +103,28 @@ def _is_core_skill(skill: Skill) -> bool:
     return "core_skills" in Path(skill.path).parts
 
 
+_BUNDLED_LAYOUTS = (
+    ("skills", "synced"),  # the claude.ai downloads, one bucket below `skills/`
+    ("plugins", "cache"),  # a plugin clone
+    ("plugins", "marketplaces"),
+)
+"""The directory pairs `manager_search_dirs` reads that a package manager writes.
+
+A skill is matched on the pair, never on one component: ``/work/synced/project``
+is somebody's own directory tree, while ``.../skills/synced/<bucket>/`` is where
+claude.ai put a download.
+"""
+
+
 def _is_bundled(skill: Skill) -> bool:
     """True when another tool installed this skill rather than the user.
 
-    ``synced/`` is the claude.ai download bucket, and ``plugins/cache`` and
-    ``plugins/marketplaces`` are the plugin clones beside it — the three places
-    `manager_search_dirs` reads that a package manager writes. A plugin's own
-    ``skills/`` directory is not one of them: a zrb plugin ships skills for this
-    work, and they belong with the user's own.
+    A plugin's own ``skills/`` directory is none of `_BUNDLED_LAYOUTS`: a zrb
+    plugin ships skills for this work, and they belong with the user's own.
     """
     parts = Path(skill.path).parts
-    if "synced" in parts:
-        return True
-    return "plugins" in parts and ("cache" in parts or "marketplaces" in parts)
+    adjacent = set(zip(parts, parts[1:]))
+    return any(layout in adjacent for layout in _BUNDLED_LAYOUTS)
 
 
 def _catalogue_order(skill: Skill) -> tuple[bool, str]:
