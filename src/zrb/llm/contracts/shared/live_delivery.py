@@ -16,15 +16,20 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from zrb.config.config import CFG
+from zrb.llm.contracts.shared.input_source import INPUT_CHANNEL_KEY
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from zrb.llm.contracts.types import UserContent
+    from zrb.llm.contracts.shared.input_source import InputProvenance
+    from zrb.llm.contracts.types import ModelRequest, UserContent
 
 
 def steer_into_live_run(
-    run_context: Any, text: str, attachments: "Sequence[UserContent]"
+    run_context: Any,
+    text: str,
+    attachments: "Sequence[UserContent]",
+    source: "InputProvenance | None" = None,
 ) -> bool:
     """Try to inject `text`/`attachments` into the turn `run_context` belongs to.
 
@@ -34,7 +39,12 @@ def steer_into_live_run(
     if run_context is None:
         return False
     try:
-        run_context.enqueue(text, *attachments, priority="asap")
+        if source is None:
+            run_context.enqueue(text, *attachments, priority="asap")
+        else:
+            run_context.enqueue(
+                _create_stamped_request(text, attachments, source), priority="asap"
+            )
         return True
     except Exception:
         CFG.LOGGER.debug(
@@ -42,3 +52,18 @@ def steer_into_live_run(
             exc_info=True,
         )
         return False
+
+
+def _create_stamped_request(
+    text: str, attachments: "Sequence[UserContent]", source: "InputProvenance"
+) -> "ModelRequest":
+    """The request `enqueue` would build from *text* and *attachments*, with the
+    channel it came in on recorded (`INPUT_CHANNEL_KEY`)."""
+    # lazy: heavy third-party — the message types load pydantic-ai.
+    from zrb.llm.contracts.types import ModelRequest, UserPromptPart
+
+    content = [text, *attachments] if attachments else text
+    return ModelRequest(
+        parts=[UserPromptPart(content=content)],
+        metadata={INPUT_CHANNEL_KEY: source.channel},
+    )

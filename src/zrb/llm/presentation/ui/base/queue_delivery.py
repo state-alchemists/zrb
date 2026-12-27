@@ -207,7 +207,9 @@ def _steer_entries(
     for entry in entries:
         if not entry.is_editable:
             break
-        if not steer_into_live_run(run_context, entry.text, entry.attachments):
+        if not steer_into_live_run(
+            run_context, entry.text, entry.attachments, entry.source
+        ):
             failed_enqueue = True
             break
         queue.remove(entry)
