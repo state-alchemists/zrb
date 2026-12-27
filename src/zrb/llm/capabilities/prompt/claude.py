@@ -37,6 +37,11 @@ def create_skill_replacements(
       heading would waste tokens).
     - ``PREACTIVATED_SKILLS`` — full content of pre-activated skills; those are
       dropped from the two lists above.
+
+    The available list puts the skills the project and the user keep themselves
+    before the ones another tool installed (``_is_bundled``): the cap in
+    `_format_skill_list` is the only thing deciding what the model sees without
+    asking, and a vendored skill is the right thing to leave out of it.
     """
     active = set(active_skills or [])
     core: list[Skill] = []
@@ -47,7 +52,7 @@ def create_skill_replacements(
         (core if _is_core_skill(skill) else other).append(skill)
     # Sort so the truncation boundary does not depend on readdir order.
     core.sort(key=lambda s: s.name)
-    other.sort(key=lambda s: s.name)
+    other.sort(key=_catalogue_order)
     available = _format_skill_list(other)
     return {
         "CORE_SKILLS": _format_skill_list(core),
@@ -96,6 +101,39 @@ def get_search_directories() -> list[Path]:
 def _is_core_skill(skill: Skill) -> bool:
     """A core skill is a built-in shipped under ``llm_plugin/core_skills/``."""
     return "core_skills" in Path(skill.path).parts
+
+
+_BUNDLED_LAYOUTS = (
+    ("skills", "synced"),  # the claude.ai downloads, one bucket below `skills/`
+    ("plugins", "cache"),  # a plugin clone
+    ("plugins", "marketplaces"),
+)
+"""The directory pairs `manager_search_dirs` reads that a package manager writes.
+
+A skill is matched on the pair, never on one component: ``/work/synced/project``
+is somebody's own directory tree, while ``.../skills/synced/<bucket>/`` is where
+claude.ai put a download.
+"""
+
+
+def _is_bundled(skill: Skill) -> bool:
+    """True when another tool installed this skill rather than the user.
+
+    A plugin's own ``skills/`` directory is none of `_BUNDLED_LAYOUTS`: a zrb
+    plugin ships skills for this work, and they belong with the user's own.
+    """
+    parts = Path(skill.path).parts
+    adjacent = set(zip(parts, parts[1:]))
+    return any(layout in adjacent for layout in _BUNDLED_LAYOUTS)
+
+
+def _catalogue_order(skill: Skill) -> tuple[bool, str]:
+    """The catalogue's order: the user's own first, a bundled skill last, name within.
+
+    Name breaks the tie so the truncation boundary does not depend on readdir
+    order, and so the same set of skills always renders the same way.
+    """
+    return (_is_bundled(skill), skill.name)
 
 
 def _format_skill_list(skills: list[Skill]) -> str:
