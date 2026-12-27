@@ -93,6 +93,7 @@ def test_principle_limits_a_claim_to_what_was_checked():
     prompt = get_prompt("principle")
     assert "Claim no more than you checked" in prompt
     assert "proves only that this search found nothing" in prompt
+    assert "where it looked and what it looked for" in prompt
     assert 'One case is not "every" or "none"' in prompt
     assert "not that you found the cause" in prompt
 
