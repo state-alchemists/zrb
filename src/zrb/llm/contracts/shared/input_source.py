@@ -1,9 +1,17 @@
 """Provenance for text entering an LLM chat turn."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, TypeVar
 
 from zrb.util.todo.duration import format_duration
+
+if TYPE_CHECKING:
+    from zrb.llm.contracts.types import ModelMessage
+else:
+    ModelMessage = object
+
+_Message = TypeVar("_Message", bound="ModelMessage")
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,8 +105,9 @@ A message handed to a running turn arrives as a plain user prompt, and its text
 says nothing about who wrote it: a background command's wake-up reads like any
 prompt, and a person may type `[SYSTEM ...]`. The channel is written here when
 the message is steered (`steer_into_live_run`), and read by `is_user_request`.
-pydantic-ai never sends metadata to the model, and a request keeps it for the
-rest of its turn.
+pydantic-ai never sends metadata to the model. When the turn's history is
+tidied, consecutive requests are merged into one (`ensure_alternating_roles`),
+and the merged request keeps the channel through `keep_user_channel`.
 """
 
 
@@ -113,6 +122,21 @@ def is_user_request(message: object) -> bool:
     if not isinstance(metadata, Mapping):
         return False
     return metadata.get(INPUT_CHANNEL_KEY) in _USER_CHANNELS
+
+
+def keep_user_channel(merged: _Message, absorbed: object) -> _Message:
+    """*merged* still marked as the user's when the request it took in was.
+
+    Merging keeps the first request's metadata, so a message the user typed
+    after a tool result would lose its channel, and a Stop hook would no longer
+    see that the user spoke in this turn.
+    """
+    if not is_user_request(absorbed) or is_user_request(merged):
+        return merged
+    channel = getattr(absorbed, "metadata", {})[INPUT_CHANNEL_KEY]
+    return replace(
+        merged, metadata={**(merged.metadata or {}), INPUT_CHANNEL_KEY: channel}
+    )
 
 
 def _spoken(seconds: float) -> str:

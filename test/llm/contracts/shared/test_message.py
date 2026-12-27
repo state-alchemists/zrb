@@ -9,6 +9,10 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
+from zrb.llm.contracts.shared.input_source import (
+    INPUT_CHANNEL_KEY,
+    is_user_request,
+)
 from zrb.llm.contracts.shared.message import (
     TOOL_CALL_PLACEHOLDER,
     ensure_alternating_roles,
@@ -135,6 +139,23 @@ def test_alternating_roles_tool_return_and_user_prompt():
     assert len(result[0].parts) == 2
     assert isinstance(result[0].parts[0], ToolReturnPart)
     assert isinstance(result[0].parts[1], UserPromptPart)
+
+
+def test_a_merged_request_stays_the_users_when_it_took_in_their_words():
+    """A message typed after a tool result merges into that result's request;
+    the Stop hook still has to see that the user spoke in the turn."""
+    result_request = ModelRequest(parts=[ToolReturnPart(tool_name="x", content="res")])
+    typed = ModelRequest(
+        parts=[UserPromptPart(content="also this")],
+        metadata={INPUT_CHANNEL_KEY: "keyboard"},
+    )
+    woken = ModelRequest(
+        parts=[UserPromptPart(content="job done")],
+        metadata={INPUT_CHANNEL_KEY: "background process"},
+    )
+
+    assert is_user_request(ensure_alternating_roles([result_request, typed])[0])
+    assert not is_user_request(ensure_alternating_roles([result_request, woken])[0])
 
 
 # ── get_tool_pairs ─────────────────────────────────────────────────────────────

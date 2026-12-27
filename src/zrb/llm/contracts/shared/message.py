@@ -9,6 +9,7 @@ from collections.abc import Callable, Generator
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from zrb.llm.contracts.shared.input_source import keep_user_channel
 from zrb.llm.contracts.util.synthetic_part import merge_message_parts
 
 if TYPE_CHECKING:
@@ -43,8 +44,9 @@ def ensure_alternating_roles(messages: list[Any]) -> list[Any]:
         if is_same_role:
             # Keeps non-part fields (instructions, run_id, ...) that a freshly
             # constructed message would silently drop, and records which merged
-            # parts compaction wrote (`merge_message_parts`).
-            merged[-1] = merge_message_parts(merged[-1], msg)
+            # parts compaction wrote (`merge_message_parts`), and whether the
+            # user's words are in it (`keep_user_channel`).
+            merged[-1] = keep_user_channel(merge_message_parts(merged[-1], msg), msg)
         else:
             merged.append(msg)
 
