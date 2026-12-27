@@ -55,6 +55,11 @@ of the key — so a message waits this long first, and `Ctrl+G` skips the wait
 for a user who means it now.
 """
 
+#: How often a wait for a ready entry looks again while the user edits one.
+_EDIT_RECHECK_SECONDS = 0.1
+#: The shortest pause between two looks, so a rounding error cannot spin.
+_MIN_RECHECK_SECONDS = 0.01
+
 
 @dataclass
 class EchoSpan:
@@ -194,6 +199,44 @@ class MessageQueue(asyncio.Queue):
         model request.
         """
         await self._has_items.wait()
+
+    async def wait_for_a_ready_item(
+        self, grace: float = EARLY_DELIVERY_GRACE_SECONDS
+    ) -> None:
+        """Return once the next checkpoint would hand an entry to the turn.
+
+        A wait that ends on Enter ends inside the entry's grace window, so the
+        model request that follows goes out without it: the tool result says
+        the user wrote, and the words arrive one request later. This waits out
+        the grace, and an entry being edited, before it returns. An `/exec` job
+        never ends it: no checkpoint delivers one, so a wait that stopped for it
+        would tell the model the user wrote when nobody did, and stop again on
+        every retry. The job runs when the turn ends; a message queued behind it
+        waits with it.
+        """
+        while True:
+            await self.wait_for_an_item()
+            now = time.monotonic()
+            if len(self.deliverable(now, grace)) > 0:
+                return
+            await asyncio.sleep(self._read_seconds_until_ready(now, grace))
+
+    def _read_seconds_until_ready(self, now: float, grace: float) -> float:
+        """Seconds until the first entry `deliverable` could take leaves its grace.
+
+        The scan stops where `deliverable` stops, at an `/exec` job: a message
+        behind one cannot go however long it has waited, and counting it would
+        give a deadline already past, so the wait would spin at its floor. An
+        entry being edited, or a queue with nothing left to count, has no end
+        the queue can see, so the wait looks again after a short pause.
+        """
+        waits: list[float] = []
+        for entry in self._queue:
+            if not entry.is_editable:
+                break
+            if not entry.is_being_edited:
+                waits.append(entry.queued_at + grace - now)
+        return max(min(waits, default=_EDIT_RECHECK_SECONDS), _MIN_RECHECK_SECONDS)
 
     def peek_latest(self) -> "QueuedMessage | None":
         """The newest not-yet-started entry, or None."""

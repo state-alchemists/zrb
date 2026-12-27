@@ -62,7 +62,10 @@ def create_monitor_process_tool():
 
         Each call returns only the output printed since the last read, so polls
         do not repeat the log. Pass `full=True` to read everything still kept.
-        If the user sends a message while you wait, answer it first.
+        If the user sends a message, the wait stops and their message comes
+        with the result. Answer it before you wait again. A wait you report as
+        still going needs a process still running under its handle: once it is
+        killed, nothing tells you the thing it watched has ended.
         """
         registry = get_shell_background_registry()
         if kill:

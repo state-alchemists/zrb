@@ -94,9 +94,9 @@ def interrupted_notice(retry: str) -> str:
     the sub-agent is still running.
     """
     return (
-        "[interrupted] The user sent a message that needs this turn, so this "
-        "wait stopped. Nothing was cancelled and nothing was lost: it is still "
-        "running. Read the message first, then call "
+        "[interrupted] The user sent a message, so this wait stopped. Their "
+        "message comes right after this result. Answer it before anything else. "
+        "Nothing was cancelled: the work is still running. Call "
         f"`{retry}` to wait again — do not start a second copy."
     )
 

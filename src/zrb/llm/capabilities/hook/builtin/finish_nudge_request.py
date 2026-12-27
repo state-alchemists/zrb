@@ -3,6 +3,7 @@
 import re
 
 from zrb.llm.capabilities.hook.builtin.finish_nudge_goal import describe_goal_for_judge
+from zrb.llm.contracts.shared.input_source import is_user_request
 
 # A user-prompt part the system wrote: zrb's own `[SYSTEM ...]` markers, and the
 # sensing plugins' `[nudge 12:00, not typed by the user]`.
@@ -44,6 +45,21 @@ def _describe_notes_and_goal(payload: dict[str, object]) -> str:
         else ""
     )
     return f"{notes_section}{goal_section}"
+
+
+def count_typed_messages(turn: object) -> int:
+    """How many requests in *turn* carry words the user steered into it.
+
+    A message the user sends mid-turn joins the running turn instead of starting
+    a new one, and it can change the job. The gate counts these so a turn the
+    user has spoken into again gets its checks again. Who wrote a request is
+    read from the channel recorded when it was steered (`is_user_request`), not
+    from its text: a background wake-up is not the user, and a user may type
+    `[SYSTEM`.
+    """
+    if not isinstance(turn, (list, tuple)):
+        return 0
+    return sum(1 for message in turn if is_user_request(message))
 
 
 def _read_last_user_text(turn: object) -> str:

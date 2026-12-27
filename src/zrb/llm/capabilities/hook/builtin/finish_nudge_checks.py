@@ -157,7 +157,9 @@ def _find_open_todo_gap(turn: Sequence["ModelMessage"]) -> list[str]:
     return [
         f"Your todo list still has open items: {shown}{tail}. Finish them, or "
         "mark each `completed` or `cancelled` with TodoWrite and say why, "
-        "before you call the job done."
+        "before you call the job done. An item that waits on something outside "
+        "this turn (CI, a review, a deploy) needs a background command watching "
+        "it, so the session wakes when it ends."
     ]
 
 

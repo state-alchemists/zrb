@@ -17,11 +17,24 @@ import pytest
 from zrb.config.config import CFG
 from zrb.context.context import Context
 from zrb.context.shared_context import SharedContext
-from zrb.llm.contracts.shared.input_source import DICTATION_INPUT, KEYBOARD_INPUT
+from zrb.llm.contracts.shared.input_source import (
+    DICTATION_INPUT,
+    INPUT_CHANNEL_KEY,
+    KEYBOARD_INPUT,
+)
 from zrb.llm.presentation.ui.base.message_queue import MessageQueue, QueuedMessage
 from zrb.llm.presentation.ui.base.queue_delivery import DeliveryOutcome
 
 from .base_ui_support import ConcreteUI
+
+
+def _assert_steered_once(run: MagicMock, text: str, channel: str) -> None:
+    """One `enqueue` of a request holding *text*, its channel recorded."""
+    run.enqueue.assert_called_once()
+    (request,), kwargs = run.enqueue.call_args
+    assert kwargs == {"priority": "asap"}
+    assert request.parts[0].content == text
+    assert request.metadata == {INPUT_CHANNEL_KEY: channel}
 
 
 def make_entry(text):
@@ -106,7 +119,7 @@ def test_submit_message_now_queues_the_message_and_sends_it_into_the_live_run(
         report = base_ui.submit_message_now("spoken", DICTATION_INPUT)
 
     assert report.outcome is DeliveryOutcome.DELIVERED_EARLY
-    live_run.enqueue.assert_called_once_with("spoken", priority="asap")
+    _assert_steered_once(live_run, "spoken", DICTATION_INPUT.channel)
     assert base_ui.queued_message_count == 0
 
 
@@ -124,7 +137,7 @@ def test_speech_leaves_an_edited_message_queued(base_ui):
 
     assert [entry.text for entry in report.delivered_entries] == ["spoken"]
     assert base_ui.message_queue.pending() == (edited,)
-    run.enqueue.assert_called_once_with("spoken", priority="asap")
+    _assert_steered_once(run, "spoken", DICTATION_INPUT.channel)
 
 
 def test_submit_message_now_leaves_the_message_queued_when_no_turn_runs(base_ui):

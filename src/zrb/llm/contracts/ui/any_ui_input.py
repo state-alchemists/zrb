@@ -58,7 +58,10 @@ class AnyUIInput(ABC):
         """Return when a message is waiting to be read; keep waiting otherwise.
 
         A blocked `MonitorProcess(wait)` watches this, so the user's words end a
-        wait that would otherwise hold the turn until its ceiling. A UI that
+        wait that would otherwise hold the turn until its ceiling. It returns
+        only once the next model request would carry the message: a wait that
+        ends earlier sends the model a request that says the user wrote, without
+        the words. A UI that
         keeps no queue has nothing to report: this never returns, and the wait
         goes on to its own ending.
         """

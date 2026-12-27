@@ -1,5 +1,6 @@
 """Provenance for text entering an LLM chat turn."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from zrb.util.todo.duration import format_duration
@@ -88,6 +89,30 @@ def is_unattended_input(source: "InputProvenance | None") -> bool:
 _UNATTENDED_CHANNELS = frozenset(
     source.channel for source in (BACKGROUND_INPUT, SESSION_INPUT)
 )
+
+INPUT_CHANNEL_KEY = "zrb_input_channel"
+"""The `ModelRequest.metadata` key naming the channel a steered message came in on.
+
+A message handed to a running turn arrives as a plain user prompt, and its text
+says nothing about who wrote it: a background command's wake-up reads like any
+prompt, and a person may type `[SYSTEM ...]`. The channel is written here when
+the message is steered (`steer_into_live_run`), and read by `is_user_request`.
+pydantic-ai never sends metadata to the model, and a request keeps it for the
+rest of its turn.
+"""
+
+
+def is_user_request(message: object) -> bool:
+    """Whether *message* is a request carrying words the user steered into a turn.
+
+    Read from the channel recorded when it was steered, never from its text. A
+    request with no channel recorded — a turn's opening prompt, a tool result, a
+    system note — is not one.
+    """
+    metadata = getattr(message, "metadata", None)
+    if not isinstance(metadata, Mapping):
+        return False
+    return metadata.get(INPUT_CHANNEL_KEY) in _USER_CHANNELS
 
 
 def _spoken(seconds: float) -> str:

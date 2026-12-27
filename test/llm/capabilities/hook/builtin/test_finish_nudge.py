@@ -22,6 +22,7 @@ from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.contracts.shared.ambient_state import set_current_tool_session
 from zrb.llm.contracts.shared.goal_store import goal_manager
+from zrb.llm.contracts.shared.input_source import INPUT_CHANNEL_KEY
 
 
 @pytest.fixture
@@ -89,6 +90,55 @@ async def test_an_unfinished_turn_is_nudged_once_and_only_once(gate, stop, block
     # It arrives as the next *user* prompt, so the text says whose voice it is.
     assert reason.startswith("[SYSTEM FINISH-NUDGE]")
     assert blocked(second) == []
+
+
+def _steered(text: str, channel: str = "keyboard") -> ModelRequest:
+    """A message handed to the running turn, its channel recorded as the
+    steering path records it."""
+    return ModelRequest(
+        parts=[UserPromptPart(content=text)],
+        metadata={INPUT_CHANNEL_KEY: channel},
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_message_typed_mid_turn_opens_the_nudge_again(gate, stop, blocked):
+    """The user's new words join the running turn; they are a new ask, and a
+    budget spent on the first one must not pass the second unchecked."""
+    with gate(report="unfinished — the CI checks were never watched."):
+        manager = HookManager(search_dirs=[])
+        turn = [_asked(), _said("The parser is fixed.")]
+        first = await stop(manager, turn=turn, turn_id="t1")
+        nudged = [*turn, _asked("[SYSTEM FINISH-NUDGE] gap"), _said("Fixed.")]
+        repeat = await stop(manager, turn=nudged, turn_id="t1", stop_hook_active=True)
+        steered = [*nudged, _steered("[SYSTEM also check it]"), _said("Pushed.")]
+        after_user = await stop(
+            manager, turn=steered, turn_id="t1", stop_hook_active=True
+        )
+
+    assert len(blocked(first)) == 1
+    assert blocked(repeat) == [], "a system note is not the user speaking again"
+    assert len(blocked(after_user)) == 1, "who wrote it is the channel, not the text"
+
+
+@pytest.mark.asyncio
+async def test_a_background_wake_up_does_not_open_the_nudge_again(gate, stop, blocked):
+    """A finished command's notice arrives like a prompt, but nobody spoke."""
+    with gate(report="unfinished — the CI checks were never watched."):
+        manager = HookManager(search_dirs=[])
+        turn = [_asked(), _said("The parser is fixed.")]
+        first = await stop(manager, turn=turn, turn_id="t1")
+        woken = [
+            *turn,
+            _steered("[Background process abc finished]", "background process"),
+            _said("Read it."),
+        ]
+        after_wake = await stop(
+            manager, turn=woken, turn_id="t1", stop_hook_active=True
+        )
+
+    assert len(blocked(first)) == 1
+    assert blocked(after_wake) == []
 
 
 @pytest.mark.asyncio
