@@ -11,6 +11,7 @@ import time
 
 import pytest
 
+from zrb.llm.presentation.ui.base import message_queue
 from zrb.llm.presentation.ui.base.message_queue import MessageQueue, QueuedMessage
 
 
@@ -115,3 +116,27 @@ async def test_a_ready_wait_is_not_ended_by_an_exec_job():
 
     assert not waiter.done()
     waiter.cancel()
+
+
+@pytest.mark.asyncio
+async def test_a_message_behind_an_exec_job_does_not_shorten_the_recheck(
+    monkeypatch,
+):
+    """A message behind an `/exec` job cannot go, so its past deadline must not
+    set the pause: the wait would spin at its floor for the whole ceiling."""
+    queue = MessageQueue()
+    queue.put_nowait(make_exec_entry())
+    entry = make_entry()
+    queue.put_nowait(entry)
+    entry.queued_at = time.monotonic() - 5
+    pauses: list[float] = []
+
+    async def record_pause(seconds: float) -> None:
+        pauses.append(seconds)
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(message_queue.asyncio, "sleep", record_pause)
+    with pytest.raises(asyncio.CancelledError):
+        await queue.wait_for_a_ready_item(grace=1.0)
+
+    assert pauses == [0.1]

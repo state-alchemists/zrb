@@ -217,21 +217,25 @@ class MessageQueue(asyncio.Queue):
         while True:
             await self.wait_for_an_item()
             now = time.monotonic()
-            if self.deliverable(now, grace):
+            if len(self.deliverable(now, grace)) > 0:
                 return
             await asyncio.sleep(self._read_seconds_until_ready(now, grace))
 
     def _read_seconds_until_ready(self, now: float, grace: float) -> float:
-        """Seconds until the first waiting entry leaves its grace window.
+        """Seconds until the first entry `deliverable` could take leaves its grace.
 
-        An entry being edited, or an `/exec` job, has no end the queue can see,
-        so the wait looks again after a short pause.
+        The scan stops where `deliverable` stops, at an `/exec` job: a message
+        behind one cannot go however long it has waited, and counting it would
+        give a deadline already past, so the wait would spin at its floor. An
+        entry being edited, or a queue with nothing left to count, has no end
+        the queue can see, so the wait looks again after a short pause.
         """
-        waits = [
-            entry.queued_at + grace - now
-            for entry in self._queue
-            if entry.is_editable and not entry.is_being_edited
-        ]
+        waits: list[float] = []
+        for entry in self._queue:
+            if not entry.is_editable:
+                break
+            if not entry.is_being_edited:
+                waits.append(entry.queued_at + grace - now)
         return max(min(waits, default=_EDIT_RECHECK_SECONDS), _MIN_RECHECK_SECONDS)
 
     def peek_latest(self) -> "QueuedMessage | None":
