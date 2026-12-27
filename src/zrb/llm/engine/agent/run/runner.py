@@ -441,7 +441,7 @@ def _publish_run_sandbox_policy(
 ) -> None:
     """Tell the session what this run is contained by, for whatever draws it.
 
-    Best-effort like `_set_active_run_context`: a UI that does not carry the
+    Best-effort like `set_active_run_context`: a UI that does not carry the
     tools role refuses the attribute, and `None` is the honest answer for a run
     that was given no policy of its own.
     """

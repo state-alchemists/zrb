@@ -8,6 +8,7 @@ at what each request carried.
 """
 
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from pydantic_ai import Agent
@@ -23,7 +24,12 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from zrb.llm.contracts.shared.input_source import KEYBOARD_INPUT
 from zrb.llm.contracts.shared.live_delivery import steer_into_live_run
-from zrb.llm.engine.agent.run.queue_checkpoint import DeliverQueuedMessages
+from zrb.llm.engine.agent.run.queue_checkpoint import (
+    DeliverQueuedMessages,
+    deliver_queued_messages,
+    set_active_run_context,
+)
+from zrb.llm.presentation.ui.fallback.std_ui import StdUI
 
 
 class _QueueingInput:
@@ -117,3 +123,26 @@ async def test_no_ui_hands_nothing_over_and_leaves_the_history_alone():
 
     assert result.output == "ok"
     assert [_prompts(m) for m in seen[0]] == [["start"]]
+
+
+def test_a_ui_that_cannot_deliver_is_skipped():
+    """A UI with no queue moves nothing, and no UI at all is skipped: the run
+    goes on."""
+    deliver_queued_messages(StdUI())
+    deliver_queued_messages(None)
+
+
+def test_delivery_asks_the_ui_to_take_what_is_ready():
+    ui = MagicMock()
+    ui.input = ui.tools = ui
+    deliver_queued_messages(ui)
+
+    ui.deliver_queued_messages_early.assert_called_once_with()
+
+
+def test_clearing_the_run_clears_its_cut_signal_too():
+    ui = MagicMock()
+    set_active_run_context(ui, None)
+
+    assert ui.active_run_context is None
+    assert ui.shell_cut_signal is None

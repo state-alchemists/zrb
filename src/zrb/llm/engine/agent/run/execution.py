@@ -38,10 +38,7 @@ from zrb.llm.engine.agent.run.completion import (
 from zrb.llm.engine.agent.run.error_classifier import (
     add_credential_hint,
 )
-from zrb.llm.engine.agent.run.event_stream import (
-    create_event_stream_handler,
-    set_active_run_context,
-)
+from zrb.llm.engine.agent.run.event_stream import create_event_stream_handler
 from zrb.llm.engine.agent.run.history_utils import (
     sanitize_history,
 )
@@ -268,7 +265,6 @@ async def _stream_one_round(
     """
     send_history, unflatten_prefix = _prepare_send_history(agent, cursor.history)
     handler = create_event_stream_handler(
-        effective_ui,
         effective_event_handler,
         partial_run,
         checkpoint_writer=checkpoint_writer,
@@ -307,8 +303,6 @@ async def _stream_one_round(
         if _has_salvaged_stream_reply(stream_exc, cursor, partial_run):
             return None
         return _explain_usage_limit(stream_exc)
-    finally:
-        set_active_run_context(effective_ui, None)
 
 
 async def _record_round_result(
@@ -463,7 +457,8 @@ async def _call_agent(
     text-only turn without mutating the stored record).
 
     *effective_ui* is the UI whose queued messages join the run before each of
-    its requests (`DeliverQueuedMessages`).
+    its requests (`DeliverQueuedMessages`, which registers the run on it); the
+    registration is cleared here once the run returns.
     """
     # lazy: heavy third-party
     from pydantic_ai import UsageLimits
@@ -475,7 +470,10 @@ async def _call_agent(
     )
 
     # lazy: heavy third-party — the hand-over is a pydantic-ai capability.
-    from zrb.llm.engine.agent.run.queue_checkpoint import DeliverQueuedMessages
+    from zrb.llm.engine.agent.run.queue_checkpoint import (
+        DeliverQueuedMessages,
+        set_active_run_context,
+    )
 
     recorder = RecordRequest()
     try:
@@ -492,6 +490,7 @@ async def _call_agent(
             capabilities=[recorder, DeliverQueuedMessages(effective_ui)],
         )
     finally:
+        set_active_run_context(effective_ui, None)
         cursor.prefix_changes = recorder.prefix_changes
         if recorder.snapshot is not None:
             cursor.last_request = recorder.snapshot
