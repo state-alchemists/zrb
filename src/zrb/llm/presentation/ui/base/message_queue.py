@@ -209,24 +209,23 @@ class MessageQueue(asyncio.Queue):
         model request that follows goes out without it: the tool result says
         the user wrote, and the words arrive one request later. This waits out
         the grace, and an entry being edited, before it returns. An `/exec` job
-        at the head returns at once: no checkpoint delivers it, and only the
-        turn ending lets it run.
+        never ends it: no checkpoint delivers one, so a wait that stopped for it
+        would tell the model the user wrote when nobody did, and stop again on
+        every retry. The job runs when the turn ends; a message queued behind it
+        waits with it.
         """
         while True:
             await self.wait_for_an_item()
             now = time.monotonic()
-            if self._has_exec_job_first() or self.deliverable(now, grace):
+            if self.deliverable(now, grace):
                 return
             await asyncio.sleep(self._read_seconds_until_ready(now, grace))
-
-    def _has_exec_job_first(self) -> bool:
-        return bool(self._queue) and not self._queue[0].is_editable
 
     def _read_seconds_until_ready(self, now: float, grace: float) -> float:
         """Seconds until the first waiting entry leaves its grace window.
 
-        An entry being edited has no end the queue can see, so the wait looks
-        again after a short pause.
+        An entry being edited, or an `/exec` job, has no end the queue can see,
+        so the wait looks again after a short pause.
         """
         waits = [
             entry.queued_at + grace - now

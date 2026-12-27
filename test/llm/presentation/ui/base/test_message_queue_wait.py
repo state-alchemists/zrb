@@ -105,9 +105,13 @@ async def test_a_ready_wait_holds_an_entry_the_user_is_editing():
 
 
 @pytest.mark.asyncio
-async def test_a_ready_wait_returns_at_once_for_an_exec_job_first():
-    """No checkpoint delivers an `/exec` job; only the turn ending runs it."""
+async def test_a_ready_wait_is_not_ended_by_an_exec_job():
+    """No checkpoint delivers an `/exec` job: ending the wait for one would say
+    the user wrote when nobody did, and say it again on every retry."""
     queue = MessageQueue()
     queue.put_nowait(make_exec_entry())
+    waiter = asyncio.ensure_future(queue.wait_for_a_ready_item(grace=0.0))
+    await asyncio.sleep(0.15)
 
-    await asyncio.wait_for(queue.wait_for_a_ready_item(grace=10.0), 0.1)
+    assert not waiter.done()
+    waiter.cancel()
