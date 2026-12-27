@@ -38,10 +38,7 @@ from zrb.llm.engine.agent.run.completion import (
 from zrb.llm.engine.agent.run.error_classifier import (
     add_credential_hint,
 )
-from zrb.llm.engine.agent.run.event_stream import (
-    create_event_stream_handler,
-    set_active_run_context,
-)
+from zrb.llm.engine.agent.run.event_stream import create_event_stream_handler
 from zrb.llm.engine.agent.run.history_utils import (
     sanitize_history,
 )
@@ -268,7 +265,6 @@ async def _stream_one_round(
     """
     send_history, unflatten_prefix = _prepare_send_history(agent, cursor.history)
     handler = create_event_stream_handler(
-        effective_ui,
         effective_event_handler,
         partial_run,
         checkpoint_writer=checkpoint_writer,
@@ -284,7 +280,13 @@ async def _stream_one_round(
         # Docs: https://ai.pydantic.dev/agents/#streaming-all-events
         CFG.LOGGER.debug(f"Run started, current_results={cursor.results}")
         result = await _call_agent(
-            agent, cursor, handler, sandbox_deps, model, send_history=send_history
+            agent,
+            cursor,
+            handler,
+            sandbox_deps,
+            model,
+            send_history=send_history,
+            effective_ui=effective_ui,
         )
         await _record_round_result(
             result,
@@ -301,8 +303,6 @@ async def _stream_one_round(
         if _has_salvaged_stream_reply(stream_exc, cursor, partial_run):
             return None
         return _explain_usage_limit(stream_exc)
-    finally:
-        set_active_run_context(effective_ui, None)
 
 
 async def _record_round_result(
@@ -443,6 +443,7 @@ async def _call_agent(
     sandbox_deps: "SandboxPolicy | None",
     model: "Model | None" = None,
     send_history: History | None = None,
+    effective_ui: AnyUI | None = None,
 ) -> Any:
     """Call `agent.run()` outside the turn loop.
 
@@ -454,6 +455,10 @@ async def _call_agent(
     *send_history* overrides `cursor.history` only for the outbound provider
     request (for example, flattening undeclared `final_result` calls on a
     text-only turn without mutating the stored record).
+
+    *effective_ui* is the UI whose queued messages join the run before each of
+    its requests (`DeliverQueuedMessages`, which registers the run on it); the
+    registration is cleared here once the run returns.
     """
     # lazy: heavy third-party
     from pydantic_ai import UsageLimits
@@ -462,6 +467,12 @@ async def _call_agent(
     from zrb.llm.contracts.shared.request_snapshot import (
         RecordRequest,
         remember_request,
+    )
+
+    # lazy: heavy third-party — the hand-over is a pydantic-ai capability.
+    from zrb.llm.engine.agent.run.queue_checkpoint import (
+        DeliverQueuedMessages,
+        set_active_run_context,
     )
 
     recorder = RecordRequest()
@@ -476,9 +487,10 @@ async def _call_agent(
             # deps_type is pinned to None (see create_agent); `sandbox_gate` reads
             # `ctx.deps` regardless.
             deps=cast(Any, sandbox_deps),
-            capabilities=[recorder],
+            capabilities=[recorder, DeliverQueuedMessages(effective_ui)],
         )
     finally:
+        set_active_run_context(effective_ui, None)
         cursor.prefix_changes = recorder.prefix_changes
         if recorder.snapshot is not None:
             cursor.last_request = recorder.snapshot

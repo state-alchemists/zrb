@@ -139,7 +139,7 @@ The cut in step 1 is chosen by budget, not by count ([ADR-0041](../../adr/adr-00
 
 | Case | Where it is decided | What is different |
 | --- | --- | --- |
-| Mid-turn checkpoint | the stream handler in `src/zrb/llm/engine/agent/run/runner.py` | Saved in the background whenever the list ends in a completed tool round; all checkpoints finish before the turn returns |
+| Mid-turn checkpoint | the stream handler in `src/zrb/llm/engine/agent/run/event_stream.py` | Saved in the background whenever the list ends in a completed tool round; all checkpoints finish before the turn returns |
 | The turn fails | `LLMTaskHistory.handle_run_error` | Closes dangling tool calls, appends an error note and a summary of the tools that ran |
 | A context-length failure | `LLMTaskHistory.handle_run_error` | Saves the history as it was, with nothing appended |
 | The user cancels | `LLMTaskHistory.save_cancelled_history` | Saves the live messages, closes dangling calls, adds an "interrupted" reply |
