@@ -87,6 +87,24 @@ def test_workflow_answers_a_direct_question_first():
     assert "A direct question from the user is answered first" in prompt
 
 
+def test_principle_limits_a_claim_to_what_was_checked():
+    """An empty lookup on a short commit hash became "no run exists", one case
+    became "every", and a passing test was taken as the found cause."""
+    prompt = get_prompt("principle")
+    assert "Claim no more than you checked" in prompt
+    assert "proves only that this search found nothing" in prompt
+    assert 'One case is not "every" or "none"' in prompt
+    assert "not that you found the cause" in prompt
+
+
+def test_reply_shape_keeps_the_doubt_in_a_short_answer():
+    """Eight lines ask for a short verdict; a guess lost its label on the way."""
+    assert "Short never drops the doubt" in get_prompt("workflow")
+    assert "If the answer is a guess, `spoken` says so" in get_prompt(
+        "speech_structured"
+    )
+
+
 def test_workflow_says_a_started_check_has_not_passed():
     """Launching the gate or a CI poll and reporting done before reading it."""
     prompt = get_prompt("principle")
