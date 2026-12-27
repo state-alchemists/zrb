@@ -194,3 +194,85 @@ def test_build_skill_replacements_truncates_core_skills(tmp_path, monkeypatch):
     assert "core-2" not in r["CORE_SKILLS"]
     assert "3 more" in r["CORE_SKILLS"]
     assert "SearchSkill" in r["CORE_SKILLS"]
+
+
+def _path_manager(tmp_path, entries: list[tuple[str, str]]) -> SkillManager:
+    "A SkillManager holding *(name, path)* pairs, in the order given."
+    sm = SkillManager(root_dir=str(tmp_path))
+    sm.scan(search_dirs=[])
+    for name, path in entries:
+        sm.add_skill(Skill(name=name, path=path, description=f"{name} skill"))
+    return sm
+
+
+def _position(text: str, name: str) -> int:
+    "Where *name* sits in the rendered catalogue."
+    return text.index(f"- **{name}**")
+
+
+def test_build_skill_replacements_lists_a_users_own_before_a_bundled_skill(tmp_path):
+    """A skill another tool installed lists after one the user keeps, whatever
+    their names. Alphabetical order alone would put the bundled one first."""
+    sm = _path_manager(
+        tmp_path,
+        [
+            ("aaa-bundled", str(tmp_path / "plugins" / "cache" / "aaa-bundled")),
+            ("zzz-own", str(tmp_path / "skills" / "zzz-own")),
+        ],
+    )
+
+    r = create_skill_replacements(sm)
+
+    assert _position(r["AVAILABLE_SKILLS"], "zzz-own") < _position(
+        r["AVAILABLE_SKILLS"], "aaa-bundled"
+    )
+
+
+def test_build_skill_replacements_cap_spends_its_slots_on_the_users_own(
+    tmp_path, monkeypatch
+):
+    """Over the cap, the bundled skills are what fall out — they stay reachable
+    through SearchSkill, and the truncation note counts every one of them."""
+    monkeypatch.setenv("ZRB_LLM_MAX_SKILLS_IN_CATALOG", "10")
+    entries = [
+        (f"own-{i:02d}", str(tmp_path / "skills" / f"own-{i:02d}")) for i in range(10)
+    ]
+    entries += [
+        ("aaa-bundled", str(tmp_path / "skills" / "synced" / "bucket" / "aaa-bundled")),
+        (
+            "aab-bundled",
+            str(tmp_path / "plugins" / "marketplaces" / "m" / "aab-bundled"),
+        ),
+    ]
+
+    r = create_skill_replacements(_path_manager(tmp_path, entries))
+
+    assert "own-09" in r["AVAILABLE_SKILLS"]
+    assert "own-00" in r["AVAILABLE_SKILLS"]
+    assert "aaa-bundled" not in r["AVAILABLE_SKILLS"]
+    assert "aab-bundled" not in r["AVAILABLE_SKILLS"]
+    assert "2 more" in r["AVAILABLE_SKILLS"]
+
+
+def test_build_skill_replacements_counts_a_plugin_skill_as_the_users_own(tmp_path):
+    """A plugin ships skills for this work, and its directory is not a download
+    bucket: it lists with the user's own, ahead of a synced skill."""
+    sm = _path_manager(
+        tmp_path,
+        [
+            (
+                "aaa-synced",
+                str(tmp_path / "skills" / "synced" / "bucket" / "aaa-synced"),
+            ),
+            (
+                "zzz-plugin",
+                str(tmp_path / "site-packages" / "board" / "skills" / "zzz-plugin"),
+            ),
+        ],
+    )
+
+    r = create_skill_replacements(sm)
+
+    assert _position(r["AVAILABLE_SKILLS"], "zzz-plugin") < _position(
+        r["AVAILABLE_SKILLS"], "aaa-synced"
+    )

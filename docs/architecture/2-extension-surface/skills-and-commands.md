@@ -48,6 +48,7 @@ A skill is a markdown (or Python) file of domain method the agent loads only whe
 | A skill marked not model-invocable is refused, with a hint | The model runs a user-only command as if it were its own method | `test/llm/capabilities/tool/test_skill.py::TestActivateSkillErrorsSelfCorrect::test_user_only_skill_says_to_do_the_work_yourself` |
 | A skill marked not user-invocable never becomes a slash command | A model-only method shows up in the `/` menu | `test/llm/orchestration/custom_command/test_skill_command_factory.py::TestGetSkillCustomCommand::test_get_skill_custom_command_with_non_user_invocable_skills` |
 | The prompt's skill catalogue respects its cap | Every installed skill inflates every request | `test/llm/capabilities/prompt/test_claude_skills.py::test_build_skill_replacements_truncates_available_skills` |
+| The catalogue lists the user's own skills before ones another tool installed | A vendored skill takes the last slot under the cap from one written for this work | `test/llm/capabilities/prompt/test_claude_skills.py::test_build_skill_replacements_lists_a_users_own_before_a_bundled_skill` |
 
 ## Realization
 
@@ -80,7 +81,7 @@ flowchart TD
 
 **Discovery.** The first lookup scans. `SkillManager` builds its search directories — home and project config directories (`CFG.LLM_CONFIG_DIR_NAMES`), plugin directories, any extra skill directories, and the built-in `core_skills/` plus, when `CFG.LLM_BUILTIN_SKILLS_ENABLED` is on, `skills/` — and replaces the discovered layer with what it finds. A `SKILL.md` or `SKILL.py` in its own directory brings its companion files along.
 
-**The model's side.** `create_skill_replacements` fills the catalogue placeholder in the prompt with the model-invocable skills, capped by `CFG.LLM_MAX_SKILLS_IN_CATALOG`. When the model calls `ActivateSkill`, the tool returns the skill's body wrapped with its directory and companion files, so relative paths in the skill resolve.
+**The model's side.** `create_skill_replacements` fills the catalogue placeholder in the prompt with the model-invocable skills, capped by `CFG.LLM_MAX_SKILLS_IN_CATALOG`. The list runs the user's own skills first, by name, and the skills another tool installed (`synced/`, `plugins/cache`, `plugins/marketplaces`) last — so the cap spends its slots on what was written for this work. When the model calls `ActivateSkill`, the tool returns the skill's body wrapped with its directory and companion files, so relative paths in the skill resolve.
 
 **The user's side.** The built-in `zrb llm chat` appends `get_skill_custom_command`, a factory that rescans and returns one command per user-invocable skill. `ChatRunning` resolves every command factory, and when the user types `/name args`, `get_custom_command_match` finds it and `run_custom_command` either renders its prompt as the next message or runs its action.
 
