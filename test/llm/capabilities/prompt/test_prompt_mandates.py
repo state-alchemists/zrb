@@ -31,7 +31,15 @@ def test_workflow_explains_parallel_calls_and_skill_activation():
     prompt = get_prompt("workflow")
     assert "Batch independent tool calls" in prompt
     assert "ActivateSkill" in prompt
-    assert "every matching one" in prompt
+    assert "activate every match" in prompt
+
+
+def test_workflow_checks_skills_before_the_first_tool_call():
+    """A model that looks around first and means to pick a skill later never
+    does: the check has to come before the first call, and reading counts."""
+    prompt = get_prompt("workflow")
+    assert "Before your first tool call of a turn" in prompt
+    assert "Reading, reviewing and investigating are work too" in prompt
 
 
 def test_workflow_says_the_wall_clock_belongs_to_the_user():

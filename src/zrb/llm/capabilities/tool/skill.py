@@ -63,8 +63,9 @@ def create_activate_skill_tool(skill_manager: SkillManager | None = None):
         "Returns the skill's full content, its directory path, and a listing of any\n"
         "companion files (scripts, docs, data). Use Read/Glob on the directory to\n"
         "access companion files referenced in the skill content.\n\n"
-        "Use it when the prompt's skill list names a skill that covers the work in\n"
-        "front of you. SearchSkill finds one the list does not show."
+        "Call it before your first other tool call of a turn, once for each skill in\n"
+        "the prompt's list that covers the work — reading and reviewing count.\n"
+        "SearchSkill finds one the list does not show."
     )
     return tag(activate_skill, Capability.META)
 
