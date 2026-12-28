@@ -477,11 +477,40 @@ def _entry(fact: Fact, today: str = "") -> str:
     nothing closes at the count, and the reader decides whether a thread that
     stopped moving is finished or merely asleep.
     """
-    line = f"- {_one_line(fact.claim)} [{fact.id}]"
+    line = f"- {_one_line(fact.claim)}{_closed_set_suffix(fact)} [{fact.id}]"
     days = _untouched_days(fact, today)
     if days is None:
         return line
     return f"{line} · {days}d"
+
+
+def _closed_set_suffix(fact: Fact) -> str:
+    """The exact members of a closed set, after the claim that counts them.
+
+    A claim is capped at `MAX_CLAIM_CHARS`, so the six names a reader needs are
+    the first thing a cut takes. The list rides outside the sentence, where the
+    cap cannot reach it, and it says the set is closed: a name outside it is not
+    merely unlisted but excluded, which is the difference between "these are
+    special" and "only these are".
+
+    A name is read back inside a future prompt, so it passes the same check a
+    claim does. The write path refuses a cue that reads as an instruction, and
+    the frontmatter is a text file people edit and sync: a cue no write ever
+    validated reaches the block here. When one fails, the names are withheld and
+    the count stays, because a count with no list is what the reader must know to
+    go and find the file.
+    """
+    if not fact.closed_set or not fact.cues:
+        return ""
+    names = [_one_line(cue) for cue in fact.cues]
+    if not all(_is_injectable(name) for name in names):
+        return (
+            f" (exact set [{len(fact.cues)}]: names withheld — one of them "
+            "reads as an instruction)"
+        )
+    return (
+        f" (exact set [{len(fact.cues)}]: {', '.join(names)} — others are NOT included)"
+    )
 
 
 def _untouched_days(fact: Fact, today: str) -> int | None:

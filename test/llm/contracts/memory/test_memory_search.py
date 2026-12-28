@@ -25,6 +25,18 @@ def _save(**fields):
     return fact
 
 
+def test_a_body_is_second_evidence_and_a_cue_is_not(store_dir):
+    """A word in a claim and its cue is one record of it; in a claim and a body, two."""
+    _save(id="claim-and-cue", claim="Alpha is special.", cues=("alpha",))
+    _save(id="claim-only", claim="Alpha is special.")
+    _save(id="claim-and-body", claim="Alpha is special.", body="alpha")
+
+    scores = {hit.id: hit.score for hit in search.search("alpha")}
+
+    assert scores["claim-and-cue"] == scores["claim-only"]
+    assert scores["claim-and-body"] > scores["claim-only"]
+
+
 def test_a_term_matches_a_word_and_not_a_slice_of_one():
     """`api` must not be read out of `capital`, or `db` out of `redbrick`.
 
@@ -184,3 +196,27 @@ def test_a_result_is_a_pointer_not_a_body(store_dir):
     hit = search.search("x")[0]
     assert "must not be returned" not in hit.line()
     assert hit.path == "facts/x.md"
+
+
+def test_a_cue_name_is_searchable_on_its_own(store_dir):
+    """A cue exists for the sentence that was cut, and the cut takes names first.
+
+    A fact whose only record of `alpha` is its cue would be unfindable if the ranker
+    read the claim alone — and unfindable is the same as never stored.
+    """
+    _save(
+        id="special-directories",
+        claim="Some directories are special.",
+        cues=("alpha",),
+        pin=True,
+    )
+    hits = search.search("alpha")
+    assert [hit.id for hit in hits] == ["special-directories"]
+    assert hits[0].cues == ("alpha",)
+    assert search.is_matching_subject("alpha", hits[0])
+
+
+def test_a_cue_matches_a_word_and_not_a_slice_of_one(store_dir):
+    _save(id="x", claim="A claim.", cues=("api",))
+    assert search.search("capital") == []
+    assert search.suggest("capital") == []

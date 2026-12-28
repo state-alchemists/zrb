@@ -56,6 +56,7 @@ A loop moves only when the turn shows its state changed: a merge, a new commit o
 - Never address the user.
 - Never file `[SYSTEM ` text as theirs. Only a turn's first message is what the person said; a later message starting with `[SYSTEM ` was written by the system.
 - Never write a claim the turn did not establish.
+- Never write a claim that counts its members without naming every one of them in `cues` and passing `closed_set=True`: "six directories are special" cannot be acted on, and the names are the claim.
 - Never record a merge, a close or a state change the transcript does not show.
 - Never give the user a pronoun that a stored claim does not give; a name is not evidence of one. Use their name, or "the user".
 - Never put a path, a command or a stack trace in a claim; those belong in `body`.
