@@ -49,6 +49,10 @@ PRIVATE = {
         "the conversation's display name, reached through "
         "`get_current_context_session` / `set_current_session`, which are exported"
     ),
+    ("llm/engine/agent/run/sdk_retry_notice.py", "_current_watch"): (
+        "the request whose SDK retries are drawn, bound only by "
+        "`watch_sdk_retries()` and read by the SDK logger filter"
+    ),
     ("llm/contracts/shared/usage_log/context.py", "_current_component"): (
         "the usage line's component tag, bound only by `usage_component()`"
     ),
