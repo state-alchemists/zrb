@@ -191,6 +191,55 @@ def test_a_malformed_file_is_skipped_rather_than_crashing_a_search(store_dir):
     assert search.search("deploy") == []
 
 
+def test_a_stored_name_finds_a_fact_by_itself(store_dir):
+    """A cue is the name a later call types; matching it is the reason it is kept."""
+    _save(
+        id="special-dirs",
+        claim="Some directories are special.",
+        cues=("alpha", "beta"),
+        closed_set=True,
+    )
+
+    hits = search.cue_hits("/work/alpha/settings.py")
+
+    assert [hit.id for hit in hits] == ["special-dirs"]
+    assert hits[0].score > 0
+    assert search.cue_hits("/work/gamma/settings.py") == []
+
+
+def test_a_fact_with_no_cues_is_never_matched_by_name(store_dir):
+    _save(id="staging-ssh-port", claim="Staging SSH is on port 2222.")
+
+    assert search.cue_hits("ssh staging staging-ssh-port") == []
+
+
+def test_a_name_in_two_places_in_the_call_ranks_the_same(store_dir):
+    _save(id="one", claim="A claim.", cues=("alpha",))
+    _save(id="two", claim="A claim.", cues=("alpha", "beta"))
+
+    assert [hit.id for hit in search.cue_hits("alpha beta")] == ["two", "one"]
+
+
+def test_a_hyphenated_name_is_matched_whole(store_dir):
+    """`staging-ssh` is one name; `staging-ssh-port` is a different one."""
+    _save(id="staging-ssh", claim="Staging SSH uses one key.", cues=("staging-ssh",))
+
+    assert search.cue_hits("/work/staging-ssh-port/config") == []
+    hits = search.cue_hits("/work/staging-ssh/config")
+
+    assert [hit.id for hit in hits] == ["staging-ssh"]
+
+
+def test_a_unicode_name_is_matched_whole(store_dir):
+    """A name in another script ends where its own letters end, not at a byte."""
+    _save(id="cafe", claim="The café notes live beside the report.", cues=("café",))
+
+    assert search.cue_hits("/tmp/caféteria/report.txt") == []
+    hits = search.cue_hits("/tmp/café/report.txt")
+
+    assert [hit.id for hit in hits] == ["cafe"]
+
+
 def test_a_result_is_a_pointer_not_a_body(store_dir):
     _save(id="x", claim="X is true.", body="a body that must not be returned")
     hit = search.search("x")[0]

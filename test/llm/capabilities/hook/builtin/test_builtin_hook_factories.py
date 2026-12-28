@@ -10,6 +10,7 @@ from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.builtin import (
     BUILTIN_HOOK_FACTORIES,
     BuiltinHookFactory,
+    register_cue_hook,
     register_finish_nudge_hook,
     register_memory_reviewer_hook,
     register_recall_hook,
@@ -24,6 +25,7 @@ _PREFIX = CFG.ENV_PREFIX
 
 _EXPECTED_HOOK_NAMES = {
     "finish-nudge",
+    "memory-cue",
     "memory-event-log",
     "memory-interrupt-log",
     "memory-recall",
@@ -61,6 +63,7 @@ def test_the_builtin_hook_factories_are_these_in_this_order():
     assert [(f.name, f.register) for f in BUILTIN_HOOK_FACTORIES] == [
         ("memory-reviewer", register_memory_reviewer_hook),
         ("memory-recall", register_recall_hook),
+        ("memory-cue", register_cue_hook),
         ("memory-week", register_week_note_hook),
         ("finish-nudge", register_finish_nudge_hook),
         ("skill-frontmatter", register_skill_frontmatter_hooks),

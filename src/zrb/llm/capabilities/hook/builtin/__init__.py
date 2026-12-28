@@ -18,6 +18,11 @@ from zrb.llm.capabilities.hook.builtin.finish_nudge import (
     create_finish_nudge_hook,
     register_finish_nudge_hook,
 )
+from zrb.llm.capabilities.hook.builtin.memory_cue import (
+    create_cue_hook,
+    create_cue_hook_config,
+    register_cue_hook,
+)
 from zrb.llm.capabilities.hook.builtin.memory_recall import (
     create_recall_hook,
     create_recall_hook_config,
@@ -50,6 +55,7 @@ class BuiltinHookFactory(NamedTuple):
 BUILTIN_HOOK_FACTORIES: tuple[BuiltinHookFactory, ...] = (
     BuiltinHookFactory("memory-reviewer", register_memory_reviewer_hook),
     BuiltinHookFactory("memory-recall", register_recall_hook),
+    BuiltinHookFactory("memory-cue", register_cue_hook),
     BuiltinHookFactory("memory-week", register_week_note_hook),
     BuiltinHookFactory("finish-nudge", register_finish_nudge_hook),
     BuiltinHookFactory("skill-frontmatter", register_skill_frontmatter_hooks),
@@ -63,6 +69,9 @@ __all__ = [
     "create_recall_hook_config",
     "create_recall_hook",
     "register_recall_hook",
+    "create_cue_hook_config",
+    "create_cue_hook",
+    "register_cue_hook",
     "create_week_note_hook_config",
     "create_week_note_hook",
     "register_week_note_hook",

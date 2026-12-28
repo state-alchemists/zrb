@@ -49,7 +49,7 @@ Between typing `zrb llm chat` and the first model request, zrb wires itself in a
 | The `zrb` entry point registers every built-in task on `cli` before any init source loads | A shipped task silently disappears from `zrb` | `test/architecture/test_facade_import_cost.py::test_the_entry_point_registers_every_builtin_task` |
 | No `CFG.X` is read at import time | A value in `zrb_init.py` is silently ignored | `test/architecture/test_deferred_config_reads.py::test_no_cfg_read_happens_at_import_time` |
 | A read of the tool registry before the seed arrives does not freeze the seed out | An agent hook that fires before the first task run runs with no built-in tools | `test/llm/contracts/shared/test_tool_registry.py::test_a_read_before_the_seed_arrives_does_not_freeze_it` |
-| The built-in hook factories seeded on every `HookManager`: `memory-reviewer`, `memory-recall`, `memory-week`, `finish-nudge`, `skill-frontmatter`, in that order | A per-run manager loses the memory, recall, week-note, finish-nudge or skill hooks, or runs them in another order | `test/llm/capabilities/hook/builtin/test_builtin_hook_factories.py::test_the_builtin_hook_factories_are_these_in_this_order` |
+| The built-in hook factories seeded on every `HookManager`: `memory-reviewer`, `memory-recall`, `memory-cue`, `memory-week`, `finish-nudge`, `skill-frontmatter`, in that order | A per-run manager loses the memory, recall, cue, week-note, finish-nudge or skill hooks, or runs them in another order | `test/llm/capabilities/hook/builtin/test_builtin_hook_factories.py::test_the_builtin_hook_factories_are_these_in_this_order` |
 
 ## Realization
 
