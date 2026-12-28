@@ -131,3 +131,23 @@ async def test_a_retry_after_a_read_timeout_names_the_timeout():
 def test_a_short_backoff_is_not_drawn_as_zero_seconds():
     line = create_retry_notice("HTTP 408", (0.42, 1, 2))
     assert "retries in 0.4s (retry 1 of 2)" in line
+
+
+def test_the_sdk_logger_level_is_put_back_after_the_last_watch():
+    logger = logging.getLogger("openai").getChild("_base_client")
+    before = logger.level
+    with watch_sdk_retries(lambda line: None):
+        with watch_sdk_retries(lambda line: None):
+            assert logger.level == logging.DEBUG
+        # One request still watched: the logger stays readable.
+        assert logger.level == logging.DEBUG
+    assert logger.level == before
+
+
+def test_an_older_sdk_timeout_message_still_names_the_timeout():
+    logger = logging.getLogger("openai").getChild("_base_client")
+    lines: list[str] = []
+    with watch_sdk_retries(lines.append):
+        logger.debug("Encountered a timeout exception: %s", "ReadTimeout")
+        logger.info("Retrying request in %f seconds (retry %i of %s)", 0.5, 1, 2)
+    assert "(ReadTimeout)" in lines[0]

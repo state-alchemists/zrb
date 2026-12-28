@@ -7,17 +7,19 @@ nothing else. `watch_sdk_retries` reads those loggers while a model request is
 made and draws one line per retry with the run's print function.
 
 The SDK loggers are read through a filter, which runs for every record a logger
-makes before any handler sees it. The filter lowers nothing for anyone else: it
-passes on only the records the logger would have passed before it was
-installed. The run is found through a context variable, set in the task that
-makes the request, so a sub-agent's retry is drawn by the sub-agent.
+makes before any handler sees it. A logger is lowered to the level it is read
+at only while a request is being watched, and put back when the last watched
+request ends; meanwhile the filter passes on only the records the logger would
+have passed at its own level. The run is found through a context variable, set
+in the task that makes the request, so a sub-agent's retry is drawn by the
+sub-agent.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
@@ -30,9 +32,11 @@ _SDK_LOGGER_LEVELS = {
     "openai._base_client": logging.DEBUG,
     "anthropic._base_client": logging.INFO,
 }
-# The records that name why an attempt failed; the retry line comes after them.
+# The records that name why an attempt failed all start "Encountered", with the
+# reason as their argument ("Encountered exception: %s", in some versions
+# "Encountered a timeout exception: %s"); the retry line comes after them.
 _STATUS_MESSAGE = "Encountered an HTTP status error: %i"
-_EXCEPTION_MESSAGE = "Encountered exception: %s"
+_REASON_PREFIX = "Encountered"
 _RETRY_PREFIX = "Retrying request"
 
 
@@ -49,22 +53,40 @@ _current_watch: ContextVar[_RetryWatch | None] = ContextVar(
 )
 
 
-class _SdkRetryReader:
-    """Reads an SDK logger's records for the current request's watch.
+class _SdkLoggerLease:
+    """One SDK logger, lowered while at least one request is watched.
 
-    `should_pass_on` is the logger's filter. It is installed with the logger
-    lowered to the level it is read at, and passes a record on only when the
-    logger would have passed it at its own level from before.
+    `should_pass_on` is the logger's filter. Outside a watch the logger keeps
+    its own level and every record passes. During one it passes a record only
+    when the logger would have passed it at the level it had before.
     """
 
-    def __init__(self, logger: logging.Logger, own_level: int) -> None:
-        self._logger = logger
-        self._own_level = own_level
+    def __init__(self, name: str, read_level: int) -> None:
+        self._logger = logging.getLogger(name)
+        self._read_level = read_level
+        self._holders = 0
+        self._own_level = logging.NOTSET
+        self._logger.addFilter(self.should_pass_on)
+
+    def acquire(self) -> None:
+        if self._holders == 0:
+            self._own_level = self._logger.level
+            if self._logger.getEffectiveLevel() > self._read_level:
+                self._logger.setLevel(self._read_level)
+        self._holders += 1
+
+    def release(self) -> None:
+        self._holders -= 1
+        # Put back only a level this lease set: one configured meanwhile stays.
+        if self._holders == 0 and self._logger.level == self._read_level:
+            self._logger.setLevel(self._own_level)
 
     def should_pass_on(self, record: logging.LogRecord) -> bool:
         watch = _current_watch.get()
         if watch is not None:
             read_sdk_record(watch, record)
+        if self._holders == 0:
+            return True
         return record.levelno >= self._threshold()
 
     def _threshold(self) -> int:
@@ -80,10 +102,12 @@ def read_sdk_record(watch: _RetryWatch, record: logging.LogRecord) -> None:
     if record.msg == _STATUS_MESSAGE and args:
         watch.reason = f"HTTP {args[0]}"
         return
-    if record.msg == _EXCEPTION_MESSAGE and args:
+    if not isinstance(record.msg, str):
+        return
+    if record.msg.startswith(_REASON_PREFIX) and args:
         watch.reason = str(args[0])
         return
-    if not (isinstance(record.msg, str) and record.msg.startswith(_RETRY_PREFIX)):
+    if not record.msg.startswith(_RETRY_PREFIX):
         return
     watch.print_fn(create_retry_notice(watch.reason, args))
     watch.reason = ""
@@ -108,25 +132,27 @@ def create_retry_notice(reason: str, args: tuple[object, ...]) -> str:
     return f"\n[SYSTEM] {failed}, the provider SDK retries{wait}{which}..."
 
 
-_installed = False
+_leases: list[_SdkLoggerLease] = []
 
 
-def install_sdk_retry_filters() -> None:
-    """Put the filter on each SDK logger, once per process."""
-    global _installed
-    if _installed:
-        return
-    _installed = True
-    for name, level in _SDK_LOGGER_LEVELS.items():
-        logger = logging.getLogger(name)
-        logger.addFilter(_SdkRetryReader(logger, logger.level).should_pass_on)
-        if logger.getEffectiveLevel() > level:
-            logger.setLevel(level)
+def _get_leases() -> list[_SdkLoggerLease]:
+    """The lease of each SDK logger, made on the first watched request."""
+    if not _leases:
+        _leases.extend(
+            _SdkLoggerLease(name, level) for name, level in _SDK_LOGGER_LEVELS.items()
+        )
+    return _leases
 
 
-def watch_sdk_retries(
-    print_fn: Callable[..., object],
-) -> AbstractContextManager[None]:
+@contextmanager
+def watch_sdk_retries(print_fn: Callable[..., object]) -> Iterator[None]:
     """Draw the SDK's retries of the requests made inside this block."""
-    install_sdk_retry_filters()
-    return scoped(_current_watch, _RetryWatch(print_fn))
+    leases = _get_leases()
+    for lease in leases:
+        lease.acquire()
+    try:
+        with scoped(_current_watch, _RetryWatch(print_fn)):
+            yield
+    finally:
+        for lease in leases:
+            lease.release()
