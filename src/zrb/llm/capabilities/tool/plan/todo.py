@@ -301,27 +301,78 @@ def _dropped_tasks(before: list[TodoEntry], after: TodoDocument) -> list[TodoEnt
 
     Three rewrites are not a drop: a status change keeps the id, a reworded task
     keeps the id, and a `replace` that renumbers auto-assigned ids keeps the
-    text. Each survivor is therefore claimed once — its words first, its id
-    second — and the entries left unclaimed were removed. Membership in two sets
-    would not do: the store numbers auto ids by position, so dropping the middle
-    of a list hands a survivor the dropped task's id, and a set of kept ids then
-    calls the removed task kept.
+    text. Each survivor is claimed by exactly one entry before it, in the order
+    that keeps those apart: unchanged, then reworded under its own id, then
+    renumbered, then whatever is left.
+
+    Membership in two sets would not do. The store numbers auto ids by position,
+    so dropping the middle of a list hands a survivor the dropped task's id, and
+    a set of kept ids calls the removed task kept. Matching the other way round
+    is no better: a task reworded to the words another task used to have claims
+    that task's entry, and the other task's own reword then reads as a removal.
     """
     survivors = list(after.get("todos", []))
-    unmatched = [
-        todo
-        for todo in before
-        if _take_matching(
-            survivors,
-            lambda kept: _task_text(kept["content"]) == _task_text(todo["content"]),
-        )
-        is None
-    ]
+    present = {kept["id"] for kept in survivors}
+    unmatched: list[TodoEntry] = []
+    for todo in before:
+        if (
+            _take_matching(survivors, lambda kept, todo=todo: _is_unchanged(kept, todo))
+            is None
+        ):
+            unmatched.append(todo)
+    remaining: list[TodoEntry] = []
+    for todo in unmatched:
+        accepts = lambda kept, todo=todo: _is_reword(kept, todo, before, present)
+        if _take_matching(survivors, accepts) is None:
+            remaining.append(todo)
+    still: list[TodoEntry] = []
+    for todo in remaining:
+        if (
+            _take_matching(survivors, lambda kept, todo=todo: _is_same_text(kept, todo))
+            is None
+        ):
+            still.append(todo)
     return [
         todo
-        for todo in unmatched
-        if _take_matching(survivors, lambda kept: kept["id"] == todo["id"]) is None
+        for todo in still
+        if _take_matching(survivors, lambda kept, todo=todo: kept["id"] == todo["id"])
+        is None
     ]
+
+
+def _is_unchanged(kept: TodoEntry, todo: TodoEntry) -> bool:
+    """The same task: same id, same words."""
+    return kept["id"] == todo["id"] and _is_same_text(kept, todo)
+
+
+def _is_same_text(kept: TodoEntry, todo: TodoEntry) -> bool:
+    return _task_text(kept["content"]) == _task_text(todo["content"])
+
+
+def _is_reword(
+    kept: TodoEntry,
+    todo: TodoEntry,
+    before: list[TodoEntry],
+    present: set[str],
+) -> bool:
+    """*todo* reworded under its own id, in an entry whose words are nobody's.
+
+    The words of a second task mean this entry is a renumber's hand-over, unless
+    that second task kept an id of its own — then the words on this id are the
+    reword, and the second task is accounted for elsewhere.
+    """
+    if kept["id"] != todo["id"] or _is_same_text(kept, todo):
+        return False
+    text = _task_text(kept["content"])
+    owner = next(
+        (
+            other
+            for other in before
+            if other is not todo and _task_text(other["content"]) == text
+        ),
+        None,
+    )
+    return owner is None or owner["id"] in present
 
 
 def _take_matching(

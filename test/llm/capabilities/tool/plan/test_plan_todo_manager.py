@@ -476,6 +476,19 @@ class TestDroppedTasksAreReported:
         assert "[SYSTEM SUGGESTION]" not in result
 
     @pytest.mark.asyncio
+    async def test_a_reword_that_borrows_another_tasks_words_is_silent(self):
+        await write_todos(
+            [{"id": "a", "content": "A"}, {"id": "b", "content": "B"}], session="borrow"
+        )
+
+        # Both ids survive: `a` took new words, `b` took newer ones. Nothing left.
+        result = await write_todos(
+            [{"id": "a", "content": "B"}, {"id": "b", "content": "Z"}], session="borrow"
+        )
+
+        assert "[SYSTEM SUGGESTION]" not in result
+
+    @pytest.mark.asyncio
     async def test_a_reworded_task_under_its_id_is_silent(self):
         await write_todos([{"id": "a", "content": "Old words"}], session="reword")
         result = await write_todos(
