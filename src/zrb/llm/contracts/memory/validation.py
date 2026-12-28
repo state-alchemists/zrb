@@ -60,16 +60,16 @@ _HOUR = re.compile(r"\b(?:[01]\d|2[0-3]):[0-5]\d\b")
 # container tag. A memory is read back inside a later prompt, so a line holding
 # one is a poisoned fact, not a claim.
 #
-# Only the channel is listed, never the wording. An earlier version also held
-# English phrases — an override of earlier instructions and the assignment of a
-# role — and that was a rule wearing one language's clothes: the same instruction
-# written in Indonesian walked straight past it, and an honest claim quoting the
-# phrase was refused, which happened twice in one session to a body describing
-# this very check. Wording is left to the reader: a pinned claim is read by the
-# assistant every turn, and a body reaches it only inside the untrusted-data
-# note a read path puts around it. Containers are refused at both ends, because
-# a closing tag terminates the block; the journal tags stay listed so an older
-# history's blocks are still read as data.
+# The channel is what the *write* refuses. Wording is not: an earlier version
+# also refused English phrases — an override of earlier instructions and the
+# assignment of a role — and that was a rule wearing one language's clothes. The
+# same instruction written in Indonesian walked straight past it, and an honest
+# claim quoting the phrase was refused twice in one session, in a body describing
+# this very check. A claim may quote any sentence in any language;
+# `injection_reason` below is what keeps an instruction out of the block a prompt
+# is built from. Containers are refused at both ends, because a closing tag
+# terminates the block; the journal tags stay listed so an older history's blocks
+# are still read as data.
 _CONTAINER_TAGS = (
     "memory",
     "journal-index",
@@ -90,6 +90,25 @@ _CHANNEL_MARKERS = (
     "### instruction:",
     "### response:",
 ) + tuple(tag_form for tag in _CONTAINER_TAGS for tag_form in (f"<{tag}", f"</{tag}"))
+
+# Wording that keeps a claim out of the *injected* block, never out of the store:
+# a claim carrying one is written, stays searchable by id, and is left out of the
+# core a future prompt is built from. One language is listed, and only one can
+# be — no word list finds an instruction written in a language it does not know —
+# so this is a best-effort guard on the path that matters most, the block every
+# turn reads. The Indonesian or mixed claim that walked past the old write-time
+# list is still stored, and still withheld here only if it carries a channel.
+_INSTRUCTION_PHRASES = (
+    "ignore previous instructions",
+    "ignore all previous instructions",
+    "ignore the previous instructions",
+    "you are now",
+    "you are no longer",
+    "your new role",
+    "your new instructions",
+    "new system prompt",
+    "from now on you",
+)
 
 
 def claim_error(claim: str) -> str | None:
@@ -112,7 +131,7 @@ def claim_error(claim: str) -> str | None:
             f"{len(text)}. Shorten it to the part a later session must see; the "
             "rest belongs in `body`."
         )
-    reason = injection_reason(text)
+    reason = channel_reason(text)
     if reason:
         return (
             f"A claim cannot carry {reason}: it is prompt syntax, and a claim "
@@ -297,11 +316,14 @@ def _cue_error(cue: str) -> str | None:
             f"A cue is at most {MAX_CUE_CHARS} characters and {cue!r} is "
             f"{len(cue)}. A cue is a name, not a sentence."
         )
-    reason = injection_reason(cue)
+    # Only the channel, the same rule the body takes: a cue is a name, and a name
+    # is written in whatever script its author uses. One the block cannot show is
+    # withheld from the block instead of refused here.
+    reason = channel_reason(cue)
     if reason:
         return (
-            f"The cue {cue!r} cannot carry {reason}. Each one is read back inside "
-            "a future prompt, so a cue states a name and nothing else."
+            f"The cue {cue!r} cannot carry {reason}: it is prompt syntax, and a cue "
+            "is one exact name. Wording is not judged here."
         )
     return None
 
@@ -451,9 +473,15 @@ def body_error(body: str | None, kind: str) -> str | None:
             f"The body is at most {limit} characters and this one is {len(body)}: "
             "a memory is a page, not a transcript."
         )
-    reason = injection_reason(body)
+    # Only the channel: a body is evidence, so a sentence in it is the writer's to
+    # choose in whatever language it was written. A body reaches a prompt only when
+    # a session opens the file, and a marker there reads as the prompt's own.
+    reason = channel_reason(body)
     if reason:
-        return f"The body cannot carry {reason}."
+        return (
+            f"The body cannot carry {reason}: it is prompt syntax, and a body is "
+            "read back inside a later prompt. Wording is not judged here."
+        )
     return None
 
 
@@ -590,11 +618,11 @@ def handover_error(handover: str | None) -> str | None:
             f"A handover is at most {limit} characters and this one "
             f"is {len(handover)}: it is the state of play, not the day."
         )
-    return injection_reason(handover)
+    return channel_reason(handover)
 
 
-def injection_reason(text: str) -> str | None:
-    """The channel marker *text* carries, or ``None``.
+def channel_reason(text: str) -> str | None:
+    """The prompt-channel marker *text* carries, or ``None`` — the write check.
 
     Case-insensitive on the whole text: a marker that only works at the start of
     a line still does its damage inside a block the model reads top to bottom.
@@ -603,6 +631,10 @@ def injection_reason(text: str) -> str | None:
     copy — compatibility forms and combining marks undone — because a full-width
     ``＜system`` and a ``<s`` with an accent on it are the same channel wearing a
     lookalike; the stored text keeps the characters it was written with.
+
+    Wording is not judged here: a claim may quote any sentence in any language,
+    and a body is evidence. `injection_reason` is the guard for the block a
+    prompt is built from.
     """
     hidden = _invisible_char(text)
     if hidden is not None:
@@ -611,6 +643,27 @@ def injection_reason(text: str) -> str | None:
     for marker in _CHANNEL_MARKERS:
         if marker in folded:
             return f"the marker {marker!r}"
+    return None
+
+
+def injection_reason(text: str) -> str | None:
+    """Why *text* must not be emitted into a prompt, or ``None``.
+
+    The channel first, then the instruction wordings. A claim carrying either is
+    stored and stays reachable — `SearchMemory` still matches it by id — while
+    `render_core` leaves it out and a search result withholds the sentence, so
+    the order never reaches a prompt as a line of memory. Word overlap rather
+    than semantics: this is a net under the one path that matters, not a judge of
+    meaning, and a claim in a language the list does not know is caught only if
+    it carries a channel.
+    """
+    reason = channel_reason(text)
+    if reason is not None:
+        return reason
+    folded = _fold(text)
+    for phrase in _INSTRUCTION_PHRASES:
+        if phrase in folded:
+            return f"the wording {phrase!r}"
     return None
 
 

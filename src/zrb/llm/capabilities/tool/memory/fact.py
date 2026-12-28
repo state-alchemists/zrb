@@ -20,6 +20,7 @@ from zrb.llm.contracts.memory.model import (
     claim_error,
     cue_error,
     id_error,
+    injection_reason,
     is_date_shaped,
     normalize_names,
 )
@@ -199,9 +200,18 @@ def _core_overflow_refusal(fact: Fact, core: str) -> str:
 
 
 def _describe_write(fact: Fact, core_chars: int) -> str:
-    where = (
-        "in the core" if fact.pin or fact.kind == KIND_LOOP else "reachable by search"
-    )
+    """The reply: where the claim landed, and whether the core will carry it.
+
+    A claim the block reads as an instruction is stored and left out of it, so
+    saying "in the core" of that one would promise a line the next turn never
+    sees.
+    """
+    if injection_reason(fact.claim) is not None:
+        where = "reachable by search, withheld from the core"
+    elif fact.pin or fact.kind == KIND_LOOP:
+        where = "in the core"
+    else:
+        where = "reachable by search"
     return (
         f"Remembered {fact.id} ({where}; core {core_chars}/"
         f"{CFG.LLM_MEMORY_CORE_MAX_CHARS} characters)."
