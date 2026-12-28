@@ -146,7 +146,7 @@ class TestPostProcessOutput:
 
 
 class TestSaveCancelledHistory:
-    def test_with_partial_run(self):
+    def test_does_not_recap_completed_tools(self):
         from pydantic_ai.messages import ModelRequest, UserPromptPart
 
         from zrb.llm.engine.agent.run.partial_run import PartialRunAccumulator
@@ -169,11 +169,17 @@ class TestSaveCancelledHistory:
         assert history_manager.update.called
         assert history_manager.save.called
         saved = history_manager.update.call_args[0][1]
-        assert len(saved) == 3  # user msg + cancelled marker + partial summary
-        assert isinstance(saved[-1], ModelRequest)
-        assert isinstance(saved[-1].parts[0], UserPromptPart)
-        assert "search_files" in saved[-1].parts[0].content
-        assert "Found main.py" in saved[-1].parts[0].content
+        # user msg + cancelled marker: the calls are not recapped in prose
+        assert len(saved) == 2
+        assert not any(
+            isinstance(message, ModelRequest)
+            and any(
+                isinstance(part, UserPromptPart)
+                and "PREVIOUS ATTEMPT" in str(part.content)
+                for part in message.parts
+            )
+            for message in saved
+        )
 
     def test_without_partial_run(self):
         history_manager = MagicMock()

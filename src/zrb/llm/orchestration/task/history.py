@@ -117,6 +117,9 @@ class LLMTaskHistory:
     ) -> None:
         """Save partial history plus a cancellation marker when the user cancels a run.
 
+        The tool calls the run made stay in the saved history as they were; they
+        are not summarized again in prose.
+
         Best-effort: a failure is logged, never raised into the interrupt path.
         """
         try:
@@ -150,11 +153,9 @@ class LLMTaskHistory:
                     ]
                 )
             )
-            if partial_run is not None and partial_run.completed_tools:
-                summary = partial_run.create_summary()
-                partial_history.append(
-                    ModelRequest(parts=[UserPromptPart(content=summary)])
-                )
+            # No prose recap of the tool calls: the live history above holds
+            # them already, results in full. A recap repeated every call, and
+            # the next turn re-read finished work from it.
             history_manager.update(conversation_name, partial_history)
             history_manager.save(conversation_name)
         except Exception as e:
