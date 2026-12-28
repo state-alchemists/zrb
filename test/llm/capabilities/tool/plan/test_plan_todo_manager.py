@@ -489,6 +489,21 @@ class TestDroppedTasksAreReported:
         assert "[SYSTEM SUGGESTION]" not in result
 
     @pytest.mark.asyncio
+    async def test_a_written_id_that_survives_beats_a_text_match(self):
+        await write_todos(
+            [{"id": "a", "content": "Draft API"}, {"id": "b", "content": "Ship API"}],
+            session="stable",
+        )
+
+        # `a` took `b`'s words, and `b` is gone: the note names `b`.
+        result = await write_todos(
+            [{"id": "a", "content": "Ship API"}], session="stable"
+        )
+
+        assert "[b] Ship API (pending)" in result
+        assert "Draft API" not in result
+
+    @pytest.mark.asyncio
     async def test_a_reworded_task_under_its_id_is_silent(self):
         await write_todos([{"id": "a", "content": "Old words"}], session="reword")
         result = await write_todos(

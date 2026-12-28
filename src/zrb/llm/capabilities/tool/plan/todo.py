@@ -372,7 +372,11 @@ def _is_reword(
         ),
         None,
     )
-    return owner is None or owner["id"] in present
+    # An id that is not positional is the writer's own, and it survives the
+    # write: that is a reword even when the new words were another task's. Only
+    # a digits-only id is taken as the store's auto numbering, which a renumber
+    # recycles — the case that has to fall through to the text pass below.
+    return owner is None or owner["id"] in present or not todo["id"].isdigit()
 
 
 def _take_matching(
