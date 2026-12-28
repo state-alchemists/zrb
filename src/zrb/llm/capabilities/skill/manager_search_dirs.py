@@ -27,6 +27,10 @@ def get_default_skill_search_dirs(root_dir: str | Path) -> list[str | Path]:
     5. Base search directories
     6. Extra direct skill directories
     7. The root directory itself
+
+    A directory two tiers both reach is listed once, where it was first added:
+    the project walk passes through home on its way up, and a second home entry
+    there would let home override the project's own skills.
     """
     search_dirs: list[str | Path] = []
     search_dirs.extend(_get_builtin_dirs())
@@ -36,7 +40,7 @@ def get_default_skill_search_dirs(root_dir: str | Path) -> list[str | Path]:
     search_dirs.extend(_get_base_dirs())
     search_dirs.extend(_get_extra_dirs())
     search_dirs.append(Path(root_dir))
-    return search_dirs
+    return list(dict.fromkeys(search_dirs))
 
 
 def _get_builtin_dirs() -> list[Path]:
