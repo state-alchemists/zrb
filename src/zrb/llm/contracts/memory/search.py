@@ -19,8 +19,10 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import lru_cache
 
 from zrb.llm.contracts.memory import paths, store
 from zrb.llm.contracts.memory.model import (
@@ -172,6 +174,39 @@ def format_hits(query: str, hits: list[Hit]) -> str:
     return "\n".join(lines)
 
 
+def cue_hits(
+    text: str, skip: Collection[str] = (), limit: int | None = None
+) -> list[Hit]:
+    """Active facts whose stored name appears in *text* as a whole name.
+
+    A cue is the exact name a claim is about, so it is the one surface built for
+    matching what a tool touched: a path, a service, an id. The claim itself is
+    not searched here — that is what `search` is for — and a fact with no cues
+    never fires, because a name nobody stored cannot be matched against. A fact
+    whose two names both appear ranks above one whose single name does.
+
+    *skip* is applied while matching, and the limit after it, because a caller
+    that drops the claims it already holds must not lose the ones ranked behind
+    them: ten names the reader has been shown would otherwise spend a ten-result
+    window and hide the eleventh, which is the one worth saying. For the same
+    reason the limit defaults to every match — only the caller knows how many it
+    can show.
+    """
+    haystack = text.lower()
+    if not haystack.strip():
+        return []
+    matched: list[tuple[int, str, Fact]] = []
+    for fact in store.load_facts():
+        if fact.id in skip:
+            continue
+        shared = sum(1 for cue in fact.cues if _is_cue_in(cue, haystack))
+        if shared:
+            matched.append((shared, fact.id, fact))
+    matched.sort(key=lambda item: (-item[0], item[1]))
+    hits = [_fact_hit(fact, shared * CUE_TERM) for shared, _id, fact in matched]
+    return hits if limit is None else hits[:limit]
+
+
 def suggest(query: str, limit: int = MAX_SUGGESTIONS) -> list[str]:
     """Ids sharing a word with *query*, most shared first.
 
@@ -197,12 +232,16 @@ def suggest(query: str, limit: int = MAX_SUGGESTIONS) -> list[str]:
     return [fact_id for _shared, fact_id in scored[:limit]]
 
 
+@lru_cache(maxsize=2048)
 def _word_pattern(word: str) -> re.Pattern[str]:
     """*word* as a pattern that matches it whole, for reuse across a scoring pass.
 
     Compiling once and searching many times is what lets the ranker hold the same
     rule as the filter below without making a search slower than the turn it
-    serves: a store of a thousand facts is a thousand surfaces per term.
+    serves: a store of a thousand facts is a thousand surfaces per term. It is
+    cached across calls for the same reason the ranker hoists it within one — the
+    cue hook asks per tool call, and a whole-word test it recompiles is a regex
+    built once per cue per fact.
     """
     return re.compile(rf"(?<![0-9a-z]){re.escape(word)}(?![0-9a-z])")
 
@@ -215,6 +254,32 @@ def _is_word_in(word: str, surface: str) -> bool:
     a cue it did not: an unasked claim spends context and can steer the turn.
     """
     return _word_pattern(word).search(surface) is not None
+
+
+# What a stored name is made of beyond letters and digits. `-` joins the words of
+# one name and `_` and `.` join the parts of one file or module, so a name that
+# stops at a letter would stop at the beginning of the next name instead.
+# `\w` rather than `a-z`: a name is written in whatever script its author uses, and
+# an ASCII class reads `café` as the end of a name and lets it match `caféteria`.
+_NAME_CHARS = r"\w.-"
+
+
+@lru_cache(maxsize=2048)
+def _cue_pattern(cue: str) -> re.Pattern[str]:
+    """*cue* as a pattern that matches it whole, name characters included.
+
+    A cue is one name: `staging-ssh` must not fire on `/work/staging-ssh-port`,
+    which is a different name, because the claim it would bring is about
+    something the call did not touch. The word rule above reads a hyphen as a
+    boundary; a name does not. `\w` in a text pattern is Unicode-aware, so a name
+    outside ASCII ends where its own letters end.
+    """
+    return re.compile(rf"(?<![{_NAME_CHARS}]){re.escape(cue)}(?![{_NAME_CHARS}])")
+
+
+def _is_cue_in(cue: str, haystack: str) -> bool:
+    """Whether *cue* appears in the already-lowered *haystack* as one whole name."""
+    return _cue_pattern(cue.lower()).search(haystack) is not None
 
 
 def _fact_hits(
