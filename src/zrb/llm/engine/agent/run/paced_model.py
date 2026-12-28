@@ -31,14 +31,16 @@ from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
 
 from zrb.llm.contracts.config.limiter import LLMLimiter
+from zrb.llm.engine.agent.run.sdk_retry_notice import watch_sdk_retries
 
 
 class PacedModel(WrapperModel):
     """The wrapped model, with every request waiting on the run's per-minute budget.
 
     One instance belongs to one run: it holds the run's limiter, the print
-    function its throttling notice is drawn with, and the size the turn's fit
-    measured for the request about to be sent.
+    function its throttling notice and the SDK's retries are drawn with
+    (`sdk_retry_notice`), and the size the turn's fit measured for the request
+    about to be sent.
     """
 
     def __init__(
@@ -50,6 +52,7 @@ class PacedModel(WrapperModel):
     ) -> None:
         super().__init__(wrapped)
         self._limiter = limiter
+        self._print_fn = print_fn
         self._notify = throttle_notifier(print_fn)
         # Spent by the turn's first request, which is the one the fit measured.
         self._estimated_tokens = estimated_tokens
@@ -61,7 +64,10 @@ class PacedModel(WrapperModel):
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
         await self._pace(messages)
-        return await super().request(messages, model_settings, model_request_parameters)
+        with watch_sdk_retries(self._print_fn):
+            return await super().request(
+                messages, model_settings, model_request_parameters
+            )
 
     @asynccontextmanager
     async def request_stream(
@@ -73,10 +79,12 @@ class PacedModel(WrapperModel):
     ) -> AsyncGenerator[StreamedResponse]:
         """Pace a streamed request; this is the entry a run with a stream handler takes."""
         await self._pace(messages)
-        async with super().request_stream(
-            messages, model_settings, model_request_parameters, run_context
-        ) as response_stream:
-            yield response_stream
+        # The SDK retries while the stream opens, before its first event.
+        with watch_sdk_retries(self._print_fn):
+            async with super().request_stream(
+                messages, model_settings, model_request_parameters, run_context
+            ) as response_stream:
+                yield response_stream
 
     async def _pace(self, messages: list[ModelMessage]) -> None:
         """Wait until one more request fits the budget, and record it."""
