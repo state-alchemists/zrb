@@ -171,7 +171,7 @@ turn only.
 | `id` | yes | An ISO date, `YYYY-MM-DD`. The date *is* the identity: one entry per day, deduplicated by construction. |
 | `claim` | yes | The day in one line, ≤ 160 chars. This is what the recent block shows for that day, so a day stops being inferred from its log lines. Required on creation; omitted keeps the stored sentence, so a handover-only revision does not rewrite the day — see §5's merge rule. |
 | `handover` | no | The note to the next session, one line of at most `LLM_MEMORY_HANDOVER_MAX_CHARS` (700), refused above that length or for a line break in it — the field is one frontmatter line, so a break keeps only the first line, and a `---` line ends the frontmatter and reads a forgotten day back as active. The detail belongs in `body`. It is the day file's `## Handover` section, moved into the entry where it can be rewritten without touching an append-only file. Replaced, never appended: it is the state of play, and two of them are not one. |
-| `body` | no | First person, past tense, ≤ `LLM_MEMORY_DIARY_MAX_CHARS` (12,000). `body_mode="a"` appends (refused past `LLM_MEMORY_DIARY_COMPACT_AT`, 10,000, so the page is shortened before growing). `body_mode="w"` replaces the page and requires a matching `body_digest`, must land below the compact threshold, and may not open the day at a later `HH:MM` than the existing body (see rules below). |
+| `body` | no | First person, past tense, ≤ `LLM_MEMORY_DIARY_MAX_CHARS` (40,000). `body_mode="a"` appends (refused past `LLM_MEMORY_DIARY_COMPACT_AT`, 24,000, so the page is shortened before growing). `body_mode="w"` replaces the page and requires a matching `body_digest`, must land below the compact threshold, and may not open the day at a later `HH:MM` than the existing body (see rules below). |
 | `pin` | — | Refused for `kind: diary`. A diary entry never enters the core. |
 | `status` | yes | Always `active`; only `forget(reason="wrong")` can retire it. `stale` and `done` are refused, because a day does not stop being true. |
 
@@ -719,8 +719,8 @@ Two lines the Journal section had are absent rather than zeroed. A search's **ou
 | `LLM_MEMORY_RECENT_LOG_LINES` | `4` | Log lines in the recent block |
 | `LLM_MEMORY_RECENT_MAX_CHARS` | `1600` | The recent block cap |
 | `LLM_MEMORY_LOG_RETENTION_DAYS` | `0` | `0` keeps every day file; `180` prunes logs only — never facts or diaries |
-| `LLM_MEMORY_DIARY_MAX_CHARS` | `12000` | Diary body cap; a page, not a transcript |
-| `LLM_MEMORY_DIARY_COMPACT_AT` | `10000` | Where the page is compacted instead of grown: an append is refused past it, and a rewrite must land below it from either side |
+| `LLM_MEMORY_DIARY_MAX_CHARS` | `40000` | Diary body cap; a page, not a transcript |
+| `LLM_MEMORY_DIARY_COMPACT_AT` | `24000` | Where the page is compacted instead of grown: an append is refused past it, and a rewrite must land below it from either side |
 | `LLM_MEMORY_HANDOVER_MAX_CHARS` | `700` | The handover field cap |
 | `LLM_MEMORY_HANDOVER_LOOKBACK_DAYS` | `7` | How far back a handover is still current |
 | `LLM_MEMORY_DELTA_PER_TURN` | `3` | Lines in `<memory-delta>` |
