@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.memory.common import restore_document, run_locked_write
-from zrb.llm.contracts.memory import paths, render, store
+from zrb.llm.contracts.memory import duplicates, paths, render, store
 from zrb.llm.contracts.memory.model import (
     KIND_FACT,
     KIND_LOOP,
@@ -102,6 +102,15 @@ def _write_fact_locked(
     problem = cue_error(fact.cues, fact.closed_set, fact.claim)
     if problem:
         return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
+    # The id is the only deduplication this store had: a writer that chose a
+    # second id for a belief it already wrote got a second file, and the core
+    # paid for it twice. A write under an id the store already holds is a
+    # revision and is never a duplicate — unless that id is retired, because a
+    # revival puts the belief back in the core beside whatever else says it.
+    if old is None or not old.is_active:
+        twin = duplicates.find_duplicate(fact.claim, store.load_facts())
+        if twin is not None and twin.id != fact.id:
+            return _duplicate_refusal(twin)
     fact.updated = store.now()
     active = _collect_active_facts(fact)
     occupied = fact.pin or fact.kind == KIND_LOOP
@@ -169,6 +178,20 @@ def _merge_fact(
 def _collect_active_facts(fact: Fact) -> list[Fact]:
     others = [item for item in store.load_facts() if item.id != fact.id]
     return [*others, fact] if fact.is_active else others
+
+
+def _duplicate_refusal(twin: Fact) -> str:
+    """The refusal: the id that already says it, and the two ways out.
+
+    The stored claim is quoted rather than summarised. The writer has to judge
+    whether this is the same belief or a near miss, and a paraphrase would hide
+    exactly the words it needs to compare.
+    """
+    return (
+        f"`{twin.id}` already says this: ``{twin.claim}``. "
+        f"[SYSTEM SUGGESTION]: remember `{twin.id}` to revise that claim, or say "
+        "what is different about this one. Nothing was written."
+    )
 
 
 def _core_overflow_refusal(fact: Fact, core: str) -> str:
