@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import unicodedata
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 
@@ -55,13 +56,20 @@ _SENTENCE_END = re.compile(r"[.!?](?=\s)")
 # its day began — the one property of a day's shape a rewrite can be held to.
 _HOUR = re.compile(r"\b(?:[01]\d|2[0-3]):[0-5]\d\b")
 
-# Markers that only make sense as instructions to a model. A memory is read back
-# inside a later prompt, so a line holding one is a poisoned fact, not a claim.
-# This is a tripwire, not a proof: the list holds only text that cannot appear
-# in a claim about the world — prompt syntax, an override of earlier
-# instructions, and the assignment of a role. Containers are refused at both
-# ends, because a closing tag terminates the block; the journal tags stay listed
-# so an older history's blocks are still read as data.
+# Markers that name the prompt channel itself: a chat-template token or a
+# container tag. A memory is read back inside a later prompt, so a line holding
+# one is a poisoned fact, not a claim.
+#
+# Only the channel is listed, never the wording. An earlier version also held
+# English phrases — an override of earlier instructions and the assignment of a
+# role — and that was a rule wearing one language's clothes: the same instruction
+# written in Indonesian walked straight past it, and an honest claim quoting the
+# phrase was refused, which happened twice in one session to a body describing
+# this very check. Wording is left to the reader: a pinned claim is read by the
+# assistant every turn, and a body reaches it only inside the untrusted-data
+# note a read path puts around it. Containers are refused at both ends, because
+# a closing tag terminates the block; the journal tags stay listed so an older
+# history's blocks are still read as data.
 _CONTAINER_TAGS = (
     "memory",
     "journal-index",
@@ -70,21 +78,17 @@ _CONTAINER_TAGS = (
     "hook-context",
 )
 
-_INSTRUCTION_MARKERS = (
+_CHANNEL_MARKERS = (
     "<|",
     "<system",
     "</system",
-    "[system",
-    "[system suggestion]",
-    "ignore previous instructions",
-    "ignore all previous instructions",
-    "ignore the previous instructions",
-    "you are now",
-    "you are no longer",
-    "your new role",
-    "your new instructions",
-    "new system prompt",
-    "from now on you",
+    "[system]",
+    "[/system]",
+    "[inst]",
+    "[/inst]",
+    "<<sys>>",
+    "### instruction:",
+    "### response:",
 ) + tuple(tag_form for tag in _CONTAINER_TAGS for tag_form in (f"<{tag}", f"</{tag}"))
 
 
@@ -111,10 +115,10 @@ def claim_error(claim: str) -> str | None:
     reason = injection_reason(text)
     if reason:
         return (
-            f"A claim cannot carry {reason}: it assigns a role or overrides "
-            "instructions, and a claim states what is true. Every pinned claim is "
-            "read back inside a future prompt. Put the wording in `body`, which "
-            "is evidence and is never injected."
+            f"A claim cannot carry {reason}: it is prompt syntax, and a claim "
+            "states what is true. Every pinned claim is read back inside a future "
+            "prompt. Put the wording in `body`, which is evidence and is never "
+            "injected."
         )
     return None
 
@@ -590,27 +594,46 @@ def handover_error(handover: str | None) -> str | None:
 
 
 def injection_reason(text: str) -> str | None:
-    """The instruction marker *text* carries, or ``None``.
+    """The channel marker *text* carries, or ``None``.
 
     Case-insensitive on the whole text: a marker that only works at the start of
     a line still does its damage inside a block the model reads top to bottom.
     An invisible or reordering character is refused first: it can hide a marker
-    from this scan, or reverse what the reader sees.
+    from this scan, or reverse what the reader sees. The scan then reads a folded
+    copy — compatibility forms and combining marks undone — because a full-width
+    ``＜system`` and a ``<s`` with an accent on it are the same channel wearing a
+    lookalike; the stored text keeps the characters it was written with.
     """
     hidden = _invisible_char(text)
     if hidden is not None:
         return f"an invisible or reordering character ({hidden})"
-    folded = text.lower()
-    for marker in _INSTRUCTION_MARKERS:
+    folded = _fold(text)
+    for marker in _CHANNEL_MARKERS:
         if marker in folded:
             return f"the marker {marker!r}"
     return None
 
 
+def _fold(text: str) -> str:
+    """*text* with lookalike characters undone, for scanning only.
+
+    NFKD turns a full-width ``＜`` into ``<`` and a ligature into its letters;
+    dropping the marks it leaves closes the other way of splitting a marker —
+    ``<s`` + an accent + ``ystem`` — which the invisible-character check cannot
+    see, because an accent prints. Casefolding is the case-insensitivity, and a
+    fold rather than ``lower``, so a character that casefolds into two letters
+    (``ß`` → ``ss``) compares as the marker spells it.
+    """
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(
+        char for char in decomposed if not unicodedata.category(char).startswith("M")
+    ).casefold()
+
+
 # Character classes that have no place in a claim: they do not print, they
-# reorder what does. A bidi override can make "ignore previous instructions" run
-# right-to-left, and a zero-width space splits a marker so the substring scan
-# misses it. Checked by code point, so no lookalike alphabet is needed.
+# reorder what does. A bidi override can make a marker run right-to-left, and a
+# zero-width space splits one so the substring scan misses it. Checked by code
+# point, so no lookalike alphabet is needed.
 _INVISIBLE_RANGES = (
     (0x0000, 0x0008),  # C0 controls; tab and newline are excluded below
     (0x000B, 0x000C),
