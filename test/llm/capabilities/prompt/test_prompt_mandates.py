@@ -40,6 +40,8 @@ def test_workflow_checks_skills_before_the_first_tool_call():
     prompt = get_prompt("workflow")
     assert "Before your first tool call of a turn" in prompt
     assert "Reading, reviewing and investigating are work too" in prompt
+    # A skill past the catalogue cap is found first, then activated.
+    assert "find it with `SearchSkill` and activate it before any other work" in prompt
 
 
 def test_workflow_says_the_wall_clock_belongs_to_the_user():

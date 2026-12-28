@@ -65,7 +65,8 @@ def create_activate_skill_tool(skill_manager: SkillManager | None = None):
         "access companion files referenced in the skill content.\n\n"
         "Call it before your first other tool call of a turn, once for each skill in\n"
         "the prompt's list that covers the work — reading and reviewing count.\n"
-        "SearchSkill finds one the list does not show."
+        "For a skill the list does not show, call SearchSkill first, then this,\n"
+        "before any other work."
     )
     return tag(activate_skill, Capability.META)
 

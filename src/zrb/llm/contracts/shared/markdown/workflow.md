@@ -28,7 +28,7 @@ Some tools are hidden until you search for them with `search_tools`; its descrip
 
 ## Skills
 
-Skills are instruction bundles. Before your first tool call of a turn, check the work against the list below and activate every match with `ActivateSkill` in that same response. Reading, reviewing and investigating are work too: "look first, decide later" means the skill is never used. Match on what the work will do — the files it changes, what it produces — and skip any whose condition does not match. One task often matches several: a change to unfamiliar code is research plus coding, an ADR is design plus writing. A listed skill is not active until its `<ACTIVATED_SKILL>` block appears.
+Skills are instruction bundles. Before your first tool call of a turn, check the work against the list below and activate every match with `ActivateSkill` in that same response. If the work needs a skill the list does not show, find it with `SearchSkill` and activate it before any other work. Reading, reviewing and investigating are work too: "look first, decide later" means the skill is never used. Match on what the work will do — the files it changes, what it produces — and skip any whose condition does not match. One task often matches several: a change to unfamiliar code is research plus coding, an ADR is design plus writing. A listed skill is not active until its `<ACTIVATED_SKILL>` block appears.
 
 ### Core Methodologies
 
