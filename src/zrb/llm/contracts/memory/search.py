@@ -6,10 +6,13 @@ context on something the model may not need, and would put text nobody has read
 back into the prompt.
 
 Ranking is word overlap with three weights, not embeddings. A fact's claim is one
-sentence about one subject, so a term in the claim is strong evidence, a term in
-the tags is weaker, and a term only in the evidence is weakest. Ids are matched
-exactly and score highest, because an id is the subject and re-stating one is
-how a claim is revised rather than duplicated.
+sentence about one subject, so a term in the claim is strong evidence; the exact
+names the claim is about score the same, because they are what the claim was
+stored about; a term in the tags is weaker, and a term only in the evidence is
+weakest. A name that appears on two surfaces — the claim and its cue — counts
+once, at its strongest. Ids are matched exactly and score highest, because an id
+is the subject and re-stating one is how a claim is revised rather than
+duplicated.
 """
 
 from __future__ import annotations
@@ -30,6 +33,10 @@ from zrb.llm.contracts.memory.model import (
 
 ID_MATCH = 100
 CLAIM_TERM = 10
+# A cue is the exact name the claim is about, kept because the sentence could not
+# hold it. It names the subject as squarely as the claim does, so it scores the
+# same — a fact is not second-class because its name lives in `cues`.
+CUE_TERM = CLAIM_TERM
 TAG_TERM = 5
 BODY_TERM = 1
 LOG_TERM = 1
@@ -80,6 +87,7 @@ class Hit:
     updated: str
     score: int
     tags: tuple[str, ...] = ()
+    cues: tuple[str, ...] = ()
 
     def line(self) -> str:
         stamps = [stamp for stamp in (self.updated[:10], self.kind) if stamp]
@@ -89,14 +97,21 @@ class Hit:
 
 
 def is_matching_subject(query: str, hit: Hit) -> bool:
-    """Whether *hit* names the subject in its id, claim or tags — not in its body.
+    """Whether *hit* names the subject in its id, claim, cues or tags — not its body.
 
     A body match says the subject is mentioned somewhere in the evidence, which
     is enough for a search the model asked for and not enough to spend a turn's
-    context on unasked: recall fires on what a claim is *about*.
+    context on unasked: recall fires on what a claim is *about*. A cue is exactly
+    that — the name the claim was stored about, kept because the sentence could
+    not hold it.
     """
     wanted = terms(query)
-    surfaces = (hit.id.lower(), hit.claim.lower(), " ".join(hit.tags).lower())
+    surfaces = (
+        hit.id.lower(),
+        hit.claim.lower(),
+        " ".join(hit.cues).lower(),
+        " ".join(hit.tags).lower(),
+    )
     return any(_is_word_in(word, surface) for word in wanted for surface in surfaces)
 
 
@@ -166,10 +181,16 @@ def suggest(query: str, limit: int = MAX_SUGGESTIONS) -> list[str]:
     wanted = terms(query)
     if not wanted:
         return []
+    patterns = {word: _word_pattern(word) for word in wanted}
     scored: list[tuple[int, str]] = []
     for fact in store.load_facts(include_retired=True):
-        haystack = f"{fact.id} {fact.claim} {' '.join(fact.tags)}".lower()
-        shared = sum(1 for word in wanted if word in haystack)
+        haystack = (
+            f"{fact.id} {fact.claim} {' '.join(fact.tags)} {' '.join(fact.cues)}"
+        ).lower()
+        # Whole words, the rule the ranker holds: a substring test would offer a
+        # fact about `api` to a search for `capital`, which reads as a wrong answer
+        # rather than a near miss.
+        shared = sum(1 for word in wanted if patterns[word].search(haystack))
         if shared:
             scored.append((-shared, fact.id))
     scored.sort()
@@ -224,22 +245,43 @@ def _fact_score(
     """
     if fact.id.lower() in wanted:
         return ID_MATCH
-    claim = fact.claim.lower()
-    tags = " ".join(fact.tags).lower()
-    body = fact.body.lower()
-    score = 0
-    for word in wanted:
-        pattern = patterns[word]
+    # A claim and its cue are one surface: a cue is the name the claim could not
+    # hold, so the word in both is one record of it, not two. A tag or a body is a
+    # second *place* the word appears, which is evidence of another kind, so it
+    # adds — a fact whose body repeats the name answers the query more fully than
+    # one that only names it.
+    name_surfaces = (
+        (fact.claim.lower(), CLAIM_TERM),
+        (" ".join(fact.cues).lower(), CUE_TERM),
+    )
+    other_surfaces = (
+        (" ".join(fact.tags).lower(), TAG_TERM),
+        (fact.body.lower(), BODY_TERM),
+    )
+    return sum(
+        _term_score(word, patterns[word], name_surfaces)
+        + _term_score(word, patterns[word], other_surfaces)
+        for word in wanted
+    )
+
+
+def _term_score(
+    word: str, pattern: re.Pattern[str], surfaces: tuple[tuple[str, int], ...]
+) -> int:
+    """The best weight *word* earns in one fact: a name said twice counts once.
+
+    A claim and its cue often hold the same name — that is what a cue is for — so
+    adding both would rank "Zeta is special" above a fact whose only record of the
+    name is its cue, for a reason no reader of the block would recognize. Surfaces
+    are ordered strongest first, and each is tested only until one matches.
+    """
+    for surface, weight in surfaces:
         # The substring test is the cheap pre-check: most terms are not in most
-        # claims at all, and only a term that is gets the pattern that decides
+        # surfaces at all, and only a term that is gets the pattern that decides
         # whether it was a whole word.
-        if word in claim and pattern.search(claim):
-            score += CLAIM_TERM
-        if word in tags and pattern.search(tags):
-            score += TAG_TERM
-        if word in body and pattern.search(body):
-            score += BODY_TERM
-    return score
+        if word in surface and pattern.search(surface):
+            return weight
+    return 0
 
 
 def _safe_claim(text: str) -> str:
@@ -256,6 +298,7 @@ def _fact_hit(fact: Fact, score: int) -> Hit:
         updated=fact.updated,
         score=score,
         tags=tuple(fact.tags),
+        cues=tuple(fact.cues),
     )
 
 

@@ -18,8 +18,10 @@ from zrb.llm.contracts.memory.model import (
     Fact,
     body_error,
     claim_error,
+    cue_error,
     id_error,
     is_date_shaped,
+    normalize_names,
 )
 
 
@@ -29,6 +31,8 @@ def write_fact(
     kind: str | None,
     pin: bool | None,
     tags: list[str] | None,
+    cues: list[str] | None,
+    closed_set: bool | None,
     applies_when: str | None,
     source: str | None,
     body: str | None,
@@ -49,7 +53,16 @@ def write_fact(
             return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
     return run_locked_write(
         lambda: _write_fact_locked(
-            fact_id, claim, kind, pin, tags, applies_when, source, body
+            fact_id,
+            claim,
+            kind,
+            pin,
+            tags,
+            cues,
+            closed_set,
+            applies_when,
+            source,
+            body,
         )
     )
 
@@ -60,6 +73,8 @@ def _write_fact_locked(
     kind: str | None,
     pin: bool | None,
     tags: list[str] | None,
+    cues: list[str] | None,
+    closed_set: bool | None,
     applies_when: str | None,
     source: str | None,
     body: str | None,
@@ -67,7 +82,26 @@ def _write_fact_locked(
     # Read under the lock: two sessions revising one subject must not each read
     # the old claim.
     old = store.load_fact(fact_id, include_retired=True)
-    fact = _merge_fact(old, fact_id, claim, kind, pin, tags, applies_when, source, body)
+    fact = _merge_fact(
+        old,
+        fact_id,
+        claim,
+        kind,
+        pin,
+        tags,
+        cues,
+        closed_set,
+        applies_when,
+        source,
+        body,
+    )
+    # Checked on the merge, not on the call: a revision that keeps its stored cues
+    # and shortens its claim is judged as the file it will become, and a claim that
+    # starts counting without listing its names cannot slip past on a partial
+    # argument list.
+    problem = cue_error(fact.cues, fact.closed_set, fact.claim)
+    if problem:
+        return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
     fact.updated = store.now()
     active = _collect_active_facts(fact)
     occupied = fact.pin or fact.kind == KIND_LOOP
@@ -99,6 +133,8 @@ def _merge_fact(
     kind: str | None,
     pin: bool | None,
     tags: list[str] | None,
+    cues: list[str] | None,
+    closed_set: bool | None,
     applies_when: str | None,
     source: str | None,
     body: str | None,
@@ -119,6 +155,8 @@ def _merge_fact(
         status=STATUS_ACTIVE,
         pin=base.pin if pin is None else pin,
         tags=base.tags if tags is None else tuple(tag.strip() for tag in tags if tag),
+        cues=base.cues if cues is None else normalize_names(cues),
+        closed_set=base.closed_set if closed_set is None else closed_set,
         applies_when=(
             base.applies_when if applies_when is None else applies_when.strip()
         ),

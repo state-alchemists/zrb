@@ -41,6 +41,7 @@ from zrb.llm.contracts.memory.validation import (  # noqa: F401 -- re-exported
     KINDS,
     LINE_BREAKS,
     MAX_CLAIM_CHARS,
+    MAX_CUE_CHARS,
     MAX_FACT_BODY_CHARS,
     MAX_ID_CHARS,
     REASON_DONE,
@@ -55,8 +56,10 @@ from zrb.llm.contracts.memory.validation import (  # noqa: F401 -- re-exported
     body_overflow,
     claim_error,
     compact_at,
+    cue_error,
     cut_claim,
     date_error,
+    detect_declared_item_count,
     digest_body,
     first_hour,
     handover_error,
@@ -64,6 +67,7 @@ from zrb.llm.contracts.memory.validation import (  # noqa: F401 -- re-exported
     injection_reason,
     is_date_shaped,
     iso_week,
+    normalize_names,
     reason_error,
     rewrite_not_compacted,
     rewrite_starts_later,
@@ -79,6 +83,8 @@ _FACT_FIELDS = (
     "status",
     "pin",
     "tags",
+    "cues",
+    "closed_set",
     "applies_when",
     "source",
     "updated",
@@ -109,6 +115,11 @@ class Fact:
     status: str = STATUS_ACTIVE
     pin: bool = False
     tags: tuple[str, ...] = ()
+    # The exact names this claim is about, kept beside it so a shortened sentence
+    # does not lose them. `closed_set` says the list is exhaustive: a name outside
+    # it is excluded, not merely unlisted.
+    cues: tuple[str, ...] = ()
+    closed_set: bool = False
     applies_when: str = ""
     source: str = ""
     updated: str = ""
@@ -131,6 +142,8 @@ class Fact:
             "status": self.status,
             "pin": "true" if self.pin else "false",
             "tags": ", ".join(self.tags),
+            "cues": ", ".join(self.cues),
+            "closed_set": "true" if self.closed_set else "false",
             "applies_when": self.applies_when,
             "source": self.source,
             "updated": self.updated,
@@ -155,6 +168,8 @@ class Fact:
             status=front.get("status", STATUS_ACTIVE).strip() or STATUS_ACTIVE,
             pin=front.get("pin", "").strip().lower() == "true",
             tags=_split_tags(front.get("tags", "")),
+            cues=_split_names(front.get("cues", "")),
+            closed_set=front.get("closed_set", "").strip().lower() == "true",
             applies_when=front.get("applies_when", "").strip(),
             source=front.get("source", "").strip(),
             updated=front.get("updated", "").strip(),
@@ -323,6 +338,11 @@ def _read_fields(lines: list[str]) -> dict[str, str]:
 
 def _split_tags(value: str) -> tuple[str, ...]:
     return tuple(tag.strip() for tag in value.split(",") if tag.strip())
+
+
+def _split_names(value: str) -> tuple[str, ...]:
+    """A comma-separated field of exact names, without repeats."""
+    return normalize_names(value.split(","))
 
 
 def _document(order: tuple[str, ...], values: dict[str, str], body: str) -> str:

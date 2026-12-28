@@ -84,6 +84,28 @@ def remember(
         list[str] | None,
         Field(description="Free words search matches at medium weight."),
     ] = None,
+    cues: Annotated[
+        list[str] | None,
+        Field(
+            description=(
+                "The exact names this claim is about — directories, services, "
+                "ids — kept beside it so a shortened sentence does not lose them. "
+                "A claim that counts its members ('six directories') must list "
+                "every one here, or the write is refused: a count whose names are "
+                "missing cannot be acted on by a later session."
+            )
+        ),
+    ] = None,
+    closed_set: Annotated[
+        bool | None,
+        Field(
+            description=(
+                "True says `cues` is exhaustive: a name outside the list is "
+                "excluded, not merely unlisted. The block then shows the list "
+                "after the claim, so the reader knows the set is closed."
+            )
+        ),
+    ] = None,
     applies_when: Annotated[
         str | None,
         Field(
@@ -178,6 +200,8 @@ def remember(
         kind,
         pin,
         tags,
+        cues,
+        closed_set,
         applies_when,
         source,
         handover,
@@ -194,6 +218,8 @@ def _remember(
     kind: str | None,
     pin: bool | None,
     tags: list[str] | None,
+    cues: list[str] | None,
+    closed_set: bool | None,
     applies_when: str | None,
     source: str | None,
     handover: str | None,
@@ -209,7 +235,9 @@ def _remember(
     if problem:
         return problem
     if wanted_kind == KIND_DIARY:
-        problem = _diary_argument_error(pin, body_mode, body, body_digest)
+        problem = _diary_argument_error(
+            pin, body_mode, body, body_digest, cues, closed_set
+        )
         if problem:
             return problem
         return write_diary(
@@ -221,7 +249,9 @@ def _remember(
             "only when revising a diary that already has one. [SYSTEM "
             "SUGGESTION]: re-send with the sentence."
         )
-    return write_fact(id, claim, wanted_kind, pin, tags, applies_when, source, body)
+    return write_fact(
+        id, claim, wanted_kind, pin, tags, cues, closed_set, applies_when, source, body
+    )
 
 
 def _remember_description() -> str:
@@ -280,7 +310,9 @@ def _resolve_kind(kind: str | None, id: str) -> str | None:
 
 
 def _not_a_diary_error(
-    wanted_kind: str | None, body_mode: str | None, body_digest: str | None
+    wanted_kind: str | None,
+    body_mode: str | None,
+    body_digest: str | None,
 ) -> str | None:
     """Why a diary-only argument was sent to something that is not a diary.
 
@@ -306,12 +338,16 @@ def _diary_argument_error(
     body_mode: str | None,
     body: str | None,
     body_digest: str | None,
+    cues: list[str] | None = None,
+    closed_set: bool | None = None,
 ) -> str | None:
     """Why these arguments do not fit a diary write, or ``None``.
 
     A digest names the page a rewrite replaces. An append is already measured
     against the day as it stands, inside the lock, so it cannot lose a paragraph
-    and it has nothing to check a digest against.
+    and it has nothing to check a digest against. A day is not a set of members:
+    `cues` and `closed_set` name the parts of a fact, and a diary write that sent
+    them asked for something this file cannot be.
     """
     if pin is not None:
         return (
@@ -327,6 +363,13 @@ def _diary_argument_error(
             "measured against the day as it stands. [SYSTEM SUGGESTION]: "
             "re-send without it; nothing was written."
         )
+    for argument, value in (("cues", cues), ("closed_set", closed_set)):
+        if value is not None:
+            return (
+                f"`{argument}` names the members of a fact, and a diary entry is "
+                "a day — a day has no list of names. [SYSTEM SUGGESTION]: re-send "
+                "without it; nothing was written."
+            )
     return None
 
 

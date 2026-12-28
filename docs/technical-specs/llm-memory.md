@@ -101,6 +101,8 @@ kind: fact
 status: active
 pin: true
 tags: staging, deploy, ssh
+cues: hosts/staging.yml
+closed_set: false
 applies_when: until hosts/staging.yml changes
 source: session 2026-11-03
 updated: 2026-11-03T18:41:07
@@ -117,6 +119,8 @@ refused. Related: [[deploy-pipeline]]
 | `status` | yes | `active` \| `retired` | Only `active` renders and, by default, only `active` is searched. |
 | `pin` | no | `true` \| `false` | `true` ⇒ the claim is rendered into `core.md`. Ignored for `loop`; **refused** for `diary`. |
 | `tags` | no | comma list | Free vocabulary, searchable, zero code. This is where `person`, `lesson`, `identity-proposal` live. |
+| `cues` | no | comma list | The exact names the claim is about — a directory, a service, a task id. Searchable on their own, and rendered after the claim on the same line when `closed_set` is `true`, so a shortened sentence does not lose them; a claim that counts its members ("six directories") must list every one **and** pass `closed_set`, or the write is refused — a count whose names the block does not show is a count nobody can act on. **Refused** for `diary`. |
+| `closed_set` | no | `true` \| `false` | `true` ⇒ `cues` is exhaustive: a name outside the list is excluded, not merely unlisted, and the block says so on the line. Required for a claim that counts its members — a count is a closed set by definition, and the block cannot show a set it was not told is one. |
 | `applies_when` | no | prose | When the claim stops being true; a claim about a state names the event that ends it. Prose, never evaluated — see §10. |
 | `source` | no | `session <date>` \| `user` \| `observed` \| `migrated` | Where it came from. The basis for "you told me" vs "I inferred". |
 | `updated` | yes | ISO datetime | Ordering and the session-delta comparison. |
@@ -135,6 +139,8 @@ claim: I owe a staging cert rotation, blocked on DNS access.
 kind: loop
 status: active
 tags: staging
+cues:
+closed_set: false
 source: session 2026-11-03
 updated: 2026-11-03T19:02:11
 ---
