@@ -373,3 +373,113 @@ class TestOpenTodoProbe:
         finally:
             set_current_tool_session("default")
             manager.todos = {}
+
+
+class TestDroppedTasksAreReported:
+    """A replace that removes tasks still happens, and the reply names them.
+
+    The store keeps no history of a removed task, so this reply is the only copy
+    a model has left: a wrong replacement must be visible in the turn it landed.
+    """
+
+    @pytest.fixture(autouse=True)
+    def store(self, tmp_path):
+        manager = TodoManager()
+        manager.todo_dir = tmp_path
+        manager.todos = {}
+        yield manager
+        manager.todos = {}
+
+    @pytest.mark.asyncio
+    async def test_a_removed_task_is_named_with_its_text(self):
+        await write_todos(
+            [
+                {"id": "pr1", "content": "Close the v2 brief"},
+                {"id": "docs", "content": "Update llm-memory.md"},
+            ],
+            session="dropped",
+        )
+
+        result = await write_todos(
+            [{"id": "1", "content": "Fix the tripwire"}], session="dropped"
+        )
+
+        assert "[SYSTEM SUGGESTION]" in result
+        assert "[pr1] Close the v2 brief (pending)" in result
+        assert "[docs] Update llm-memory.md (pending)" in result
+        assert "replace=True" in result
+
+    @pytest.mark.asyncio
+    async def test_a_middle_task_dropped_is_named_even_though_its_id_survives(self):
+        await write_todos(
+            [{"content": "A"}, {"content": "B"}, {"content": "C"}], session="middle"
+        )
+
+        # Auto ids are positional, so this write hands `C` the id `B` held.
+        result = await write_todos(
+            [{"content": "A"}, {"content": "C"}], session="middle"
+        )
+
+        assert "[2] B (pending)" in result
+        assert "C (pending)" not in result
+
+    @pytest.mark.asyncio
+    async def test_dropping_one_of_two_identical_tasks_is_named(self):
+        await write_todos(
+            [{"content": "Run the gate"}, {"content": "Run the gate"}], session="twin"
+        )
+
+        result = await write_todos([{"content": "Run the gate"}], session="twin")
+
+        assert "[2] Run the gate (pending)" in result
+
+    @pytest.mark.asyncio
+    async def test_the_removal_still_happens(self):
+        await write_todos([{"id": "a", "content": "A"}], session="still")
+        result = await write_todos([{"id": "b", "content": "B"}], session="still")
+
+        assert "[a] A (pending)" in result
+        listed = await get_todos(session="still")
+        assert "B" in listed
+        assert "A" not in listed
+
+    @pytest.mark.asyncio
+    async def test_a_status_change_is_silent(self):
+        await write_todos(
+            [{"id": "a", "content": "A", "status": "pending"}], session="status"
+        )
+        result = await write_todos(
+            [{"id": "a", "content": "A", "status": "completed"}], session="status"
+        )
+
+        assert "[SYSTEM SUGGESTION]" not in result
+
+    @pytest.mark.asyncio
+    async def test_a_pure_addition_is_silent(self):
+        await write_todos([{"id": "a", "content": "A"}], session="add")
+        result = await write_todos(
+            [{"id": "a", "content": "A"}, {"id": "b", "content": "B"}], session="add"
+        )
+
+        assert "[SYSTEM SUGGESTION]" not in result
+
+    @pytest.mark.asyncio
+    async def test_ids_replaced_by_auto_numbers_are_silent(self):
+        await write_todos(
+            [{"id": "pr1", "content": "A"}, {"id": "docs", "content": "B"}],
+            session="renumber",
+        )
+        result = await write_todos(
+            [{"content": "A"}, {"content": "B"}], session="renumber"
+        )
+
+        assert "[SYSTEM SUGGESTION]" not in result
+
+    @pytest.mark.asyncio
+    async def test_a_reworded_task_under_its_id_is_silent(self):
+        await write_todos([{"id": "a", "content": "Old words"}], session="reword")
+        result = await write_todos(
+            [{"id": "a", "content": "New words"}], session="reword"
+        )
+
+        assert "[SYSTEM SUGGESTION]" not in result

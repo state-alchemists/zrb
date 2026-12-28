@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, cast
+from typing import Annotated, Callable, cast
 
 from pydantic import Field
 
@@ -100,6 +100,12 @@ async def write_todos(
     edit that should accomplish it has landed. An item whose verification is
     still outstanding stays `in_progress`; one that is blocked stays
     `in_progress` and gains a follow-up item naming the blocker.
+
+    A write that removes tasks the list held still happens, and the result then
+    names them with their text. The store keeps no history of a removed task, so
+    that reply is the only copy left: a replacement nobody meant can be undone
+    in the same turn. A status change, a task reworded under its id, and a list
+    re-sent with its entries renumbered never raise the note.
     """
     session_name = session or get_current_tool_session()
 
@@ -107,6 +113,9 @@ async def write_todos(
     if error:
         return error
 
+    # Read before writing. The store keeps no history, so a task this write
+    # removes exists nowhere else once it lands.
+    before = _snapshot_tasks(todo_manager.get_todos(session_name))
     try:
         result = todo_manager.write_todos(
             session_name, cast("list[TodoInput]", todos), replace
@@ -117,7 +126,11 @@ async def write_todos(
     _broadcast_todo_progress(
         result, change_description=f"📋 Todo list {verb} ({len(todos)} items)"
     )
-    return _format_write_result(session_name, result)
+    report = _format_write_result(session_name, result)
+    dropped = _dropped_tasks(before, result)
+    if not dropped:
+        return report
+    return "\n".join((report, _dropped_warning(dropped)))
 
 
 async def get_todos(
@@ -273,6 +286,68 @@ def _format_write_result(session_name: str, result: TodoDocument) -> str:
         "\nCall `write_todos` again with the full list to change status "
         "(it replaces by default); `get_todos` to check state."
     )
+    return "\n".join(lines)
+
+
+def _snapshot_tasks(document: TodoDocument | None) -> list[TodoEntry]:
+    """The list as it stands, copied: a merge rewrites its entries in place."""
+    if not document:
+        return []
+    return cast("list[TodoEntry]", [dict(todo) for todo in document.get("todos", [])])
+
+
+def _dropped_tasks(before: list[TodoEntry], after: TodoDocument) -> list[TodoEntry]:
+    """The tasks *after* no longer holds, each survivor claimed by one entry.
+
+    Three rewrites are not a drop: a status change keeps the id, a reworded task
+    keeps the id, and a `replace` that renumbers auto-assigned ids keeps the
+    text. Each survivor is therefore claimed once — its words first, its id
+    second — and the entries left unclaimed were removed. Membership in two sets
+    would not do: the store numbers auto ids by position, so dropping the middle
+    of a list hands a survivor the dropped task's id, and a set of kept ids then
+    calls the removed task kept.
+    """
+    survivors = list(after.get("todos", []))
+    unmatched = [
+        todo
+        for todo in before
+        if _take_matching(
+            survivors,
+            lambda kept: _task_text(kept["content"]) == _task_text(todo["content"]),
+        )
+        is None
+    ]
+    return [
+        todo
+        for todo in unmatched
+        if _take_matching(survivors, lambda kept: kept["id"] == todo["id"]) is None
+    ]
+
+
+def _take_matching(
+    survivors: list[TodoEntry], predicate: Callable[[TodoEntry], bool]
+) -> TodoEntry | None:
+    """Claim and return the first survivor *predicate* accepts."""
+    for index, kept in enumerate(survivors):
+        if predicate(kept):
+            return survivors.pop(index)
+    return None
+
+
+def _task_text(content: str) -> str:
+    """A task's words, with runs of whitespace collapsed and case folded."""
+    return " ".join(content.split()).casefold()
+
+
+def _dropped_warning(dropped: list[TodoEntry]) -> str:
+    """Name the tasks a write removed, and the way to put them back."""
+    lines = [
+        "[SYSTEM SUGGESTION]: these tasks were in the list and this write no "
+        "longer holds them, and the store keeps no copy of them:",
+        *(f"  [{todo['id']}] {todo['content']} ({todo['status']})" for todo in dropped),
+        "If that was not intended, call `write_todos` again with the full list — "
+        "these included — and `replace=True`.",
+    ]
     return "\n".join(lines)
 
 
