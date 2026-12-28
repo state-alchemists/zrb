@@ -249,3 +249,24 @@ def test_an_absolute_config_root_appears_once_in_the_search_path(
         ):
             dirs = [Path(str(d)).as_posix() for d in manager.search_dirs]
     assert dirs.count((config_root / "skills").as_posix()) == 1
+
+
+def test_a_home_directory_the_project_walk_passes_through_is_searched_once(tmp_path):
+    "Walking up from the project reaches home, which adds its skills a second time."
+    home = tmp_path / "home"
+    project = home / "project"
+    _write_skill(home / ".claude" / "skills" / "pdf", "pdf", "from home")
+    _write_skill(project / ".claude" / "skills" / "mine", "mine", "from the project")
+    manager = SkillManager(root_dir=str(project))
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
+        _mock_cfg(
+            mock_cfg, LLM_SEARCH_HOME_ENABLED=True, LLM_SEARCH_PROJECT_ENABLED=True
+        )
+        with patch("zrb.llm.capabilities.skill.manager.Path.home", return_value=home):
+            dirs = [Path(str(d)).as_posix() for d in manager.search_dirs]
+    home_skills = (home / ".claude" / "skills").as_posix()
+    assert dirs.count(home_skills) == 1
+    # Kept where home belongs — below the project, so a project skill still wins.
+    assert dirs.index(home_skills) < dirs.index(
+        (project / ".claude" / "skills").as_posix()
+    )
