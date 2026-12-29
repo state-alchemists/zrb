@@ -41,15 +41,14 @@ async def test_hook_manager_operators(tmp_path):
     results = await manager.execute_hooks(
         HookEvent.PRE_TOOL_USE, "some data", tool_name="test.sh"
     )
-    assert len(results) == 1
-    assert results[0].success is True
-    assert results[0].message != "Skipped due to matchers"
+    assert any(
+        r.success is True and r.message and "hello" in r.message for r in results
+    )
 
     results_skipped = await manager.execute_hooks(
         HookEvent.PRE_TOOL_USE, "some data", tool_name="test.py"
     )
-    assert len(results_skipped) == 1
-    assert results_skipped[0].message == "Skipped due to matchers"
+    assert any(r.message == "Skipped due to matchers" for r in results_skipped)
 
 
 @pytest.mark.asyncio

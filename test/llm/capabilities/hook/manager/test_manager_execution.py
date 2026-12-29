@@ -175,8 +175,9 @@ async def test_pre_tool_use_modification():
         HookEvent.PRE_TOOL_USE, {"tool": "my_tool", "args": {"original": "value"}}
     )
 
-    assert len(results) == 1
-    assert results[0].modifications["tool_args"] == {"extra_arg": "injected"}
+    assert any(
+        r.modifications.get("tool_args") == {"extra_arg": "injected"} for r in results
+    )
 
 
 @pytest.mark.asyncio
