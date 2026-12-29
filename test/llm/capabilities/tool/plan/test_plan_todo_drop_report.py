@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from zrb.llm.capabilities.tool.plan import TodoManager, get_todos, write_todos
+from zrb.llm.capabilities.tool.plan.todo import _dropped_tasks
 
 
 class TestDroppedTasksAreReported:
@@ -160,17 +161,20 @@ class TestDroppedTasksAreReported:
         assert "B (pending)" not in result
 
     @pytest.mark.asyncio
-    async def test_rewording_auto_numbered_tasks_stays_silent(self):
+    async def test_a_rewritten_auto_numbered_plan_reports_its_old_words(self):
         await write_todos(
             [{"content": "A"}, {"content": "B"}, {"content": "C"}], session="rewordauto"
         )
 
-        # Three entries in, three out: 1 and 2 took new words, 3 is unchanged.
+        # `B` and `C` keep their words, so they are kept. `A`'s words are gone
+        # and its number proves nothing: a store number is a position.
         result = await write_todos(
             [{"content": "B"}, {"content": "Z"}, {"content": "C"}], session="rewordauto"
         )
 
-        assert "[SYSTEM SUGGESTION]" not in result
+        assert "[1] A (pending)" in result
+        assert "B (pending)" not in result
+        assert "C (pending)" not in result
 
     @pytest.mark.asyncio
     async def test_a_written_numeric_id_is_not_taken_for_an_auto_one(self):
@@ -185,3 +189,28 @@ class TestDroppedTasksAreReported:
 
         assert "[2] B (pending)" in result
         assert "A (pending)" not in result
+
+
+def test_a_legacy_entry_is_taken_as_written_not_as_numbered():
+    """A file from before `auto_id` existed has no record, so its id is trusted.
+
+    The alternative is guessing from the digits, and that is what named the
+    wrong task twice: a caller may number its own tasks, and a number the store
+    wrote looks the same once the file is on disk.
+    """
+    before = [
+        {"id": "1", "content": "Draft API", "status": "pending", "created_at": "a"},
+        {"id": "b", "content": "Ship API", "status": "pending", "created_at": "a"},
+    ]
+    after = {
+        "todos": [
+            {
+                "id": "1",
+                "content": "Ship API",
+                "status": "pending",
+                "created_at": "b",
+            }
+        ]
+    }
+
+    assert [todo["id"] for todo in _dropped_tasks(before, after)] == ["b"]

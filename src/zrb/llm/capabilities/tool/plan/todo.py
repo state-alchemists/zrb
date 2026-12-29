@@ -297,88 +297,42 @@ def _snapshot_tasks(document: TodoDocument | None) -> list[TodoEntry]:
 
 
 def _dropped_tasks(before: list[TodoEntry], after: TodoDocument) -> list[TodoEntry]:
-    """The tasks *after* no longer holds, each survivor claimed by one entry.
+    """The tasks *after* no longer holds.
 
-    Three rewrites are not a drop: a status change keeps the id, a reworded task
-    keeps the id, and a `replace` that renumbers auto-assigned ids keeps the
-    text. Each survivor is claimed by exactly one entry before it, in the order
-    that keeps those apart: unchanged, then reworded under its own id, then
-    renumbered, then whatever is left.
+    An id the caller wrote is the task's identity: it survives a reword and a
+    renumber, so an entry carrying it is the same task with new words. A number
+    the store assigned is positional, and a `replace` recycles it, so it says
+    nothing about identity — an auto-numbered task is kept only when its words
+    are, and a rewritten plan reports the tasks whose words it dropped.
 
-    Membership in two sets would not do. The store numbers auto ids by position,
-    so dropping the middle of a list hands a survivor the dropped task's id, and
-    a set of kept ids calls the removed task kept. Matching the other way round
-    is no better: a task reworded to the words another task used to have claims
-    that task's entry, and the other task's own reword then reads as a removal.
+    Erring this way costs a note when a model rewrites its own plan. Erring the
+    other way loses a task in silence, which is the failure this report exists
+    for.
     """
     survivors = list(after.get("todos", []))
-    present = {kept["id"] for kept in survivors}
     unmatched: list[TodoEntry] = []
     for todo in before:
-        if (
-            _take_matching(survivors, lambda kept, todo=todo: _is_unchanged(kept, todo))
-            is None
-        ):
+        if _is_auto_id(todo) or _take_matching(survivors, _carries_id(todo)) is None:
             unmatched.append(todo)
-    remaining: list[TodoEntry] = []
-    for todo in unmatched:
-        accepts = lambda kept, todo=todo: _is_reword(kept, todo, before, present)
-        if _take_matching(survivors, accepts) is None:
-            remaining.append(todo)
-    still: list[TodoEntry] = []
-    for todo in remaining:
-        if (
-            _take_matching(survivors, lambda kept, todo=todo: _is_same_text(kept, todo))
-            is None
-        ):
-            still.append(todo)
     return [
         todo
-        for todo in still
-        if _take_matching(survivors, lambda kept, todo=todo: kept["id"] == todo["id"])
-        is None
+        for todo in unmatched
+        if _take_matching(survivors, _same_words(todo)) is None
     ]
 
 
-def _is_unchanged(kept: TodoEntry, todo: TodoEntry) -> bool:
-    """The same task: same id, same words."""
-    return kept["id"] == todo["id"] and _is_same_text(kept, todo)
+def _carries_id(todo: TodoEntry) -> Callable[[TodoEntry], bool]:
+    """The survivor that holds *todo*'s own id, if it is still there."""
+    return lambda kept: kept["id"] == todo["id"]
+
+
+def _same_words(todo: TodoEntry) -> Callable[[TodoEntry], bool]:
+    """The survivor that still says what *todo* said."""
+    return lambda kept: _is_same_text(kept, todo)
 
 
 def _is_same_text(kept: TodoEntry, todo: TodoEntry) -> bool:
     return _task_text(kept["content"]) == _task_text(todo["content"])
-
-
-def _is_reword(
-    kept: TodoEntry,
-    todo: TodoEntry,
-    before: list[TodoEntry],
-    present: set[str],
-) -> bool:
-    """*todo* reworded under its own id, in an entry whose words are nobody's.
-
-    The words of a second task mean this entry is a renumber's hand-over, unless
-    that second task kept an id of its own — then the words on this id are the
-    reword, and the second task is accounted for elsewhere.
-    """
-    if kept["id"] != todo["id"] or _is_same_text(kept, todo):
-        return False
-    text = _task_text(kept["content"])
-    owner = next(
-        (
-            other
-            for other in before
-            if other is not todo and _task_text(other["content"]) == text
-        ),
-        None,
-    )
-    # A digits-only id is the store's own numbering, assigned by position, so a
-    # survivor carrying it may be a later task shifted up: only an entry whose
-    # words are nobody's is a reword. Any other id is the writer's own and
-    # survives the write, which settles the match on its own.
-    if _is_auto_id(todo):
-        return owner is None
-    return True
 
 
 def _is_auto_id(todo: TodoEntry) -> bool:
@@ -389,10 +343,7 @@ def _is_auto_id(todo: TodoEntry) -> bool:
     entry records which it is from the write that made it. A file written before
     that record existed falls back to the digits the store issues.
     """
-    recorded = todo.get("auto_id")
-    if recorded is not None:
-        return bool(recorded)
-    return todo["id"].isdigit()
+    return bool(todo.get("auto_id", False))
 
 
 def _take_matching(
