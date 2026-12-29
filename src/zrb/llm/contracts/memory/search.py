@@ -31,6 +31,7 @@ from zrb.llm.contracts.memory.model import (
     injection_reason,
     parse_stamp,
 )
+from zrb.llm.contracts.memory.schedule import is_expired, parse_iso_date
 from zrb.llm.contracts.memory.search_index import (
     MIN_NGRAM_RATIO,
     FactIndex,
@@ -234,9 +235,10 @@ def cue_hits(
     index = _get_fact_index(include_retired=False, include_bodies=False)
     candidates = _shortlist_cue_docs(index, haystack)
     matched: list[tuple[int, str, Fact]] = []
+    today_date = parse_iso_date(store.today())
     for doc in candidates:
         fact = doc.fact
-        if fact.id in skip:
+        if fact.id in skip or _is_fact_expired(fact, today_date):
             continue
         shared = sum(1 for cue in fact.cues if _is_cue_in(cue, haystack))
         if shared:
@@ -322,6 +324,10 @@ def _is_cue_in(cue: str, haystack: str) -> bool:
     return _cue_pattern(cue.lower()).search(haystack) is not None
 
 
+def _is_fact_expired(fact: Fact, today_date: date | None) -> bool:
+    return today_date is not None and is_expired(fact.until, today_date)
+
+
 def _fact_hits(
     q_tokens: list[str],
     q_cues: set[str],
@@ -342,12 +348,15 @@ def _fact_hits(
     if not candidates:
         return []
     idfs = {tok: corpus_idf(index.doc_count, index.df[tok]) for tok in q_tokens}
+    today_date = parse_iso_date(store.today()) if active_only else None
     hits: list[Hit] = []
     for idx in candidates:
         doc = index.docs[idx]
         if retired_only and doc.fact.is_active:
             continue
-        if active_only and not doc.fact.is_active:
+        if active_only and (
+            not doc.fact.is_active or _is_fact_expired(doc.fact, today_date)
+        ):
             continue
         score = _score_fact_doc(
             doc,

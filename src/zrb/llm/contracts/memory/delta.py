@@ -17,6 +17,11 @@ from zrb.llm.contracts.memory.render import (
     is_injectable_memory_text,
     normalize_one_line,
 )
+from zrb.llm.contracts.memory.schedule import (
+    is_expired,
+    is_when_matching,
+    parse_iso_date,
+)
 
 _DELTA_MAX_LINES = 3
 _DELTA_MAX_CHARS = 400
@@ -38,6 +43,8 @@ def plan_delta(
     shown_ids: Sequence[str] | None = None,
     today_entry: Diary | None = None,
     known_diary: str | None = None,
+    *,
+    today: str = "",
 ) -> DeltaPlan:
     """Compute the delta for this turn and the exact versions it spoke for."""
     if known is None:
@@ -48,16 +55,16 @@ def plan_delta(
         if shown_ids is not None
         else {id_of(key) for key in shown_versions}
     )
-    tombstones = _get_tombstone_ids(facts, pool)
+    tombstones = _get_tombstone_ids(facts, pool, today)
     tombstone_lines = {
-        fact_id: _format_tombstone(fact_id, facts) for fact_id in tombstones
+        fact_id: _format_tombstone(fact_id, facts, today) for fact_id in tombstones
     }
     lines: list[str] = []
     today_line, next_diary_key = _get_diary_delta(today_entry, known_diary)
     if today_line:
         lines.append(today_line)
     lines.extend(tombstone_lines.values())
-    entries = _get_delta_entries(facts, shown_versions, shown_ids)
+    entries = _get_delta_entries(facts, shown_versions, shown_ids, today)
     lines.extend(line for _fact, line in entries)
     plan = _fit_delta(lines, entries, tombstone_lines)
     if today_line and today_line not in plan.text:
@@ -87,8 +94,23 @@ def _get_diary_delta(
     return "", known_diary or ""
 
 
-def _get_tombstone_ids(facts: Sequence[Fact], shown_ids: set[str]) -> list[str]:
-    active_ids = {fact.id for fact in facts if fact.is_active}
+def _is_visible_fact(fact: Fact, today: str) -> bool:
+    if not fact.is_active:
+        return False
+    today_date = parse_iso_date(today) if today else None
+    if today_date is None:
+        return True
+    if is_expired(fact.until, today_date):
+        return False
+    if fact.when and not is_when_matching(fact.when, today_date):
+        return False
+    return True
+
+
+def _get_tombstone_ids(
+    facts: Sequence[Fact], shown_ids: set[str], today: str = ""
+) -> list[str]:
+    active_ids = {fact.id for fact in facts if _is_visible_fact(fact, today)}
     return sorted(shown_ids - active_ids)
 
 
@@ -96,18 +118,19 @@ def _get_delta_entries(
     facts: Sequence[Fact],
     known_versions: set[str],
     shown_ids: Sequence[str] | None,
+    today: str = "",
 ) -> list[tuple[Fact, str]]:
     delivered_ids = set(shown_ids) if shown_ids is not None else None
     pending = [
         fact
         for fact in facts
-        if fact.is_active
+        if _is_visible_fact(fact, today)
         and is_injectable_memory_text(fact.claim)
         and (
             claim_key(fact) not in known_versions
             or (
                 delivered_ids is not None
-                and core_line(fact) is not None
+                and core_line(fact, today) is not None
                 and fact.id not in delivered_ids
             )
         )
@@ -137,14 +160,31 @@ def _fit_delta(
     return DeltaPlan(f"{DELTA_OPEN}\n{body}\n{DELTA_CLOSE}", emitted, forgotten)
 
 
-def _format_tombstone(fact_id: str, facts: Sequence[Fact]) -> str:
+def _format_tombstone(fact_id: str, facts: Sequence[Fact], today: str = "") -> str:
     for fact in facts:
         if fact.id != fact_id:
             continue
         if not is_injectable_memory_text(fact.claim):
             return f"- Forget {fact.id}: it is no longer remembered."
-        reason = f" ({fact.reason})" if fact.reason else ""
+        reason = _tombstone_reason(fact, today)
+        suffix = f" ({reason})" if reason else ""
         return (
-            f"- Forget this claim: {normalize_one_line(fact.claim)} [{fact.id}]{reason}"
+            f"- Forget this claim: {normalize_one_line(fact.claim)} "
+            f"[{fact.id}]{suffix}"
         )
     return f"- Forget {fact_id}: it is no longer remembered."
+
+
+def _tombstone_reason(fact: Fact, today: str) -> str:
+    if fact.reason:
+        return fact.reason
+    today_date = parse_iso_date(today) if today else None
+    if today_date is not None and is_expired(fact.until, today_date):
+        return f"expired after {fact.until}"
+    if (
+        today_date is not None
+        and fact.when
+        and not is_when_matching(fact.when, today_date)
+    ):
+        return f"not scheduled for {today}"
+    return ""

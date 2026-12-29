@@ -28,6 +28,9 @@ from zrb.llm.contracts.memory.model import (
     injection_reason,
     is_date_shaped,
     normalize_names,
+    normalize_when,
+    until_error,
+    when_error,
 )
 
 
@@ -43,6 +46,9 @@ def write_fact(
     source: str | None,
     evidence: str | None,
     body: str | None,
+    *,
+    when: list[str] | None = None,
+    until: str | None = None,
 ) -> str:
     """Write a fact or a loop, merging it with the one the id already names."""
     if is_date_shaped(fact_id):
@@ -56,6 +62,8 @@ def write_fact(
         claim_error(claim),
         body_error(body, kind or KIND_FACT),
         evidence_error(evidence),
+        when_error(when),
+        until_error(until),
     ):
         if problem:
             return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
@@ -72,6 +80,8 @@ def write_fact(
             source,
             evidence,
             body,
+            when=when,
+            until=until,
         )
     )
 
@@ -88,6 +98,9 @@ def _write_fact_locked(
     source: str | None,
     evidence: str | None,
     body: str | None,
+    *,
+    when: list[str] | None = None,
+    until: str | None = None,
 ) -> str:
     # Read under the lock: two sessions revising one subject must not each read
     # the old claim.
@@ -108,7 +121,12 @@ def _write_fact_locked(
         source,
         evidence,
         body,
+        when=when,
+        until=until,
     )
+    schedule_problem = _schedule_kind_error(fact)
+    if schedule_problem:
+        return schedule_problem
     # Checked on the merge, not on the call: a revision that keeps its stored cues
     # and shortens its claim is judged as the file it will become, and a claim that
     # starts counting without listing its names cannot slip past on a partial
@@ -123,7 +141,7 @@ def _write_fact_locked(
     # with age, so room kept now is still there when it has one. `write_core`
     # still writes the day-free copy: the file records the claim, the block
     # reports its age.
-    core = render.render_widest_core(active)
+    core = render.render_widest_core(active, as_of_day=store.today())
     if occupied and len(core) > CFG.LLM_MEMORY_CORE_MAX_CHARS:
         return _core_overflow_refusal(fact, core)
     path = paths.fact_path(fact.id)
@@ -153,6 +171,9 @@ def _merge_fact(
     source: str | None,
     evidence: str | None,
     body: str | None,
+    *,
+    when: list[str] | None = None,
+    until: str | None = None,
 ) -> Fact:
     """*old* with this call's fields applied; an omitted argument keeps its value.
 
@@ -174,11 +195,26 @@ def _merge_fact(
         cues=_pick_mapped(base.cues, cues, normalize_names),
         closed_set=_pick(base.closed_set, closed_set),
         applies_when=_pick_mapped(base.applies_when, applies_when, str.strip),
+        when=_pick_mapped(base.when, when, normalize_when),
+        until=_pick_mapped(base.until, until, str.strip),
         source=_pick_mapped(base.source, source, str.strip),
         evidence=_resolve_evidence(resolved_kind, base.evidence, evidence),
         updated=base.updated,
         body=_pick(base.body, body),
     )
+
+
+def _schedule_kind_error(fact: Fact) -> str | None:
+    if not fact.when:
+        return None
+    if fact.pin or fact.kind == KIND_LOOP:
+        return (
+            "`when` schedules an unpinned fact or learning into `## Active Today` "
+            "and cannot be combined with `pin=True` or `kind='loop'`. [SYSTEM "
+            "SUGGESTION]: nothing was written — pass `pin=False` with `kind='fact'` "
+            "or `'learning'`, or pass `when=[]` to clear the schedule."
+        )
+    return None
 
 
 def _evidence_kind_error(

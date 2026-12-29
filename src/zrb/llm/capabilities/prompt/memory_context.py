@@ -104,12 +104,13 @@ def render_memory_delta() -> str | None:
         return render_memory_block()
     known, shown, diary = state
     # Retired included: this is the path that has to be able to report a forget.
-    today_entry = store.load_diary(store.today(), include_retired=True)
+    today_day = store.today()
+    today_entry = store.load_diary(today_day, include_retired=True)
     try:
         facts = store.load_facts(include_retired=True)
     except OSError:
         return None
-    plan = delta.plan_delta(facts, known, shown, today_entry, diary)
+    plan = delta.plan_delta(facts, known, shown, today_entry, diary, today=today_day)
     if not plan.text:
         # Today's entry may still have advanced; keep the baseline current so it
         # is not re-emitted on the next turn.

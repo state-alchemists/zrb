@@ -27,9 +27,15 @@ from zrb.llm.contracts.memory.model import (
     WeekNote,
     injection_reason,
 )
+from zrb.llm.contracts.memory.schedule import (
+    is_expired,
+    is_when_matching,
+    parse_iso_date,
+)
 
 ALWAYS_HEADING = "## Always"
 LOOPS_HEADING = "## Open loops"
+ACTIVE_TODAY_HEADING = "## Active Today"
 RECENT_HEADING = "## Recent"
 
 MEMORY_OPEN = "<memory>"
@@ -125,8 +131,8 @@ def core_budget(facts: Sequence[Fact], cap: int, today: str = "") -> CoreBudget:
     *today* is the same day the caller rendered with, because a loop's line
     depends on it and two renders that disagree would miscount every loop.
     """
-    pinned = [fact for fact in facts if _is_pinned_fact(fact)]
-    loops = [fact for fact in facts if _is_open_loop(fact)]
+    pinned = [fact for fact in facts if _is_pinned_fact(fact, today)]
+    loops = [fact for fact in facts if _is_open_loop(fact, today)]
     rendered = render_core(facts, today)
     kept = set(cut_lines(rendered, cap).splitlines())
     return CoreBudget(
@@ -182,11 +188,11 @@ def render_core(facts: Sequence[Fact], today: str = "") -> str:
     cap measures `render_widest_core`, since an age only grows.
     """
     pinned = sorted(
-        (fact for fact in facts if _is_pinned_fact(fact)),
+        (fact for fact in facts if _is_pinned_fact(fact, today)),
         key=lambda fact: fact.id,
     )
     loops = sorted(
-        (fact for fact in facts if _is_open_loop(fact)),
+        (fact for fact in facts if _is_open_loop(fact, today)),
         key=lambda fact: (fact.updated, fact.id),
         reverse=True,
     )
@@ -198,7 +204,7 @@ def render_core(facts: Sequence[Fact], today: str = "") -> str:
     return "\n\n".join(blocks)
 
 
-def render_widest_core(facts: Sequence[Fact]) -> str:
+def render_widest_core(facts: Sequence[Fact], as_of_day: str = "") -> str:
     """The core drawn on its latest day: the widest this store can ever render.
 
     An age marker is drawn from the day of the render rather than stored, so
@@ -211,11 +217,16 @@ def render_widest_core(facts: Sequence[Fact]) -> str:
     its claim is carried. A pinned fact draws no marker, so a store of beliefs
     costs the same either way.
 
+    When *as_of_day* is given, claims already past their ``until`` expiry date on
+    that day are excluded before measuring so expired claims do not block writes,
+    while claims expiring in the future still count against the cap today.
+
     This is a measure, not a view. The ages in it are nobody's today, so what a
     caller writes or injects stays `render_core` — with the real day for the
     block, and with none for `core.md`.
     """
-    return render_core(facts, _WIDEST_AGE_DAY)
+    live = [fact for fact in facts if not _is_expired_on(fact, as_of_day)]
+    return render_core(live, _WIDEST_AGE_DAY)
 
 
 @dataclass(frozen=True)
@@ -236,6 +247,8 @@ class CoreView:
     hidden: tuple[Fact, ...]
     pin_chars: int
     cap: int
+    scheduled_shown: tuple[Fact, ...] = ()
+    scheduled_hidden: tuple[Fact, ...] = ()
 
 
 def render_core_view(
@@ -261,11 +274,11 @@ def render_core_view(
     two.
     """
     pinned = sorted(
-        (fact for fact in facts if _is_pinned_fact(fact)),
+        (fact for fact in facts if _is_pinned_fact(fact, today)),
         key=lambda fact: fact.id,
     )
     loops = sorted(
-        (fact for fact in facts if _is_open_loop(fact)),
+        (fact for fact in facts if _is_open_loop(fact, today)),
         key=lambda fact: (fact.updated, fact.id),
         reverse=True,
     )
@@ -291,6 +304,9 @@ def render_core_view(
     blocks = [pin_text] if pin_text else []
     if lines:
         blocks.append(_section(LOOPS_HEADING, lines))
+    scheduled_shown, scheduled_hidden = _append_scheduled_block(
+        blocks, facts, cap, today
+    )
     return CoreView(
         text="\n\n".join(blocks),
         pins=kept_pins,
@@ -299,6 +315,8 @@ def render_core_view(
         hidden=tuple(hidden),
         pin_chars=len(pin_text),
         cap=cap,
+        scheduled_shown=scheduled_shown,
+        scheduled_hidden=scheduled_hidden,
     )
 
 
@@ -343,6 +361,26 @@ def render_window_note(view: CoreView, listed: int = 6) -> str:
         f"Not in this window: {', '.join(named)}{more} — they return in a later "
         "window, so none is lost."
     )
+
+
+def _append_scheduled_block(
+    blocks: list[str], facts: Sequence[Fact], cap: int, today: str
+) -> tuple[tuple[Fact, ...], tuple[Fact, ...]]:
+    """Append ``## Active Today (<day>)`` inside the remaining *cap*, if any match."""
+    scheduled = sorted(
+        (fact for fact in facts if _is_scheduled_for_day(fact, today)),
+        key=lambda fact: fact.id,
+    )
+    if not scheduled:
+        return (), ()
+    heading = f"{ACTIVE_TODAY_HEADING} ({today})"
+    used = len("\n\n".join(blocks))
+    sep = 2 if blocks else 0
+    room = max(0, cap - used - sep - len(heading) - 1)
+    shown, hidden, lines = _fit_loops(scheduled, room, "")
+    if lines:
+        blocks.append(_section(heading, lines))
+    return tuple(shown), tuple(hidden)
 
 
 def _rotated(facts: Sequence[Fact], offset: int) -> list[Fact]:
@@ -503,7 +541,11 @@ def core_line(fact: Fact, today: str = "") -> str | None:
     seen. *today* must be the day the block was rendered with, or a loop's dated
     line no longer matches the block's and every loop reads as unseen.
     """
-    if _is_pinned_fact(fact) or _is_open_loop(fact):
+    if (
+        _is_pinned_fact(fact, today)
+        or _is_open_loop(fact, today)
+        or _is_scheduled_for_day(fact, today)
+    ):
         return _entry(fact, today)
     return None
 
@@ -620,17 +662,52 @@ def _is_injectable(text: str) -> bool:
     return is_injectable_memory_text(text)
 
 
-def _is_pinned_fact(fact: Fact) -> bool:
+def _is_expired_on(fact: Fact, today: str) -> bool:
+    """Whether *fact* has an ``until`` date strictly before *today*.
+
+    ``_WIDEST_AGE_DAY`` is a synthetic future date used only to measure maximum
+    open-loop age markers and never triggers ``until`` expiry.
+    """
+    if not today or today == _WIDEST_AGE_DAY or not fact.until:
+        return False
+    today_date = parse_iso_date(today)
+    return today_date is not None and is_expired(fact.until, today_date)
+
+
+def _is_scheduled_for_day(fact: Fact, today: str) -> bool:
+    """Whether an unpinned fact/learning with ``when`` matches *today*."""
+    if (
+        not today
+        or today == _WIDEST_AGE_DAY
+        or not fact.is_active
+        or fact.pin
+        or fact.kind not in (KIND_FACT, KIND_LEARNING)
+        or not fact.when
+        or _is_expired_on(fact, today)
+        or not _is_injectable(fact.claim)
+    ):
+        return False
+    today_date = parse_iso_date(today)
+    return today_date is not None and is_when_matching(fact.when, today_date)
+
+
+def _is_pinned_fact(fact: Fact, today: str = "") -> bool:
     return (
         fact.is_active
         and fact.kind in (KIND_FACT, KIND_LEARNING)
         and fact.pin
+        and not _is_expired_on(fact, today)
         and _is_injectable(fact.claim)
     )
 
 
-def _is_open_loop(fact: Fact) -> bool:
-    return fact.is_active and fact.kind == KIND_LOOP and _is_injectable(fact.claim)
+def _is_open_loop(fact: Fact, today: str = "") -> bool:
+    return (
+        fact.is_active
+        and fact.kind == KIND_LOOP
+        and not _is_expired_on(fact, today)
+        and _is_injectable(fact.claim)
+    )
 
 
 def _entry(fact: Fact, today: str = "") -> str:
