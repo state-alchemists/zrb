@@ -224,7 +224,7 @@ class Diary:
 
     def handover_for_scope(self, active_scope: str) -> tuple[str, str]:
         """Return ``(matched_scope, text)`` for *active_scope*, most-specific first."""
-        for ancestor in scope_ancestors(active_scope):
+        for ancestor in reversed(scope_ancestors(active_scope)):
             text = self.handovers.get(ancestor, "").strip()
             if text:
                 return ancestor, text

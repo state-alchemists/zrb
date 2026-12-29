@@ -85,14 +85,24 @@ def test_two_tier_projection_and_scoped_handovers(scope_store, monkeypatch):
     store.save_fact(
         Fact(id="other-rule", claim="Other secret.", pin=True, scope="other/repo")
     )
-    store.save_diary(
-        Diary(
-            id="2026-12-28",
-            claim="Worked across repos.",
-            handover="Global handover.",
-            handovers={"bsim/umg": "Finish UMG migration.", "other/repo": "Other."},
-        )
+    diary = Diary(
+        id="2026-12-28",
+        claim="Worked across repos.",
+        handover="Global handover.",
+        handovers={
+            "*": "Global scoped handover.",
+            "bsim": "Org BSIM handover.",
+            "bsim/umg": "Finish UMG migration.",
+            "other/repo": "Other.",
+        },
     )
+    assert diary.handover_for_scope("bsim/umg") == ("bsim/umg", "Finish UMG migration.")
+    assert diary.handover_for_scope("bsim/other") == ("bsim", "Org BSIM handover.")
+    assert diary.handover_for_scope("unrelated/repo") == (
+        "*",
+        "Global scoped handover.",
+    )
+    store.save_diary(diary)
     with store.as_of("2026-12-28"):
         block = render_memory_block() or ""
 
