@@ -24,7 +24,9 @@ from zrb.llm.contracts.memory.model import (
     KIND_LOOP,
     Diary,
     Fact,
+    MonthNote,
     WeekNote,
+    YearNote,
     injection_reason,
 )
 
@@ -94,7 +96,7 @@ def render_store_note(root: str) -> str:
     if injection_reason(path) is not None:
         return STORE_WITHHELD
     return (
-        "The store root — what a `facts/`, `diary/` or `log/` path is relative "
+        "The store root — what a `facts/`, `journal/` or `log/` path is relative "
         f"to — is the next line, verbatim:\n{path}"
     )
 
@@ -385,30 +387,20 @@ def render_recent(
     *,
     previous_entry: Diary | None = None,
     week_note: WeekNote | None = None,
+    month_note: MonthNote | None = None,
+    year_note: YearNote | None = None,
 ) -> str:
-    """`## Recent`: the week, the handover, today, the last day, then the log.
+    """`## Recent`: year/month/week, handover, today, last day, then the log.
 
     The order is also the eviction order. A cap cuts the tail, and the tail has
     to be the least useful line, so the log runs newest first: dropping the
     oldest line of a capped block loses a memory nobody would have read.
-
-    *previous_entry* is the newest authored day before today — yesterday, when
-    yesterday was written. Without it a session opened after midnight knows
-    where things stand and nothing about what the last day was, because today's
-    claim stays empty until the day is written. It carries its own date rather
-    than the word "yesterday", which a quiet day would make a lie.
-
-    *week_note* is the widest statement in the block and the one nothing else
-    renders, so it leads: a month of day claims cannot ride here, and one line
-    saying what the week was is what replaces them.
-
-    A handover and a claim from the same day are both kept: state of play and
-    what the day was are different sentences, and the second is the one that
-    goes missing when a session outlives a night.
     """
     today_id = today_entry.id if today_entry is not None else ""
     handover_id = handover.id if handover is not None else ""
     dated = [
+        year_note_line(year_note),
+        month_note_line(month_note),
         week_note_line(week_note),
         _handover_line(handover, today_entry),
         _today_line(today_entry),
@@ -426,15 +418,24 @@ def render_recent(
 
 
 def week_note_line(note: WeekNote | None) -> str:
-    """The week's frame as one line, or ``""`` when there is no note.
-
-    It ends with the file that holds it, like a fact line: the block promises
-    every line names the file to read, and the week note keeps a body no one has
-    written yet — the path is what makes the promise true today.
-    """
+    """The week's frame as one line, or ``""`` when there is no note."""
     if note is None or not _is_injectable(note.claim):
         return ""
-    return f"- Week ({note.id}): {_one_line(note.claim)} [week/{note.id}.md]"
+    return f"- Week ({note.id}): {_one_line(note.claim)} [journal/weeks/{note.id}.md]"
+
+
+def month_note_line(note: MonthNote | None) -> str:
+    """The month's frame as one line, or ``""`` when there is no note."""
+    if note is None or not _is_injectable(note.claim):
+        return ""
+    return f"- Month ({note.id}): {_one_line(note.claim)} [journal/months/{note.id}.md]"
+
+
+def year_note_line(note: YearNote | None) -> str:
+    """The year's frame as one line, or ``""`` when there is no note."""
+    if note is None or not _is_injectable(note.claim):
+        return ""
+    return f"- Year ({note.id}): {_one_line(note.claim)} [journal/years/{note.id}.md]"
 
 
 def compose_memory(
@@ -612,8 +613,8 @@ def _diary_reference(entry: Diary) -> str:
     """
     size = len(entry.body.strip())
     if size == 0:
-        return f" [diary/{entry.id}.md]"
-    return f" [diary/{entry.id}.md, body {size} chars]"
+        return f" [journal/days/{entry.id}.md]"
+    return f" [journal/days/{entry.id}.md, body {size} chars]"
 
 
 def _is_injectable(text: str) -> bool:

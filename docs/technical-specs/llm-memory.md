@@ -56,31 +56,37 @@ ${LLM_MEMORY_DIR}                 default: ${LLM_NOTES_DIR}/memory-v1 — ~/.zrb
 │   └── 2026-11-03.md             append-only, one file per day
 ├── .lock                         serialises write transactions (gitignored)
 ├── journal/
-│   └── sessions/<hash16>.md      a session receipt: one section per turn (committed)
+│   ├── days/2026-11-03.md        permanent daily narrative and handover
+│   ├── weeks/2026-W45.md         lazy weekly rollup
+│   ├── months/2026-11.md         lazy monthly rollup
+│   ├── years/2026.md             lazy yearly rollup
+│   └── sessions/<hash16>.md      per-conversation receipt (gitignored, retention-pruned)
 ├── .state/                       this machine's bookkeeping (gitignored)
 └── .git/                         one commit per write
 ```
 
-Five kinds of file and a lock. There are no category directories, no per-category indexes, and no backlink files — Obsidian computes backlinks from `[[links]]` itself.
-
-Each kind has one cadence, and that is why the count stays at five:
+The default store lives at `~/.zrb/llm-notes/memory-v2/`, leaving `memory-v1/` untouched beside it for older installs and instant rollback. First use (or `zrb memory migrate`) copies `memory-v1/` losslessly into `memory-v2/` and records `.version-v2` only when every v1 file was read cleanly.
 
 | File | Answers | Written | Rewritten? |
 |---|---|---|---|
 | `log/` | *what happened*, with clock times | many appends a day, one file per day | never |
 | `journal/sessions/` | *the shape of one conversation*, distilled per turn (day, span, last ask, last reply, tools run — no tool args or results) | once per completed turn, status updated on review | appended per turn, consolidated when reviewed, pruned after retention |
-| `diary/` | *what the day was*, in the first person | once a day, revised as it goes | merged, never truncated |
-| `week/` | *what the week was*, in one sentence | once a week, from that week's days | never |
+| `journal/days/` | *what the day was*, in the first person | once a day, revised as it goes | merged, never truncated; retained permanently |
+| `journal/weeks/` | *what the week was*, in one sentence | once a week, from that week's days | never |
+| `journal/months/` | *what the month was*, in one sentence | once a month, from that month's weeks/days | never |
+| `journal/years/` | *what the year was*, in one sentence | once a year, from that year's months | never |
 | `facts/` | what is true, undated | occasionally | replaced by subject |
 | `core.md` | what must never be forgotten | generated on a pin or loop change | regenerated |
 
-Events → days → weeks → beliefs → essentials: minutes, hours, a week, indefinite, always.
+Events → days → weeks → months → years → beliefs → essentials.
 
 | Path | Read by | Written by |
 |---|---|---|
 | `facts/*.md` | renderer, search, reviewer, human | `remember` / `forget` |
-| `diary/*.md` | recent block, search, human | `remember` / `forget` |
-| `week/*.md` | recent block, human | the `memory-week` hook, human |
+| `journal/days/*.md` | recent block, search, human | `remember` / `forget` |
+| `journal/weeks/*.md` | recent block, human | the `memory-week` hook, human |
+| `journal/months/*.md` | recent block, human | the `memory-week` hook, human |
+| `journal/years/*.md` | recent block, human | the `memory-week` hook, human |
 | `log/*.md` | recent block, search, human | the log hooks (append), human |
 | `journal/sessions/*.md` | reviewer, human | review queue (`memory_review_queue.py`) |
 | `core.md` | injection, human dashboard | renderer only |

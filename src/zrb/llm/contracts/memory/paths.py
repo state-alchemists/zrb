@@ -23,6 +23,7 @@ import hashlib
 import os
 
 from zrb.config.config import CFG
+from zrb.util.file_lock import FileLockTimeout
 from zrb.util.owner_only import makedirs_owner_only, tighten_once, write_text_owner_only
 
 CORE_FILE = "core.md"
@@ -31,16 +32,22 @@ DIARY_DIR = "diary"
 WEEK_DIR = "week"
 LOG_DIR = "log"
 JOURNAL_DIR = "journal"
+DAYS_DIR = "days"
+WEEKS_DIR = "weeks"
+MONTHS_DIR = "months"
+YEARS_DIR = "years"
 SESSIONS_DIR = "sessions"
 LOCK_FILE = ".lock"
 GITIGNORE_FILE = ".gitignore"
 STATE_DIR = ".state"
 NOTES_VERSION_FILE = ".version"
+NOTES_V2_VERSION_FILE = ".version-v2"
 
 # What a converted notes directory says. A marker is evidence that somebody has
 # already read these notes, so it is written only after a conversion finished; a
 # value this build does not know is left alone rather than converted again.
 NOTES_VERSION = "1"
+NOTES_V2_VERSION = "2"
 
 # What git must never track: the lock is a descriptor, the state directory is
 # this machine's bookkeeping, and session receipts are short-lived conversation
@@ -65,6 +72,42 @@ def notes_dir() -> str:
 
 def notes_version_path() -> str:
     return os.path.join(notes_dir(), NOTES_VERSION_FILE)
+
+
+def v1_memory_dir() -> str:
+    """The previous ``memory-v1`` store inside ``notes_dir()``."""
+    return os.path.join(notes_dir(), "memory-v1")
+
+
+def notes_v2_version_path() -> str:
+    return os.path.join(notes_dir(), NOTES_V2_VERSION_FILE)
+
+
+def is_v2_converted() -> bool:
+    """Whether the ``memory-v1 -> memory-v2`` migration completed."""
+    try:
+        with open(notes_v2_version_path(), encoding="utf-8") as f:
+            return bool(f.read().strip())
+    except (OSError, UnicodeError):
+        return False
+
+
+def should_convert_v2() -> bool:
+    """Whether first use should migrate ``memory-v1`` into ``memory-v2``."""
+    if is_v2_converted() or not is_store_within_notes():
+        return False
+    if os.path.abspath(memory_dir()) == os.path.abspath(v1_memory_dir()):
+        return False
+    return os.path.isdir(v1_memory_dir())
+
+
+def mark_v2_converted() -> None:
+    """Record that ``memory-v1 -> memory-v2`` completed without touching ``.version``."""
+    try:
+        makedirs_owner_only(notes_dir())
+        write_text_owner_only(notes_v2_version_path(), NOTES_V2_VERSION + "\n")
+    except OSError:
+        pass
 
 
 def is_converted() -> bool:
@@ -130,11 +173,23 @@ def facts_dir() -> str:
 
 
 def diary_dir() -> str:
-    return os.path.join(memory_dir(), DIARY_DIR)
+    """Permanent daily journal directory: ``journal/days/``."""
+    return os.path.join(journal_dir(), DAYS_DIR)
 
 
 def week_dir() -> str:
-    return os.path.join(memory_dir(), WEEK_DIR)
+    """Weekly rollup directory: ``journal/weeks/``."""
+    return os.path.join(journal_dir(), WEEKS_DIR)
+
+
+def month_dir() -> str:
+    """Monthly rollup directory: ``journal/months/``."""
+    return os.path.join(journal_dir(), MONTHS_DIR)
+
+
+def year_dir() -> str:
+    """Yearly rollup directory: ``journal/years/``."""
+    return os.path.join(journal_dir(), YEARS_DIR)
 
 
 def log_dir() -> str:
@@ -153,12 +208,28 @@ def fact_path(fact_id: str) -> str:
 
 
 def diary_path(day: str) -> str:
+    """``journal/days/<YYYY-MM-DD>.md``."""
     return os.path.join(diary_dir(), f"{_checked_name(day)}.md")
 
 
 def week_path(week: str) -> str:
-    """``week/<YYYY-Www>.md``."""
+    """``journal/weeks/<YYYY-Www>.md``."""
     return os.path.join(week_dir(), f"{_checked_name(week)}.md")
+
+
+def month_path(month: str) -> str:
+    """``journal/months/<YYYY-MM>.md``."""
+    return os.path.join(month_dir(), f"{_checked_name(month)}.md")
+
+
+def year_path(year: str) -> str:
+    """``journal/years/<YYYY>.md``."""
+    return os.path.join(year_dir(), f"{_checked_name(year)}.md")
+
+
+def session_path(session_id: str) -> str:
+    """``journal/sessions/<session_id>.md``."""
+    return os.path.join(sessions_dir(), f"{_checked_name(session_id)}.md")
 
 
 def log_path(day: str) -> str:
@@ -219,7 +290,16 @@ def ensure_store() -> str:
     empty, not broken.
     """
     root = memory_dir()
-    for path in (root, facts_dir(), diary_dir(), week_dir(), log_dir(), sessions_dir()):
+    for path in (
+        root,
+        facts_dir(),
+        diary_dir(),
+        week_dir(),
+        month_dir(),
+        year_dir(),
+        log_dir(),
+        sessions_dir(),
+    ):
         makedirs_owner_only(path)
     _write_gitignore(root)
     tighten_once(root)
@@ -259,7 +339,16 @@ def _checked_name(name: str) -> str:
 
 
 def _convert_once() -> None:
-    """Bring an unconverted notes directory across, at most once."""
+    """Migrate ``memory-v1`` (preferred) or unconverted legacy notes at most once."""
+    if should_convert_v2():
+        # Deferred: the migration reads the store, and the store reads this module.
+        from zrb.llm.contracts.memory import migrate_v2
+
+        try:
+            migrate_v2.convert_v1_if_needed()
+        except (OSError, FileLockTimeout):
+            pass
+        return
     if not should_convert():
         return
     # Deferred: the migration reads the store, and the store reads this module.
@@ -267,7 +356,7 @@ def _convert_once() -> None:
 
     try:
         migrate.convert_if_needed()
-    except OSError:
+    except (OSError, FileLockTimeout):
         # A store that cannot be written is reported by the write that fails; a
         # first turn should not die because the conversion could not run.
         pass

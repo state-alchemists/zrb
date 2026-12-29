@@ -38,7 +38,9 @@ from zrb.llm.contracts.memory.validation import (  # noqa: F401 -- re-exported
     KIND_FACT,
     KIND_LEARNING,
     KIND_LOOP,
+    KIND_MONTH,
     KIND_WEEK,
+    KIND_YEAR,
     KINDS,
     LINE_BREAKS,
     MAX_CLAIM_CHARS,
@@ -70,12 +72,14 @@ from zrb.llm.contracts.memory.validation import (  # noqa: F401 -- re-exported
     injection_reason,
     is_date_shaped,
     iso_week,
+    month_error,
     normalize_names,
     reason_error,
     rewrite_not_compacted,
     rewrite_starts_later,
     week_error,
     week_span,
+    year_error,
 )
 
 # Field order in the file is fixed: a diff stays readable when a claim is revised.
@@ -295,6 +299,92 @@ class WeekNote:
             return None
         return cls(
             id=week,
+            claim=claim,
+            status=front.get("status", STATUS_ACTIVE).strip() or STATUS_ACTIVE,
+            source=front.get("source", "").strip(),
+            updated=front.get("updated", "").strip(),
+        )
+
+
+@dataclass
+class MonthNote:
+    """One calendar month (``YYYY-MM``) rolled up from its weeks or days."""
+
+    id: str
+    claim: str
+    status: str = STATUS_ACTIVE
+    source: str = ""
+    updated: str = ""
+
+    kind: str = field(default=KIND_MONTH, init=False)
+
+    @property
+    def is_active(self) -> bool:
+        return self.status == STATUS_ACTIVE
+
+    def to_markdown(self) -> str:
+        values = {
+            "id": self.id,
+            "kind": KIND_MONTH,
+            "claim": self.claim,
+            "status": self.status,
+            "source": self.source,
+            "updated": self.updated,
+        }
+        return _document(_WEEK_FIELDS, values, "")
+
+    @classmethod
+    def from_markdown(cls, text: str) -> "MonthNote | None":
+        front, _ = split_document(text)
+        month = front.get("id", "").strip()
+        claim = front.get("claim", "").strip()
+        if not month or not claim:
+            return None
+        return cls(
+            id=month,
+            claim=claim,
+            status=front.get("status", STATUS_ACTIVE).strip() or STATUS_ACTIVE,
+            source=front.get("source", "").strip(),
+            updated=front.get("updated", "").strip(),
+        )
+
+
+@dataclass
+class YearNote:
+    """One calendar year (``YYYY``) rolled up from its months."""
+
+    id: str
+    claim: str
+    status: str = STATUS_ACTIVE
+    source: str = ""
+    updated: str = ""
+
+    kind: str = field(default=KIND_YEAR, init=False)
+
+    @property
+    def is_active(self) -> bool:
+        return self.status == STATUS_ACTIVE
+
+    def to_markdown(self) -> str:
+        values = {
+            "id": self.id,
+            "kind": KIND_YEAR,
+            "claim": self.claim,
+            "status": self.status,
+            "source": self.source,
+            "updated": self.updated,
+        }
+        return _document(_WEEK_FIELDS, values, "")
+
+    @classmethod
+    def from_markdown(cls, text: str) -> "YearNote | None":
+        front, _ = split_document(text)
+        year = front.get("id", "").strip()
+        claim = front.get("claim", "").strip()
+        if not year or not claim:
+            return None
+        return cls(
+            id=year,
             claim=claim,
             status=front.get("status", STATUS_ACTIVE).strip() or STATUS_ACTIVE,
             source=front.get("source", "").strip(),
