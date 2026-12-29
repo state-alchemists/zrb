@@ -176,10 +176,6 @@ async def test_live_context_and_flush_pending_honor_turn_and_receipt_cwd(
         render_live_context_async,
     )
     from zrb.llm.contracts.memory.model import Fact
-    from zrb.llm.contracts.shared.ambient_state import (
-        get_current_working_dir,
-        set_current_working_dir,
-    )
 
     _app_dir, repo_a, repo_b = isolated_workspace
     store.save_fact(
@@ -192,7 +188,6 @@ async def test_live_context_and_flush_pending_honor_turn_and_receipt_cwd(
     # Even with a stale deleted active_worktree and process cwd = /app,
     # render_live_context(_async) with cwd=repo_a injects work/acme only.
     prev_wt = get_active_worktree()
-    prev_cwd = get_current_working_dir()
     set_active_worktree(str(tmp_path / "deleted-worktree"))
     ctx_obj = SimpleNamespace(
         input=SimpleNamespace(session="sess-live", interactive=True)
@@ -209,7 +204,6 @@ async def test_live_context_and_flush_pending_honor_turn_and_receipt_cwd(
         assert "Other secret." not in rendered_async
     finally:
         set_active_worktree(prev_wt)
-        set_current_working_dir(prev_cwd)
 
     # Queuing a turn in repo_a (batch_turns=3 so it waits) and flushing later
     # from repo_b must still review under the receipt's recorded repo_a cwd.

@@ -34,9 +34,9 @@ from zrb.llm.capabilities.prompt.memory_context import (
 from zrb.llm.contracts.shared.ambient_state import (
     get_active_worktree,
     get_input_provenance,
+    in_working_dir,
     set_active_worktree,
     set_current_tool_session,
-    set_current_working_dir,
     set_interactive_mode,
 )
 
@@ -85,13 +85,15 @@ def render_live_context(
     carries only what changed since. *model* is accepted but unused. Async callers
     should use ``render_live_context_async``.
     """
-    session_name, interactive_bool, _turn_cwd = _wire_ambient_state(ctx, cwd=cwd)
-    git_lines, todos_data = _collect_git_info(_todo_manager(), session_name)
+    session_name, interactive_bool, turn_cwd = _wire_ambient_state(ctx, cwd=cwd)
+    with in_working_dir(turn_cwd):
+        git_lines, todos_data = _collect_git_info(_todo_manager(), session_name)
+        memory_lines = _memory_parts(inject_memory)
     return _render_parts(
         git_lines,
         todos_data,
         interactive_bool,
-        _memory_parts(inject_memory),
+        memory_lines,
         previous_live_context,
     )
 
@@ -109,13 +111,14 @@ async def render_live_context_async(
     ContextVar wiring stays on the event loop so its writes land in the
     caller's context.
     """
-    session_name, interactive_bool, _turn_cwd = _wire_ambient_state(ctx, cwd=cwd)
+    session_name, interactive_bool, turn_cwd = _wire_ambient_state(ctx, cwd=cwd)
     # The memory block reads every note in the store, so it is fetched off the
     # loop beside git and the todos; it only reads ContextVars, never sets them.
-    (git_lines, todos_data), memory_lines = await asyncio.gather(
-        asyncio.to_thread(_collect_git_info, _todo_manager(), session_name),
-        asyncio.to_thread(_memory_parts, inject_memory),
-    )
+    with in_working_dir(turn_cwd):
+        (git_lines, todos_data), memory_lines = await asyncio.gather(
+            asyncio.to_thread(_collect_git_info, _todo_manager(), session_name),
+            asyncio.to_thread(_memory_parts, inject_memory),
+        )
     return _render_parts(
         git_lines,
         todos_data,
@@ -175,8 +178,6 @@ def _wire_ambient_state(
         set_active_worktree("")
 
     turn_cwd = _resolve_turn_cwd(ctx, cwd)
-    if turn_cwd:
-        set_current_working_dir(turn_cwd)
 
     try:
         session_name = str(ctx.input.session) if hasattr(ctx, "input") else ""

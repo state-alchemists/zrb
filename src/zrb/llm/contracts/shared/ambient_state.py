@@ -121,11 +121,6 @@ def get_current_working_dir() -> str:
     return current_working_dir.get()
 
 
-def set_current_working_dir(path: str) -> None:
-    """Set or clear (pass "") the ambient session working directory."""
-    current_working_dir.set(path)
-
-
 @contextmanager
 def in_working_dir(cwd: str | None) -> Iterator[None]:
     """Bind *cwd* as the ambient working directory for this block."""
