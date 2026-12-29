@@ -32,7 +32,6 @@ FENCE = "---"
 
 from zrb.llm.contracts.memory.scope import (  # noqa: F401 -- re-exported
     GLOBAL_SCOPE,
-    common_scope,
     extract_log_line_scope,
     is_scope_inherited,
     normalize_scope,

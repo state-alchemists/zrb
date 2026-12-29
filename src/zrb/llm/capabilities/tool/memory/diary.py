@@ -20,7 +20,6 @@ from zrb.llm.contracts.memory.model import (
     body_limit,
     body_overflow,
     claim_error,
-    common_scope,
     compact_at,
     date_error,
     digest_body,
@@ -72,6 +71,9 @@ def _write_diary_locked(
     scope: str | None = None,
 ) -> str:
     old = store.load_diary(day)
+    scope_refusal = _diary_scope_refusal(old, claim, body, handover, scope)
+    if scope_refusal:
+        return scope_refusal
     claim = _resolve_claim(claim, old)
     refused = _entry_refusal(day, old, claim, body, append, expected_digest)
     if refused:
@@ -322,6 +324,36 @@ def _append_paragraph(previous: str, paragraph: str) -> str:
     return f"{previous.rstrip()}\n\n{paragraph.strip()}"
 
 
+def _diary_scope_refusal(
+    old: Diary | None,
+    claim: str | None,
+    body: str | None,
+    handover: str | None,
+    scope: str | None,
+) -> str | None:
+    """Refuse rewriting a diary's claim/body from an incompatible scope.
+
+    Handover-only updates (`claim is None and body is None and handover is not None`)
+    stay allowed because `handovers` is keyed per scope and leaves the day's own
+    `scope`, `claim` and `body` untouched.
+    """
+    if old is None or scope is None:
+        return None
+    if claim is None and body is None and handover is not None:
+        return None
+    wanted = normalize_scope(scope)
+    existing = normalize_scope(old.scope)
+    if wanted == existing:
+        return None
+    return (
+        f"Diary `{old.id}` is already scoped to `{existing}` and cannot be "
+        f"rewritten or widened from scope `{wanted}`. [SYSTEM SUGGESTION]: "
+        "nothing was written — omit `claim` and `body` to record a scoped "
+        "`handover` for this project, or record project-specific details as a "
+        "scoped fact."
+    )
+
+
 def _create_diary_entry(
     old: Diary | None,
     day: str,
@@ -347,11 +379,10 @@ def _create_diary_entry(
             handovers[normalized] = handover.strip()
         else:
             handovers.pop(normalized, None)
-    if scope is not None:
-        resolved = normalize_scope(scope)
-        entry_scope = resolved if old is None else common_scope(old.scope, resolved)
+    if old is None:
+        entry_scope = normalize_scope(scope) if scope is not None else GLOBAL_SCOPE
     else:
-        entry_scope = old.scope if old is not None else GLOBAL_SCOPE
+        entry_scope = old.scope
     return Diary(
         id=day,
         claim=claim,

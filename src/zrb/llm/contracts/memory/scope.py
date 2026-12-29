@@ -74,22 +74,6 @@ def is_scope_inherited(entry_scope: str, active_scope: str) -> bool:
     return normalize_scope(entry_scope) in scope_ancestors(active_scope)
 
 
-def common_scope(first: str, second: str) -> str:
-    """Longest common ancestor scope shared by *first* and *second*."""
-    a = normalize_scope(first)
-    b = normalize_scope(second)
-    if a == b:
-        return a
-    if a == GLOBAL_SCOPE or b == GLOBAL_SCOPE:
-        return GLOBAL_SCOPE
-    shared: list[str] = []
-    for seg_a, seg_b in zip(a.split("/"), b.split("/")):
-        if seg_a != seg_b:
-            break
-        shared.append(seg_a)
-    return "/".join(shared) if shared else GLOBAL_SCOPE
-
-
 _LOG_SCOPE_TAG_RE = re.compile(r"\(([^()]*)\)\s*$")
 
 

@@ -319,6 +319,33 @@ def test_diary_log_search_and_usage_snapshot_isolate_scopes(scope_store, monkeyp
         )
         assert render_memory_delta() is None
 
+        # Attempting to rewrite the other/repo diary from bsim/umg is refused (never widened to '*').
+        refused = remember(
+            "2026-12-28",
+            "BSIM day claim.",
+            kind="diary",
+            body="BSIM details.",
+            body_mode="a",
+            scope="bsim/umg",
+        )
+        assert "nothing was written" in refused.lower()
+        unchanged = store.load_diary("2026-12-28")
+        assert unchanged is not None and unchanged.scope == "other/repo"
+
+        # A handover-only update for bsim/umg still succeeds without widening the diary's scope.
+        assert "Remembered" in remember(
+            "2026-12-28",
+            kind="diary",
+            handover="Continue UMG rollout.",
+            scope="bsim/umg",
+        )
+        updated = store.load_diary("2026-12-28")
+        assert updated is not None and updated.scope == "other/repo"
+        assert updated.handover_for_scope("bsim/umg") == (
+            "bsim/umg",
+            "Continue UMG rollout.",
+        )
+
     # `/usage` snapshot counts only inherited facts and diary days for the active scope.
     snapshot = read_snapshot()
     assert snapshot.pinned == 1
