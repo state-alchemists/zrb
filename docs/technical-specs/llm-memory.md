@@ -472,7 +472,7 @@ special-dirs — Two directories are special. (exact set [2]: alpha, beta — ot
 | Parallel calls | one lock over the read, the match and the record | two calls touching one name must not both say the claim, and neither may write back a list missing the other's record |
 | Off | `LLM_MEMORY_ENABLED` | the same switch as every other memory layer |
 
-Why not `PreToolUse`. The decision a `PreToolUse` hook returns carries deny, ask and an argument rewrite; `fire_pre_tool_use` reads those three and nothing else, and the call it guards is already in flight, so context added there reaches no reader. Appending it to the result is the same moment seen from the reader's side: the claim arrives with the evidence it is about.
+Why `PostToolUse` for general cues and a one-time `PreToolUse` soft-gate for `closed_set` rules. `PreToolUse` carries deny, ask and an argument rewrite (`fire_pre_tool_use` does not inject passive context into an allowed call), so general cues append to `PostToolUse` results. When a mutating tool (`Edit`, `Write`, `RM`, `MV`, `Shell`, etc.) is about to touch an unshown `closed_set` cue and `LLM_MEMORY_TOOL_GUARD_ENABLED` is on, `memory-cue-guard` pauses the call once via `permissionDecision: "deny"` with the rule in `permissionDecisionReason`, records the id in `shown`, and lets the model's immediate retry proceed without pausing again.
 
 ---
 

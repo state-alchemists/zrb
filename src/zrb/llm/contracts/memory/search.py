@@ -220,14 +220,19 @@ def format_hits(query: str, hits: list[Hit]) -> str:
 
 
 def cue_hits(
-    text: str, skip: Collection[str] = (), limit: int | None = None
+    text: str,
+    skip: Collection[str] = (),
+    limit: int | None = None,
+    *,
+    closed_set_only: bool = False,
 ) -> list[Hit]:
     """Active facts whose stored name appears in *text* as a whole name.
 
     Uses the inverted cue index to shortlist candidate facts before confirming
     each stored cue as a whole name (punctuation included), so tool-call lookup
     stays fast on large stores while keeping `staging-ssh` distinct from
-    `staging-ssh-port` and `café` distinct from `caféteria`.
+    `staging-ssh-port` and `café` distinct from `caféteria`. When
+    *closed_set_only* is True, only exhaustive (`closed_set`) facts match.
     """
     haystack = text.lower()
     if not haystack.strip():
@@ -238,7 +243,11 @@ def cue_hits(
     today_date = parse_iso_date(store.today())
     for doc in candidates:
         fact = doc.fact
-        if fact.id in skip or _is_fact_expired(fact, today_date):
+        if (
+            fact.id in skip
+            or (closed_set_only and not fact.closed_set)
+            or _is_fact_expired(fact, today_date)
+        ):
             continue
         shared = sum(1 for cue in fact.cues if _is_cue_in(cue, haystack))
         if shared:

@@ -370,7 +370,7 @@ class TestHookManagerFormats:
         results = await manager.execute_hooks(
             HookEvent.PRE_TOOL_USE, {"tool_name": "bash"}, tool_name="bash"
         )
-        assert any("pre" in r.message for r in results)
+        assert any(r.message and "pre" in r.message for r in results)
 
     @pytest.mark.asyncio
     async def test_load_python_hook(self, manager, tmp_path):
