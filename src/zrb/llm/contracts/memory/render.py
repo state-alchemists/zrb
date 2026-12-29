@@ -398,17 +398,53 @@ def render_scoped_core_view(
     """Two-tier dynamic projection for ``(*, active_scope)`` plus ``## Active Today``."""
     scope = normalize_scope(active_scope)
     today_date = parse_iso_date(today) if today else None
-    live = _filter_unexpired(facts, today_date)
+    live = _filter_for_day(facts, today_date, respect_when=True)
+    view = _project_scoped_tiers(
+        live,
+        cap,
+        today,
+        scope,
+        global_offset=global_offset,
+        project_offset=project_offset,
+    )
+    return _append_active_today(view, live, scope, today, today_date)
+
+
+def render_widest_scoped_core_view(
+    facts: Sequence[Fact],
+    cap: int,
+    active_scope: str = GLOBAL_SCOPE,
+    today: str = "",
+) -> CoreView:
+    """Two-tier projection drawn at ``_WIDEST_AGE_DAY`` for write-time cap checks.
+
+    Drops already-expired entries as of *today* but keeps scheduled (`when`)
+    pins and loops so a scheduled entry is still verified to fit its tier on
+    the days it activates.
+    """
+    scope = normalize_scope(active_scope)
+    today_date = parse_iso_date(today) if today else None
+    live = _filter_for_day(facts, today_date, respect_when=False)
+    return _project_scoped_tiers(live, cap, _WIDEST_AGE_DAY, scope)
+
+
+def _project_scoped_tiers(
+    live: Sequence[Fact],
+    cap: int,
+    today: str,
+    scope: str,
+    *,
+    global_offset: int = 0,
+    project_offset: int = 0,
+) -> CoreView:
     global_facts = [
         fact for fact in live if normalize_scope(fact.scope) == GLOBAL_SCOPE
     ]
     if scope == GLOBAL_SCOPE:
-        base_view = render_core_view(global_facts, cap, today, global_offset)
-        return _append_active_today(base_view, live, scope, today, today_date)
-
+        return render_core_view(global_facts, cap, today, global_offset)
     ancestors = set(scope_ancestors(scope)) - {GLOBAL_SCOPE}
     project_facts = [fact for fact in live if normalize_scope(fact.scope) in ancestors]
-    view = _project_two_tiers(
+    return _project_two_tiers(
         global_facts,
         project_facts,
         cap,
@@ -417,13 +453,21 @@ def render_scoped_core_view(
         global_offset,
         project_offset,
     )
-    return _append_active_today(view, live, scope, today, today_date)
 
 
-def _filter_unexpired(facts: Sequence[Fact], today_date: date | None) -> list[Fact]:
+def _filter_for_day(
+    facts: Sequence[Fact], today_date: date | None, *, respect_when: bool
+) -> list[Fact]:
     if today_date is None:
         return list(facts)
-    return [fact for fact in facts if not is_expired(fact.until, today_date)]
+    kept: list[Fact] = []
+    for fact in facts:
+        if is_expired(fact.until, today_date):
+            continue
+        if respect_when and fact.when and not is_when_matching(fact.when, today_date):
+            continue
+        kept.append(fact)
+    return kept
 
 
 def _has_core_entries(facts: Sequence[Fact]) -> bool:

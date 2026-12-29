@@ -496,3 +496,65 @@ def test_remember_core_cap_excludes_unrelated_scopes(tmp_path, monkeypatch):
     )
     assert "Remembered umg-pin" in result
     assert store.load_fact("umg-pin") is not None
+
+
+def test_scheduled_pinned_fact_and_loop_only_render_on_matching_days():
+    """Pinned facts and open loops carrying `when` are omitted on non-matching days."""
+    facts = [
+        Fact(
+            id="mon-pin",
+            claim="Monday release freeze applies.",
+            pin=True,
+            when=("mon",),
+        ),
+        Fact(
+            id="mon-loop",
+            claim="Review Monday deploy checklist.",
+            kind="loop",
+            when=("mon",),
+        ),
+    ]
+
+    monday = render.render_scoped_core_view(
+        facts, cap=2000, today="2026-12-28", active_scope="*"
+    )
+    assert "mon-pin" in monday.text
+    assert "mon-loop" in monday.text
+    assert "## Active Today" not in monday.text
+
+    tuesday = render.render_scoped_core_view(
+        facts, cap=2000, today="2026-12-29", active_scope="*"
+    )
+    assert "mon-pin" not in tuesday.text
+    assert "mon-loop" not in tuesday.text
+
+
+def test_remember_refuses_project_pin_that_overflows_two_tier_half_cap(
+    tmp_path, monkeypatch
+):
+    """A project pin that fits flatly but overflows its two-tier cap is refused."""
+    from zrb.llm.capabilities.tool.memory import remember
+
+    monkeypatch.setattr(
+        CFG, "LLM_MEMORY_DIR", str(tmp_path / "memory-v2"), raising=False
+    )
+    monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", False, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_CORE_MAX_CHARS", 260, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "bsim/umg", raising=False)
+    paths.ensure_store()
+
+    # Populate global tier with one short pin so project tier gets cap - cap // 2 = 130 chars.
+    assert "Remembered g-pin" in remember("g-pin", "Global rule.", pin=True, scope="*")
+    # First project pin fits inside 130 chars.
+    assert "Remembered p-1" in remember(
+        "p-1", "Project invariant one for bsim/umg.", pin=True, scope="bsim/umg"
+    )
+    # Second project pin would fit flatly (< 260 total) but overflows the 130-char project tier.
+    overflow = remember(
+        "p-2",
+        "Project invariant two that pushes the project tier past half the core budget.",
+        pin=True,
+        scope="bsim/umg",
+    )
+    assert "Nothing was written" in overflow
+    assert store.load_fact("p-2") is None

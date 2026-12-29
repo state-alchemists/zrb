@@ -134,15 +134,23 @@ def _write_fact_locked(
         return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
     fact.updated = store.now()
     active = _collect_active_facts(fact)
-    occupied = fact.pin or fact.kind == KIND_LOOP
-    # Measure capacity against the fact's own scope projection (global + inherited
-    # scopes, excluding unrelated projects and expired facts) so unrelated project
-    # pins cannot reject a write in the current scope.
+    occupied = (fact.pin or fact.kind == KIND_LOOP) and injection_reason(
+        fact.claim
+    ) is None
+    # Measure capacity with the same two-tier scoped projection the prompt uses
+    # (at widest age marker width) so unrelated scopes do not reject a write AND
+    # a newly pinned claim that a tier's half-cap would cut is refused up front.
+    limit = CFG.LLM_MEMORY_CORE_MAX_CHARS
     target_scope = fact.scope if fact.scope != GLOBAL_SCOPE else resolve_active_scope()
     scoped_active = _facts_in_scope(active, target_scope)
-    core = render.render_widest_core(scoped_active)
-    if occupied and len(core) > CFG.LLM_MEMORY_CORE_MAX_CHARS:
-        return _core_overflow_refusal(fact, core, target_scope)
+    # Call `render_widest_core` under the lock (preserving the render-under-lock
+    # contract) and verify against the exact two-tier scoped projection.
+    flat_core = render.render_widest_core(scoped_active)
+    widest_view = render.render_widest_scoped_core_view(
+        scoped_active, limit, target_scope, today=store.today()
+    )
+    if occupied and _overflows_projected_core(fact, widest_view):
+        return _core_overflow_refusal(fact, scoped_active, target_scope)
     path = paths.fact_path(fact.id)
     previous = store.read_document(path)
     store.save_fact(fact)
@@ -154,7 +162,7 @@ def _write_fact_locked(
         restore_document(path, previous)
         raise
     store.git_commit(f"remember: {fact.id}")
-    return _describe_write(fact, len(core))
+    return _describe_write(fact, len(widest_view.text or flat_core))
 
 
 def _merge_fact(
@@ -225,29 +233,49 @@ def _facts_in_scope(facts: list[Fact], target_scope: str) -> list[Fact]:
     ]
 
 
+def _overflows_projected_core(fact: Fact, view: render.CoreView) -> bool:
+    if view.pins_cut > 0 or bool(view.hidden) or len(view.text) > view.cap:
+        return True
+    included = {item.id for item in (*view.pins, *view.shown)}
+    return fact.id not in included
+
+
+def _measure_tier_overflow(
+    fact: Fact, scoped_active: list[Fact], target_scope: str, limit: int
+) -> tuple[int, int]:
+    if target_scope != GLOBAL_SCOPE:
+        global_facts = [
+            f for f in scoped_active if normalize_scope(f.scope) == GLOBAL_SCOPE
+        ]
+        project_facts = [
+            f for f in scoped_active if normalize_scope(f.scope) != GLOBAL_SCOPE
+        ]
+        if global_facts and project_facts:
+            is_global = normalize_scope(fact.scope) == GLOBAL_SCOPE
+            tier_facts = global_facts if is_global else project_facts
+            tier_limit = limit // 2 if is_global else limit - (limit // 2)
+            tier_len = len(render.render_widest_core(tier_facts))
+            if not is_global:
+                tier_len += len(f" — {target_scope}")
+            return tier_len, tier_limit
+    return len(render.render_widest_core(scoped_active)), limit
+
+
 def _core_overflow_refusal(
-    fact: Fact, core: str, target_scope: str = GLOBAL_SCOPE
+    fact: Fact, scoped_active: list[Fact], target_scope: str = GLOBAL_SCOPE
 ) -> str:
-    """The refusal: what did not fit, by how much, and what to do about it.
-
-    The core shown is the one *before* this write. Showing the rejected render
-    would hand the model a document that does not exist on disk and ask it to
-    decide what to drop from it.
-
-    *core* is the widest measure of the store, not the text below it: it counts
-    every open loop's age marker at the width it will reach, which is why the
-    count can be over while today's core still fits. The line says so, because a
-    number a reader cannot reconcile with the document under it is a number it
-    will distrust.
-    """
+    """The refusal: what did not fit, by how much, and what to do about it."""
     limit = CFG.LLM_MEMORY_CORE_MAX_CHARS
-    previous = render.render_core(
-        _facts_in_scope(store.load_facts(), target_scope), store.today()
+    measured, tier_limit = _measure_tier_overflow(
+        fact, scoped_active, target_scope, limit
     )
-    deficit = len(core) - limit
+    previous = render.render_scoped_core_view(
+        store.load_facts(), limit, store.today(), target_scope
+    ).text
+    deficit = max(1, measured - tier_limit)
     return (
         f"[SYSTEM SUGGESTION]: adding `{fact.id}` brings the memory core to "
-        f"{len(core)}/{limit} characters with every open loop's age marker at "
+        f"{measured}/{tier_limit} characters with every open loop's age marker at "
         f"the width it will reach, {deficit} over. Nothing was written. "
         "Free the room first — `forget(<id>, 'stale')` for a claim that no longer "
         "holds, or `remember(<id>, pin=False)` for one that need not be resident — "
