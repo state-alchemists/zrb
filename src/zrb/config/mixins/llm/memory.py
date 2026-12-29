@@ -21,7 +21,7 @@ def _memory_dir_default(cfg) -> str:
     """`LLM_MEMORY_DIR`: the configured value, else the versioned store in the notes."""
     if cfg.DEFAULT_LLM_MEMORY_DIR:
         return cfg.DEFAULT_LLM_MEMORY_DIR
-    return os.path.join(cfg.LLM_NOTES_DIR, "memory-v1")
+    return os.path.join(cfg.LLM_NOTES_DIR, "memory-v2")
 
 
 class LLMMemoryMixin:
@@ -68,10 +68,9 @@ class LLMMemoryMixin:
         default_factory=_notes_dir_default,
         doc=(
             "The notes directory: the memory store lives inside it as "
-            "`memory-v1`, and it is what `zrb memory migrate` reads. One "
-            "directory to back up, and the notes the store was converted from "
-            "stay beside it. `.version` at its root records that the conversion "
-            "ran."
+            "`memory-v2` (beside `memory-v1` for rollback), and it is what "
+            "`zrb memory migrate` reads. One directory to back up. `.version` "
+            "and `.version-v2` at its root record completed conversions."
         ),
     )
 
@@ -79,22 +78,25 @@ class LLMMemoryMixin:
         str,
         default_factory=_memory_dir_default,
         doc=(
-            "The memory store: core.md, facts/, diary/, log/ and a git "
-            "repository. It sits inside `LLM_NOTES_DIR` under a version segment "
-            "because two zrb installs share this machine, and an older install "
-            "must not read a newer format as its own. Unconverted notes in the "
-            "notes directory are read into the store on first use, once."
+            "The memory-v2 store: facts/, journal/{days,weeks,years,"
+            "sessions}/, log/ and a git repository (the injected core is "
+            "projected at runtime from facts/ rather than persisted to disk). "
+            "It sits inside `LLM_NOTES_DIR` under a version segment so an "
+            "older install keeps reading `memory-v1` safely and rollback is "
+            "instant. Existing `memory-v1` stores are migrated losslessly on "
+            "first use, once."
         ),
     )
 
     LLM_MEMORY_CORE_MAX_CHARS = EnvField(
         int,
         doc=(
-            "Characters of `core.md` — the pinned claims and open loops injected "
-            "on a conversation's first turn. The cap is enforced by refusal, not "
-            "by truncation: a pin that does not fit fails and names the deficit, "
-            "so the decision to forget happens in that turn. 0 means no pins fit "
-            "and the core is never written."
+            "Characters of the runtime-projected memory core — the pinned claims "
+            "and open loops computed from `facts/` and injected on a "
+            "conversation's first turn (never persisted to disk). The cap is "
+            "enforced by refusal, not by truncation: a pin that does not fit "
+            "fails and names the deficit, so the decision to forget happens in "
+            "that turn. 0 means no pins fit."
         ),
     )
 

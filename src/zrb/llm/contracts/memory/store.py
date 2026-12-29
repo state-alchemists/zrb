@@ -29,14 +29,15 @@ from zrb.llm.contracts.memory.model import (
     Diary,
     Fact,
     WeekNote,
+    YearNote,
     date_error,
     format_stamp,
     id_error,
     week_error,
     week_span,
+    year_error,
 )
 from zrb.llm.contracts.memory.receipt import SessionReceipt
-from zrb.llm.contracts.memory.render import render_core
 from zrb.llm.contracts.memory.scope import (
     GLOBAL_SCOPE,
     extract_log_line_scope,
@@ -157,10 +158,18 @@ def write_document(path: str, content: str) -> None:
 
 
 @contextmanager
-def locked() -> Iterator[None]:
-    """Hold the store's write lock. Taken *before* the read, always."""
+def locked(*, migrate: bool = True) -> Iterator[None]:
+    """Hold the store's write lock. Taken *before* the read, always.
+
+    When a pending ``memory-v1 -> memory-v2`` migration has not completed yet
+    (for example because an earlier read timed out waiting for the lock), the
+    migration runs under this lock before yielding so no normal v2 write can
+    shadow an unmigrated v1 entry.
+    """
     paths.ensure_store()
     with hold_file_lock(paths.lock_path(), timeout=CFG.LLM_MEMORY_LOCK_TIMEOUT):
+        if migrate and paths.should_convert_v2():
+            paths.convert_v2_locked()
         yield
 
 
@@ -615,6 +624,50 @@ def latest_week_note(today_day: str | None = None) -> WeekNote | None:
     return None
 
 
+def load_year(year: str) -> YearNote | None:
+    try:
+        note = YearNote.from_markdown(read_document(paths.year_path(year)))
+    except ValueError:
+        return None
+    if note is None or note.id != year:
+        return None
+    return note
+
+
+def save_year(note: YearNote) -> None:
+    write_document(paths.year_path(note.id), note.to_markdown())
+
+
+def load_years() -> dict[str, YearNote]:
+    """Every active year note, keyed by ``YYYY``, newest first."""
+    notes: dict[str, YearNote] = {}
+    try:
+        names = sorted(os.listdir(paths.year_dir()), reverse=True)
+    except OSError:
+        return notes
+    for name in names:
+        if not name.endswith(".md") or name.startswith("."):
+            continue
+        note = YearNote.from_markdown(
+            read_document(os.path.join(paths.year_dir(), name))
+        )
+        if note is None or not note.is_active:
+            continue
+        if name.removesuffix(".md") != note.id or year_error(note.id) is not None:
+            continue
+        notes[note.id] = note
+    return notes
+
+
+def latest_year_note(today_day: str | None = None) -> YearNote | None:
+    """The newest finished calendar year note, or ``None``."""
+    current_year = (today_day or today())[:4]
+    for year_id, note in load_years().items():
+        if year_id < current_year:
+            return note
+    return None
+
+
 def latest_handover(today_day: str | None = None) -> Diary | None:
     """The newest entry carrying a handover, within the last week."""
     current = _as_date(today_day) or date.today()
@@ -831,25 +884,6 @@ def _is_prunable_receipt(path: str, oldest: date) -> bool:
         return False
     when = _as_date(receipt.date)
     return when is not None and when < oldest
-
-
-def write_core(facts: list[Fact] | None = None) -> str:
-    """Render the global (``*``) core from *facts* and write ``core.md`` if changed.
-
-    One memory store is shared across projects on the machine, so ``core.md``
-    holds only global (``*``) claims and never persists project-scoped claims
-    that could linger and leak when switching to another repository. Scoped
-    project tiers are rendered dynamically per session by `render_memory_block`.
-    """
-    all_facts = load_facts() if facts is None else facts
-    global_facts = [
-        fact for fact in all_facts if normalize_scope(fact.scope) == GLOBAL_SCOPE
-    ]
-    content = render_core(global_facts)
-    path = paths.core_path()
-    if read_document(path) != content:
-        write_document(path, content)
-    return content
 
 
 def _as_date(value: str | None) -> date | None:

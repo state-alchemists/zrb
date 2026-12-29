@@ -120,12 +120,34 @@ async def render_live_context_async(
     )
 
 
-def render_carried_context() -> str:
-    """The block that rides along with a compacted or inherited context.
+def render_live_context_without_memory(
+    ctx: AnyContext,
+    previous_live_context: str | None = None,
+) -> str:
+    """``render_live_context`` for a sub-agent: runtime state, never the store.
 
-    A compaction replaces the messages that carried the block, and a sub-agent
-    inherits the conversation without the turn it arrived in, so both have to be
-    given it again. The memory block is the only store, so there is one answer.
+    A sub-agent runs its own fresh conversation, and the delegate may be a
+    different model or a different provider entirely. The store is one agent's
+    private record — every pinned claim and every open loop it carries — so it
+    does not travel: a sub-agent that needs a claim asks for it by name through
+    ``SearchMemory``, which its definition opts into like any other tool.
+    """
+    session_name, interactive_bool = _wire_ambient_state(ctx)
+    git_lines, todos_data = _collect_git_info(_todo_manager(), session_name)
+    return _render_parts(
+        git_lines,
+        todos_data,
+        interactive_bool,
+        [],
+        previous_live_context,
+    )
+
+
+def render_carried_context() -> str:
+    """The block that rides along with a compacted context.
+
+    A compaction replaces the messages that carried the block, so it has to be
+    given again. The memory block is the only store, so there is one answer.
 
     Rendered only, never recorded: a sub-agent's copy is not the parent's, and a
     compaction's summary can still be refused. The summarizer calls

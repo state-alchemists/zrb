@@ -349,12 +349,12 @@ def test_an_unrelated_file_in_the_store_directory_is_not_committed(
     monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", True, raising=False)
     (store_dir / "notes.txt").write_text("not the store's", encoding="utf-8")
     store.save_fact(Fact(id="x", claim="X is true.", updated=store.now()))
-    store.write_core()
     store.git_commit("remember: x")
     tracked = subprocess.run(
         ["git", "ls-files"], cwd=str(store_dir), capture_output=True, text=True
     ).stdout
     assert "notes.txt" not in tracked
+    assert "core.md" not in tracked
     assert "facts/x.md" in tracked
 
 
@@ -411,7 +411,7 @@ def test_a_week_note_reaches_the_audit_trail(store_dir, monkeypatch):
     )
     store.git_commit("week: 2026-W45")
     tracked = _run_git(store_dir, "ls-files").stdout
-    assert "week/2026-W45.md" in tracked
+    assert "journal/weeks/2026-W45.md" in tracked
 
 
 @needs_git

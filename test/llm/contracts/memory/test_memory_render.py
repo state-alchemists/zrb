@@ -167,7 +167,7 @@ def test_the_block_names_the_store_so_its_paths_resolve():
     # Verbatim, on its own line: a path the reader can hand to Read as it stands.
     assert "\n/home/user/.zrb/llm-notes/memory-v1\n" in block
     # Every scope a result can name, not only the two the contract mentions.
-    assert "`facts/`, `diary/` or `log/`" in block
+    assert "`facts/`, `journal/` or `log/`" in block
     # The map is read before the claims it describes.
     assert block.index("The store root") < block.index(ALWAYS_HEADING)
 
@@ -317,7 +317,7 @@ def test_the_day_is_named_once_and_carries_both_fields():
     assert recent.count("- Handover") == 1
     # Named twice in all: as the day's label, and inside the file that holds it.
     # The file itself is named once, by the `Today` line.
-    assert recent.count("[diary/2026-11-03.md") == 1
+    assert recent.count("[journal/days/2026-11-03.md") == 1
     assert "Ask about the DNS access" in recent
     assert "Spent the day on memory" in recent
 
@@ -333,7 +333,7 @@ def test_a_day_line_names_its_file_and_how_much_body_it_holds():
 
     recent = render_recent(None, today, [])
 
-    assert f"[diary/2026-11-03.md, body {len(body)} chars]" in recent
+    assert f"[journal/days/2026-11-03.md, body {len(body)} chars]" in recent
 
 
 def test_the_recent_block_names_the_last_day_written():
@@ -352,7 +352,7 @@ def test_the_recent_block_names_the_last_day_written():
     lines = recent.splitlines()[1:]
     assert lines[0].startswith("- Today (2026-11-03):")
     assert lines[1] == (
-        "- 2026-11-01: Cut confidence and identity. [diary/2026-11-01.md]"
+        "- 2026-11-01: Cut confidence and identity. [journal/days/2026-11-01.md]"
     )
     # Ahead of the log: the cap cuts the tail, and the log is the tail.
     assert lines[2].endswith("an event")
@@ -372,7 +372,7 @@ def test_a_handover_and_a_claim_from_one_day_are_both_kept():
     assert "- 2026-11-02: Spent the day on memory design." in recent
     # One day, one file: the `Handover` line named it, so the last-day line does
     # not name it again.
-    assert recent.count("[diary/2026-11-02.md") == 1
+    assert recent.count("[journal/days/2026-11-02.md") == 1
 
 
 def test_a_loop_untouched_for_a_fortnight_says_how_long():

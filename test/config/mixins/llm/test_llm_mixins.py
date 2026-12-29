@@ -18,6 +18,6 @@ def test_llm_content_mixin_composes_focused_mixins():
 def test_config_exposes_settings_from_all_split_llm_content_mixins():
     cfg = Config()
     assert cfg.LLM_HISTORY_DIR
-    assert cfg.LLM_MEMORY_DIR.endswith("memory-v1")
+    assert cfg.LLM_MEMORY_DIR.endswith("memory-v2")
     assert cfg.LLM_SNAPSHOT_DIR
     assert cfg.LLM_HISTORY_SUMMARIZATION_WINDOW >= 0

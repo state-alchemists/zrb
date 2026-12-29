@@ -14,7 +14,7 @@ Every file under `src/zrb/` that implements a feature, grouped by layer. Paths a
 | [Emotion](#emotion) | 10 | The reply's and the prompt's emotion, fired as a hook for the face page. |
 | [Camera and screenshot](#camera-and-screenshot) | 22 | The `/photo` and `/screenshot` chat inputs and their capture backends. |
 | [Typed input](#typed-input) | 4 | A line typed on the face page's text box, delivered to the chat as a user turn. |
-| [Memory](#memory) | 36 | The persistent store behind Remember, Forget and SearchMemory, its recall and its reviewer. |
+| [Memory](#memory) | 37 | The persistent store behind Remember, Forget and SearchMemory, its recall and its reviewer. |
 | [Compaction and summarizing](#compaction-and-summarizing) | 23 | Two-tier conversation summarization, idle compaction and the verbatim archive. |
 | [History manager](#history-manager) | 18 | Conversation persistence, naming, edits and repair of stored messages. |
 | [Transcript search](#transcript-search) | 2 | Search every recorded conversation for an exchange the derived store does not hold, read from the transcript files on the call. |
@@ -269,7 +269,7 @@ A line typed on the face page's text box, delivered to the chat as a user turn.
 
 The persistent store behind Remember, Forget and SearchMemory, its recall and its reviewer.
 
-36 files.
+37 files.
 
 **builtin** (1)
 
@@ -297,7 +297,7 @@ The persistent store behind Remember, Forget and SearchMemory, its recall and it
 - `llm/capabilities/tool/memory/remember.py`
 - `llm/capabilities/tool/memory/search.py`
 
-**llm/contracts** (18)
+**llm/contracts** (19)
 
 - `llm/contracts/memory/__init__.py`
 - `llm/contracts/memory/audit_trail.py`
@@ -306,6 +306,7 @@ The persistent store behind Remember, Forget and SearchMemory, its recall and it
 - `llm/contracts/memory/migrate_journal.py`
 - `llm/contracts/memory/migrate_notes.py`
 - `llm/contracts/memory/migrate_text.py`
+- `llm/contracts/memory/migrate_v2.py`
 - `llm/contracts/memory/model.py`
 - `llm/contracts/memory/paths.py`
 - `llm/contracts/memory/receipt.py`

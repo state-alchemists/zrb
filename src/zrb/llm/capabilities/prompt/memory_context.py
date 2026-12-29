@@ -77,7 +77,8 @@ def render_memory_block(record: bool = True) -> str | None:
         global_offset=_rotation_offset(),
     )
     core = view.text
-    recent = _render_recent(today_day, today_entry, active_scope)
+    v1_layout = paths.is_v1_layout()
+    recent = _render_recent(today_day, today_entry, active_scope, v1_layout=v1_layout)
     if record:
         _record_block_baseline(facts, core, today_day, today_entry)
         # Advance only on a block this conversation keeps. A copy rendered for a
@@ -94,6 +95,7 @@ def render_memory_block(record: bool = True) -> str | None:
         store_root,
         render.block_budget(view),
         render.render_window_note(view),
+        v1_layout=v1_layout,
     )
 
 
@@ -232,7 +234,9 @@ def _visible_diary(entry, active_scope: str):
     return entry
 
 
-def _render_recent(today_day: str, today_entry, active_scope: str) -> str:
+def _render_recent(
+    today_day: str, today_entry, active_scope: str, *, v1_layout: bool = False
+) -> str:
     handover_diary, handover_scope, handover_text = store.latest_scoped_handover(
         today_day, active_scope
     )
@@ -247,8 +251,10 @@ def _render_recent(today_day: str, today_entry, active_scope: str) -> str:
             ),
             previous_entry=visible_previous,
             week_note=store.latest_week_note(today_day),
+            year_note=store.latest_year_note(today_day),
             handover_scope=handover_scope,
             handover_text=handover_text,
+            v1_layout=v1_layout,
         ),
         CFG.LLM_MEMORY_RECENT_MAX_CHARS,
     )

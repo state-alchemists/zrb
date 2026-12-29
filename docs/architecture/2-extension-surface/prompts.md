@@ -131,7 +131,7 @@ That is the file a model which takes a system prompt *by path* should be handed 
 | `LLM_PROFILE=auto` | `resolve_profile` in `src/zrb/llm/capabilities/prompt/profile.py` | The model id picks the profile by declared size; an id that declares nothing gets `standard` |
 | The `minimal` profile | `active_profile`, read again at tool registration | Also drops the delegate tools — see [Tools](tools.md) |
 | First turn, or after compaction | `LLMTask` and `summarize_history` | The memory block is added to live context, or re-emitted so the summary carries it |
-| A sub-agent with `inherit_sections` | `src/zrb/llm/orchestration/subagent/building.py` | A temporary `PromptManager` composes only those sections, then the agent's own body is appended. Being single-turn, it folds live context (or, without `system_context`, just the memory block) into its system prompt |
+| A sub-agent with `inherit_sections` | `src/zrb/llm/orchestration/subagent/building.py` | A temporary `PromptManager` composes only those sections, then the agent's own body is appended. Being single-turn, it folds live context into its system prompt when `system_context` is among them — never the memory block, because the store is one agent's record and the delegate may run another model: a sub-agent asks for a claim through `SearchMemory` |
 | A custom per-turn fact | `PromptManager.add_live_context` | Rendered inside `<live-context>`, never in the system prompt |
 | Plan mode, or memory on/off | `src/zrb/llm/orchestration/common_tools.py` | Changes which tools are registered; no prompt section switches on or off |
 

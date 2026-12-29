@@ -7,7 +7,7 @@ import pytest
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.memory import forget, remember, search_memory
-from zrb.llm.contracts.memory import paths, store
+from zrb.llm.contracts.memory import paths, render, store
 from zrb.llm.contracts.memory.model import digest_body
 from zrb.llm.contracts.shared.usage_log import (
     COMPONENT_HOOK,
@@ -35,7 +35,8 @@ def test_a_fact_is_written_and_reachable_by_search(store_dir):
 
 def test_a_pinned_fact_reaches_the_core(store_dir):
     remember("staging-ssh-port", "Staging SSH is port 2222.", pin=True)
-    assert "[staging-ssh-port]" in store.read_document(paths.core_path())
+    assert "[staging-ssh-port]" in render.render_core(store.load_facts())
+    assert not (store_dir / "core.md").exists()
 
 
 def test_a_claim_the_core_withholds_is_not_reported_as_in_the_core(store_dir):
@@ -46,7 +47,7 @@ def test_a_claim_the_core_withholds_is_not_reported_as_in_the_core(store_dir):
     )
     assert "withheld from the core" in message
     assert store.load_fact("deploy-order") is not None
-    assert "deploy-order" not in store.read_document(paths.core_path())
+    assert "deploy-order" not in render.render_core(store.load_facts())
 
 
 def test_a_second_remember_revises_rather_than_appends(store_dir):
@@ -73,7 +74,7 @@ def test_revising_a_loop_without_repeating_kind_keeps_it_a_loop(store_dir):
     fact = store.load_fact("deploy-cert")
     assert fact is not None
     assert fact.kind == "loop"
-    assert "[deploy-cert]" in store.read_document(paths.core_path())
+    assert "[deploy-cert]" in render.render_core(store.load_facts())
 
 
 def test_a_date_shaped_id_routes_to_the_diary_not_a_fact(store_dir):
@@ -86,9 +87,9 @@ def test_a_date_shaped_id_routes_to_the_diary_not_a_fact(store_dir):
 
 def test_pin_false_unpins_and_leaves_the_core(store_dir):
     remember("x", "X is true.", pin=True)
-    assert "X is true." in store.read_document(paths.core_path())
+    assert "X is true." in render.render_core(store.load_facts())
     remember("x", "X is true.", pin=False)
-    assert "X is true." not in store.read_document(paths.core_path())
+    assert "X is true." not in render.render_core(store.load_facts())
 
 
 def test_forget_retires_without_deleting(store_dir):
@@ -99,7 +100,8 @@ def test_forget_retires_without_deleting(store_dir):
     assert fact is not None
     assert fact.status == "retired"
     assert fact.retired_on
-    assert "X is true." not in store.read_document(paths.core_path())
+    assert "X is true." not in render.render_core(store.load_facts())
+    assert not (store_dir / "core.md").exists()
     assert "x —" in search_memory("x", scope="retired")
 
 
@@ -367,43 +369,6 @@ def test_a_diary_write_on_an_unwritable_store_answers(store_dir, monkeypatch):
     monkeypatch.setattr(memory_paths, "ensure_store", explode)
     message = remember("2026-11-03", "A day.", kind="diary", body="details")
     assert "could not be written" in message
-
-
-def test_a_core_write_failure_rolls_the_fact_back(store_dir, monkeypatch):
-    """The reply says nothing was written, so nothing may have been."""
-
-    def explode(_facts=None):
-        raise OSError("no space left on device")
-
-    monkeypatch.setattr(store, "write_core", explode)
-    message = remember("x", "X is true.", pin=True)
-    assert "could not be written" in message
-    assert store.load_fact("x") is None
-
-
-def test_a_core_write_failure_keeps_the_previous_claim(store_dir, monkeypatch):
-    remember("x", "X is true.")
-    before = store.read_document(paths.fact_path("x"))
-
-    def explode(_facts=None):
-        raise OSError("no space left on device")
-
-    monkeypatch.setattr(store, "write_core", explode)
-    remember("x", "X is true, revised.")
-    assert store.read_document(paths.fact_path("x")) == before
-    assert store.load_fact("x").claim == "X is true."
-
-
-def test_a_core_write_failure_rolls_a_forget_back(store_dir, monkeypatch):
-    remember("x", "X is true.", pin=True)
-
-    def explode(_facts=None):
-        raise OSError("no space left on device")
-
-    monkeypatch.setattr(store, "write_core", explode)
-    assert "could not be written" in forget("x", "stale")
-    fact = store.load_fact("x")
-    assert fact is not None and fact.is_active
 
 
 def test_a_diary_pin_is_refused_rather_than_ignored(store_dir):

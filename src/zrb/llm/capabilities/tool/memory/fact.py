@@ -12,8 +12,8 @@ from collections.abc import Callable
 from typing import TypeVar
 
 from zrb.config.config import CFG
-from zrb.llm.capabilities.tool.memory.common import restore_document, run_locked_write
-from zrb.llm.contracts.memory import paths, render, store
+from zrb.llm.capabilities.tool.memory.common import run_locked_write
+from zrb.llm.contracts.memory import render, store
 from zrb.llm.contracts.memory.model import (
     GLOBAL_SCOPE,
     KIND_FACT,
@@ -135,23 +135,16 @@ def _write_fact_locked(
     target_scope = fact.scope if fact.scope != GLOBAL_SCOPE else active_scope
     scoped_active = _facts_in_scope(active, target_scope)
     # Render widest flat copy under the lock (preserving the render-under-lock
-    # contract) and validate against the exact two-tier scoped projection.
+    # contract) and validate against the exact two-tier scoped projection. Core
+    # memory is projected dynamically at runtime rather than persisted to disk,
+    # so concurrent sessions across scopes never overwrite each other.
     flat_core = render.render_widest_core(scoped_active)
     widest_view = render.render_widest_scoped_core_view(
         scoped_active, limit, target_scope
     )
     if occupied and _is_overflowing_projected_core(fact, widest_view):
         return _core_overflow_refusal(fact, scoped_active, target_scope)
-    path = paths.fact_path(fact.id)
-    previous = store.read_document(path)
     store.save_fact(fact)
-    try:
-        store.write_core(active)
-    except OSError:
-        # The fact and the core are one answer; if the core cannot be written the
-        # fact must not survive a reply that says nothing was written.
-        restore_document(path, previous)
-        raise
     store.git_commit(f"remember: {fact.id}")
     return _describe_write(fact, len(widest_view.text or flat_core), active_scope)
 

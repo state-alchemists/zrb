@@ -9,7 +9,7 @@ the one write that can lose another writer's paragraph.
 from __future__ import annotations
 
 from zrb.llm.capabilities.tool.memory.common import run_locked_write
-from zrb.llm.contracts.memory import store
+from zrb.llm.contracts.memory import paths, store
 from zrb.llm.contracts.memory.model import (
     GLOBAL_SCOPE,
     KIND_DIARY,
@@ -178,9 +178,10 @@ def _stale_digest_refusal(
     is compared under the lock, against the body being replaced, and the refusal
     carries that body — the caller merges instead of guessing at what it missed.
     """
+    rel_path = paths.relative(paths.diary_path(day))
     if old is None:
         return (
-            f"`diary/{day}.md` no longer exists, so the body whose digest was "
+            f"`{rel_path}` no longer exists, so the body whose digest was "
             f"{expected_digest} is not the one this rewrite would replace. "
             "[SYSTEM SUGGESTION]: nothing was written; send the day as a new "
             "entry."
@@ -189,7 +190,7 @@ def _stale_digest_refusal(
     if current == expected_digest:
         return None
     return (
-        f"The day moved while you were reading it: `diary/{day}.md` is no longer "
+        f"The day moved while you were reading it: `{rel_path}` is no longer "
         f"the body whose digest was {expected_digest}. Nothing was written, and "
         f"nothing of yours is lost — it is still in this transcript. The day now "
         f"reads:\n\n{old.body}\n\n"
