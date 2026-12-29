@@ -418,10 +418,10 @@ How an agent-type hook like this one is wired internally is traced in [LLM Chat 
 
 ### The event log
 
-`memory-event-log` writes one line for every completed turn that has a usable first sentence — the reply's own prose, bounded to 140 characters, and the project it was done in. A reply that is only a heading and a code fence writes nothing: there is no prose to quote, and inventing one would put words in the turn's mouth. No model is called either way: a hook on a conversation event can describe the conversation, and the day a turn belongs to is knowable without asking anything.
+`memory-event-log` writes one line for every completed turn that has a usable user prompt or reply prose — the user's first prose line (bounded to 100 characters, with `<live-context>` and system notes stripped) and the reply's first sentence (bounded to 140 characters), formatted as `User: <prompt> | Agent: <reply>` beside the project it was done in. When only one side has prose, that side alone is written; a turn with neither writes nothing, because inventing a summary would put words in the turn's mouth. No model is called either way: a hook on a conversation event can describe the conversation, and the day a turn belongs to is knowable without asking anything.
 
 - **On** whenever memory is on (`ZRB_LLM_MEMORY_ENABLED`), whether or not the reviewer is; its hook name is `memory-event-log`.
-- **Never the raw reply.** The log is quoted back inside a later `<memory>` block, so a reply that reads as an instruction is recorded as `a reply was kept out of the log: its text reads as an instruction`.
+- **Sanitized before writing.** Common secret shapes are redacted before truncation because `log/` is committed to git, and because the log is quoted back inside a later `<memory>` block, a prompt or reply that reads as an instruction is recorded as `a prompt was kept out of the log: its text reads as an instruction` or `a reply was kept out of the log: its text reads as an instruction`.
 - **No hook timeout**, so quitting never waits on a write that called no model.
 
 ### The interrupt log

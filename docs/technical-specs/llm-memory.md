@@ -884,10 +884,12 @@ than in the design.
    way.
 4. **The log line is written by a hook, not by the reviewer.** The model never
    writes the log: §5.1 has three tools and none of them logs. `memory-event-log`
-   appends one line from the reply's own first sentence, which is what a hook on a
-   conversation event can honestly describe, and it is registered whenever memory is
-   on — so `LLM_MEMORY_REVIEWER_ENABLED=off` stops the model call without stopping
-   the record. `memory-interrupt-log` writes the same kind of line for a cancelled
+   appends one line from the user's message and the reply's own first sentence
+   (with `<live-context>` stripped, secrets redacted, and instruction channels
+   withheld), which is what a hook on a conversation event can honestly describe,
+   and it is registered whenever memory is on — so
+   `LLM_MEMORY_REVIEWER_ENABLED=off` stops the model call without stopping the
+   record. `memory-interrupt-log` writes the same kind of line for a cancelled
    turn. The diary stays the reviewer's to author, because a day is not something a
    hook can infer. The week note went the same way as the log line, one rung up: a
    week is inferable — it is its days — so `memory-week` reads them and asks the

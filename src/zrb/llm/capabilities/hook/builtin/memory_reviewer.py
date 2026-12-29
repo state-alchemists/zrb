@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 from weakref import WeakKeyDictionary
 
@@ -47,8 +49,11 @@ from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
 from zrb.llm.contracts.memory import store
 from zrb.llm.contracts.memory.model import injection_reason
+from zrb.llm.contracts.memory.receipt import redact_secrets
 from zrb.llm.contracts.memory.scope import resolve_active_scope
+from zrb.llm.contracts.shared.input_source import INPUT_CHANNEL_KEY, is_user_request
 from zrb.llm.contracts.shared.prompt_text import get_prompt
+from zrb.llm.contracts.util.live_context_block import split_live_context
 from zrb.llm.contracts.util.spoken import split_spoken
 
 if TYPE_CHECKING:
@@ -75,15 +80,34 @@ _INTERRUPT_NAME = "memory-interrupt-log"
 # would not be.
 INTERRUPTED_LOG_TEXT = "the turn was cancelled"
 
-# The log line's text, taken from the reply's first sentence. Long enough to
-# recognise the turn, short enough that twenty of them fit one day file.
+# The log line's text, taken from the user prompt and the reply's first sentence.
+# Long enough to recognise the turn, short enough that four lines still fit inside
+# `## Recent` beside the week, handover and day lines.
 _LOG_LINE_MAX_CHARS = 140
+_USER_LOG_LINE_MAX_CHARS = 100
 
-# What the log holds instead of a reply whose text reads as an instruction. That
-# text would be quoted back inside a later `<memory>` block, so the log is the one
-# place where the assistant's own output can become a persistent payload; the
-# event stays, the words do not.
+# What the log holds instead of a reply or user prompt whose text reads as an
+# instruction. That text would be quoted back inside a later `<memory>` block, so
+# the log is the one place where a turn's text can become a persistent payload;
+# the event stays, the words do not.
 WITHHELD_LOG_TEXT = "a reply was kept out of the log: its text reads as an instruction"
+WITHHELD_USER_LOG_TEXT = (
+    "a prompt was kept out of the log: its text reads as an instruction"
+)
+
+# A sensing plugin's nudge carries this explicit marker; unlike `[SYSTEM ...]`,
+# it never collides with something a person would type.
+_NUDGE_NOTE_RE = re.compile(r"\s*\[[^\]\n]*not typed by the user[^\]\n]*\]")
+
+# A system-authored part merged alongside typed words in the same request
+# (matches `finish_nudge_request._SYSTEM_NOTE_RE`). Used only to prefer a
+# non-marker part when one sits beside it in the same request — never to
+# discard a user's sole prompt.
+_SYSTEM_NOTE_RE = re.compile(
+    r"\s*(?:\[SYSTEM[\] ]|\[[^\]\n]*not typed by the user[^\]\n]*\])"
+)
+_HEADING_RE = re.compile(r"^#+\s")
+_LIST_PREFIX_RE = re.compile(r"^(?:[>*]+|-)\s+")
 
 # The batching reviewer each manager registered, for the session-start replay.
 # Weak, so a manager that is gone takes its batch with it.
@@ -294,15 +318,174 @@ def _create_inert_agent_config() -> AgentHookConfig:
 
 
 def _append_event_line(context: "HookContext") -> None:
-    """Append what the turn was, taken from the reply's own first sentence."""
-    text = _first_sentence(context.last_assistant_message or "")
+    """Append what the turn was, from the user's message and the reply's first sentence."""
+    text = _format_event_text(
+        _extract_user_message(context),
+        context.last_assistant_message or "",
+    )
     if not text:
         return
     _write_log_line(context, text)
 
 
+def _format_event_text(user_message: str, assistant_message: str) -> str:
+    """One sanitized event line from the turn's user prompt and assistant reply.
+
+    Each side is checked against `injection_reason` on its own, so a withheld
+    prompt does not erase a clean reply and vice versa. Secrets are redacted
+    before truncation because `log/` is committed to git history.
+    """
+    user_part = _first_user_line(user_message)
+    reply_part = _first_sentence(assistant_message)
+    if user_part and injection_reason(user_part):
+        user_part = WITHHELD_USER_LOG_TEXT
+    if reply_part and injection_reason(reply_part):
+        reply_part = WITHHELD_LOG_TEXT
+    if user_part and reply_part:
+        return f"User: {user_part} | Agent: {reply_part}"
+    if user_part:
+        return f"User: {user_part}"
+    return reply_part
+
+
+def _extract_user_message(context: "HookContext") -> str:
+    """The user's message for this turn, with `<live-context>` removed.
+
+    Uses `INPUT_CHANNEL_KEY` / `is_user_request` provenance rather than
+    discarding user text by prefix: on `event_data["turn"]`, prefers the newest
+    user-steered request, then falls back to the turn's opening non-unattended
+    request so later unstamped retry/round-meter system requests never mask the
+    user's ask while prompts beginning with `[SYSTEM` are preserved.
+    """
+    data = context.event_data if isinstance(context.event_data, dict) else {}
+    turn = data.get("turn")
+    if isinstance(turn, (list, tuple)) and turn:
+        return _user_prompt_from_turn(turn)
+    history = data.get("history")
+    if isinstance(history, (list, tuple)) and history:
+        return _user_prompt_from_history(history)
+    if isinstance(context.prompt, str):
+        return _strip_live_context_text(context.prompt)
+    return ""
+
+
+def _user_prompt_from_turn(messages: Sequence[object]) -> str:
+    """The newest user-steered prompt in *messages*, else its opening user prompt."""
+    for message in reversed(messages):
+        if is_user_request(message):
+            text = _user_prompt_in_message(message, allow_nudge=True)
+            if text:
+                return text
+    for message in messages:
+        if _is_unattended_request(message) or _is_tool_return_request(message):
+            continue
+        text = _user_prompt_in_message(message, allow_nudge=False)
+        if text:
+            return text
+    return ""
+
+
+def _user_prompt_from_history(messages: Sequence[object]) -> str:
+    """The newest user prompt in a multi-turn *messages* history."""
+    for message in reversed(messages):
+        if _is_unattended_request(message):
+            continue
+        if is_user_request(message):
+            text = _user_prompt_in_message(message, allow_nudge=True)
+            if text:
+                return text
+            continue
+        if _is_tool_return_request(message):
+            continue
+        text = _user_prompt_in_message(message, allow_nudge=False)
+        if text:
+            return text
+    return ""
+
+
+def _is_unattended_request(message: object) -> bool:
+    """Whether *message* carries a non-user channel (background process / session)."""
+    metadata = getattr(message, "metadata", None)
+    if not isinstance(metadata, Mapping):
+        return False
+    return INPUT_CHANNEL_KEY in metadata and not is_user_request(message)
+
+
+def _is_tool_return_request(message: object) -> bool:
+    """Whether an unstamped request carries tool returns (e.g. with a round-meter note)."""
+    parts = getattr(message, "parts", None) or []
+    return any(getattr(part, "part_kind", "") == "tool-return" for part in parts)
+
+
+def _user_prompt_in_message(message: object, *, allow_nudge: bool) -> str:
+    """Extract the user text from *message*'s `user-prompt` parts.
+
+    When a request holds both a system/nudge part and a typed part (such as a
+    sensing nudge merged beside the user's words), prefer the typed part. When
+    the only `user-prompt` part starts with `[SYSTEM`, keep it — a user may
+    type that prefix directly.
+    """
+    texts = [
+        text
+        for part in getattr(message, "parts", None) or []
+        if getattr(part, "part_kind", "") == "user-prompt"
+        and (text := _strip_live_context_text(getattr(part, "content", "")))
+    ]
+    if not texts:
+        return ""
+    typed = [text for text in texts if not _SYSTEM_NOTE_RE.match(text)]
+    if typed:
+        return typed[-1]
+    if allow_nudge:
+        return texts[0]
+    non_nudge = [text for text in texts if not _NUDGE_NOTE_RE.match(text)]
+    return non_nudge[0] if non_nudge else ""
+
+
+def _strip_live_context_text(content: object) -> str:
+    """Plain user text from a `user-prompt` part's *content*, without `<live-context>`."""
+    if isinstance(content, str):
+        return split_live_context(content)[0].strip()
+    if isinstance(content, (list, tuple)):
+        items = list(content)
+        if items and isinstance(items[-1], str):
+            message, live_context = split_live_context(items[-1])
+            if live_context is not None:
+                if message.strip():
+                    items[-1] = message
+                else:
+                    items.pop()
+        return " ".join(
+            item.strip() for item in items if isinstance(item, str) and item.strip()
+        )
+    return ""
+
+
+def _first_user_line(message: str) -> str:
+    """The user message's first non-empty prose line, redacted and bounded.
+
+    Code fences and markdown headings are skipped so a pasted block does not
+    flood the day's log, while `#123`-style references stay intact.
+    """
+    in_fence = False
+    for raw in message.splitlines():
+        line = raw.strip()
+        if line.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence or not line or _HEADING_RE.match(line):
+            continue
+        cleaned = redact_secrets(" ".join(_LIST_PREFIX_RE.sub("", line).split()))
+        if not cleaned:
+            continue
+        if len(cleaned) <= _USER_LOG_LINE_MAX_CHARS:
+            return cleaned
+        return cleaned[: _USER_LOG_LINE_MAX_CHARS - 1].rstrip() + "…"
+    return ""
+
+
 def _first_sentence(message: str) -> str:
-    """The reply's first sentence, flattened to one line and bounded.
+    """The reply's first sentence, flattened to one line, redacted and bounded.
 
     A reply may open with a heading, a code fence or a list marker. Those are
     skipped rather than turned into a log line: an event log records what
@@ -319,7 +502,7 @@ def _first_sentence(message: str) -> str:
         line = _strip_speech_tags(line.lstrip(">-* ").strip())
         if not line:
             continue
-        sentence = line.split(". ")[0].rstrip(".")
+        sentence = redact_secrets(line.split(". ")[0].rstrip("."))
         return sentence[: _LOG_LINE_MAX_CHARS - 1].strip() + (
             "…" if len(sentence) >= _LOG_LINE_MAX_CHARS else ""
         )
