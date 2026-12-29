@@ -116,3 +116,21 @@ def test_evidence_on_a_fact_is_refused(store_dir):
 
     assert "belongs to a learning" in message
     assert store.load_fact("plain") is None
+
+
+def test_converting_learning_to_fact_clears_learning_only_evidence(store_dir):
+    remember(
+        "run-black-first",
+        "Run black before pytest.",
+        kind="learning",
+        evidence="session-a, session-b",
+    )
+    remember(
+        "run-black-first",
+        "Run black before pytest.",
+        kind="fact",
+    )
+    stored = store.load_fact("run-black-first")
+    assert stored is not None
+    assert stored.kind == "fact"
+    assert stored.evidence == ""

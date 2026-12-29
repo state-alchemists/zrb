@@ -13,6 +13,7 @@ from zrb.llm.capabilities.tool.memory.common import restore_document, run_locked
 from zrb.llm.contracts.memory import paths, render, store
 from zrb.llm.contracts.memory.model import (
     KIND_FACT,
+    KIND_LEARNING,
     KIND_LOOP,
     STATUS_ACTIVE,
     Fact,
@@ -156,23 +157,40 @@ def _merge_fact(
     reason it was retired survives in git rather than blocking the new claim.
     """
     base = old or Fact(id=fact_id, claim=claim)
+    resolved_kind = kind or base.kind
     return Fact(
         id=fact_id,
         claim=claim,
-        kind=kind or base.kind,
+        kind=resolved_kind,
         status=STATUS_ACTIVE,
-        pin=base.pin if pin is None else pin,
-        tags=base.tags if tags is None else tuple(tag.strip() for tag in tags if tag),
-        cues=base.cues if cues is None else normalize_names(cues),
-        closed_set=base.closed_set if closed_set is None else closed_set,
-        applies_when=(
-            base.applies_when if applies_when is None else applies_when.strip()
-        ),
-        source=base.source if source is None else source.strip(),
-        evidence=base.evidence if evidence is None else evidence.strip(),
+        pin=_pick(base.pin, pin),
+        tags=_pick(base.tags, tags, _clean_tags),
+        cues=_pick(base.cues, cues, normalize_names),
+        closed_set=_pick(base.closed_set, closed_set),
+        applies_when=_pick(base.applies_when, applies_when, str.strip),
+        source=_pick(base.source, source, str.strip),
+        evidence=_resolve_evidence(resolved_kind, base.evidence, evidence),
         updated=base.updated,
-        body=base.body if body is None else body,
+        body=_pick(base.body, body),
     )
+
+
+def _resolve_evidence(
+    resolved_kind: str, base_evidence: str, evidence: str | None
+) -> str:
+    if resolved_kind != KIND_LEARNING:
+        return ""
+    return base_evidence if evidence is None else evidence.strip()
+
+
+def _clean_tags(tags: list[str]) -> tuple[str, ...]:
+    return tuple(tag.strip() for tag in tags if tag)
+
+
+def _pick(default, value, transform=None):
+    if value is None:
+        return default
+    return transform(value) if transform is not None else value
 
 
 def _collect_active_facts(fact: Fact) -> list[Fact]:

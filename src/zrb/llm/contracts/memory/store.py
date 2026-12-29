@@ -520,29 +520,42 @@ def prune_receipts(days: int | None = None) -> list[str]:
     oldest = date.today() - timedelta(days=days)
     removed: list[str] = []
     directory = paths.sessions_dir()
+    if not os.path.isdir(directory):
+        return removed
+    with locked():
+        removed = _prune_receipts_locked(directory, oldest)
+        if removed:
+            git_commit("receipt: prune")
+    return removed
+
+
+def _prune_receipts_locked(directory: str, oldest: date) -> list[str]:
     try:
         names = sorted(os.listdir(directory))
     except OSError:
-        return removed
+        return []
+    removed: list[str] = []
     for name in names:
         if not name.endswith(".md"):
             continue
         path = os.path.join(directory, name)
-        text = read_document_strict(path)
-        receipt = SessionReceipt.from_markdown(text) if text is not None else None
-        if receipt is None or receipt.is_pending:
-            continue
-        when = _as_date(receipt.date)
-        if when is None or when >= oldest:
+        if not _is_prunable_receipt(path, oldest):
             continue
         try:
             os.remove(path)
         except OSError:
             continue
         removed.append(name)
-    if removed:
-        git_commit("receipt: prune")
     return removed
+
+
+def _is_prunable_receipt(path: str, oldest: date) -> bool:
+    text = read_document_strict(path)
+    receipt = SessionReceipt.from_markdown(text) if text is not None else None
+    if receipt is None or receipt.is_pending:
+        return False
+    when = _as_date(receipt.date)
+    return when is not None and when < oldest
 
 
 def write_core(facts: list[Fact] | None = None) -> str:
