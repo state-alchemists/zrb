@@ -57,7 +57,10 @@ def test_scope_normalization_inheritance_and_resolution(tmp_path, monkeypatch):
     proj.mkdir(parents=True)
     monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "", raising=False)
     monkeypatch.setattr(
-        CFG, "LLM_MEMORY_WORKSPACE_ROOTS", str(tmp_path / "workspace"), raising=False
+        CFG,
+        "LLM_MEMORY_WORKSPACE_ROOTS",
+        f"{tmp_path / 'other-root'}, {tmp_path / 'workspace'}",
+        raising=False,
     )
     assert resolve_active_scope(str(proj)) == "bsim/umg"
 

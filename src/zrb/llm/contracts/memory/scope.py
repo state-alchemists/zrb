@@ -146,7 +146,11 @@ def _configured_workspace_roots() -> tuple[str, ...]:
     raw = CFG.LLM_MEMORY_WORKSPACE_ROOTS or ""
     if not raw.strip():
         return ()
-    parts = [item.strip() for item in raw.split(os.pathsep) if item.strip()]
+    parts = [
+        item.strip()
+        for item in re.split(rf"[,{re.escape(os.pathsep)}]", raw)
+        if item.strip()
+    ]
     return tuple(os.path.abspath(os.path.expanduser(item)) for item in parts)
 
 
