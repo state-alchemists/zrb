@@ -10,7 +10,6 @@ from zrb.llm.contracts.memory.paths import (
     DIARY_DIR,
     FACTS_DIR,
     GITIGNORE_FILE,
-    JOURNAL_DIR,
     LOG_DIR,
     WEEK_DIR,
 )
@@ -32,7 +31,6 @@ _MANAGED_PATHS = (
     DIARY_DIR,
     WEEK_DIR,
     LOG_DIR,
-    JOURNAL_DIR,
     GITIGNORE_FILE,
 )
 

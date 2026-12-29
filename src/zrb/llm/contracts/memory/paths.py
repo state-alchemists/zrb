@@ -42,10 +42,15 @@ NOTES_VERSION_FILE = ".version"
 # value this build does not know is left alone rather than converted again.
 NOTES_VERSION = "1"
 
-# What git must never track: the lock is a descriptor, and the state directory is
-# this machine's bookkeeping rather than a claim about the world. Entries are
-# appended to any `.gitignore` already there, never written over it.
-_GITIGNORE_ENTRIES = (LOCK_FILE, f"{STATE_DIR}/")
+# What git must never track: the lock is a descriptor, the state directory is
+# this machine's bookkeeping, and session receipts are short-lived conversation
+# logs pruned by retention rather than permanent history. Entries are appended
+# to any `.gitignore` already there, never written over it.
+_GITIGNORE_ENTRIES = (
+    LOCK_FILE,
+    f"{STATE_DIR}/",
+    f"{JOURNAL_DIR}/{SESSIONS_DIR}/",
+)
 
 
 def memory_dir() -> str:

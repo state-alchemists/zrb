@@ -352,7 +352,6 @@ def _write_receipt(queue: PendingQueue) -> None:
         turns=list(queue.record),
     )
     store.write_document(path, receipt.to_markdown())
-    store.git_commit(f"receipt: {queue.key}")
 
 
 def _receipt_file(stem: str) -> str:

@@ -525,8 +525,6 @@ def prune_receipts(days: int | None = None) -> list[str]:
     try:
         with locked():
             removed = _prune_receipts_locked(directory, oldest)
-            if removed:
-                git_commit("receipt: prune")
     except (FileLockTimeout, OSError):
         return []
     return removed

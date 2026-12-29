@@ -117,25 +117,47 @@ def test_pruning_reads_the_configured_days_when_none_is_given(monkeypatch):
     assert store.prune_receipts() == [os.path.basename(consolidated)]
 
 
-def test_session_receipt_writes_and_pruning_are_committed_to_git(tmp_path, monkeypatch):
-    """Session receipts under journal/sessions/ belong to the git audit trail."""
+def test_session_receipts_are_gitignored_and_secrets_are_redacted(
+    tmp_path, monkeypatch
+):
+    """Secrets in prompts/replies are redacted and receipts stay out of git history."""
     import subprocess
+
+    from zrb.llm.contracts.memory.receipt import first_line
 
     monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(tmp_path / "memory"), raising=False)
     monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", True, raising=False)
     paths.ensure_store()
 
-    with open_queue(_KEY, "git audit") as queue:
+    user_line = first_line("deploy with token hunter2 and check token budget")
+    agent_line = first_line(
+        "Deployed using API_KEY=supersecret99 and Bearer tok_abcdef123456."
+    )
+    with open_queue(_KEY, "secret redaction") as queue:
         queue.append(
             PendingTurn(
                 section=TurnSection(
-                    date="2020-01-01", start="09:58", end="10:00", user="hello"
+                    date="2020-01-01",
+                    start="09:58",
+                    end="10:00",
+                    user=user_line,
+                    agent=agent_line,
                 ),
                 started_at="2020-01-01T09:58:00+07:00",
                 ended_at="2020-01-01T10:00:00+07:00",
             )
         )
 
+    receipt_text = store.read_document(paths.receipt_path(_KEY))
+    assert "hunter2" not in receipt_text
+    assert "supersecret99" not in receipt_text
+    assert "tok_abcdef123456" not in receipt_text
+    assert "[REDACTED]" in receipt_text
+    assert "token budget" in receipt_text
+
+    # Even after a store commit, journal/sessions/ stays untracked and out of git log.
+    store.write_document(paths.fact_path("note"), "ok\n")
+    store.git_commit("remember: note")
     tracked = subprocess.run(
         ["git", "ls-files"],
         cwd=str(tmp_path / "memory"),
@@ -143,20 +165,17 @@ def test_session_receipt_writes_and_pruning_are_committed_to_git(tmp_path, monke
         text=True,
         check=True,
     ).stdout
-    assert "journal/sessions/" in tracked
-
-    with open_queue(_KEY) as queue:
-        queue.remove(list(queue.turns))
-    removed = store.prune_receipts(days=3)
-    assert len(removed) == 1
-    status = subprocess.run(
-        ["git", "status", "--porcelain"],
+    assert "journal/sessions/" not in tracked
+    log_patch = subprocess.run(
+        ["git", "log", "-p"],
         cwd=str(tmp_path / "memory"),
         capture_output=True,
         text=True,
         check=True,
-    ).stdout.strip()
-    assert status == ""
+    ).stdout
+    assert "hunter2" not in log_patch
+    assert "supersecret99" not in log_patch
+    assert "tok_abcdef123456" not in log_patch
 
 
 def test_prune_receipts_returns_empty_when_lock_times_out(monkeypatch):

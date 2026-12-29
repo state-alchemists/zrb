@@ -20,7 +20,7 @@ from zrb.llm.capabilities.hook.builtin.memory_review_queue import (
     open_queue,
 )
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
-from zrb.llm.contracts.memory import paths
+from zrb.llm.contracts.memory import paths, store
 from zrb.llm.contracts.memory.receipt import TurnSection
 
 from .test_memory_review_batch import (  # noqa: F401 (fixtures are collected here)
@@ -150,9 +150,7 @@ async def test_the_receipt_records_the_conversation_name(reviews, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_receipt_is_committed_and_the_state_directory_is_not(
-    reviews, monkeypatch
-):
+async def test_a_receipt_and_the_state_directory_stay_out_of_git(reviews, monkeypatch):
     monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", True, raising=False)
     manager = _manager(reviews, 3, monkeypatch)
 
@@ -161,7 +159,13 @@ async def test_a_receipt_is_committed_and_the_state_directory_is_not(
 
     root = paths.memory_dir()
     assert os.path.exists(paths.receipt_path(_KEY))
-    assert os.path.isdir(os.path.join(root, ".git"))
+    with open(os.path.join(root, ".gitignore"), encoding="utf-8") as f:
+        entries = f.read().splitlines()
+    # Both machine bookkeeping and ephemeral session receipts stay out of git.
+    assert ".state/" in entries
+    assert "journal/sessions/" in entries
+    store.write_document(paths.fact_path("keep"), "ok\n")
+    store.git_commit("remember: keep")
     tracked = subprocess.run(
         ["git", "ls-files"],
         cwd=root,
@@ -169,13 +173,8 @@ async def test_a_receipt_is_committed_and_the_state_directory_is_not(
         text=True,
         check=True,
     ).stdout.splitlines()
-    assert any(path.startswith("journal/sessions/") for path in tracked)
+    assert not any(path.startswith("journal/sessions/") for path in tracked)
     assert not any(path.startswith(".state/") for path in tracked)
-    with open(os.path.join(root, ".gitignore"), encoding="utf-8") as f:
-        entries = f.read().splitlines()
-    # The machine's bookkeeping stays out of the repository; a receipt stays in.
-    assert ".state/" in entries
-    assert not [entry for entry in entries if "journal" in entry or "sessions" in entry]
 
 
 @pytest.mark.asyncio

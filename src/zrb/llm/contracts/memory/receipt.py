@@ -1,21 +1,23 @@
 """A session's receipt: what a conversation's turns were, distilled onto one page.
 
 The receipt replaced the machine-only queue file (`memory_review_queue.py`). It
-is Markdown under `journal/sessions/`, committed with the rest of the store, so
-what a session did survives the process that ran it and reads like every other
-page. One receipt is one conversation; its body is one section per completed
-turn, and a section is three lines at most — what the person last asked, what
-the agent last said, and which tools ran — because everything longer is the
-transcript's job, and the history keeps that.
+is Markdown under `journal/sessions/`, kept owner-only and gitignored (pruned by
+retention rather than baked into git history), so what a session did survives
+the process that ran it and reads like every other page without retaining raw
+conversation lines forever. One receipt is one conversation; its body is one
+section per completed turn, and a section is three lines at most — what the
+person last asked, what the agent last said, and which tools ran — because
+everything longer is the transcript's job, and the history keeps that.
 
-**No tool-call arguments and no tool-call results are written here.** A
-transcript's returns are where secrets, tokens and machine output arrive, and a
-store is committed and read back into a prompt; a receipt names the tool and
-counts its outcomes, and nothing else about the call leaves the process.
+**No tool-call arguments and no tool-call results are written here**, and common
+secret shapes (tokens, passwords, API keys, bearer credentials) are redacted
+before text reaches disk. A receipt names the tool and counts its outcomes, and
+nothing else about the call leaves the process.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -56,15 +58,127 @@ _EN_DASH = "\u2013"
 _BULLETS = ("user", "agent", "tools")
 _STATE_BULLETS = ("status", "claim", "attempts")
 _ELLIPSIS = "\u2026"
+_REDACTED = "[REDACTED]"
+
+# Well-known token formats redacted anywhere in a distilled receipt line.
+_LITERAL_SECRET_RE = re.compile(
+    r"(?:"
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    r"|sk-[A-Za-z0-9_-]{16,}"
+    r"|gh[pousr]_[A-Za-z0-9]{16,}"
+    r"|github_pat_[A-Za-z0-9_]{16,}"
+    r"|xox[baprs]-[A-Za-z0-9-]{10,}"
+    r"|AKIA[0-9A-Z]{16}"
+    r"|AIza[0-9A-Za-z_-]{20,}"
+    r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
+    r")"
+)
+
+# Authorization-style `Bearer <value>` / `Basic <value>`.
+_AUTH_SCHEME_RE = re.compile(r"(?i)\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{6,})")
+
+# Explicit `key=value` / `key: value` secret assignments.
+_KV_SECRET_RE = re.compile(
+    r"(?i)\b([A-Za-z0-9_.-]*(?:token|secret|password|passwd|pwd|"
+    r"api[_-]?key|access[_-]?key|auth[_-]?key|private[_-]?key|"
+    r"credential)[A-Za-z0-9_.-]*)\s*([=:])\s*"
+    r'(?:"([^"\n]+)"|\'([^\'\n]+)\'|([^\s,;\'"`]+))'
+)
+
+# Prose secret phrases such as `deploy with token hunter2` or `password is s3cr3t`.
+_PROSE_SECRET_RE = re.compile(
+    r"(?i)\b(token|secret|password|passwd|api[_-]?key|access[_-]?key|"
+    r"private[_-]?key)(\s+(?:is\s+)?)"
+    r'(?:"([^"\n]+)"|\'([^\'\n]+)\'|([^\s,;\'"`]+))'
+)
+
+_HARMLESS_PROSE_WORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "at",
+        "auth",
+        "authentication",
+        "bucket",
+        "budget",
+        "check",
+        "checks",
+        "count",
+        "counts",
+        "field",
+        "fields",
+        "file",
+        "files",
+        "for",
+        "format",
+        "from",
+        "header",
+        "headers",
+        "in",
+        "is",
+        "leak",
+        "leaks",
+        "length",
+        "limit",
+        "limits",
+        "manager",
+        "of",
+        "on",
+        "or",
+        "policy",
+        "refresh",
+        "rotation",
+        "size",
+        "store",
+        "the",
+        "to",
+        "usage",
+        "was",
+        "were",
+        "window",
+        "with",
+    }
+)
+
+
+def _replace_kv_secret(match: re.Match[str]) -> str:
+    key, sep = match.group(1), match.group(2)
+    if match.group(3) is not None:
+        return f'{key}{sep}"{_REDACTED}"'
+    if match.group(4) is not None:
+        return f"{key}{sep}'{_REDACTED}'"
+    return f"{key}{sep}{_REDACTED}"
+
+
+def _replace_prose_secret(match: re.Match[str]) -> str:
+    word, gap = match.group(1), match.group(2)
+    if match.group(3) is not None:
+        return f'{word}{gap}"{_REDACTED}"'
+    if match.group(4) is not None:
+        return f"{word}{gap}'{_REDACTED}'"
+    value = match.group(5) or ""
+    if value.lower().rstrip(".:!?") in _HARMLESS_PROSE_WORDS:
+        return match.group(0)
+    return f"{word}{gap}{_REDACTED}"
+
+
+def redact_secrets(text: str) -> str:
+    """Replace common secret values in *text* with ``[REDACTED]``."""
+    redacted = _LITERAL_SECRET_RE.sub(_REDACTED, text)
+    redacted = _AUTH_SCHEME_RE.sub(rf"\1 {_REDACTED}", redacted)
+    redacted = _KV_SECRET_RE.sub(_replace_kv_secret, redacted)
+    return _PROSE_SECRET_RE.sub(_replace_prose_secret, redacted)
 
 
 def clip_line(text: str) -> str:
-    """*text* flattened to one line, at most `MAX_RECEIPT_LINE_CHARS` long.
+    """*text* redacted and flattened to one line, at most `MAX_RECEIPT_LINE_CHARS` long.
 
     The cut is marked rather than silent: a reader who sees the mark knows the
     turn said more, and one who does not knows it said no more.
     """
-    line = " ".join(text.split())
+    line = redact_secrets(" ".join(text.split()))
     if len(line) <= MAX_RECEIPT_LINE_CHARS:
         return line
     return line[: MAX_RECEIPT_LINE_CHARS - 1].rstrip() + _ELLIPSIS
