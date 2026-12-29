@@ -15,6 +15,7 @@ from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.memory.common import run_locked_write
 from zrb.llm.contracts.memory import render, store
 from zrb.llm.contracts.memory.model import (
+    GLOBAL_SCOPE,
     KIND_FACT,
     KIND_LEARNING,
     KIND_LOOP,
@@ -28,7 +29,10 @@ from zrb.llm.contracts.memory.model import (
     injection_reason,
     is_date_shaped,
     normalize_names,
+    normalize_scope,
+    scope_error,
 )
+from zrb.llm.contracts.memory.scope import is_scope_inherited, resolve_active_scope
 
 
 def write_fact(
@@ -43,6 +47,7 @@ def write_fact(
     source: str | None,
     evidence: str | None,
     body: str | None,
+    scope: str | None = None,
 ) -> str:
     """Write a fact or a loop, merging it with the one the id already names."""
     if is_date_shaped(fact_id):
@@ -56,6 +61,7 @@ def write_fact(
         claim_error(claim),
         body_error(body, kind or KIND_FACT),
         evidence_error(evidence),
+        scope_error(scope) if scope is not None else None,
     ):
         if problem:
             return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
@@ -72,6 +78,7 @@ def write_fact(
             source,
             evidence,
             body,
+            scope,
         )
     )
 
@@ -88,6 +95,7 @@ def _write_fact_locked(
     source: str | None,
     evidence: str | None,
     body: str | None,
+    scope: str | None = None,
 ) -> str:
     # Read under the lock: two sessions revising one subject must not each read
     # the old claim.
@@ -108,6 +116,7 @@ def _write_fact_locked(
         source,
         evidence,
         body,
+        scope,
     )
     # Checked on the merge, not on the call: a revision that keeps its stored cues
     # and shortens its claim is judged as the file it will become, and a claim that
@@ -118,17 +127,33 @@ def _write_fact_locked(
         return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
     fact.updated = store.now()
     active = _collect_active_facts(fact)
-    occupied = fact.pin or fact.kind == KIND_LOOP
-    # Capped on the widest render, not today's: a claim only grows a date marker
-    # with age, so room kept now is still there when it has one. Core memory is
-    # projected dynamically at runtime rather than written to an on-disk file,
-    # so concurrent sessions never overwrite each other.
-    core = render.render_widest_core(active)
-    if occupied and len(core) > CFG.LLM_MEMORY_CORE_MAX_CHARS:
-        return _core_overflow_refusal(fact, core)
+    occupied = (fact.pin or fact.kind == KIND_LOOP) and injection_reason(
+        fact.claim
+    ) is None
+    limit = CFG.LLM_MEMORY_CORE_MAX_CHARS
+    active_scope = resolve_active_scope()
+    target_scope = (
+        active_scope if is_scope_inherited(fact.scope, active_scope) else fact.scope
+    )
+    scoped_active = _facts_in_scope(active, target_scope)
+    # Enforce the cap on *fact*'s own tier at widest loop age without inspecting
+    # rotating CoreView.hidden (so pre-existing hidden loops in the other tier
+    # never block a valid write). Core memory is projected dynamically at
+    # runtime rather than persisted to disk, so concurrent sessions across
+    # scopes never overwrite each other.
+    measured, tier_limit = _measure_tier_budget(
+        fact, scoped_active, target_scope, limit
+    )
+    if occupied and measured > tier_limit:
+        return _core_overflow_refusal(fact, measured, tier_limit, target_scope)
+    projected_len = len(
+        render.render_scoped_core_view(
+            scoped_active, limit, store.today(), target_scope
+        ).text
+    )
     store.save_fact(fact)
     store.git_commit(f"remember: {fact.id}")
-    return _describe_write(fact, len(core))
+    return _describe_write(fact, projected_len, active_scope)
 
 
 def _merge_fact(
@@ -144,6 +169,7 @@ def _merge_fact(
     source: str | None,
     evidence: str | None,
     body: str | None,
+    scope: str | None = None,
 ) -> Fact:
     """*old* with this call's fields applied; an omitted argument keeps its value.
 
@@ -159,6 +185,7 @@ def _merge_fact(
         id=fact_id,
         claim=claim,
         kind=resolved_kind,
+        scope=_pick_mapped(base.scope, scope, normalize_scope),
         status=STATUS_ACTIVE,
         pin=_pick(base.pin, pin),
         tags=_pick_mapped(base.tags, tags, _clean_tags),
@@ -217,25 +244,53 @@ def _collect_active_facts(fact: Fact) -> list[Fact]:
     return [*others, fact] if fact.is_active else others
 
 
-def _core_overflow_refusal(fact: Fact, core: str) -> str:
-    """The refusal: what did not fit, by how much, and what to do about it.
+def _facts_in_scope(facts: list[Fact], target_scope: str) -> list[Fact]:
+    return [item for item in facts if is_scope_inherited(item.scope, target_scope)]
 
-    The core shown is the one *before* this write. Showing the rejected render
-    would hand the model a document that does not exist on disk and ask it to
-    decide what to drop from it.
 
-    *core* is the widest measure of the store, not the text below it: it counts
-    every open loop's age marker at the width it will reach, which is why the
-    count can be over while today's core still fits. The line says so, because a
-    number a reader cannot reconcile with the document under it is a number it
-    will distrust.
-    """
+def _measure_tier_budget(
+    fact: Fact, scoped_active: list[Fact], target_scope: str, limit: int
+) -> tuple[int, int]:
+    """Return ``(measured_chars, tier_limit)`` for *fact*'s own core tier."""
+    if target_scope == GLOBAL_SCOPE:
+        return len(render.render_widest_core(scoped_active)), limit
+    global_facts = [
+        f for f in scoped_active if normalize_scope(f.scope) == GLOBAL_SCOPE
+    ]
+    project_facts = [
+        f for f in scoped_active if normalize_scope(f.scope) != GLOBAL_SCOPE
+    ]
+    always_h = f"{render.ALWAYS_HEADING} — {target_scope}"
+    loops_h = f"{render.LOOPS_HEADING} — {target_scope}"
+    global_text = render.render_widest_core(global_facts)
+    project_text = render.render_widest_core(
+        project_facts, always_heading=always_h, loops_heading=loops_h
+    )
+    is_global = normalize_scope(fact.scope) == GLOBAL_SCOPE
+    if global_text and project_text:
+        usable = max(0, limit - 2)
+        half = usable // 2
+        if is_global:
+            return len(global_text), half
+        return len(project_text), usable - half
+    return (len(global_text) if is_global else len(project_text)), limit
+
+
+def _core_overflow_refusal(
+    fact: Fact,
+    measured: int,
+    tier_limit: int,
+    target_scope: str = GLOBAL_SCOPE,
+) -> str:
+    """The refusal: what did not fit, by how much, and what to do about it."""
     limit = CFG.LLM_MEMORY_CORE_MAX_CHARS
-    previous = render.render_core(store.load_facts(), store.today())
-    deficit = len(core) - limit
+    previous = render.render_scoped_core_view(
+        store.load_facts(), limit, store.today(), target_scope
+    ).text
+    deficit = measured - tier_limit
     return (
         f"[SYSTEM SUGGESTION]: adding `{fact.id}` brings the memory core to "
-        f"{len(core)}/{limit} characters with every open loop's age marker at "
+        f"{measured}/{tier_limit} characters with every open loop's age marker at "
         f"the width it will reach, {deficit} over. Nothing was written. "
         "Free the room first — `forget(<id>, 'stale')` for a claim that no longer "
         "holds, or `remember(<id>, pin=False)` for one that need not be resident — "
@@ -244,17 +299,27 @@ def _core_overflow_refusal(fact: Fact, core: str) -> str:
     )
 
 
-def _describe_write(fact: Fact, core_chars: int) -> str:
+def _describe_write(
+    fact: Fact, core_chars: int, active_scope: str = GLOBAL_SCOPE
+) -> str:
     """The reply: where the claim landed, and whether the core will carry it.
 
     A claim the block reads as an instruction is stored and left out of it, so
     saying "in the core" of that one would promise a line the next turn never
-    sees.
+    sees. Likewise, a pinned claim or loop written for a scope not inherited by
+    the current session is stored for that scope rather than placed in the
+    current session's core.
     """
     if injection_reason(fact.claim) is not None:
         where = "reachable by search, withheld from the core"
     elif fact.pin or fact.kind == KIND_LOOP:
-        where = "in the core"
+        if is_scope_inherited(fact.scope, active_scope):
+            where = "in the core"
+        else:
+            where = (
+                f"stored for scope {fact.scope}, not in the current core "
+                f"({active_scope})"
+            )
     else:
         where = "reachable by search"
     return (

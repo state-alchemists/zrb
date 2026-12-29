@@ -47,6 +47,7 @@ from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
 from zrb.llm.contracts.memory import store
 from zrb.llm.contracts.memory.model import injection_reason
+from zrb.llm.contracts.memory.scope import resolve_active_scope
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 from zrb.llm.contracts.util.spoken import split_spoken
 
@@ -346,7 +347,11 @@ def _write_log_line(context: "HookContext", text: str) -> None:
         text = WITHHELD_LOG_TEXT
     try:
         with store.locked():
-            store.append_log(text, tags=_format_log_tags(context))
+            store.append_log(
+                text,
+                tags=_format_log_tags(context),
+                scope=resolve_active_scope(context.cwd),
+            )
             store.prune_logs()
             # Inside the lock, like the memory tools' commits: `git_commit`
             # stages every managed path, so a commit outside it can sweep up a

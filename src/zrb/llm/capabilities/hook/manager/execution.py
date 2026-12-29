@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import time
 from collections.abc import Callable
 from contextvars import ContextVar
@@ -32,6 +31,7 @@ from zrb.llm.contracts.shared.agent_state import (
     get_current_agent_run_scope,
     is_current_run_nested,
 )
+from zrb.llm.contracts.shared.ambient_state import get_effective_cwd, in_working_dir
 from zrb.llm.contracts.shared.turn_trace import trace_event
 
 logger = logging.getLogger(__name__)
@@ -104,7 +104,7 @@ class HookManagerExecution:
             event_data,
             session_id,
             metadata if metadata is not None else {},
-            cwd or os.getcwd(),
+            cwd or get_effective_cwd(),
             transcript_path,
             permission_mode,
             kwargs,
@@ -154,15 +154,16 @@ class HookManagerExecution:
         results: list[HookExecutionResult] = []
         token = _active_hook_scopes.set(active_scopes | {scope})
         try:
-            # Sequential, not concurrent: a hook may block or stop the chain.
-            for index, hook in enumerate(hooks):
-                result, should_stop = await self._run_one_hook(
-                    index, hook, event, context, report_state
-                )
-                if result is not None:
-                    results.append(result)
-                if should_stop:
-                    break
+            with in_working_dir(context.cwd):
+                # Sequential, not concurrent: a hook may block or stop the chain.
+                for index, hook in enumerate(hooks):
+                    result, should_stop = await self._run_one_hook(
+                        index, hook, event, context, report_state
+                    )
+                    if result is not None:
+                        results.append(result)
+                    if should_stop:
+                        break
         finally:
             _active_hook_scopes.reset(token)
         return results

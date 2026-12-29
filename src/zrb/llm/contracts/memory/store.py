@@ -38,6 +38,13 @@ from zrb.llm.contracts.memory.model import (
     year_error,
 )
 from zrb.llm.contracts.memory.receipt import SessionReceipt
+from zrb.llm.contracts.memory.scope import (
+    GLOBAL_SCOPE,
+    extract_log_line_scope,
+    is_scope_inherited,
+    normalize_scope,
+    resolve_active_scope,
+)
 from zrb.util.contextvar_scope import scoped
 from zrb.util.file_lock import FileLockTimeout, hold_file_lock
 from zrb.util.owner_only import makedirs_owner_only, write_text_owner_only
@@ -225,11 +232,28 @@ def load_facts_snapshot(
     return directory, version, filtered
 
 
+def load_scoped_facts(
+    active_scope: str | None = None,
+    *,
+    include_retired: bool = False,
+    include_bodies: bool = True,
+) -> list[Fact]:
+    """Facts visible to *active_scope* (defaulting to the resolved session scope)."""
+    scope = resolve_active_scope() if active_scope is None else active_scope
+    return [
+        fact
+        for fact in load_facts(
+            include_retired=include_retired, include_bodies=include_bodies
+        )
+        if is_scope_inherited(fact.scope, scope)
+    ]
+
+
 # What identifies one version of a fact file: a replace gives it a new inode, an
 # edit in place a new modification time or size.
 _FileStamp = tuple[int, int, int]
 _META_CACHE_FILENAME = "entries-meta.json"
-_META_CACHE_SCHEMA = 1
+_META_CACHE_SCHEMA = 2
 
 
 class _FactCache:
@@ -394,12 +418,14 @@ def _decode_fact_fields(fields: object) -> Fact | None:
         id=fact_id,
         claim=claim,
         kind=str(fields.get("kind", "fact")),
+        scope=normalize_scope(str(fields.get("scope", GLOBAL_SCOPE))),
         status=str(fields.get("status", "active")),
         pin=bool(fields.get("pin", False)),
         tags=tags,
         cues=cues,
         closed_set=bool(fields.get("closed_set", False)),
         applies_when=str(fields.get("applies_when", "")),
+        evidence=str(fields.get("evidence", "")),
         source=str(fields.get("source", "")),
         updated=str(fields.get("updated", "")),
         reason=str(fields.get("reason", "")),
@@ -431,12 +457,14 @@ def _write_meta_cache(
                 "id": fact.id,
                 "claim": fact.claim,
                 "kind": fact.kind,
+                "scope": normalize_scope(fact.scope),
                 "status": fact.status,
                 "pin": fact.pin,
                 "tags": list(fact.tags),
                 "cues": list(fact.cues),
                 "closed_set": fact.closed_set,
                 "applies_when": fact.applies_when,
+                "evidence": fact.evidence,
                 "source": fact.source,
                 "updated": fact.updated,
                 "reason": fact.reason,
@@ -653,6 +681,22 @@ def latest_handover(today_day: str | None = None) -> Diary | None:
     return None
 
 
+def latest_scoped_handover(
+    today_day: str | None = None, active_scope: str = GLOBAL_SCOPE
+) -> tuple[Diary | None, str, str]:
+    """Return ``(diary, matched_scope, text)`` for *active_scope*, within a week."""
+    current = _as_date(today_day) or date.today()
+    oldest = current - timedelta(days=_HANDOVER_MAX_AGE_DAYS)
+    for day, entry in load_diaries().items():
+        when = _as_date(day)
+        if when is None or when < oldest or when > current:
+            continue
+        matched_scope, text = entry.handover_for_scope(active_scope)
+        if text:
+            return entry, matched_scope, text
+    return None, "", ""
+
+
 def latest_diary_before(day: str) -> Diary | None:
     """The newest active entry strictly before *day*, or ``None``.
 
@@ -676,7 +720,13 @@ def log_lines(day: str) -> list[str]:
     ]
 
 
-def append_log(text: str, tags: str = "", day: str | None = None) -> str:
+def append_log(
+    text: str,
+    tags: str = "",
+    day: str | None = None,
+    *,
+    scope: str | None = None,
+) -> str:
     """Append one line to today's log and return the line as written.
 
     The date is the filename and the clock time is derived, so a day file cannot
@@ -695,7 +745,12 @@ def append_log(text: str, tags: str = "", day: str | None = None) -> str:
     entry_day = day or today()
     body = " ".join(text.split())
     stamp = datetime.now().strftime(_TIME_FORMAT)
-    suffix = f" ({tags})" if tags.strip() else ""
+    tag_parts = [part.strip() for part in tags.split(",") if part.strip()]
+    if scope is not None:
+        norm_scope = normalize_scope(scope)
+        if norm_scope != GLOBAL_SCOPE and f"scope:{norm_scope}" not in tag_parts:
+            tag_parts.append(f"scope:{norm_scope}")
+    suffix = f" ({', '.join(tag_parts)})" if tag_parts else ""
     line = f"- {stamp} — {body}{suffix}"
     path = paths.log_path(entry_day)
     kept = [old for old in read_log_day(path).splitlines() if old.strip()]
@@ -705,7 +760,12 @@ def append_log(text: str, tags: str = "", day: str | None = None) -> str:
     return line
 
 
-def recent_log_lines(limit: int = 4, day: str | None = None) -> list[str]:
+def recent_log_lines(
+    limit: int = 4,
+    day: str | None = None,
+    *,
+    active_scope: str | None = None,
+) -> list[str]:
     """The last *limit* lines, today's first and yesterday's when today is short."""
     if limit <= 0:
         return []
@@ -719,7 +779,12 @@ def recent_log_lines(limit: int = 4, day: str | None = None) -> list[str]:
         prefix = (
             "" if offset == 0 else f"- {wanted_day.month:02d}-{wanted_day.day:02d} "
         )
-        day_lines = log_lines(wanted)
+        day_lines = [
+            line
+            for line in log_lines(wanted)
+            if active_scope is None
+            or is_scope_inherited(extract_log_line_scope(line), active_scope)
+        ]
         if offset:
             day_lines = [f"{prefix}{line.removeprefix('- ')}" for line in day_lines]
         lines = day_lines + lines

@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from zrb.llm.contracts.memory.model import (
+    GLOBAL_SCOPE,
     KIND_FACT,
     KIND_LEARNING,
     KIND_LOOP,
@@ -27,6 +28,8 @@ from zrb.llm.contracts.memory.model import (
     WeekNote,
     YearNote,
     injection_reason,
+    normalize_scope,
+    scope_ancestors,
 )
 
 ALWAYS_HEADING = "## Always"
@@ -173,7 +176,7 @@ def render_core_note(budget: CoreBudget) -> str:
 
 
 def render_core(facts: Sequence[Fact], today: str = "") -> str:
-    """`core.md`: pinned facts under `## Always`, open loops under `## Open loops`.
+    """Projected core: pinned facts under `## Always`, open loops under `## Open loops`.
 
     Diary entries never reach it — a day is a page, not a standing belief — and a
     retired fact leaves it, which is what makes `forget` visible in the next
@@ -182,12 +185,20 @@ def render_core(facts: Sequence[Fact], today: str = "") -> str:
     *today* is an ISO day, and an open loop untouched for longer than
     `_LOOP_AGE_MARKER_DAYS` says how many days that is. It is a parameter rather
     than a call to `date.today()` so a render stays a pure function of its
-    arguments: the tests pin bytes, and the copy written to `core.md` passes no
-    day at all, because an age is something a reader of the block acts on and a
-    file does not. The count is derived from the claim's own `updated` and never
-    stored, so it cannot disagree with the file beside it. A caller deciding the
-    cap measures `render_widest_core`, since an age only grows.
+    arguments: the tests pin bytes. The count is derived from the claim's own
+    `updated` and never stored, so it cannot disagree with the file beside it. A
+    caller deciding the cap measures `render_widest_core`, since an age only
+    grows.
     """
+    return _render_core_with_headings(facts, today, ALWAYS_HEADING, LOOPS_HEADING)
+
+
+def _render_core_with_headings(
+    facts: Sequence[Fact],
+    today: str,
+    always_heading: str,
+    loops_heading: str,
+) -> str:
     pinned = sorted(
         (fact for fact in facts if _is_pinned_fact(fact)),
         key=lambda fact: fact.id,
@@ -199,13 +210,18 @@ def render_core(facts: Sequence[Fact], today: str = "") -> str:
     )
     blocks: list[str] = []
     if pinned:
-        blocks.append(_section(ALWAYS_HEADING, [_entry(fact) for fact in pinned]))
+        blocks.append(_section(always_heading, [_entry(fact) for fact in pinned]))
     if loops:
-        blocks.append(_section(LOOPS_HEADING, [_entry(fact, today) for fact in loops]))
+        blocks.append(_section(loops_heading, [_entry(fact, today) for fact in loops]))
     return "\n\n".join(blocks)
 
 
-def render_widest_core(facts: Sequence[Fact]) -> str:
+def render_widest_core(
+    facts: Sequence[Fact],
+    *,
+    always_heading: str = ALWAYS_HEADING,
+    loops_heading: str = LOOPS_HEADING,
+) -> str:
     """The core drawn on its latest day: the widest this store can ever render.
 
     An age marker is drawn from the day of the render rather than stored, so
@@ -219,10 +235,14 @@ def render_widest_core(facts: Sequence[Fact]) -> str:
     costs the same either way.
 
     This is a measure, not a view. The ages in it are nobody's today, so what a
-    caller writes or injects stays `render_core` — with the real day for the
-    block, and with none for `core.md`.
+    caller injects stays `render_core` / `render_scoped_core_view` with the real
+    day.
     """
-    return render_core(facts, _WIDEST_AGE_DAY)
+    if always_heading == ALWAYS_HEADING and loops_heading == LOOPS_HEADING:
+        return render_core(facts, _WIDEST_AGE_DAY)
+    return _render_core_with_headings(
+        facts, _WIDEST_AGE_DAY, always_heading, loops_heading
+    )
 
 
 @dataclass(frozen=True)
@@ -246,7 +266,13 @@ class CoreView:
 
 
 def render_core_view(
-    facts: Sequence[Fact], cap: int, today: str = "", offset: int = 0
+    facts: Sequence[Fact],
+    cap: int,
+    today: str = "",
+    offset: int = 0,
+    *,
+    always_heading: str = ALWAYS_HEADING,
+    loops_heading: str = LOOPS_HEADING,
 ) -> CoreView:
     """The core fitted to *cap*, with the pinned tier reserved and loops rotating.
 
@@ -277,7 +303,7 @@ def render_core_view(
         reverse=True,
     )
     pin_text = (
-        _section(ALWAYS_HEADING, [_entry(fact) for fact in pinned]) if pinned else ""
+        _section(always_heading, [_entry(fact) for fact in pinned]) if pinned else ""
     )
     # The reservation is against loops, not against the cap. A store that arrived
     # already larger than the cap — a migrated one — still has to be cut somewhere,
@@ -292,12 +318,12 @@ def render_core_view(
     # frame is spent the moment one loop is shown: charging the separator alone let
     # a 68-character line into a 70-character cap and render 82.
     pin_cost = len(pin_text) + (2 if pin_text else 0)
-    frame = len(LOOPS_HEADING) + 1
+    frame = len(loops_heading) + 1
     room = max(0, cap - pin_cost - frame)
     shown, hidden, lines = _fit_loops(_rotated(loops, offset), room, today)
     blocks = [pin_text] if pin_text else []
     if lines:
-        blocks.append(_section(LOOPS_HEADING, lines))
+        blocks.append(_section(loops_heading, lines))
     return CoreView(
         text="\n\n".join(blocks),
         pins=kept_pins,
@@ -385,6 +411,88 @@ def _fit_loops(
     return shown, hidden, lines
 
 
+def render_scoped_core_view(
+    facts: Sequence[Fact],
+    cap: int,
+    today: str = "",
+    active_scope: str = GLOBAL_SCOPE,
+    global_offset: int = 0,
+    project_offset: int = 0,
+) -> CoreView:
+    """Two-tier dynamic projection for ``(*, active_scope)``."""
+    scope = normalize_scope(active_scope)
+    global_facts = [
+        fact for fact in facts if normalize_scope(fact.scope) == GLOBAL_SCOPE
+    ]
+    if scope == GLOBAL_SCOPE:
+        return render_core_view(global_facts, cap, today, global_offset)
+    ancestors = set(scope_ancestors(scope)) - {GLOBAL_SCOPE}
+    project_facts = [fact for fact in facts if normalize_scope(fact.scope) in ancestors]
+    return _project_two_tiers(
+        global_facts,
+        project_facts,
+        cap,
+        today,
+        scope,
+        global_offset,
+        project_offset,
+    )
+
+
+def _has_core_entries(facts: Sequence[Fact]) -> bool:
+    return any(_is_pinned_fact(f) or _is_open_loop(f) for f in facts)
+
+
+def _project_two_tiers(
+    global_facts: Sequence[Fact],
+    project_facts: Sequence[Fact],
+    cap: int,
+    today: str,
+    scope: str,
+    global_offset: int,
+    project_offset: int,
+) -> CoreView:
+    has_global = _has_core_entries(global_facts)
+    has_project = _has_core_entries(project_facts)
+    if not has_project:
+        return render_core_view(global_facts, cap, today, global_offset)
+    always_h = f"{ALWAYS_HEADING} — {scope}"
+    loops_h = f"{LOOPS_HEADING} — {scope}"
+    if not has_global:
+        return render_core_view(
+            project_facts,
+            cap,
+            today,
+            project_offset,
+            always_heading=always_h,
+            loops_heading=loops_h,
+        )
+    # Reserve 2 characters for the `\n\n` separator between the two tiers and
+    # pass the actual scoped headings into `render_core_view` so the combined
+    # projection can never exceed `cap`.
+    usable = max(0, cap - 2)
+    half = usable // 2
+    g_view = render_core_view(global_facts, half, today, global_offset)
+    p_view = render_core_view(
+        project_facts,
+        usable - half,
+        today,
+        project_offset,
+        always_heading=always_h,
+        loops_heading=loops_h,
+    )
+    parts = [text for text in (g_view.text, p_view.text) if text.strip()]
+    return CoreView(
+        text="\n\n".join(parts),
+        pins=(*g_view.pins, *p_view.pins),
+        pins_cut=g_view.pins_cut + p_view.pins_cut,
+        shown=(*g_view.shown, *p_view.shown),
+        hidden=(*g_view.hidden, *p_view.hidden),
+        pin_chars=g_view.pin_chars + p_view.pin_chars,
+        cap=cap,
+    )
+
+
 def render_recent(
     handover: Diary | None,
     today_entry: Diary | None,
@@ -393,9 +501,11 @@ def render_recent(
     previous_entry: Diary | None = None,
     week_note: WeekNote | None = None,
     year_note: YearNote | None = None,
+    handover_scope: str = GLOBAL_SCOPE,
+    handover_text: str | None = None,
     v1_layout: bool = False,
 ) -> str:
-    """`## Recent`: year/week, handover, today, last day, then the log.
+    """`## Recent`: year/week, scoped handover, today, last day, then the log.
 
     The order is also the eviction order. A cap cuts the tail, and the tail has
     to be the least useful line, so the log runs newest first: dropping the
@@ -406,7 +516,13 @@ def render_recent(
     dated = [
         year_note_line(year_note),
         week_note_line(week_note, v1_layout=v1_layout),
-        _handover_line(handover, today_entry, v1_layout=v1_layout),
+        _handover_line(
+            handover,
+            today_entry,
+            handover_scope,
+            handover_text,
+            v1_layout=v1_layout,
+        ),
         _today_line(today_entry, v1_layout=v1_layout),
         _previous_line(previous_entry, today_id, handover_id, v1_layout=v1_layout),
     ]
@@ -544,22 +660,31 @@ def _plural(count: int, noun: str) -> str:
 
 
 def _handover_line(
-    handover: Diary | None, today_entry: Diary | None, *, v1_layout: bool = False
+    handover: Diary | None,
+    today_entry: Diary | None,
+    handover_scope: str = GLOBAL_SCOPE,
+    handover_text: str | None = None,
+    *,
+    v1_layout: bool = False,
 ) -> str:
     """The newest state of play, dated unless it is the same day as `Today`."""
-    if (
-        handover is None
-        or not handover.is_active
-        or not handover.handover.strip()
-        or not _is_injectable(handover.handover)
-    ):
+    if handover is None or not handover.is_active:
         return ""
-    # The same day is named once: when the handover is today's, the `Today` line
-    # already carries the date, and it names the day's file too.
+    text = handover_text if handover_text is not None else handover.handover
+    if not text.strip() or not _is_injectable(text):
+        return ""
     same_day = today_entry is not None and handover.id == today_entry.id
-    label = "- Handover:" if same_day else f"- Handover ({handover.id}):"
+    scope_tag = (
+        f", scope:{handover_scope}"
+        if handover_scope and handover_scope != GLOBAL_SCOPE
+        else ""
+    )
+    if same_day:
+        label = f"- Handover ({scope_tag[2:]})" + ":" if scope_tag else "- Handover:"
+    else:
+        label = f"- Handover ({handover.id}{scope_tag}):"
     reference = "" if same_day else _diary_reference(handover, v1_layout=v1_layout)
-    return f"{label} {_one_line(handover.handover)}{reference}"
+    return f"{label} {_one_line(text)}{reference}"
 
 
 def _today_line(today_entry: Diary | None, *, v1_layout: bool = False) -> str:

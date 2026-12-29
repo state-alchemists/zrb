@@ -70,7 +70,7 @@ The default store lives at `~/.zrb/llm-notes/memory-v2/`, leaving `memory-v1/` u
 | `journal/weeks/` | *what the week was*, in one sentence | once a week, from that week's days | never |
 | `journal/years/` | *what the year was*, in one sentence | once a year, from that year's weeks and uncovered days | never |
 | `facts/` | what is true, undated | occasionally | replaced by subject |
-| *(runtime core projection)* | what must never be forgotten — projected on demand from `facts/` (no on-disk `core.md` file, so concurrent sessions never overwrite each other) | projected at prompt time | never written to disk |
+| *(runtime core projection)* | what must never be forgotten — projected on demand per active scope from `facts/` (no on-disk `core.md` file, so concurrent sessions across projects never overwrite or leak into each other) | projected at prompt time | never written to disk |
 
 Events → days → weeks → years → beliefs → essentials.
 
@@ -117,6 +117,7 @@ refused. Related: [[deploy-pipeline]]
 | `id` | yes | kebab-case, ≤ 64 chars | The subject. Same subject ⇒ same file. This *is* deduplication. |
 | `claim` | yes | one sentence, ≤ 160 chars | The canonical sentence: rendered in the core, matched by search, compared on revision. A one-line claim over the limit is stored cut (`cut_claim`: at the last sentence end past 80 characters, else at a word with `…`) and the result quotes what was kept; a wrapped claim is refused. |
 | `kind` | yes | `fact` \| `loop` \| `learning` \| `diary` | `loop` renders in its own section and closes with `forget`; `learning` is a fact earned by meeting the same pattern again, and renders only when pinned; `diary` has its own shape (§3.3) and its own directory. |
+| `scope` | no | `*` (global) or hierarchical path (`org/project/service`) | Isolates project-specific facts, `Diary.handovers` entries, and `log/` lines from unrelated repositories. Sessions project global (`*`) plus inherited ancestor facts via a runtime two-tier core view (full-core lending when one tier is empty, `cap // 2` split when both are populated), and automatic recall, tool cues, `SearchMemory` (facts and logs), and turn deltas all filter by the active scope. Daily/weekly/yearly narrative files (`journal/{days,weeks,years}/`) remain your global personal timeline. |
 | `status` | yes | `active` \| `retired` | Only `active` renders and, by default, only `active` is searched. |
 | `pin` | no | `true` \| `false` | `true` ⇒ the claim is rendered into `core.md`. Ignored for `loop`; **refused** for `diary`. |
 | `tags` | no | comma list | Free vocabulary, searchable, zero code. This is where `person`, `lesson`, `identity-proposal` live. |

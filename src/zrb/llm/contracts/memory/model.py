@@ -23,12 +23,21 @@ and the migration agree:
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import datetime
 
 FENCE = "---"
 
 
+from zrb.llm.contracts.memory.scope import (  # noqa: F401 -- re-exported
+    GLOBAL_SCOPE,
+    extract_log_line_scope,
+    is_scope_inherited,
+    normalize_scope,
+    scope_ancestors,
+    scope_error,
+)
 from zrb.llm.contracts.memory.validation import (  # noqa: F401 -- re-exported
     BODY_APPEND,
     BODY_MODES,
@@ -85,6 +94,7 @@ _FACT_FIELDS = (
     "id",
     "claim",
     "kind",
+    "scope",
     "status",
     "pin",
     "tags",
@@ -103,6 +113,7 @@ _DIARY_FIELDS = (
     "kind",
     "claim",
     "handover",
+    "handovers",
     "status",
     "source",
     "updated",
@@ -118,6 +129,7 @@ class Fact:
     id: str
     claim: str
     kind: str = KIND_FACT
+    scope: str = GLOBAL_SCOPE
     status: str = STATUS_ACTIVE
     pin: bool = False
     tags: tuple[str, ...] = ()
@@ -148,6 +160,7 @@ class Fact:
             "id": self.id,
             "claim": self.claim,
             "kind": self.kind,
+            "scope": normalize_scope(self.scope),
             "status": self.status,
             "pin": "true" if self.pin else "false",
             "tags": ", ".join(self.tags),
@@ -175,6 +188,7 @@ class Fact:
             id=fact_id,
             claim=claim,
             kind=kind if kind in KINDS else KIND_FACT,
+            scope=normalize_scope(front.get("scope", GLOBAL_SCOPE)),
             status=front.get("status", STATUS_ACTIVE).strip() or STATUS_ACTIVE,
             pin=front.get("pin", "").strip().lower() == "true",
             tags=_split_tags(front.get("tags", "")),
@@ -193,11 +207,18 @@ class Fact:
 
 @dataclass
 class Diary:
-    """One day, written in the first person. ``claim`` is what the day was."""
+    """One day, written in the first person. ``claim`` is what the day was.
+
+    The day's narrative (`claim` and `body`) is the user's global personal
+    timeline, while `handovers` stores per-scope state-of-play entries so
+    multiple projects worked on in the same day never overwrite or leak into
+    each other.
+    """
 
     id: str
     claim: str
     handover: str = ""
+    handovers: dict[str, str] = field(default_factory=dict)
     status: str = STATUS_ACTIVE
     source: str = ""
     updated: str = ""
@@ -211,12 +232,23 @@ class Diary:
     def is_active(self) -> bool:
         return self.status == STATUS_ACTIVE
 
+    def handover_for_scope(self, active_scope: str) -> tuple[str, str]:
+        """Return ``(matched_scope, text)`` for *active_scope*, most-specific first."""
+        for ancestor in reversed(scope_ancestors(active_scope)):
+            text = self.handovers.get(ancestor, "").strip()
+            if text:
+                return ancestor, text
+        if self.handover.strip():
+            return GLOBAL_SCOPE, self.handover.strip()
+        return "", ""
+
     def to_markdown(self) -> str:
         values = {
             "id": self.id,
             "kind": KIND_DIARY,
             "claim": self.claim,
             "handover": self.handover,
+            "handovers": _encode_handovers(self.handovers),
             "status": self.status,
             "source": self.source,
             "updated": self.updated,
@@ -236,6 +268,7 @@ class Diary:
             id=day,
             claim=claim,
             handover=front.get("handover", "").strip(),
+            handovers=_decode_handovers(front.get("handovers", "")),
             status=front.get("status", STATUS_ACTIVE).strip() or STATUS_ACTIVE,
             source=front.get("source", "").strip(),
             updated=front.get("updated", "").strip(),
@@ -397,6 +430,34 @@ def _split_tags(value: str) -> tuple[str, ...]:
 def _split_names(value: str) -> tuple[str, ...]:
     """A comma-separated field of exact names, without repeats."""
     return normalize_names(value.split(","))
+
+
+def _encode_handovers(handovers: dict[str, str]) -> str:
+    cleaned = {
+        normalize_scope(k): " ".join(v.split())
+        for k, v in handovers.items()
+        if v and v.strip()
+    }
+    if not cleaned:
+        return ""
+    return json.dumps(cleaned, ensure_ascii=False, sort_keys=True)
+
+
+def _decode_handovers(raw: str) -> dict[str, str]:
+    text = raw.strip()
+    if not text:
+        return {}
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        return {}
+    if not isinstance(parsed, dict):
+        return {}
+    return {
+        normalize_scope(str(k)): str(v).strip()
+        for k, v in parsed.items()
+        if isinstance(k, str) and isinstance(v, str) and v.strip()
+    }
 
 
 def _document(order: tuple[str, ...], values: dict[str, str], body: str) -> str:
