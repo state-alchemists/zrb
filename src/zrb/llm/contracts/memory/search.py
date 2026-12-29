@@ -32,6 +32,8 @@ from zrb.llm.contracts.memory.model import (
     injection_reason,
     parse_stamp,
 )
+from zrb.llm.contracts.memory.schedule import is_expired, parse_iso_date
+from zrb.llm.contracts.memory.scope import is_scope_inherited
 
 ID_MATCH = 100
 CLAIM_TERM = 10
@@ -133,7 +135,11 @@ def terms(query: str) -> list[str]:
 
 
 def search(
-    query: str, scope: str = SCOPE_FACTS, limit: int = DEFAULT_LIMIT
+    query: str,
+    scope: str = SCOPE_FACTS,
+    limit: int = DEFAULT_LIMIT,
+    *,
+    active_scope: str | None = None,
 ) -> list[Hit]:
     """The best *limit* hits for *query* in *scope*, best first."""
     if scope not in SCOPES:
@@ -143,13 +149,17 @@ def search(
         return []
     hits: list[Hit] = []
     if scope in (SCOPE_FACTS, SCOPE_ALL):
-        hits.extend(_fact_hits(wanted, active_only=True))
+        hits.extend(_fact_hits(wanted, active_only=True, active_scope=active_scope))
     if scope in (SCOPE_DIARY, SCOPE_ALL):
         hits.extend(_diary_hits(wanted, active_only=True))
     if scope in (SCOPE_LOG, SCOPE_ALL):
         hits.extend(_log_hits(wanted))
     if scope == SCOPE_RETIRED:
-        hits.extend(_fact_hits(wanted, active_only=False, retired_only=True))
+        hits.extend(
+            _fact_hits(
+                wanted, active_only=False, retired_only=True, active_scope=active_scope
+            )
+        )
         hits.extend(_diary_hits(wanted, active_only=False, retired_only=True))
     hits.sort(key=_best_first)
     return hits[:limit] if limit > 0 else []
@@ -175,7 +185,11 @@ def format_hits(query: str, hits: list[Hit]) -> str:
 
 
 def cue_hits(
-    text: str, skip: Collection[str] = (), limit: int | None = None
+    text: str,
+    skip: Collection[str] = (),
+    limit: int | None = None,
+    *,
+    active_scope: str | None = None,
 ) -> list[Hit]:
     """Active facts whose stored name appears in *text* as a whole name.
 
@@ -190,14 +204,18 @@ def cue_hits(
     them: ten names the reader has been shown would otherwise spend a ten-result
     window and hide the eleventh, which is the one worth saying. For the same
     reason the limit defaults to every match — only the caller knows how many it
-    can show.
+    can show. When *active_scope* is given, facts outside the inherited scope
+    chain (and expired active facts) are excluded.
     """
     haystack = text.lower()
     if not haystack.strip():
         return []
+    today_date = parse_iso_date(store.today())
     matched: list[tuple[int, str, Fact]] = []
     for fact in store.load_facts():
-        if fact.id in skip:
+        if _is_excluded_fact(
+            fact, skip=skip, active_scope=active_scope, today_date=today_date
+        ):
             continue
         shared = sum(1 for cue in fact.cues if _is_cue_in(cue, haystack))
         if shared:
@@ -205,6 +223,20 @@ def cue_hits(
     matched.sort(key=lambda item: (-item[0], item[1]))
     hits = [_fact_hit(fact, shared * CUE_TERM) for shared, _id, fact in matched]
     return hits if limit is None else hits[:limit]
+
+
+def _is_excluded_fact(
+    fact: Fact,
+    *,
+    skip: Collection[str],
+    active_scope: str | None,
+    today_date: date | None,
+) -> bool:
+    if fact.id in skip:
+        return True
+    if active_scope is not None and not is_scope_inherited(fact.scope, active_scope):
+        return True
+    return today_date is not None and is_expired(fact.until, today_date)
 
 
 def suggest(query: str, limit: int = MAX_SUGGESTIONS) -> list[str]:
@@ -283,14 +315,22 @@ def _is_cue_in(cue: str, haystack: str) -> bool:
 
 
 def _fact_hits(
-    wanted: list[str], active_only: bool, retired_only: bool = False
+    wanted: list[str],
+    active_only: bool,
+    retired_only: bool = False,
+    active_scope: str | None = None,
 ) -> list[Hit]:
     patterns = {word: _word_pattern(word) for word in wanted}
+    today_date = parse_iso_date(store.today()) if active_only else None
     hits: list[Hit] = []
     for fact in store.load_facts(include_retired=not active_only):
         if retired_only and fact.is_active:
             continue
         if active_only and not fact.is_active:
+            continue
+        if _is_excluded_fact(
+            fact, skip=(), active_scope=active_scope, today_date=today_date
+        ):
             continue
         score = _fact_score(wanted, fact, patterns)
         if score:

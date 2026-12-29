@@ -332,3 +332,99 @@ def test_active_today_section_respects_core_cap_and_tracks_hidden():
     assert len(view.shown) >= 1
     assert len(view.hidden) >= 1
     assert len(view.shown) + len(view.hidden) == 25
+
+
+def test_recall_and_cue_isolate_facts_by_active_scope(tmp_path, monkeypatch):
+    """Automatic prompt recall and tool-time cue recall exclude unrelated scopes."""
+    from zrb.llm.capabilities.hook.builtin.memory_cue import cue_text
+    from zrb.llm.capabilities.hook.builtin.memory_recall import recall_text
+
+    monkeypatch.setattr(
+        CFG, "LLM_MEMORY_DIR", str(tmp_path / "memory-v2"), raising=False
+    )
+    monkeypatch.setattr(CFG, "LLM_MEMORY_ENABLED", True, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", False, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "bsim/umg", raising=False)
+    paths.ensure_store()
+
+    store.save_fact(
+        Fact(
+            id="other-repo-rule",
+            claim="Other repo uses ledger-core on port 9999.",
+            scope="other/repo",
+            cues=("ledger-core",),
+        )
+    )
+    store.save_fact(
+        Fact(
+            id="umg-rule",
+            claim="UMG ledger-core runs on port 8080.",
+            scope="bsim/umg",
+            cues=("ledger-core",),
+        )
+    )
+
+    recalled = recall_text("check ledger-core deployment settings")
+    assert "umg-rule" in recalled
+    assert "other-repo-rule" not in recalled
+
+    # Fresh session state for cue_text check
+    monkeypatch.setattr(
+        CFG, "LLM_MEMORY_DIR", str(tmp_path / "memory-v2-cue"), raising=False
+    )
+    paths.ensure_store()
+    store.save_fact(
+        Fact(
+            id="other-repo-cue",
+            claim="Other repo secret cue.",
+            scope="other/repo",
+            cues=("ledger-core",),
+        )
+    )
+    store.save_fact(
+        Fact(
+            id="parent-org-cue",
+            claim="BSIM org rule for ledger-core.",
+            scope="bsim",
+            cues=("ledger-core",),
+        )
+    )
+    cued = cue_text({"path": "/work/ledger-core/app.py"})
+    assert "parent-org-cue" in cued
+    assert "other-repo-cue" not in cued
+
+
+def test_auto_migration_leaves_v2_marker_unset_when_v1_files_are_skipped(
+    tmp_path, monkeypatch
+):
+    """Incomplete v1 migration does not write `.version-v2`, so next startup retries."""
+    notes = tmp_path / "llm-notes"
+    v1 = notes / "memory-v1"
+    v2 = notes / "memory-v2"
+    (v1 / "facts").mkdir(parents=True)
+    (v1 / "facts" / "good.md").write_text(
+        "---\nid: good\nkind: fact\nclaim: Good fact.\nstatus: active\n"
+        "updated: 2026-12-20T10:00:00\n---\n",
+        encoding="utf-8",
+    )
+    broken = v1 / "facts" / "broken.md"
+    broken.write_bytes(b"\xff\xfeinvalid utf8")
+
+    monkeypatch.setattr(CFG, "LLM_NOTES_DIR", str(notes), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(v2), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", False, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_LOCK_TIMEOUT", 2.0, raising=False)
+
+    paths.prepare()
+    assert store.load_fact("good") is not None
+    assert not paths.is_v2_converted()
+
+    # Repair the broken file; next startup retries and completes migration.
+    broken.write_text(
+        "---\nid: broken\nkind: fact\nclaim: Now readable.\nstatus: active\n"
+        "updated: 2026-12-20T10:00:00\n---\n",
+        encoding="utf-8",
+    )
+    paths.prepare()
+    assert store.load_fact("broken") is not None
+    assert paths.is_v2_converted()

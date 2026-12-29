@@ -117,10 +117,11 @@ def convert_v1_if_needed() -> None:
         report = _migrate_v1_to_v2_locked(paths.v1_memory_dir(), dry_run=False)
         if report.skipped_files:
             CFG.LOGGER.warning(
-                "Memory v2 migration skipped %d unreadable v1 file(s); readable "
-                "entries were migrated.",
+                "Memory v2 migration skipped %d unreadable v1 file(s); leaving "
+                "`.version-v2` unset so the next startup retries.",
                 len(report.skipped_files),
             )
+            return
         paths.mark_v2_converted()
 
 

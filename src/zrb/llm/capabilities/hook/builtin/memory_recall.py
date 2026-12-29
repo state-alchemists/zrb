@@ -30,6 +30,7 @@ from zrb.llm.capabilities.prompt.memory_context import (
 from zrb.llm.capabilities.sandbox import is_read_allowed_now
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
 from zrb.llm.contracts.memory import search
+from zrb.llm.contracts.memory.scope import resolve_active_scope
 from zrb.llm.contracts.shared.path_miss import describe_missing_claim_paths
 
 if TYPE_CHECKING:
@@ -101,7 +102,11 @@ def create_recall_hook() -> "HookCallable":
     async def recall(context: "HookContext") -> "HookResult":
         # A built-in hook runs on the chat's own loop, and the pass reads every
         # note in the store: on a thread, so the input box keeps taking keys.
-        text = await asyncio.to_thread(recall_text, context.prompt or "")
+        text = (
+            await asyncio.to_thread(recall_text, context.prompt or "", cwd=context.cwd)
+            if context.cwd
+            else await asyncio.to_thread(recall_text, context.prompt or "")
+        )
         if not text:
             return HookResult()
         return HookResult(modifications={"additionalContext": text})
@@ -109,7 +114,7 @@ def create_recall_hook() -> "HookCallable":
     return recall
 
 
-def recall_text(prompt: str) -> str:
+def recall_text(prompt: str, *, cwd: str | None = None) -> str:
     """What the store says about *prompt*, or ``""`` when it says nothing.
 
     Empty is the normal answer: a prompt that names no subject in the store, a
@@ -120,10 +125,13 @@ def recall_text(prompt: str) -> str:
         return ""
     if len(search.terms(prompt)) < _MIN_TERMS:
         return ""
+    active_scope = resolve_active_scope(cwd)
     shown = shown_claim_ids() | get_core_claims()
     hits = [
         hit
-        for hit in search.search(prompt, limit=search.DEFAULT_LIMIT)
+        for hit in search.search(
+            prompt, limit=search.DEFAULT_LIMIT, active_scope=active_scope
+        )
         if hit.id not in shown and search.is_matching_subject(prompt, hit)
     ][:RECALL_LIMIT]
     lines = _select_lines_within_budget(hits)
