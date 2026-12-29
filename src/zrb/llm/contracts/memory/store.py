@@ -36,7 +36,6 @@ from zrb.llm.contracts.memory.model import (
     week_span,
 )
 from zrb.llm.contracts.memory.receipt import SessionReceipt
-from zrb.llm.contracts.memory.render import render_core
 from zrb.util.contextvar_scope import scoped
 from zrb.util.file_lock import FileLockTimeout, hold_file_lock
 from zrb.util.owner_only import makedirs_owner_only, write_text_owner_only
@@ -758,19 +757,6 @@ def _is_prunable_receipt(path: str, oldest: date) -> bool:
         return False
     when = _as_date(receipt.date)
     return when is not None and when < oldest
-
-
-def write_core(facts: list[Fact] | None = None) -> str:
-    """Render the core from *facts* and write it when the text changed.
-
-    Returns the text, which is what the caller's cap check measured: a value
-    computed a second time is a second answer.
-    """
-    content = render_core(load_facts() if facts is None else facts)
-    path = paths.core_path()
-    if read_document(path) != content:
-        write_document(path, content)
-    return content
 
 
 def _as_date(value: str | None) -> date | None:

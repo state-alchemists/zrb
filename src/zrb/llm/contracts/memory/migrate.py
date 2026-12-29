@@ -56,7 +56,7 @@ def migrate(journal_dir: str | None = None, dry_run: bool = False) -> dict[str, 
     # is about to write.
     with store.locked():
         counts = _migrate_all(source, dry_run=False)
-        _fit_and_write_core(counts)
+        _fit_core_budget(counts)
         if counts["unreadable"]:
             _report_unreadable(counts["unreadable"])
         store.git_commit("migrate: notes")
@@ -82,7 +82,7 @@ def convert_if_needed() -> None:
         if paths.is_converted():
             return
         counts = _migrate_all(paths.notes_dir(), dry_run=False)
-        _fit_and_write_core(counts)
+        _fit_core_budget(counts)
         if counts["unreadable"]:
             # Readable notes are already written. Keep the directory
             # unconverted so an unreadable note that becomes readable later is
@@ -110,9 +110,8 @@ def main() -> int:
     return 0
 
 
-def _fit_and_write_core(counts: dict[str, int]) -> None:
+def _fit_core_budget(counts: dict[str, int]) -> None:
     counts["unpinned"], counts["converted"] = _fit_core()
-    store.write_core()
 
 
 def _report_unreadable(count: int) -> None:

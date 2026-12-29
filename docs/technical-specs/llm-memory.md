@@ -43,7 +43,6 @@ Everything lives inside those six slots — including the diary, which is a `rem
 
 ```
 ${LLM_MEMORY_DIR}                 default: ${LLM_NOTES_DIR}/memory-v1 — ~/.zrb/llm-notes/memory-v1/
-├── core.md                       GENERATED. Injected. Never hand-edited.
 ├── facts/
 │   ├── staging-ssh-port.md       one claim per file
 │   ├── rotate-staging-cert.md    a loop is a fact with kind: loop
@@ -72,7 +71,7 @@ Each kind has one cadence, and that is why the count stays at five:
 | `diary/` | *what the day was*, in the first person | once a day, revised as it goes | merged, never truncated |
 | `week/` | *what the week was*, in one sentence | once a week, from that week's days | never |
 | `facts/` | what is true, undated | occasionally | replaced by subject |
-| `core.md` | what must never be forgotten | generated on a pin or loop change | regenerated |
+| *(runtime core projection)* | what must never be forgotten — projected on demand from `facts/` (no on-disk `core.md` file, so concurrent sessions never overwrite each other) | projected at prompt time | never written to disk |
 
 Events → days → weeks → beliefs → essentials: minutes, hours, a week, indefinite, always.
 
@@ -83,7 +82,6 @@ Events → days → weeks → beliefs → essentials: minutes, hours, a week, in
 | `week/*.md` | recent block, human | the `memory-week` hook, human |
 | `log/*.md` | recent block, search, human | the log hooks (append), human |
 | `journal/sessions/*.md` | reviewer, human | review queue (`memory_review_queue.py`) |
-| `core.md` | injection, human dashboard | renderer only |
 | Persona (`{LLM_PROMPT_DIR}/persona.md`) | system prompt, slot 1 | **human only** — outside this tree |
 
 The persona is not in the memory directory on purpose: it is a prompt section, it survives a profile switch, and nothing in this system can reach it. Identity proposals arrive as facts tagged `identity-proposal` and a human merges them.

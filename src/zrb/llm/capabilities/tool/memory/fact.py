@@ -12,8 +12,8 @@ from collections.abc import Callable
 from typing import TypeVar
 
 from zrb.config.config import CFG
-from zrb.llm.capabilities.tool.memory.common import restore_document, run_locked_write
-from zrb.llm.contracts.memory import paths, render, store
+from zrb.llm.capabilities.tool.memory.common import run_locked_write
+from zrb.llm.contracts.memory import render, store
 from zrb.llm.contracts.memory.model import (
     KIND_FACT,
     KIND_LEARNING,
@@ -120,22 +120,13 @@ def _write_fact_locked(
     active = _collect_active_facts(fact)
     occupied = fact.pin or fact.kind == KIND_LOOP
     # Capped on the widest render, not today's: a claim only grows a date marker
-    # with age, so room kept now is still there when it has one. `write_core`
-    # still writes the day-free copy: the file records the claim, the block
-    # reports its age.
+    # with age, so room kept now is still there when it has one. Core memory is
+    # projected dynamically at runtime rather than written to an on-disk file,
+    # so concurrent sessions never overwrite each other.
     core = render.render_widest_core(active)
     if occupied and len(core) > CFG.LLM_MEMORY_CORE_MAX_CHARS:
         return _core_overflow_refusal(fact, core)
-    path = paths.fact_path(fact.id)
-    previous = store.read_document(path)
     store.save_fact(fact)
-    try:
-        store.write_core(active)
-    except OSError:
-        # The fact and the core are one answer; if the core cannot be written the
-        # fact must not survive a reply that says nothing was written.
-        restore_document(path, previous)
-        raise
     store.git_commit(f"remember: {fact.id}")
     return _describe_write(fact, len(core))
 

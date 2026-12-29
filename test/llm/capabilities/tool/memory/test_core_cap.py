@@ -11,7 +11,7 @@ import pytest
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.memory import remember
-from zrb.llm.contracts.memory import paths, store
+from zrb.llm.contracts.memory import store
 from zrb.llm.contracts.memory.model import Fact
 from zrb.llm.contracts.memory.render import cut_lines, render_core
 
@@ -35,7 +35,8 @@ def test_a_pin_that_does_not_fit_is_refused_and_nothing_is_written(
     assert "Nothing was written" in message
     assert "current core" in message
     assert store.load_fact("second") is None
-    assert "A second claim" not in store.read_document(paths.core_path())
+    assert "A second claim" not in render_core(store.load_facts())
+    assert not (store_dir / "core.md").exists()
 
 
 def test_the_refusal_names_the_core_as_it_is_not_as_it_would_be(store_dir, monkeypatch):
@@ -67,7 +68,6 @@ def test_the_cap_is_measured_on_the_block_which_dates_a_dormant_loop(
         id="asleep", claim="An old thread.", kind="loop", updated="2020-01-01T00:00:00"
     )
     store.save_fact(dormant)
-    store.write_core()
     fresh = Fact(id="fresh", claim="A fresh claim.", pin=True)
     undated = len(render_core([dormant, fresh]))
     dated = len(render_core([dormant, fresh], store.today()))
