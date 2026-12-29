@@ -68,6 +68,7 @@ Each kind has one cadence, and that is why the count stays at five:
 | File | Answers | Written | Rewritten? |
 |---|---|---|---|
 | `log/` | *what happened*, with clock times | many appends a day, one file per day | never |
+| `journal/sessions/` | *the shape of one conversation*, distilled per turn (day, span, last ask, last reply, tools run — no tool args or results) | once per completed turn, status updated on review | appended per turn, consolidated when reviewed, pruned after retention |
 | `diary/` | *what the day was*, in the first person | once a day, revised as it goes | merged, never truncated |
 | `week/` | *what the week was*, in one sentence | once a week, from that week's days | never |
 | `facts/` | what is true, undated | occasionally | replaced by subject |
@@ -81,6 +82,7 @@ Events → days → weeks → beliefs → essentials: minutes, hours, a week, in
 | `diary/*.md` | recent block, search, human | `remember` / `forget` |
 | `week/*.md` | recent block, human | the `memory-week` hook, human |
 | `log/*.md` | recent block, search, human | the log hooks (append), human |
+| `journal/sessions/*.md` | reviewer, human | review queue (`memory_review_queue.py`) |
 | `core.md` | injection, human dashboard | renderer only |
 | Persona (`{LLM_PROMPT_DIR}/persona.md`) | system prompt, slot 1 | **human only** — outside this tree |
 
@@ -396,7 +398,6 @@ Tokenisation: lowercase split on whitespace. Any-of matching. No regex, no stemm
 | `facts` (default) | active facts and loops: `id`, `claim`, `tags`, body |
 | `diary` | diary entries: `id`, `claim`, body |
 | `log` | every log line, across all day files |
-| `sessions` | `journal/sessions/<hash16>.md` — a session receipt, distilled: a day, a span, three lines and its review status per turn, never a tool call's arguments or results |
 | `retired` | retired facts and diary entries only — "what did I believe, and why did I stop" |
 | `all` | `facts` + `diary` + `log` |
 
