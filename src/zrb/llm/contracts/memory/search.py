@@ -325,7 +325,6 @@ def _shortlist_cue_docs(index: FactIndex, haystack: str) -> list[IndexedFact]:
     indices: set[int] = set()
     for cand in candidates:
         indices.update(index.cue_exact.get(cand, ()))
-    # Multi-word cues containing spaces are not single tokens; check them directly.
     for cue, postings in index.cue_exact.items():
         if " " in cue and cue in haystack:
             indices.update(postings)

@@ -155,10 +155,9 @@ def _write_fact_locked(
         active_scope if is_scope_inherited(fact.scope, active_scope) else fact.scope
     )
     scoped_active = _facts_in_scope(active, target_scope)
-    # Enforce the cap on *fact*'s own tier at widest loop age (excluding
-    # already-expired `until` claims as of today) without inspecting rotating
-    # CoreView.hidden. Core memory is projected dynamically at runtime rather
-    # than persisted to disk, so concurrent sessions never overwrite each other.
+    # Measured against the widest loop age, never against rotating CoreView.hidden.
+    # Core memory is projected at runtime rather than persisted, so concurrent
+    # sessions never overwrite each other.
     measured, tier_limit = _measure_tier_budget(
         fact, scoped_active, target_scope, limit, today_day
     )

@@ -4,7 +4,7 @@
 
 > **The journal and its code were removed in 3.33.0.** The memory store replaced it ([LLM Memory](./llm-memory.md), [ADR-0052](../adr/adr-0052.md)), and every module, tool, setting and hook this page used to document is gone — there is nothing here you can switch on. What survives is one description: the layout of an `~/.zrb/llm-notes` directory an older zrb wrote. That layout is still read, once, into the store, so the format has to stay written down after the system that wrote it stopped existing.
 
-The notes directory is `ZRB_LLM_NOTES_DIR` — `~/.zrb/llm-notes/` by default, and `~/.<ROOT_GROUP_NAME>/llm-notes/` in a white-labeled build. It holds notes, an activity log, and the indexes an older build rendered from them. The memory store lives inside it as `memory-v1`, and the notes an existing directory already contains are read into that store on first use, or explicitly with `zrb memory migrate` (§4).
+The notes directory is `ZRB_LLM_NOTES_DIR` — `~/.zrb/llm-notes/` by default, and `~/.<ROOT_GROUP_NAME>/llm-notes/` in a white-labeled build. It holds notes, an activity log, and the indexes an older build rendered from them. The memory store lives inside it as `memory-v2`, and the notes an existing directory already contains are read into that store on first use, or explicitly with `zrb memory migrate` (§4).
 
 ---
 
@@ -30,7 +30,7 @@ flowchart LR
     Root --> PR["projects/ — notes + index.md"]
     Root --> T["technical/ — notes + index.md"]
     Root --> A["activity-log/ — YYYY/YYYY-MM/YYYY-MM-DD.md"]
-    Root --> M["memory-v1/ — the memory store"]
+    Root --> M["memory-v2/ — the memory store"]
 ```
 
 The five category directories are the only places `migrate` looks for notes, and `activity-log/` the only place it looks for days. `index.md` files are skipped: indexes, backlinks and the rendered HUD lines have no counterpart in the store.
@@ -49,7 +49,7 @@ A note is `<category>/<slug>.md`: a frontmatter block, then a `# Title`, an opti
 | `applies_when_digest`, `applies_when_checkout` | The hash and the checkout a `file:` condition was stamped with | Nothing — the evaluator that read them is gone |
 | `status` | `active`, or `superseded` once another note replaced it | `superseded` becomes a retired fact with `reason: stale` |
 | `superseded_by` | `<category>/<slug>` of the note that replaced it | Nothing — the retirement is recorded, the pointer is not |
-| `pinned` | `true` when the note was meant to hold every turn | The fact's `pin`, so the claim lands in `core.md` |
+| `pinned` | `true` when the note was meant to hold every turn | The fact's `pin`, so the claim lands in the projected core |
 | `keywords` | Comma-separated lower-case words | The fact's `tags` after the category, at most six of them, each longer than two characters |
 | `repo` | The repository the note is about, or absent | Nothing — the fact carries the category as its tag instead |
 | `updated` | When the note was last written | The fact's `updated` |

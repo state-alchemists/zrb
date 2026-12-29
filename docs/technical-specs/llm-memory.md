@@ -81,12 +81,12 @@ Events → days → weeks → years → beliefs → essentials.
 | `journal/weeks/*.md` | recent block, human | the `memory-week` hook, human |
 | `journal/years/*.md` | recent block, human | the `memory-week` hook, human |
 | `log/*.md` | recent block, search, human | the log hooks (append), human |
-| `journal/sessions/*.md` | reviewer, human | review queue (`memory_review_queue.py`) |
+| `journal/sessions/*.md` | reviewer, human | the review queue writes the receipt (`memory_review_queue.py`) |
 | Persona (`{LLM_PROMPT_DIR}/persona.md`) | system prompt, slot 1 | **human only** — outside this tree |
 
 The persona is not in the memory directory on purpose: it is a prompt section, it survives a profile switch, and nothing in this system can reach it. Identity proposals arrive as facts tagged `identity-proposal` and a human merges them.
 
-**Why the diary is not a section of the log.** An append-only stream and a rewritten section in one file collide. The journal's day file documented the result: a handover owned everything from its heading to the next one, so a day line placed past it was deleted by the next handover rewrite, and four pieces of code — an append helper, a handover stripper, an insert-after-entries step and a "recovered from a handover" marker — existed only to stop one shape from eating the other. Splitting the two files deletes that entire class of bug: `log/` is only appended, `diary/` is only rewritten, and neither can consume the other's content.
+**Why the diary is not a section of the log.** An append-only stream and a rewritten section in one file collide. The journal's day file documented the result: a handover owned everything from its heading to the next one, so a day line placed past it was deleted by the next handover rewrite, and four pieces of code — an append helper, a handover stripper, an insert-after-entries step and a "recovered from a handover" marker — existed only to stop one shape from eating the other. Splitting the two files deletes that entire class of bug: `log/` is only appended, `journal/days/` is only rewritten, and neither can consume the other's content.
 
 ---
 
@@ -119,7 +119,7 @@ refused. Related: [[deploy-pipeline]]
 | `kind` | yes | `fact` \| `loop` \| `learning` \| `diary` | `loop` renders in its own section and closes with `forget`; `learning` is a fact earned by meeting the same pattern again, and renders only when pinned; `diary` has its own shape (§3.3) and its own directory. |
 | `scope` | no | `*` (global) or hierarchical path (`org/project/service`) | Isolates project-specific facts, `Diary.handovers` entries, and `log/` lines from unrelated repositories. Sessions project global (`*`) plus inherited ancestor facts via a runtime two-tier core view (full-core lending when one tier is empty, `cap // 2` split when both are populated), and automatic recall, tool cues, `SearchMemory` (facts and logs), and turn deltas all filter by the active scope. Daily/weekly/yearly narrative files (`journal/{days,weeks,years}/`) remain your global personal timeline. |
 | `status` | yes | `active` \| `retired` | Only `active` renders and, by default, only `active` is searched. |
-| `pin` | no | `true` \| `false` | `true` ⇒ the claim is rendered into `core.md`. Ignored for `loop`; **refused** for `diary`. |
+| `pin` | no | `true` \| `false` | `true` ⇒ the claim is projected into `## Always` of the core block. Ignored for `loop`; **refused** for `diary`. |
 | `tags` | no | comma list | Free vocabulary, searchable, zero code. This is where `person`, `lesson`, `identity-proposal` live. |
 | `cues` | no | comma list | The exact names the claim is about — a directory, a service, a task id. Searchable on their own, and rendered after the claim on the same line when `closed_set` is `true`, so a shortened sentence does not lose them; a claim that counts its members ("six directories") must list every one **and** pass `closed_set`, or the write is refused — a count whose names the block does not show is a count nobody can act on. **Refused** for `diary`. |
 | `closed_set` | no | `true` \| `false` | `true` ⇒ `cues` is exhaustive: a name outside the list is excluded, not merely unlisted, and the block says so on the line. Required for a claim that counts its members — a count is a closed set by definition, and the block cannot show a set it was not told is one. |
@@ -154,7 +154,7 @@ Asked gofrendi for credentials; not yet provided.
 
 A loop is not a new concept or a new file: it is a fact whose lifecycle is visible, so closing it with `reason: done` is the same mechanism as retiring a stale claim with `reason: stale`.
 
-### 3.3 A diary entry — `diary/<YYYY-MM-DD>.md` with `kind: diary`
+### 3.3 A diary entry — `journal/days/<YYYY-MM-DD>.md` with `kind: diary`
 
 ```markdown
 ---
@@ -194,7 +194,7 @@ A rewrite is the one diary write that can lose another's work. It replaces the w
 
 Two further refusals sit on the same write, because a page can always be shortened for the wrong reason. **A rewrite that names no page at all is refused.** The first diary write of a session reads nothing, so it has no digest to send, and a replace carrying none cannot be told from a compaction by a page it never opened: both length rules pass — one asks whether the body fits the cap, the other whether it freed anything — because neither compares the two pages. **A rewrite may not open the day later than the day opened.** A compaction keeps every moment and shortens the detail, so the hour the day began at survives it; the check reads the earliest `HH:MM` each body names, and a page that opens at 17:54 in place of one that opened at 06:37 is a new page wearing the day's name. A body naming no hour is passed by both, having no opening to keep. What neither rule can check is what a rewrite kept: that is the writer's judgement, which is why the reviewer's prompt still states it and why the tool only refuses the shapes where the judgement is not needed.
 
-### 3.4 A week note — `week/<YYYY-Www>.md` with `kind: week`
+### 3.4 A week note — `journal/weeks/<YYYY-Www>.md` with `kind: week`
 
 ```markdown
 ---
@@ -215,12 +215,13 @@ updated: 2026-11-10T06:12:41
 | `status` | yes | Always `active`. Nothing retires a week: the note is one sentence about a week that happened, and a note that is no longer wanted is deleted. |
 | `body` | — | None. The days it was written from are the evidence and are already stored. |
 
-A week note is the middle rung of day → week → month. It exists because the recent block can hold one day and one handover, and a month of day claims cannot ride there — so the only way "what have we been doing" survives a month is one compressed line per week.
+A week note is the middle rung of day → week → year. It exists because the recent block can hold one day and one handover, and a year of day claims cannot ride there — so the only way "what have we been doing" survives a year is one compressed line per week.
 
-### 3.5 The core — `core.md` (generated)
+### 3.5 The core — projected per turn, never a file
+
+There is no core file. `render_scoped_core_view` builds the block from `facts/` on every turn, for the session's active scope, so two sessions in different projects cannot overwrite one another's view and nothing goes stale. A `core.md` an older build left behind is deleted when the store is prepared (`paths._remove_legacy_core`).
 
 ```markdown
-<!-- GENERATED from pinned facts and open loops. Edit facts/<id>.md, never this file. -->
 ## Always
 - Staging SSH is port 2222, key ~/.ssh/staging_ed25519 — not 22. [staging-ssh-port]
 - gofrendi wants diagrams over prose for architecture. [gofrendi-prefers-diagrams]
@@ -232,10 +233,11 @@ A week note is the middle rung of day → week → month. It exists because the 
 Rules:
 
 - Pinned facts render **alphabetically by id** — a stable block is a cacheable block, and it does not churn when an unrelated fact is revised.
-- Open loops render **newest first** — recency is what makes an open thread feel open.
-- **Diary entries never render here.** The renderer selects `kind: fact`, a pinned `kind: learning`, and `kind: loop` only.
-- An empty section is omitted entirely. An empty core is an empty file, not an error.
-- The comment line is stripped before injection and excluded from the cap.
+- Open loops render **newest first**, over a window that **rotates** from a stored cursor instead of dropping the oldest: the loops that do not fit this turn are the first fitted the next, and the count left out is reported.
+- **The project tier sits between the two.** A scoped session renders its global pins, then the claims it inherits from its scope's ancestors, each tier fitted into half the cap when both are populated and taking the whole of it when only one is.
+- **A pinned claim cannot be evicted by a loop.** The pinned tier is fitted first and the loops take what remains.
+- **Diary entries never render here.** The projection selects an active `kind: fact` with `pin`, a pinned `kind: learning`, and an active `kind: loop`. A passed `until` removes a claim from every section, and an unpinned `when` that matches today appears under `## Active Today (<date>)` — unpinned, because the schedule is its place in the block.
+- An empty section is omitted entirely. A store with nothing to project renders no block, not an empty one.
 
 ### 3.6 The log — `log/YYYY-MM-DD.md`
 
@@ -270,7 +272,7 @@ The log is *events only*. There is no `## Handover` section and no `[handover]` 
 | # | Layer | Source | Cap | When it is emitted |
 |---|---|---|---|---|
 | 1 | Identity | persona prompt section | ~800 chars | System prompt, every request. Never changes mid-session ⇒ cache-stable. |
-| 2 | Core | `core.md` | 4,000 chars | First user turn of a conversation, and again after any history compaction. |
+| 2 | Core | `render_scoped_core_view(…)`, computed in-process from `facts/` | 4,000 chars | First user turn of a conversation, and again after any history compaction. |
 | 3 | Recent | newest week note + newest `handover` + today's diary `claim` + the last day written + last 4 log lines | 1,600 chars | Same moment as layer 2. |
 | 4 | On demand | `search` | 10 hits | Whenever layers 1–3 do not answer. |
 
@@ -280,8 +282,8 @@ Standing cost: ≈ 6.6k characters, ≈ 1.7k tokens. Everything else in the stor
 
 ```
 <memory>
-The store root — what a `facts/`, `diary/` or `log/` path is relative to — is the next line, verbatim:
-/home/user/.zrb/llm-notes/memory-v1
+The store root — what a `facts/`, `journal/` or `log/` path is relative to — is the next line, verbatim:
+/home/user/.zrb/llm-notes/memory-v2
 Core as of this block: 3412 of 4000 characters (85%), 9 pinned claims and 12 open loops, nothing cut.
 
 ## Always
@@ -292,10 +294,10 @@ Core as of this block: 3412 of 4000 characters (85%), 9 pinned claims and 12 ope
 - I owe a staging cert rotation, blocked on DNS access. [rotate-staging-cert]
 
 ## Recent
-- Week (2026-W44): The week the store stopped being a journal and started being a memory. [week/2026-W44.md]
-- Handover (2026-11-02): Deploy still blocked on the staging cert — ask for DNS access first. [diary/2026-11-02.md, body 840 chars]
-- Today (2026-11-03): Spent the day on memory design; cut confidence and identity. [diary/2026-11-03.md, body 1620 chars]
-- 2026-11-01: Replaced the journal with a memory store; the migration ran on first use. [diary/2026-11-01.md, body 410 chars]
+- Week (2026-W44): The week the store stopped being a journal and started being a memory. [journal/weeks/2026-W44.md]
+- Handover (2026-11-02): Deploy still blocked on the staging cert — ask for DNS access first. [journal/days/2026-11-02.md, body 840 chars]
+- Today (2026-11-03): Spent the day on memory design; cut confidence and identity. [journal/days/2026-11-03.md, body 1620 chars]
+- 2026-11-01: Replaced the journal with a memory store; the migration ran on first use. [journal/days/2026-11-01.md, body 410 chars]
 - 19:02 — gofrendi asked what the design costs, not what it enables. (zrb, meta)
 - 18:41 — Fixed WSL ACL denial on the UNC workspace path. (zrb)
 </memory>
@@ -311,11 +313,15 @@ The block is appended to the **first user message**, not the system prompt: the 
 ### 4.3 Render algorithms
 
 ```
-render_core(facts):
-    pinned = active facts with kind == fact and pin
-    loops  = active facts with kind == loop
-    out    = ["## Always"] + [f"- {f.claim} [{f.id}]" for f in pinned sorted by id]
-    if loops: out += ["", "## Open loops"] + [f"- {f.claim} [{f.id}]" for f in loops newest first]
+render_core_view(facts, cap, today, offset):
+    pins  = active facts with kind == fact and pin, plus pinned learnings
+    pins  = [f for f in pins if not is_expired(f.until, today)]   # a dead claim never renders
+    loops = active loops, newest first, rotated by offset
+    out   = ["## Always"] + [line(f) for f in pins sorted by id]
+    shown, hidden = fit(rotate(loops, offset), cap - len(out))
+    if shown: out += ["", "## Open loops"] + shown
+    today_claims = unpinned facts whose `when` matches today, inside the cap
+    if today_claims: out += ["", f"## Active Today ({today})"] + today_claims
     return "\n".join(out)          # deterministic: same facts ⇒ same bytes
 ```
 
@@ -326,8 +332,8 @@ render_recent(diary, log):
     today    = today's diary entry claim, if one exists
     previous = the newest active entry strictly before today
     tail     = last 4 lines of today's log, then yesterday's if fewer than 4
-    ref(day) = f" [diary/{day.id}.md, body {len(day.body.strip())} chars]"
-    out      = [f"- Week ({week.id}): {week.claim} [week/{week.id}.md]"] if week
+    ref(day) = f" [journal/days/{day.id}.md, body {len(day.body.strip())} chars]"
+    out      = [f"- Week ({week.id}): {week.claim} [journal/weeks/{week.id}.md]"] if week
              + [f"- Handover ({handover.date}): {handover.text}" + ref(handover)] if handover
              + [f"- Today ({today.id}): {today.claim}" + ref(today)]            if today
              + [f"- {previous.id}: {previous.claim}" + ref(previous)]           if previous
@@ -337,18 +343,18 @@ render_recent(diary, log):
     return cut_to(out, 1600)       # whole lines only; half a fact is worse than none
 ```
 
-The week line leads because it is the widest statement in the block and nothing else renders it: a week is the only rung between the days here and the months that cannot ride here at all. It appears once its week has ended and for a fortnight after — a note for a week still being lived through would be rewritten before it was read, and one older than that is a summary of a month nobody is asking about.
+The week line leads because it is the widest statement in the block and nothing else renders it: a week is the only rung between the days here and the years that cannot ride here at all. It appears once its week has ended and for a fortnight after — a note for a week still being lived through would be rewritten before it was read, and one older than that is a summary of a year nobody is asking about.
 
 The last-day line is what a session opened after midnight is missing without: today's claim stays empty until the day is written, so the block would carry where things stand and nothing about what the day before it was. It is labelled with its own date rather than the word "yesterday", because after a quiet day that word would name a day nothing was written about; the authored claim is the only line, since a day cannot be inferred from its log lines. A handover and a claim from the same day are both kept — state of play and what the day was are different sentences — and the line sits ahead of the log, because a cap cuts the tail.
 
-All of them are pure functions of files on disk. Rendering twice yields identical bytes, so the renderer writes only when the output changed.
+All of them are pure functions of files on disk. Rendering twice yields identical bytes, and nothing is written: the block is a projection, not a document.
 
 The block's own two lines are derived the same way, and are the only place the model is told its address and its budget:
 
 ```
 render_store_note(root):
     if injection_reason(root): return "The store's path is withheld: it reads as an instruction."
-    return ("The store root — what a `facts/`, `diary/` or `log/` path is relative "
+    return ("The store root — what a `facts/`, `journal/` or `log/` path is relative "
             "to — is the next line, verbatim:\n" + one_line(root))
 
 render_core_view(facts, cap, today, offset):
@@ -416,7 +422,7 @@ Results are **pointers, not payloads**:
 
 ```
 staging-ssh-port — Staging SSH is port 2222, key ~/.ssh/staging_ed25519 — not 22.  [facts/staging-ssh-port.md] (2026-11-03, pinned)
-2026-11-03       — Spent the day on memory design; cut confidence and identity.    [diary/2026-11-03.md] (2026-11-03)
+2026-11-03       — Spent the day on memory design; cut confidence and identity.    [journal/days/2026-11-03.md] (2026-11-03)
 ```
 
 The model reads a path when it needs the body. That keeps results small and unpollutable. Zero hits returns `did_you_mean` built from ids sharing a term with the query, then an empty result — never an error, because an unwritten memory is empty, not broken.
@@ -520,12 +526,12 @@ remember(id, claim=None, kind="fact", pin=False, tags=None, applies_when=None,
     require one_sentence(claim, max=160) unless claim is None
     if kind == "diary":
         require iso_date(id); require pin is False
-        require claim is not None or diary/<id>.md exists    # a new day needs one
+        require claim is not None or journal/days/<id>.md exists    # a new day needs one
         require body_mode is None or body_mode in {"w", "a"}   # diary only
         require body_mode != "a" or body.strip()
         require body is None or len(body) <= DIARY_MAX
         require handover is None or one_line(handover, max=HANDOVER_MAX)
-        path = diary/<id>.md
+        path = journal/days/<id>.md
     else:
         require kebab(id)
         require claim is not None                              # a fact is one sentence
@@ -544,12 +550,11 @@ remember(id, claim=None, kind="fact", pin=False, tags=None, applies_when=None,
         require opened is None or first_hour(body) is None     # and keeps the morning it opened
                           or first_hour(body) >= opened
     fields.status = "active"; fields.updated = now()
-    core   = render_core(load_all() + this fact)     # computed BEFORE anything is written
+    core   = render_scoped_core_view(load_all() + this fact, …)   # computed BEFORE anything is written
     if len(core) > CORE_MAX:
-        raise Refusal(deficit, current_core=read(core.md))    # nothing was written
+        raise Refusal(deficit, current_core=core)      # nothing was written
     with lock():
         write_atomic(path, fields, body)
-        write_atomic(core.md, core) if the rendered section changed
         git_commit(f"remember: {id}")
     return f"Remembered {id} ({len(core)}/{CORE_MAX} chars)"
 ```
@@ -591,18 +596,17 @@ current_core: [ … ]
 ```
 forget(id, reason):
     require reason in {wrong, stale, done}
-    entry = read(facts/<id>.md) or read(diary/<id>.md)
+    entry = read(facts/<id>.md) or read(journal/days/<id>.md)
     require entry exists
     if entry.kind == "diary": require reason == "wrong"     # a day does not go stale
     fields.status = "retired"; fields.reason = reason
     fields.retired_on = today(); fields.retired_by = component(); fields.updated = now()
     with lock():
         write_atomic(path, fields)
-        write_atomic(core.md, render_core(load_all()))      # it leaves the core
         git_commit(f"forget: {id} ({reason})")
 ```
 
-The file stays. Retiring a claim never removes evidence, and `search(scope="retired")` is how the agent answers "I thought X — why did I stop thinking X?"
+The file stays. Retiring a claim never removes evidence, and `search(scope="retired")` is how the agent answers "I thought X — why did I stop thinking X?" The retired claim leaves the core because the projection keeps only `is_active` entries — there is no second file to rewrite.
 
 `retired_by` is the one field no caller may set. Before it existed, a conversation's `forget` and the memory reviewer's produced the same commit and the same `source:`, so the number of loops the reviewer closes on its own was unanswerable; the field is read from the component running the call, which is `hook_agent` inside an agent hook and `main_agent` in the conversation.
 
@@ -691,7 +695,7 @@ sequenceDiagram
     participant M as memory/
     participant R as Reviewer
 
-    A->>M: first turn: read core.md + recent (handover, today, log tail)
+    A->>M: first turn: project core + recent (handover, today, log tail)
     A->>U: reply, with <memory> block on the first message
     U->>A: next turn
     A->>M: facts with updated > session start?
@@ -708,16 +712,16 @@ Compaction re-emits the core and recent block, because a summary that drops the 
 
 ### 7.2 Concurrency and atomicity
 
-- One `memory/.lock` per write **transaction** (entry + core + commit), `flock`, 30 s timeout. The reviewer and a foreground tool can never interleave inside a transaction.
-- Every file is written to `<path>.tmp` and `os.replace`d — a crash cannot truncate an entry, a diary, or the core.
+- One `memory/.lock` per write **transaction** (entry + commit), `flock`, 30 s timeout. The reviewer and a foreground tool can never interleave inside a transaction.
+- Every file is written to `<path>.tmp` and `os.replace`d — a crash cannot truncate an entry or a diary.
 - Log lines are appended under the store's lock: `append_log` reads the day file, drops any blank line an older writer left, and writes the whole file back. The lock, not `O_APPEND`, is what makes two writers correct — and it is held anyway, because the same write is committed to git in the same transaction. A day file is created on its first line and has no generated section and no merge step.
-- **One writer process per memory directory.** Two agents sharing one directory is not supported; both would regenerate `core.md` and each would overwrite the other's view. Cross-device sync is the same problem: appends merge in git, generated views do not.
+- **One writer process is no longer required.** The lock makes concurrent writers correct, a diary rewrite is guarded by its digest, and the core is projected per session rather than shared, so two agents in one directory cannot overwrite each other's view. What a directory shared across devices still costs is history: appends merge in git, deletes and rewrites do not.
 
 ### 7.3 Degradation
 
 | Situation | Behaviour |
 |---|---|
-| `core.md` missing or unreadable | Regenerated from facts on next write; the session starts with no core rather than an error |
+| `core.md` left by an older build | Deleted when the store is prepared; the core is projected from `facts/` and that file is never read |
 | Today's diary missing | The recent block omits `Today`; the last-day line and the log tail still render |
 | Today's log missing | The recent block omits the log tail; the diary lines are unaffected |
 | A fact or diary file is corrupt | Skipped with a warning; everything else still renders |
@@ -732,7 +736,7 @@ Compaction re-emits the core and recent block, because a summary that drops the 
 
 Memory is a **persistent prompt-injection vector**: a poisoned fact is inside the prompt of every future session.
 
-- **No model-supplied paths.** The path is derived — `facts/<kebab-id>.md` or `diary/<iso-date>.md`. `..`, absolute paths, and separators are refused by the id validators.
+- **No model-supplied paths.** The path is derived — `facts/<kebab-id>.md` or `journal/days/<iso-date>.md`. `..`, absolute paths, and separators are refused by the id validators.
 - **Write-time scan.** A claim, diary body, or handover containing control characters, bidi overrides, or zero-width joiners is refused. So is a prompt *channel*: a chat-template token `<|`, a `<system>` element, or any of the container tags the injected blocks use, at either end — with the text folded first, so a full-width `＜system` or an accented `<śystem` is the same channel in another dress. The wording of an instruction is not listed, because a phrase list is one language's samples wearing a rule's clothes: the same instruction written in Indonesian walks past it, while an honest claim that quotes the phrase is refused.
 - **Read-time framing.** Search results and entry bodies carry the untrusted-data note, so a memory reads as data rather than as an order.
 - **Scope.** The store lives outside the workspace; the only writers are these two verbs and the reviewer, both running the same validator. Entries are created with owner-only modes, and the diary — the most personal artifact in the store — inherits them.
@@ -746,8 +750,8 @@ The store writes no event log, so `/usage` reads two sources and keeps them labe
 
 | Line | Source | Answers |
 |---|---|---|
-| `core` | `core.md`, rendered now | How much of `LLM_MEMORY_CORE_MAX_CHARS` is spent, and how many pins and open loops fill it |
-| `store` | `facts/` and `diary/` on disk | What is held: active facts, retired ones, diary days |
+| `core` | projected now from `facts/` | How much of `LLM_MEMORY_CORE_MAX_CHARS` is spent, and how many pins and open loops fill it |
+| `store` | `facts/` and `journal/days/` on disk | What is held: active facts, retired ones, diary days |
 | `writes` | the usage log's `tool_counts` for the window | What the window did: `Remember`, `Forget`, `SearchMemory` |
 | `recall` | the same counts over that window's runs | How much searching one run costs |
 
@@ -765,7 +769,10 @@ Two lines the Journal section had are absent rather than zeroed. A search's **ou
 |---|---|---|
 | `LLM_MEMORY_ENABLED` | `on` | The privacy switch, not a choice between stores. Off means the session reads and writes no memory: the three tools, the `<memory>` block, the delta and the reviewer all go, and nothing else takes their place |
 | `LLM_NOTES_DIR` | `~/.zrb/llm-notes/` | The directory the store lives inside and the one `zrb memory migrate` reads. One directory to back up, and the notes it was converted from stay beside the store |
-| `LLM_MEMORY_DIR` | `${LLM_NOTES_DIR}/memory-v1` | Point this at an Obsidian vault subfolder to browse memory as a graph. The version segment keeps an older install from reading a newer format as its own |
+| `LLM_MEMORY_DIR` | `${LLM_NOTES_DIR}/memory-v2` | Point this at an Obsidian vault subfolder to browse memory as a graph. The version segment keeps an older install from reading a newer format as its own; `memory-v1` stays beside it, read-only, after the one-time migration |
+| `LLM_MEMORY_SCOPE` | *(empty)* | The session's memory scope, for example `work/acme/payments`, or `*` for global only. Empty resolves it from a `.zrb-scope` file found by walking up, then `LLM_MEMORY_WORKSPACE_ROOTS`, then the git `origin` remote, then the directory name |
+| `LLM_MEMORY_WORKSPACE_ROOTS` | *(empty)* | Comma- or path-separated workspace roots, used to infer a scope from a path below one — `~/workspace,~/work` |
+| `LLM_MEMORY_TOOL_GUARD_ENABLED` | `on` | The one-time `memory-cue-guard` pause: a mutating tool call that touches an unshown `closed_set` cue stops once so the model sees the constraint, marks the claim shown, and lets the retry proceed |
 | `LLM_MEMORY_CORE_MAX_CHARS` | `4000` | The core cap; the number in every overflow refusal |
 | `LLM_MEMORY_RECENT_LOG_LINES` | `4` | Log lines in the recent block |
 | `LLM_MEMORY_RECENT_MAX_CHARS` | `1600` | The recent block cap |
@@ -864,7 +871,7 @@ than in the design.
    defect. `store.locked()` now wraps read, merge, render, cap check, write and
    commit as one critical section, and the cap is checked inside it so two writes
    cannot each pass and jointly exceed it.
-2. **The default directory carries a version** (`~/.zrb/memory/v1`). One writer
+2. **The default directory carries a version** (`~/.zrb/llm-notes/memory-v2`). One writer
    process per directory is not how zrb is used: a session opens worktrees, fans
    out sub-agents, and this machine has two installs that both default here. The
    lock makes concurrent writers correct; the version segment keeps an older

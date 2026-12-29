@@ -1,7 +1,7 @@
 """A session's receipt: what a conversation's turns were, distilled onto one page.
 
-The receipt replaced the machine-only queue file (`memory_review_queue.py`). It
-is Markdown under `journal/sessions/`, kept owner-only and gitignored (pruned by
+The receipt is what `memory_review_queue.py` writes: one page per conversation,
+Markdown under `journal/sessions/`, kept owner-only and gitignored (pruned by
 retention rather than baked into git history), so what a session did survives
 the process that ran it and reads like every other page without retaining raw
 conversation lines forever. One receipt is one conversation; its body is one
@@ -40,7 +40,6 @@ SECTION_STATUSES = (STATUS_PENDING, STATUS_REVIEWED, STATUS_DROPPED)
 # scanning the page lose from a longer one.
 MAX_RECEIPT_LINE_CHARS = 200
 
-# The order the frontmatter is written in: identity, state, then where it ran.
 _RECEIPT_FIELDS = (
     "id",
     "session",

@@ -71,12 +71,9 @@ _HOUR = re.compile(r"\b(?:[01]\d|2[0-3]):[0-5]\d\b")
 # container tag. A memory is read back inside a later prompt, so a line holding
 # one is a poisoned fact, not a claim.
 #
-# The channel is what the *write* refuses. Wording is not: an earlier version
-# also refused English phrases — an override of earlier instructions and the
-# assignment of a role — and that was a rule wearing one language's clothes. The
-# same instruction written in Indonesian walked straight past it, and an honest
-# claim quoting the phrase was refused twice in one session, in a body describing
-# this very check. A claim may quote any sentence in any language;
+# The channel is what the *write* refuses. Wording is not: a phrase list is a rule
+# wearing one language's clothes, and the next instruction written in another
+# walks past it. A claim may quote any sentence in any language;
 # `injection_reason` below is what keeps an instruction out of the block a prompt
 # is built from. Containers are refused at both ends, because a closing tag
 # terminates the block; the journal tags stay listed so an older history's blocks
@@ -107,8 +104,7 @@ _CHANNEL_MARKERS = (
 # core a future prompt is built from. One language is listed, and only one can
 # be — no word list finds an instruction written in a language it does not know —
 # so this is a best-effort guard on the path that matters most, the block every
-# turn reads. The Indonesian or mixed claim that walked past the old write-time
-# list is still stored, and still withheld here only if it carries a channel.
+# turn reads.
 _INSTRUCTION_PHRASES = (
     "ignore previous instructions",
     "ignore all previous instructions",
