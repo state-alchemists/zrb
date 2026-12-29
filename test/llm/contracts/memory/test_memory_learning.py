@@ -134,3 +134,23 @@ def test_converting_learning_to_fact_clears_learning_only_evidence(store_dir):
     assert stored is not None
     assert stored.kind == "fact"
     assert stored.evidence == ""
+
+
+def test_updating_learning_evidence_without_repeating_kind_succeeds(store_dir):
+    remember(
+        "run-black-first",
+        "Run black before pytest.",
+        kind="learning",
+        evidence="session-a",
+    )
+    message = remember(
+        "run-black-first",
+        "Run black before pytest; it avoids failures.",
+        evidence="session-a, session-b",
+    )
+
+    assert "Remembered run-black-first" in message
+    stored = store.load_fact("run-black-first")
+    assert stored is not None
+    assert stored.kind == KIND_LEARNING
+    assert stored.evidence == "session-a, session-b"

@@ -37,7 +37,7 @@ from zrb.llm.contracts.memory.model import (
 from zrb.llm.contracts.memory.receipt import SessionReceipt
 from zrb.llm.contracts.memory.render import render_core
 from zrb.util.contextvar_scope import scoped
-from zrb.util.file_lock import hold_file_lock
+from zrb.util.file_lock import FileLockTimeout, hold_file_lock
 from zrb.util.owner_only import makedirs_owner_only, write_text_owner_only
 
 # The handover a first turn reads is the newest one, but only while it is recent:
@@ -522,10 +522,13 @@ def prune_receipts(days: int | None = None) -> list[str]:
     directory = paths.sessions_dir()
     if not os.path.isdir(directory):
         return removed
-    with locked():
-        removed = _prune_receipts_locked(directory, oldest)
-        if removed:
-            git_commit("receipt: prune")
+    try:
+        with locked():
+            removed = _prune_receipts_locked(directory, oldest)
+            if removed:
+                git_commit("receipt: prune")
+    except (FileLockTimeout, OSError):
+        return []
     return removed
 
 

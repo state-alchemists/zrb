@@ -157,3 +157,19 @@ def test_session_receipt_writes_and_pruning_are_committed_to_git(tmp_path, monke
         check=True,
     ).stdout.strip()
     assert status == ""
+
+
+def test_prune_receipts_returns_empty_when_lock_times_out(monkeypatch):
+    from contextlib import contextmanager
+
+    from zrb.util.file_lock import FileLockTimeout
+
+    _write(_receipt(status=STATUS_CONSOLIDATED, day="2020-01-01"))
+
+    @contextmanager
+    def _contended_lock():
+        raise FileLockTimeout("busy")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(store, "locked", _contended_lock)
+    assert store.prune_receipts(days=3) == []

@@ -252,7 +252,11 @@ def _remember(
     problem = _not_a_diary_error(wanted_kind, body_mode, body_digest)
     if problem:
         return problem
-    if evidence is not None and (wanted_kind or KIND_FACT) != KIND_LEARNING:
+    if (
+        evidence is not None
+        and wanted_kind is not None
+        and wanted_kind != KIND_LEARNING
+    ):
         return (
             "`evidence` belongs to a learning: it names the encounters that "
             "earned a way of working, and a fact was told or seen once. [SYSTEM "

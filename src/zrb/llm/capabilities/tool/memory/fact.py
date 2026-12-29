@@ -8,6 +8,9 @@ nothing is written that the prompt could not carry.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import TypeVar
+
 from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.memory.common import restore_document, run_locked_write
 from zrb.llm.contracts.memory import paths, render, store
@@ -89,6 +92,9 @@ def _write_fact_locked(
     # Read under the lock: two sessions revising one subject must not each read
     # the old claim.
     old = store.load_fact(fact_id, include_retired=True)
+    evidence_problem = _evidence_kind_error(kind, old, evidence)
+    if evidence_problem:
+        return evidence_problem
     fact = _merge_fact(
         old,
         fact_id,
@@ -164,14 +170,30 @@ def _merge_fact(
         kind=resolved_kind,
         status=STATUS_ACTIVE,
         pin=_pick(base.pin, pin),
-        tags=_pick(base.tags, tags, _clean_tags),
-        cues=_pick(base.cues, cues, normalize_names),
+        tags=_pick_mapped(base.tags, tags, _clean_tags),
+        cues=_pick_mapped(base.cues, cues, normalize_names),
         closed_set=_pick(base.closed_set, closed_set),
-        applies_when=_pick(base.applies_when, applies_when, str.strip),
-        source=_pick(base.source, source, str.strip),
+        applies_when=_pick_mapped(base.applies_when, applies_when, str.strip),
+        source=_pick_mapped(base.source, source, str.strip),
         evidence=_resolve_evidence(resolved_kind, base.evidence, evidence),
         updated=base.updated,
         body=_pick(base.body, body),
+    )
+
+
+def _evidence_kind_error(
+    kind: str | None, old: Fact | None, evidence: str | None
+) -> str | None:
+    if evidence is None:
+        return None
+    resolved_kind = kind or (old.kind if old is not None else KIND_FACT)
+    if resolved_kind == KIND_LEARNING:
+        return None
+    return (
+        "`evidence` belongs to a learning: it names the encounters that "
+        "earned a way of working, and a fact was told or seen once. [SYSTEM "
+        "SUGGESTION]: nothing was written — drop `evidence`, or write this as "
+        "kind='learning'."
     )
 
 
@@ -187,10 +209,16 @@ def _clean_tags(tags: list[str]) -> tuple[str, ...]:
     return tuple(tag.strip() for tag in tags if tag)
 
 
-def _pick(default, value, transform=None):
-    if value is None:
-        return default
-    return transform(value) if transform is not None else value
+_T = TypeVar("_T")
+_U = TypeVar("_U")
+
+
+def _pick(default: _T, value: _T | None) -> _T:
+    return default if value is None else value
+
+
+def _pick_mapped(default: _T, value: _U | None, transform: Callable[[_U], _T]) -> _T:
+    return default if value is None else transform(value)
 
 
 def _collect_active_facts(fact: Fact) -> list[Fact]:
