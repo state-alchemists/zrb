@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, cast
+from typing import Annotated, Callable, cast
 
 from pydantic import Field
 
@@ -76,7 +76,8 @@ async def write_todos(
         Field(
             description=(
                 '{content, status: "pending"(default)|"in_progress"|"completed"|'
-                '"cancelled", id: auto if omitted}'
+                '"cancelled", id: assigned when omitted and returned; send it '
+                "back with the same task when you rewrite the list}"
             )
         ),
     ],
@@ -100,6 +101,17 @@ async def write_todos(
     edit that should accomplish it has landed. An item whose verification is
     still outstanding stays `in_progress`; one that is blocked stays
     `in_progress` and gains a follow-up item naming the blocker.
+
+    A task sent without an `id` is given one, and the reply names it: send that
+    id back with the same task next time. An id the store picked is a position,
+    and a `replace` recycles it, so until a task carries an id its caller chose
+    the list cannot tell a reworded task from a removed one.
+
+    A write that removes tasks the list held still happens, and the result then
+    names them with their text. The store keeps no history of a removed task, so
+    that reply is the only copy left: a replacement nobody meant can be undone
+    in the same turn. A status change, a task reworded under its id, and a list
+    re-sent with its entries renumbered never raise the note.
     """
     session_name = session or get_current_tool_session()
 
@@ -107,6 +119,9 @@ async def write_todos(
     if error:
         return error
 
+    # Read before writing. The store keeps no history, so a task this write
+    # removes exists nowhere else once it lands.
+    before = _snapshot_tasks(todo_manager.get_todos(session_name))
     try:
         result = todo_manager.write_todos(
             session_name, cast("list[TodoInput]", todos), replace
@@ -117,7 +132,14 @@ async def write_todos(
     _broadcast_todo_progress(
         result, change_description=f"📋 Todo list {verb} ({len(todos)} items)"
     )
-    return _format_write_result(session_name, result)
+    report = _format_write_result(session_name, result)
+    assigned = _assigned_ids_note(result)
+    if assigned:
+        report = "\n".join((report, assigned))
+    dropped = _dropped_tasks(before, result, _written_ids(todos))
+    if not dropped:
+        return report
+    return "\n".join((report, _dropped_warning(dropped)))
 
 
 async def get_todos(
@@ -273,6 +295,124 @@ def _format_write_result(session_name: str, result: TodoDocument) -> str:
         "\nCall `write_todos` again with the full list to change status "
         "(it replaces by default); `get_todos` to check state."
     )
+    return "\n".join(lines)
+
+
+def _snapshot_tasks(document: TodoDocument | None) -> list[TodoEntry]:
+    """The list as it stands, copied: a merge rewrites its entries in place."""
+    if not document:
+        return []
+    return cast("list[TodoEntry]", [dict(todo) for todo in document.get("todos", [])])
+
+
+def _dropped_tasks(
+    before: list[TodoEntry], after: TodoDocument, written: set[str]
+) -> list[TodoEntry]:
+    """The tasks *after* no longer holds.
+
+    Three rules, in order:
+
+    1. A written id is identity. A caller-written id *after* still holds is the
+       same task, whatever its words became. A store number counts too, but only
+       when the caller sent it back on this write — which is exactly what the
+       reply asks for when it names the ids it assigned.
+    2. A store number on its own says nothing, because a `replace` recycles it.
+       An auto-numbered task is kept when its words survive.
+    3. A caller-written id that *after* no longer holds is a removal once this
+       write names anything at all: the caller has taken over naming, and a name
+       it dropped is a task it dropped. A write that names nothing is a rewrite
+       by position, so words decide there.
+
+    Erring this way costs a note when a model rewrites its own plan. Erring the
+    other way loses a task in silence, which is the failure this report exists
+    for.
+    """
+    survivors = list(after.get("todos", []))
+    dropped: list[TodoEntry] = []
+    for todo in before:
+        auto = _is_auto_id(todo)
+        if (not auto or todo["id"] in written) and _take_matching(
+            survivors, _carries_id(todo)
+        ):
+            continue
+        if (auto or not written) and _take_matching(survivors, _same_words(todo)):
+            continue
+        dropped.append(todo)
+    return dropped
+
+
+def _written_ids(todos: list[dict[str, object]]) -> set[str]:
+    """The ids the caller supplied on this write, as the store keys them."""
+    return {str(todo["id"]) for todo in todos if todo.get("id")}
+
+
+def _carries_id(todo: TodoEntry) -> Callable[[TodoEntry], bool]:
+    """The survivor that holds *todo*'s own id, if it is still there."""
+    return lambda kept: kept["id"] == todo["id"]
+
+
+def _same_words(todo: TodoEntry) -> Callable[[TodoEntry], bool]:
+    """The survivor that still says what *todo* said."""
+    return lambda kept: _is_same_text(kept, todo)
+
+
+def _is_same_text(kept: TodoEntry, todo: TodoEntry) -> bool:
+    return _task_text(kept["content"]) == _task_text(todo["content"])
+
+
+def _is_auto_id(todo: TodoEntry) -> bool:
+    """Whether the store numbered this task itself.
+
+    The entry records which it is from the write that made it. A file written
+    before that record existed has no flag, and is taken as caller-written: the
+    digits alone cannot tell a store number from a name someone chose, and
+    guessing from them named the wrong task twice.
+    """
+    return bool(todo.get("auto_id", False))
+
+
+def _take_matching(
+    survivors: list[TodoEntry], predicate: Callable[[TodoEntry], bool]
+) -> TodoEntry | None:
+    """Claim and return the first survivor *predicate* accepts."""
+    for index, kept in enumerate(survivors):
+        if predicate(kept):
+            return survivors.pop(index)
+    return None
+
+
+def _task_text(content: str) -> str:
+    """A task's words, with runs of whitespace collapsed and case folded."""
+    return " ".join(content.split()).casefold()
+
+
+def _assigned_ids_note(document: TodoDocument) -> str:
+    """Name the ids this write picked, so the next write can send them back.
+
+    A number the store picks is a position, and a `replace` recycles it: the
+    first task of two different writes is `1` in both. So the write says which
+    ids it used while the model can still connect them to the tasks it meant.
+    """
+    assigned = [todo for todo in document.get("todos", []) if todo.get("auto_id")]
+    if not assigned:
+        return ""
+    lines = [
+        "Ids this write assigned. Send them back with the same task when you "
+        "rewrite the list, so a reworded task is not read as a removed one:",
+        *(f"  [{todo['id']}] {todo['content']}" for todo in assigned),
+    ]
+    return "\n".join(lines)
+
+
+def _dropped_warning(dropped: list[TodoEntry]) -> str:
+    """Name the tasks a write removed, and the way to put them back."""
+    lines = [
+        "[SYSTEM SUGGESTION]: these tasks were in the list and this write no "
+        "longer holds them, and the store keeps no copy of them:",
+        *(f"  [{todo['id']}] {todo['content']} ({todo['status']})" for todo in dropped),
+        "If that was not intended, call `write_todos` again with the full list — "
+        "these included — and `replace=True`.",
+    ]
     return "\n".join(lines)
 
 

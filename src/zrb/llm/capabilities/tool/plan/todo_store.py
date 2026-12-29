@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 from pathlib import Path
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from zrb.context.any_context import zrb_print
 from zrb.util.string.conversion import to_safe_filename
@@ -27,6 +27,9 @@ class TodoEntry(TypedDict):
     content: str
     status: str
     created_at: str
+    # True when the store numbered this entry itself. A number the caller wrote
+    # is an id like any other: it survives a write, so the matcher may trust it.
+    auto_id: NotRequired[bool]
 
 
 class TodoStats(TypedDict):
@@ -189,12 +192,15 @@ class TodoManager:
         new_todos: list[TodoEntry] = []
         used_ids: set[str] = set()
         for i, todo in enumerate(todos):
-            todo_id = todo.get("id") or ""
+            supplied = todo.get("id") or ""
+            todo_id = supplied
             if not todo_id or todo_id in used_ids:
                 todo_id = self._next_auto_id(i, existing_todos, used_ids)
             used_ids.add(todo_id)
             new_todos.append(
-                self._create_todo_entry(todo, todo_id, existing_todos, replace, now)
+                self._create_todo_entry(
+                    todo, todo_id, existing_todos, replace, now, auto_id=not supplied
+                )
             )
         if not replace and existing_todos:
             seen = {t["id"] for t in new_todos}
@@ -228,13 +234,19 @@ class TodoManager:
         existing: dict[str, TodoEntry] | None,
         replace: bool,
         now: str,
+        auto_id: bool,
     ) -> TodoEntry:
         """Build a single todo entry, merging with existing if not replacing."""
         if existing and todo_id in existing and not replace:
+            # Provenance survives a merge. A caller that re-sends the id the
+            # reply named is echoing the store, not taking over naming: letting
+            # the write's own `auto_id` land here would turn a recycled number
+            # into stable identity, and a later replace would trust it.
             existing[todo_id].update(
                 {
                     "content": todo.get("content", existing[todo_id]["content"]),
                     "status": todo.get("status", existing[todo_id]["status"]),
+                    "auto_id": existing[todo_id].get("auto_id", False),
                 }
             )
             return existing[todo_id]
@@ -243,6 +255,7 @@ class TodoManager:
             "content": todo.get("content", ""),
             "status": todo.get("status", "pending"),
             "created_at": now,
+            "auto_id": auto_id,
         }
 
     @staticmethod
