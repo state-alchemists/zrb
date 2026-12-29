@@ -236,7 +236,6 @@ class PromptManager:
         """
         body = render_live_context_without_memory(
             ctx,
-            self._model,
             previous_live_context=previous_live_context,
         )
         return self._finish_live_context(body, ctx)
