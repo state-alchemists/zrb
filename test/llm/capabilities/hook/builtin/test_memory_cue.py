@@ -430,3 +430,38 @@ async def test_pre_tool_guard_ignores_read_only_tools_and_non_closed_set_and_nes
         )
     )
     assert off_res.modifications == {}
+
+
+@pytest.mark.asyncio
+async def test_pre_tool_guard_covers_lsp_rename_non_dry_run_and_worktree_tools(
+    store_dir,
+):
+    from zrb.llm.capabilities.hook.builtin.memory_cue import create_cue_guard_hook
+
+    _special_dirs()
+    guard = create_cue_guard_hook()
+
+    # LspRenameSymbol dry_run=True (and default omitted) is read-only and never pauses.
+    dry_res = await guard(
+        HookContext(
+            event=HookEvent.PRE_TOOL_USE,
+            event_data={},
+            tool_name="LspRenameSymbol",
+            tool_input={"file_path": "/work/alpha/app.py", "dry_run": True},
+        )
+    )
+    assert dry_res.modifications == {}
+
+    # LspRenameSymbol dry_run=False mutates the workspace and pauses once.
+    live_ctx = HookContext(
+        event=HookEvent.PRE_TOOL_USE,
+        event_data={},
+        tool_name="LspRenameSymbol",
+        tool_input={"file_path": "/work/alpha/app.py", "dry_run": False},
+    )
+    first = await guard(live_ctx)
+    assert first.modifications.get("permissionDecision") == "deny"
+    assert "Two directories are special" in str(
+        first.modifications.get("permissionDecisionReason", "")
+    )
+    assert (await guard(live_ctx)).modifications == {}

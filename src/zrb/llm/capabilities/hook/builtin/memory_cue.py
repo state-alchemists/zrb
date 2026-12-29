@@ -24,6 +24,7 @@ from zrb.llm.capabilities.hook.builtin.registration import register_callable_hoo
 from zrb.llm.capabilities.hook.contracts.interface import HookResult
 from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig, HookConfig
 from zrb.llm.capabilities.hook.contracts.types import HookEvent, HookType
+from zrb.llm.capabilities.hook.turn_evidence import FILE_MUTATING_TOOL_NAMES
 from zrb.llm.capabilities.prompt.memory_context import (
     get_core_claims,
     note_claims_shown,
@@ -43,15 +44,15 @@ CUE_GUARD_NAME = "memory-cue-guard"
 # cue matched against them hands the writer back the claim it just wrote.
 MEMORY_TOOL_CALLS = ("Remember", "Forget", "SearchMemory")
 
-# Tools that mutate state on disk or via a shell. Only these trigger the one-time
-# PreToolUse soft-gate when they touch an unshown `closed_set` cue.
-MUTATING_TOOLS = frozenset(
+# Tools that mutate workspace or repository state. Extends the shared
+# `FILE_MUTATING_TOOL_NAMES` set (`Write`, `Edit`, `RM`, `MV`) with shell,
+# worktree, and standard alias names. `LspRenameSymbol` is handled dynamically
+# in `_is_mutating_tool_call` because `dry_run=True` (its default) is read-only.
+MUTATING_TOOLS = FILE_MUTATING_TOOL_NAMES | frozenset(
     {
-        "Edit",
-        "Write",
-        "RM",
-        "MV",
         "Shell",
+        "EnterWorktree",
+        "ExitWorktree",
         "ReplaceInFile",
         "WriteFile",
         "Delete",
@@ -184,6 +185,15 @@ def register_cue_hook(manager: "HookManager") -> None:
         )
 
 
+def _is_mutating_tool_call(tool_name: str, tool_input: dict[str, object]) -> bool:
+    """Whether *tool_name* with *tool_input* mutates workspace/repository state."""
+    if tool_name in MEMORY_TOOL_CALLS:
+        return False
+    if tool_name == "LspRenameSymbol":
+        return tool_input.get("dry_run") is False
+    return tool_name in MUTATING_TOOLS
+
+
 def create_cue_guard_hook() -> "HookCallable":
     """Return the PreToolUse soft-gate: pause once on unshown closed-set cues."""
 
@@ -191,9 +201,10 @@ def create_cue_guard_hook() -> "HookCallable":
         if _is_nested(context):
             return HookResult()
         tool_name = context.tool_name or ""
-        if tool_name in MEMORY_TOOL_CALLS or tool_name not in MUTATING_TOOLS:
+        tool_input = context.tool_input or {}
+        if not _is_mutating_tool_call(tool_name, tool_input):
             return HookResult()
-        reason = await asyncio.to_thread(cue_guard_reason, context.tool_input or {})
+        reason = await asyncio.to_thread(cue_guard_reason, tool_input)
         if not reason:
             return HookResult()
         return HookResult(
