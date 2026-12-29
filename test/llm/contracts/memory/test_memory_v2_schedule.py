@@ -39,9 +39,24 @@ def schedule_store(tmp_path, monkeypatch):
 def test_schedule_validation_normalization_and_matching():
     assert normalize_when(["Monday", "WED", "mon"]) == ("mon", "wed")
     assert when_error(["mon", "weekday", "month-start", "*-12-*"]) is None
+    assert when_error(["2026-12", "2026-*-01", "*-02-29", "2024-02-29"]) is None
     assert when_error(["2026-12-20..2026-12-31"]) is None
     assert when_error(["2026-12-31..2026-12-20"]) is not None
     assert when_error(["every-5-mins"]) is not None
+    for bad_glob in (
+        "2026-99-*",
+        "2026-00-*",
+        "*-13-*",
+        "*-00-*",
+        "*-*-00",
+        "*-*-32",
+        "*-02-30",
+        "*-04-31",
+        "2026-02-29",
+        "2026-02-30",
+        "0000-01-*",
+    ):
+        assert when_error([bad_glob]) is not None, bad_glob
     assert until_error("2026-12-31") is None
     assert until_error("not-a-date") is not None
 
@@ -54,6 +69,8 @@ def test_schedule_validation_normalization_and_matching():
     assert is_when_matching(("month-end",), date(2026, 12, 30))
     assert is_when_matching(("month-start",), date(2026, 12, 2))
     assert is_when_matching(("*-12-*",), monday)
+    assert is_when_matching(("2026-12",), monday)
+    assert not is_when_matching(("2026-11",), monday)
     assert is_when_matching(("2026-12-25..2026-12-30",), monday)
 
     assert not is_expired("2026-12-28", monday)
