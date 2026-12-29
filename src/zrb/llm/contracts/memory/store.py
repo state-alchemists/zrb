@@ -635,6 +635,8 @@ def latest_scoped_handover(
     current = _as_date(today_day) or date.today()
     oldest = current - timedelta(days=_HANDOVER_MAX_AGE_DAYS)
     for day, entry in load_diaries().items():
+        if not is_scope_inherited(entry.scope, active_scope):
+            continue
         when = _as_date(day)
         if when is None or when < oldest or when > current:
             continue
@@ -644,17 +646,23 @@ def latest_scoped_handover(
     return None, "", ""
 
 
-def latest_diary_before(day: str) -> Diary | None:
-    """The newest active entry strictly before *day*, or ``None``.
+def latest_diary_before(day: str, *, active_scope: str | None = None) -> Diary | None:
+    """The newest active entry strictly before *day* visible in *active_scope*.
 
     `load_diaries` is newest first and a day is its id, so the first entry that
-    sorts earlier is the one wanted. Left unbounded on purpose: a store written
-    to last month still has a last day, and the line carries its date, so naming
-    an old one is honest where naming none would be silent.
+    sorts earlier (and is inherited by *active_scope*, when provided) is the one
+    wanted. Left unbounded on purpose: a store written to last month still has a
+    last day, and the line carries its date, so naming an old one is honest
+    where naming none would be silent.
     """
     for entry_day, entry in load_diaries().items():
-        if entry_day < day:
-            return entry
+        if entry_day >= day:
+            continue
+        if active_scope is not None and not is_scope_inherited(
+            entry.scope, active_scope
+        ):
+            continue
+        return entry
     return None
 
 

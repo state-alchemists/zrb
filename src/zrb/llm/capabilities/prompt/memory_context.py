@@ -237,9 +237,7 @@ def _render_recent(today_day: str, today_entry, active_scope: str) -> str:
         today_day, active_scope
     )
     visible_today = _visible_diary(today_entry, active_scope)
-    visible_previous = _visible_diary(
-        store.latest_diary_before(today_day), active_scope
-    )
+    visible_previous = store.latest_diary_before(today_day, active_scope=active_scope)
     return render.cut_lines(
         render.render_recent(
             handover_diary,

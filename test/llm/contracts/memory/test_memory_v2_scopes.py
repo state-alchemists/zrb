@@ -319,34 +319,36 @@ def test_diary_log_search_and_usage_snapshot_isolate_scopes(scope_store, monkeyp
         )
         assert render_memory_delta() is None
 
-        # Attempting to rewrite the other/repo diary from bsim/umg is refused (never widened to '*').
-        refused = remember(
-            "2026-12-28",
-            "BSIM day claim.",
-            kind="diary",
-            body="BSIM details.",
-            body_mode="a",
-            scope="bsim/umg",
-        )
-        assert "nothing was written" in refused.lower()
+        # Attempting to rewrite the other/repo diary from bsim/umg is refused
+        # both with explicit scope and when scope is omitted.
+        for extra in ({"scope": "bsim/umg"}, {}):
+            refused = remember(
+                "2026-12-28",
+                "BSIM day claim.",
+                kind="diary",
+                body="BSIM details.",
+                body_mode="a",
+                **extra,
+            )
+            assert "nothing was written" in refused.lower()
         unchanged = store.load_diary("2026-12-28")
         assert unchanged is not None and unchanged.scope == "other/repo"
 
-        # A handover-only update for bsim/umg still succeeds without widening the diary's scope.
-        assert "Remembered" in remember(
-            "2026-12-28",
-            kind="diary",
-            handover="Continue UMG rollout.",
-            scope="bsim/umg",
+        # Writing a global (`*`) handover onto a project-scoped diary is refused,
+        # and even a hand-edited fallback handover cannot leak across scopes.
+        assert (
+            "nothing was written"
+            in remember(
+                "2026-12-28",
+                kind="diary",
+                handover="Should not leak globally.",
+                scope="*",
+            ).lower()
         )
-        updated = store.load_diary("2026-12-28")
-        assert updated is not None and updated.scope == "other/repo"
-        assert updated.handover_for_scope("bsim/umg") == (
-            "bsim/umg",
-            "Continue UMG rollout.",
-        )
+        assert store.latest_scoped_handover("2026-12-28", "bsim/umg") == (None, "", "")
 
-        # Handover-only update omitting `scope` inherits `old.scope` (not global `*`).
+        # Handover-only update omitting `scope` on other/repo inherits `old.scope`.
+        monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "other/repo", raising=False)
         assert "Remembered" in remember(
             "2026-12-28",
             kind="diary",
@@ -359,13 +361,29 @@ def test_diary_log_search_and_usage_snapshot_isolate_scopes(scope_store, monkeyp
             "other/repo",
             "Private other/repo deployment details.",
         )
-        assert after_omitted.handover_for_scope("unrelated/repo") == ("", "")
+        assert after_omitted.handover_for_scope("bsim/umg") == ("", "")
+        monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "bsim/umg", raising=False)
 
-    # `/usage` snapshot counts only inherited facts and diary days for the active scope.
+    # Previous visible diary skips newer diaries from unrelated scopes.
+    store.save_diary(
+        Diary(id="2026-12-26", claim="BSIM earlier day.", scope="bsim/umg")
+    )
+    store.save_diary(
+        Diary(id="2026-12-27", claim="Other repo yesterday.", scope="other/repo")
+    )
+    prev = store.latest_diary_before("2026-12-28", active_scope="bsim/umg")
+    assert prev is not None and prev.id == "2026-12-26"
+    with store.as_of("2026-12-28"):
+        block = render_memory_block() or ""
+    assert "BSIM earlier day." in block
+    assert "Other repo yesterday." not in block
+
+    # `/usage` snapshot counts only inherited facts and diary days for the active scope
+    # (2026-12-26 in bsim/umg only — excluding 2026-12-27 and 2026-12-28 in other/repo).
     snapshot = read_snapshot()
     assert snapshot.pinned == 1
     assert snapshot.active == 1
-    assert snapshot.diary_days == 0
+    assert snapshot.diary_days == 1
     expected_view = render.render_scoped_core_view(
         store.load_facts(),
         CFG.LLM_MEMORY_CORE_MAX_CHARS,

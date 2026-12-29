@@ -227,13 +227,20 @@ class Diary:
         return self.status == STATUS_ACTIVE
 
     def handover_for_scope(self, active_scope: str) -> tuple[str, str]:
-        """Return ``(matched_scope, text)`` for *active_scope*, most-specific first."""
+        """Return ``(matched_scope, text)`` for *active_scope*, most-specific first.
+
+        A project-scoped diary is invisible outside scopes that inherit its own
+        ``scope``, so neither its scoped map nor its fallback ``handover`` field
+        can leak across unrelated projects.
+        """
+        if not is_scope_inherited(self.scope, active_scope):
+            return "", ""
         for ancestor in reversed(scope_ancestors(active_scope)):
             text = self.handovers.get(ancestor, "").strip()
             if text:
                 return ancestor, text
         if self.handover.strip():
-            return GLOBAL_SCOPE, self.handover.strip()
+            return normalize_scope(self.scope), self.handover.strip()
         return "", ""
 
     def to_markdown(self) -> str:

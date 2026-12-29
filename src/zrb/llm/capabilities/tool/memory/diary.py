@@ -24,11 +24,13 @@ from zrb.llm.contracts.memory.model import (
     date_error,
     digest_body,
     handover_error,
+    is_scope_inherited,
     normalize_scope,
     rewrite_not_compacted,
     rewrite_starts_later,
     scope_error,
 )
+from zrb.llm.contracts.memory.scope import resolve_active_scope
 
 
 def write_diary(
@@ -331,26 +333,39 @@ def _diary_scope_refusal(
     handover: str | None,
     scope: str | None,
 ) -> str | None:
-    """Refuse rewriting a diary's claim/body from an incompatible scope.
+    """Refuse rewriting or adding handovers to a diary from an incompatible scope.
 
-    Handover-only updates (`claim is None and body is None and handover is not None`)
-    stay allowed because `handovers` is keyed per scope and leaves the day's own
-    `scope`, `claim` and `body` untouched.
+    - Global diaries (`scope="*"`) remain open to unscoped writes and to
+      per-scope handover-only updates (`handovers[scope]`).
+    - Project-scoped diaries (`scope != "*"`) reject claim/body rewrites from
+      any different scope (including when `scope` is omitted in a session
+      resolved to another project) and reject handover updates for scopes that
+      do not inherit `old.scope`.
     """
-    if old is None or scope is None:
+    if old is None:
         return None
-    if claim is None and body is None and handover is not None:
-        return None
-    wanted = normalize_scope(scope)
     existing = normalize_scope(old.scope)
+    is_handover_only = claim is None and body is None and handover is not None
+    if scope is None:
+        if existing == GLOBAL_SCOPE:
+            return None
+        wanted = resolve_active_scope()
+    else:
+        wanted = normalize_scope(scope)
+    if is_handover_only:
+        if is_scope_inherited(existing, wanted):
+            return None
+        return (
+            f"Diary `{old.id}` is scoped to `{existing}` and cannot store a "
+            f"handover for incompatible scope `{wanted}`. [SYSTEM SUGGESTION]: "
+            "nothing was written — write a scoped fact or use a global diary."
+        )
     if wanted == existing:
         return None
     return (
         f"Diary `{old.id}` is already scoped to `{existing}` and cannot be "
         f"rewritten or widened from scope `{wanted}`. [SYSTEM SUGGESTION]: "
-        "nothing was written — omit `claim` and `body` to record a scoped "
-        "`handover` for this project, or record project-specific details as a "
-        "scoped fact."
+        "nothing was written — record project-specific details as a scoped fact."
     )
 
 
