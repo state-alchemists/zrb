@@ -192,6 +192,16 @@ def remember(
             )
         ),
     ] = None,
+    scope: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Hierarchical scope for this fact or handover, e.g. '*', "
+                "'work/acme', or 'work/acme/payments'. Omit to preserve an "
+                "existing entry's scope (or default to '*' on a new entry)."
+            )
+        ),
+    ] = None,
     purpose: Purpose = "",
 ) -> str:
     """Records a claim, an open loop, a diary entry, or a day's handover.
@@ -225,6 +235,7 @@ def remember(
         body,
         body_mode,
         body_digest,
+        scope,
     )
     return f"{result} {cut_note}" if cut_note and _is_write_report(result) else result
 
@@ -244,6 +255,7 @@ def _remember(
     body: str | None,
     body_mode: str | None,
     body_digest: str | None,
+    scope: str | None = None,
 ) -> str:
     """The write `remember` decided on, for a claim that already fits."""
     wanted_kind = _resolve_kind(kind, id)
@@ -270,7 +282,14 @@ def _remember(
         if problem:
             return problem
         return write_diary(
-            id, claim, handover, source, body, _should_append(body_mode), body_digest
+            id,
+            claim,
+            handover,
+            source,
+            body,
+            _should_append(body_mode),
+            body_digest,
+            scope,
         )
     if claim is None:
         return (
@@ -290,6 +309,7 @@ def _remember(
         source,
         evidence,
         body,
+        scope,
     )
 
 

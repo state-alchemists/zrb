@@ -1,0 +1,201 @@
+"""Tests for hierarchical memory scopes, two-tier projection, and scope isolation."""
+
+from __future__ import annotations
+
+import pytest
+
+from zrb.config.config import CFG
+from zrb.llm.capabilities.hook.builtin.memory_cue import cue_text
+from zrb.llm.capabilities.hook.builtin.memory_recall import recall_text
+from zrb.llm.capabilities.prompt.memory_context import (
+    render_memory_block,
+    render_memory_delta,
+)
+from zrb.llm.capabilities.tool.memory import remember, search_memory
+from zrb.llm.contracts.memory import delta, paths, render, store
+from zrb.llm.contracts.memory.model import Diary, Fact
+from zrb.llm.contracts.memory.scope import (
+    GLOBAL_SCOPE,
+    is_scope_inherited,
+    normalize_scope,
+    resolve_active_scope,
+    scope_ancestors,
+    scope_error,
+)
+
+
+@pytest.fixture
+def scope_store(tmp_path, monkeypatch):
+    root = tmp_path / "memory"
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(root), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_ENABLED", True, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", False, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_CORE_MAX_CHARS", 4000, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "", raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_WORKSPACE_ROOTS", "", raising=False)
+    paths.ensure_store()
+    return root
+
+
+def test_scope_normalization_inheritance_and_resolution(tmp_path, monkeypatch):
+    assert normalize_scope("") == GLOBAL_SCOPE
+    assert normalize_scope("global") == GLOBAL_SCOPE
+    assert normalize_scope("project:Work/Acme/Payments/") == "work/acme/payments"
+    assert scope_ancestors("work/acme/payments") == (
+        "*",
+        "work",
+        "work/acme",
+        "work/acme/payments",
+    )
+    assert is_scope_inherited("*", "work/acme/payments")
+    assert is_scope_inherited("work/acme", "work/acme/payments")
+    assert not is_scope_inherited("other/repo", "work/acme/payments")
+    assert scope_error("work/acme") is None
+    assert scope_error("../escape") is not None
+
+    proj = tmp_path / "workspace" / "bsim" / "umg"
+    proj.mkdir(parents=True)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "", raising=False)
+    monkeypatch.setattr(
+        CFG, "LLM_MEMORY_WORKSPACE_ROOTS", str(tmp_path / "workspace"), raising=False
+    )
+    assert resolve_active_scope(str(proj)) == "bsim/umg"
+
+    (tmp_path / "workspace" / "bsim" / ".zrb-scope").write_text(
+        "org/bsim\n", encoding="utf-8"
+    )
+    assert resolve_active_scope(str(proj)) == "org/bsim"
+
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "explicit/override", raising=False)
+    assert resolve_active_scope(str(proj)) == "explicit/override"
+
+
+def test_two_tier_projection_and_scoped_handovers(scope_store, monkeypatch):
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "bsim/umg", raising=False)
+    store.save_fact(Fact(id="g-pref", claim="Prefer concise replies.", pin=True))
+    store.save_fact(
+        Fact(id="org-rule", claim="BSIM deploys via CI.", pin=True, scope="bsim")
+    )
+    store.save_fact(
+        Fact(id="umg-rule", claim="UMG uses port 8080.", pin=True, scope="bsim/umg")
+    )
+    store.save_fact(
+        Fact(id="other-rule", claim="Other secret.", pin=True, scope="other/repo")
+    )
+    store.save_diary(
+        Diary(
+            id="2026-12-28",
+            claim="Worked across repos.",
+            handover="Global handover.",
+            handovers={"bsim/umg": "Finish UMG migration.", "other/repo": "Other."},
+        )
+    )
+    with store.as_of("2026-12-28"):
+        block = render_memory_block() or ""
+
+    assert "## Always\n- Prefer concise replies. [g-pref]" in block
+    assert "## Always — bsim/umg" in block
+    assert "org-rule" in block
+    assert "umg-rule" in block
+    assert "other-rule" not in block
+    assert "Finish UMG migration." in block
+    assert "Other." not in block
+
+
+def test_recall_cue_and_search_memory_isolate_scopes(scope_store, monkeypatch):
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "bsim/umg", raising=False)
+    store.save_fact(
+        Fact(
+            id="other-secret",
+            claim="Other repo uses ledger-core on port 9999.",
+            scope="other/repo",
+            cues=("ledger-core",),
+        )
+    )
+    store.save_fact(
+        Fact(
+            id="umg-rule",
+            claim="UMG uses ledger-core on port 8080.",
+            scope="bsim/umg",
+            cues=("ledger-core",),
+        )
+    )
+
+    recalled = recall_text("check ledger-core port settings")
+    assert "umg-rule" in recalled
+    assert "other-secret" not in recalled
+
+    out = search_memory("9999", purpose="check port")
+    assert "other-secret" not in out
+    assert "No claim matches" in out
+
+    out_ok = search_memory("ledger-core", purpose="check port")
+    assert "umg-rule" in out_ok
+    assert "other-secret" not in out_ok
+
+    cued = cue_text({"path": "/work/ledger-core/app.py"})
+    assert "other-secret" not in cued
+
+
+def test_delta_tombstone_and_write_core_and_two_tier_cap(
+    scope_store, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "bsim/umg", raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_CORE_MAX_CHARS", 260, raising=False)
+
+    # Unrelated scope pins do not consume bsim/umg core capacity.
+    for idx in range(4):
+        store.save_fact(
+            Fact(
+                id=f"other-pin-{idx}",
+                claim=f"Unrelated repository pinned invariant number {idx}.",
+                scope="other/repo",
+                pin=True,
+            )
+        )
+    assert "Remembered g-pin" in remember("g-pin", "Global rule.", pin=True, scope="*")
+    assert "Remembered p-1" in remember(
+        "p-1", "Project invariant one for bsim/umg.", pin=True, scope="bsim/umg"
+    )
+    # Overflowing the project tier half-cap (130 chars) is refused.
+    overflow = remember(
+        "p-2",
+        "Project invariant two that pushes the project tier past half the core budget.",
+        pin=True,
+        scope="bsim/umg",
+    )
+    assert "Nothing was written" in overflow
+    assert store.load_fact("p-2") is None
+
+    # Persisted core.md never exposes unrelated scopes.
+    core_on_disk = store.read_document(paths.core_path())
+    assert "p-1" in core_on_disk
+    assert "other-pin-0" not in core_on_disk
+
+    # Moving a shown fact to an unrelated scope emits a delta tombstone.
+    moved = Fact(
+        id="p-1",
+        claim="Project invariant one for bsim/umg.",
+        scope="other/repo",
+        pin=True,
+        updated="2026-12-28T10:00:00",
+    )
+    plan = delta.plan_delta(
+        [moved],
+        [render.claim_key(moved)],
+        shown_ids=["p-1"],
+        active_scope="bsim/umg",
+    )
+    assert "p-1" in plan.forgotten
+    assert "outside scope bsim/umg" in plan.text
+
+    # Re-reading frontmatter cache preserves scope across cache reloads.
+    other = tmp_path / "other"
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(other), raising=False)
+    paths.ensure_store()
+    store.load_facts()
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(scope_store), raising=False)
+    reloaded = store.load_facts(include_bodies=False)
+    by_id = {f.id: f for f in reloaded}
+    assert by_id["p-1"].scope == "bsim/umg"
+    assert by_id["other-pin-0"].scope == "other/repo"

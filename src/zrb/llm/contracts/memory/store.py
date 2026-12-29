@@ -36,7 +36,13 @@ from zrb.llm.contracts.memory.model import (
     week_span,
 )
 from zrb.llm.contracts.memory.receipt import SessionReceipt
-from zrb.llm.contracts.memory.render import render_core
+from zrb.llm.contracts.memory.render import render_scoped_core_view
+from zrb.llm.contracts.memory.scope import (
+    GLOBAL_SCOPE,
+    is_scope_inherited,
+    normalize_scope,
+    resolve_active_scope,
+)
 from zrb.util.contextvar_scope import scoped
 from zrb.util.file_lock import FileLockTimeout, hold_file_lock
 from zrb.util.owner_only import makedirs_owner_only, write_text_owner_only
@@ -216,11 +222,28 @@ def load_facts_snapshot(
     return directory, version, filtered
 
 
+def load_scoped_facts(
+    active_scope: str | None = None,
+    *,
+    include_retired: bool = False,
+    include_bodies: bool = True,
+) -> list[Fact]:
+    """Facts visible to *active_scope* (defaulting to the resolved session scope)."""
+    scope = resolve_active_scope() if active_scope is None else active_scope
+    return [
+        fact
+        for fact in load_facts(
+            include_retired=include_retired, include_bodies=include_bodies
+        )
+        if is_scope_inherited(fact.scope, scope)
+    ]
+
+
 # What identifies one version of a fact file: a replace gives it a new inode, an
 # edit in place a new modification time or size.
 _FileStamp = tuple[int, int, int]
 _META_CACHE_FILENAME = "entries-meta.json"
-_META_CACHE_SCHEMA = 1
+_META_CACHE_SCHEMA = 2
 
 
 class _FactCache:
@@ -385,12 +408,14 @@ def _decode_fact_fields(fields: object) -> Fact | None:
         id=fact_id,
         claim=claim,
         kind=str(fields.get("kind", "fact")),
+        scope=normalize_scope(str(fields.get("scope", GLOBAL_SCOPE))),
         status=str(fields.get("status", "active")),
         pin=bool(fields.get("pin", False)),
         tags=tags,
         cues=cues,
         closed_set=bool(fields.get("closed_set", False)),
         applies_when=str(fields.get("applies_when", "")),
+        evidence=str(fields.get("evidence", "")),
         source=str(fields.get("source", "")),
         updated=str(fields.get("updated", "")),
         reason=str(fields.get("reason", "")),
@@ -422,12 +447,14 @@ def _write_meta_cache(
                 "id": fact.id,
                 "claim": fact.claim,
                 "kind": fact.kind,
+                "scope": normalize_scope(fact.scope),
                 "status": fact.status,
                 "pin": fact.pin,
                 "tags": list(fact.tags),
                 "cues": list(fact.cues),
                 "closed_set": fact.closed_set,
                 "applies_when": fact.applies_when,
+                "evidence": fact.evidence,
                 "source": fact.source,
                 "updated": fact.updated,
                 "reason": fact.reason,
@@ -600,6 +627,22 @@ def latest_handover(today_day: str | None = None) -> Diary | None:
     return None
 
 
+def latest_scoped_handover(
+    today_day: str | None = None, active_scope: str = GLOBAL_SCOPE
+) -> tuple[Diary | None, str, str]:
+    """Return ``(diary, matched_scope, text)`` for *active_scope*, within a week."""
+    current = _as_date(today_day) or date.today()
+    oldest = current - timedelta(days=_HANDOVER_MAX_AGE_DAYS)
+    for day, entry in load_diaries().items():
+        when = _as_date(day)
+        if when is None or when < oldest or when > current:
+            continue
+        matched_scope, text = entry.handover_for_scope(active_scope)
+        if text:
+            return entry, matched_scope, text
+    return None, "", ""
+
+
 def latest_diary_before(day: str) -> Diary | None:
     """The newest active entry strictly before *day*, or ``None``.
 
@@ -760,13 +803,22 @@ def _is_prunable_receipt(path: str, oldest: date) -> bool:
     return when is not None and when < oldest
 
 
-def write_core(facts: list[Fact] | None = None) -> str:
-    """Render the core from *facts* and write it when the text changed.
+def write_core(
+    facts: list[Fact] | None = None, *, active_scope: str | None = None
+) -> str:
+    """Render the active scope's core from *facts* and write ``core.md`` if changed.
 
-    Returns the text, which is what the caller's cap check measured: a value
-    computed a second time is a second answer.
+    Uses the same two-tier scoped projection as `render_memory_block` so
+    ``core.md`` never exposes claims from unrelated project scopes.
     """
-    content = render_core(load_facts() if facts is None else facts)
+    all_facts = load_facts() if facts is None else facts
+    scope = resolve_active_scope() if active_scope is None else active_scope
+    content = render_scoped_core_view(
+        all_facts,
+        cap=CFG.LLM_MEMORY_CORE_MAX_CHARS,
+        today="",
+        active_scope=scope,
+    ).text
     path = paths.core_path()
     if read_document(path) != content:
         write_document(path, content)

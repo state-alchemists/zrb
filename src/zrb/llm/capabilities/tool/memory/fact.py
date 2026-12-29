@@ -15,6 +15,7 @@ from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.memory.common import restore_document, run_locked_write
 from zrb.llm.contracts.memory import paths, render, store
 from zrb.llm.contracts.memory.model import (
+    GLOBAL_SCOPE,
     KIND_FACT,
     KIND_LEARNING,
     KIND_LOOP,
@@ -28,7 +29,10 @@ from zrb.llm.contracts.memory.model import (
     injection_reason,
     is_date_shaped,
     normalize_names,
+    normalize_scope,
+    scope_error,
 )
+from zrb.llm.contracts.memory.scope import is_scope_inherited, resolve_active_scope
 
 
 def write_fact(
@@ -43,6 +47,7 @@ def write_fact(
     source: str | None,
     evidence: str | None,
     body: str | None,
+    scope: str | None = None,
 ) -> str:
     """Write a fact or a loop, merging it with the one the id already names."""
     if is_date_shaped(fact_id):
@@ -56,6 +61,7 @@ def write_fact(
         claim_error(claim),
         body_error(body, kind or KIND_FACT),
         evidence_error(evidence),
+        scope_error(scope) if scope is not None else None,
     ):
         if problem:
             return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
@@ -72,6 +78,7 @@ def write_fact(
             source,
             evidence,
             body,
+            scope,
         )
     )
 
@@ -88,6 +95,7 @@ def _write_fact_locked(
     source: str | None,
     evidence: str | None,
     body: str | None,
+    scope: str | None = None,
 ) -> str:
     # Read under the lock: two sessions revising one subject must not each read
     # the old claim.
@@ -108,6 +116,7 @@ def _write_fact_locked(
         source,
         evidence,
         body,
+        scope,
     )
     # Checked on the merge, not on the call: a revision that keeps its stored cues
     # and shortens its claim is judged as the file it will become, and a claim that
@@ -118,14 +127,20 @@ def _write_fact_locked(
         return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
     fact.updated = store.now()
     active = _collect_active_facts(fact)
-    occupied = fact.pin or fact.kind == KIND_LOOP
-    # Capped on the widest render, not today's: a claim only grows a date marker
-    # with age, so room kept now is still there when it has one. `write_core`
-    # still writes the day-free copy: the file records the claim, the block
-    # reports its age.
-    core = render.render_widest_core(active)
-    if occupied and len(core) > CFG.LLM_MEMORY_CORE_MAX_CHARS:
-        return _core_overflow_refusal(fact, core)
+    occupied = (fact.pin or fact.kind == KIND_LOOP) and injection_reason(
+        fact.claim
+    ) is None
+    limit = CFG.LLM_MEMORY_CORE_MAX_CHARS
+    target_scope = fact.scope if fact.scope != GLOBAL_SCOPE else resolve_active_scope()
+    scoped_active = _facts_in_scope(active, target_scope)
+    # Render widest flat copy under the lock (preserving the render-under-lock
+    # contract) and validate against the exact two-tier scoped projection.
+    flat_core = render.render_widest_core(scoped_active)
+    widest_view = render.render_widest_scoped_core_view(
+        scoped_active, limit, target_scope
+    )
+    if occupied and _is_overflowing_projected_core(fact, widest_view):
+        return _core_overflow_refusal(fact, scoped_active, target_scope)
     path = paths.fact_path(fact.id)
     previous = store.read_document(path)
     store.save_fact(fact)
@@ -137,7 +152,7 @@ def _write_fact_locked(
         restore_document(path, previous)
         raise
     store.git_commit(f"remember: {fact.id}")
-    return _describe_write(fact, len(core))
+    return _describe_write(fact, len(widest_view.text or flat_core))
 
 
 def _merge_fact(
@@ -153,6 +168,7 @@ def _merge_fact(
     source: str | None,
     evidence: str | None,
     body: str | None,
+    scope: str | None = None,
 ) -> Fact:
     """*old* with this call's fields applied; an omitted argument keeps its value.
 
@@ -168,6 +184,7 @@ def _merge_fact(
         id=fact_id,
         claim=claim,
         kind=resolved_kind,
+        scope=_pick_mapped(base.scope, scope, normalize_scope),
         status=STATUS_ACTIVE,
         pin=_pick(base.pin, pin),
         tags=_pick_mapped(base.tags, tags, _clean_tags),
@@ -226,25 +243,53 @@ def _collect_active_facts(fact: Fact) -> list[Fact]:
     return [*others, fact] if fact.is_active else others
 
 
-def _core_overflow_refusal(fact: Fact, core: str) -> str:
-    """The refusal: what did not fit, by how much, and what to do about it.
+def _facts_in_scope(facts: list[Fact], target_scope: str) -> list[Fact]:
+    return [item for item in facts if is_scope_inherited(item.scope, target_scope)]
 
-    The core shown is the one *before* this write. Showing the rejected render
-    would hand the model a document that does not exist on disk and ask it to
-    decide what to drop from it.
 
-    *core* is the widest measure of the store, not the text below it: it counts
-    every open loop's age marker at the width it will reach, which is why the
-    count can be over while today's core still fits. The line says so, because a
-    number a reader cannot reconcile with the document under it is a number it
-    will distrust.
-    """
+def _is_overflowing_projected_core(fact: Fact, view: render.CoreView) -> bool:
+    if view.pins_cut > 0 or bool(view.hidden) or len(view.text) > view.cap:
+        return True
+    included = {item.id for item in (*view.pins, *view.shown)}
+    return fact.id not in included
+
+
+def _measure_tier_overflow(
+    fact: Fact, scoped_active: list[Fact], target_scope: str, limit: int
+) -> tuple[int, int]:
+    if target_scope != GLOBAL_SCOPE:
+        global_facts = [
+            f for f in scoped_active if normalize_scope(f.scope) == GLOBAL_SCOPE
+        ]
+        project_facts = [
+            f for f in scoped_active if normalize_scope(f.scope) != GLOBAL_SCOPE
+        ]
+        if global_facts and project_facts:
+            is_global = normalize_scope(fact.scope) == GLOBAL_SCOPE
+            tier_facts = global_facts if is_global else project_facts
+            tier_limit = limit // 2 if is_global else limit - (limit // 2)
+            tier_len = len(render.render_widest_core(tier_facts))
+            if not is_global:
+                tier_len += len(f" — {target_scope}")
+            return tier_len, tier_limit
+    return len(render.render_widest_core(scoped_active)), limit
+
+
+def _core_overflow_refusal(
+    fact: Fact, scoped_active: list[Fact], target_scope: str = GLOBAL_SCOPE
+) -> str:
+    """The refusal: what did not fit, by how much, and what to do about it."""
     limit = CFG.LLM_MEMORY_CORE_MAX_CHARS
-    previous = render.render_core(store.load_facts(), store.today())
-    deficit = len(core) - limit
+    measured, tier_limit = _measure_tier_overflow(
+        fact, scoped_active, target_scope, limit
+    )
+    previous = render.render_scoped_core_view(
+        store.load_facts(), limit, store.today(), target_scope
+    ).text
+    deficit = max(1, measured - tier_limit)
     return (
         f"[SYSTEM SUGGESTION]: adding `{fact.id}` brings the memory core to "
-        f"{len(core)}/{limit} characters with every open loop's age marker at "
+        f"{measured}/{tier_limit} characters with every open loop's age marker at "
         f"the width it will reach, {deficit} over. Nothing was written. "
         "Free the room first — `forget(<id>, 'stale')` for a claim that no longer "
         "holds, or `remember(<id>, pin=False)` for one that need not be resident — "

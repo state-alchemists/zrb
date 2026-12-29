@@ -31,6 +31,7 @@ from zrb.llm.contracts.memory.model import (
     injection_reason,
     parse_stamp,
 )
+from zrb.llm.contracts.memory.scope import is_scope_inherited
 from zrb.llm.contracts.memory.search_index import (
     MIN_NGRAM_RATIO,
     FactIndex,
@@ -155,6 +156,7 @@ def search(
     limit: int = DEFAULT_LIMIT,
     *,
     include_body: bool = True,
+    active_scope: str | None = None,
 ) -> list[Hit]:
     """The best *limit* hits for *query* in *scope*, best first."""
     if scope not in SCOPES:
@@ -171,6 +173,7 @@ def search(
                 q_cues,
                 active_only=True,
                 include_body=include_body,
+                active_scope=active_scope,
             )
         )
     if scope in (SCOPE_DIARY, SCOPE_ALL):
@@ -185,6 +188,7 @@ def search(
                 active_only=False,
                 retired_only=True,
                 include_body=include_body,
+                active_scope=active_scope,
             )
         )
         hits.extend(
@@ -199,10 +203,10 @@ def search(
     return hits[:limit] if limit > 0 else []
 
 
-def format_hits(query: str, hits: list[Hit]) -> str:
+def format_hits(query: str, hits: list[Hit], *, active_scope: str | None = None) -> str:
     """The result as the model reads it: a summary, then one line per hit."""
     if not hits:
-        suggestions = suggest(query)
+        suggestions = suggest(query, active_scope=active_scope)
         head = (
             f"No claim matches {query!r}. This is not proof the subject was never "
             "known: try the words a claim about it would use."
@@ -219,7 +223,11 @@ def format_hits(query: str, hits: list[Hit]) -> str:
 
 
 def cue_hits(
-    text: str, skip: Collection[str] = (), limit: int | None = None
+    text: str,
+    skip: Collection[str] = (),
+    limit: int | None = None,
+    *,
+    active_scope: str | None = None,
 ) -> list[Hit]:
     """Active facts whose stored name appears in *text* as a whole name.
 
@@ -236,7 +244,7 @@ def cue_hits(
     matched: list[tuple[int, str, Fact]] = []
     for doc in candidates:
         fact = doc.fact
-        if fact.id in skip:
+        if fact.id in skip or not _is_matching_scope(fact, active_scope):
             continue
         shared = sum(1 for cue in fact.cues if _is_cue_in(cue, haystack))
         if shared:
@@ -246,7 +254,9 @@ def cue_hits(
     return hits if limit is None else hits[:limit]
 
 
-def suggest(query: str, limit: int = MAX_SUGGESTIONS) -> list[str]:
+def suggest(
+    query: str, limit: int = MAX_SUGGESTIONS, *, active_scope: str | None = None
+) -> list[str]:
     """Ids sharing tokens or guarded 4-grams with *query*, strongest first."""
     q_tokens = terms(query)
     if not q_tokens:
@@ -264,11 +274,15 @@ def suggest(query: str, limit: int = MAX_SUGGESTIONS) -> list[str]:
         (
             (score, index.docs[idx].fact.id)
             for idx, score in scores.items()
-            if score >= 2
+            if score >= 2 and _is_matching_scope(index.docs[idx].fact, active_scope)
         ),
         key=lambda item: (-item[0], item[1]),
     )
     return [fact_id for _score, fact_id in ranked[:limit]]
+
+
+def _is_matching_scope(fact: Fact, active_scope: str | None) -> bool:
+    return active_scope is None or is_scope_inherited(fact.scope, active_scope)
 
 
 def _get_fact_index(*, include_retired: bool, include_bodies: bool) -> FactIndex:
@@ -329,6 +343,7 @@ def _fact_hits(
     active_only: bool,
     retired_only: bool = False,
     include_body: bool = True,
+    active_scope: str | None = None,
 ) -> list[Hit]:
     index = _get_fact_index(
         include_retired=not active_only, include_bodies=include_body
@@ -348,6 +363,8 @@ def _fact_hits(
         if retired_only and doc.fact.is_active:
             continue
         if active_only and not doc.fact.is_active:
+            continue
+        if not _is_matching_scope(doc.fact, active_scope):
             continue
         score = _score_fact_doc(
             doc,

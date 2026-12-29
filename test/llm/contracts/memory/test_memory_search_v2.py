@@ -175,7 +175,7 @@ def test_disposable_meta_cache_serves_cold_subject_reads_and_recovers(
     monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(store_dir), raising=False)
     recovered = store.load_facts(include_bodies=False)
     assert [f.id for f in recovered] == ["alpha", "beta"]
-    assert json.loads(meta_path.read_text(encoding="utf-8"))["schema"] == 1
+    assert json.loads(meta_path.read_text(encoding="utf-8"))["schema"] == 2
 
 
 def test_weak_suffix_ngram_overlap_does_not_match_unrelated_words(store_dir):

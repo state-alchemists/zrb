@@ -45,6 +45,8 @@ class LLMMemoryMixin:
         self.DEFAULT_LLM_MEMORY_LOG_RETENTION_DAYS: str = "0"
         self.DEFAULT_LLM_MEMORY_RECEIPT_RETENTION_DAYS: str = "3"
         self.DEFAULT_LLM_MEMORY_LOCK_TIMEOUT: str = "30"
+        self.DEFAULT_LLM_MEMORY_SCOPE: str = ""
+        self.DEFAULT_LLM_MEMORY_WORKSPACE_ROOTS: str = ""
         super().__init__()
 
     LLM_MEMORY_ENABLED = EnvField(
@@ -221,5 +223,24 @@ class LLMMemoryMixin:
             "The lock is taken before the file is read, so two writers on one "
             "subject cannot each read the old claim and drop each other's "
             "revision."
+        ),
+    )
+
+    LLM_MEMORY_SCOPE = EnvField(
+        str,
+        doc=(
+            "Explicit hierarchical memory scope for this session (for example "
+            "`work/acme/payments` or `*` for global only). Empty auto-resolves "
+            "from `.zrb-scope`, `LLM_MEMORY_WORKSPACE_ROOTS`, git remote, or "
+            "directory name."
+        ),
+    )
+
+    LLM_MEMORY_WORKSPACE_ROOTS = EnvField(
+        str,
+        doc=(
+            "Comma-separated workspace root directories used to infer "
+            "hierarchical memory scopes from relative paths (for example "
+            "`~/workspace,~/work`)."
         ),
     )

@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from zrb.llm.contracts.memory.model import (
+    GLOBAL_SCOPE,
     KIND_FACT,
     KIND_LEARNING,
     KIND_LOOP,
@@ -26,6 +27,8 @@ from zrb.llm.contracts.memory.model import (
     Fact,
     WeekNote,
     injection_reason,
+    normalize_scope,
+    scope_ancestors,
 )
 
 ALWAYS_HEADING = "## Always"
@@ -378,6 +381,107 @@ def _fit_loops(
     return shown, hidden, lines
 
 
+def render_scoped_core_view(
+    facts: Sequence[Fact],
+    cap: int,
+    today: str = "",
+    active_scope: str = GLOBAL_SCOPE,
+    global_offset: int = 0,
+    project_offset: int = 0,
+) -> CoreView:
+    """Two-tier dynamic projection for ``(*, active_scope)``."""
+    scope = normalize_scope(active_scope)
+    global_facts = [
+        fact for fact in facts if normalize_scope(fact.scope) == GLOBAL_SCOPE
+    ]
+    if scope == GLOBAL_SCOPE:
+        return render_core_view(global_facts, cap, today, global_offset)
+    ancestors = set(scope_ancestors(scope)) - {GLOBAL_SCOPE}
+    project_facts = [fact for fact in facts if normalize_scope(fact.scope) in ancestors]
+    return _project_two_tiers(
+        global_facts,
+        project_facts,
+        cap,
+        today,
+        scope,
+        global_offset,
+        project_offset,
+    )
+
+
+def render_widest_scoped_core_view(
+    facts: Sequence[Fact],
+    cap: int,
+    active_scope: str = GLOBAL_SCOPE,
+) -> CoreView:
+    """Two-tier projection drawn at ``_WIDEST_AGE_DAY`` for write-time cap checks."""
+    return render_scoped_core_view(
+        facts, cap=cap, today=_WIDEST_AGE_DAY, active_scope=active_scope
+    )
+
+
+def _has_core_entries(facts: Sequence[Fact]) -> bool:
+    return any(_is_pinned_fact(f) or _is_open_loop(f) for f in facts)
+
+
+def _project_two_tiers(
+    global_facts: Sequence[Fact],
+    project_facts: Sequence[Fact],
+    cap: int,
+    today: str,
+    scope: str,
+    global_offset: int,
+    project_offset: int,
+) -> CoreView:
+    has_global = _has_core_entries(global_facts)
+    has_project = _has_core_entries(project_facts)
+    if not has_project:
+        return render_core_view(global_facts, cap, today, global_offset)
+    if not has_global:
+        return _render_tier_view(
+            project_facts, cap, today, project_offset, scope_suffix=f" — {scope}"
+        )
+    half = cap // 2
+    g_view = render_core_view(global_facts, half, today, global_offset)
+    p_view = _render_tier_view(
+        project_facts, cap - half, today, project_offset, scope_suffix=f" — {scope}"
+    )
+    parts = [text for text in (g_view.text, p_view.text) if text.strip()]
+    return CoreView(
+        text="\n\n".join(parts),
+        pins=(*g_view.pins, *p_view.pins),
+        pins_cut=g_view.pins_cut + p_view.pins_cut,
+        shown=(*g_view.shown, *p_view.shown),
+        hidden=(*g_view.hidden, *p_view.hidden),
+        pin_chars=g_view.pin_chars + p_view.pin_chars,
+        cap=cap,
+    )
+
+
+def _render_tier_view(
+    facts: Sequence[Fact],
+    cap: int,
+    today: str,
+    offset: int,
+    *,
+    scope_suffix: str,
+) -> CoreView:
+    view = render_core_view(facts, cap, today, offset)
+    text = view.text
+    if scope_suffix and text:
+        text = text.replace(ALWAYS_HEADING, f"{ALWAYS_HEADING}{scope_suffix}", 1)
+        text = text.replace(LOOPS_HEADING, f"{LOOPS_HEADING}{scope_suffix}", 1)
+    return CoreView(
+        text=text,
+        pins=view.pins,
+        pins_cut=view.pins_cut,
+        shown=view.shown,
+        hidden=view.hidden,
+        pin_chars=view.pin_chars,
+        cap=view.cap,
+    )
+
+
 def render_recent(
     handover: Diary | None,
     today_entry: Diary | None,
@@ -385,32 +489,15 @@ def render_recent(
     *,
     previous_entry: Diary | None = None,
     week_note: WeekNote | None = None,
+    handover_scope: str = GLOBAL_SCOPE,
+    handover_text: str | None = None,
 ) -> str:
-    """`## Recent`: the week, the handover, today, the last day, then the log.
-
-    The order is also the eviction order. A cap cuts the tail, and the tail has
-    to be the least useful line, so the log runs newest first: dropping the
-    oldest line of a capped block loses a memory nobody would have read.
-
-    *previous_entry* is the newest authored day before today — yesterday, when
-    yesterday was written. Without it a session opened after midnight knows
-    where things stand and nothing about what the last day was, because today's
-    claim stays empty until the day is written. It carries its own date rather
-    than the word "yesterday", which a quiet day would make a lie.
-
-    *week_note* is the widest statement in the block and the one nothing else
-    renders, so it leads: a month of day claims cannot ride here, and one line
-    saying what the week was is what replaces them.
-
-    A handover and a claim from the same day are both kept: state of play and
-    what the day was are different sentences, and the second is the one that
-    goes missing when a session outlives a night.
-    """
+    """`## Recent`: the week, the scoped handover, today, the last day, then the log."""
     today_id = today_entry.id if today_entry is not None else ""
     handover_id = handover.id if handover is not None else ""
     dated = [
         week_note_line(week_note),
-        _handover_line(handover, today_entry),
+        _handover_line(handover, today_entry, handover_scope, handover_text),
         _today_line(today_entry),
         _previous_line(previous_entry, today_id, handover_id),
     ]
@@ -542,21 +629,30 @@ def _plural(count: int, noun: str) -> str:
     return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
 
 
-def _handover_line(handover: Diary | None, today_entry: Diary | None) -> str:
+def _handover_line(
+    handover: Diary | None,
+    today_entry: Diary | None,
+    handover_scope: str = GLOBAL_SCOPE,
+    handover_text: str | None = None,
+) -> str:
     """The newest state of play, dated unless it is the same day as `Today`."""
-    if (
-        handover is None
-        or not handover.is_active
-        or not handover.handover.strip()
-        or not _is_injectable(handover.handover)
-    ):
+    if handover is None or not handover.is_active:
         return ""
-    # The same day is named once: when the handover is today's, the `Today` line
-    # already carries the date, and it names the day's file too.
+    text = handover_text if handover_text is not None else handover.handover
+    if not text.strip() or not _is_injectable(text):
+        return ""
     same_day = today_entry is not None and handover.id == today_entry.id
-    label = "- Handover:" if same_day else f"- Handover ({handover.id}):"
+    scope_tag = (
+        f", scope:{handover_scope}"
+        if handover_scope and handover_scope != GLOBAL_SCOPE
+        else ""
+    )
+    if same_day:
+        label = f"- Handover ({scope_tag[2:]})" + ":" if scope_tag else "- Handover:"
+    else:
+        label = f"- Handover ({handover.id}{scope_tag}):"
     reference = "" if same_day else _diary_reference(handover)
-    return f"{label} {_one_line(handover.handover)}{reference}"
+    return f"{label} {_one_line(text)}{reference}"
 
 
 def _today_line(today_entry: Diary | None) -> str:

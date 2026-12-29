@@ -11,6 +11,7 @@ from __future__ import annotations
 from zrb.llm.capabilities.tool.memory.common import run_locked_write
 from zrb.llm.contracts.memory import store
 from zrb.llm.contracts.memory.model import (
+    GLOBAL_SCOPE,
     KIND_DIARY,
     STATUS_ACTIVE,
     Diary,
@@ -23,8 +24,10 @@ from zrb.llm.contracts.memory.model import (
     date_error,
     digest_body,
     handover_error,
+    normalize_scope,
     rewrite_not_compacted,
     rewrite_starts_later,
+    scope_error,
 )
 
 
@@ -36,6 +39,7 @@ def write_diary(
     body: str | None,
     append: bool,
     expected_digest: str | None,
+    scope: str | None = None,
 ) -> str:
     """Write a day. *claim* may be ``None``, which keeps the stored sentence, and
     *expected_digest* is the body a rewrite read.
@@ -45,12 +49,13 @@ def write_diary(
         claim_error(claim) if claim is not None else None,
         body_error(body, KIND_DIARY),
         handover_error(handover),
+        scope_error(scope) if scope is not None else None,
     ):
         if problem:
             return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
     return run_locked_write(
         lambda: _write_diary_locked(
-            day, claim, handover, source, body, append, expected_digest
+            day, claim, handover, source, body, append, expected_digest, scope
         )
     )
 
@@ -63,6 +68,7 @@ def _write_diary_locked(
     body: str | None,
     append: bool,
     expected_digest: str | None,
+    scope: str | None = None,
 ) -> str:
     old = store.load_diary(day)
     claim = _resolve_claim(claim, old)
@@ -73,7 +79,9 @@ def _write_diary_locked(
     refused = _body_refusal(old, body, body_text, append)
     if refused:
         return refused
-    entry = _create_diary_entry(old, day, claim or "", handover, source, body_text)
+    entry = _create_diary_entry(
+        old, day, claim or "", handover, source, body_text, scope
+    )
     store.save_diary(entry)
     store.git_commit(f"diary: {entry.id}")
     return _describe_write(entry, body, append)
@@ -320,16 +328,29 @@ def _create_diary_entry(
     handover: str | None,
     source: str | None,
     body_text: str,
+    scope: str | None = None,
 ) -> Diary:
     """The day as this write stores it, every omitted field keeping its stored value.
 
-    A reviewer that only appends a paragraph never reads the handover or the
-    source, and must not wipe them: omitted keeps, exactly as it does for `claim`.
+    When *scope* is provided alongside *handover* (and is not ``*``), the
+    handover is stored under ``handovers[scope]`` while preserving other scopes'
+    handovers for the same day.
     """
+    handovers = dict(old.handovers) if old else {}
+    global_handover = old.handover if old else ""
+    if handover is not None:
+        normalized = normalize_scope(scope) if scope is not None else GLOBAL_SCOPE
+        if normalized == GLOBAL_SCOPE:
+            global_handover = handover
+        elif handover.strip():
+            handovers[normalized] = handover.strip()
+        else:
+            handovers.pop(normalized, None)
     return Diary(
         id=day,
         claim=claim,
-        handover=handover if handover is not None else (old.handover if old else ""),
+        handover=global_handover,
+        handovers=handovers,
         status=STATUS_ACTIVE,
         source=source if source is not None else (old.source if old else ""),
         updated=store.now(),
