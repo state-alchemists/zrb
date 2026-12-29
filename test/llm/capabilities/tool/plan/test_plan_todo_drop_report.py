@@ -263,3 +263,18 @@ def test_the_schema_tells_the_model_an_id_is_assigned_and_returned():
 
     assert "assigned when omitted and returned" in description
     assert "send it back with the same task" in description
+
+
+@pytest.mark.asyncio
+async def test_a_store_number_echoed_by_a_merge_stays_positional():
+    """A merge re-sends the id the reply named; that echo is not identity.
+
+    The caller is repeating what the store said, not naming the task itself, so
+    the number stays recyclable and a later replace still reports what it dropped.
+    """
+    await write_todos([{"content": "A"}], session="echo")
+    await write_todos([{"id": "1", "content": "A"}], replace=False, session="echo")
+    result = await write_todos([{"content": "B"}], replace=True, session="echo")
+
+    assert "no longer holds them" in result
+    assert "[1] A" in result

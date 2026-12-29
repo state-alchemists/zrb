@@ -238,11 +238,15 @@ class TodoManager:
     ) -> TodoEntry:
         """Build a single todo entry, merging with existing if not replacing."""
         if existing and todo_id in existing and not replace:
+            # Provenance survives a merge. A caller that re-sends the id the
+            # reply named is echoing the store, not taking over naming: letting
+            # the write's own `auto_id` land here would turn a recycled number
+            # into stable identity, and a later replace would trust it.
             existing[todo_id].update(
                 {
                     "content": todo.get("content", existing[todo_id]["content"]),
                     "status": todo.get("status", existing[todo_id]["status"]),
-                    "auto_id": auto_id,
+                    "auto_id": existing[todo_id].get("auto_id", False),
                 }
             )
             return existing[todo_id]
