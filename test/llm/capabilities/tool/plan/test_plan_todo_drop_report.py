@@ -158,3 +158,16 @@ class TestDroppedTasksAreReported:
 
         assert "[1] A (pending)" in result
         assert "B (pending)" not in result
+
+    @pytest.mark.asyncio
+    async def test_rewording_auto_numbered_tasks_stays_silent(self):
+        await write_todos(
+            [{"content": "A"}, {"content": "B"}, {"content": "C"}], session="rewordauto"
+        )
+
+        # Three entries in, three out: 1 and 2 took new words, 3 is unchanged.
+        result = await write_todos(
+            [{"content": "B"}, {"content": "Z"}, {"content": "C"}], session="rewordauto"
+        )
+
+        assert "[SYSTEM SUGGESTION]" not in result
