@@ -36,7 +36,6 @@ LOG_DIR = "log"
 JOURNAL_DIR = "journal"
 DAYS_DIR = "days"
 WEEKS_DIR = "weeks"
-MONTHS_DIR = "months"
 YEARS_DIR = "years"
 SESSIONS_DIR = "sessions"
 ARCHIVE_DIR = "archive"
@@ -203,11 +202,6 @@ def week_dir() -> str:
     return os.path.join(journal_dir(), WEEKS_DIR)
 
 
-def month_dir() -> str:
-    """Monthly rollup directory: ``journal/months/``."""
-    return os.path.join(journal_dir(), MONTHS_DIR)
-
-
 def year_dir() -> str:
     """Yearly rollup directory: ``journal/years/``."""
     return os.path.join(journal_dir(), YEARS_DIR)
@@ -236,11 +230,6 @@ def diary_path(day: str) -> str:
 def week_path(week: str) -> str:
     """``journal/weeks/<YYYY-Www>.md``."""
     return os.path.join(week_dir(), f"{_checked_name(week)}.md")
-
-
-def month_path(month: str) -> str:
-    """``journal/months/<YYYY-MM>.md``."""
-    return os.path.join(month_dir(), f"{_checked_name(month)}.md")
 
 
 def year_path(year: str) -> str:
@@ -324,7 +313,7 @@ def ensure_store() -> str:
     v1_mode = is_v1_layout()
     dirs = [root, facts_dir(), diary_dir(), week_dir(), log_dir(), sessions_dir()]
     if not v1_mode:
-        dirs.extend((month_dir(), year_dir()))
+        dirs.append(year_dir())
     for path in dirs:
         makedirs_owner_only(path)
     _write_gitignore(root)

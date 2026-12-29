@@ -24,7 +24,6 @@ from zrb.llm.contracts.memory.model import (
     KIND_LOOP,
     Diary,
     Fact,
-    MonthNote,
     WeekNote,
     YearNote,
     injection_reason,
@@ -393,11 +392,10 @@ def render_recent(
     *,
     previous_entry: Diary | None = None,
     week_note: WeekNote | None = None,
-    month_note: MonthNote | None = None,
     year_note: YearNote | None = None,
     v1_layout: bool = False,
 ) -> str:
-    """`## Recent`: year/month/week, handover, today, last day, then the log.
+    """`## Recent`: year/week, handover, today, last day, then the log.
 
     The order is also the eviction order. A cap cuts the tail, and the tail has
     to be the least useful line, so the log runs newest first: dropping the
@@ -407,7 +405,6 @@ def render_recent(
     handover_id = handover.id if handover is not None else ""
     dated = [
         year_note_line(year_note),
-        month_note_line(month_note),
         week_note_line(week_note, v1_layout=v1_layout),
         _handover_line(handover, today_entry, v1_layout=v1_layout),
         _today_line(today_entry, v1_layout=v1_layout),
@@ -430,13 +427,6 @@ def week_note_line(note: WeekNote | None, *, v1_layout: bool = False) -> str:
         return ""
     prefix = "week" if v1_layout else "journal/weeks"
     return f"- Week ({note.id}): {_one_line(note.claim)} [{prefix}/{note.id}.md]"
-
-
-def month_note_line(note: MonthNote | None) -> str:
-    """The month's frame as one line, or ``""`` when there is no note."""
-    if note is None or not _is_injectable(note.claim):
-        return ""
-    return f"- Month ({note.id}): {_one_line(note.claim)} [journal/months/{note.id}.md]"
 
 
 def year_note_line(note: YearNote | None) -> str:

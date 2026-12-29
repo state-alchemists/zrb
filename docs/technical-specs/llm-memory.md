@@ -53,7 +53,6 @@ ${LLM_MEMORY_DIR}                 default: ${LLM_NOTES_DIR}/memory-v2 — ~/.zrb
 ├── journal/
 │   ├── days/2026-11-03.md        permanent daily narrative and handover
 │   ├── weeks/2026-W45.md         lazy weekly rollup
-│   ├── months/2026-11.md         lazy monthly rollup
 │   ├── years/2026.md             lazy yearly rollup
 │   ├── archive/<date>-v1-log.md  permanent archive of migrated v1 logs (when migrated)
 │   └── sessions/<hash16>.md      per-conversation receipt (gitignored, retention-pruned)
@@ -69,19 +68,17 @@ The default store lives at `~/.zrb/llm-notes/memory-v2/`, leaving `memory-v1/` u
 | `journal/sessions/` | *the shape of one conversation*, distilled per turn (day, span, last ask, last reply, tools run — no tool args or results) | once per completed turn, status updated on review | appended per turn, consolidated when reviewed, pruned after retention |
 | `journal/days/` | *what the day was*, in the first person | once a day, revised as it goes | merged, never truncated; retained permanently |
 | `journal/weeks/` | *what the week was*, in one sentence | once a week, from that week's days | never |
-| `journal/months/` | *what the month was*, in one sentence | once a month, from that month's weeks/days | never |
-| `journal/years/` | *what the year was*, in one sentence | once a year, from that year's months | never |
+| `journal/years/` | *what the year was*, in one sentence | once a year, from that year's weeks and uncovered days | never |
 | `facts/` | what is true, undated | occasionally | replaced by subject |
 | *(runtime core projection)* | what must never be forgotten — projected on demand from `facts/` (no on-disk `core.md` file, so concurrent sessions never overwrite each other) | projected at prompt time | never written to disk |
 
-Events → days → weeks → months → years → beliefs → essentials.
+Events → days → weeks → years → beliefs → essentials.
 
 | Path | Read by | Written by |
 |---|---|---|
 | `facts/*.md` | renderer, search, reviewer, human | `remember` / `forget` |
 | `journal/days/*.md` | recent block, search, human | `remember` / `forget` |
 | `journal/weeks/*.md` | recent block, human | the `memory-week` hook, human |
-| `journal/months/*.md` | recent block, human | the `memory-week` hook, human |
 | `journal/years/*.md` | recent block, human | the `memory-week` hook, human |
 | `log/*.md` | recent block, search, human | the log hooks (append), human |
 | `journal/sessions/*.md` | reviewer, human | review queue (`memory_review_queue.py`) |

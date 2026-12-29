@@ -30,7 +30,6 @@ KIND_LOOP = "loop"
 KIND_LEARNING = "learning"
 KIND_DIARY = "diary"
 KIND_WEEK = "week"
-KIND_MONTH = "month"
 KIND_YEAR = "year"
 KINDS = (KIND_FACT, KIND_LOOP, KIND_LEARNING, KIND_DIARY)
 
@@ -59,7 +58,6 @@ DIARY_REASONS = (REASON_WRONG,)
 _ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _WEEK = re.compile(r"^\d{4}-W\d{2}$")
-_MONTH = re.compile(r"^\d{4}-\d{2}$")
 _YEAR = re.compile(r"^\d{4}$")
 # A full stop, `!` or `?` followed by a space: where `cut_claim` may end a claim.
 _SENTENCE_END = re.compile(r"[.!?](?=\s)")
@@ -432,18 +430,6 @@ def week_span(week: str) -> tuple[str, str]:
     """``(monday, sunday)`` of *week*, as `YYYY-MM-DD` strings."""
     monday = date.fromisocalendar(int(week[:4]), int(week[6:]), 1)
     return monday.isoformat(), (monday + timedelta(days=6)).isoformat()
-
-
-def month_error(month: str) -> str | None:
-    """Why *month* cannot name a monthly rollup (`YYYY-MM`), or ``None``."""
-    text = month.strip()
-    if not _MONTH.match(text):
-        return f"A month note's id is `YYYY-MM` ({month!r} is not)."
-    try:
-        date(int(text[:4]), int(text[5:]), 1)
-    except ValueError:
-        return f"{month!r} is not a real calendar month."
-    return None
 
 
 def year_error(year: str) -> str | None:

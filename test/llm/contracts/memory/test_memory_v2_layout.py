@@ -1,4 +1,4 @@
-"""Tests for the memory-v2 store layout, month/year rollups, and v1 -> v2 migration."""
+"""Tests for the memory-v2 store layout, year rollups, and v1 -> v2 migration."""
 
 from __future__ import annotations
 
@@ -8,20 +8,15 @@ import subprocess
 import pytest
 
 from zrb.config.config import CFG
-from zrb.llm.capabilities.hook.builtin.memory_week import (
-    month_note_request,
-    year_note_request,
-)
+from zrb.llm.capabilities.hook.builtin.memory_week import year_note_request
 from zrb.llm.capabilities.prompt.memory_context import render_memory_block
 from zrb.llm.capabilities.tool.memory import remember
 from zrb.llm.contracts.memory import migrate_v2, paths, render, store
 from zrb.llm.contracts.memory.model import (
     KIND_LEARNING,
     Diary,
-    MonthNote,
     WeekNote,
     YearNote,
-    month_error,
     year_error,
 )
 
@@ -41,27 +36,20 @@ def v2_store(tmp_path, monkeypatch):
 def test_v2_journal_paths_and_gitignore(v2_store):
     assert paths.diary_dir() == os.path.join(str(v2_store), "journal", "days")
     assert paths.week_dir() == os.path.join(str(v2_store), "journal", "weeks")
-    assert paths.month_dir() == os.path.join(str(v2_store), "journal", "months")
     assert paths.year_dir() == os.path.join(str(v2_store), "journal", "years")
     assert paths.sessions_dir() == os.path.join(str(v2_store), "journal", "sessions")
     gitignore = (v2_store / ".gitignore").read_text(encoding="utf-8").splitlines()
     assert "journal/sessions/" in gitignore
 
 
-def test_month_and_year_notes_round_trip_and_render(v2_store):
-    assert month_error("2026-11") is None
-    assert month_error("2026-13") is not None
+def test_year_note_round_trip_and_render(v2_store):
     assert year_error("2025") is None
     assert year_error("25") is not None
 
-    month = MonthNote(id="2026-11", claim="Shipped v2 foundation.", source="month")
     year = YearNote(id="2025", claim="Built core platform.", source="year")
-    store.save_month(month)
     store.save_year(year)
 
-    assert store.load_month("2026-11") == month
     assert store.load_year("2025") == year
-    assert store.latest_month_note("2026-12-28") == month
     assert store.latest_year_note("2026-12-28") == year
 
     recent = render.render_recent(
@@ -69,31 +57,31 @@ def test_month_and_year_notes_round_trip_and_render(v2_store):
         Diary(id="2026-12-28", claim="Working on v2."),
         [],
         week_note=WeekNote(id="2026-W51", claim="Finished search."),
-        month_note=month,
         year_note=year,
     )
     assert "[journal/years/2025.md]" in recent
-    assert "[journal/months/2026-11.md]" in recent
     assert "[journal/weeks/2026-W51.md]" in recent
     assert "[journal/days/2026-12-28.md]" in recent
 
 
-def test_lazy_month_and_year_rollup_requests(v2_store, monkeypatch):
+def test_lazy_year_rollup_includes_weeks_and_uncovered_boundary_days(
+    v2_store, monkeypatch
+):
     monkeypatch.setattr(CFG, "LLM_MEMORY_ENABLED", True, raising=False)
     monkeypatch.setattr(CFG, "LLM_MEMORY_REVIEWER_ENABLED", True, raising=False)
 
-    store.save_week(WeekNote(id="2026-W47", claim="Migrated search."))
-    store.save_month(MonthNote(id="2025-12", claim="Wrapped 2025."))
-
-    month_req = month_note_request("2026-12-05")
-    assert month_req is not None
-    assert month_req[0] == "2026-11"
-    assert "Migrated search." in month_req[1]
+    store.save_week(WeekNote(id="2025-W52", claim="Wrapped most of 2025."))
+    # 2025-12-24 is covered by 2025-W52 (2025-12-22..2025-12-28); 2025-12-30 belongs
+    # to ISO week 2026-W01 and must still be included directly as a day line.
+    store.save_diary(Diary(id="2025-12-24", claim="Covered day."))
+    store.save_diary(Diary(id="2025-12-30", claim="Cross-year boundary day."))
 
     year_req = year_note_request("2026-01-10")
     assert year_req is not None
     assert year_req[0] == "2025"
-    assert "Wrapped 2025." in year_req[1]
+    assert "Wrapped most of 2025." in year_req[1]
+    assert "Cross-year boundary day." in year_req[1]
+    assert "Covered day." not in year_req[1]
 
 
 def test_lossless_v1_to_v2_migration_and_dry_run(tmp_path, monkeypatch):
@@ -250,7 +238,6 @@ def test_explicit_v1_memory_dir_preserves_v1_layout(tmp_path, monkeypatch):
     assert "[diary/2026-12-20.md]" in v1_block
     assert "journal/days/" not in v1_block
     monkeypatch.setattr(CFG, "LLM_MEMORY_REVIEWER_ENABLED", True, raising=False)
-    assert month_note_request("2027-01-05") is None
     assert year_note_request("2027-01-05") is None
 
 

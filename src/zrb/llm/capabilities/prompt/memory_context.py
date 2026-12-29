@@ -211,7 +211,6 @@ def _render_recent(today_day: str, today_entry, *, v1_layout: bool = False) -> s
             store.recent_log_lines(CFG.LLM_MEMORY_RECENT_LOG_LINES),
             previous_entry=store.latest_diary_before(today_day),
             week_note=store.latest_week_note(today_day),
-            month_note=store.latest_month_note(today_day),
             year_note=store.latest_year_note(today_day),
             v1_layout=v1_layout,
         ),

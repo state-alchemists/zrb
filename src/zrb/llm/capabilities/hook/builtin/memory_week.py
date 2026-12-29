@@ -43,7 +43,6 @@ from zrb.llm.contracts.memory import paths, render, store
 from zrb.llm.contracts.memory.model import (
     MAX_CLAIM_CHARS,
     Diary,
-    MonthNote,
     WeekNote,
     YearNote,
     injection_reason,
@@ -142,7 +141,7 @@ def register_week_note_hook(manager: "HookManager") -> None:
 
 
 def create_week_note_hook() -> "HookCallable":
-    """Return the hook: close a finished week, month or year in one sentence, lazily."""
+    """Return the hook: close a finished week or year in one sentence, lazily."""
 
     async def week_note(_context: "HookContext") -> "HookResult":
         request = await asyncio.to_thread(week_note_request)
@@ -151,12 +150,6 @@ def create_week_note_hook() -> "HookCallable":
             claim = await _ask_model(material)
             if claim:
                 await asyncio.to_thread(_save_note, week, claim)
-        month_req = await asyncio.to_thread(month_note_request)
-        if month_req is not None:
-            month, material = month_req
-            claim = await _ask_model(material)
-            if claim:
-                await asyncio.to_thread(_save_month_note, month, claim)
         year_req = await asyncio.to_thread(year_note_request)
         if year_req is not None:
             year, material = year_req
@@ -227,35 +220,6 @@ def previous_week(week: str) -> str:
     return iso_week((date.fromisoformat(monday) - timedelta(days=7)).isoformat())
 
 
-def previous_month(day: str) -> str:
-    """The calendar month ``YYYY-MM`` before *day*."""
-    first = date.fromisoformat(day).replace(day=1)
-    last_prev = first - timedelta(days=1)
-    return f"{last_prev.year:04d}-{last_prev.month:02d}"
-
-
-def month_note_request(today_day: str | None = None) -> tuple[str, str] | None:
-    """``(month, material)`` when the previous finished month owes a note."""
-    if not (CFG.LLM_MEMORY_ENABLED and CFG.LLM_MEMORY_REVIEWER_ENABLED):
-        return None
-    if paths.is_v1_layout():
-        return None
-    month = previous_month(today_day or store.today())
-    if store.load_month(month) is not None:
-        return None
-    material = month_material(month)
-    return (month, material) if material else None
-
-
-def month_material(month: str) -> str:
-    """The week claims (or day claims fallback) belonging to *month*."""
-    lines = _month_child_lines(month)
-    if not lines:
-        return ""
-    header = f"Month {month}, {len(lines)} child summary(s) written."
-    return "\n".join([header, QUOTED_DATA_CONTRACT, "", *lines])
-
-
 def year_note_request(today_day: str | None = None) -> tuple[str, str] | None:
     """``(year, material)`` when the previous finished calendar year owes a note."""
     if not (CFG.LLM_MEMORY_ENABLED and CFG.LLM_MEMORY_REVIEWER_ENABLED):
@@ -270,32 +234,38 @@ def year_note_request(today_day: str | None = None) -> tuple[str, str] | None:
 
 
 def year_material(year: str) -> str:
-    """The month claims belonging to *year*."""
-    months = [
-        note
-        for month_id, note in sorted(store.load_months().items())
-        if month_id.startswith(f"{year}-") and note.claim.strip()
-    ]
-    if not months:
+    """The week claims (plus any uncovered day claims) belonging to *year*."""
+    lines = _year_child_lines(year)
+    if not lines:
         return ""
-    lines = [_period_line(note.id, note.claim) for note in months]
-    header = f"Year {year}, {len(lines)} of 12 months written."
+    header = f"Year {year}, {len(lines)} child summary(s) written."
     return "\n".join([header, QUOTED_DATA_CONTRACT, "", *lines])
 
 
-def _month_child_lines(month: str) -> list[str]:
-    weeks = []
+def _year_child_lines(year: str) -> list[str]:
+    entries: list[tuple[str, str]] = []
+    covered_days: set[str] = set()
     for week_id, note in sorted(store.load_weeks().items()):
-        year_num, wk_num = int(week_id[:4]), int(week_id[6:])
-        thursday = date.fromisocalendar(year_num, wk_num, 4)
-        if thursday.isoformat().startswith(f"{month}-") and note.claim.strip():
-            weeks.append(_period_line(week_id, note.claim))
-    if weeks:
-        return weeks
+        if not week_id.startswith(f"{year}-W") or not note.claim.strip():
+            continue
+        start, end = week_span(week_id)
+        entries.append((start, _period_line(week_id, note.claim)))
+        covered_days.update(_days_in_span(start, end))
+    for day_id, diary in sorted(store.load_diaries().items()):
+        if not day_id.startswith(f"{year}-") or not diary.claim.strip():
+            continue
+        if day_id in covered_days:
+            continue
+        entries.append((day_id, _period_line(day_id, diary.claim)))
+    entries.sort(key=lambda item: item[0])
+    return [line for _, line in entries]
+
+
+def _days_in_span(start: str, end: str) -> list[str]:
+    first = date.fromisoformat(start)
+    last = date.fromisoformat(end)
     return [
-        _period_line(day_id, entry.claim)
-        for day_id, entry in sorted(store.load_diaries().items())
-        if day_id.startswith(f"{month}-") and entry.claim.strip()
+        (first + timedelta(days=i)).isoformat() for i in range((last - first).days + 1)
     ]
 
 
@@ -375,19 +345,6 @@ def _save_note(week: str, claim: str) -> None:
             store.git_commit(f"week: {week}")
     except OSError as error:
         CFG.LOGGER.debug(f"memory-week: {week} was not written: {error}")
-
-
-def _save_month_note(month: str, claim: str) -> None:
-    try:
-        with store.locked():
-            if store.load_month(month) is not None:
-                return
-            store.save_month(
-                MonthNote(id=month, claim=claim, source="month", updated=store.now())
-            )
-            store.git_commit(f"month: {month}")
-    except OSError as error:
-        CFG.LOGGER.debug(f"memory-week: month {month} was not written: {error}")
 
 
 def _save_year_note(year: str, claim: str) -> None:

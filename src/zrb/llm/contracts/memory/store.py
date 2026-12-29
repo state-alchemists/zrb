@@ -28,13 +28,11 @@ from zrb.llm.contracts.memory.audit_trail import git_commit  # noqa: F401
 from zrb.llm.contracts.memory.model import (
     Diary,
     Fact,
-    MonthNote,
     WeekNote,
     YearNote,
     date_error,
     format_stamp,
     id_error,
-    month_error,
     week_error,
     week_span,
     year_error,
@@ -587,50 +585,6 @@ def latest_week_note(today_day: str | None = None) -> WeekNote | None:
         if (current - ended).days > _WEEK_NOTE_MAX_AGE_DAYS:
             return None
         return note
-    return None
-
-
-def load_month(month: str) -> MonthNote | None:
-    try:
-        note = MonthNote.from_markdown(read_document(paths.month_path(month)))
-    except ValueError:
-        return None
-    if note is None or note.id != month:
-        return None
-    return note
-
-
-def save_month(note: MonthNote) -> None:
-    write_document(paths.month_path(note.id), note.to_markdown())
-
-
-def load_months() -> dict[str, MonthNote]:
-    """Every active month note, keyed by ``YYYY-MM``, newest first."""
-    notes: dict[str, MonthNote] = {}
-    try:
-        names = sorted(os.listdir(paths.month_dir()), reverse=True)
-    except OSError:
-        return notes
-    for name in names:
-        if not name.endswith(".md") or name.startswith("."):
-            continue
-        note = MonthNote.from_markdown(
-            read_document(os.path.join(paths.month_dir(), name))
-        )
-        if note is None or not note.is_active:
-            continue
-        if name.removesuffix(".md") != note.id or month_error(note.id) is not None:
-            continue
-        notes[note.id] = note
-    return notes
-
-
-def latest_month_note(today_day: str | None = None) -> MonthNote | None:
-    """The newest finished calendar month note, or ``None``."""
-    current_month = (today_day or today())[:7]
-    for month_id, note in load_months().items():
-        if month_id < current_month:
-            return note
     return None
 
 

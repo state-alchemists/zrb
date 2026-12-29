@@ -76,7 +76,7 @@ class LLMMemoryMixin:
         str,
         default_factory=_memory_dir_default,
         doc=(
-            "The memory-v2 store: facts/, journal/{days,weeks,months,years,"
+            "The memory-v2 store: facts/, journal/{days,weeks,years,"
             "sessions}/, log/ and a git repository (the injected core is "
             "projected at runtime from facts/ rather than persisted to disk). "
             "It sits inside `LLM_NOTES_DIR` under a version segment so an "

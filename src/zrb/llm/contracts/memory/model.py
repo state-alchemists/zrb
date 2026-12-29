@@ -38,7 +38,6 @@ from zrb.llm.contracts.memory.validation import (  # noqa: F401 -- re-exported
     KIND_FACT,
     KIND_LEARNING,
     KIND_LOOP,
-    KIND_MONTH,
     KIND_WEEK,
     KIND_YEAR,
     KINDS,
@@ -72,7 +71,6 @@ from zrb.llm.contracts.memory.validation import (  # noqa: F401 -- re-exported
     injection_reason,
     is_date_shaped,
     iso_week,
-    month_error,
     normalize_names,
     reason_error,
     rewrite_not_compacted,
@@ -307,51 +305,8 @@ class WeekNote:
 
 
 @dataclass
-class MonthNote:
-    """One calendar month (``YYYY-MM``) rolled up from its weeks or days."""
-
-    id: str
-    claim: str
-    status: str = STATUS_ACTIVE
-    source: str = ""
-    updated: str = ""
-
-    kind: str = field(default=KIND_MONTH, init=False)
-
-    @property
-    def is_active(self) -> bool:
-        return self.status == STATUS_ACTIVE
-
-    def to_markdown(self) -> str:
-        values = {
-            "id": self.id,
-            "kind": KIND_MONTH,
-            "claim": self.claim,
-            "status": self.status,
-            "source": self.source,
-            "updated": self.updated,
-        }
-        return _document(_WEEK_FIELDS, values, "")
-
-    @classmethod
-    def from_markdown(cls, text: str) -> "MonthNote | None":
-        front, _ = split_document(text)
-        month = front.get("id", "").strip()
-        claim = front.get("claim", "").strip()
-        if not month or not claim:
-            return None
-        return cls(
-            id=month,
-            claim=claim,
-            status=front.get("status", STATUS_ACTIVE).strip() or STATUS_ACTIVE,
-            source=front.get("source", "").strip(),
-            updated=front.get("updated", "").strip(),
-        )
-
-
-@dataclass
 class YearNote:
-    """One calendar year (``YYYY``) rolled up from its months."""
+    """One calendar year (``YYYY``) rolled up from its weeks and days."""
 
     id: str
     claim: str
