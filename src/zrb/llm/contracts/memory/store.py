@@ -369,9 +369,16 @@ def _decode_stamp(raw: object) -> _FileStamp | None:
 def _decode_fact_fields(fields: object) -> Fact | None:
     if not isinstance(fields, dict):
         return None
-    fact_id = str(fields.get("id", "")).strip()
-    claim = str(fields.get("claim", "")).strip()
+    fact_id = fields.get("id")
+    claim = fields.get("claim")
+    if not isinstance(fact_id, str) or not isinstance(claim, str):
+        return None
+    fact_id, claim = fact_id.strip(), claim.strip()
     if not fact_id or not claim or id_error(fact_id) is not None:
+        return None
+    tags = _decode_str_tuple(fields.get("tags", ()))
+    cues = _decode_str_tuple(fields.get("cues", ()))
+    if tags is None or cues is None:
         return None
     return Fact(
         id=fact_id,
@@ -379,8 +386,8 @@ def _decode_fact_fields(fields: object) -> Fact | None:
         kind=str(fields.get("kind", "fact")),
         status=str(fields.get("status", "active")),
         pin=bool(fields.get("pin", False)),
-        tags=tuple(str(t) for t in fields.get("tags", ())),
-        cues=tuple(str(c) for c in fields.get("cues", ())),
+        tags=tags,
+        cues=cues,
         closed_set=bool(fields.get("closed_set", False)),
         applies_when=str(fields.get("applies_when", "")),
         source=str(fields.get("source", "")),
@@ -390,6 +397,12 @@ def _decode_fact_fields(fields: object) -> Fact | None:
         retired_by=str(fields.get("retired_by", "")),
         body="",
     )
+
+
+def _decode_str_tuple(raw: object) -> tuple[str, ...] | None:
+    if not isinstance(raw, (list, tuple)):
+        return None
+    return tuple(str(item) for item in raw)
 
 
 def _write_meta_cache(

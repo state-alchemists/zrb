@@ -27,6 +27,7 @@ _MIN_TOKEN_CHARS = 2
 _MIN_NGRAM_TOKEN_CHARS = 5
 _NGRAM_SIZE = 4
 _MIN_CJK_RUN = 2
+MIN_NGRAM_RATIO = 0.35
 
 _BM25_K1 = 1.2
 _BM25_B = 0.5
@@ -228,10 +229,9 @@ class FactIndex:
         q_ngrams: set[str],
         *,
         include_body: bool,
-    ) -> tuple[set[int], Counter[int]]:
-        """Collect candidate doc indices and per-doc 4-gram overlap counts."""
+    ) -> tuple[set[int], dict[int, float]]:
+        """Collect candidate doc indices and best per-token 4-gram overlap score."""
         candidates: set[int] = set()
-        ngram_hits: Counter[int] = Counter()
         for cand in q_cues:
             if cand in self.id_exact:
                 candidates.add(self.id_exact[cand])
@@ -241,13 +241,29 @@ class FactIndex:
             candidates.update(self.subject_postings.get(tok, ()))
             if include_body and self.has_bodies:
                 candidates.update(self.body_postings.get(tok, ()))
-        for gram in q_ngrams:
-            for idx in self.ngram_postings.get(gram, ()):
-                ngram_hits[idx] += 1
-        for idx, count in ngram_hits.items():
-            if count >= 2:
-                candidates.add(idx)
-        return candidates, ngram_hits
+        ngram_scores = self._score_token_ngrams(q_tokens) if q_ngrams else {}
+        candidates.update(ngram_scores)
+        return candidates, ngram_scores
+
+    def _score_token_ngrams(self, q_tokens: Sequence[str]) -> dict[int, float]:
+        """Per-token guarded 4-gram overlap so one inflected query word still
+        matches while weak suffix coincidences (e.g. `production`/`protection`)
+        are rejected."""
+        scores: dict[int, float] = {}
+        for tok in q_tokens:
+            tok_grams = extract_ngrams((tok,))
+            if not tok_grams:
+                continue
+            counts: Counter[int] = Counter()
+            for gram in tok_grams:
+                for idx in self.ngram_postings.get(gram, ()):
+                    counts[idx] += 1
+            tok_len = len(tok_grams)
+            for idx, overlap in counts.items():
+                ratio = overlap / tok_len
+                if overlap >= 2 and ratio >= MIN_NGRAM_RATIO:
+                    scores[idx] = scores.get(idx, 0.0) + ratio * min(overlap, 6)
+        return scores
 
 
 class FactIndexCache:

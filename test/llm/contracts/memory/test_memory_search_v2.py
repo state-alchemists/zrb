@@ -176,3 +176,34 @@ def test_disposable_meta_cache_serves_cold_subject_reads_and_recovers(
     recovered = store.load_facts(include_bodies=False)
     assert [f.id for f in recovered] == ["alpha", "beta"]
     assert json.loads(meta_path.read_text(encoding="utf-8"))["schema"] == 1
+
+
+def test_weak_suffix_ngram_overlap_does_not_match_unrelated_words(store_dir):
+    """Sharing only two trailing 4-grams (e.g. `ctio`, `tion`) must not false-match."""
+    _save(id="protection-flag", claim="Protection is enabled.")
+    assert search.search("production") == []
+
+
+def test_malformed_field_types_in_meta_cache_fall_back_to_disk(
+    store_dir, tmp_path, monkeypatch
+):
+    """Valid JSON with `tags: null` or `cues: null` degrades to disk reparse."""
+    _save(id="alpha", claim="Alpha is valid.", tags=("ops",), cues=("alpha-dir",))
+    assert [f.id for f in store.load_facts()] == ["alpha"]
+    meta_path = store_dir / ".state" / "entries-meta.json"
+    payload = json.loads(meta_path.read_text(encoding="utf-8"))
+    payload["entries"]["alpha.md"]["fact"]["tags"] = None
+    payload["entries"]["alpha.md"]["fact"]["cues"] = None
+    meta_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    # Force cold reload from the corrupted metadata cache
+    other = tmp_path / "other"
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(other), raising=False)
+    paths.ensure_store()
+    store.load_facts()
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(store_dir), raising=False)
+
+    hits = search.search("alpha", include_body=False)
+    assert [h.id for h in hits] == ["alpha"]
+    assert hits[0].tags == ("ops",)
+    assert hits[0].cues == ("alpha-dir",)

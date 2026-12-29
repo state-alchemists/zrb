@@ -32,6 +32,7 @@ from zrb.llm.contracts.memory.model import (
     parse_stamp,
 )
 from zrb.llm.contracts.memory.search_index import (
+    MIN_NGRAM_RATIO,
     FactIndex,
     FactIndexCache,
     IndexedFact,
@@ -117,12 +118,15 @@ def is_matching_subject(query: str, hit: Hit) -> bool:
     )
     if any(tok in subject_tokens for tok in q_tokens):
         return True
-    q_ngrams = extract_ngrams(q_tokens)
-    if not q_ngrams:
-        return False
     subj_ngrams = extract_ngrams(list(subject_tokens) + [c.lower() for c in hit.cues])
-    overlap = len(q_ngrams & subj_ngrams)
-    return overlap >= 2 and (overlap / len(q_ngrams)) >= 0.35
+    for tok in q_tokens:
+        tok_grams = extract_ngrams((tok,))
+        if not tok_grams:
+            continue
+        overlap = len(tok_grams & subj_ngrams)
+        if overlap >= 2 and (overlap / len(tok_grams)) >= MIN_NGRAM_RATIO:
+            return True
+    return False
 
 
 def has_exact_cue_or_id_match(query: str, hit: Hit) -> bool:
@@ -332,7 +336,7 @@ def _fact_hits(
     if not index.doc_count:
         return []
     q_ngrams = extract_ngrams(q_tokens)
-    candidates, ngram_hits = index.candidate_indices(
+    candidates, ngram_scores = index.candidate_indices(
         q_tokens, q_cues, q_ngrams, include_body=include_body
     )
     if not candidates:
@@ -350,9 +354,8 @@ def _fact_hits(
             index,
             q_tokens,
             q_cues,
-            q_ngrams,
             idfs,
-            ngram_hits.get(idx, 0),
+            ngram_scores.get(idx, 0.0),
             include_body=include_body,
         )
         if score > 0.0:
@@ -365,9 +368,8 @@ def _score_fact_doc(
     index: FactIndex,
     q_tokens: list[str],
     q_cues: set[str],
-    q_ngrams: set[str],
     idfs: dict[str, float],
-    ngram_overlap: int,
+    ngram_weight: float,
     *,
     include_body: bool,
 ) -> float:
@@ -377,9 +379,8 @@ def _score_fact_doc(
     score = 0.0
     for tok in q_tokens:
         score += _score_fact_token(doc, index, tok, idfs[tok], include_body)
-    if ngram_overlap >= 2 and q_ngrams:
-        jaccard = ngram_overlap / len(q_ngrams)
-        score += jaccard * NGRAM_TERM * min(ngram_overlap, 6)
+    if ngram_weight > 0.0:
+        score += ngram_weight * NGRAM_TERM
     return score
 
 
@@ -472,7 +473,7 @@ def _diary_score(
     )
     if q_ngrams:
         overlap = len(q_ngrams & extract_ngrams(claim_toks))
-        if overlap >= 2:
+        if overlap >= 2 and (overlap / len(q_ngrams)) >= MIN_NGRAM_RATIO:
             score += (overlap / len(q_ngrams)) * NGRAM_TERM
     return score
 
