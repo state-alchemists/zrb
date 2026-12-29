@@ -31,6 +31,7 @@ from zrb.llm.contracts.memory.model import (
     injection_reason,
     parse_stamp,
 )
+from zrb.llm.contracts.memory.schedule import is_expired, parse_iso_date
 from zrb.llm.contracts.memory.scope import (
     extract_log_line_scope,
     is_scope_inherited,
@@ -253,11 +254,13 @@ def cue_hits(
     index = _get_fact_index(include_retired=False, include_bodies=False)
     candidates = _shortlist_cue_docs(index, haystack)
     matched: list[tuple[int, str, Fact]] = []
+    today_date = parse_iso_date(store.today())
     for doc in candidates:
         fact = doc.fact
         if (
             fact.id in skip
             or (closed_set_only and not fact.closed_set)
+            or _is_fact_expired(fact, today_date)
             or not _is_matching_scope(fact, active_scope)
         ):
             continue
@@ -285,11 +288,14 @@ def suggest(
     for gram in q_ngrams:
         for idx in index.ngram_postings.get(gram, ()):
             scores[idx] = scores.get(idx, 0) + 1
+    today_date = parse_iso_date(store.today())
     ranked = sorted(
         (
             (score, index.docs[idx].fact.id)
             for idx, score in scores.items()
-            if score >= 2 and _is_matching_scope(index.docs[idx].fact, active_scope)
+            if score >= 2
+            and _is_matching_scope(index.docs[idx].fact, active_scope)
+            and not _is_fact_expired(index.docs[idx].fact, today_date)
         ),
         key=lambda item: (-item[0], item[1]),
     )
@@ -351,6 +357,10 @@ def _is_cue_in(cue: str, haystack: str) -> bool:
     return _cue_pattern(cue.lower()).search(haystack) is not None
 
 
+def _is_fact_expired(fact: Fact, today_date: date | None) -> bool:
+    return today_date is not None and is_expired(fact.until, today_date)
+
+
 def _fact_hits(
     q_tokens: list[str],
     q_cues: set[str],
@@ -372,12 +382,15 @@ def _fact_hits(
     if not candidates:
         return []
     idfs = {tok: corpus_idf(index.doc_count, index.df[tok]) for tok in q_tokens}
+    today_date = parse_iso_date(store.today()) if active_only else None
     hits: list[Hit] = []
     for idx in candidates:
         doc = index.docs[idx]
         if retired_only and doc.fact.is_active:
             continue
-        if active_only and not doc.fact.is_active:
+        if active_only and (
+            not doc.fact.is_active or _is_fact_expired(doc.fact, today_date)
+        ):
             continue
         if not _is_matching_scope(doc.fact, active_scope):
             continue

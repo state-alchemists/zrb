@@ -121,6 +121,29 @@ def remember(
             )
         ),
     ] = None,
+    when: Annotated[
+        list[str] | None,
+        Field(
+            description=(
+                "Optional day-granularity schedule for an unpinned fact or "
+                "learning shown in `## Active Today (<date>)`: day names "
+                "(`mon`..`sun`), `weekday`, `weekend`, `month-start`, "
+                "`month-end`, `YYYY-MM-DD`, `YYYY-MM-DD..YYYY-MM-DD`, or date "
+                "globs like `*-12-*`. Pass `[]` to clear. Cannot be combined "
+                "with `pin=True` or `kind='loop'`."
+            )
+        ),
+    ] = None,
+    until: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Optional ISO expiry date `YYYY-MM-DD` after which this fact "
+                "stops auto-injecting and disappears from active search and "
+                "cues. Pass `''` to clear."
+            )
+        ),
+    ] = None,
     evidence: Annotated[
         str | None,
         Field(
@@ -238,6 +261,8 @@ def remember(
         body_mode,
         body_digest,
         scope,
+        when=when,
+        until=until,
     )
     return f"{result} {cut_note}" if cut_note and _is_write_report(result) else result
 
@@ -258,6 +283,9 @@ def _remember(
     body_mode: str | None,
     body_digest: str | None,
     scope: str | None = None,
+    *,
+    when: list[str] | None = None,
+    until: str | None = None,
 ) -> str:
     """The write `remember` decided on, for a claim that already fits."""
     wanted_kind = _resolve_kind(kind, id)
@@ -279,7 +307,7 @@ def _remember(
         )
     if wanted_kind == KIND_DIARY:
         problem = _diary_argument_error(
-            pin, body_mode, body, body_digest, cues, closed_set
+            pin, body_mode, body, body_digest, cues, closed_set, when, until
         )
         if problem:
             return problem
@@ -312,6 +340,8 @@ def _remember(
         evidence,
         body,
         scope,
+        when=when,
+        until=until,
     )
 
 
@@ -401,6 +431,8 @@ def _diary_argument_error(
     body_digest: str | None,
     cues: list[str] | None = None,
     closed_set: bool | None = None,
+    when: list[str] | None = None,
+    until: str | None = None,
 ) -> str | None:
     """Why these arguments do not fit a diary write, or ``None``.
 
@@ -429,6 +461,13 @@ def _diary_argument_error(
             return (
                 f"`{argument}` names the members of a fact, and a diary entry is "
                 "a day — a day has no list of names. [SYSTEM SUGGESTION]: re-send "
+                "without it; nothing was written."
+            )
+    for argument, value in (("when", when), ("until", until)):
+        if value is not None:
+            return (
+                f"`{argument}` schedules or expires a fact, and a diary entry is "
+                "a day — a day cannot take it. [SYSTEM SUGGESTION]: re-send "
                 "without it; nothing was written."
             )
     return None

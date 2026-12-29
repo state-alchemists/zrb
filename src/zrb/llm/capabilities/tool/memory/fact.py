@@ -30,7 +30,10 @@ from zrb.llm.contracts.memory.model import (
     is_date_shaped,
     normalize_names,
     normalize_scope,
+    normalize_when,
     scope_error,
+    until_error,
+    when_error,
 )
 from zrb.llm.contracts.memory.scope import is_scope_inherited, resolve_active_scope
 
@@ -48,6 +51,9 @@ def write_fact(
     evidence: str | None,
     body: str | None,
     scope: str | None = None,
+    *,
+    when: list[str] | None = None,
+    until: str | None = None,
 ) -> str:
     """Write a fact or a loop, merging it with the one the id already names."""
     if is_date_shaped(fact_id):
@@ -62,6 +68,8 @@ def write_fact(
         body_error(body, kind or KIND_FACT),
         evidence_error(evidence),
         scope_error(scope) if scope is not None else None,
+        when_error(when),
+        until_error(until),
     ):
         if problem:
             return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
@@ -79,6 +87,8 @@ def write_fact(
             evidence,
             body,
             scope,
+            when=when,
+            until=until,
         )
     )
 
@@ -96,6 +106,9 @@ def _write_fact_locked(
     evidence: str | None,
     body: str | None,
     scope: str | None = None,
+    *,
+    when: list[str] | None = None,
+    until: str | None = None,
 ) -> str:
     # Read under the lock: two sessions revising one subject must not each read
     # the old claim.
@@ -117,7 +130,12 @@ def _write_fact_locked(
         evidence,
         body,
         scope,
+        when=when,
+        until=until,
     )
+    schedule_problem = _schedule_kind_error(fact)
+    if schedule_problem:
+        return schedule_problem
     # Checked on the merge, not on the call: a revision that keeps its stored cues
     # and shortens its claim is judged as the file it will become, and a claim that
     # starts counting without listing its names cannot slip past on a partial
@@ -131,24 +149,24 @@ def _write_fact_locked(
         fact.claim
     ) is None
     limit = CFG.LLM_MEMORY_CORE_MAX_CHARS
+    today_day = store.today()
     active_scope = resolve_active_scope()
     target_scope = (
         active_scope if is_scope_inherited(fact.scope, active_scope) else fact.scope
     )
     scoped_active = _facts_in_scope(active, target_scope)
-    # Enforce the cap on *fact*'s own tier at widest loop age without inspecting
-    # rotating CoreView.hidden (so pre-existing hidden loops in the other tier
-    # never block a valid write). Core memory is projected dynamically at
-    # runtime rather than persisted to disk, so concurrent sessions across
-    # scopes never overwrite each other.
+    # Enforce the cap on *fact*'s own tier at widest loop age (excluding
+    # already-expired `until` claims as of today) without inspecting rotating
+    # CoreView.hidden. Core memory is projected dynamically at runtime rather
+    # than persisted to disk, so concurrent sessions never overwrite each other.
     measured, tier_limit = _measure_tier_budget(
-        fact, scoped_active, target_scope, limit
+        fact, scoped_active, target_scope, limit, today_day
     )
     if occupied and measured > tier_limit:
         return _core_overflow_refusal(fact, measured, tier_limit, target_scope)
     projected_len = len(
         render.render_scoped_core_view(
-            scoped_active, limit, store.today(), target_scope
+            scoped_active, limit, today_day, target_scope
         ).text
     )
     store.save_fact(fact)
@@ -170,6 +188,9 @@ def _merge_fact(
     evidence: str | None,
     body: str | None,
     scope: str | None = None,
+    *,
+    when: list[str] | None = None,
+    until: str | None = None,
 ) -> Fact:
     """*old* with this call's fields applied; an omitted argument keeps its value.
 
@@ -192,11 +213,26 @@ def _merge_fact(
         cues=_pick_mapped(base.cues, cues, normalize_names),
         closed_set=_pick(base.closed_set, closed_set),
         applies_when=_pick_mapped(base.applies_when, applies_when, str.strip),
+        when=_pick_mapped(base.when, when, normalize_when),
+        until=_pick_mapped(base.until, until, str.strip),
         source=_pick_mapped(base.source, source, str.strip),
         evidence=_resolve_evidence(resolved_kind, base.evidence, evidence),
         updated=base.updated,
         body=_pick(base.body, body),
     )
+
+
+def _schedule_kind_error(fact: Fact) -> str | None:
+    if not fact.when:
+        return None
+    if fact.pin or fact.kind == KIND_LOOP:
+        return (
+            "`when` schedules an unpinned fact or learning into `## Active Today` "
+            "and cannot be combined with `pin=True` or `kind='loop'`. [SYSTEM "
+            "SUGGESTION]: nothing was written — pass `pin=False` with `kind='fact'` "
+            "or `'learning'`, or pass `when=[]` to clear the schedule."
+        )
+    return None
 
 
 def _evidence_kind_error(
@@ -249,11 +285,15 @@ def _facts_in_scope(facts: list[Fact], target_scope: str) -> list[Fact]:
 
 
 def _measure_tier_budget(
-    fact: Fact, scoped_active: list[Fact], target_scope: str, limit: int
+    fact: Fact,
+    scoped_active: list[Fact],
+    target_scope: str,
+    limit: int,
+    as_of_day: str = "",
 ) -> tuple[int, int]:
     """Return ``(measured_chars, tier_limit)`` for *fact*'s own core tier."""
     if target_scope == GLOBAL_SCOPE:
-        return len(render.render_widest_core(scoped_active)), limit
+        return len(render.render_widest_core(scoped_active, as_of_day=as_of_day)), limit
     global_facts = [
         f for f in scoped_active if normalize_scope(f.scope) == GLOBAL_SCOPE
     ]
@@ -262,9 +302,12 @@ def _measure_tier_budget(
     ]
     always_h = f"{render.ALWAYS_HEADING} — {target_scope}"
     loops_h = f"{render.LOOPS_HEADING} — {target_scope}"
-    global_text = render.render_widest_core(global_facts)
+    global_text = render.render_widest_core(global_facts, as_of_day=as_of_day)
     project_text = render.render_widest_core(
-        project_facts, always_heading=always_h, loops_heading=loops_h
+        project_facts,
+        as_of_day=as_of_day,
+        always_heading=always_h,
+        loops_heading=loops_h,
     )
     is_global = normalize_scope(fact.scope) == GLOBAL_SCOPE
     if global_text and project_text:

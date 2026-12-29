@@ -412,7 +412,8 @@ def _decode_fact_fields(fields: object) -> Fact | None:
         return None
     tags = _decode_str_tuple(fields.get("tags", ()))
     cues = _decode_str_tuple(fields.get("cues", ()))
-    if tags is None or cues is None:
+    when = _decode_str_tuple(fields.get("when", ()))
+    if tags is None or cues is None or when is None:
         return None
     return Fact(
         id=fact_id,
@@ -425,6 +426,8 @@ def _decode_fact_fields(fields: object) -> Fact | None:
         cues=cues,
         closed_set=bool(fields.get("closed_set", False)),
         applies_when=str(fields.get("applies_when", "")),
+        when=when,
+        until=str(fields.get("until", "")),
         evidence=str(fields.get("evidence", "")),
         source=str(fields.get("source", "")),
         updated=str(fields.get("updated", "")),
@@ -464,6 +467,8 @@ def _write_meta_cache(
                 "cues": list(fact.cues),
                 "closed_set": fact.closed_set,
                 "applies_when": fact.applies_when,
+                "when": list(fact.when),
+                "until": fact.until,
                 "evidence": fact.evidence,
                 "source": fact.source,
                 "updated": fact.updated,

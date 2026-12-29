@@ -31,9 +31,15 @@ from zrb.llm.contracts.memory.model import (
     normalize_scope,
     scope_ancestors,
 )
+from zrb.llm.contracts.memory.schedule import (
+    is_expired,
+    is_when_matching,
+    parse_iso_date,
+)
 
 ALWAYS_HEADING = "## Always"
 LOOPS_HEADING = "## Open loops"
+ACTIVE_TODAY_HEADING = "## Active Today"
 RECENT_HEADING = "## Recent"
 
 MEMORY_OPEN = "<memory>"
@@ -135,8 +141,8 @@ def core_budget(facts: Sequence[Fact], cap: int, today: str = "") -> CoreBudget:
     *today* is the same day the caller rendered with, because a loop's line
     depends on it and two renders that disagree would miscount every loop.
     """
-    pinned = [fact for fact in facts if _is_pinned_fact(fact)]
-    loops = [fact for fact in facts if _is_open_loop(fact)]
+    pinned = [fact for fact in facts if _is_pinned_fact(fact, today)]
+    loops = [fact for fact in facts if _is_open_loop(fact, today)]
     rendered = render_core(facts, today)
     kept = set(cut_lines(rendered, cap).splitlines())
     return CoreBudget(
@@ -200,11 +206,11 @@ def _render_core_with_headings(
     loops_heading: str,
 ) -> str:
     pinned = sorted(
-        (fact for fact in facts if _is_pinned_fact(fact)),
+        (fact for fact in facts if _is_pinned_fact(fact, today)),
         key=lambda fact: fact.id,
     )
     loops = sorted(
-        (fact for fact in facts if _is_open_loop(fact)),
+        (fact for fact in facts if _is_open_loop(fact, today)),
         key=lambda fact: (fact.updated, fact.id),
         reverse=True,
     )
@@ -218,6 +224,7 @@ def _render_core_with_headings(
 
 def render_widest_core(
     facts: Sequence[Fact],
+    as_of_day: str = "",
     *,
     always_heading: str = ALWAYS_HEADING,
     loops_heading: str = LOOPS_HEADING,
@@ -234,14 +241,19 @@ def render_widest_core(
     its claim is carried. A pinned fact draws no marker, so a store of beliefs
     costs the same either way.
 
+    When *as_of_day* is given, claims already past their ``until`` expiry date on
+    that day are excluded before measuring so expired claims do not block writes,
+    while claims expiring in the future still count against the cap today.
+
     This is a measure, not a view. The ages in it are nobody's today, so what a
     caller injects stays `render_core` / `render_scoped_core_view` with the real
     day.
     """
+    live = [fact for fact in facts if not _is_expired_on(fact, as_of_day)]
     if always_heading == ALWAYS_HEADING and loops_heading == LOOPS_HEADING:
-        return render_core(facts, _WIDEST_AGE_DAY)
+        return render_core(live, _WIDEST_AGE_DAY)
     return _render_core_with_headings(
-        facts, _WIDEST_AGE_DAY, always_heading, loops_heading
+        live, _WIDEST_AGE_DAY, always_heading, loops_heading
     )
 
 
@@ -263,6 +275,8 @@ class CoreView:
     hidden: tuple[Fact, ...]
     pin_chars: int
     cap: int
+    scheduled_shown: tuple[Fact, ...] = ()
+    scheduled_hidden: tuple[Fact, ...] = ()
 
 
 def render_core_view(
@@ -273,6 +287,7 @@ def render_core_view(
     *,
     always_heading: str = ALWAYS_HEADING,
     loops_heading: str = LOOPS_HEADING,
+    include_scheduled: bool = True,
 ) -> CoreView:
     """The core fitted to *cap*, with the pinned tier reserved and loops rotating.
 
@@ -294,11 +309,11 @@ def render_core_view(
     two.
     """
     pinned = sorted(
-        (fact for fact in facts if _is_pinned_fact(fact)),
+        (fact for fact in facts if _is_pinned_fact(fact, today)),
         key=lambda fact: fact.id,
     )
     loops = sorted(
-        (fact for fact in facts if _is_open_loop(fact)),
+        (fact for fact in facts if _is_open_loop(fact, today)),
         key=lambda fact: (fact.updated, fact.id),
         reverse=True,
     )
@@ -324,6 +339,9 @@ def render_core_view(
     blocks = [pin_text] if pin_text else []
     if lines:
         blocks.append(_section(loops_heading, lines))
+    scheduled_shown, scheduled_hidden = _append_scheduled_block(
+        blocks, facts, cap, today, enabled=include_scheduled
+    )
     return CoreView(
         text="\n\n".join(blocks),
         pins=kept_pins,
@@ -332,6 +350,8 @@ def render_core_view(
         hidden=tuple(hidden),
         pin_chars=len(pin_text),
         cap=cap,
+        scheduled_shown=scheduled_shown,
+        scheduled_hidden=scheduled_hidden,
     )
 
 
@@ -365,17 +385,55 @@ def render_window_note(view: CoreView, listed: int = 6) -> str:
             f"The pinned tier alone costs {view.pin_chars} of {view.cap} characters, "
             "so no open loop fits this block. Unpin a claim to make room."
         )
-    if not view.hidden:
-        return ""
-    total = len(view.shown) + len(view.hidden)
-    named = [fact.id for fact in view.hidden[:listed]]
-    rest = len(view.hidden) - len(named)
+    parts: list[str] = []
+    if view.hidden:
+        total = len(view.shown) + len(view.hidden)
+        parts.append(
+            f"Open loops rotate: this block shows {len(view.shown)} of {total}. "
+            f"Not in this window: {_format_hidden_ids(view.hidden, listed)} — "
+            "they return in a later window, so none is lost."
+        )
+    if view.scheduled_hidden:
+        total_sched = len(view.scheduled_shown) + len(view.scheduled_hidden)
+        parts.append(
+            f"Active Today shows {len(view.scheduled_shown)} of {total_sched}. "
+            f"Omitted by the cap: {_format_hidden_ids(view.scheduled_hidden, listed)}."
+        )
+    return "\n".join(parts)
+
+
+def _format_hidden_ids(facts: Sequence[Fact], listed: int) -> str:
+    named = [fact.id for fact in facts[:listed]]
+    rest = len(facts) - len(named)
     more = f" and {rest} more" if rest > 0 else ""
-    return (
-        f"Open loops rotate: this block shows {len(view.shown)} of {total}. "
-        f"Not in this window: {', '.join(named)}{more} — they return in a later "
-        "window, so none is lost."
+    return f"{', '.join(named)}{more}"
+
+
+def _append_scheduled_block(
+    blocks: list[str],
+    facts: Sequence[Fact],
+    cap: int,
+    today: str,
+    *,
+    enabled: bool = True,
+) -> tuple[tuple[Fact, ...], tuple[Fact, ...]]:
+    """Append ``## Active Today (<day>)`` inside the remaining *cap*, if any match."""
+    if not enabled:
+        return (), ()
+    scheduled = sorted(
+        (fact for fact in facts if _is_scheduled_for_day(fact, today)),
+        key=lambda fact: fact.id,
     )
+    if not scheduled:
+        return (), ()
+    heading = f"{ACTIVE_TODAY_HEADING} ({today})"
+    used = len("\n\n".join(blocks))
+    sep = 2 if blocks else 0
+    room = max(0, cap - used - sep - len(heading) - 1)
+    shown, hidden, lines = _fit_loops(scheduled, room, "")
+    if lines:
+        blocks.append(_section(heading, lines))
+    return tuple(shown), tuple(hidden)
 
 
 def _rotated(facts: Sequence[Fact], offset: int) -> list[Fact]:
@@ -439,8 +497,8 @@ def render_scoped_core_view(
     )
 
 
-def _has_core_entries(facts: Sequence[Fact]) -> bool:
-    return any(_is_pinned_fact(f) or _is_open_loop(f) for f in facts)
+def _has_core_entries(facts: Sequence[Fact], today: str = "") -> bool:
+    return any(_is_pinned_fact(f, today) or _is_open_loop(f, today) for f in facts)
 
 
 def _project_two_tiers(
@@ -452,27 +510,35 @@ def _project_two_tiers(
     global_offset: int,
     project_offset: int,
 ) -> CoreView:
-    has_global = _has_core_entries(global_facts)
-    has_project = _has_core_entries(project_facts)
-    if not has_project:
-        return render_core_view(global_facts, cap, today, global_offset)
+    all_inherited = [*global_facts, *project_facts]
+    has_global = _has_core_entries(global_facts, today)
+    has_project = _has_core_entries(project_facts, today)
     always_h = f"{ALWAYS_HEADING} — {scope}"
     loops_h = f"{LOOPS_HEADING} — {scope}"
+    if not has_project:
+        base = render_core_view(
+            global_facts, cap, today, global_offset, include_scheduled=False
+        )
+        return _with_scheduled_section(base, all_inherited, cap, today)
     if not has_global:
-        return render_core_view(
+        base = render_core_view(
             project_facts,
             cap,
             today,
             project_offset,
             always_heading=always_h,
             loops_heading=loops_h,
+            include_scheduled=False,
         )
+        return _with_scheduled_section(base, all_inherited, cap, today)
     # Reserve 2 characters for the `\n\n` separator between the two tiers and
     # pass the actual scoped headings into `render_core_view` so the combined
     # projection can never exceed `cap`.
     usable = max(0, cap - 2)
     half = usable // 2
-    g_view = render_core_view(global_facts, half, today, global_offset)
+    g_view = render_core_view(
+        global_facts, half, today, global_offset, include_scheduled=False
+    )
     p_view = render_core_view(
         project_facts,
         usable - half,
@@ -480,8 +546,12 @@ def _project_two_tiers(
         project_offset,
         always_heading=always_h,
         loops_heading=loops_h,
+        include_scheduled=False,
     )
     parts = [text for text in (g_view.text, p_view.text) if text.strip()]
+    scheduled_shown, scheduled_hidden = _append_scheduled_block(
+        parts, all_inherited, cap, today
+    )
     return CoreView(
         text="\n\n".join(parts),
         pins=(*g_view.pins, *p_view.pins),
@@ -490,6 +560,28 @@ def _project_two_tiers(
         hidden=(*g_view.hidden, *p_view.hidden),
         pin_chars=g_view.pin_chars + p_view.pin_chars,
         cap=cap,
+        scheduled_shown=scheduled_shown,
+        scheduled_hidden=scheduled_hidden,
+    )
+
+
+def _with_scheduled_section(
+    base: CoreView, all_inherited: Sequence[Fact], cap: int, today: str
+) -> CoreView:
+    parts = [base.text] if base.text.strip() else []
+    scheduled_shown, scheduled_hidden = _append_scheduled_block(
+        parts, all_inherited, cap, today
+    )
+    return CoreView(
+        text="\n\n".join(parts),
+        pins=base.pins,
+        pins_cut=base.pins_cut,
+        shown=base.shown,
+        hidden=base.hidden,
+        pin_chars=base.pin_chars,
+        cap=base.cap,
+        scheduled_shown=scheduled_shown,
+        scheduled_hidden=scheduled_hidden,
     )
 
 
@@ -620,7 +712,11 @@ def core_line(fact: Fact, today: str = "") -> str | None:
     seen. *today* must be the day the block was rendered with, or a loop's dated
     line no longer matches the block's and every loop reads as unseen.
     """
-    if _is_pinned_fact(fact) or _is_open_loop(fact):
+    if (
+        _is_pinned_fact(fact, today)
+        or _is_open_loop(fact, today)
+        or _is_scheduled_for_day(fact, today)
+    ):
         return _entry(fact, today)
     return None
 
@@ -755,17 +851,52 @@ def _is_injectable(text: str) -> bool:
     return is_injectable_memory_text(text)
 
 
-def _is_pinned_fact(fact: Fact) -> bool:
+def _is_expired_on(fact: Fact, today: str) -> bool:
+    """Whether *fact* has an ``until`` date strictly before *today*.
+
+    ``_WIDEST_AGE_DAY`` is a synthetic future date used only to measure maximum
+    open-loop age markers and never triggers ``until`` expiry.
+    """
+    if not today or today == _WIDEST_AGE_DAY or not fact.until:
+        return False
+    today_date = parse_iso_date(today)
+    return today_date is not None and is_expired(fact.until, today_date)
+
+
+def _is_scheduled_for_day(fact: Fact, today: str) -> bool:
+    """Whether an unpinned fact/learning with ``when`` matches *today*."""
+    if (
+        not today
+        or today == _WIDEST_AGE_DAY
+        or not fact.is_active
+        or fact.pin
+        or fact.kind not in (KIND_FACT, KIND_LEARNING)
+        or not fact.when
+        or _is_expired_on(fact, today)
+        or not _is_injectable(fact.claim)
+    ):
+        return False
+    today_date = parse_iso_date(today)
+    return today_date is not None and is_when_matching(fact.when, today_date)
+
+
+def _is_pinned_fact(fact: Fact, today: str = "") -> bool:
     return (
         fact.is_active
         and fact.kind in (KIND_FACT, KIND_LEARNING)
         and fact.pin
+        and not _is_expired_on(fact, today)
         and _is_injectable(fact.claim)
     )
 
 
-def _is_open_loop(fact: Fact) -> bool:
-    return fact.is_active and fact.kind == KIND_LOOP and _is_injectable(fact.claim)
+def _is_open_loop(fact: Fact, today: str = "") -> bool:
+    return (
+        fact.is_active
+        and fact.kind == KIND_LOOP
+        and not _is_expired_on(fact, today)
+        and _is_injectable(fact.claim)
+    )
 
 
 def _entry(fact: Fact, today: str = "") -> str:

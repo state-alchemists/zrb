@@ -109,7 +109,8 @@ def render_memory_delta(*, cwd: str | None = None) -> str | None:
         return render_memory_block(cwd=cwd)
     known, shown, diary = state
     # Retired included: this is the path that has to be able to report a forget.
-    today_entry = store.load_diary(store.today(), include_retired=True)
+    today_day = store.today()
+    today_entry = store.load_diary(today_day, include_retired=True)
     try:
         facts = store.load_facts(include_retired=True)
     except OSError:
@@ -121,6 +122,7 @@ def render_memory_delta(*, cwd: str | None = None) -> str | None:
         today_entry,
         diary,
         active_scope=resolve_active_scope(cwd),
+        today=today_day,
     )
     if not plan.text:
         # Today's entry may still have advanced; keep the baseline current so it

@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from zrb.config.config import CFG
 from zrb.llm.contracts.memory import render, store
 from zrb.llm.contracts.memory.model import KIND_FACT, KIND_LOOP
+from zrb.llm.contracts.memory.schedule import is_expired, parse_iso_date
 from zrb.llm.contracts.memory.scope import is_scope_inherited, resolve_active_scope
 from zrb.llm.contracts.shared.usage_log import UsageRecord
 
@@ -54,12 +55,19 @@ def read_snapshot() -> MemorySnapshot:
     a machine that never used memory writes nothing — no store, no conversion.
     """
     active_scope = resolve_active_scope()
+    today_day = store.today()
+    today_date = parse_iso_date(today_day)
     facts = store.load_facts()
-    visible = [fact for fact in facts if is_scope_inherited(fact.scope, active_scope)]
+    visible = [
+        fact
+        for fact in facts
+        if is_scope_inherited(fact.scope, active_scope)
+        and not (today_date is not None and is_expired(fact.until, today_date))
+    ]
     view = render.render_scoped_core_view(
         facts,
         CFG.LLM_MEMORY_CORE_MAX_CHARS,
-        store.today(),
+        today_day,
         active_scope=active_scope,
     )
     retired = [

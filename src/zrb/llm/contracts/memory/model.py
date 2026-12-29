@@ -30,6 +30,14 @@ from datetime import datetime
 FENCE = "---"
 
 
+from zrb.llm.contracts.memory.schedule import (  # noqa: F401 -- re-exported
+    is_expired,
+    is_when_matching,
+    normalize_when,
+    parse_iso_date,
+    until_error,
+    when_error,
+)
 from zrb.llm.contracts.memory.scope import (  # noqa: F401 -- re-exported
     GLOBAL_SCOPE,
     extract_log_line_scope,
@@ -101,6 +109,8 @@ _FACT_FIELDS = (
     "cues",
     "closed_set",
     "applies_when",
+    "when",
+    "until",
     "evidence",
     "source",
     "updated",
@@ -139,6 +149,11 @@ class Fact:
     cues: tuple[str, ...] = ()
     closed_set: bool = False
     applies_when: str = ""
+    # Day-granularity schedule (`mon`, `weekday`, `2026-12-25`, `*-12-*`, ...)
+    # for unpinned reminders shown in `## Active Today`, and optional ISO
+    # expiry date (`YYYY-MM-DD`) after which the claim stops auto-injecting.
+    when: tuple[str, ...] = ()
+    until: str = ""
     # The encounters that earned a learning — session ids, or the occurrences it
     # was met in — on one line. Empty for a fact, which was told or seen once.
     evidence: str = ""
@@ -167,6 +182,8 @@ class Fact:
             "cues": ", ".join(self.cues),
             "closed_set": "true" if self.closed_set else "false",
             "applies_when": self.applies_when,
+            "when": ", ".join(self.when),
+            "until": self.until,
             "evidence": self.evidence,
             "source": self.source,
             "updated": self.updated,
@@ -195,6 +212,8 @@ class Fact:
             cues=_split_names(front.get("cues", "")),
             closed_set=front.get("closed_set", "").strip().lower() == "true",
             applies_when=front.get("applies_when", "").strip(),
+            when=normalize_when(front.get("when", "")),
+            until=front.get("until", "").strip(),
             evidence=front.get("evidence", "").strip(),
             source=front.get("source", "").strip(),
             updated=front.get("updated", "").strip(),
