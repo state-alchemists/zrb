@@ -257,6 +257,8 @@ def _file_matches(
         for part in parts:
             if not isinstance(part, dict):
                 continue
+            if part.get("part_kind") == "system-prompt":
+                continue
             text = _part_text(part)
             if not text or not all(
                 pattern.search(text.lower()) for pattern in patterns

@@ -256,3 +256,32 @@ def test_a_search_leaves_the_history_directory_byte_identical(tmp_path):
     )
 
     assert snapshot(tmp_path) == before
+
+
+def test_system_prompt_parts_are_never_returned_as_matches(tmp_path):
+    write_transcript(
+        tmp_path,
+        "one-talk.json",
+        [
+            {
+                "kind": "request",
+                "parts": [
+                    {
+                        "part_kind": "system-prompt",
+                        "content": "Always mention rollback in your instructions.",
+                        "timestamp": "2026-12-29T01:00:00Z",
+                    },
+                    {
+                        "part_kind": "user-prompt",
+                        "content": "How is the weather today?",
+                        "timestamp": "2026-12-29T01:00:01Z",
+                    },
+                ],
+            }
+        ],
+    )
+
+    result = transcript_search.search("rollback", history_dir=str(tmp_path))
+
+    assert result.matched == 0
+    assert result.exchanges == ()
