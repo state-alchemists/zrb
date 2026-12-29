@@ -55,8 +55,9 @@ ${LLM_MEMORY_DIR}                 default: ${LLM_NOTES_DIR}/memory-v1 — ~/.zrb
 ├── log/
 │   └── 2026-11-03.md             append-only, one file per day
 ├── .lock                         serialises write transactions (gitignored)
+├── journal/
+│   └── sessions/<hash16>.md      a session receipt: one section per turn (committed)
 ├── .state/                       this machine's bookkeeping (gitignored)
-│   └── pending/<key>.json        turns waiting for the reviewer, per conversation
 └── .git/                         one commit per write
 ```
 
@@ -382,7 +383,7 @@ Tokenisation: lowercase split on whitespace. Any-of matching. No regex, no stemm
 | `facts` (default) | active facts and loops: `id`, `claim`, `tags`, body |
 | `diary` | diary entries: `id`, `claim`, body |
 | `log` | every log line, across all day files |
-| `sessions` | `~/.zrb/llm-history/*.json` transcripts (a tool because that directory is outside the sandbox's readable roots) |
+| `sessions` | `journal/sessions/<hash16>.md` — a session receipt, distilled: a span and three lines per turn, never a tool call's arguments or results |
 | `retired` | retired facts and diary entries only — "what did I believe, and why did I stop" |
 | `all` | `facts` + `diary` + `log` |
 
@@ -617,7 +618,7 @@ This is where ~90% of writes come from. The foreground model writes memory only 
 | Inputs | The batch's transcripts, one per turn, the current core, today's diary entry, the last 20 log lines, the persona |
 | Effect | Optionally remembers, forgets, writes today's diary, or revises its handover |
 
-Turns are read in batches because a run's prompt, tool rounds and reasoning are a fixed cost and its normal answer is "nothing". A completed turn waits in its conversation's queue file, `.state/pending/<key>.json` (`memory_review_batch.py`, `memory_review_queue.py`), until the batch is full; it also leaves the wait when the date changes between two waiting turns, at a compaction (`PostCompact`), a quiet spell (`Idle`), the quit (`SessionEnd`, within `HOOKS_EXIT_TIMEOUT`) and the start of the next interactive session, which replays every queue an ended conversation left before its first memory block (`replay_memory_reviews`). Every review reads its batch's day as today (`store.as_of`), so a retirement, a loop's age and a log line written by a replay carry the day the turns ran, not the day it ran. The reviewer's prompt reads several turns under `### Turn i of n` headings, and its note dates the batch by its whole span. A sub-agent's events carry `nested_run` and neither join nor flush the batch. See [Batching the reviewer](../llm/hooks.md#batching-the-reviewer).
+Turns are read in batches because a run's prompt, tool rounds and reasoning are a fixed cost and its normal answer is "nothing". A completed turn waits in its conversation's receipt, `journal/sessions/<hash16>.md` (`memory_review_batch.py`, `memory_review_queue.py`, `receipt.py`): a committed Markdown page holding a `## HH:MM–HH:MM` section per turn, distilled to the last ask, the last reply and the tools that ran — no tool arguments and no tool results — and written back as `status: consolidated` once every turn on it has been reviewed, so it survives the process as the session's record until `LLM_MEMORY_RECEIPT_RETENTION_DAYS` (3, `0` keeps every receipt) prunes it. A receipt whose page holds a turn still waiting is never pruned. A turn also leaves the wait when the date changes between two waiting turns, at a compaction (`PostCompact`), a quiet spell (`Idle`), the quit (`SessionEnd`, within `HOOKS_EXIT_TIMEOUT`) and the start of the next interactive session, which replays every queue an ended conversation left before its first memory block (`replay_memory_reviews`). Every review reads its batch's day as today (`store.as_of`), so a retirement, a loop's age and a log line written by a replay carry the day the turns ran, not the day it ran. The reviewer's prompt reads its batch as receipts, each under a `### Receipt i of n` heading, and its note dates the batch by its whole span. A sub-agent's events carry `nested_run` and neither join nor flush the batch. See [Batching the reviewer](../llm/hooks.md#batching-the-reviewer).
 
 The log line is not the reviewer's. A completed turn's event line is written by `memory-event-log`, a hook with no model behind it, registered whenever memory is on: a turn is worth a line whether or not it is worth re-reading, and `LLM_MEMORY_REVIEWER_ENABLED=off` must stop the per-turn model call without stopping the day's record.
 
@@ -754,6 +755,7 @@ Two lines the Journal section had are absent rather than zeroed. A search's **ou
 | `LLM_MEMORY_RECENT_LOG_LINES` | `4` | Log lines in the recent block |
 | `LLM_MEMORY_RECENT_MAX_CHARS` | `1600` | The recent block cap |
 | `LLM_MEMORY_LOG_RETENTION_DAYS` | `0` | `0` keeps every day file; `180` prunes logs only — never facts or diaries |
+| `ZRB_LLM_MEMORY_RECEIPT_RETENTION_DAYS` | `3` | `0` keeps every session receipt; a positive value deletes only a `status: consolidated` receipt older than that, never one whose turn still waits |
 | `LLM_MEMORY_DIARY_MAX_CHARS` | `40000` | Diary body cap; a page, not a transcript |
 | `LLM_MEMORY_DIARY_COMPACT_AT` | `24000` | Where the page is compacted instead of grown: an append is refused past it, and a rewrite must land below it from either side |
 | `LLM_MEMORY_HANDOVER_MAX_CHARS` | `700` | The handover field cap |

@@ -43,6 +43,7 @@ class LLMMemoryMixin:
         self.DEFAULT_LLM_MEMORY_REVIEW_REPLAY_SECONDS: str = "60"
         self.DEFAULT_LLM_MEMORY_GIT_ENABLED: str = "on"
         self.DEFAULT_LLM_MEMORY_LOG_RETENTION_DAYS: str = "0"
+        self.DEFAULT_LLM_MEMORY_RECEIPT_RETENTION_DAYS: str = "3"
         self.DEFAULT_LLM_MEMORY_LOCK_TIMEOUT: str = "30"
         super().__init__()
 
@@ -198,6 +199,18 @@ class LLMMemoryMixin:
             "diary is never pruned, and neither is the log unless someone asks. "
             "A positive value deletes a day's log once it is older than that, "
             "which is the one destructive operation the memory has."
+        ),
+    )
+
+    LLM_MEMORY_RECEIPT_RETENTION_DAYS = EnvField(
+        int,
+        doc=(
+            "Days of `journal/sessions/` kept. 3 — the default — keeps the last "
+            "three days of session receipts: a receipt is read by the reviewer "
+            "that consolidates it, and the transcript it distilled stays in the "
+            "history. 0 keeps every receipt. Only a `status: consolidated` "
+            "receipt is deleted; one whose turns still wait for a review is "
+            "never pruned, however old."
         ),
     )
 

@@ -1,14 +1,17 @@
-"""The turns waiting for a memory review, kept on disk so they outlive the process.
+"""The turns waiting for a memory review, written as a session receipt.
 
-One file per conversation, `<store>/.state/pending/<key>.json` (`paths.pending_path`).
-`.state/` is the machine's bookkeeping: git ignores it, so a queue write is a
-file replaced atomically (`store.write_document`) and never a commit.
+One page per conversation, `journal/sessions/<hash16>.md` (`paths.receipt_path`).
+It is a committed Markdown page rather than a machine-only JSON file: the store
+is where what happened is said, and a receipt says it in the same shape as every
+other page — frontmatter, then one section per turn (`receipt.py`). A receipt
+holds no tool arguments and no tool results; what a turn was is distilled before
+it reaches the store.
 
 Every change is one transaction under the store's lock: take the lock, read the
-file, change it, write it back (`open_queue`). `collect_turn` appending while a
-review settles, or another process reading the same queue, is the normal case.
+page, change it, write it back (`open_queue`). `collect_turn` appending while a
+review settles, or another process reading the same receipt, is the normal case.
 
-A turn stays in the file until a review that read it has finished. A review
+A turn waits in the page until a review that read it has finished. A review
 *claims* its turns first: the claim names the process (`_process_claim`) and
 spends one of the turn's `MAX_REVIEW_ATTEMPTS`, both written before the review
 starts. Another review skips a turn whose claim names a process that is still
@@ -16,11 +19,16 @@ running, so no turn is read twice at once; a claim whose process has died is
 nobody's, so a killed review leaves its turns to the next one with the attempt
 already counted. That count is what stops a turn whose review never finishes
 from being paid for on every start for good.
+
+A reviewed turn leaves the waiting set but stays on the page, and a page with
+nothing waiting is written back as `status: consolidated`: the receipt is then a
+record of the session, deleted only by `store.prune_receipts` once it is old
+enough. `pending` is the state a receipt is never pruned in.
 """
 
 from __future__ import annotations
 
-import json
+import hashlib
 import logging
 import os
 import uuid
@@ -31,13 +39,18 @@ from dataclasses import dataclass, field
 import psutil
 
 from zrb.llm.contracts.memory import paths, store
-from zrb.llm.contracts.types import ModelMessagesTypeAdapter
+from zrb.llm.contracts.memory.receipt import (
+    STATUS_CONSOLIDATED,
+    STATUS_PENDING,
+    SessionReceipt,
+    TurnSection,
+)
 
 logger = logging.getLogger(__name__)
 
 # How many reviews a turn is given before it is dropped: the first, and one more
 # after a timeout, a failure or a killed process. A third would pay the same
-# transcript again for a review that has twice not finished.
+# receipt again for a review that has twice not finished.
 MAX_REVIEW_ATTEMPTS = 2
 
 # How far a running process's start time may drift from the one its claim
@@ -47,11 +60,16 @@ _START_TIME_TOLERANCE_SECONDS = 1.0
 
 @dataclass
 class PendingTurn:
-    """One completed turn waiting for its review: the messages and when it ran."""
+    """One completed turn waiting for its review: its distilled section and when it ran.
 
-    messages: list
-    started_at: str | None
-    ended_at: str | None
+    ``text`` is the section as the page holds it — the turn's span and its three
+    lines — so the payload of a turn waiting on disk is exactly what a receipt
+    may say, and never the messages it was distilled from.
+    """
+
+    text: str
+    started_at: str | None = None
+    ended_at: str | None = None
     # Reviews of this turn that were started and have not finished.
     attempts: int = 0
     # The process whose review holds the turn now, or `None` when it waits.
@@ -66,7 +84,12 @@ class PendingTurn:
 
 @dataclass
 class PendingQueue:
-    """One conversation's waiting turns, oldest first, as `open_queue` read them."""
+    """One conversation's waiting turns, oldest first, as `open_queue` read them.
+
+    ``key`` is the receipt's stem — the hashed conversation key. ``record`` holds
+    every section the page carries, waiting or already reviewed, because a
+    consolidated receipt is the session's record and a review must not erase it.
+    """
 
     key: str
     # The conversation's display name, for a review that runs outside it.
@@ -74,10 +97,22 @@ class PendingQueue:
     turns: list[PendingTurn] = field(default_factory=list)
     # The process that last queued a turn here, while the conversation runs in
     # it: cleared on its `SessionEnd`, so a process that outlives the
-    # conversation (a web server) does not keep its queue from a replay.
+    # conversation (a web server) does not keep its receipt from a replay.
     owner: str | None = None
     # The directory the conversation ran in, for a review that runs elsewhere.
     cwd: str = ""
+    # The day the page belongs to: the day its last turn ended on.
+    date: str = ""
+    # Reviews this receipt's turns have been given, counted once for the page: a
+    # receipt is reviewed as one, so a run costs every turn on it one attempt.
+    attempts: int = 0
+    # Every section on the page, in the order it was written.
+    record: list[str] = field(default_factory=list)
+
+    @property
+    def status(self) -> str:
+        """`pending` while a turn waits, `consolidated` once a review has read them all."""
+        return STATUS_PENDING if self.turns else STATUS_CONSOLIDATED
 
     @property
     def is_owned_elsewhere(self) -> bool:
@@ -99,6 +134,8 @@ class PendingQueue:
 
     def append(self, turn: PendingTurn) -> None:
         self.turns.append(turn)
+        self.record.append(turn.text)
+        self.date = turn.day or self.date
 
     def claim(self, batches: list[list[PendingTurn]]) -> list[list[PendingTurn]]:
         """Hold every turn of *batches* for this process, an attempt spent on each."""
@@ -107,10 +144,11 @@ class PendingQueue:
             for turn in batch:
                 turn.claim = claim
                 turn.attempts += 1
+        self.attempts = max((turn.attempts for turn in self.turns), default=0)
         return batches
 
     def remove(self, turns: list[PendingTurn]) -> None:
-        """Forget *turns*: their review has finished."""
+        """Stop waiting for *turns*: their review has finished. The page keeps them."""
         done = {turn.id for turn in turns}
         self.turns = [turn for turn in self.turns if turn.id not in done]
 
@@ -141,134 +179,161 @@ class PendingQueue:
 
 @contextmanager
 def open_queue(key: str, name: str = "") -> Iterator[PendingQueue]:
-    """Conversation *key*'s queue, written back when the block ends without error.
+    """Conversation *key*'s receipt, written back when the block ends without error.
 
-    Taken under the store's lock, and held for the whole block: read, change,
-    write. A *name* given replaces the recorded one, so the queue carries the
-    conversation's latest display name. A file that cannot be read raises
-    `OSError` rather than reading as empty, because writing an empty queue back
-    over it would lose every turn it held.
+    *key* is the conversation's raw key; it is hashed here and nowhere else, so
+    the page never learns it. Taken under the store's lock, and held for the
+    whole block: read, change, write. A *name* given replaces the recorded one,
+    so the receipt carries the conversation's latest display name.
+    """
+    with open_receipt(paths.receipt_stem(key), name) as queue:
+        yield queue
+
+
+@contextmanager
+def open_receipt(stem: str, name: str = "") -> Iterator[PendingQueue]:
+    """The receipt filed as *stem*, written back when the block ends without error.
+
+    The replay opens receipts this way: a page that outlived its conversation
+    has no name a caller could hash, only the one on its file. A page that
+    cannot be read raises `OSError` rather than reading as empty, because
+    writing an empty receipt back over it would lose every turn it held.
     """
     with store.locked():
-        queue = _read_queue(key)
+        queue = _read_receipt(stem)
         if name:
             queue.name = name
         queue.drop_exhausted()
         yield queue
         queue.drop_exhausted()
-        _write_queue(queue)
+        _write_receipt(queue)
 
 
 def list_pending_keys() -> list[str]:
-    """The key of every queue in the store, whichever conversation wrote it.
+    """The receipt stem — the hashed key — of every receipt with turns waiting.
 
-    The store is shared by every project and every process on the machine, so
-    a caller that reads these must not take them for its own: a queue's file
-    records the key it belongs to and the name it was written under.
+    A stem, not a conversation key: the raw key is never stored, so a page that
+    outlived its conversation cannot name it. `open_receipt` opens one; a
+    consolidated receipt is a record and holds nothing to review.
     """
     try:
-        names = sorted(os.listdir(paths.pending_dir()))
+        names = sorted(os.listdir(paths.sessions_dir()))
     except OSError:
         return []
-    keys: list[str] = []
+    stems: list[str] = []
     for name in names:
-        if not name.endswith(".json"):
+        if not name.endswith(".md"):
             continue
-        text = store.read_document_strict(os.path.join(paths.pending_dir(), name))
-        try:
-            payload = json.loads(text) if text is not None else None
-        except ValueError:
-            continue
-        key = payload.get("key") if isinstance(payload, dict) else None
-        if isinstance(key, str) and key and paths.pending_path(key).endswith(name):
-            keys.append(key)
-    return keys
+        text = store.read_document_strict(os.path.join(paths.sessions_dir(), name))
+        receipt = SessionReceipt.from_markdown(text) if text is not None else None
+        if receipt is not None and receipt.is_pending:
+            stems.append(name.removesuffix(".md"))
+    return stems
 
 
-def _read_queue(key: str) -> PendingQueue:
-    path = paths.pending_path(key)
+def _read_receipt(stem: str) -> PendingQueue:
+    path = _receipt_file(stem)
     if not os.path.exists(path):
-        return PendingQueue(key=key)
+        return PendingQueue(key=stem)
     text = store.read_document_strict(path)
-    try:
-        payload = json.loads(text) if text is not None else None
-    except ValueError:
-        payload = None
-    if not isinstance(payload, dict):
+    receipt = SessionReceipt.from_markdown(text) if text is not None else None
+    if receipt is None:
         raise OSError(
             f"{path} could not be read, so its memory review queue was left as it "
             "is. Fix or move that file, and the next turn starts a new queue."
         )
-    raw_turns = payload.get("turns")
     turns = [
-        turn
-        for turn in map(_parse_turn, raw_turns if isinstance(raw_turns, list) else [])
-        if turn is not None
+        _turn_from_section(stem, section, receipt)
+        for section in _waiting_sections(receipt)
     ]
-    name = payload.get("name")
     return PendingQueue(
-        key=key,
-        name=name if isinstance(name, str) else "",
+        key=stem,
+        name=receipt.name,
         turns=turns,
-        owner=_text_or_none(payload.get("owner")),
-        cwd=_text_or_none(payload.get("cwd")) or "",
+        owner=receipt.owner or None,
+        cwd=receipt.cwd,
+        date=receipt.date,
+        attempts=receipt.attempts,
+        record=[section.to_markdown() for section in receipt.turns],
     )
 
 
-def _parse_turn(raw: object) -> PendingTurn | None:
-    """A turn as the file holds it, or `None` (and a log line) when it is not one."""
-    if not isinstance(raw, dict):
-        return None
-    try:
-        messages = ModelMessagesTypeAdapter.validate_python(raw.get("messages"))
-    except ValueError:
-        logger.warning("A waiting memory review turn could not be read; dropped.")
-        return None
-    attempts = raw.get("attempts")
-    claim = raw.get("claim")
-    turn_id = raw.get("id")
+def _waiting_sections(receipt: SessionReceipt) -> list[TurnSection]:
+    """The trailing sections of *receipt* that still wait for a review."""
+    if not receipt.is_pending or receipt.waiting <= 0:
+        return []
+    return receipt.turns[len(receipt.turns) - receipt.waiting :]
+
+
+def turn_id(text: str) -> str:
+    """A section's name, derived from what it says.
+
+    A review reads the page, and settles it by opening the page again, so a turn
+    that cannot be named twice could never be removed or handed back. Two
+    identical sections in one conversation are one turn, which is what a receipt
+    says they were.
+    """
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _turn_from_section(
+    stem: str, section: TurnSection, receipt: SessionReceipt
+) -> PendingTurn:
+    """One waiting turn as the page holds it: the clocks are rebuilt on its day.
+
+    The section keeps the minute of day and the page keeps the day, so a turn
+    reads back as the instant it ran. A turn that crossed midnight reads as the
+    day the receipt belongs to, which is the day its review writes for.
+    """
+    text = section.to_markdown()
     return PendingTurn(
-        messages=list(messages),
-        started_at=_text_or_none(raw.get("started_at")),
-        ended_at=_text_or_none(raw.get("ended_at")),
-        attempts=attempts if isinstance(attempts, int) else 0,
-        claim=_text_or_none(claim),
-        id=turn_id if isinstance(turn_id, str) and turn_id else uuid.uuid4().hex,
+        text=text,
+        started_at=_instant(receipt.date, section.start),
+        ended_at=_instant(receipt.date, section.end),
+        attempts=receipt.attempts,
+        claim=receipt.claim or None,
+        id=turn_id(text),
     )
 
 
-def _write_queue(queue: PendingQueue) -> None:
-    """Replace the file atomically; an empty queue leaves no file behind."""
-    path = paths.pending_path(queue.key)
-    if not queue.turns:
+def _instant(day: str, clock: str) -> str | None:
+    if not day or not clock:
+        return None
+    return f"{day}T{clock}:00"
+
+
+def _write_receipt(queue: PendingQueue) -> None:
+    """Replace the page atomically; a page holding no turn of any kind leaves none."""
+    path = _receipt_file(queue.key)
+    if not queue.record:
         try:
             os.remove(path)
         except FileNotFoundError:
             pass
         return
-    payload = {
-        "key": queue.key,
-        "name": queue.name,
-        "owner": queue.owner,
-        "cwd": queue.cwd,
-        "turns": [_dump_turn(turn) for turn in queue.turns],
-    }
-    store.write_document(path, json.dumps(payload))
+    sections = (
+        section
+        for section in map(TurnSection.from_markdown, queue.record)
+        if section is not None
+    )
+    receipt = SessionReceipt(
+        id=queue.key,
+        session=queue.key,
+        date=queue.date,
+        status=queue.status,
+        waiting=len(queue.turns),
+        attempts=max((turn.attempts for turn in queue.turns), default=queue.attempts),
+        owner=queue.owner or "",
+        claim=next((turn.claim for turn in queue.turns if turn.claim), "") or "",
+        name=queue.name,
+        cwd=queue.cwd,
+        turns=list(sections),
+    )
+    store.write_document(path, receipt.to_markdown())
 
 
-def _dump_turn(turn: PendingTurn) -> dict:
-    return {
-        "id": turn.id,
-        "messages": ModelMessagesTypeAdapter.dump_python(turn.messages, mode="json"),
-        "started_at": turn.started_at,
-        "ended_at": turn.ended_at,
-        "attempts": turn.attempts,
-        "claim": turn.claim,
-    }
-
-
-def _text_or_none(value: object) -> str | None:
-    return value if isinstance(value, str) and value else None
+def _receipt_file(stem: str) -> str:
+    return os.path.join(paths.sessions_dir(), f"{stem}.md")
 
 
 # Per pid, so a forked child names itself and not its parent.

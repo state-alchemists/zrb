@@ -9,11 +9,13 @@ needs no UI beyond the ones already attached.
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
 from zrb.context.shared_context import SharedContext
 from zrb.llm.capabilities.hook.builtin.memory_reviewer import replay_memory_reviews
+from zrb.llm.contracts.memory import store
 from zrb.llm.contracts.shared.feature_config import bound_session_ui
 from zrb.llm.contracts.shared.session_presentation import get_interactive_runner
 from zrb.llm.contracts.util.spoken import shown_text
@@ -209,6 +211,7 @@ class ChatRunning:
         # Nothing here may keep the chat from starting, and nothing raises: a
         # queue that cannot be read is logged and left, and a reviewer that
         # fails returns a failed result, which leaves its turns queued.
+        await asyncio.to_thread(store.prune_receipts)
         await replay_memory_reviews(manager, say_started)
 
     def _attach_ui_factories(

@@ -1,4 +1,4 @@
-"""The memory review queue is a file: it outlives the process that wrote it.
+"""The memory review queue is a session receipt: it outlives the process that wrote it.
 
 A restarted process is a fresh `HookManager` reading the same store, and a killed
 review is a claim naming a process that is no longer running. Both are driven
@@ -6,6 +6,7 @@ through the registration and background dispatch a chat uses.
 """
 
 import os
+import re
 import subprocess
 import sys
 
@@ -19,6 +20,7 @@ from zrb.llm.capabilities.hook.builtin.memory_review_queue import (
 )
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.contracts.memory import paths
+from zrb.llm.contracts.memory.receipt import TurnSection
 
 from .test_memory_review_batch import (  # noqa: F401 (fixtures are collected here)
     _fire,
@@ -34,16 +36,27 @@ from .test_memory_review_retry import _scripted_manager
 _KEY = "default"
 
 
+def _section(text: str) -> str:
+    """One distilled turn, as a receipt section holds it."""
+    return TurnSection(start="09:59", end="10:00", user=text).to_markdown()
+
+
+def _user_line(text: str) -> str:
+    found = re.search(r"^- user: (.*)$", text, re.M)
+    return found.group(1) if found else ""
+
+
 def _queued_texts() -> list[str]:
     with open_queue(_KEY) as queue:
-        return [turn.messages[0].parts[0].content for turn in queue.turns]
+        return [_user_line(turn.text) for turn in queue.turns]
 
 
 def _queue_turn(text: str, attempts: int = 0, claim: str | None = None) -> None:
     with open_queue(_KEY, "the conversation") as queue:
+        queue.attempts = attempts
         queue.append(
             PendingTurn(
-                messages=_turn(text),
+                text=_section(text),
                 started_at="2026-12-25T09:59:00+07:00",
                 ended_at="2026-12-25T10:00:00+07:00",
                 attempts=attempts,
@@ -71,7 +84,8 @@ async def test_turns_waiting_at_a_kill_are_reviewed_by_the_next_process(
     await _fire(restarted, HookEvent.SESSION_END, {"reason": "exit"})
 
     assert reviews.turn_texts == [["one", "two"]]
-    assert not os.path.exists(paths.pending_path(_KEY))
+    with open(paths.receipt_path(_KEY), encoding="utf-8") as f:
+        assert "status: consolidated" in f.read()
 
 
 @pytest.mark.asyncio
@@ -90,7 +104,6 @@ async def test_the_attempt_count_survives_a_restart(reviews, monkeypatch, caplog
 
     assert reviews.turn_texts == [["one", "two"], ["one", "two"]]
     assert caplog.text.count("dropped") == 1
-    assert not os.path.exists(paths.pending_path(_KEY))
 
 
 @pytest.mark.asyncio
@@ -123,7 +136,7 @@ async def test_a_turn_another_running_process_reviews_is_left_to_it(
 
 
 @pytest.mark.asyncio
-async def test_the_queue_records_the_conversation_name(reviews, monkeypatch):
+async def test_the_receipt_records_the_conversation_name(reviews, monkeypatch):
     monkeypatch.setattr(
         "zrb.llm.capabilities.hook.builtin.memory_review_batch."
         "get_current_context_session",
@@ -137,7 +150,9 @@ async def test_the_queue_records_the_conversation_name(reviews, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_queue_write_is_never_a_commit(reviews, monkeypatch):
+async def test_a_receipt_is_committed_and_the_state_directory_is_not(
+    reviews, monkeypatch
+):
     monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", True, raising=False)
     manager = _manager(reviews, 3, monkeypatch)
 
@@ -145,40 +160,43 @@ async def test_a_queue_write_is_never_a_commit(reviews, monkeypatch):
     await _fire(manager, HookEvent.STOP, _stop_payload("two"))
 
     root = paths.memory_dir()
-    assert os.path.exists(paths.pending_path(_KEY))
+    assert os.path.exists(paths.receipt_path(_KEY))
     # The store made no repository of its own, so nothing committed anything.
     assert not os.path.exists(os.path.join(root, ".git"))
     with open(os.path.join(root, ".gitignore"), encoding="utf-8") as f:
-        assert ".state/" in f.read().splitlines()
+        entries = f.read().splitlines()
+    # The machine's bookkeeping stays out of the repository; a receipt stays in.
+    assert ".state/" in entries
+    assert not [entry for entry in entries if "journal" in entry or "sessions" in entry]
 
 
 @pytest.mark.asyncio
-async def test_an_unreadable_queue_is_left_alone_and_the_turn_reviewed_now(
+async def test_an_unreadable_receipt_is_left_alone_and_the_turn_reviewed_now(
     reviews, monkeypatch
 ):
-    path = paths.pending_path(_KEY)
+    path = paths.receipt_path(_KEY)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
-        f.write("{not json")
+        f.write("{not a receipt")
     manager = _manager(reviews, 3, monkeypatch)
 
     await _fire(manager, HookEvent.STOP, _stop_payload("one"))
 
     assert reviews.turn_texts == [["one"]]
     with open(path, encoding="utf-8") as f:
-        assert f.read() == "{not json"
+        assert f.read() == "{not a receipt"
 
 
-def test_a_queue_survives_a_new_interpreter(tmp_path):
+def test_a_receipt_survives_a_new_interpreter(tmp_path):
     """Not a manager restarted in-process: another Python reads what this one wrote."""
     _queue_turn("written here")
     script = (
         "from zrb.llm.capabilities.hook.builtin.memory_review_queue import open_queue\n"
         "with open_queue('default') as q:\n"
-        "    print([t.messages[0].parts[0].content for t in q.turns])\n"
+        "    print([t.text for t in q.turns])\n"
     )
     env = {**os.environ, "ZRB_LLM_MEMORY_DIR": CFG.LLM_MEMORY_DIR}
     result = subprocess.run(
         [sys.executable, "-c", script], env=env, capture_output=True, text=True
     )
-    assert "['written here']" in result.stdout, result.stderr
+    assert "user: written here" in result.stdout, result.stderr

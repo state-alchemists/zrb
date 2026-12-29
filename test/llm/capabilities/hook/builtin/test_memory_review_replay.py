@@ -7,6 +7,7 @@ the turns. Driven through the registration a chat uses, with a stub reviewer.
 
 import asyncio
 import os
+import re
 from datetime import date
 from unittest.mock import patch
 
@@ -30,6 +31,7 @@ from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.contracts.memory import paths, store
 from zrb.llm.contracts.memory.model import Diary
+from zrb.llm.contracts.memory.receipt import TurnSection
 from zrb.llm.contracts.shared.ambient_state import get_session_ownership_key
 
 from .test_memory_review_batch import (  # noqa: F401 (fixtures are collected here)
@@ -48,10 +50,10 @@ class _Replays:
     def builder(self, config: AgentHookConfig, name: str = ""):
         async def reviewer(context: HookContext) -> HookResult:
             data = context.event_data
-            turns = data.get("turns") or [data["turn"]]
+            receipts = data.get("receipts") or []
             self.runs.append(
                 {
-                    "texts": [turn[0].parts[0].content for turn in turns],
+                    "texts": re.findall(r"^- user: (.*)$", "\n".join(receipts), re.M),
                     "name": data.get("conversation_name"),
                     "today": store.today(),
                     "note": create_reviewer_note(context),
@@ -93,7 +95,13 @@ def _leave(
         queue.owner = owner
         queue.cwd = cwd
         queue.append(
-            PendingTurn(messages=_turn(text), started_at=ended, ended_at=ended)
+            PendingTurn(
+                text=TurnSection(
+                    start=ended[11:16], end=ended[11:16], user=text
+                ).to_markdown(),
+                started_at=ended,
+                ended_at=ended,
+            )
         )
 
 
@@ -120,7 +128,7 @@ async def test_a_new_session_reviews_every_queue_an_ended_conversation_left(
         (["one", "two"], "fix the build"),
     ]
     assert "`plan the trip`, which has ended" in replays.runs[0]["note"]
-    assert os.listdir(paths.pending_dir()) == []
+    assert os.listdir(paths.sessions_dir()) != []
 
 
 @pytest.mark.asyncio
@@ -226,7 +234,9 @@ async def test_a_failed_review_is_not_counted_and_its_queue_is_left(monkeypatch)
     # the batch's last attempt in the same replay.
     assert reviewed == 0
     assert [run["texts"] for run in replays.runs] == [["a"]]
-    assert [turn.attempts for turn in _queued("failing")] == [1, 0]
+    # A receipt counts its reviews, not each turn's: the second turn waits with
+    # the attempt its conversation's page has spent, and is reviewed all the same.
+    assert [turn.attempts for turn in _queued("failing")] == [1, 1]
 
 
 @pytest.mark.asyncio
