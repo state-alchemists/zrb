@@ -346,6 +346,21 @@ def test_diary_log_search_and_usage_snapshot_isolate_scopes(scope_store, monkeyp
             "Continue UMG rollout.",
         )
 
+        # Handover-only update omitting `scope` inherits `old.scope` (not global `*`).
+        assert "Remembered" in remember(
+            "2026-12-28",
+            kind="diary",
+            handover="Private other/repo deployment details.",
+        )
+        after_omitted = store.load_diary("2026-12-28")
+        assert after_omitted is not None
+        assert after_omitted.handover == ""
+        assert after_omitted.handover_for_scope("other/repo") == (
+            "other/repo",
+            "Private other/repo deployment details.",
+        )
+        assert after_omitted.handover_for_scope("unrelated/repo") == ("", "")
+
     # `/usage` snapshot counts only inherited facts and diary days for the active scope.
     snapshot = read_snapshot()
     assert snapshot.pinned == 1

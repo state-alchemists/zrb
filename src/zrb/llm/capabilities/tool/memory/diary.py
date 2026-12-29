@@ -372,7 +372,11 @@ def _create_diary_entry(
     handovers = dict(old.handovers) if old else {}
     global_handover = old.handover if old else ""
     if handover is not None:
-        normalized = normalize_scope(scope) if scope is not None else GLOBAL_SCOPE
+        normalized = normalize_scope(
+            scope
+            if scope is not None
+            else (old.scope if old is not None else GLOBAL_SCOPE)
+        )
         if normalized == GLOBAL_SCOPE:
             global_handover = handover
         elif handover.strip():
