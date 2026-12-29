@@ -417,6 +417,25 @@ def test_other_tier_hidden_loop_does_not_block_project_tier_write(
     assert "Remembered p-ok" in res
     assert store.load_fact("p-ok") is not None
 
+    # Writing to an ancestor scope from a child session validates the active
+    # child session's combined project tier (ancestor + child together).
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "org/project/service", raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_CORE_MAX_CHARS", 220, raising=False)
+    assert "Remembered child-pin" in remember(
+        "child-pin",
+        "Child service rule taking most of the cap.",
+        pin=True,
+        scope="org/project/service",
+    )
+    ancestor_overflow = remember(
+        "anc-pin",
+        "Ancestor rule pushing child session past cap.",
+        pin=True,
+        scope="org/project",
+    )
+    assert "Nothing was written" in ancestor_overflow
+    assert store.load_fact("anc-pin") is None
+
 
 @pytest.mark.asyncio
 async def test_scoped_week_and_year_rollups_do_not_leak_across_scopes(

@@ -132,7 +132,9 @@ def _write_fact_locked(
     ) is None
     limit = CFG.LLM_MEMORY_CORE_MAX_CHARS
     active_scope = resolve_active_scope()
-    target_scope = fact.scope if fact.scope != GLOBAL_SCOPE else active_scope
+    target_scope = (
+        active_scope if is_scope_inherited(fact.scope, active_scope) else fact.scope
+    )
     scoped_active = _facts_in_scope(active, target_scope)
     # Enforce the cap on *fact*'s own tier at widest loop age without inspecting
     # rotating CoreView.hidden (so pre-existing hidden loops in the other tier
