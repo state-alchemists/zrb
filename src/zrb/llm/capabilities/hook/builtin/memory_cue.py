@@ -24,6 +24,7 @@ from zrb.llm.capabilities.hook.builtin.registration import register_callable_hoo
 from zrb.llm.capabilities.hook.contracts.interface import HookResult
 from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig, HookConfig
 from zrb.llm.capabilities.hook.contracts.types import HookEvent, HookType
+from zrb.llm.capabilities.hook.turn_evidence import FILE_MUTATING_TOOL_NAMES
 from zrb.llm.capabilities.prompt.memory_context import (
     get_core_claims,
     note_claims_shown,
@@ -37,10 +38,33 @@ if TYPE_CHECKING:
     from zrb.llm.capabilities.hook.manager import HookManager
 
 CUE_NAME = "memory-cue"
+CUE_GUARD_NAME = "memory-cue-guard"
 
 # The tools that read and write the store. Their arguments are stored names, so a
 # cue matched against them hands the writer back the claim it just wrote.
 MEMORY_TOOL_CALLS = ("Remember", "Forget", "SearchMemory")
+
+# Tools that mutate workspace or repository state. Extends the shared
+# `FILE_MUTATING_TOOL_NAMES` set (`Write`, `Edit`, `RM`, `MV`) with shell,
+# worktree, and standard alias names. `LspRenameSymbol` is handled dynamically
+# in `_is_mutating_tool_call` because `dry_run=True` (its default) is read-only.
+MUTATING_TOOLS = FILE_MUTATING_TOOL_NAMES | frozenset(
+    {
+        "Shell",
+        "EnterWorktree",
+        "ExitWorktree",
+        "ReplaceInFile",
+        "WriteFile",
+        "Delete",
+        "DeleteFile",
+        "Bash",
+        "replace_in_file",
+        "write_file",
+        "remove_file",
+        "move_file",
+        "run_shell_command",
+    }
+)
 
 # Two is what a reader acts on beside a tool result; the result is already the
 # turn's own work, and three claims turn it into a search nobody asked for.
@@ -104,6 +128,13 @@ CUE_HEADER = (
     'longer true is retired with `Forget(id, "stale")`:'
 )
 
+CUE_GUARD_HEADER = (
+    "Paused once before executing this mutating tool — an unshown closed-set "
+    "memory rule applies to what you are about to change. Review it and retry "
+    "the tool call if your action still complies (it will not pause again for "
+    "these IDs in this session):"
+)
+
 
 def create_cue_hook_config() -> HookConfig:
     """The tool-time cue hook's `HookConfig`, on every completed tool call."""
@@ -126,11 +157,64 @@ def create_cue_hook_config() -> HookConfig:
     )
 
 
+def create_cue_guard_hook_config() -> HookConfig:
+    """The one-time PreToolUse soft-gate's `HookConfig`, before mutating calls."""
+    return HookConfig(
+        name=CUE_GUARD_NAME,
+        events=[HookEvent.PRE_TOOL_USE],
+        type=HookType.AGENT,
+        config=AgentHookConfig(
+            system_prompt="",
+            tools=[],
+            model=resolve_configured_small_model(),
+            auto_approve=False,
+        ),
+        is_async=False,
+        timeout=None,
+    )
+
+
 def register_cue_hook(manager: "HookManager") -> None:
-    """Register the tool-time cue hook once per manager, while memory is on."""
+    """Register the tool-time cue hook (and PreToolUse guard) while memory is on."""
     if not CFG.LLM_MEMORY_ENABLED:
         return
     register_callable_hook(manager, create_cue_hook_config(), create_cue_hook)
+    if CFG.LLM_MEMORY_TOOL_GUARD_ENABLED:
+        register_callable_hook(
+            manager, create_cue_guard_hook_config(), create_cue_guard_hook
+        )
+
+
+def _is_mutating_tool_call(tool_name: str, tool_input: dict[str, object]) -> bool:
+    """Whether *tool_name* with *tool_input* mutates workspace/repository state."""
+    if tool_name in MEMORY_TOOL_CALLS:
+        return False
+    if tool_name == "LspRenameSymbol":
+        return tool_input.get("dry_run") is False
+    return tool_name in MUTATING_TOOLS
+
+
+def create_cue_guard_hook() -> "HookCallable":
+    """Return the PreToolUse soft-gate: pause once on unshown closed-set cues."""
+
+    async def guard(context: "HookContext") -> "HookResult":
+        if _is_nested(context):
+            return HookResult()
+        tool_name = context.tool_name or ""
+        tool_input = context.tool_input or {}
+        if not _is_mutating_tool_call(tool_name, tool_input):
+            return HookResult()
+        reason = await asyncio.to_thread(cue_guard_reason, tool_input)
+        if not reason:
+            return HookResult()
+        return HookResult(
+            modifications={
+                "permissionDecision": "deny",
+                "permissionDecisionReason": reason,
+            }
+        )
+
+    return guard
 
 
 def create_cue_hook() -> "HookCallable":
@@ -179,6 +263,19 @@ def cue_text(tool_input: dict[str, object]) -> str:
     """
     if not CFG.LLM_MEMORY_ENABLED:
         return ""
+    return _collect_cue_block(tool_input, header=CUE_HEADER, closed_set_only=False)
+
+
+def cue_guard_reason(tool_input: dict[str, object]) -> str:
+    """One-time soft-gate reminder for an unshown `closed_set` cue, or ``""``."""
+    if not CFG.LLM_MEMORY_ENABLED or not CFG.LLM_MEMORY_TOOL_GUARD_ENABLED:
+        return ""
+    return _collect_cue_block(tool_input, header=CUE_GUARD_HEADER, closed_set_only=True)
+
+
+def _collect_cue_block(
+    tool_input: dict[str, object], *, header: str, closed_set_only: bool
+) -> str:
     touched = touched_text(tool_input)
     if not touched:
         return ""
@@ -186,7 +283,7 @@ def cue_text(tool_input: dict[str, object]) -> str:
         shown = shown_claim_ids()
         # Filtered while matching, not after it: ten claims this conversation has
         # already been shown must not spend the window and hide the one behind it.
-        hits = search.cue_hits(touched, skip=shown)
+        hits = search.cue_hits(touched, skip=shown, closed_set_only=closed_set_only)
         if hits:
             # The core is already in front of the reader, and reading it costs a
             # store load and a render: the usual call, which touches no stored name,
@@ -200,7 +297,7 @@ def cue_text(tool_input: dict[str, object]) -> str:
         # next both treat the claim as given — and inside the lock, so a parallel
         # call cannot have read the same list a moment earlier.
         note_claims_shown([hit.id for hit in hits[: len(lines)]])
-    return "\n".join([CUE_HEADER, search.RESULT_CONTRACT, *lines])
+    return "\n".join([header, search.RESULT_CONTRACT, *lines])
 
 
 def touched_text(tool_input: dict[str, object]) -> str:
