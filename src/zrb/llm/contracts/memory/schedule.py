@@ -112,13 +112,35 @@ def _when_token_error(token: str) -> str | None:
         if start is None or end is None or start > end:
             return f"Invalid `when` range {token!r}: start must be <= end ISO dates."
         return None
-    if parse_iso_date(token) is not None or _DATE_GLOB_RE.match(token):
+    if parse_iso_date(token) is not None or _is_valid_date_glob(token):
         return None
     return (
         f"Unsupported `when` matcher {token!r}. Use day names (mon..sun), "
         "weekday, weekend, month-start, month-end, YYYY-MM-DD, "
         "YYYY-MM-DD..YYYY-MM-DD or date globs like '*-12-*'."
     )
+
+
+def _is_valid_date_glob(token: str) -> bool:
+    if not _DATE_GLOB_RE.match(token):
+        return False
+    parts = token.split("-")
+    year = _parse_glob_int(parts[0], date.min.year, date.max.year)
+    month = _parse_glob_int(parts[1], 1, 12)
+    if year == -1 or month == -1:
+        return False
+    if len(parts) < 3:
+        return True
+    max_day = 31 if month is None else calendar.monthrange(year or 2024, month)[1]
+    return _parse_glob_int(parts[2], 1, max_day) != -1
+
+
+def _parse_glob_int(raw: str, low: int, high: int) -> int | None:
+    """Return parsed int if within ``[low, high]``, ``None`` for ``*``, or ``-1``."""
+    if raw == "*":
+        return None
+    value = int(raw)
+    return value if low <= value <= high else -1
 
 
 def _is_token_matching(
@@ -139,7 +161,7 @@ def _is_token_matching(
         start = parse_iso_date(start_s)
         end = parse_iso_date(end_s)
         return start is not None and end is not None and start <= today <= end
-    if token == iso:
+    if token in (iso, ym):
         return True
     return "*" in token and (
         fnmatch.fnmatchcase(iso, token) or fnmatch.fnmatchcase(ym, token)
