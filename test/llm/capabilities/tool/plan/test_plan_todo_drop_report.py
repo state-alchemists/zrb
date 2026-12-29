@@ -171,3 +171,17 @@ class TestDroppedTasksAreReported:
         )
 
         assert "[SYSTEM SUGGESTION]" not in result
+
+    @pytest.mark.asyncio
+    async def test_a_written_numeric_id_is_not_taken_for_an_auto_one(self):
+        await write_todos(
+            [{"id": "1", "content": "A"}, {"id": "2", "content": "B"}],
+            session="numeric",
+        )
+
+        # Task 1 keeps its number and takes new words; task 2 is gone. The
+        # number is the caller's, so it settles the match by itself.
+        result = await write_todos([{"id": "1", "content": "B"}], session="numeric")
+
+        assert "[2] B (pending)" in result
+        assert "A (pending)" not in result

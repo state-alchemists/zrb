@@ -376,9 +376,23 @@ def _is_reword(
     # survivor carrying it may be a later task shifted up: only an entry whose
     # words are nobody's is a reword. Any other id is the writer's own and
     # survives the write, which settles the match on its own.
-    if todo["id"].isdigit():
+    if _is_auto_id(todo):
         return owner is None
     return True
+
+
+def _is_auto_id(todo: TodoEntry) -> bool:
+    """Whether the store numbered this task itself.
+
+    A written id is the caller's own, so it survives a write and settles a match
+    on its own; a store number is positional, and a renumber recycles it. The
+    entry records which it is from the write that made it. A file written before
+    that record existed falls back to the digits the store issues.
+    """
+    recorded = todo.get("auto_id")
+    if recorded is not None:
+        return bool(recorded)
+    return todo["id"].isdigit()
 
 
 def _take_matching(
