@@ -66,7 +66,9 @@ def render_memory_block(record: bool = True) -> str | None:
     core_cap = CFG.LLM_MEMORY_CORE_MAX_CHARS
     today_day = store.today()
     active_scope = resolve_active_scope()
-    today_entry = store.load_diary(today_day, include_retired=False)
+    today_entry = _visible_diary(
+        store.load_diary(today_day, include_retired=False), active_scope
+    )
     view = render.render_scoped_core_view(
         facts,
         core_cap,
@@ -155,12 +157,15 @@ def reset_shown_after_compaction(block_carried: bool = True) -> None:
     except OSError:
         return
     today_day = store.today()
-    today_entry = store.load_diary(today_day, include_retired=False)
+    active_scope = resolve_active_scope()
+    today_entry = _visible_diary(
+        store.load_diary(today_day, include_retired=False), active_scope
+    )
     core = render.render_scoped_core_view(
         facts,
         CFG.LLM_MEMORY_CORE_MAX_CHARS,
         today_day,
-        active_scope=resolve_active_scope(),
+        active_scope=active_scope,
         global_offset=_rotation_offset(),
     ).text
     _record_block_baseline(
@@ -221,21 +226,19 @@ def note_claims_shown(claim_ids: "list[str]") -> None:
         _write_state(known, shown + added, diary)
 
 
+def _visible_diary(entry, active_scope: str):
+    if entry is None or not is_scope_inherited(entry.scope, active_scope):
+        return None
+    return entry
+
+
 def _render_recent(today_day: str, today_entry, active_scope: str) -> str:
     handover_diary, handover_scope, handover_text = store.latest_scoped_handover(
         today_day, active_scope
     )
-    visible_today = (
-        today_entry
-        if today_entry is not None
-        and is_scope_inherited(today_entry.scope, active_scope)
-        else None
-    )
-    previous = store.latest_diary_before(today_day)
-    visible_previous = (
-        previous
-        if previous is not None and is_scope_inherited(previous.scope, active_scope)
-        else None
+    visible_today = _visible_diary(today_entry, active_scope)
+    visible_previous = _visible_diary(
+        store.latest_diary_before(today_day), active_scope
     )
     return render.cut_lines(
         render.render_recent(

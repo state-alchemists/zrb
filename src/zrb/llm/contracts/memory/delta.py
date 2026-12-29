@@ -57,7 +57,9 @@ def plan_delta(
         for fact_id in tombstones
     }
     lines: list[str] = []
-    today_line, next_diary_key = _get_diary_delta(today_entry, known_diary)
+    today_line, next_diary_key = _get_diary_delta(
+        today_entry, known_diary, active_scope
+    )
     if today_line:
         lines.append(today_line)
     lines.extend(tombstone_lines.values())
@@ -75,9 +77,15 @@ def compose_delta(facts: Sequence[Fact], known: Sequence[str] | None) -> str:
 
 
 def _get_diary_delta(
-    today_entry: Diary | None, known_diary: str | None
+    today_entry: Diary | None,
+    known_diary: str | None,
+    active_scope: str = GLOBAL_SCOPE,
 ) -> tuple[str, str]:
-    if today_entry is not None and today_entry.is_active:
+    if (
+        today_entry is not None
+        and today_entry.is_active
+        and is_scope_inherited(today_entry.scope, active_scope)
+    ):
         key = diary_key(today_entry)
         if key != (known_diary or "") and is_injectable_memory_text(today_entry.claim):
             return (

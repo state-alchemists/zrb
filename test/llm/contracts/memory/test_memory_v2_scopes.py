@@ -306,10 +306,24 @@ def test_diary_log_search_and_usage_snapshot_isolate_scopes(scope_store, monkeyp
         "production database password", scope="retired", purpose="check retired"
     )
 
-    # `/usage` snapshot counts only inherited facts for the active scope.
+    # Establish a bsim/umg baseline, then write today's diary under other/repo:
+    # render_memory_delta() must not disclose the unrelated diary claim.
+    with store.as_of("2026-12-28"):
+        render_memory_block()
+        assert "Remembered" in remember(
+            "2026-12-28",
+            "Production database password rotated for other/repo.",
+            kind="diary",
+            body="Private rotation details for other/repo.",
+            scope="other/repo",
+        )
+        assert render_memory_delta() is None
+
+    # `/usage` snapshot counts only inherited facts and diary days for the active scope.
     snapshot = read_snapshot()
     assert snapshot.pinned == 1
     assert snapshot.active == 1
+    assert snapshot.diary_days == 0
     expected_view = render.render_scoped_core_view(
         store.load_facts(),
         CFG.LLM_MEMORY_CORE_MAX_CHARS,
