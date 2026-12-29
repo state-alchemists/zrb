@@ -199,10 +199,10 @@ def test_delta_tombstone_and_write_core_and_two_tier_cap(
     )
     assert "remote-pin" not in store.read_document(paths.core_path())
 
-    # Moving a shown fact to an unrelated scope emits a delta tombstone.
+    # Moving a shown fact to an unrelated scope emits a non-sensitive delta tombstone (no claim text).
     moved = Fact(
         id="p-1",
-        claim="Project invariant one for bsim/umg.",
+        claim="Sensitive project secret for other repo.",
         scope="other/repo",
         pin=True,
         updated="2026-12-28T10:00:00",
@@ -215,6 +215,7 @@ def test_delta_tombstone_and_write_core_and_two_tier_cap(
     )
     assert "p-1" in plan.forgotten
     assert "outside scope bsim/umg" in plan.text
+    assert "Sensitive project secret" not in plan.text
 
     # Re-reading frontmatter cache preserves scope across cache reloads.
     other = tmp_path / "other"

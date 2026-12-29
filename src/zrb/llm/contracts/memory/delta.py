@@ -157,10 +157,7 @@ def _format_tombstone(
         if not is_injectable_memory_text(fact.claim):
             return f"- Forget {fact.id}: it is no longer remembered."
         if fact.is_active and not is_scope_inherited(fact.scope, active_scope):
-            return (
-                f"- Forget this claim: {normalize_one_line(fact.claim)} "
-                f"[{fact.id}] (outside scope {active_scope})"
-            )
+            return f"- Forget {fact.id}: it is outside scope {active_scope}."
         reason = f" ({fact.reason})" if fact.reason else ""
         return (
             f"- Forget this claim: {normalize_one_line(fact.claim)} [{fact.id}]{reason}"

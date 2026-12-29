@@ -72,7 +72,7 @@ Each kind has one cadence, and that is why the count stays at five:
 | `diary/` | *what the day was*, in the first person | once a day, revised as it goes | merged, never truncated |
 | `week/` | *what the week was*, in one sentence | once a week, from that week's days | never |
 | `facts/` | what is true, undated | occasionally | replaced by subject |
-| `core.md` | what must never be forgotten | generated on a pin or loop change | regenerated |
+| `core.md` | global (`*`) pinned claims and loops (human dashboard; project-scoped tiers are rendered dynamically per session so switching projects never leaks claims via `core.md`) | generated on a pin or loop change | regenerated |
 
 Events → days → weeks → beliefs → essentials: minutes, hours, a week, indefinite, always.
 
