@@ -29,11 +29,13 @@ from zrb.llm.contracts.memory.model import (
     Diary,
     Fact,
     WeekNote,
+    YearNote,
     date_error,
     format_stamp,
     id_error,
     week_error,
     week_span,
+    year_error,
 )
 from zrb.llm.contracts.memory.receipt import SessionReceipt
 from zrb.util.contextvar_scope import scoped
@@ -149,10 +151,18 @@ def write_document(path: str, content: str) -> None:
 
 
 @contextmanager
-def locked() -> Iterator[None]:
-    """Hold the store's write lock. Taken *before* the read, always."""
+def locked(*, migrate: bool = True) -> Iterator[None]:
+    """Hold the store's write lock. Taken *before* the read, always.
+
+    When a pending ``memory-v1 -> memory-v2`` migration has not completed yet
+    (for example because an earlier read timed out waiting for the lock), the
+    migration runs under this lock before yielding so no normal v2 write can
+    shadow an unmigrated v1 entry.
+    """
     paths.ensure_store()
     with hold_file_lock(paths.lock_path(), timeout=CFG.LLM_MEMORY_LOCK_TIMEOUT):
+        if migrate and paths.should_convert_v2():
+            paths.convert_v2_locked()
         yield
 
 
@@ -583,6 +593,50 @@ def latest_week_note(today_day: str | None = None) -> WeekNote | None:
         if (current - ended).days > _WEEK_NOTE_MAX_AGE_DAYS:
             return None
         return note
+    return None
+
+
+def load_year(year: str) -> YearNote | None:
+    try:
+        note = YearNote.from_markdown(read_document(paths.year_path(year)))
+    except ValueError:
+        return None
+    if note is None or note.id != year:
+        return None
+    return note
+
+
+def save_year(note: YearNote) -> None:
+    write_document(paths.year_path(note.id), note.to_markdown())
+
+
+def load_years() -> dict[str, YearNote]:
+    """Every active year note, keyed by ``YYYY``, newest first."""
+    notes: dict[str, YearNote] = {}
+    try:
+        names = sorted(os.listdir(paths.year_dir()), reverse=True)
+    except OSError:
+        return notes
+    for name in names:
+        if not name.endswith(".md") or name.startswith("."):
+            continue
+        note = YearNote.from_markdown(
+            read_document(os.path.join(paths.year_dir(), name))
+        )
+        if note is None or not note.is_active:
+            continue
+        if name.removesuffix(".md") != note.id or year_error(note.id) is not None:
+            continue
+        notes[note.id] = note
+    return notes
+
+
+def latest_year_note(today_day: str | None = None) -> YearNote | None:
+    """The newest finished calendar year note, or ``None``."""
+    current_year = (today_day or today())[:4]
+    for year_id, note in load_years().items():
+        if year_id < current_year:
+            return note
     return None
 
 

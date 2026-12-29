@@ -6,11 +6,16 @@ import subprocess
 from zrb.config.config import CFG
 from zrb.llm.contracts.memory import paths
 from zrb.llm.contracts.memory.paths import (
+    ARCHIVE_DIR,
+    DAYS_DIR,
     DIARY_DIR,
     FACTS_DIR,
     GITIGNORE_FILE,
+    JOURNAL_DIR,
     LOG_DIR,
     WEEK_DIR,
+    WEEKS_DIR,
+    YEARS_DIR,
 )
 
 # How long a git call may take before the commit is abandoned. A commit is an
@@ -29,6 +34,10 @@ _MANAGED_PATHS = (
     DIARY_DIR,
     WEEK_DIR,
     LOG_DIR,
+    os.path.join(JOURNAL_DIR, DAYS_DIR),
+    os.path.join(JOURNAL_DIR, WEEKS_DIR),
+    os.path.join(JOURNAL_DIR, YEARS_DIR),
+    os.path.join(JOURNAL_DIR, ARCHIVE_DIR),
     GITIGNORE_FILE,
 )
 

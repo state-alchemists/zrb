@@ -39,11 +39,12 @@ from zrb.llm.capabilities.hook.hook_setting import (
     resolve_hook_thinking,
 )
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
-from zrb.llm.contracts.memory import render, store
+from zrb.llm.contracts.memory import paths, render, store
 from zrb.llm.contracts.memory.model import (
     MAX_CLAIM_CHARS,
     Diary,
     WeekNote,
+    YearNote,
     injection_reason,
     iso_week,
     week_span,
@@ -140,16 +141,21 @@ def register_week_note_hook(manager: "HookManager") -> None:
 
 
 def create_week_note_hook() -> "HookCallable":
-    """Return the hook: close a finished week in one sentence, once."""
+    """Return the hook: close a finished week or year in one sentence, lazily."""
 
     async def week_note(_context: "HookContext") -> "HookResult":
         request = await asyncio.to_thread(week_note_request)
-        if request is None:
-            return HookResult()
-        week, material = request
-        claim = await _ask_model(material)
-        if claim:
-            await asyncio.to_thread(_save_note, week, claim)
+        if request is not None:
+            week, material = request
+            claim = await _ask_model(material)
+            if claim:
+                await asyncio.to_thread(_save_note, week, claim)
+        year_req = await asyncio.to_thread(year_note_request)
+        if year_req is not None:
+            year, material = year_req
+            claim = await _ask_model(material)
+            if claim:
+                await asyncio.to_thread(_save_year_note, year, claim)
         return HookResult()
 
     return week_note
@@ -214,6 +220,62 @@ def previous_week(week: str) -> str:
     return iso_week((date.fromisoformat(monday) - timedelta(days=7)).isoformat())
 
 
+def year_note_request(today_day: str | None = None) -> tuple[str, str] | None:
+    """``(year, material)`` when the previous finished calendar year owes a note."""
+    if not (CFG.LLM_MEMORY_ENABLED and CFG.LLM_MEMORY_REVIEWER_ENABLED):
+        return None
+    if paths.is_v1_layout():
+        return None
+    year = str(date.fromisoformat(today_day or store.today()).year - 1)
+    if store.load_year(year) is not None:
+        return None
+    material = year_material(year)
+    return (year, material) if material else None
+
+
+def year_material(year: str) -> str:
+    """The week claims (plus any uncovered day claims) belonging to *year*."""
+    lines = _year_child_lines(year)
+    if not lines:
+        return ""
+    header = f"Year {year}, {len(lines)} child summary(s) written."
+    return "\n".join([header, QUOTED_DATA_CONTRACT, "", *lines])
+
+
+def _year_child_lines(year: str) -> list[str]:
+    entries: list[tuple[str, str]] = []
+    covered_days: set[str] = set()
+    for week_id, note in sorted(store.load_weeks().items()):
+        if not week_id.startswith(f"{year}-W") or not note.claim.strip():
+            continue
+        start, end = week_span(week_id)
+        entries.append((start, _period_line(week_id, note.claim)))
+        covered_days.update(_days_in_span(start, end))
+    for day_id, diary in sorted(store.load_diaries().items()):
+        if not day_id.startswith(f"{year}-") or not diary.claim.strip():
+            continue
+        if day_id in covered_days:
+            continue
+        entries.append((day_id, _period_line(day_id, diary.claim)))
+    entries.sort(key=lambda item: item[0])
+    return [line for _, line in entries]
+
+
+def _days_in_span(start: str, end: str) -> list[str]:
+    first = date.fromisoformat(start)
+    last = date.fromisoformat(end)
+    return [
+        (first + timedelta(days=i)).isoformat() for i in range((last - first).days + 1)
+    ]
+
+
+def _period_line(period_id: str, raw_claim: str) -> str:
+    claim = render.normalize_one_line(raw_claim)
+    if not render.is_injectable_memory_text(claim):
+        claim = WITHHELD_CLAIM_TEXT
+    return f"- {period_id}: {claim}"
+
+
 def claim_from(text: str) -> str:
     """The sentence in *text*, or ``""`` when there is none the store can hold.
 
@@ -273,18 +335,6 @@ def _create_week_agent():
 
 
 def _save_note(week: str, claim: str) -> None:
-    """Write the note under the store's lock, and commit it like any other write.
-
-    The question that triggered this call — "is the week still owed?" — was asked
-    outside the lock, and a model call sits between the two. Two sessions can pass
-    that check on the same week and both come back with a sentence; without the
-    second question below, the later writer replaces the earlier note and the week
-    says something nobody chose twice. The lock asks it again, so the first note
-    stands and the second is dropped.
-
-    The duplicate model call is the price of not holding the store's lock across a
-    network wait, which would stall every log line and every reviewer write.
-    """
     try:
         with store.locked():
             if store.load_week(week) is not None:
@@ -295,6 +345,19 @@ def _save_note(week: str, claim: str) -> None:
             store.git_commit(f"week: {week}")
     except OSError as error:
         CFG.LOGGER.debug(f"memory-week: {week} was not written: {error}")
+
+
+def _save_year_note(year: str, claim: str) -> None:
+    try:
+        with store.locked():
+            if store.load_year(year) is not None:
+                return
+            store.save_year(
+                YearNote(id=year, claim=claim, source="year", updated=store.now())
+            )
+            store.git_commit(f"year: {year}")
+    except OSError as error:
+        CFG.LOGGER.debug(f"memory-week: year {year} was not written: {error}")
 
 
 def _list_written_days(start: str, end: str) -> list[tuple[str, Diary]]:

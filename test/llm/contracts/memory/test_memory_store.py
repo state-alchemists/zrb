@@ -411,7 +411,7 @@ def test_a_week_note_reaches_the_audit_trail(store_dir, monkeypatch):
     )
     store.git_commit("week: 2026-W45")
     tracked = _run_git(store_dir, "ls-files").stdout
-    assert "week/2026-W45.md" in tracked
+    assert "journal/weeks/2026-W45.md" in tracked
 
 
 @needs_git

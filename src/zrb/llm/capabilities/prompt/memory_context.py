@@ -72,7 +72,8 @@ def render_memory_block(record: bool = True) -> str | None:
     # prefix: what it leaves out is named in the note instead of vanishing.
     view = render.render_core_view(facts, core_cap, today_day, _rotation_offset())
     core = view.text
-    recent = _render_recent(today_day, today_entry)
+    v1_layout = paths.is_v1_layout()
+    recent = _render_recent(today_day, today_entry, v1_layout=v1_layout)
     if record:
         _record_block_baseline(facts, core, today_day, today_entry)
         # Advance only on a block this conversation keeps. A copy rendered for a
@@ -89,6 +90,7 @@ def render_memory_block(record: bool = True) -> str | None:
         store_root,
         render.block_budget(view),
         render.render_window_note(view),
+        v1_layout=v1_layout,
     )
 
 
@@ -201,7 +203,7 @@ def note_claims_shown(claim_ids: "list[str]") -> None:
         _write_state(known, shown + added, diary)
 
 
-def _render_recent(today_day: str, today_entry) -> str:
+def _render_recent(today_day: str, today_entry, *, v1_layout: bool = False) -> str:
     return render.cut_lines(
         render.render_recent(
             store.latest_handover(today_day),
@@ -209,6 +211,8 @@ def _render_recent(today_day: str, today_entry) -> str:
             store.recent_log_lines(CFG.LLM_MEMORY_RECENT_LOG_LINES),
             previous_entry=store.latest_diary_before(today_day),
             week_note=store.latest_week_note(today_day),
+            year_note=store.latest_year_note(today_day),
+            v1_layout=v1_layout,
         ),
         CFG.LLM_MEMORY_RECENT_MAX_CHARS,
     )
