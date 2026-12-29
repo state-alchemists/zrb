@@ -55,8 +55,9 @@ ${LLM_MEMORY_DIR}                 default: ${LLM_NOTES_DIR}/memory-v1 — ~/.zrb
 ├── log/
 │   └── 2026-11-03.md             append-only, one file per day
 ├── .lock                         serialises write transactions (gitignored)
+├── journal/
+│   └── sessions/<hash16>.md      a session receipt: one section per turn (committed)
 ├── .state/                       this machine's bookkeeping (gitignored)
-│   └── pending/<key>.json        turns waiting for the reviewer, per conversation
 └── .git/                         one commit per write
 ```
 
@@ -67,6 +68,7 @@ Each kind has one cadence, and that is why the count stays at five:
 | File | Answers | Written | Rewritten? |
 |---|---|---|---|
 | `log/` | *what happened*, with clock times | many appends a day, one file per day | never |
+| `journal/sessions/` | *the shape of one conversation*, distilled per turn (day, span, last ask, last reply, tools run — no tool args or results) | once per completed turn, status updated on review | appended per turn, consolidated when reviewed, pruned after retention |
 | `diary/` | *what the day was*, in the first person | once a day, revised as it goes | merged, never truncated |
 | `week/` | *what the week was*, in one sentence | once a week, from that week's days | never |
 | `facts/` | what is true, undated | occasionally | replaced by subject |
@@ -80,6 +82,7 @@ Events → days → weeks → beliefs → essentials: minutes, hours, a week, in
 | `diary/*.md` | recent block, search, human | `remember` / `forget` |
 | `week/*.md` | recent block, human | the `memory-week` hook, human |
 | `log/*.md` | recent block, search, human | the log hooks (append), human |
+| `journal/sessions/*.md` | reviewer, human | review queue (`memory_review_queue.py`) |
 | `core.md` | injection, human dashboard | renderer only |
 | Persona (`{LLM_PROMPT_DIR}/persona.md`) | system prompt, slot 1 | **human only** — outside this tree |
 
@@ -115,13 +118,14 @@ refused. Related: [[deploy-pipeline]]
 |---|---|---|---|
 | `id` | yes | kebab-case, ≤ 64 chars | The subject. Same subject ⇒ same file. This *is* deduplication. |
 | `claim` | yes | one sentence, ≤ 160 chars | The canonical sentence: rendered in the core, matched by search, compared on revision. A one-line claim over the limit is stored cut (`cut_claim`: at the last sentence end past 80 characters, else at a word with `…`) and the result quotes what was kept; a wrapped claim is refused. |
-| `kind` | yes | `fact` \| `loop` \| `diary` | `loop` renders in its own section and closes with `forget`; `diary` has its own shape (§3.3) and its own directory. |
+| `kind` | yes | `fact` \| `loop` \| `learning` \| `diary` | `loop` renders in its own section and closes with `forget`; `learning` is a fact earned by meeting the same pattern again, and renders only when pinned; `diary` has its own shape (§3.3) and its own directory. |
 | `status` | yes | `active` \| `retired` | Only `active` renders and, by default, only `active` is searched. |
 | `pin` | no | `true` \| `false` | `true` ⇒ the claim is rendered into `core.md`. Ignored for `loop`; **refused** for `diary`. |
 | `tags` | no | comma list | Free vocabulary, searchable, zero code. This is where `person`, `lesson`, `identity-proposal` live. |
 | `cues` | no | comma list | The exact names the claim is about — a directory, a service, a task id. Searchable on their own, and rendered after the claim on the same line when `closed_set` is `true`, so a shortened sentence does not lose them; a claim that counts its members ("six directories") must list every one **and** pass `closed_set`, or the write is refused — a count whose names the block does not show is a count nobody can act on. **Refused** for `diary`. |
 | `closed_set` | no | `true` \| `false` | `true` ⇒ `cues` is exhaustive: a name outside the list is excluded, not merely unlisted, and the block says so on the line. Required for a claim that counts its members — a count is a closed set by definition, and the block cannot show a set it was not told is one. |
 | `applies_when` | no | prose | When the claim stops being true; a claim about a state names the event that ends it. Prose, never evaluated — see §10. |
+| `evidence` | learning only | one line, ≤ 400 chars | The encounters that earned the learning — session ids, or the occasions the pattern was met. A learning is an induction, so "seen a few times" is a claim nobody can check and three ids are one a later session can open. **Refused** for any other kind, and the account of what those encounters were belongs in the body. |
 | `source` | no | `session <date>` \| `user` \| `observed` \| `migrated` | Where it came from. The basis for "you told me" vs "I inferred". |
 | `updated` | yes | ISO datetime | Ordering and the session-delta comparison. |
 | `reason` | retired only | `wrong` \| `stale` \| `done` | Why it was retired. |
@@ -228,7 +232,7 @@ Rules:
 
 - Pinned facts render **alphabetically by id** — a stable block is a cacheable block, and it does not churn when an unrelated fact is revised.
 - Open loops render **newest first** — recency is what makes an open thread feel open.
-- **Diary entries never render here.** The renderer selects `kind: fact` and `kind: loop` only.
+- **Diary entries never render here.** The renderer selects `kind: fact`, a pinned `kind: learning`, and `kind: loop` only.
 - An empty section is omitted entirely. An empty core is an empty file, not an error.
 - The comment line is stripped before injection and excluded from the cap.
 
@@ -394,7 +398,6 @@ Tokenisation splits on Unicode word boundaries and decomposes `camelCase`, `snak
 | `facts` (default) | active facts and loops: `id`, `claim`, `tags`, body |
 | `diary` | diary entries: `id`, `claim`, body |
 | `log` | every log line, across all day files |
-| `sessions` | `~/.zrb/llm-history/*.json` transcripts (a tool because that directory is outside the sandbox's readable roots) |
 | `retired` | retired facts and diary entries only — "what did I believe, and why did I stop" |
 | `all` | `facts` + `diary` + `log` |
 
@@ -629,7 +632,7 @@ This is where ~90% of writes come from. The foreground model writes memory only 
 | Inputs | The batch's transcripts, one per turn, the current core, today's diary entry, the last 20 log lines, the persona |
 | Effect | Optionally remembers, forgets, writes today's diary, or revises its handover |
 
-Turns are read in batches because a run's prompt, tool rounds and reasoning are a fixed cost and its normal answer is "nothing". A completed turn waits in its conversation's queue file, `.state/pending/<key>.json` (`memory_review_batch.py`, `memory_review_queue.py`), until the batch is full; it also leaves the wait when the date changes between two waiting turns, at a compaction (`PostCompact`), a quiet spell (`Idle`), the quit (`SessionEnd`, within `HOOKS_EXIT_TIMEOUT`) and the start of the next interactive session, which replays every queue an ended conversation left before its first memory block (`replay_memory_reviews`). Every review reads its batch's day as today (`store.as_of`), so a retirement, a loop's age and a log line written by a replay carry the day the turns ran, not the day it ran. The reviewer's prompt reads several turns under `### Turn i of n` headings, and its note dates the batch by its whole span. A sub-agent's events carry `nested_run` and neither join nor flush the batch. See [Batching the reviewer](../llm/hooks.md#batching-the-reviewer).
+Turns are read in batches because a run's prompt, tool rounds and reasoning are a fixed cost and its normal answer is "nothing". A completed turn waits in its conversation's receipt, `journal/sessions/<hash16>.md` (`memory_review_batch.py`, `memory_review_queue.py`, `receipt.py`): a gitignored, owner-only Markdown page holding a `## YYYY-MM-DD HH:MM–HH:MM` section per turn — each section carries its own day and its own review status, because a batch is one turn's claim and not its neighbour's — distilled to the last ask, the last reply (with common secret shapes redacted on write) and the tools that ran — no tool arguments and no tool results — and written back as `status: consolidated` once every turn on it has been reviewed, so it survives the process as the session's record until `LLM_MEMORY_RECEIPT_RETENTION_DAYS` (3, `0` keeps every receipt) prunes it without baking ephemeral conversation text into git history. A receipt whose page holds a turn still waiting is never pruned. A turn also leaves the wait when the date changes between two waiting turns, at a compaction (`PostCompact`), a quiet spell (`Idle`), the quit (`SessionEnd`, within `HOOKS_EXIT_TIMEOUT`) and the start of the next interactive session, which replays every queue an ended conversation left before its first memory block (`replay_memory_reviews`). Every review reads its batch's day as today (`store.as_of`), so a retirement, a loop's age and a log line written by a replay carry the day the turns ran, not the day it ran. The reviewer's prompt reads its batch as receipts, each under a `### Receipt i of n` heading, and its note dates the batch by its whole span. A sub-agent's events carry `nested_run` and neither join nor flush the batch. See [Batching the reviewer](../llm/hooks.md#batching-the-reviewer).
 
 The log line is not the reviewer's. A completed turn's event line is written by `memory-event-log`, a hook with no model behind it, registered whenever memory is on: a turn is worth a line whether or not it is worth re-reading, and `LLM_MEMORY_REVIEWER_ENABLED=off` must stop the per-turn model call without stopping the day's record.
 
@@ -766,6 +769,7 @@ Two lines the Journal section had are absent rather than zeroed. A search's **ou
 | `LLM_MEMORY_RECENT_LOG_LINES` | `4` | Log lines in the recent block |
 | `LLM_MEMORY_RECENT_MAX_CHARS` | `1600` | The recent block cap |
 | `LLM_MEMORY_LOG_RETENTION_DAYS` | `0` | `0` keeps every day file; `180` prunes logs only — never facts or diaries |
+| `LLM_MEMORY_RECEIPT_RETENTION_DAYS` | `3` | `0` keeps every session receipt; a positive value deletes only a `status: consolidated` receipt older than that, never one whose turn still waits |
 | `LLM_MEMORY_DIARY_MAX_CHARS` | `40000` | Diary body cap; a page, not a transcript |
 | `LLM_MEMORY_DIARY_COMPACT_AT` | `24000` | Where the page is compacted instead of grown: an append is refused past it, and a rewrite must land below it from either side |
 | `LLM_MEMORY_HANDOVER_MAX_CHARS` | `700` | The handover field cap |

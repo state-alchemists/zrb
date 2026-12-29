@@ -30,10 +30,11 @@ FACTS_DIR = "facts"
 DIARY_DIR = "diary"
 WEEK_DIR = "week"
 LOG_DIR = "log"
+JOURNAL_DIR = "journal"
+SESSIONS_DIR = "sessions"
 LOCK_FILE = ".lock"
 GITIGNORE_FILE = ".gitignore"
 STATE_DIR = ".state"
-PENDING_DIR = "pending"
 NOTES_VERSION_FILE = ".version"
 
 # What a converted notes directory says. A marker is evidence that somebody has
@@ -41,10 +42,15 @@ NOTES_VERSION_FILE = ".version"
 # value this build does not know is left alone rather than converted again.
 NOTES_VERSION = "1"
 
-# What git must never track: the lock is a descriptor, and the state directory is
-# this machine's bookkeeping rather than a claim about the world. Entries are
-# appended to any `.gitignore` already there, never written over it.
-_GITIGNORE_ENTRIES = (LOCK_FILE, f"{STATE_DIR}/")
+# What git must never track: the lock is a descriptor, the state directory is
+# this machine's bookkeeping, and session receipts are short-lived conversation
+# logs pruned by retention rather than permanent history. Entries are appended
+# to any `.gitignore` already there, never written over it.
+_GITIGNORE_ENTRIES = (
+    LOCK_FILE,
+    f"{STATE_DIR}/",
+    f"{JOURNAL_DIR}/{SESSIONS_DIR}/",
+)
 
 
 def memory_dir() -> str:
@@ -169,14 +175,32 @@ def state_path(key: str) -> str:
     return os.path.join(memory_dir(), STATE_DIR, f"{_hash_key(key)}.json")
 
 
-def pending_dir() -> str:
-    """Where the turns waiting for a memory review are kept, one file per conversation."""
-    return os.path.join(memory_dir(), STATE_DIR, PENDING_DIR)
+def journal_dir() -> str:
+    """What a session wrote, kept with the notes rather than with the machine.
+
+    Committed, unlike `.state/`: a receipt is a claim about a conversation, and
+    the store's history is where claims live.
+    """
+    return os.path.join(memory_dir(), JOURNAL_DIR)
 
 
-def pending_path(key: str) -> str:
-    """The queue of conversation *key*. Hashed, like `state_path`."""
-    return os.path.join(pending_dir(), f"{_hash_key(key)}.json")
+def sessions_dir() -> str:
+    """Where the session receipts are kept, one page per conversation."""
+    return os.path.join(journal_dir(), SESSIONS_DIR)
+
+
+def receipt_stem(key: str) -> str:
+    """The receipt of conversation *key*, by its file name: the hashed key.
+
+    The raw key never reaches the store, so this stem is the only name a receipt
+    has: a page that outlived the conversation is readable without knowing it.
+    """
+    return _hash_key(key)
+
+
+def receipt_path(key: str) -> str:
+    """``journal/sessions/<hash16>.md`` — the queue of conversation *key*."""
+    return os.path.join(sessions_dir(), f"{receipt_stem(key)}.md")
 
 
 def _hash_key(key: str) -> str:
@@ -195,7 +219,7 @@ def ensure_store() -> str:
     empty, not broken.
     """
     root = memory_dir()
-    for path in (root, facts_dir(), diary_dir(), week_dir(), log_dir()):
+    for path in (root, facts_dir(), diary_dir(), week_dir(), log_dir(), sessions_dir()):
         makedirs_owner_only(path)
     _write_gitignore(root)
     tighten_once(root)

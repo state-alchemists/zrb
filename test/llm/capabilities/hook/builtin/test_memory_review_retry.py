@@ -146,7 +146,12 @@ async def test_a_cancelled_review_waits_in_front_of_the_turns_that_came_after(
 
     async def review(context: HookContext) -> HookResult:
         data = context.event_data
-        texts = [message.parts[0].content for message in data["turn"]]
+        receipts = "\n".join(data.get("receipts") or [])
+        texts = [
+            line[len("- user: ") :]
+            for line in receipts.splitlines()
+            if line.startswith("- user: ")
+        ]
         runs.append(texts)
         if len(runs) == 1:
             reviewing.set()

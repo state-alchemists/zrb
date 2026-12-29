@@ -308,6 +308,7 @@ The persistent store behind Remember, Forget and SearchMemory, its recall and it
 - `llm/contracts/memory/migrate_text.py`
 - `llm/contracts/memory/model.py`
 - `llm/contracts/memory/paths.py`
+- `llm/contracts/memory/receipt.py`
 - `llm/contracts/memory/render.py`
 - `llm/contracts/memory/search.py`
 - `llm/contracts/memory/search_index.py`

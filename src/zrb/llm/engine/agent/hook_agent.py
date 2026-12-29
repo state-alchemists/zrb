@@ -326,6 +326,14 @@ def _event_text(context: HookContext, config: AgentHookConfig) -> str:
     """
     payload = context.event_data
     if isinstance(payload, dict):
+        receipts = payload.get("receipts")
+        if isinstance(receipts, list) and receipts:
+            # A reviewer handed receipts reads what the store keeps: one page per
+            # conversation, each holding a section per turn and no transcript.
+            return "\n\n".join(
+                f"### Receipt {index} of {len(receipts)}\n\n{receipt}"
+                for index, receipt in enumerate(receipts, start=1)
+            )
         turns = payload.get("turns")
         messages = payload.get("turn") or payload.get("history")
         if messages:

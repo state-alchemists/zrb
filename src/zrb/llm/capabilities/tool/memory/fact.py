@@ -8,17 +8,22 @@ nothing is written that the prompt could not carry.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import TypeVar
+
 from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.memory.common import restore_document, run_locked_write
 from zrb.llm.contracts.memory import paths, render, store
 from zrb.llm.contracts.memory.model import (
     KIND_FACT,
+    KIND_LEARNING,
     KIND_LOOP,
     STATUS_ACTIVE,
     Fact,
     body_error,
     claim_error,
     cue_error,
+    evidence_error,
     id_error,
     injection_reason,
     is_date_shaped,
@@ -36,6 +41,7 @@ def write_fact(
     closed_set: bool | None,
     applies_when: str | None,
     source: str | None,
+    evidence: str | None,
     body: str | None,
 ) -> str:
     """Write a fact or a loop, merging it with the one the id already names."""
@@ -49,6 +55,7 @@ def write_fact(
         id_error(fact_id),
         claim_error(claim),
         body_error(body, kind or KIND_FACT),
+        evidence_error(evidence),
     ):
         if problem:
             return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
@@ -63,6 +70,7 @@ def write_fact(
             closed_set,
             applies_when,
             source,
+            evidence,
             body,
         )
     )
@@ -78,11 +86,15 @@ def _write_fact_locked(
     closed_set: bool | None,
     applies_when: str | None,
     source: str | None,
+    evidence: str | None,
     body: str | None,
 ) -> str:
     # Read under the lock: two sessions revising one subject must not each read
     # the old claim.
     old = store.load_fact(fact_id, include_retired=True)
+    evidence_problem = _evidence_kind_error(kind, old, evidence)
+    if evidence_problem:
+        return evidence_problem
     fact = _merge_fact(
         old,
         fact_id,
@@ -94,6 +106,7 @@ def _write_fact_locked(
         closed_set,
         applies_when,
         source,
+        evidence,
         body,
     )
     # Checked on the merge, not on the call: a revision that keeps its stored cues
@@ -138,6 +151,7 @@ def _merge_fact(
     closed_set: bool | None,
     applies_when: str | None,
     source: str | None,
+    evidence: str | None,
     body: str | None,
 ) -> Fact:
     """*old* with this call's fields applied; an omitted argument keeps its value.
@@ -149,22 +163,62 @@ def _merge_fact(
     reason it was retired survives in git rather than blocking the new claim.
     """
     base = old or Fact(id=fact_id, claim=claim)
+    resolved_kind = kind or base.kind
     return Fact(
         id=fact_id,
         claim=claim,
-        kind=kind or base.kind,
+        kind=resolved_kind,
         status=STATUS_ACTIVE,
-        pin=base.pin if pin is None else pin,
-        tags=base.tags if tags is None else tuple(tag.strip() for tag in tags if tag),
-        cues=base.cues if cues is None else normalize_names(cues),
-        closed_set=base.closed_set if closed_set is None else closed_set,
-        applies_when=(
-            base.applies_when if applies_when is None else applies_when.strip()
-        ),
-        source=base.source if source is None else source.strip(),
+        pin=_pick(base.pin, pin),
+        tags=_pick_mapped(base.tags, tags, _clean_tags),
+        cues=_pick_mapped(base.cues, cues, normalize_names),
+        closed_set=_pick(base.closed_set, closed_set),
+        applies_when=_pick_mapped(base.applies_when, applies_when, str.strip),
+        source=_pick_mapped(base.source, source, str.strip),
+        evidence=_resolve_evidence(resolved_kind, base.evidence, evidence),
         updated=base.updated,
-        body=base.body if body is None else body,
+        body=_pick(base.body, body),
     )
+
+
+def _evidence_kind_error(
+    kind: str | None, old: Fact | None, evidence: str | None
+) -> str | None:
+    if evidence is None:
+        return None
+    resolved_kind = kind or (old.kind if old is not None else KIND_FACT)
+    if resolved_kind == KIND_LEARNING:
+        return None
+    return (
+        "`evidence` belongs to a learning: it names the encounters that "
+        "earned a way of working, and a fact was told or seen once. [SYSTEM "
+        "SUGGESTION]: nothing was written — drop `evidence`, or write this as "
+        "kind='learning'."
+    )
+
+
+def _resolve_evidence(
+    resolved_kind: str, base_evidence: str, evidence: str | None
+) -> str:
+    if resolved_kind != KIND_LEARNING:
+        return ""
+    return base_evidence if evidence is None else evidence.strip()
+
+
+def _clean_tags(tags: list[str]) -> tuple[str, ...]:
+    return tuple(tag.strip() for tag in tags if tag)
+
+
+_T = TypeVar("_T")
+_U = TypeVar("_U")
+
+
+def _pick(default: _T, value: _T | None) -> _T:
+    return default if value is None else value
+
+
+def _pick_mapped(default: _T, value: _U | None, transform: Callable[[_U], _T]) -> _T:
+    return default if value is None else transform(value)
 
 
 def _collect_active_facts(fact: Fact) -> list[Fact]:

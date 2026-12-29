@@ -195,15 +195,28 @@ def _describe_turn_span(context: "HookContext", at: datetime) -> str:
     data = context.event_data if isinstance(context.event_data, dict) else {}
     started = _read_clock(data.get("turn_started_at"))
     ended = at.strftime(_CLOCK_FORMAT)
-    turns = data.get("turns")
-    if isinstance(turns, list) and len(turns) > 1:
+    turns = _count_receipt_turns(data.get("receipts"))
+    if turns > 1:
         # A batch: the span is the first turn's start to the last one's end, and
         # the turns between them ran inside it.
         from_start = f"from {started} " if started else ""
-        return f"the {len(turns)} turns ran {from_start}to {ended}"
+        return f"the {turns} turns ran {from_start}to {ended}"
     if started is None:
         return f"the turn just ended at {ended}"
     return f"the turn ran from {started} to {ended}"
+
+
+def _count_receipt_turns(receipts: object) -> int:
+    """How many turn sections the batch's receipts hold, whichever page each is on."""
+    if not isinstance(receipts, list):
+        return 0
+    return sum(
+        1
+        for receipt in receipts
+        if isinstance(receipt, str)
+        for line in receipt.splitlines()
+        if line.startswith("## ")
+    )
 
 
 def _read_clock(value: object) -> str | None:

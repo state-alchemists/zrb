@@ -36,12 +36,14 @@ from zrb.llm.contracts.memory.validation import (  # noqa: F401 -- re-exported
     DIARY_REASONS,
     KIND_DIARY,
     KIND_FACT,
+    KIND_LEARNING,
     KIND_LOOP,
     KIND_WEEK,
     KINDS,
     LINE_BREAKS,
     MAX_CLAIM_CHARS,
     MAX_CUE_CHARS,
+    MAX_EVIDENCE_CHARS,
     MAX_FACT_BODY_CHARS,
     MAX_ID_CHARS,
     REASON_DONE,
@@ -61,6 +63,7 @@ from zrb.llm.contracts.memory.validation import (  # noqa: F401 -- re-exported
     date_error,
     detect_declared_item_count,
     digest_body,
+    evidence_error,
     first_hour,
     handover_error,
     id_error,
@@ -86,6 +89,7 @@ _FACT_FIELDS = (
     "cues",
     "closed_set",
     "applies_when",
+    "evidence",
     "source",
     "updated",
     "reason",
@@ -121,6 +125,9 @@ class Fact:
     cues: tuple[str, ...] = ()
     closed_set: bool = False
     applies_when: str = ""
+    # The encounters that earned a learning — session ids, or the occurrences it
+    # was met in — on one line. Empty for a fact, which was told or seen once.
+    evidence: str = ""
     source: str = ""
     updated: str = ""
     reason: str = ""
@@ -145,6 +152,7 @@ class Fact:
             "cues": ", ".join(self.cues),
             "closed_set": "true" if self.closed_set else "false",
             "applies_when": self.applies_when,
+            "evidence": self.evidence,
             "source": self.source,
             "updated": self.updated,
             "reason": self.reason,
@@ -171,6 +179,7 @@ class Fact:
             cues=_split_names(front.get("cues", "")),
             closed_set=front.get("closed_set", "").strip().lower() == "true",
             applies_when=front.get("applies_when", "").strip(),
+            evidence=front.get("evidence", "").strip(),
             source=front.get("source", "").strip(),
             updated=front.get("updated", "").strip(),
             reason=front.get("reason", "").strip(),

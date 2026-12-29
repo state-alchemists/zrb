@@ -35,9 +35,10 @@ from zrb.llm.contracts.memory.model import (
     week_error,
     week_span,
 )
+from zrb.llm.contracts.memory.receipt import SessionReceipt
 from zrb.llm.contracts.memory.render import render_core
 from zrb.util.contextvar_scope import scoped
-from zrb.util.file_lock import hold_file_lock
+from zrb.util.file_lock import FileLockTimeout, hold_file_lock
 from zrb.util.owner_only import makedirs_owner_only, write_text_owner_only
 
 # The handover a first turn reads is the newest one, but only while it is recent:
@@ -702,6 +703,61 @@ def prune_logs() -> list[str]:
             continue
         removed.append(name)
     return removed
+
+
+def prune_receipts(days: int | None = None) -> list[str]:
+    """Delete consolidated session receipts older than *days*; return what went.
+
+    *days* defaults to `LLM_MEMORY_RECEIPT_RETENTION_DAYS`, and 0 keeps every
+    receipt. Only `journal/sessions/` is pruned, and only a page whose frontmatter
+    says `status: consolidated`: a receipt with a turn still waiting for a review
+    is the only copy of that turn, so age never removes it. A page that cannot be
+    read is left alone — its state is unknown, and the queue refuses it too.
+    """
+    if days is None:
+        days = CFG.LLM_MEMORY_RECEIPT_RETENTION_DAYS
+    if days <= 0:
+        return []
+    oldest = date.today() - timedelta(days=days)
+    removed: list[str] = []
+    directory = paths.sessions_dir()
+    if not os.path.isdir(directory):
+        return removed
+    try:
+        with locked():
+            removed = _prune_receipts_locked(directory, oldest)
+    except (FileLockTimeout, OSError):
+        return []
+    return removed
+
+
+def _prune_receipts_locked(directory: str, oldest: date) -> list[str]:
+    try:
+        names = sorted(os.listdir(directory))
+    except OSError:
+        return []
+    removed: list[str] = []
+    for name in names:
+        if not name.endswith(".md"):
+            continue
+        path = os.path.join(directory, name)
+        if not _is_prunable_receipt(path, oldest):
+            continue
+        try:
+            os.remove(path)
+        except OSError:
+            continue
+        removed.append(name)
+    return removed
+
+
+def _is_prunable_receipt(path: str, oldest: date) -> bool:
+    text = read_document_strict(path)
+    receipt = SessionReceipt.from_markdown(text) if text is not None else None
+    if receipt is None or receipt.is_pending:
+        return False
+    when = _as_date(receipt.date)
+    return when is not None and when < oldest
 
 
 def write_core(facts: list[Fact] | None = None) -> str:

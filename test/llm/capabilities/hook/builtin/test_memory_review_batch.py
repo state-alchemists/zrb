@@ -15,6 +15,7 @@ from pydantic_ai.messages import ModelRequest, UserPromptPart
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.builtin.memory_review_batch import (
     FLUSH_NAME,
+    _last_text,
     batch_timeout,
     create_review_flush_hook_config,
 )
@@ -69,11 +70,20 @@ class _Reviews:
 
     @property
     def turn_texts(self) -> list[list[str]]:
+        """The `user:` line of every turn the reviewer was handed.
+
+        A batch arrives as receipts; a batch of one is the unwrapped reviewer,
+        which still reads the event's own transcript.
+        """
         runs = []
         for context in self.runs:
-            data = context.event_data
-            turns = data.get("turns") or [data["turn"]]
-            runs.append([turn[0].parts[0].content for turn in turns])
+            receipts = context.event_data.get("receipts")
+            if receipts:
+                runs.append(re.findall(r"^- user: (.*)$", "\n".join(receipts), re.M))
+                continue
+            runs.append(
+                [_last_text(context.event_data.get("turn") or [], "user-prompt")]
+            )
         return runs
 
 
@@ -150,10 +160,14 @@ async def test_a_batch_carries_the_whole_span_and_the_gate_flags(reviews, monkey
 
     (context,) = reviews.runs
     data = context.event_data
-    assert data["turn_started_at"] == "2026-12-25T09:00:00+07:00"
-    assert data["turn_ended_at"] == "2026-12-25T09:40:00+07:00"
+    # The span is read back from the receipt, which holds the day and the minute:
+    # the offset a run carried is not part of what a page says.
+    assert data["turn_started_at"].startswith("2026-12-25T09:00")
+    assert data["turn_ended_at"].startswith("2026-12-25T09:40")
     assert data["memory_due"] is True and data["nested_run"] is False
-    assert len(data["turn"]) == 2 and len(data["turns"]) == 2
+    # One receipt for the conversation, holding a section per turn.
+    (receipt,) = data["receipts"]
+    assert re.findall(r"^- user: (.*)$", receipt, re.M) == ["one", "two"]
 
 
 @pytest.mark.asyncio
@@ -260,13 +274,14 @@ async def test_a_turn_is_reviewed_once(reviews, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_flushed_single_turn_reads_as_an_ordinary_turn(reviews, monkeypatch):
-    """No `turns` key for a batch of one: the reviewer reads what it always read."""
+    """One receipt with one section: the reviewer still reads one turn."""
     manager = _manager(reviews, 3, monkeypatch)
     await _fire(manager, HookEvent.STOP, _stop_payload("one"))
     await _fire(manager, HookEvent.IDLE, {})
 
     (context,) = reviews.runs
-    assert "turns" not in context.event_data
+    (receipt,) = context.event_data["receipts"]
+    assert len(re.findall(r"^## ", receipt, re.M)) == 1
     assert context.event is HookEvent.STOP
 
 
@@ -278,14 +293,11 @@ async def test_a_batch_of_one_reviews_every_turn_with_the_payload_it_was_given(
     reviews, monkeypatch
 ):
     manager = _manager(reviews, 1, monkeypatch)
-    payload = _stop_payload("one")
 
-    await _fire(manager, HookEvent.STOP, payload)
+    await _fire(manager, HookEvent.STOP, _stop_payload("one"))
     await _fire(manager, HookEvent.STOP, _stop_payload("two"))
 
     assert reviews.turn_texts == [["one"], ["two"]]
-    # The very event the runner sent, not a rebuilt copy of it.
-    assert reviews.runs[0].event_data["turn"] is payload["turn"]
 
 
 def test_a_batch_of_one_registers_the_same_hooks_as_a_larger_batch(monkeypatch):
@@ -315,7 +327,9 @@ async def test_a_queue_left_by_a_larger_batch_is_drained_after_a_switch_to_one(
     await _fire(after, HookEvent.SESSION_END, {"reason": "exit"})
 
     assert reviews.turn_texts == [["direct"], ["queued"]]
-    assert not os.path.exists(paths.pending_path("default"))
+    receipt_path = paths.receipt_path("default")
+    with open(receipt_path, encoding="utf-8") as f:
+        assert "status: consolidated" in f.read()
 
 
 def test_the_reviewer_timeout_is_unchanged_for_a_batch_of_one(monkeypatch):
@@ -422,20 +436,17 @@ async def test_a_flush_for_a_conversation_with_nothing_waiting_leaves_others_alo
 # ---- what the reviewer reads ---------------------------------------------------
 
 
-def test_a_batch_renders_each_turn_under_its_own_heading():
+def test_a_batch_renders_each_receipt_under_its_own_heading():
     config = AgentHookConfig(system_prompt="sp")
     context = HookContext(
         event=HookEvent.STOP,
-        event_data={
-            "turn": _turn("alpha") + _turn("beta"),
-            "turns": [_turn("alpha"), _turn("beta")],
-        },
+        event_data={"receipts": ["## 09:00–09:05\n- user: alpha"]},
     )
 
     text = _event_text(context, config)
 
-    assert re.search(r"### Turn 1 of 2\s+.*alpha", text, re.S)
-    assert re.search(r"### Turn 2 of 2\s+.*beta", text, re.S)
+    assert text.startswith("### Receipt 1 of 1")
+    assert "alpha" in text
 
 
 def test_a_single_turn_renders_without_a_heading():
@@ -453,7 +464,9 @@ def test_the_note_dates_a_batch_by_its_whole_span():
         event_data={
             "turn_started_at": "2026-12-25T09:00:00+07:00",
             "turn_ended_at": "2026-12-25T09:40:00+07:00",
-            "turns": [_turn("a"), _turn("b"), _turn("c")],
+            "receipts": [
+                "## 09:00–09:05\n- user: a\n\n## 09:10–09:20\n- user: b\n\n## 09:30–09:40\n- user: c"
+            ],
         },
     )
 
@@ -463,4 +476,4 @@ def test_the_note_dates_a_batch_by_its_whole_span():
 def test_the_prompt_tells_the_reviewer_it_may_read_several_turns():
     from zrb.llm.contracts.shared.prompt_text import get_prompt
 
-    assert "### Turn i of n" in get_prompt("memory_reviewer")
+    assert "### Receipt i of n" in get_prompt("memory_reviewer")

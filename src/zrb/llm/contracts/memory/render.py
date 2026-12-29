@@ -20,6 +20,7 @@ from datetime import date
 
 from zrb.llm.contracts.memory.model import (
     KIND_FACT,
+    KIND_LEARNING,
     KIND_LOOP,
     Diary,
     Fact,
@@ -622,7 +623,7 @@ def _is_injectable(text: str) -> bool:
 def _is_pinned_fact(fact: Fact) -> bool:
     return (
         fact.is_active
-        and fact.kind == KIND_FACT
+        and fact.kind in (KIND_FACT, KIND_LEARNING)
         and fact.pin
         and _is_injectable(fact.claim)
     )
