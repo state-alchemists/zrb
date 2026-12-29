@@ -31,6 +31,7 @@ a batch: one turn's claim, or one turn's spent attempt, is not its neighbour's.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import uuid
@@ -48,6 +49,8 @@ from zrb.llm.contracts.memory.receipt import (
     STATUS_REVIEWED,
     SessionReceipt,
     TurnSection,
+    clock,
+    first_line,
 )
 
 logger = logging.getLogger(__name__)
@@ -183,6 +186,14 @@ class PendingQueue:
                 retry += turn.attempts < MAX_REVIEW_ATTEMPTS
         return retry
 
+    def release_unstarted(self, turns: list[PendingTurn]) -> None:
+        """Release *turns* that were claimed but never reviewed, refunding their attempt."""
+        held = {turn.id for turn in turns}
+        for turn in self.turns:
+            if turn.id in held:
+                turn.claim = None
+                turn.attempts = max(0, turn.attempts - 1)
+
     def drop_exhausted(self) -> None:
         """Drop the waiting turns that have no review left, and say so."""
         exhausted = [
@@ -233,10 +244,11 @@ def open_receipt(stem: str, name: str = "") -> Iterator[PendingQueue]:
 def list_pending_keys() -> list[str]:
     """The receipt stem — the hashed key — of every receipt with turns waiting.
 
-    A stem, not a conversation key: the raw key is never stored, so a page that
-    outlived its conversation cannot name it. `open_receipt` opens one; a
-    consolidated receipt is a record and holds nothing to review.
+    Migrates any legacy `.state/pending/<stem>.json` queues left by an earlier
+    version into Markdown session receipts before listing so pending reviews are
+    never lost across an upgrade.
     """
+    _migrate_legacy_pending_queues()
     try:
         names = sorted(os.listdir(paths.sessions_dir()))
     except OSError:
@@ -254,6 +266,8 @@ def list_pending_keys() -> list[str]:
 
 def _read_receipt(stem: str) -> PendingQueue:
     path = _receipt_file(stem)
+    if not os.path.exists(path):
+        _convert_legacy_pending_file(stem)
     if not os.path.exists(path):
         return PendingQueue(key=stem)
     text = store.read_document_strict(path)
@@ -377,3 +391,142 @@ def _is_claim_live(claim: str | None) -> bool:
         )
     except (ValueError, psutil.Error):
         return False
+
+
+def _legacy_pending_dir() -> str:
+    return os.path.join(paths.memory_dir(), paths.STATE_DIR, "pending")
+
+
+def _migrate_legacy_pending_queues() -> None:
+    """Convert any pre-upgrade `.state/pending/*.json` files into Markdown receipts."""
+    directory = _legacy_pending_dir()
+    try:
+        names = sorted(name for name in os.listdir(directory) if name.endswith(".json"))
+    except OSError:
+        return
+    if not names:
+        return
+    try:
+        with store.locked():
+            for name in names:
+                _convert_legacy_pending_file(name.removesuffix(".json"))
+    except OSError:
+        return
+
+
+def _convert_legacy_pending_file(stem: str) -> None:
+    """Convert one `.state/pending/<stem>.json` into `journal/sessions/<stem>.md`."""
+    legacy_path = os.path.join(_legacy_pending_dir(), f"{stem}.json")
+    if not os.path.isfile(legacy_path):
+        return
+    if os.path.exists(_receipt_file(stem)):
+        return
+    payload = _read_legacy_json(legacy_path)
+    if payload is None:
+        return
+    sections = _legacy_turns_to_sections(payload.get("turns"))
+    if not sections:
+        _remove_silent(legacy_path)
+        return
+    day = sections[-1].date or ""
+    receipt = SessionReceipt(
+        id=stem,
+        session=stem,
+        date=day,
+        status=STATUS_PENDING,
+        waiting=len(sections),
+        owner=_str_or_empty(payload.get("owner")),
+        name=_str_or_empty(payload.get("name")),
+        cwd=_str_or_empty(payload.get("cwd")),
+        turns=sections,
+    )
+    store.write_document(_receipt_file(stem), receipt.to_markdown())
+    store.git_commit(f"receipt: migrate {stem}")
+    _remove_silent(legacy_path)
+
+
+def _read_legacy_json(path: str) -> dict[str, object] | None:
+    text = store.read_document_strict(path)
+    if text is None:
+        return None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _legacy_turns_to_sections(raw_turns: object) -> list[TurnSection]:
+    if not isinstance(raw_turns, list):
+        return []
+    sections: list[TurnSection] = []
+    for item in raw_turns:
+        section = _legacy_turn_to_section(item)
+        if section is not None:
+            sections.append(section)
+    return sections
+
+
+def _legacy_turn_to_section(raw: object) -> TurnSection | None:
+    if not isinstance(raw, dict):
+        return None
+    started_at = _str_or_empty(raw.get("started_at"))
+    ended_at = _str_or_empty(raw.get("ended_at"))
+    user, agent, tools = _extract_legacy_messages(raw.get("messages"))
+    attempts_raw = raw.get("attempts", 0)
+    attempts = (
+        attempts_raw
+        if isinstance(attempts_raw, int) and not isinstance(attempts_raw, bool)
+        else 0
+    )
+    return TurnSection(
+        date=(ended_at or started_at)[:10],
+        start=clock(started_at or None),
+        end=clock(ended_at or None),
+        id=_str_or_empty(raw.get("id")) or uuid.uuid4().hex[:16],
+        status=STATUS_PENDING,
+        claim=_str_or_empty(raw.get("claim")),
+        attempts=max(0, attempts),
+        user=first_line(user),
+        agent=first_line(agent),
+        tools=tools,
+    )
+
+
+def _extract_legacy_messages(messages: object) -> tuple[str, str, str]:
+    if not isinstance(messages, list):
+        return "", "", ""
+    state: list[str] = ["", ""]  # [user, agent]
+    tool_names: list[str] = []
+    for message in messages:
+        parts = message.get("parts") if isinstance(message, dict) else None
+        if isinstance(parts, list):
+            for part in parts:
+                _take_legacy_part(part, state, tool_names)
+    return state[0], state[1], ", ".join(tool_names)
+
+
+def _take_legacy_part(part: object, state: list[str], tool_names: list[str]) -> None:
+    if not isinstance(part, dict):
+        return
+    kind = part.get("part_kind")
+    content = part.get("content")
+    if kind == "user-prompt" and isinstance(content, str) and content.strip():
+        state[0] = content
+    elif kind == "text" and isinstance(content, str) and content.strip():
+        state[1] = content
+    elif kind == "tool-call":
+        name = part.get("tool_name")
+        if isinstance(name, str) and name and name not in tool_names:
+            tool_names.append(name)
+
+
+def _str_or_empty(value: object) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _remove_silent(path: str) -> None:
+    try:
+        os.remove(path)
+    except OSError:
+        pass

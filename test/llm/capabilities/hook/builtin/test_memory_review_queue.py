@@ -243,3 +243,86 @@ def test_two_identical_turns_in_the_same_minute_stay_distinct():
     with open_queue(_KEY) as queue:
         assert len(queue.turns) == 1
         assert queue.turns[0].id == second.id
+
+
+@pytest.mark.asyncio
+async def test_failed_first_batch_releases_trailing_batches_unpenalized(
+    reviews, monkeypatch
+):
+    """When batch 1 fails, trailing claimed batches are unclaimed with 0 attempts spent."""
+    monkeypatch.setattr(CFG, "LLM_MEMORY_REVIEWER_BATCH_TURNS", 1, raising=False)
+    for text in ("first", "second"):
+        _queue_turn(text)
+
+    failing = _scripted_manager(reviews, ["fail"], 1, monkeypatch)
+    await _fire(failing, HookEvent.SESSION_END, {"reason": "exit"})
+
+    with open_queue(_KEY) as queue:
+        waiting = queue.list_waiting()
+        assert len(waiting) == 2
+        assert waiting[0].attempts == 1
+        assert waiting[1].attempts == 0
+        assert all(turn.claim is None for turn in waiting)
+
+
+def test_legacy_pending_json_queue_migrates_into_markdown_receipt():
+    """Pre-upgrade `.state/pending/<stem>.json` files are converted rather than lost."""
+    import json
+
+    from zrb.llm.capabilities.hook.builtin.memory_review_queue import (
+        list_pending_keys,
+        open_receipt,
+    )
+
+    stem = "0123456789abcdef"
+    legacy_dir = os.path.join(paths.memory_dir(), paths.STATE_DIR, "pending")
+    os.makedirs(legacy_dir, exist_ok=True)
+    legacy_path = os.path.join(legacy_dir, f"{stem}.json")
+    with open(legacy_path, "w", encoding="utf-8") as f:
+        json.dump(
+            {
+                "key": "old-chat",
+                "name": "upgraded chat",
+                "cwd": "/work/zrb",
+                "owner": None,
+                "turns": [
+                    {
+                        "id": "legacy-turn-1",
+                        "started_at": "2026-12-24T09:00:00+07:00",
+                        "ended_at": "2026-12-24T09:05:00+07:00",
+                        "attempts": 0,
+                        "claim": None,
+                        "messages": [
+                            {
+                                "kind": "request",
+                                "parts": [
+                                    {
+                                        "part_kind": "user-prompt",
+                                        "content": "remember the port",
+                                    }
+                                ],
+                            },
+                            {
+                                "kind": "response",
+                                "parts": [
+                                    {"part_kind": "tool-call", "tool_name": "Read"},
+                                    {"part_kind": "text", "content": "Port is 2222."},
+                                ],
+                            },
+                        ],
+                    }
+                ],
+            },
+            f,
+        )
+
+    assert stem in list_pending_keys()
+    assert not os.path.exists(legacy_path)
+    with open_receipt(stem) as queue:
+        assert queue.name == "upgraded chat"
+        assert queue.cwd == "/work/zrb"
+        assert len(queue.turns) == 1
+        assert queue.turns[0].id == "legacy-turn-1"
+        assert "remember the port" in queue.turns[0].text
+        assert "Port is 2222." in queue.turns[0].text
+        assert "Read" in queue.turns[0].text

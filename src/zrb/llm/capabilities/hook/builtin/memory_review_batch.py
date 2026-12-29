@@ -270,11 +270,11 @@ class ReviewBatch:
                     )
                 batch = unreviewed.pop(0)
                 if not result.success:
-                    # The page waits at the front again, and the batches behind it
-                    # stay unread: a receipt's waiting turns are its trailing
-                    # ones, and a review that just failed would spend the next
-                    # page's last attempt on the one that did not finish.
-                    await asyncio.to_thread(_settle, key, [], batch)
+                    # Release the failed batch (keeping its attempt count) AND
+                    # unclaim every trailing batch that never ran (refunding its
+                    # pre-claimed attempt so it is neither stuck nor penalized).
+                    trailing = [turn for rest in unreviewed for turn in rest]
+                    await asyncio.to_thread(_settle, key, [], batch, trailing)
                     return result
                 await asyncio.to_thread(_settle, key, batch, [])
         except BaseException:
@@ -377,20 +377,26 @@ def _release_batches(key: str, batches: list[list[PendingTurn]]) -> None:
 
 
 def _settle(
-    key: str, reviewed: list[PendingTurn], unreviewed: list[PendingTurn]
+    key: str,
+    reviewed: list[PendingTurn],
+    unreviewed: list[PendingTurn],
+    unstarted: list[PendingTurn] | None = None,
 ) -> None:
-    """Forget the *reviewed* turns and hand the *unreviewed* back. Never raises.
+    """Forget *reviewed*, hand *unreviewed* back, and unclaim *unstarted* batches.
 
-    Nothing may fail the teardown of a chat the user already quit, and a settle
-    that could not be written leaves claims that die with this process: the next
-    one reviews those turns again.
+    *unstarted* turns were claimed together with an earlier batch that failed
+    before they ever ran, so releasing them clears their claim and refunds the
+    unspent attempt.
     """
-    if not reviewed and not unreviewed:
+    trailing = unstarted or []
+    if not reviewed and not unreviewed and not trailing:
         return
     try:
         with open_receipt(key) as queue:
             queue.remove(reviewed)
             retry = queue.release(unreviewed)
+            if trailing:
+                queue.release_unstarted(trailing)
     except OSError as error:
         logger.warning("Memory review queue unavailable (%s).", error)
         return
