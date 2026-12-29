@@ -3,6 +3,7 @@
 from zrb.llm.contracts.memory.model import KIND_LOOP, Fact
 from zrb.llm.contracts.memory.render import (
     block_budget,
+    core_line,
     render_core_view,
     render_window_note,
 )
@@ -101,3 +102,25 @@ def test_the_window_is_a_ring():
     wrapped = render_core_view(facts, cap=60, today=TODAY, offset=3)
 
     assert start.text == wrapped.text
+
+
+def test_the_loop_heading_is_charged_to_the_cap():
+    """The section's heading is characters the block spends, not free space.
+
+    A line that fits the room but not the heading rendered past the cap: at 70
+    characters a 68-character loop line became an 82-character block.
+    """
+    loop = _loop("only-loop")
+    line = core_line(loop, TODAY)
+    assert line is not None
+    cap = len(line) + 2  # the line and the separator between two sections
+
+    cramped = render_core_view([loop], cap=cap, today=TODAY)
+
+    assert len(cramped.text) <= cap
+    assert cramped.text == ""
+    assert [fact.id for fact in cramped.hidden] == ["only-loop"]
+    # And with the heading paid for, the same loop does render.
+    roomy = render_core_view([loop], cap=cap + len("## Open loops") + 1, today=TODAY)
+    assert [fact.id for fact in roomy.shown] == ["only-loop"]
+    assert roomy.text == f"## Open loops\n{line}"

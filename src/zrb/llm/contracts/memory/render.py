@@ -280,8 +280,12 @@ def render_core_view(
         pin_text = cut_lines(pin_text, cap)
     pin_lines = set(pin_text.splitlines())
     kept_pins = tuple(fact for fact in pinned if _entry(fact) in pin_lines)
-    # The separator costs characters too: a block with both tiers is two sections.
-    room = max(0, cap - len(pin_text) - (2 if pin_text else 0))
+    # The separator and the loop section's own heading cost characters too, and the
+    # frame is spent the moment one loop is shown: charging the separator alone let
+    # a 68-character line into a 70-character cap and render 82.
+    pin_cost = len(pin_text) + (2 if pin_text else 0)
+    frame = len(LOOPS_HEADING) + 1
+    room = max(0, cap - pin_cost - frame)
     shown, hidden, lines = _fit_loops(_rotated(loops, offset), room, today)
     blocks = [pin_text] if pin_text else []
     if lines:
