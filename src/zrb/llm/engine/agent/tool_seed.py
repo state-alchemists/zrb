@@ -85,6 +85,7 @@ def _create_core_tools() -> list[ToolLike]:
         write_file,
     )
     from zrb.llm.capabilities.tool.shell import run_shell_command
+    from zrb.llm.capabilities.tool.transcript import search_transcript
     from zrb.llm.capabilities.tool.web import open_web_page, search_internet
     from zrb.llm.contracts.types import Tool
 
@@ -105,6 +106,9 @@ def _create_core_tools() -> list[ToolLike]:
         # search keeps it deliberate.
         analyze_file,
         Tool(analyze_code, defer_loading=True),
+        # Deferred: reading the conversation record is a lookup a turn reaches for
+        # when the derived store does not hold the answer, not a step of every turn.
+        Tool(search_transcript, defer_loading=True),
     ]
 
 

@@ -77,6 +77,23 @@ Registered only when `ZRB_LLM_TOOL_SPILL_ENABLED=on` (off by default).
 |------|----------|-------------|
 | `ReadToolResult` | `read_tool_result` | Page through or filter (by literal substring) an oversized tool result spilled past `ZRB_LLM_MAX_TOOL_RESULT_CHARS`. |
 
+### Conversation Transcripts
+
+Always registered, and deferred: the model sees the name without paying for the schema until a turn searches.
+
+| Tool | Function | Description |
+|------|----------|-------------|
+| `SearchTranscript` | `search_transcript` | Find the exchanges in the recorded conversations that say every word of a query, read from the history directory on the call. |
+
+Every conversation, not one session: the transcripts in `ZRB_LLM_HISTORY_DIR` and in `subagent/{agent}/` are searched. `verbatim/` (the summarizer's markdown copies of the same conversations) and `backups/` (previous saves of the same files) are not, so an exchange is never counted twice, and each result says so. A file that will not parse is skipped and counted rather than raised, and the result names it.
+
+The tool reads files when it is called and holds no index. A derived index would be a second store: a conversation recorded after the index was built is missing from it, and the two disagree silently. The price is stated here because the model cannot see it from a result:
+
+- **Whole words, not meaning.** `api` does not match `capital`, and a reply that paraphrases the query is a miss.
+- **No ranking.** Results are newest first, not most relevant; the same words in an old and a new transcript are ordered by time alone.
+- **A large history is slow.** Every transcript is opened and parsed on each call, so a history of thousands of files spends seconds per search. Keep the query narrow.
+- **Ten by default, fifty at most.** A result that was cut says how many matched in total.
+
 ### User Interaction
 
 | Tool | Function | Description |

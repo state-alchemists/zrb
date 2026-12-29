@@ -17,6 +17,7 @@ Every file under `src/zrb/` that implements a feature, grouped by layer. Paths a
 | [Memory](#memory) | 33 | The persistent store behind Remember, Forget and SearchMemory, its recall and its reviewer. |
 | [Compaction and summarizing](#compaction-and-summarizing) | 23 | Two-tier conversation summarization, idle compaction and the verbatim archive. |
 | [History manager](#history-manager) | 18 | Conversation persistence, naming, edits and repair of stored messages. |
+| [Transcript search](#transcript-search) | 2 | Search every recorded conversation for an exchange the derived store does not hold, read from the transcript files on the call. |
 | [Hooks](#hooks) | 44 | Claude-compatible lifecycle hooks, and the built-in hooks (finish nudge, memory) that use them. |
 | [Sub-agents and delegation](#sub-agents-and-delegation) | 41 | Sub-agent definitions, discovery, live sessions, the delegate tools and parallel fan-out. |
 | [Approval and permissions](#approval-and-permissions) | 31 | Tool-call approval channels, the permission ruleset, tool policies and the shell judge. |
@@ -400,6 +401,20 @@ Conversation persistence, naming, edits and repair of stored messages.
 **runner** (1)
 
 - `runner/chat/chat_session_history.py`
+
+## Transcript search
+
+Search every recorded conversation for an exchange the derived store does not hold, read from the transcript files on the call.
+
+2 files.
+
+**llm/capabilities** (1)
+
+- `llm/capabilities/tool/transcript.py`
+
+**llm/contracts** (1)
+
+- `llm/contracts/util/transcript_search.py`
 
 ## Hooks
 

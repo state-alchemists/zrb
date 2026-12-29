@@ -122,6 +122,11 @@ FEATURES: tuple[Feature, ...] = (
         ),
     ),
     Feature(
+        "Transcript search",
+        "Search every recorded conversation for an exchange the derived store does not hold, read from the transcript files on the call.",
+        (r"transcript_search", r"tool/transcript\.py"),
+    ),
+    Feature(
         "Hooks",
         "Claude-compatible lifecycle hooks, and the built-in hooks (finish nudge, memory) that use them.",
         (
