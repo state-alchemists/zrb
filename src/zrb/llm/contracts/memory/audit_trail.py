@@ -7,7 +7,6 @@ from zrb.config.config import CFG
 from zrb.llm.contracts.memory import paths
 from zrb.llm.contracts.memory.paths import (
     ARCHIVE_DIR,
-    CORE_FILE,
     DAYS_DIR,
     DIARY_DIR,
     FACTS_DIR,
@@ -32,7 +31,6 @@ _GIT_TIMEOUT_SECONDS = 20
 # the index is shared with whoever else works in the repository, and a bare commit
 # takes along everything they had staged.
 _MANAGED_PATHS = (
-    CORE_FILE,
     FACTS_DIR,
     DIARY_DIR,
     WEEK_DIR,

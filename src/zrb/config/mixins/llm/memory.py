@@ -76,22 +76,25 @@ class LLMMemoryMixin:
         str,
         default_factory=_memory_dir_default,
         doc=(
-            "The memory-v2 store: core.md, facts/, journal/{days,weeks,months,"
-            "years,sessions}/ and a git repository. It sits inside "
-            "`LLM_NOTES_DIR` under a version segment so an older install keeps "
-            "reading `memory-v1` safely and rollback is instant. Existing "
-            "`memory-v1` stores are migrated losslessly on first use, once."
+            "The memory-v2 store: facts/, journal/{days,weeks,months,years,"
+            "sessions}/, log/ and a git repository (the injected core is "
+            "projected at runtime from facts/ rather than persisted to disk). "
+            "It sits inside `LLM_NOTES_DIR` under a version segment so an "
+            "older install keeps reading `memory-v1` safely and rollback is "
+            "instant. Existing `memory-v1` stores are migrated losslessly on "
+            "first use, once."
         ),
     )
 
     LLM_MEMORY_CORE_MAX_CHARS = EnvField(
         int,
         doc=(
-            "Characters of `core.md` — the pinned claims and open loops injected "
-            "on a conversation's first turn. The cap is enforced by refusal, not "
-            "by truncation: a pin that does not fit fails and names the deficit, "
-            "so the decision to forget happens in that turn. 0 means no pins fit "
-            "and the core is never written."
+            "Characters of the runtime-projected memory core — the pinned claims "
+            "and open loops computed from `facts/` and injected on a "
+            "conversation's first turn (never persisted to disk). The cap is "
+            "enforced by refusal, not by truncation: a pin that does not fit "
+            "fails and names the deficit, so the decision to forget happens in "
+            "that turn. 0 means no pins fit."
         ),
     )
 

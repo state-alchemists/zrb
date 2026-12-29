@@ -26,7 +26,9 @@ from zrb.config.config import CFG
 from zrb.util.file_lock import FileLockTimeout
 from zrb.util.owner_only import makedirs_owner_only, tighten_once, write_text_owner_only
 
-CORE_FILE = "core.md"
+_LEGACY_CORE_FILE = "core.md"
+_LEGACY_CORE_PREFIXES = ("## Always", "## Open loops")
+
 FACTS_DIR = "facts"
 DIARY_DIR = "diary"
 WEEK_DIR = "week"
@@ -159,10 +161,6 @@ def mark_converted() -> None:
         # Without the marker the next start converts again; every id it would
         # write already exists, so that costs a walk, not a duplicate.
         pass
-
-
-def core_path() -> str:
-    return os.path.join(memory_dir(), CORE_FILE)
 
 
 def lock_path() -> str:
@@ -343,7 +341,31 @@ def prepare() -> str:
     """
     root = ensure_store()
     _convert_once()
+    _remove_legacy_core(root)
     return root
+
+
+def _remove_legacy_core(root: str) -> None:
+    """Delete a stale generated ``core.md`` left by an earlier build, best-effort.
+
+    Only removes a regular file whose content is empty or starts with a generated
+    core section heading, so a hand-written file placed in a custom store is
+    never touched.
+    """
+    legacy = os.path.join(root, _LEGACY_CORE_FILE)
+    if not os.path.isfile(legacy) or os.path.islink(legacy):
+        return
+    try:
+        with open(legacy, encoding="utf-8") as f:
+            head = f.read(64).lstrip()
+    except (OSError, UnicodeError):
+        return
+    if head and not head.startswith(_LEGACY_CORE_PREFIXES):
+        return
+    try:
+        os.remove(legacy)
+    except OSError:
+        pass
 
 
 def _is_within(path: str, parent: str) -> bool:

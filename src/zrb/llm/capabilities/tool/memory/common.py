@@ -8,7 +8,6 @@ model can act on, rather than as an exception that takes the turn with it.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable
 
 from zrb.config.config import CFG
@@ -26,21 +25,6 @@ def run_locked_write(write: Callable[[], str]) -> str:
         return _busy_refusal()
     except OSError as e:
         return _unwritable_refusal(e)
-
-
-def restore_document(path: str, previous: str) -> None:
-    """Put *path* back as it was, or remove it when it did not exist.
-
-    Best effort: the write that failed is already being reported, and a restore
-    that also fails must not replace the reason with a second one.
-    """
-    try:
-        if previous:
-            store.write_document(path, previous)
-        elif os.path.exists(path):
-            os.remove(path)
-    except OSError:
-        pass
 
 
 def _busy_refusal() -> str:
