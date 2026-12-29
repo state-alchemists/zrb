@@ -14,7 +14,7 @@ from zrb.llm.capabilities.prompt.memory_context import (
     render_memory_delta,
 )
 from zrb.llm.capabilities.tool.memory import remember, search_memory
-from zrb.llm.contracts.memory import delta, paths, render, store
+from zrb.llm.contracts.memory import delta, migrate, paths, render, store
 from zrb.llm.contracts.memory.model import Fact
 from zrb.llm.contracts.memory.schedule import (
     is_expired,
@@ -84,11 +84,14 @@ def test_active_today_section_respects_cap_and_day_matching(schedule_store):
     assert "monday-check" in block
     assert "tuesday-check" not in block
 
-    # Strict cap: Active Today never pushes CoreView.text past cap.
+    # Strict cap: Active Today never pushes CoreView.text past cap, and window note names omissions.
     facts = store.load_facts()
     view = render.render_core_view(facts, cap=80, today="2026-12-28")
     assert len(view.text) <= 80
     assert view.scheduled_hidden and view.scheduled_hidden[0].id == "monday-check"
+    note = render.render_window_note(view)
+    assert "Active Today shows 0 of 1" in note
+    assert "monday-check" in note
 
 
 def test_until_expiry_filters_core_search_recall_cue_and_emits_delta_tombstone(
@@ -234,3 +237,30 @@ def test_remember_validation_and_meta_cache_round_trip(
     by_id = {f.id: f for f in store.load_facts(include_bodies=False)}
     assert by_id["friday-cut"].when == ("fri",)
     assert by_id["friday-cut"].until == "2027-03-01"
+
+
+def test_migration_fit_core_ignores_expired_pins(schedule_store, tmp_path, monkeypatch):
+    monkeypatch.setattr(CFG, "LLM_MEMORY_CORE_MAX_CHARS", 95, raising=False)
+    store.save_fact(
+        Fact(
+            id="aaa-expired",
+            claim="Expired pinned claim that must not count against migration core cap.",
+            pin=True,
+            until="2020-01-01",
+        )
+    )
+    store.save_fact(
+        Fact(
+            id="zzz-live",
+            claim="Live pinned claim that fits on its own.",
+            pin=True,
+            until="2027-12-31",
+        )
+    )
+    empty_notes = tmp_path / "empty-notes"
+    empty_notes.mkdir()
+    with store.as_of("2026-12-28"):
+        counts = migrate.migrate(str(empty_notes), dry_run=False)
+    assert counts["unpinned"] == 0
+    live = store.load_fact("zzz-live")
+    assert live is not None and live.pin is True

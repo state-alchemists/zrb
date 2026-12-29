@@ -350,17 +350,28 @@ def render_window_note(view: CoreView, listed: int = 6) -> str:
             f"The pinned tier alone costs {view.pin_chars} of {view.cap} characters, "
             "so no open loop fits this block. Unpin a claim to make room."
         )
-    if not view.hidden:
-        return ""
-    total = len(view.shown) + len(view.hidden)
-    named = [fact.id for fact in view.hidden[:listed]]
-    rest = len(view.hidden) - len(named)
+    parts: list[str] = []
+    if view.hidden:
+        total = len(view.shown) + len(view.hidden)
+        parts.append(
+            f"Open loops rotate: this block shows {len(view.shown)} of {total}. "
+            f"Not in this window: {_format_hidden_ids(view.hidden, listed)} — "
+            "they return in a later window, so none is lost."
+        )
+    if view.scheduled_hidden:
+        total_sched = len(view.scheduled_shown) + len(view.scheduled_hidden)
+        parts.append(
+            f"Active Today shows {len(view.scheduled_shown)} of {total_sched}. "
+            f"Omitted by the cap: {_format_hidden_ids(view.scheduled_hidden, listed)}."
+        )
+    return "\n".join(parts)
+
+
+def _format_hidden_ids(facts: Sequence[Fact], listed: int) -> str:
+    named = [fact.id for fact in facts[:listed]]
+    rest = len(facts) - len(named)
     more = f" and {rest} more" if rest > 0 else ""
-    return (
-        f"Open loops rotate: this block shows {len(view.shown)} of {total}. "
-        f"Not in this window: {', '.join(named)}{more} — they return in a later "
-        "window, so none is lost."
-    )
+    return f"{', '.join(named)}{more}"
 
 
 def _append_scheduled_block(
