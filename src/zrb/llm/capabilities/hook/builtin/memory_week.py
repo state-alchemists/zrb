@@ -39,7 +39,7 @@ from zrb.llm.capabilities.hook.hook_setting import (
     resolve_hook_thinking,
 )
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
-from zrb.llm.contracts.memory import render, store
+from zrb.llm.contracts.memory import paths, render, store
 from zrb.llm.contracts.memory.model import (
     MAX_CLAIM_CHARS,
     Diary,
@@ -238,6 +238,8 @@ def month_note_request(today_day: str | None = None) -> tuple[str, str] | None:
     """``(month, material)`` when the previous finished month owes a note."""
     if not (CFG.LLM_MEMORY_ENABLED and CFG.LLM_MEMORY_REVIEWER_ENABLED):
         return None
+    if paths.is_v1_layout():
+        return None
     month = previous_month(today_day or store.today())
     if store.load_month(month) is not None:
         return None
@@ -257,6 +259,8 @@ def month_material(month: str) -> str:
 def year_note_request(today_day: str | None = None) -> tuple[str, str] | None:
     """``(year, material)`` when the previous finished calendar year owes a note."""
     if not (CFG.LLM_MEMORY_ENABLED and CFG.LLM_MEMORY_REVIEWER_ENABLED):
+        return None
+    if paths.is_v1_layout():
         return None
     year = str(date.fromisoformat(today_day or store.today()).year - 1)
     if store.load_year(year) is not None:

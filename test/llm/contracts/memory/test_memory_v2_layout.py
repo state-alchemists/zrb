@@ -237,6 +237,9 @@ def test_explicit_v1_memory_dir_preserves_v1_layout(tmp_path, monkeypatch):
     assert "`diary/<date>.md`" in v1_block
     assert "[diary/2026-12-20.md]" in v1_block
     assert "journal/days/" not in v1_block
+    monkeypatch.setattr(CFG, "LLM_MEMORY_REVIEWER_ENABLED", True, raising=False)
+    assert month_note_request("2027-01-05") is None
+    assert year_note_request("2027-01-05") is None
 
 
 def test_v2_contract_and_diary_errors_use_journal_days_paths(v2_store, monkeypatch):
