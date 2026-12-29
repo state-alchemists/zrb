@@ -33,7 +33,6 @@ import os
 import re
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.util.subagent_session_naming import (
@@ -225,7 +224,7 @@ def _transcript_names(directory: str) -> list[str]:
     return sorted(name for name in names if name.endswith(TRANSCRIPT_SUFFIX))
 
 
-def _read_messages(path: str) -> list[Any] | None:
+def _read_messages(path: str) -> list[object] | None:
     """The messages *path* holds, or ``None`` when the file is not a readable list.
 
     ``None`` rather than an exception: the search continues over the other files
@@ -241,7 +240,7 @@ def _read_messages(path: str) -> list[Any] | None:
 
 
 def _file_matches(
-    messages: list[Any],
+    messages: list[object],
     relative_path: str,
     source: str,
     patterns: tuple[re.Pattern[str], ...],
@@ -277,7 +276,7 @@ def _file_matches(
     return found
 
 
-def _part_text(part: dict[str, Any]) -> str:
+def _part_text(part: dict[str, object]) -> str:
     """The text of *part*, whether it holds prose, a tool call's arguments or a result.
 
     A tool result may be a dict rather than a string; it is written back as JSON
@@ -297,7 +296,7 @@ def _part_text(part: dict[str, Any]) -> str:
         return str(content)
 
 
-def _part_kind_name(part: dict[str, Any]) -> str:
+def _part_kind_name(part: dict[str, object]) -> str:
     """The word a result calls *part*'s kind, or the kind as the file spells it."""
     kind = str(part.get("part_kind") or "part")
     name = PART_KIND_NAMES.get(kind, kind)
@@ -307,7 +306,7 @@ def _part_kind_name(part: dict[str, Any]) -> str:
     return name
 
 
-def _part_timestamp(part: dict[str, Any], message: dict[str, Any]) -> str:
+def _part_timestamp(part: dict[str, object], message: dict[str, object]) -> str:
     """When *part* happened: its own stamp, else its message's, else nothing."""
     for holder in (part, message):
         stamp = holder.get("timestamp")
