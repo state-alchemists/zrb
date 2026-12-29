@@ -160,18 +160,19 @@ class TurnSection:
             if not line.startswith(_BULLET):
                 continue
             name, _, value = line[len(_BULLET) :].partition(":")
-            section._take(name.strip(), value.strip())
+            _apply_section_bullet(section, name.strip(), value.strip())
         return section
 
-    def _take(self, name: str, value: str) -> None:
-        if name in _BULLETS:
-            setattr(self, name, value)
-        elif name == "status" and value in SECTION_STATUSES:
-            self.status = value
-        elif name == "claim":
-            self.claim = value
-        elif name == "attempts":
-            self.attempts = _as_int(value)
+
+def _apply_section_bullet(section: TurnSection, name: str, value: str) -> None:
+    if name in _BULLETS:
+        setattr(section, name, value)
+    elif name == "status" and value in SECTION_STATUSES:
+        section.status = value
+    elif name == "claim":
+        section.claim = value
+    elif name == "attempts":
+        section.attempts = _as_int(value)
 
 
 def _split_heading(head: str) -> tuple[str, str]:

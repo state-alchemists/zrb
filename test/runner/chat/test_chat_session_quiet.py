@@ -6,6 +6,7 @@ Time is the `now` the quiet rule is handed, never the clock.
 """
 
 import asyncio
+import re
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -68,13 +69,13 @@ def _manager(reviews: Reviews) -> HookManager:
     def builder(config, name: str = ""):
         async def reviewer(context: HookContext) -> HookResult:
             data = context.event_data
-            turns = data.get("turns") or [data["turn"]]
-            reviews.runs.append(
-                (
-                    get_session_ownership_key(),
-                    [turn[0].parts[0].content for turn in turns],
-                )
-            )
+            receipts = data.get("receipts")
+            if receipts:
+                texts = re.findall(r"^- user: (.*)$", "\n".join(receipts), re.M)
+            else:
+                turns = data.get("turns") or [data["turn"]]
+                texts = [turn[0].parts[0].content for turn in turns]
+            reviews.runs.append((get_session_ownership_key(), texts))
             return HookResult()
 
         return reviewer
