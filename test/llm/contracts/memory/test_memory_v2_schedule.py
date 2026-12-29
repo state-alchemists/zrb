@@ -264,3 +264,47 @@ def test_migration_fit_core_ignores_expired_pins(schedule_store, tmp_path, monke
     assert counts["unpinned"] == 0
     live = store.load_fact("zzz-live")
     assert live is not None and live.pin is True
+
+
+def test_scheduled_active_today_and_usage_snapshot_respect_scopes_and_expiry(
+    schedule_store, monkeypatch
+):
+    from zrb.llm.orchestration.custom_command.usage.memory import read_snapshot
+
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "work/acme", raising=False)
+    store.save_fact(Fact(id="g-pin", claim="Global pin.", pin=True, scope="*"))
+    store.save_fact(Fact(id="p-pin", claim="Acme pin.", pin=True, scope="work/acme"))
+    store.save_fact(
+        Fact(
+            id="p-expired",
+            claim="Expired acme pin.",
+            pin=True,
+            scope="work/acme",
+            until="2020-01-01",
+        )
+    )
+    store.save_fact(
+        Fact(id="g-mon", claim="Global Monday task.", when=("mon",), scope="*")
+    )
+    store.save_fact(
+        Fact(id="p-mon", claim="Acme Monday task.", when=("mon",), scope="work/acme")
+    )
+    store.save_fact(
+        Fact(
+            id="other-mon",
+            claim="Other repo Monday secret.",
+            when=("mon",),
+            scope="work/other",
+        )
+    )
+
+    with store.as_of("2026-12-28"):
+        block = render_memory_block(record=False) or ""
+        assert block.count("## Active Today (2026-12-28)") == 1
+        assert "g-mon" in block
+        assert "p-mon" in block
+        assert "other-mon" not in block
+        assert "p-expired" not in block
+
+        snapshot = read_snapshot()
+        assert snapshot.pinned == 2  # g-pin + p-pin (excluding p-expired)

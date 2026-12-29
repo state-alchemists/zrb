@@ -56,7 +56,6 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
-import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeVar
 
@@ -90,7 +89,9 @@ from zrb.llm.contracts.memory.receipt import (
 )
 from zrb.llm.contracts.shared.ambient_state import (
     get_current_context_session,
+    get_effective_cwd,
     get_session_ownership_key,
+    in_working_dir,
 )
 
 if TYPE_CHECKING:
@@ -120,7 +121,8 @@ class ReviewBatch:
         if data.get("nested_run") or not messages:
             # Not a turn this batch can describe (a lane's Stop, or a payload with
             # no transcript): the reviewer reads the event as it always did.
-            return await self._review(context)
+            with in_working_dir(context.cwd):
+                return await self._review(context)
         turn = _distill_turn(
             list(messages),
             _text_or_none(data.get("turn_started_at")),
@@ -128,7 +130,7 @@ class ReviewBatch:
         )
         stem = paths.receipt_stem(get_session_ownership_key())
         name = get_current_context_session()
-        cwd = context.cwd or os.getcwd()
+        cwd = get_effective_cwd(context.cwd)
         try:
             batches = await _claim_off_loop(
                 lambda: _queue_turn(stem, name, cwd, turn),
@@ -138,7 +140,8 @@ class ReviewBatch:
             # A receipt that cannot be written must not cost the turn: it is
             # reviewed now, alone, as a batch of one would be.
             logger.warning("Memory review queue unavailable (%s).", error)
-            return await self._review(_create_batch_context(context, [turn], stem))
+            with in_working_dir(cwd):
+                return await self._review(_create_batch_context(context, [turn], stem))
         return await self._review_batches(context, stem, batches)
 
     async def flush_pending(self, context: "HookContext") -> HookResult:
@@ -155,14 +158,17 @@ class ReviewBatch:
         key = paths.receipt_stem(get_session_ownership_key())
         has_ended = context.event is HookEvent.SESSION_END
         try:
-            batches = await _claim_off_loop(
+            recorded_cwd, batches = await _claim_off_loop(
                 lambda: _claim_waiting(key, has_ended),
-                lambda claimed: _release_batches(key, claimed),
+                lambda claimed: _release_batches(key, claimed[1]),
             )
         except OSError as error:
             logger.warning("Memory review queue unavailable (%s).", error)
             return HookResult()
-        return await self._review_batches(context, key, batches)
+        review_context = (
+            dataclasses.replace(context, cwd=recorded_cwd) if recorded_cwd else context
+        )
+        return await self._review_batches(review_context, key, batches)
 
     async def replay_pending(
         self,
@@ -263,6 +269,7 @@ class ReviewBatch:
                 with (
                     hook_deadline_share(len(remaining_batches)),
                     store.as_of(current_batch[-1].day),
+                    in_working_dir(context.cwd),
                 ):
                     result = await self._review(
                         _create_batch_context(
@@ -324,8 +331,10 @@ def _queue_turn(
         return queue.claim(batches)
 
 
-def _claim_waiting(key: str, has_ended: bool = False) -> list[list[PendingTurn]]:
-    """Every turn *key*'s queue holds that no review holds, in batches, claimed.
+def _claim_waiting(
+    key: str, has_ended: bool = False
+) -> tuple[str, list[list[PendingTurn]]]:
+    """The queue's recorded cwd and every unclaimed waiting batch of *key*.
 
     When the conversation *has_ended*, its queue stops being this process's: a
     review this flush does not finish is the next session's to replay, even
@@ -334,8 +343,11 @@ def _claim_waiting(key: str, has_ended: bool = False) -> list[list[PendingTurn]]
     with open_receipt(key) as queue:
         if has_ended:
             queue.release_ownership()
-        return queue.claim(
-            _split(queue.list_waiting(), CFG.LLM_MEMORY_REVIEWER_BATCH_TURNS)
+        return (
+            queue.cwd,
+            queue.claim(
+                _split(queue.list_waiting(), CFG.LLM_MEMORY_REVIEWER_BATCH_TURNS)
+            ),
         )
 
 

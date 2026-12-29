@@ -42,48 +42,46 @@ Everything lives inside those six slots — including the diary, which is a `rem
 ## 2. Folder Structure
 
 ```
-${LLM_MEMORY_DIR}                 default: ${LLM_NOTES_DIR}/memory-v1 — ~/.zrb/llm-notes/memory-v1/
-├── core.md                       GENERATED. Injected. Never hand-edited.
+${LLM_MEMORY_DIR}                 default: ${LLM_NOTES_DIR}/memory-v2 — ~/.zrb/llm-notes/memory-v2/
 ├── facts/
 │   ├── staging-ssh-port.md       one claim per file
 │   ├── rotate-staging-cert.md    a loop is a fact with kind: loop
 │   └── gofrendi-prefers-diagrams.md
-├── diary/
-│   └── 2026-11-03.md             one entry per day, first person
-├── week/
-│   └── 2026-W45.md               one note per ISO week, first person
 ├── log/
 │   └── 2026-11-03.md             append-only, one file per day
 ├── .lock                         serialises write transactions (gitignored)
 ├── journal/
-│   └── sessions/<hash16>.md      a session receipt: one section per turn (committed)
+│   ├── days/2026-11-03.md        permanent daily narrative and handover
+│   ├── weeks/2026-W45.md         lazy weekly rollup
+│   ├── years/2026.md             lazy yearly rollup
+│   ├── archive/<date>-v1-log.md  permanent archive of migrated v1 logs (when migrated)
+│   └── sessions/<hash16>.md      per-conversation receipt (gitignored, retention-pruned)
 ├── .state/                       this machine's bookkeeping (gitignored)
 └── .git/                         one commit per write
 ```
 
-Five kinds of file and a lock. There are no category directories, no per-category indexes, and no backlink files — Obsidian computes backlinks from `[[links]]` itself.
-
-Each kind has one cadence, and that is why the count stays at five:
+The default store lives at `~/.zrb/llm-notes/memory-v2/`, leaving `memory-v1/` untouched beside it for older installs and instant rollback. First use (or `zrb memory migrate`) copies `memory-v1/` losslessly into `memory-v2/` and records `.version-v2` only when every v1 file was read cleanly.
 
 | File | Answers | Written | Rewritten? |
 |---|---|---|---|
 | `log/` | *what happened*, with clock times | many appends a day, one file per day | never |
 | `journal/sessions/` | *the shape of one conversation*, distilled per turn (day, span, last ask, last reply, tools run — no tool args or results) | once per completed turn, status updated on review | appended per turn, consolidated when reviewed, pruned after retention |
-| `diary/` | *what the day was*, in the first person | once a day, revised as it goes | merged, never truncated |
-| `week/` | *what the week was*, in one sentence | once a week, from that week's days | never |
+| `journal/days/` | *what the day was*, in the first person | once a day, revised as it goes | merged, never truncated; retained permanently |
+| `journal/weeks/` | *what the week was*, in one sentence | once a week, from that week's days | never |
+| `journal/years/` | *what the year was*, in one sentence | once a year, from that year's weeks and uncovered days | never |
 | `facts/` | what is true, undated | occasionally | replaced by subject |
-| `core.md` | what must never be forgotten | generated on a pin or loop change | regenerated |
+| *(runtime core projection)* | what must never be forgotten — projected on demand per active scope from `facts/` (no on-disk `core.md` file, so concurrent sessions across projects never overwrite or leak into each other) | projected at prompt time | never written to disk |
 
-Events → days → weeks → beliefs → essentials: minutes, hours, a week, indefinite, always.
+Events → days → weeks → years → beliefs → essentials.
 
 | Path | Read by | Written by |
 |---|---|---|
 | `facts/*.md` | renderer, search, reviewer, human | `remember` / `forget` |
-| `diary/*.md` | recent block, search, human | `remember` / `forget` |
-| `week/*.md` | recent block, human | the `memory-week` hook, human |
+| `journal/days/*.md` | recent block, search, human | `remember` / `forget` |
+| `journal/weeks/*.md` | recent block, human | the `memory-week` hook, human |
+| `journal/years/*.md` | recent block, human | the `memory-week` hook, human |
 | `log/*.md` | recent block, search, human | the log hooks (append), human |
 | `journal/sessions/*.md` | reviewer, human | review queue (`memory_review_queue.py`) |
-| `core.md` | injection, human dashboard | renderer only |
 | Persona (`{LLM_PROMPT_DIR}/persona.md`) | system prompt, slot 1 | **human only** — outside this tree |
 
 The persona is not in the memory directory on purpose: it is a prompt section, it survives a profile switch, and nothing in this system can reach it. Identity proposals arrive as facts tagged `identity-proposal` and a human merges them.
@@ -119,6 +117,7 @@ refused. Related: [[deploy-pipeline]]
 | `id` | yes | kebab-case, ≤ 64 chars | The subject. Same subject ⇒ same file. This *is* deduplication. |
 | `claim` | yes | one sentence, ≤ 160 chars | The canonical sentence: rendered in the core, matched by search, compared on revision. A one-line claim over the limit is stored cut (`cut_claim`: at the last sentence end past 80 characters, else at a word with `…`) and the result quotes what was kept; a wrapped claim is refused. |
 | `kind` | yes | `fact` \| `loop` \| `learning` \| `diary` | `loop` renders in its own section and closes with `forget`; `learning` is a fact earned by meeting the same pattern again, and renders only when pinned; `diary` has its own shape (§3.3) and its own directory. |
+| `scope` | no | `*` (global) or hierarchical path (`org/project/service`) | Isolates project-specific facts, `Diary.handovers` entries, and `log/` lines from unrelated repositories. Sessions project global (`*`) plus inherited ancestor facts via a runtime two-tier core view (full-core lending when one tier is empty, `cap // 2` split when both are populated), and automatic recall, tool cues, `SearchMemory` (facts and logs), and turn deltas all filter by the active scope. Daily/weekly/yearly narrative files (`journal/{days,weeks,years}/`) remain your global personal timeline. |
 | `status` | yes | `active` \| `retired` | Only `active` renders and, by default, only `active` is searched. |
 | `pin` | no | `true` \| `false` | `true` ⇒ the claim is rendered into `core.md`. Ignored for `loop`; **refused** for `diary`. |
 | `tags` | no | comma list | Free vocabulary, searchable, zero code. This is where `person`, `lesson`, `identity-proposal` live. |

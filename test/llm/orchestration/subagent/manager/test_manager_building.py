@@ -2,11 +2,27 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from zrb.config.config import CFG
+from zrb.llm.capabilities.tool.memory import remember
+from zrb.llm.contracts.memory import paths
 from zrb.llm.orchestration.common_tools import apply_common_tools
 from zrb.llm.orchestration.subagent.manager.manager import (
     SubAgentDefinition,
     SubAgentManager,
 )
+
+
+@pytest.fixture(name="store_dir")
+def memory_store(tmp_path, monkeypatch):
+    """A store holding one pinned claim: the block a sub-agent must not receive."""
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(tmp_path / "memory"), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_ENABLED", True, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_CORE_MAX_CHARS", 4_000, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", False, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_LOCK_TIMEOUT", 5.0, raising=False)
+    paths.ensure_store()
+    remember("staging-ssh-port", "Staging SSH is port 2222.", pin=True)
+    return tmp_path / "memory"
 
 
 def test_sub_agent_manager_add_toolset_factory():
@@ -85,31 +101,60 @@ def test_sub_agent_manager_inherit_sections_composes_parent_sections():
     assert workflow_idx < body_idx
 
 
-def test_sub_agent_manager_inherits_journal_index():
-    """A sub-agent is single-turn, so always "the first turn": the journal index
-    is folded into its system prompt (ADR-0042). With no journal prompt section
-    left, the flag is honoured inside render_journal_index itself."""
+def test_a_sub_agent_prompt_carries_no_memory_block(store_dir):
+    """The store is one agent's private record, so it does not travel.
+
+    A delegate may run a different model or a different provider, and a reader
+    handed the parent's pinned verdicts is not a second opinion. Two reasons,
+    one rule: the sub-agent asks for a claim by name through `SearchMemory` when
+    its definition allows that tool.
+    """
     manager = SubAgentManager()
     agent_def = SubAgentDefinition(
-        name="journaler",
+        name="reviewer",
         path=".",
         description="d",
         system_prompt="Body.",
-        inherit_sections=["persona"],
+        inherit_sections=["principle"],
     )
     manager.add_agent(agent_def)
 
-    journal_block = "<journal-index>\nProject Hub\n</journal-index>"
-    with (
-        patch(
-            "zrb.llm.orchestration.subagent.building.render_carried_context",
-            return_value=journal_block,
-        ),
-        patch("zrb.llm.orchestration.subagent.building.create_agent") as mock_create,
-    ):
-        manager.create_agent("journaler")
+    with patch("zrb.llm.orchestration.subagent.building.create_agent") as mock_create:
+        manager.create_agent("reviewer")
         prompt = mock_create.call_args.kwargs["system_prompt"]
-    assert "Project Hub" in prompt
+    assert "Staging SSH is port 2222." not in prompt
+    assert "<memory>" not in prompt
+    assert "Body." in prompt
+
+
+def test_a_sub_agent_with_system_context_gets_state_but_no_memory(store_dir):
+    """`system_context` asks for runtime state, which is not the store.
+
+    The block is not folded into the live context either: a definition that
+    inherited `system_context` still reads a prompt with no claim in it.
+    """
+    manager = SubAgentManager()
+    agent_def = SubAgentDefinition(
+        name="stateful",
+        path=".",
+        description="d",
+        system_prompt="Body.",
+        inherit_sections=["principle", "system_context"],
+    )
+    manager.add_agent(agent_def)
+
+    with (
+        patch("zrb.llm.orchestration.subagent.building.create_agent") as mock_create,
+        patch(
+            "zrb.llm.capabilities.prompt.manager.render_live_context_without_memory",
+            return_value="<live-context>state</live-context>",
+        ),
+    ):
+        manager.create_agent("stateful")
+        prompt = mock_create.call_args.kwargs["system_prompt"]
+    assert "<live-context>state</live-context>" in prompt
+    assert "Staging SSH is port 2222." not in prompt
+    assert "<memory>" not in prompt
 
 
 def test_sub_agent_manager_inherit_sections_empty_list_means_opt_out():

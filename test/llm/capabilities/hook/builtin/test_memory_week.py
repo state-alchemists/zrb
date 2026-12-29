@@ -207,7 +207,7 @@ def test_the_block_leads_with_the_week(store_dir):
     first = recent.strip().splitlines()[0]
     assert first == (
         f"- Week ({last_week}): The week the store gained a week. "
-        f"[week/{last_week}.md]"
+        f"[journal/weeks/{last_week}.md]"
     )
     assert f"Today ({today}): A new day." in recent
 
@@ -278,7 +278,7 @@ def test_the_note_reads_as_a_line_a_session_can_read(store_dir):
     # line with the path, because a week's id is not a fact id.
     assert line == (
         f"- Week ({_LAST_WEEK}): The week the store gained a week. "
-        f"[week/{_LAST_WEEK}.md]"
+        f"[journal/weeks/{_LAST_WEEK}.md]"
     )
 
 

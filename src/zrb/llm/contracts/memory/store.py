@@ -29,14 +29,22 @@ from zrb.llm.contracts.memory.model import (
     Diary,
     Fact,
     WeekNote,
+    YearNote,
     date_error,
     format_stamp,
     id_error,
     week_error,
     week_span,
+    year_error,
 )
 from zrb.llm.contracts.memory.receipt import SessionReceipt
-from zrb.llm.contracts.memory.render import render_core
+from zrb.llm.contracts.memory.scope import (
+    GLOBAL_SCOPE,
+    extract_log_line_scope,
+    is_scope_inherited,
+    normalize_scope,
+    resolve_active_scope,
+)
 from zrb.util.contextvar_scope import scoped
 from zrb.util.file_lock import FileLockTimeout, hold_file_lock
 from zrb.util.owner_only import makedirs_owner_only, write_text_owner_only
@@ -150,10 +158,18 @@ def write_document(path: str, content: str) -> None:
 
 
 @contextmanager
-def locked() -> Iterator[None]:
-    """Hold the store's write lock. Taken *before* the read, always."""
+def locked(*, migrate: bool = True) -> Iterator[None]:
+    """Hold the store's write lock. Taken *before* the read, always.
+
+    When a pending ``memory-v1 -> memory-v2`` migration has not completed yet
+    (for example because an earlier read timed out waiting for the lock), the
+    migration runs under this lock before yielding so no normal v2 write can
+    shadow an unmigrated v1 entry.
+    """
     paths.ensure_store()
     with hold_file_lock(paths.lock_path(), timeout=CFG.LLM_MEMORY_LOCK_TIMEOUT):
+        if migrate and paths.should_convert_v2():
+            paths.convert_v2_locked()
         yield
 
 
@@ -214,6 +230,23 @@ def load_facts_snapshot(
     # Shallow is whole: every field is a string, a bool or a tuple.
     filtered = [copy.copy(fact) for fact in parsed if include_retired or fact.is_active]
     return directory, version, filtered
+
+
+def load_scoped_facts(
+    active_scope: str | None = None,
+    *,
+    include_retired: bool = False,
+    include_bodies: bool = True,
+) -> list[Fact]:
+    """Facts visible to *active_scope* (defaulting to the resolved session scope)."""
+    scope = resolve_active_scope() if active_scope is None else active_scope
+    return [
+        fact
+        for fact in load_facts(
+            include_retired=include_retired, include_bodies=include_bodies
+        )
+        if is_scope_inherited(fact.scope, scope)
+    ]
 
 
 # What identifies one version of a fact file: a replace gives it a new inode, an
@@ -386,6 +419,7 @@ def _decode_fact_fields(fields: object) -> Fact | None:
         id=fact_id,
         claim=claim,
         kind=str(fields.get("kind", "fact")),
+        scope=normalize_scope(str(fields.get("scope", GLOBAL_SCOPE))),
         status=str(fields.get("status", "active")),
         pin=bool(fields.get("pin", False)),
         tags=tags,
@@ -426,6 +460,7 @@ def _write_meta_cache(
                 "id": fact.id,
                 "claim": fact.claim,
                 "kind": fact.kind,
+                "scope": normalize_scope(fact.scope),
                 "status": fact.status,
                 "pin": fact.pin,
                 "tags": list(fact.tags),
@@ -594,6 +629,50 @@ def latest_week_note(today_day: str | None = None) -> WeekNote | None:
     return None
 
 
+def load_year(year: str) -> YearNote | None:
+    try:
+        note = YearNote.from_markdown(read_document(paths.year_path(year)))
+    except ValueError:
+        return None
+    if note is None or note.id != year:
+        return None
+    return note
+
+
+def save_year(note: YearNote) -> None:
+    write_document(paths.year_path(note.id), note.to_markdown())
+
+
+def load_years() -> dict[str, YearNote]:
+    """Every active year note, keyed by ``YYYY``, newest first."""
+    notes: dict[str, YearNote] = {}
+    try:
+        names = sorted(os.listdir(paths.year_dir()), reverse=True)
+    except OSError:
+        return notes
+    for name in names:
+        if not name.endswith(".md") or name.startswith("."):
+            continue
+        note = YearNote.from_markdown(
+            read_document(os.path.join(paths.year_dir(), name))
+        )
+        if note is None or not note.is_active:
+            continue
+        if name.removesuffix(".md") != note.id or year_error(note.id) is not None:
+            continue
+        notes[note.id] = note
+    return notes
+
+
+def latest_year_note(today_day: str | None = None) -> YearNote | None:
+    """The newest finished calendar year note, or ``None``."""
+    current_year = (today_day or today())[:4]
+    for year_id, note in load_years().items():
+        if year_id < current_year:
+            return note
+    return None
+
+
 def latest_handover(today_day: str | None = None) -> Diary | None:
     """The newest entry carrying a handover, within the last week."""
     current = _as_date(today_day) or date.today()
@@ -605,6 +684,22 @@ def latest_handover(today_day: str | None = None) -> Diary | None:
         if entry.handover.strip():
             return entry
     return None
+
+
+def latest_scoped_handover(
+    today_day: str | None = None, active_scope: str = GLOBAL_SCOPE
+) -> tuple[Diary | None, str, str]:
+    """Return ``(diary, matched_scope, text)`` for *active_scope*, within a week."""
+    current = _as_date(today_day) or date.today()
+    oldest = current - timedelta(days=_HANDOVER_MAX_AGE_DAYS)
+    for day, entry in load_diaries().items():
+        when = _as_date(day)
+        if when is None or when < oldest or when > current:
+            continue
+        matched_scope, text = entry.handover_for_scope(active_scope)
+        if text:
+            return entry, matched_scope, text
+    return None, "", ""
 
 
 def latest_diary_before(day: str) -> Diary | None:
@@ -630,7 +725,13 @@ def log_lines(day: str) -> list[str]:
     ]
 
 
-def append_log(text: str, tags: str = "", day: str | None = None) -> str:
+def append_log(
+    text: str,
+    tags: str = "",
+    day: str | None = None,
+    *,
+    scope: str | None = None,
+) -> str:
     """Append one line to today's log and return the line as written.
 
     The date is the filename and the clock time is derived, so a day file cannot
@@ -649,7 +750,12 @@ def append_log(text: str, tags: str = "", day: str | None = None) -> str:
     entry_day = day or today()
     body = " ".join(text.split())
     stamp = datetime.now().strftime(_TIME_FORMAT)
-    suffix = f" ({tags})" if tags.strip() else ""
+    tag_parts = [part.strip() for part in tags.split(",") if part.strip()]
+    if scope is not None:
+        norm_scope = normalize_scope(scope)
+        if norm_scope != GLOBAL_SCOPE and f"scope:{norm_scope}" not in tag_parts:
+            tag_parts.append(f"scope:{norm_scope}")
+    suffix = f" ({', '.join(tag_parts)})" if tag_parts else ""
     line = f"- {stamp} — {body}{suffix}"
     path = paths.log_path(entry_day)
     kept = [old for old in read_log_day(path).splitlines() if old.strip()]
@@ -659,7 +765,12 @@ def append_log(text: str, tags: str = "", day: str | None = None) -> str:
     return line
 
 
-def recent_log_lines(limit: int = 4, day: str | None = None) -> list[str]:
+def recent_log_lines(
+    limit: int = 4,
+    day: str | None = None,
+    *,
+    active_scope: str | None = None,
+) -> list[str]:
     """The last *limit* lines, today's first and yesterday's when today is short."""
     if limit <= 0:
         return []
@@ -673,7 +784,12 @@ def recent_log_lines(limit: int = 4, day: str | None = None) -> list[str]:
         prefix = (
             "" if offset == 0 else f"- {wanted_day.month:02d}-{wanted_day.day:02d} "
         )
-        day_lines = log_lines(wanted)
+        day_lines = [
+            line
+            for line in log_lines(wanted)
+            if active_scope is None
+            or is_scope_inherited(extract_log_line_scope(line), active_scope)
+        ]
         if offset:
             day_lines = [f"{prefix}{line.removeprefix('- ')}" for line in day_lines]
         lines = day_lines + lines
@@ -765,19 +881,6 @@ def _is_prunable_receipt(path: str, oldest: date) -> bool:
         return False
     when = _as_date(receipt.date)
     return when is not None and when < oldest
-
-
-def write_core(facts: list[Fact] | None = None) -> str:
-    """Render the core from *facts* and write it when the text changed.
-
-    Returns the text, which is what the caller's cap check measured: a value
-    computed a second time is a second answer.
-    """
-    content = render_core(load_facts() if facts is None else facts)
-    path = paths.core_path()
-    if read_document(path) != content:
-        write_document(path, content)
-    return content
 
 
 def _as_date(value: str | None) -> date | None:

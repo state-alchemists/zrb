@@ -11,7 +11,6 @@ from zrb.config.config import CFG
 from zrb.context.any_context import AnyContext
 from zrb.context.context import Context
 from zrb.context.shared_context import SharedContext
-from zrb.llm.capabilities.prompt.live_context.context import render_carried_context
 from zrb.llm.capabilities.tool_call.batch_nudge import create_batch_nudge_processor
 from zrb.llm.contracts.config.model_resolver import resolve_configured_model
 from zrb.llm.contracts.shared.ambient_state import get_current_tool_session
@@ -184,17 +183,15 @@ class SubAgentBuilding:
         try:
             composed = pm.compose_prompt()(ctx).strip()
             # Sub-agents are single-turn, so volatile state costs no prompt-cache
-            # hit: <live-context> and the memory block go in the system prompt
-            # (the main chat puts them in the user turn).
+            # hit: <live-context> goes in the system prompt (the main chat puts it
+            # in the user turn). The memory block never does. A sub-agent is a
+            # fresh reader whose delegate may run another model entirely, so the
+            # store — every pinned claim and open loop — stays with the agent that
+            # owns it; `SearchMemory` is the door a definition opts into.
             if "system_context" in sections:
-                live = pm.create_live_context(ctx, inject_memory=True)
+                live = pm.create_live_context_without_memory(ctx)
                 if live:
                     composed = f"{composed}\n\n{live}".strip()
-            else:
-                # The memory block alone: per-turn state belongs to system_context.
-                memory_block = render_carried_context()
-                if memory_block:
-                    composed = f"{composed}\n\n{memory_block}".strip()
             return composed
         except Exception:
             # An inheritance failure means no inheritance, not no sub-agent.

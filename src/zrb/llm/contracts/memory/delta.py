@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from zrb.llm.contracts.memory.model import Diary, Fact
+from zrb.llm.contracts.memory.model import GLOBAL_SCOPE, Diary, Fact
 from zrb.llm.contracts.memory.render import (
     DELTA_CLOSE,
     DELTA_OPEN,
@@ -22,6 +22,7 @@ from zrb.llm.contracts.memory.schedule import (
     is_when_matching,
     parse_iso_date,
 )
+from zrb.llm.contracts.memory.scope import is_scope_inherited
 
 _DELTA_MAX_LINES = 3
 _DELTA_MAX_CHARS = 400
@@ -44,6 +45,7 @@ def plan_delta(
     today_entry: Diary | None = None,
     known_diary: str | None = None,
     *,
+    active_scope: str = GLOBAL_SCOPE,
     today: str = "",
 ) -> DeltaPlan:
     """Compute the delta for this turn and the exact versions it spoke for."""
@@ -55,16 +57,17 @@ def plan_delta(
         if shown_ids is not None
         else {id_of(key) for key in shown_versions}
     )
-    tombstones = _get_tombstone_ids(facts, pool, today)
+    tombstones = _get_tombstone_ids(facts, pool, active_scope, today)
     tombstone_lines = {
-        fact_id: _format_tombstone(fact_id, facts, today) for fact_id in tombstones
+        fact_id: _format_tombstone(fact_id, facts, active_scope, today)
+        for fact_id in tombstones
     }
     lines: list[str] = []
     today_line, next_diary_key = _get_diary_delta(today_entry, known_diary)
     if today_line:
         lines.append(today_line)
     lines.extend(tombstone_lines.values())
-    entries = _get_delta_entries(facts, shown_versions, shown_ids, today)
+    entries = _get_delta_entries(facts, shown_versions, shown_ids, active_scope, today)
     lines.extend(line for _fact, line in entries)
     plan = _fit_delta(lines, entries, tombstone_lines)
     if today_line and today_line not in plan.text:
@@ -78,7 +81,8 @@ def compose_delta(facts: Sequence[Fact], known: Sequence[str] | None) -> str:
 
 
 def _get_diary_delta(
-    today_entry: Diary | None, known_diary: str | None
+    today_entry: Diary | None,
+    known_diary: str | None,
 ) -> tuple[str, str]:
     if today_entry is not None and today_entry.is_active:
         key = diary_key(today_entry)
@@ -94,8 +98,8 @@ def _get_diary_delta(
     return "", known_diary or ""
 
 
-def _is_visible_fact(fact: Fact, today: str) -> bool:
-    if not fact.is_active:
+def _is_visible_fact(fact: Fact, active_scope: str, today: str) -> bool:
+    if not fact.is_active or not is_scope_inherited(fact.scope, active_scope):
         return False
     today_date = parse_iso_date(today) if today else None
     if today_date is None:
@@ -108,23 +112,29 @@ def _is_visible_fact(fact: Fact, today: str) -> bool:
 
 
 def _get_tombstone_ids(
-    facts: Sequence[Fact], shown_ids: set[str], today: str = ""
+    facts: Sequence[Fact],
+    shown_ids: set[str],
+    active_scope: str = GLOBAL_SCOPE,
+    today: str = "",
 ) -> list[str]:
-    active_ids = {fact.id for fact in facts if _is_visible_fact(fact, today)}
-    return sorted(shown_ids - active_ids)
+    visible_ids = {
+        fact.id for fact in facts if _is_visible_fact(fact, active_scope, today)
+    }
+    return sorted(shown_ids - visible_ids)
 
 
 def _get_delta_entries(
     facts: Sequence[Fact],
     known_versions: set[str],
     shown_ids: Sequence[str] | None,
+    active_scope: str = GLOBAL_SCOPE,
     today: str = "",
 ) -> list[tuple[Fact, str]]:
     delivered_ids = set(shown_ids) if shown_ids is not None else None
     pending = [
         fact
         for fact in facts
-        if _is_visible_fact(fact, today)
+        if _is_visible_fact(fact, active_scope, today)
         and is_injectable_memory_text(fact.claim)
         and (
             claim_key(fact) not in known_versions
@@ -160,12 +170,19 @@ def _fit_delta(
     return DeltaPlan(f"{DELTA_OPEN}\n{body}\n{DELTA_CLOSE}", emitted, forgotten)
 
 
-def _format_tombstone(fact_id: str, facts: Sequence[Fact], today: str = "") -> str:
+def _format_tombstone(
+    fact_id: str,
+    facts: Sequence[Fact],
+    active_scope: str = GLOBAL_SCOPE,
+    today: str = "",
+) -> str:
     for fact in facts:
         if fact.id != fact_id:
             continue
         if not is_injectable_memory_text(fact.claim):
             return f"- Forget {fact.id}: it is no longer remembered."
+        if fact.is_active and not is_scope_inherited(fact.scope, active_scope):
+            return f"- Forget {fact.id}: it is outside scope {active_scope}."
         reason = _tombstone_reason(fact, today)
         suffix = f" ({reason})" if reason else ""
         return (

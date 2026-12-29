@@ -1,5 +1,6 @@
 """The migration copies a journal into the store, and running it twice is safe."""
 
+import os
 from datetime import date, timedelta
 
 import pytest
@@ -97,10 +98,11 @@ def test_a_superseded_note_becomes_a_retired_fact(journal):
     assert fact.applies_when == ""
 
 
-def test_the_core_is_written_from_the_migrated_pins(journal):
+def test_the_core_is_projected_from_the_migrated_pins_without_writing_core_md(journal):
     migrate(str(journal))
-    core = store.read_document(paths.core_path())
+    core = render.render_core(store.load_facts())
     assert "Staging SSH is port 2222, not 22. [staging-ssh-port]" in core
+    assert not os.path.exists(os.path.join(paths.memory_dir(), "core.md"))
 
 
 def test_the_day_lines_become_log_lines_with_their_project(journal):
@@ -450,7 +452,8 @@ def test_a_dry_run_counts_only_what_a_real_run_would_add(journal):
 def test_a_dry_run_writes_nothing(journal):
     counts = migrate(str(journal), dry_run=True)
     assert counts["facts"] == 1
-    assert not paths.core_path() or store.read_document(paths.core_path()) == ""
+    assert store.load_facts() == []
+    assert not os.path.exists(os.path.join(paths.memory_dir(), "core.md"))
 
 
 def test_a_missing_journal_is_a_no_op(tmp_path, monkeypatch):

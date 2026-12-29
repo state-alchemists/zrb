@@ -112,7 +112,6 @@ def test_the_block_says_how_many_claims_the_cap_cut(store_dir, monkeypatch):
                 updated=store.now(),
             )
         )
-    store.write_core()
     block = render_memory_block()
     assert block is not None
     missing = [
@@ -211,7 +210,6 @@ def test_a_fact_cut_from_the_core_reaches_the_next_turn_as_a_delta(
                 updated=store.now(),
             )
         )
-    store.write_core()
     block = render_memory_block()
     assert block is not None
     assert "fact-2" not in block

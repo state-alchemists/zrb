@@ -177,7 +177,7 @@ def test_the_turn_becomes_a_log_line_with_its_project(store_dir):
     lines = store.log_lines(store.today())
     assert len(lines) == 1
     assert "Replaced the journal with a memory store" in lines[0]
-    assert lines[0].endswith("(zrb)")
+    assert lines[0].endswith("(zrb, scope:zrb)")
     assert "Details below" not in lines[0]
 
 
@@ -435,7 +435,7 @@ async def test_a_cancelled_turn_leaves_an_event_line_and_no_guess(store_dir):
     lines = store.log_lines(store.today())
     assert len(lines) == 1
     assert INTERRUPTED_LOG_TEXT in lines[0]
-    assert lines[0].endswith("(zrb)")
+    assert lines[0].endswith("(zrb, scope:zrb)")
 
 
 def test_the_project_tag_is_the_directory_on_a_windows_path_too():

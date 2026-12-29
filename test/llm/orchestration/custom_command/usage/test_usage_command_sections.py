@@ -43,7 +43,7 @@ def _write_fact(memory, fact_id: str, claim: str, **kwargs) -> None:
 
 
 def _write_diary(memory, day: str, claim: str, **kwargs) -> None:
-    _write_entry(memory / "diary", Diary(id=day, claim=claim, **kwargs))
+    _write_entry(memory / "journal" / "days", Diary(id=day, claim=claim, **kwargs))
 
 
 def _write_entry(directory, entry) -> None:

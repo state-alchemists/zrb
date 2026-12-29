@@ -32,6 +32,7 @@ from zrb.llm.capabilities.prompt.memory_context import (
 )
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
 from zrb.llm.contracts.memory import search
+from zrb.llm.contracts.memory.scope import resolve_active_scope
 
 if TYPE_CHECKING:
     from zrb.llm.capabilities.hook.contracts.interface import HookCallable, HookContext
@@ -204,7 +205,11 @@ def create_cue_guard_hook() -> "HookCallable":
         tool_input = context.tool_input or {}
         if not _is_mutating_tool_call(tool_name, tool_input):
             return HookResult()
-        reason = await asyncio.to_thread(cue_guard_reason, tool_input)
+        reason = (
+            await asyncio.to_thread(cue_guard_reason, tool_input, cwd=context.cwd)
+            if context.cwd
+            else await asyncio.to_thread(cue_guard_reason, tool_input)
+        )
         if not reason:
             return HookResult()
         return HookResult(
@@ -234,7 +239,11 @@ def create_cue_hook() -> "HookCallable":
             return HookResult()
         # The pass reads every fact's cues, and it runs on the chat's own loop: on
         # a thread, so the input box keeps taking keys.
-        text = await asyncio.to_thread(cue_text, context.tool_input or {})
+        text = (
+            await asyncio.to_thread(cue_text, context.tool_input or {}, cwd=context.cwd)
+            if context.cwd
+            else await asyncio.to_thread(cue_text, context.tool_input or {})
+        )
         if not text:
             return HookResult()
         return HookResult(modifications={"additionalContext": text})
@@ -255,7 +264,7 @@ def _is_nested(context: "HookContext") -> bool:
 _CUE_LOCK = threading.Lock()
 
 
-def cue_text(tool_input: dict[str, object]) -> str:
+def cue_text(tool_input: dict[str, object], *, cwd: str | None = None) -> str:
     """What the store says about *tool_input*, or ``""`` when it says nothing.
 
     Empty is the normal answer: a call that touches no stored name, and a claim
@@ -263,27 +272,41 @@ def cue_text(tool_input: dict[str, object]) -> str:
     """
     if not CFG.LLM_MEMORY_ENABLED:
         return ""
-    return _collect_cue_block(tool_input, header=CUE_HEADER, closed_set_only=False)
+    return _collect_cue_block(
+        tool_input, header=CUE_HEADER, closed_set_only=False, cwd=cwd
+    )
 
 
-def cue_guard_reason(tool_input: dict[str, object]) -> str:
+def cue_guard_reason(tool_input: dict[str, object], *, cwd: str | None = None) -> str:
     """One-time soft-gate reminder for an unshown `closed_set` cue, or ``""``."""
     if not CFG.LLM_MEMORY_ENABLED or not CFG.LLM_MEMORY_TOOL_GUARD_ENABLED:
         return ""
-    return _collect_cue_block(tool_input, header=CUE_GUARD_HEADER, closed_set_only=True)
+    return _collect_cue_block(
+        tool_input, header=CUE_GUARD_HEADER, closed_set_only=True, cwd=cwd
+    )
 
 
 def _collect_cue_block(
-    tool_input: dict[str, object], *, header: str, closed_set_only: bool
+    tool_input: dict[str, object],
+    *,
+    header: str,
+    closed_set_only: bool,
+    cwd: str | None = None,
 ) -> str:
     touched = touched_text(tool_input)
     if not touched:
         return ""
+    active_scope = resolve_active_scope(cwd)
     with _CUE_LOCK:
         shown = shown_claim_ids()
         # Filtered while matching, not after it: ten claims this conversation has
         # already been shown must not spend the window and hide the one behind it.
-        hits = search.cue_hits(touched, skip=shown, closed_set_only=closed_set_only)
+        hits = search.cue_hits(
+            touched,
+            skip=shown,
+            closed_set_only=closed_set_only,
+            active_scope=active_scope,
+        )
         if hits:
             # The core is already in front of the reader, and reading it costs a
             # store load and a render: the usual call, which touches no stored name,

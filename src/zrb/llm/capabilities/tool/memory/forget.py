@@ -12,9 +12,9 @@ from typing import Annotated
 
 from pydantic import Field
 
-from zrb.llm.capabilities.tool.memory.common import restore_document, run_locked_write
+from zrb.llm.capabilities.tool.memory.common import run_locked_write
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
-from zrb.llm.contracts.memory import paths, store
+from zrb.llm.contracts.memory import store
 from zrb.llm.contracts.memory.model import (
     KIND_DIARY,
     STATUS_RETIRED,
@@ -85,16 +85,7 @@ def _forget_fact(fact: Fact, reason: str) -> str:
     problem = reason_error(reason, fact.kind)
     if problem:
         return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
-    path = paths.fact_path(fact.id)
-    previous = store.read_document(path)
     _retire_entry(fact, reason)
-    try:
-        store.write_core()
-    except OSError:
-        # A retirement the core cannot reflect is not a retirement: the claim
-        # would stay in every future block while the file said otherwise.
-        restore_document(path, previous)
-        raise
     store.git_commit(f"forget: {fact.id} ({reason})")
     return f"Forgot {fact.id} ({reason}). The file stays; `scope='retired'` finds it."
 

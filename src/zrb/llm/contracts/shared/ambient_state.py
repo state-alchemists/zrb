@@ -3,14 +3,23 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 
 from zrb.llm.contracts.shared.input_source import InputProvenance
+from zrb.util.contextvar_scope import scoped
 from zrb.util.string.name import get_conversation_key
 
 # Declared here, not in `ask.py`/`worktree.py`, so `live_context.py` can read
 # them on the `import zrb` path without loading pydantic.
 active_worktree: ContextVar[str] = ContextVar("zrb_active_worktree", default="")
+
+# Effective working directory bound for the current session, hook, or replayed
+# batch (e.g. a server running multiple repositories concurrently, or a memory
+# reviewer replaying a queue recorded in another project). Takes precedence over
+# `active_worktree` and `os.getcwd()`.
+current_working_dir: ContextVar[str] = ContextVar("zrb_current_working_dir", default="")
 
 interactive_mode: ContextVar[bool] = ContextVar("zrb_interactive_mode", default=True)
 
@@ -105,6 +114,38 @@ def get_active_worktree() -> str:
 def set_active_worktree(path: str) -> None:
     """Set or clear (pass "") the active worktree path."""
     active_worktree.set(path)
+
+
+def get_current_working_dir() -> str:
+    """Return the bound session/hook working directory, or empty string."""
+    return current_working_dir.get()
+
+
+@contextmanager
+def in_working_dir(cwd: str | None) -> Iterator[None]:
+    """Bind *cwd* as the ambient working directory for this block."""
+    if not cwd or not cwd.strip():
+        yield
+        return
+    with scoped(current_working_dir, cwd):
+        yield
+
+
+def get_effective_cwd(cwd: str | None = None) -> str:
+    """Return the effective working directory for the active session or call.
+
+    Precedence: explicit *cwd* -> bound ``current_working_dir`` -> active
+    worktree -> ``os.getcwd()``.
+    """
+    if cwd and cwd.strip():
+        return cwd
+    bound = current_working_dir.get()
+    if bound:
+        return bound
+    worktree = get_active_worktree()
+    if worktree and os.path.isdir(worktree):
+        return worktree
+    return os.getcwd()
 
 
 def resolve_worktree_path(path: str) -> str:
