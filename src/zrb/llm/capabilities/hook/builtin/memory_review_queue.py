@@ -33,6 +33,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -85,10 +86,11 @@ class PendingTurn:
     id: str = ""
 
     def __post_init__(self) -> None:
-        # Two identical sections in one conversation are one turn, which is what
-        # a receipt says they were, so the text is the name.
+        # Every turn carries a unique persistent id so two identical short turns
+        # within the same minute are never collapsed and settled together.
         if not self.id:
-            self.id = turn_id(self.text)
+            self.id = self.section.id or uuid.uuid4().hex[:16]
+        self.section.id = self.id
 
     @property
     def text(self) -> str:
@@ -265,8 +267,8 @@ def _read_receipt(stem: str) -> PendingQueue:
         key=stem,
         name=receipt.name,
         turns=[
-            _turn_from_section(section)
-            for section in receipt.turns
+            _turn_from_section(section, idx)
+            for idx, section in enumerate(receipt.turns)
             if section.status == STATUS_PENDING
         ],
         owner=receipt.owner or None,
@@ -287,19 +289,20 @@ def turn_id(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
-def _turn_from_section(section: TurnSection) -> PendingTurn:
+def _turn_from_section(section: TurnSection, position: int = 0) -> PendingTurn:
     """One waiting turn as the page holds it: the clocks are rebuilt on its own day.
 
-    The section keeps the day and the minute of day, so a turn reads back as the
-    instant it ran — including a turn of yesterday on a page whose newest turn is
-    today's.
+    The section keeps its own id, day and minute of day, so a turn reads back as
+    the instant it ran and stays distinct from an identical neighbour turn.
     """
+    persisted_id = section.id or f"{position}:{turn_id(section.to_content())}"
     return PendingTurn(
         section=section,
         started_at=_instant(section.date, section.start),
         ended_at=_instant(section.date, section.end),
         attempts=section.attempts,
         claim=section.claim or None,
+        id=persisted_id,
     )
 
 
@@ -335,6 +338,7 @@ def _write_receipt(queue: PendingQueue) -> None:
         turns=list(queue.record),
     )
     store.write_document(path, receipt.to_markdown())
+    store.git_commit(f"receipt: {queue.key}")
 
 
 def _receipt_file(stem: str) -> str:

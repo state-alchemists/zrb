@@ -106,6 +106,7 @@ class TurnSection:
     date: str = ""
     start: str = ""
     end: str = ""
+    id: str = ""
     status: str = STATUS_PENDING
     claim: str = ""
     attempts: int = 0
@@ -140,6 +141,8 @@ class TurnSection:
     def to_markdown(self) -> str:
         """The turn as the page holds it: content, then where its review stands."""
         lines = [self.to_content()]
+        if self.id:
+            lines.append(f"{_BULLET}id: {self.id}")
         lines.append(f"{_BULLET}status: {self.status}")
         if self.claim:
             lines.append(f"{_BULLET}claim: {self.claim}")
@@ -167,6 +170,8 @@ class TurnSection:
 def _apply_section_bullet(section: TurnSection, name: str, value: str) -> None:
     if name in _BULLETS:
         setattr(section, name, value)
+    elif name == "id":
+        section.id = value
     elif name == "status" and value in SECTION_STATUSES:
         section.status = value
     elif name == "claim":

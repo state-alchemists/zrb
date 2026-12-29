@@ -115,3 +115,45 @@ def test_pruning_reads_the_configured_days_when_none_is_given(monkeypatch):
     monkeypatch.setattr(CFG, "LLM_MEMORY_RECEIPT_RETENTION_DAYS", 3, raising=False)
 
     assert store.prune_receipts() == [os.path.basename(consolidated)]
+
+
+def test_session_receipt_writes_and_pruning_are_committed_to_git(tmp_path, monkeypatch):
+    """Session receipts under journal/sessions/ belong to the git audit trail."""
+    import subprocess
+
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(tmp_path / "memory"), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", True, raising=False)
+    paths.ensure_store()
+
+    with open_queue(_KEY, "git audit") as queue:
+        queue.append(
+            PendingTurn(
+                section=TurnSection(
+                    date="2020-01-01", start="09:58", end="10:00", user="hello"
+                ),
+                started_at="2020-01-01T09:58:00+07:00",
+                ended_at="2020-01-01T10:00:00+07:00",
+            )
+        )
+
+    tracked = subprocess.run(
+        ["git", "ls-files"],
+        cwd=str(tmp_path / "memory"),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert "journal/sessions/" in tracked
+
+    with open_queue(_KEY) as queue:
+        queue.remove(list(queue.turns))
+    removed = store.prune_receipts(days=3)
+    assert len(removed) == 1
+    status = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=str(tmp_path / "memory"),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert status == ""

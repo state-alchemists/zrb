@@ -161,8 +161,16 @@ async def test_a_receipt_is_committed_and_the_state_directory_is_not(
 
     root = paths.memory_dir()
     assert os.path.exists(paths.receipt_path(_KEY))
-    # The store made no repository of its own, so nothing committed anything.
-    assert not os.path.exists(os.path.join(root, ".git"))
+    assert os.path.isdir(os.path.join(root, ".git"))
+    tracked = subprocess.run(
+        ["git", "ls-files"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    assert any(path.startswith("journal/sessions/") for path in tracked)
+    assert not any(path.startswith(".state/") for path in tracked)
     with open(os.path.join(root, ".gitignore"), encoding="utf-8") as f:
         entries = f.read().splitlines()
     # The machine's bookkeeping stays out of the repository; a receipt stays in.
@@ -208,3 +216,30 @@ def test_a_receipt_survives_a_new_interpreter(tmp_path):
         [sys.executable, "-c", script], env=env, capture_output=True, text=True
     )
     assert "user: written here" in result.stdout, result.stderr
+
+
+def test_two_identical_turns_in_the_same_minute_stay_distinct():
+    """Settling one turn must never settle an identical neighbour queued beside it."""
+    first = PendingTurn(
+        section=_section("hello"),
+        started_at="2026-12-25T09:59:00+07:00",
+        ended_at="2026-12-25T10:00:00+07:00",
+    )
+    second = PendingTurn(
+        section=_section("hello"),
+        started_at="2026-12-25T09:59:00+07:00",
+        ended_at="2026-12-25T10:00:00+07:00",
+    )
+    assert first.id != second.id
+    with open_queue(_KEY, "identical turns") as queue:
+        queue.append(first)
+        queue.append(second)
+
+    with open_queue(_KEY) as queue:
+        assert len(queue.turns) == 2
+        assert queue.turns[0].id != queue.turns[1].id
+        queue.remove([queue.turns[0]])
+
+    with open_queue(_KEY) as queue:
+        assert len(queue.turns) == 1
+        assert queue.turns[0].id == second.id

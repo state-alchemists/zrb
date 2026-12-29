@@ -540,6 +540,8 @@ def prune_receipts(days: int | None = None) -> list[str]:
         except OSError:
             continue
         removed.append(name)
+    if removed:
+        git_commit("receipt: prune")
     return removed
 
 
