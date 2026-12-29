@@ -214,3 +214,8 @@ def test_single_character_claim_term_is_searchable(store_dir):
     _save(id="setting", claim="X is enabled.")
     hits = search.search("x")
     assert [hit.id for hit in hits] == ["setting"]
+
+
+def test_numeric_and_ascii_tokens_embedded_in_cjk_text_are_searchable(store_dir):
+    _save(id="tokyo-cluster-port", claim="東京クラスタの接続先はポート5432です。")
+    assert [h.id for h in search.search("5432")] == ["tokyo-cluster-port"]

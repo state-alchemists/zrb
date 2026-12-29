@@ -36,6 +36,7 @@ _MIN_IDF = 0.35
 _COMPOUND_RE = re.compile(r"[^\W_]+(?:[-/_][^\W_]+)*", re.UNICODE)
 _CAMEL_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z]|\b)|[A-Z]?[a-z]+|[0-9]+|[^\x00-\x7f]+")
 _CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]{2,}")
+_ASCII_RUN_RE = re.compile(r"[A-Za-z0-9]+")
 _CUE_TOKEN_RE = re.compile(r"[^\s,;:!?()\[\]\"'`]+", re.UNICODE)
 _CUE_TRIM = ".,;:!?()[]\"'`"
 
@@ -308,6 +309,11 @@ def _append_compound_tokens(raw: str, out: list[str]) -> None:
     lowered = raw.lower()
     if lowered:
         out.append(lowered)
+    if _CJK_RE.search(raw):
+        for run in _ASCII_RUN_RE.findall(raw):
+            run_low = run.lower()
+            if run_low and run_low != lowered:
+                out.append(run_low)
     if "-" in raw or "_" in raw or "/" in raw:
         for part in re.split(r"[-_/]+", raw):
             if not part:
