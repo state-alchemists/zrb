@@ -135,8 +135,20 @@ def is_verbatim_tail_part(part: object, message: object) -> bool:
 
 
 def is_opening_marker_part(part: object, message: object) -> bool:
-    """Whether *part* is the historical label before a re-appended opening."""
-    return synthetic_kind(part, message) == KIND_OPENING_MARKER
+    """Whether *part* is the historical label before a re-appended opening.
+
+    The label's text is fixed, so a user can type it too. Only the first part
+    with that text is the label; an identical part after it is the user's.
+    """
+    if synthetic_kind(part, message) != KIND_OPENING_MARKER:
+        return False
+    text = _prompt_text(part)
+    if not text:
+        return False
+    for candidate in getattr(message, "parts", ()):
+        if _prompt_text(candidate) == text:
+            return candidate is part
+    return False
 
 
 def is_synthetic_user_part(part: object, message: object) -> bool:
@@ -148,11 +160,10 @@ def is_synthetic_user_part(part: object, message: object) -> bool:
     session opens on a wall of its own transcript. The re-attached skill turn is
     separate (`is_reattach_part`): it is instructions the user did activate.
     """
-    return synthetic_kind(part, message) in (
-        KIND_SUMMARY,
-        KIND_VERBATIM_TAIL,
-        KIND_OPENING_MARKER,
-    )
+    kind = synthetic_kind(part, message)
+    if kind == KIND_OPENING_MARKER:
+        return is_opening_marker_part(part, message)
+    return kind in (KIND_SUMMARY, KIND_VERBATIM_TAIL)
 
 
 def without_synthetic_parts(

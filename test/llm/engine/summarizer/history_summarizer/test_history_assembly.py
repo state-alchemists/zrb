@@ -124,12 +124,14 @@ def _genuine_user_prompts(message) -> list:
     ]
 
 
-async def _compactions(count: int, **turn_options) -> list[list]:
+async def _compactions(
+    count: int, opening: str = OPENING, **turn_options
+) -> list[list]:
     """The history after each of *count* successive compactions, each followed
     by new turns the way a session continues: the first new prompt arrives with
     no model reply since the summary, so alternation merges it into message 0."""
     history = [
-        ModelRequest(parts=[UserPromptPart(content=OPENING)]),
+        ModelRequest(parts=[UserPromptPart(content=opening)]),
         ModelResponse(parts=[TextPart(content="on it")]),
         *_turn("t0", **turn_options),
     ]
@@ -186,6 +188,21 @@ async def test_the_compacted_turn_keeps_the_openings_own_time():
     assert first.timestamp is not None
     shown = old.astimezone().strftime("%Y-%m-%d %H:%M")
     assert f"User [{shown}]: {OPENING}" in message_to_text(first)
+
+
+@pytest.mark.asyncio
+async def test_a_user_prompt_equal_to_the_marker_survives_compactions():
+    snapshots = await _compactions(3, opening=OPENING_MARKER)
+
+    for history in snapshots:
+        prompts = _user_prompts(history[0])
+        matching = [p for p in prompts if str(p.content) == OPENING_MARKER]
+        assert len(matching) == 2
+        assert is_opening_marker_part(matching[0], history[0])
+        assert not is_opening_marker_part(matching[1], history[0])
+        assert [p.content for p in _genuine_user_prompts(history[0])] == [
+            OPENING_MARKER
+        ]
 
 
 @pytest.mark.asyncio

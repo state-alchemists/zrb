@@ -174,6 +174,25 @@ def test_an_opening_marker_is_synthetic_history_not_the_users_words():
     assert without_synthetic_parts([message])[0].parts[0].content == "my first prompt"
 
 
+def test_a_user_prompt_equal_to_the_marker_stays_genuine():
+    message = ensure_alternating_roles(
+        [
+            create_synthetic_request(OPENING_MARKER, KIND_OPENING_MARKER),
+            _request(OPENING_MARKER),
+        ]
+    )[0]
+
+    marker, typed = message.parts
+
+    assert is_opening_marker_part(marker, message)
+    assert not is_opening_marker_part(typed, message)
+    assert is_synthetic_user_part(marker, message)
+    assert not is_synthetic_user_part(typed, message)
+    assert [part.content for part in without_synthetic_parts([message])[0].parts] == [
+        OPENING_MARKER
+    ]
+
+
 def test_removing_a_synthetic_part_forgets_it():
     message = create_synthetic_request(SUMMARY, KIND_SUMMARY)
 
