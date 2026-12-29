@@ -26,6 +26,7 @@ _PREFIX = CFG.ENV_PREFIX
 _EXPECTED_HOOK_NAMES = {
     "finish-nudge",
     "memory-cue",
+    "memory-cue-guard",
     "memory-event-log",
     "memory-interrupt-log",
     "memory-recall",
@@ -39,6 +40,7 @@ _EXPECTED_HOOK_NAMES = {
 def every_builtin_on(monkeypatch):
     "Switch on every toggle a built-in factory reads, so each one registers."
     monkeypatch.setenv(f"{_PREFIX}_LLM_MEMORY_ENABLED", "1")
+    monkeypatch.setenv(f"{_PREFIX}_LLM_MEMORY_TOOL_GUARD_ENABLED", "1")
     monkeypatch.setenv(f"{_PREFIX}_LLM_MEMORY_REVIEWER_ENABLED", "1")
     monkeypatch.setenv(f"{_PREFIX}_LLM_MEMORY_REVIEWER_BATCH_TURNS", "1")
     monkeypatch.setenv(f"{_PREFIX}_LLM_FINISH_NUDGE_ENABLED", "1")

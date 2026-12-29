@@ -184,7 +184,9 @@ def test_delta_tombstone_and_write_core_and_two_tier_cap(
         pin=True,
         scope="work/acme",
     )
-    assert "stored for scope work/acme, not in the current core (bsim/umg)" in cross_scope
+    assert (
+        "stored for scope work/acme, not in the current core (bsim/umg)" in cross_scope
+    )
     assert "remote-pin" not in store.read_document(paths.core_path())
 
     # Moving a shown fact to an unrelated scope emits a delta tombstone.

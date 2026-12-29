@@ -47,6 +47,7 @@ class LLMMemoryMixin:
         self.DEFAULT_LLM_MEMORY_LOCK_TIMEOUT: str = "30"
         self.DEFAULT_LLM_MEMORY_SCOPE: str = ""
         self.DEFAULT_LLM_MEMORY_WORKSPACE_ROOTS: str = ""
+        self.DEFAULT_LLM_MEMORY_TOOL_GUARD_ENABLED: str = "on"
         super().__init__()
 
     LLM_MEMORY_ENABLED = EnvField(
@@ -242,5 +243,16 @@ class LLMMemoryMixin:
             "Comma-separated workspace root directories used to infer "
             "hierarchical memory scopes from relative paths (for example "
             "`~/workspace,~/work`)."
+        ),
+    )
+
+    LLM_MEMORY_TOOL_GUARD_ENABLED = EnvField(
+        to_boolean,
+        serialize=on_off,
+        doc=(
+            "One-time PreToolUse soft-gate for mutating tools (`memory-cue-guard`). "
+            "When on, a mutating call touching an unshown `closed_set` cue pauses "
+            "once so the model sees the constraint before changing state, marks "
+            "the claim shown, and lets an immediate retry proceed."
         ),
     )

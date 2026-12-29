@@ -227,6 +227,7 @@ def cue_hits(
     skip: Collection[str] = (),
     limit: int | None = None,
     *,
+    closed_set_only: bool = False,
     active_scope: str | None = None,
 ) -> list[Hit]:
     """Active facts whose stored name appears in *text* as a whole name.
@@ -234,7 +235,8 @@ def cue_hits(
     Uses the inverted cue index to shortlist candidate facts before confirming
     each stored cue as a whole name (punctuation included), so tool-call lookup
     stays fast on large stores while keeping `staging-ssh` distinct from
-    `staging-ssh-port` and `café` distinct from `caféteria`.
+    `staging-ssh-port` and `café` distinct from `caféteria`. When
+    *closed_set_only* is True, only exhaustive (`closed_set`) facts match.
     """
     haystack = text.lower()
     if not haystack.strip():
@@ -244,7 +246,11 @@ def cue_hits(
     matched: list[tuple[int, str, Fact]] = []
     for doc in candidates:
         fact = doc.fact
-        if fact.id in skip or not _is_matching_scope(fact, active_scope):
+        if (
+            fact.id in skip
+            or (closed_set_only and not fact.closed_set)
+            or not _is_matching_scope(fact, active_scope)
+        ):
             continue
         shared = sum(1 for cue in fact.cues if _is_cue_in(cue, haystack))
         if shared:
