@@ -17,7 +17,7 @@ from zrb.llm.contracts.memory.render import (
     is_injectable_memory_text,
     normalize_one_line,
 )
-from zrb.llm.contracts.memory.schedule import parse_iso_date
+from zrb.llm.contracts.memory.schedule import is_when_matching, parse_iso_date
 from zrb.llm.contracts.memory.scope import is_scope_inherited
 
 _DELTA_MAX_LINES = 3
@@ -54,9 +54,10 @@ def plan_delta(
         else {id_of(key) for key in shown_versions}
     )
     today_date = parse_iso_date(today) if today else None
-    tombstones = _get_tombstone_ids(facts, pool, today_date)
+    tombstones = _get_tombstone_ids(facts, pool, active_scope, today_date)
     tombstone_lines = {
-        fact_id: _format_tombstone(fact_id, facts, today_date) for fact_id in tombstones
+        fact_id: _format_tombstone(fact_id, facts, active_scope, today_date)
+        for fact_id in tombstones
     }
     lines: list[str] = []
     today_line, next_diary_key = _get_diary_delta(today_entry, known_diary)
@@ -95,16 +96,29 @@ def _get_diary_delta(
     return "", known_diary or ""
 
 
+def _is_visible_fact(fact: Fact, active_scope: str, today_date) -> bool:
+    if not fact.is_active:
+        return False
+    if not is_scope_inherited(fact.scope, active_scope):
+        return False
+    if today_date is not None:
+        if is_expired(fact.until, today_date):
+            return False
+        if fact.when and not is_when_matching(fact.when, today_date):
+            return False
+    return True
+
+
 def _get_tombstone_ids(
-    facts: Sequence[Fact], shown_ids: set[str], today_date
+    facts: Sequence[Fact],
+    shown_ids: set[str],
+    active_scope: str = GLOBAL_SCOPE,
+    today_date=None,
 ) -> list[str]:
-    active_ids = {
-        fact.id
-        for fact in facts
-        if fact.is_active
-        and (today_date is None or not is_expired(fact.until, today_date))
+    visible_ids = {
+        fact.id for fact in facts if _is_visible_fact(fact, active_scope, today_date)
     }
-    return sorted(shown_ids - active_ids)
+    return sorted(shown_ids - visible_ids)
 
 
 def _get_delta_entries(
@@ -118,9 +132,7 @@ def _get_delta_entries(
     pending = [
         fact
         for fact in facts
-        if fact.is_active
-        and is_scope_inherited(fact.scope, active_scope)
-        and (today_date is None or not is_expired(fact.until, today_date))
+        if _is_visible_fact(fact, active_scope, today_date)
         and is_injectable_memory_text(fact.claim)
         and (
             claim_key(fact) not in known_versions
@@ -156,22 +168,34 @@ def _fit_delta(
     return DeltaPlan(f"{DELTA_OPEN}\n{body}\n{DELTA_CLOSE}", emitted, forgotten)
 
 
-def _format_tombstone(fact_id: str, facts: Sequence[Fact], today_date=None) -> str:
+def _tombstone_reason(fact: Fact, active_scope: str, today_date) -> str:
+    if not fact.is_active:
+        return f" ({fact.reason})" if fact.reason else ""
+    if today_date is not None and is_expired(fact.until, today_date):
+        return f" (expired {fact.until})"
+    if not is_scope_inherited(fact.scope, active_scope):
+        return f" (outside scope {active_scope})"
+    if (
+        today_date is not None
+        and fact.when
+        and not is_when_matching(fact.when, today_date)
+    ):
+        return " (not active today)"
+    return ""
+
+
+def _format_tombstone(
+    fact_id: str,
+    facts: Sequence[Fact],
+    active_scope: str = GLOBAL_SCOPE,
+    today_date=None,
+) -> str:
     for fact in facts:
         if fact.id != fact_id:
             continue
         if not is_injectable_memory_text(fact.claim):
             return f"- Forget {fact.id}: it is no longer remembered."
-        if (
-            today_date is not None
-            and fact.is_active
-            and is_expired(fact.until, today_date)
-        ):
-            return (
-                f"- Forget this claim (expired {fact.until}): "
-                f"{normalize_one_line(fact.claim)} [{fact.id}]"
-            )
-        reason = f" ({fact.reason})" if fact.reason else ""
+        reason = _tombstone_reason(fact, active_scope, today_date)
         return (
             f"- Forget this claim: {normalize_one_line(fact.claim)} [{fact.id}]{reason}"
         )

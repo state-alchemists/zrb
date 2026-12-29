@@ -157,7 +157,8 @@ def test_two_tier_projection_and_active_today_and_expiry(v2_store, monkeypatch):
     )
     with store.as_of("2026-12-28"):
         delta_text = render_memory_delta() or ""
-    assert "Forget this claim (expired 2026-12-27)" in delta_text
+    assert "Forget this claim:" in delta_text
+    assert "(expired 2026-12-27)" in delta_text
 
 
 def test_scoped_handovers_do_not_overwrite_each_other(v2_store, monkeypatch):
@@ -558,3 +559,84 @@ def test_remember_refuses_project_pin_that_overflows_two_tier_half_cap(
     )
     assert "Nothing was written" in overflow
     assert store.load_fact("p-2") is None
+
+
+def test_delta_emits_tombstone_when_fact_leaves_active_scope_or_schedule():
+    """Previously shown facts leaving scope or schedule emit delta tombstones."""
+    from zrb.llm.contracts.memory.delta import plan_delta
+    from zrb.llm.contracts.memory.render import claim_key
+
+    moved = Fact(
+        id="deploy-rule",
+        claim="Use blue/green deploy.",
+        scope="other/repo",
+        pin=True,
+        updated="2026-12-28T10:00:00",
+    )
+    mon_only = Fact(
+        id="mon-rule",
+        claim="Monday freeze applies.",
+        scope="bsim/umg",
+        pin=True,
+        when=("mon",),
+        updated="2026-12-28T10:00:00",
+    )
+
+    known = [claim_key(moved), claim_key(mon_only)]
+    plan = plan_delta(
+        [moved, mon_only],
+        known,
+        shown_ids=["deploy-rule", "mon-rule"],
+        active_scope="bsim/umg",
+        today="2026-12-29",  # Tuesday
+    )
+    assert "deploy-rule" in plan.forgotten
+    assert "mon-rule" in plan.forgotten
+    assert "outside scope bsim/umg" in plan.text
+    assert "not active today" in plan.text
+
+
+def test_write_core_excludes_unrelated_scopes_expired_and_unmatched_schedules(
+    tmp_path, monkeypatch
+):
+    """Persisted `core.md` uses the active scope, schedule, and expiry projection."""
+    monkeypatch.setattr(
+        CFG, "LLM_MEMORY_DIR", str(tmp_path / "memory-v2"), raising=False
+    )
+    monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", False, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "bsim/umg", raising=False)
+    paths.ensure_store()
+
+    store.save_fact(
+        Fact(id="umg-pin", claim="UMG active rule.", scope="bsim/umg", pin=True)
+    )
+    store.save_fact(
+        Fact(id="other-pin", claim="Other repo secret.", scope="other/repo", pin=True)
+    )
+    store.save_fact(
+        Fact(
+            id="expired-pin",
+            claim="Expired promo.",
+            scope="bsim/umg",
+            pin=True,
+            until="2020-01-01",
+        )
+    )
+    store.save_fact(
+        Fact(
+            id="sun-pin",
+            claim="Sunday only.",
+            scope="bsim/umg",
+            pin=True,
+            when=("sun",),
+        )
+    )
+
+    with store.as_of("2026-12-28"):  # Monday
+        store.write_core()
+
+    content = store.read_document(paths.core_path())
+    assert "umg-pin" in content
+    assert "other-pin" not in content
+    assert "expired-pin" not in content
+    assert "sun-pin" not in content

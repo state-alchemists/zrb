@@ -38,8 +38,8 @@ from zrb.llm.contracts.memory.model import (
     week_span,
     year_error,
 )
-from zrb.llm.contracts.memory.render import render_core
-from zrb.llm.contracts.memory.scope import GLOBAL_SCOPE
+from zrb.llm.contracts.memory.render import render_scoped_core_view
+from zrb.llm.contracts.memory.scope import GLOBAL_SCOPE, resolve_active_scope
 from zrb.util.contextvar_scope import scoped
 from zrb.util.file_lock import hold_file_lock
 from zrb.util.owner_only import makedirs_owner_only, write_text_owner_only
@@ -612,13 +612,27 @@ def prune_logs() -> list[str]:
     return removed
 
 
-def write_core(facts: list[Fact] | None = None) -> str:
-    """Render the core from *facts* and write it when the text changed.
+def write_core(
+    facts: list[Fact] | None = None,
+    *,
+    active_scope: str | None = None,
+    day: str | None = None,
+) -> str:
+    """Render the active scope's core from *facts* and write ``core.md`` if changed.
 
-    Returns the text, which is what the caller's cap check measured: a value
-    computed a second time is a second answer.
+    Uses the same active scope, schedule, expiry, and cap-aware projection as
+    `render_memory_block` so ``core.md`` on disk never exposes unrelated scopes,
+    expired entries, or inactive schedules.
     """
-    content = render_core(load_facts() if facts is None else facts)
+    all_facts = load_facts() if facts is None else facts
+    scope = resolve_active_scope() if active_scope is None else active_scope
+    current_day = today() if day is None else day
+    content = render_scoped_core_view(
+        all_facts,
+        cap=CFG.LLM_MEMORY_CORE_MAX_CHARS,
+        today=current_day,
+        active_scope=scope,
+    ).text
     path = paths.core_path()
     if read_document(path) != content:
         write_document(path, content)
