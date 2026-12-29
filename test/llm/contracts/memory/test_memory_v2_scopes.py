@@ -170,10 +170,22 @@ def test_delta_tombstone_and_write_core_and_two_tier_cap(
     assert "Nothing was written" in overflow
     assert store.load_fact("p-2") is None
 
-    # Persisted core.md never exposes unrelated scopes.
+    # Persisted core.md holds only global (*) claims so switching scopes never leaks.
     core_on_disk = store.read_document(paths.core_path())
-    assert "p-1" in core_on_disk
+    assert "g-pin" in core_on_disk
+    assert "p-1" not in core_on_disk
     assert "other-pin-0" not in core_on_disk
+
+    # Writing a pinned fact for a non-inherited scope does not claim it is in current core.
+    monkeypatch.setattr(CFG, "LLM_MEMORY_CORE_MAX_CHARS", 1000, raising=False)
+    cross_scope = remember(
+        "remote-pin",
+        "Work acme rule written from bsim/umg.",
+        pin=True,
+        scope="work/acme",
+    )
+    assert "stored for scope work/acme, not in the current core (bsim/umg)" in cross_scope
+    assert "remote-pin" not in store.read_document(paths.core_path())
 
     # Moving a shown fact to an unrelated scope emits a delta tombstone.
     moved = Fact(

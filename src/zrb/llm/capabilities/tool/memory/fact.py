@@ -131,7 +131,8 @@ def _write_fact_locked(
         fact.claim
     ) is None
     limit = CFG.LLM_MEMORY_CORE_MAX_CHARS
-    target_scope = fact.scope if fact.scope != GLOBAL_SCOPE else resolve_active_scope()
+    active_scope = resolve_active_scope()
+    target_scope = fact.scope if fact.scope != GLOBAL_SCOPE else active_scope
     scoped_active = _facts_in_scope(active, target_scope)
     # Render widest flat copy under the lock (preserving the render-under-lock
     # contract) and validate against the exact two-tier scoped projection.
@@ -152,7 +153,7 @@ def _write_fact_locked(
         restore_document(path, previous)
         raise
     store.git_commit(f"remember: {fact.id}")
-    return _describe_write(fact, len(widest_view.text or flat_core))
+    return _describe_write(fact, len(widest_view.text or flat_core), active_scope)
 
 
 def _merge_fact(
@@ -298,17 +299,27 @@ def _core_overflow_refusal(
     )
 
 
-def _describe_write(fact: Fact, core_chars: int) -> str:
+def _describe_write(
+    fact: Fact, core_chars: int, active_scope: str = GLOBAL_SCOPE
+) -> str:
     """The reply: where the claim landed, and whether the core will carry it.
 
     A claim the block reads as an instruction is stored and left out of it, so
     saying "in the core" of that one would promise a line the next turn never
-    sees.
+    sees. Likewise, a pinned claim or loop written for a scope not inherited by
+    the current session is stored for that scope rather than placed in the
+    current session's core.
     """
     if injection_reason(fact.claim) is not None:
         where = "reachable by search, withheld from the core"
     elif fact.pin or fact.kind == KIND_LOOP:
-        where = "in the core"
+        if is_scope_inherited(fact.scope, active_scope):
+            where = "in the core"
+        else:
+            where = (
+                f"stored for scope {fact.scope}, not in the current core "
+                f"({active_scope})"
+            )
     else:
         where = "reachable by search"
     return (

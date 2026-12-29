@@ -36,7 +36,7 @@ from zrb.llm.contracts.memory.model import (
     week_span,
 )
 from zrb.llm.contracts.memory.receipt import SessionReceipt
-from zrb.llm.contracts.memory.render import render_scoped_core_view
+from zrb.llm.contracts.memory.render import render_core
 from zrb.llm.contracts.memory.scope import (
     GLOBAL_SCOPE,
     is_scope_inherited,
@@ -803,22 +803,19 @@ def _is_prunable_receipt(path: str, oldest: date) -> bool:
     return when is not None and when < oldest
 
 
-def write_core(
-    facts: list[Fact] | None = None, *, active_scope: str | None = None
-) -> str:
-    """Render the active scope's core from *facts* and write ``core.md`` if changed.
+def write_core(facts: list[Fact] | None = None) -> str:
+    """Render the global (``*``) core from *facts* and write ``core.md`` if changed.
 
-    Uses the same two-tier scoped projection as `render_memory_block` so
-    ``core.md`` never exposes claims from unrelated project scopes.
+    One memory store is shared across projects on the machine, so ``core.md``
+    holds only global (``*``) claims and never persists project-scoped claims
+    that could linger and leak when switching to another repository. Scoped
+    project tiers are rendered dynamically per session by `render_memory_block`.
     """
     all_facts = load_facts() if facts is None else facts
-    scope = resolve_active_scope() if active_scope is None else active_scope
-    content = render_scoped_core_view(
-        all_facts,
-        cap=CFG.LLM_MEMORY_CORE_MAX_CHARS,
-        today="",
-        active_scope=scope,
-    ).text
+    global_facts = [
+        fact for fact in all_facts if normalize_scope(fact.scope) == GLOBAL_SCOPE
+    ]
+    content = render_core(global_facts)
     path = paths.core_path()
     if read_document(path) != content:
         write_document(path, content)
