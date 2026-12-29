@@ -12,6 +12,8 @@ from zrb.llm.capabilities.hook.builtin.memory_week import (
     month_note_request,
     year_note_request,
 )
+from zrb.llm.capabilities.prompt.memory_context import render_memory_block
+from zrb.llm.capabilities.tool.memory import remember
 from zrb.llm.contracts.memory import migrate_v2, paths, render, store
 from zrb.llm.contracts.memory.model import (
     KIND_LEARNING,
@@ -229,3 +231,29 @@ def test_explicit_v1_memory_dir_preserves_v1_layout(tmp_path, monkeypatch):
     assert not os.path.exists(os.path.join(str(v1), "journal", "days"))
     assert store.load_diary("2026-12-20") is not None
     assert store.load_week("2026-W51") is not None
+    monkeypatch.setattr(CFG, "LLM_MEMORY_ENABLED", True, raising=False)
+    with store.as_of("2026-12-20"):
+        v1_block = render_memory_block() or ""
+    assert "`diary/<date>.md`" in v1_block
+    assert "[diary/2026-12-20.md]" in v1_block
+    assert "journal/days/" not in v1_block
+
+
+def test_v2_contract_and_diary_errors_use_journal_days_paths(v2_store, monkeypatch):
+    monkeypatch.setattr(CFG, "LLM_MEMORY_ENABLED", True, raising=False)
+    store.save_diary(Diary(id="2026-12-28", claim="V2 day.", body="Initial body."))
+    with store.as_of("2026-12-28"):
+        block = render_memory_block() or ""
+    assert "`journal/days/<date>.md`" in block
+    assert "[journal/days/2026-12-28.md" in block
+    assert "`diary/<date>.md`" not in block
+
+    stale = remember(
+        "2026-12-28",
+        "Updated claim.",
+        kind="diary",
+        body="New body.",
+        body_digest="wrongdigest",
+    )
+    assert "`journal/days/2026-12-28.md`" in stale
+    assert "`diary/2026-12-28.md`" not in stale
