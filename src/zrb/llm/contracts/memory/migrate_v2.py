@@ -30,8 +30,11 @@ from zrb.llm.contracts.memory.model import (
     Diary,
     Fact,
     WeekNote,
+    date_error,
     format_stamp,
+    id_error,
     split_document,
+    week_error,
 )
 
 
@@ -161,7 +164,7 @@ def _parse_v1_fact(path: str, name: str) -> Fact | None:
     front, body = split_document(text)
     fact_id = front.get("id", name.removesuffix(".md")).strip()
     claim = front.get("claim", "").strip()
-    if not fact_id or not claim:
+    if not fact_id or not claim or id_error(fact_id) is not None:
         return None
     raw_kind = front.get("kind", KIND_FACT).strip().lower()
     if raw_kind in (KIND_LOOP, KIND_LEARNING):
@@ -208,7 +211,7 @@ def _collect_v1_days(src: str, report: V2MigrationReport) -> list[Diary]:
             continue
         text = store.read_document_strict(os.path.join(directory, name))
         entry = Diary.from_markdown(text) if text is not None else None
-        if entry is None:
+        if entry is None or date_error(entry.id) is not None:
             report.skipped_files.append(f"diary/{name}")
             continue
         found.append(entry)
@@ -226,7 +229,7 @@ def _collect_v1_weeks(src: str, report: V2MigrationReport) -> list[WeekNote]:
             continue
         text = store.read_document_strict(os.path.join(directory, name))
         note = WeekNote.from_markdown(text) if text is not None else None
-        if note is None:
+        if note is None or week_error(note.id) is not None:
             report.skipped_files.append(f"week/{name}")
             continue
         found.append(note)

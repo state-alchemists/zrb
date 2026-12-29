@@ -180,6 +180,12 @@ def test_prepare_auto_migrates_under_single_lock_and_retries_skipped_files(
     )
     broken = v1 / "facts" / "broken.md"
     broken.write_bytes(b"\xff\xfeinvalid utf8")
+    bad_id = v1 / "facts" / "bad-id.md"
+    bad_id.write_text(
+        "---\nid: deploy/prod\nkind: fact\nclaim: Path-shaped id.\nstatus: active\n"
+        "updated: 2026-12-20T10:00:00\n---\n",
+        encoding="utf-8",
+    )
 
     monkeypatch.setattr(CFG, "LLM_NOTES_DIR", str(notes), raising=False)
     monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(v2), raising=False)
@@ -195,8 +201,14 @@ def test_prepare_auto_migrates_under_single_lock_and_retries_skipped_files(
         "updated: 2026-12-20T10:00:00\n---\n",
         encoding="utf-8",
     )
+    bad_id.write_text(
+        "---\nid: bad-id\nkind: fact\nclaim: Fixed id.\nstatus: active\n"
+        "updated: 2026-12-20T10:00:00\n---\n",
+        encoding="utf-8",
+    )
     paths.prepare()
     assert store.load_fact("broken") is not None
+    assert store.load_fact("bad-id") is not None
     assert paths.is_v2_converted()
     tracked = subprocess.run(
         ["git", "ls-files"], cwd=str(v2), capture_output=True, text=True, check=True
