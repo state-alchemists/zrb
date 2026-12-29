@@ -35,6 +35,11 @@ _PROCESS_START = datetime.now().replace(microsecond=0).isoformat()
 # The fallback key `get_session_ownership_key` returns outside a chat run.
 _FALLBACK_KEY = "default"
 
+# Where the loop-rotation cursor lives in `.state/`. It is keyed by the store
+# rather than the conversation: a rotation that restarted with every session
+# would show the same first window forever, which is the failure it exists to fix.
+_ROTATION_KEY = "loop-rotation"
+
 
 def is_memory_on() -> bool:
     return bool(CFG.LLM_MEMORY_ENABLED)
@@ -63,16 +68,27 @@ def render_memory_block(record: bool = True) -> str | None:
     # file, so a plain read here would print the day the tools had just retired —
     # the block undoing the forget on the next render.
     today_entry = store.load_diary(today_day, include_retired=False)
-    core = render.cut_lines(render.render_core(facts, today_day), core_cap)
+    # Pins are reserved and loops rotate, so the block is a window rather than a
+    # prefix: what it leaves out is named in the note instead of vanishing.
+    view = render.render_core_view(facts, core_cap, today_day, _rotation_offset())
+    core = view.text
     recent = _render_recent(today_day, today_entry)
     if record:
         _record_block_baseline(facts, core, today_day, today_entry)
+        # Advance only on a block this conversation keeps. A copy rendered for a
+        # sub-agent or a compaction is not another session's turn, and moving the
+        # cursor on it would skip a window nobody read.
+        _advance_rotation(len(view.shown), len(view.shown) + len(view.hidden))
     if not core.strip() and not recent.strip():
         return None
     # The block carries its own address and budget: it tells the model to read
     # `facts/<id>.md`, and a relative path with no root is one it cannot open.
     return render.compose_memory(
-        core, recent, store_root, render.core_budget(facts, core_cap, today_day)
+        core,
+        recent,
+        store_root,
+        render.block_budget(view),
+        render.render_window_note(view),
     )
 
 
@@ -130,9 +146,9 @@ def reset_shown_after_compaction(block_carried: bool = True) -> None:
         return
     today_day = store.today()
     today_entry = store.load_diary(today_day, include_retired=False)
-    core = render.cut_lines(
-        render.render_core(facts, today_day), CFG.LLM_MEMORY_CORE_MAX_CHARS
-    )
+    core = render.render_core_view(
+        facts, CFG.LLM_MEMORY_CORE_MAX_CHARS, today_day, _rotation_offset()
+    ).text
     _record_block_baseline(
         facts, core if block_carried else "", today_day, today_entry, keep_shown=False
     )
@@ -152,7 +168,7 @@ def get_core_claims() -> frozenset[str]:
         return frozenset()
     core_cap = CFG.LLM_MEMORY_CORE_MAX_CHARS
     today = store.today()
-    core = render.cut_lines(render.render_core(facts, today), core_cap)
+    core = render.render_core_view(facts, core_cap, today, _rotation_offset()).text
     return frozenset(_get_core_claim_ids(facts, set(core.splitlines()), today))
 
 
@@ -318,3 +334,42 @@ def _get_session_key() -> str:
     if key == _FALLBACK_KEY:
         return f"{_FALLBACK_KEY}:{_PROCESS_START}"
     return key
+
+
+def _rotation_offset() -> int:
+    """Where the loop window starts, or ``0`` when nothing has rotated yet.
+
+    A missing, unreadable or nonsensical cursor reads as zero: the cost of being
+    wrong is that this block shows the first window again, and the cost of raising
+    would be a turn that cannot start because a scratch file was truncated.
+    """
+    try:
+        with open(paths.state_path(_ROTATION_KEY), encoding="utf-8") as f:
+            payload = json.load(f)
+    except (OSError, ValueError):
+        return 0
+    offset = payload.get("offset") if isinstance(payload, dict) else None
+    if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+        return 0
+    return offset
+
+
+def _advance_rotation(shown: int, total: int) -> None:
+    """Move the cursor past the loops this block showed.
+
+    Modulo *total* keeps the file small and the arithmetic honest: the window is a
+    ring, and an offset past the end wraps. A block that showed nothing leaves the
+    cursor alone — there is nowhere to move to that would show more.
+    """
+    if shown <= 0 or total <= 0:
+        return
+    path = paths.state_path(_ROTATION_KEY)
+    try:
+        makedirs_owner_only(os.path.dirname(path))
+        write_text_owner_only(
+            path, json.dumps({"offset": (_rotation_offset() + shown) % total})
+        )
+    except OSError:
+        # A cursor that cannot be written costs the next session the same window
+        # again; failing the turn over it would cost the turn.
+        pass

@@ -346,15 +346,28 @@ render_store_note(root):
     return ("The store root — what a `facts/`, `diary/` or `log/` path is relative "
             "to — is the next line, verbatim:\n" + one_line(root))
 
-core_budget(facts, cap):
-    rendered = render_core(facts)
-    kept     = cut_lines(rendered, cap).splitlines()
-    return {chars: len(rendered), cap: cap,
-            pinned: count of pinned facts, loops: count of open loops,
-            cut: claims whose own line is not in kept}
+render_core_view(facts, cap, today, offset):
+    pins  = pinned facts, alphabetical          # never yield to a loop
+    pin_text = section("Always", pins)
+    if len(pin_text) > cap: pin_text = cut_lines(pin_text, cap)
+    room  = cap - len(pin_text) - separator
+    shown, hidden, lines = fit(rotate(loops, offset), room)
+    return {text, pins, pins_cut, shown, hidden, pin_chars, cap}
 ```
 
-`chars` is measured before the cap, so an overflowed core reports a figure above its cap — the deficit, not a truncated size. `cut` is the only statement that a claim was dropped: the block does not carry it, and the delta catches up at three lines a turn.
+Two tiers, two rules. A pinned claim is reserved: it is rendered first and cut last, so a busy week of loops can never push a belief out — that is what the flat cut did, and nothing said so when it happened. The reservation is against loops, not against the cap: a store that arrived already larger than the cap (a migrated one) is still cut at the cap, and `pins_cut` counts what went, which is the figure the delta catches up on.
+
+Open loops past the reserve **rotate** instead of being dropped. Oldest-first cutting hides exactly the threads that have waited longest and can least move themselves, so the window starts at a caller-owned `offset` and takes what fits. A loop too long for the remaining room is skipped rather than ending the window: one oversized line must not hide the eight short ones behind it, and it stays in `hidden` where the note names it. The cursor lives in `.state/loop-rotation.json`, keyed by the store rather than the conversation, and advances by the number of loops the block showed — so the windows cover every loop over a session or two, and a loop is never silently absent.
+
+```python
+block_budget(view):   {chars: len(view.text), cap, pinned: len(view.pins),
+                       loops: len(view.shown), cut: view.pins_cut}
+render_window_note(view):
+    "Open loops rotate: this block shows 5 of 15. Not in this window: a, b, … and 4
+     more — they return in a later window, so none is lost."
+```
+
+`chars` here is what the block spends, not what the store would cost if nothing rotated: `core_budget` (which measures the whole store against the cap and reports every rotated loop as cut) stays where it belongs, on the write-time refusal. `cut` is the only statement that a claim was dropped, and now it can only be a pin — a rotated loop is named in the note instead of vanishing.
 
 ### 4.4 The session delta
 
