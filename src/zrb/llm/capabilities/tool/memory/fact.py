@@ -19,6 +19,7 @@ from zrb.llm.contracts.memory.model import (
     body_error,
     claim_error,
     cue_error,
+    evidence_error,
     id_error,
     injection_reason,
     is_date_shaped,
@@ -36,6 +37,7 @@ def write_fact(
     closed_set: bool | None,
     applies_when: str | None,
     source: str | None,
+    evidence: str | None,
     body: str | None,
 ) -> str:
     """Write a fact or a loop, merging it with the one the id already names."""
@@ -49,6 +51,7 @@ def write_fact(
         id_error(fact_id),
         claim_error(claim),
         body_error(body, kind or KIND_FACT),
+        evidence_error(evidence),
     ):
         if problem:
             return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
@@ -63,6 +66,7 @@ def write_fact(
             closed_set,
             applies_when,
             source,
+            evidence,
             body,
         )
     )
@@ -78,6 +82,7 @@ def _write_fact_locked(
     closed_set: bool | None,
     applies_when: str | None,
     source: str | None,
+    evidence: str | None,
     body: str | None,
 ) -> str:
     # Read under the lock: two sessions revising one subject must not each read
@@ -94,6 +99,7 @@ def _write_fact_locked(
         closed_set,
         applies_when,
         source,
+        evidence,
         body,
     )
     # Checked on the merge, not on the call: a revision that keeps its stored cues
@@ -138,6 +144,7 @@ def _merge_fact(
     closed_set: bool | None,
     applies_when: str | None,
     source: str | None,
+    evidence: str | None,
     body: str | None,
 ) -> Fact:
     """*old* with this call's fields applied; an omitted argument keeps its value.
@@ -162,6 +169,7 @@ def _merge_fact(
             base.applies_when if applies_when is None else applies_when.strip()
         ),
         source=base.source if source is None else source.strip(),
+        evidence=base.evidence if evidence is None else evidence.strip(),
         updated=base.updated,
         body=base.body if body is None else body,
     )

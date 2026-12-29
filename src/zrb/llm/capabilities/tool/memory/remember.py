@@ -21,6 +21,7 @@ from zrb.llm.contracts.memory.model import (
     BODY_REPLACE,
     KIND_DIARY,
     KIND_FACT,
+    KIND_LEARNING,
     KINDS,
     body_limit,
     compact_at,
@@ -31,7 +32,8 @@ from zrb.llm.contracts.memory.validation import MAX_CLAIM_CHARS
 
 _NOT_A_KIND = (
     f"`kind` is one of {', '.join(KINDS)}. A fact is a belief, a loop is a fact "
-    "you owe, a diary entry is a day."
+    "you owe, a learning is a way of working earned by meeting the same pattern "
+    "again, a diary entry is a day."
 )
 
 
@@ -65,7 +67,9 @@ def remember(
         Field(
             description=(
                 "fact (default) for a belief; loop for a fact you owe and have "
-                "not closed; diary for a day. A diary entry's id is its date. "
+                "not closed; learning for a way of working earned by meeting the "
+                "same pattern again; diary for a day. A diary entry's id is its "
+                "date. "
                 "Omit it when revising: the existing kind is kept, so revising a "
                 "loop with the normal form does not turn it into a fact."
             )
@@ -114,6 +118,18 @@ def remember(
                 "hosts/staging.yml changes'. A claim about a state names the "
                 "event that ends it. Read by a later session, never evaluated by "
                 "code."
+            )
+        ),
+    ] = None,
+    evidence: Annotated[
+        str | None,
+        Field(
+            description=(
+                "A learning only: the encounters that earned it — session ids, or "
+                "the occasions the pattern was met — on one line, at most 400 "
+                "characters. 'Seen a few times' is a claim nobody can check; three "
+                "ids are one a later session can open. The account of what those "
+                "encounters were belongs in `body`."
             )
         ),
     ] = None,
@@ -203,6 +219,7 @@ def remember(
         cues,
         closed_set,
         applies_when,
+        evidence,
         source,
         handover,
         body,
@@ -221,6 +238,7 @@ def _remember(
     cues: list[str] | None,
     closed_set: bool | None,
     applies_when: str | None,
+    evidence: str | None,
     source: str | None,
     handover: str | None,
     body: str | None,
@@ -234,6 +252,13 @@ def _remember(
     problem = _not_a_diary_error(wanted_kind, body_mode, body_digest)
     if problem:
         return problem
+    if evidence is not None and (wanted_kind or KIND_FACT) != KIND_LEARNING:
+        return (
+            "`evidence` belongs to a learning: it names the encounters that "
+            "earned a way of working, and a fact was told or seen once. [SYSTEM "
+            "SUGGESTION]: nothing was written — drop `evidence`, or write this as "
+            "kind='learning'."
+        )
     if wanted_kind == KIND_DIARY:
         problem = _diary_argument_error(
             pin, body_mode, body, body_digest, cues, closed_set
@@ -250,7 +275,17 @@ def _remember(
             "SUGGESTION]: re-send with the sentence."
         )
     return write_fact(
-        id, claim, wanted_kind, pin, tags, cues, closed_set, applies_when, source, body
+        id,
+        claim,
+        wanted_kind,
+        pin,
+        tags,
+        cues,
+        closed_set,
+        applies_when,
+        source,
+        evidence,
+        body,
     )
 
 

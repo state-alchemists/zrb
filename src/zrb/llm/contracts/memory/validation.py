@@ -23,9 +23,18 @@ MAX_FACT_BODY_CHARS = 8_000
 
 KIND_FACT = "fact"
 KIND_LOOP = "loop"
+# A learning is a fact earned by meeting the same pattern again: procedural, and
+# carried with the encounters that paid for it (`evidence`). It is a kind rather
+# than a directory, the way a loop is, so one scan of `facts/` still finds every
+# claim the store holds.
+KIND_LEARNING = "learning"
 KIND_DIARY = "diary"
 KIND_WEEK = "week"
-KINDS = (KIND_FACT, KIND_LOOP, KIND_DIARY)
+KINDS = (KIND_FACT, KIND_LOOP, KIND_LEARNING, KIND_DIARY)
+
+# How long a learning's evidence may be: enough for the session ids that earned
+# it with a word on each, not enough to hold the story a body is for.
+MAX_EVIDENCE_CHARS = 400
 
 # `body_mode`: whether a body replaces the stored one or is added after it. A
 # day grows as it goes on, so adding a paragraph must not mean reading the whole
@@ -461,6 +470,33 @@ def compact_at(kind: str) -> int:
     if kind != KIND_DIARY:
         return body_limit(kind)
     return min(CFG.LLM_MEMORY_DIARY_COMPACT_AT, CFG.LLM_MEMORY_DIARY_MAX_CHARS)
+
+
+def evidence_error(evidence: str | None) -> str | None:
+    """Why *evidence* cannot ride with a learning, or ``None`` when it can.
+
+    A learning is an induction, so the encounters that earned it are part of the
+    claim rather than decoration: "seen a few times" is a claim nobody can check,
+    and three session ids are one a later session can open. It is one line and
+    bounded because it is written into the same frontmatter a diff reads, and the
+    telling of what those encounters were goes in `body`.
+    """
+    if evidence is None:
+        return None
+    text = evidence.strip()
+    if not text:
+        return None
+    if any(break_ in text for break_ in LINE_BREAKS):
+        return (
+            "`evidence` is one line: name the sessions or the occurrences the "
+            "learning was earned in, and tell the story in `body`."
+        )
+    if len(text) > MAX_EVIDENCE_CHARS:
+        return (
+            f"`evidence` is at most {MAX_EVIDENCE_CHARS} characters; {len(text)} "
+            "were given. Name the encounters, not the account of them."
+        )
+    return None
 
 
 def body_error(body: str | None, kind: str) -> str | None:

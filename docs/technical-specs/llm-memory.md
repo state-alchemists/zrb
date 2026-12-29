@@ -115,13 +115,14 @@ refused. Related: [[deploy-pipeline]]
 |---|---|---|---|
 | `id` | yes | kebab-case, ≤ 64 chars | The subject. Same subject ⇒ same file. This *is* deduplication. |
 | `claim` | yes | one sentence, ≤ 160 chars | The canonical sentence: rendered in the core, matched by search, compared on revision. A one-line claim over the limit is stored cut (`cut_claim`: at the last sentence end past 80 characters, else at a word with `…`) and the result quotes what was kept; a wrapped claim is refused. |
-| `kind` | yes | `fact` \| `loop` \| `diary` | `loop` renders in its own section and closes with `forget`; `diary` has its own shape (§3.3) and its own directory. |
+| `kind` | yes | `fact` \| `loop` \| `learning` \| `diary` | `loop` renders in its own section and closes with `forget`; `learning` is a fact earned by meeting the same pattern again, and renders only when pinned; `diary` has its own shape (§3.3) and its own directory. |
 | `status` | yes | `active` \| `retired` | Only `active` renders and, by default, only `active` is searched. |
 | `pin` | no | `true` \| `false` | `true` ⇒ the claim is rendered into `core.md`. Ignored for `loop`; **refused** for `diary`. |
 | `tags` | no | comma list | Free vocabulary, searchable, zero code. This is where `person`, `lesson`, `identity-proposal` live. |
 | `cues` | no | comma list | The exact names the claim is about — a directory, a service, a task id. Searchable on their own, and rendered after the claim on the same line when `closed_set` is `true`, so a shortened sentence does not lose them; a claim that counts its members ("six directories") must list every one **and** pass `closed_set`, or the write is refused — a count whose names the block does not show is a count nobody can act on. **Refused** for `diary`. |
 | `closed_set` | no | `true` \| `false` | `true` ⇒ `cues` is exhaustive: a name outside the list is excluded, not merely unlisted, and the block says so on the line. Required for a claim that counts its members — a count is a closed set by definition, and the block cannot show a set it was not told is one. |
 | `applies_when` | no | prose | When the claim stops being true; a claim about a state names the event that ends it. Prose, never evaluated — see §10. |
+| `evidence` | learning only | one line, ≤ 400 chars | The encounters that earned the learning — session ids, or the occasions the pattern was met. A learning is an induction, so "seen a few times" is a claim nobody can check and three ids are one a later session can open. **Refused** for any other kind, and the account of what those encounters were belongs in the body. |
 | `source` | no | `session <date>` \| `user` \| `observed` \| `migrated` | Where it came from. The basis for "you told me" vs "I inferred". |
 | `updated` | yes | ISO datetime | Ordering and the session-delta comparison. |
 | `reason` | retired only | `wrong` \| `stale` \| `done` | Why it was retired. |
@@ -228,7 +229,7 @@ Rules:
 
 - Pinned facts render **alphabetically by id** — a stable block is a cacheable block, and it does not churn when an unrelated fact is revised.
 - Open loops render **newest first** — recency is what makes an open thread feel open.
-- **Diary entries never render here.** The renderer selects `kind: fact` and `kind: loop` only.
+- **Diary entries never render here.** The renderer selects `kind: fact`, a pinned `kind: learning`, and `kind: loop` only.
 - An empty section is omitted entirely. An empty core is an empty file, not an error.
 - The comment line is stripped before injection and excluded from the cap.
 
