@@ -196,9 +196,11 @@ def remember(
         str | None,
         Field(
             description=(
-                "Hierarchical scope for this fact or handover, e.g. '*', "
+                "Hierarchical scope for a fact or diary handover, e.g. '*', "
                 "'work/acme', or 'work/acme/payments'. Omit to preserve an "
-                "existing entry's scope (or default to '*' on a new entry)."
+                "existing fact's scope (or default to '*' on a new entry). On "
+                "a diary entry, `scope` keys only `handovers[scope]`; the "
+                "day's narrative itself is your global daily timeline."
             )
         ),
     ] = None,

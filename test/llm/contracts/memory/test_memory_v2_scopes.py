@@ -7,10 +7,7 @@ import pytest
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.builtin.memory_cue import cue_text
 from zrb.llm.capabilities.hook.builtin.memory_recall import recall_text
-from zrb.llm.capabilities.prompt.memory_context import (
-    render_memory_block,
-    render_memory_delta,
-)
+from zrb.llm.capabilities.prompt.memory_context import render_memory_block
 from zrb.llm.capabilities.tool.memory import forget, remember, search_memory
 from zrb.llm.contracts.memory import delta, paths, render, store
 from zrb.llm.contracts.memory.model import Diary, Fact
@@ -262,12 +259,21 @@ def test_scoped_core_view_never_exceeds_cap_including_headings_and_separator():
 def test_diary_log_search_and_usage_snapshot_isolate_scopes(scope_store, monkeypatch):
     # Record a scoped diary entry and scoped log line under other/repo.
     monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "other/repo", raising=False)
+    # Multiple projects can share the global daily narrative while keeping
+    # their handovers, facts, and log lines strictly isolated per scope.
     assert "Remembered" in remember(
         "2026-12-20",
-        "Rotated other repo secret token.",
+        "Worked across repos.",
         kind="diary",
-        body="Production database password rotated for other/repo.",
+        body="Morning on other/repo, afternoon on bsim/umg.",
+        handover="Other repo private handover.",
         scope="other/repo",
+    )
+    assert "Remembered" in remember(
+        "2026-12-20",
+        kind="diary",
+        handover="BSIM private handover.",
+        scope="bsim/umg",
     )
     store.append_log(
         "Applied other repo hotfix with secret token",
@@ -278,7 +284,7 @@ def test_diary_log_search_and_usage_snapshot_isolate_scopes(scope_store, monkeyp
     store.save_fact(
         Fact(
             id="other-pinned",
-            claim="Other pinned invariant.",
+            claim="Other pinned invariant with secret password.",
             pin=True,
             scope="other/repo",
         )
@@ -292,96 +298,29 @@ def test_diary_log_search_and_usage_snapshot_isolate_scopes(scope_store, monkeyp
         )
     )
 
-    # Switch to bsim/umg: SearchMemory(scope="all") and retired search must not leak.
+    # Switch to bsim/umg: SearchMemory(scope="all") and retired search isolate
+    # other/repo facts and logs, and handovers match only bsim/umg.
     monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "bsim/umg", raising=False)
     assert "No claim matches" in search_memory(
-        "production database password", scope="all", purpose="check scope"
+        "secret password", scope="all", purpose="check scope"
     )
     assert "No claim matches" in search_memory(
-        "other repo hotfix", scope="all", purpose="check scope"
+        "hotfix secret token", scope="all", purpose="check scope"
     )
     assert store.recent_log_lines(4, day="2026-12-20", active_scope="bsim/umg") == []
+    _, matched_scope, handover_text = store.latest_scoped_handover(
+        "2026-12-21", "bsim/umg"
+    )
+    assert matched_scope == "bsim/umg"
+    assert handover_text == "BSIM private handover."
 
-    # Retiring the other/repo diary must still stay isolated in scope="retired".
-    assert "Forgot" in forget("2026-12-20", "wrong", purpose="retire")
+    # Retiring other-pinned keeps it isolated in scope="retired".
+    assert "Forgot" in forget("other-pinned", "wrong", purpose="retire")
     assert "No claim matches" in search_memory(
-        "production database password", scope="retired", purpose="check retired"
+        "secret password", scope="retired", purpose="check retired"
     )
 
-    # Establish a bsim/umg baseline, then write today's diary under other/repo:
-    # render_memory_delta() must not disclose the unrelated diary claim.
-    with store.as_of("2026-12-28"):
-        render_memory_block()
-        assert "Remembered" in remember(
-            "2026-12-28",
-            "Production database password rotated for other/repo.",
-            kind="diary",
-            body="Private rotation details for other/repo.",
-            scope="other/repo",
-        )
-        assert render_memory_delta() is None
-
-        # Attempting to rewrite the other/repo diary from bsim/umg is refused
-        # both with explicit scope and when scope is omitted.
-        for extra in ({"scope": "bsim/umg"}, {}):
-            refused = remember(
-                "2026-12-28",
-                "BSIM day claim.",
-                kind="diary",
-                body="BSIM details.",
-                body_mode="a",
-                **extra,
-            )
-            assert "nothing was written" in refused.lower()
-        unchanged = store.load_diary("2026-12-28")
-        assert unchanged is not None and unchanged.scope == "other/repo"
-
-        # Writing a global (`*`) handover onto a project-scoped diary is refused,
-        # and even a hand-edited fallback handover cannot leak across scopes.
-        assert (
-            "nothing was written"
-            in remember(
-                "2026-12-28",
-                kind="diary",
-                handover="Should not leak globally.",
-                scope="*",
-            ).lower()
-        )
-        assert store.latest_scoped_handover("2026-12-28", "bsim/umg") == (None, "", "")
-
-        # Handover-only update omitting `scope` on other/repo inherits `old.scope`.
-        monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "other/repo", raising=False)
-        assert "Remembered" in remember(
-            "2026-12-28",
-            kind="diary",
-            handover="Private other/repo deployment details.",
-        )
-        after_omitted = store.load_diary("2026-12-28")
-        assert after_omitted is not None
-        assert after_omitted.handover == ""
-        assert after_omitted.handover_for_scope("other/repo") == (
-            "other/repo",
-            "Private other/repo deployment details.",
-        )
-        assert after_omitted.handover_for_scope("bsim/umg") == ("", "")
-        monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "bsim/umg", raising=False)
-
-    # Previous visible diary skips newer diaries from unrelated scopes.
-    store.save_diary(
-        Diary(id="2026-12-26", claim="BSIM earlier day.", scope="bsim/umg")
-    )
-    store.save_diary(
-        Diary(id="2026-12-27", claim="Other repo yesterday.", scope="other/repo")
-    )
-    prev = store.latest_diary_before("2026-12-28", active_scope="bsim/umg")
-    assert prev is not None and prev.id == "2026-12-26"
-    with store.as_of("2026-12-28"):
-        block = render_memory_block() or ""
-    assert "BSIM earlier day." in block
-    assert "Other repo yesterday." not in block
-
-    # `/usage` snapshot counts only inherited facts and diary days for the active scope
-    # (2026-12-26 in bsim/umg only — excluding 2026-12-27 and 2026-12-28 in other/repo).
+    # `/usage` snapshot counts inherited facts for the active scope and global diary days.
     snapshot = read_snapshot()
     assert snapshot.pinned == 1
     assert snapshot.active == 1
@@ -435,54 +374,3 @@ def test_other_tier_hidden_loop_does_not_block_project_tier_write(
     )
     assert "Nothing was written" in ancestor_overflow
     assert store.load_fact("anc-pin") is None
-
-
-@pytest.mark.asyncio
-async def test_scoped_week_and_year_rollups_do_not_leak_across_scopes(
-    scope_store, monkeypatch
-):
-    from unittest.mock import AsyncMock
-
-    from zrb.llm.capabilities.hook.builtin import memory_week
-
-    monkeypatch.setattr(CFG, "LLM_MEMORY_REVIEWER_ENABLED", True, raising=False)
-    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "other/repo", raising=False)
-    store.save_diary(
-        Diary(
-            id="2025-12-22",
-            claim="Private other/repo ledger rollout.",
-            scope="other/repo",
-            updated="2025-12-22T18:00:00",
-        )
-    )
-    # Unrelated scope cannot summarize other/repo diaries.
-    assert memory_week.week_note_request("2025-12-30", active_scope="bsim/umg") is None
-    assert memory_week.year_note_request("2026-01-05", active_scope="bsim/umg") is None
-
-    # Running the hook in other/repo creates scoped week and year notes.
-    monkeypatch.setattr(
-        memory_week, "_ask_model", AsyncMock(return_value="Other repo secret summary.")
-    )
-    hook = memory_week.create_week_note_hook()
-    with store.as_of("2026-01-02"):
-        # 2025-12-22 is in 2025-W52; run week rollup on 2025-12-30 and year rollup on 2026-01-02.
-        with store.as_of("2025-12-30"):
-            await hook(None)  # type: ignore[arg-type]
-        await hook(None)  # type: ignore[arg-type]
-
-    week = store.load_week("2025-W52")
-    year = store.load_year("2025")
-    assert week is not None and week.scope == "other/repo"
-    assert year is not None and year.scope == "other/repo"
-
-    # Switching to bsim/umg hides both other/repo rollups from Recent.
-    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "bsim/umg", raising=False)
-    with store.as_of("2026-01-02"):
-        bsim_block = render_memory_block(record=False) or ""
-    assert "Other repo secret summary." not in bsim_block
-
-    # Inheriting scope (other/repo/sub) still sees both rollups.
-    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "other/repo/sub", raising=False)
-    with store.as_of("2026-01-02"):
-        child_block = render_memory_block(record=False) or ""
-    assert "Other repo secret summary." in child_block

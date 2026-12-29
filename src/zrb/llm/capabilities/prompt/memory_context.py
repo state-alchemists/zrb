@@ -26,7 +26,7 @@ from datetime import datetime
 from zrb.config.config import CFG
 from zrb.llm.contracts.memory import delta, paths, render, store
 from zrb.llm.contracts.memory.model import Fact
-from zrb.llm.contracts.memory.scope import is_scope_inherited, resolve_active_scope
+from zrb.llm.contracts.memory.scope import resolve_active_scope
 from zrb.llm.contracts.shared.ambient_state import get_session_ownership_key
 from zrb.util.owner_only import makedirs_owner_only, write_text_owner_only
 
@@ -66,9 +66,7 @@ def render_memory_block(record: bool = True) -> str | None:
     core_cap = CFG.LLM_MEMORY_CORE_MAX_CHARS
     today_day = store.today()
     active_scope = resolve_active_scope()
-    today_entry = _visible_diary(
-        store.load_diary(today_day, include_retired=False), active_scope
-    )
+    today_entry = store.load_diary(today_day, include_retired=False)
     view = render.render_scoped_core_view(
         facts,
         core_cap,
@@ -160,9 +158,7 @@ def reset_shown_after_compaction(block_carried: bool = True) -> None:
         return
     today_day = store.today()
     active_scope = resolve_active_scope()
-    today_entry = _visible_diary(
-        store.load_diary(today_day, include_retired=False), active_scope
-    )
+    today_entry = store.load_diary(today_day, include_retired=False)
     core = render.render_scoped_core_view(
         facts,
         CFG.LLM_MEMORY_CORE_MAX_CHARS,
@@ -228,30 +224,22 @@ def note_claims_shown(claim_ids: "list[str]") -> None:
         _write_state(known, shown + added, diary)
 
 
-def _visible_diary(entry, active_scope: str):
-    if entry is None or not is_scope_inherited(entry.scope, active_scope):
-        return None
-    return entry
-
-
 def _render_recent(
     today_day: str, today_entry, active_scope: str, *, v1_layout: bool = False
 ) -> str:
     handover_diary, handover_scope, handover_text = store.latest_scoped_handover(
         today_day, active_scope
     )
-    visible_today = _visible_diary(today_entry, active_scope)
-    visible_previous = store.latest_diary_before(today_day, active_scope=active_scope)
     return render.cut_lines(
         render.render_recent(
             handover_diary,
-            visible_today,
+            today_entry,
             store.recent_log_lines(
                 CFG.LLM_MEMORY_RECENT_LOG_LINES, active_scope=active_scope
             ),
-            previous_entry=visible_previous,
-            week_note=store.latest_week_note(today_day, active_scope=active_scope),
-            year_note=store.latest_year_note(today_day, active_scope=active_scope),
+            previous_entry=store.latest_diary_before(today_day),
+            week_note=store.latest_week_note(today_day),
+            year_note=store.latest_year_note(today_day),
             handover_scope=handover_scope,
             handover_text=handover_text,
             v1_layout=v1_layout,

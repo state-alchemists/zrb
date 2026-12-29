@@ -78,11 +78,7 @@ def read_snapshot() -> MemorySnapshot:
         loops=sum(1 for fact in visible if fact.kind == KIND_LOOP),
         active=len(visible),
         retired=len(retired),
-        diary_days=sum(
-            1
-            for entry in store.load_diaries().values()
-            if is_scope_inherited(entry.scope, active_scope)
-        ),
+        diary_days=len(store.load_diaries()),
     )
 
 

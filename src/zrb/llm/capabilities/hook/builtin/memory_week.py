@@ -41,17 +41,14 @@ from zrb.llm.capabilities.hook.hook_setting import (
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
 from zrb.llm.contracts.memory import paths, render, store
 from zrb.llm.contracts.memory.model import (
-    GLOBAL_SCOPE,
     MAX_CLAIM_CHARS,
     Diary,
     WeekNote,
     YearNote,
     injection_reason,
     iso_week,
-    normalize_scope,
     week_span,
 )
-from zrb.llm.contracts.memory.scope import is_scope_inherited, resolve_active_scope
 from zrb.llm.contracts.shared.agent_runner import create_agent
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 from zrb.llm.contracts.shared.request_log import (
@@ -146,33 +143,25 @@ def register_week_note_hook(manager: "HookManager") -> None:
 def create_week_note_hook() -> "HookCallable":
     """Return the hook: close a finished week or year in one sentence, lazily."""
 
-    async def week_note(context: "HookContext") -> "HookResult":
-        ctx_cwd = context.cwd if context is not None else None
-        active_scope = resolve_active_scope(ctx_cwd)
-        request = await asyncio.to_thread(week_note_request, active_scope=active_scope)
+    async def week_note(_context: "HookContext") -> "HookResult":
+        request = await asyncio.to_thread(week_note_request)
         if request is not None:
             week, material = request
             claim = await _ask_model(material)
             if claim:
-                await asyncio.to_thread(
-                    _save_note, week, claim, active_scope=active_scope
-                )
-        year_req = await asyncio.to_thread(year_note_request, active_scope=active_scope)
+                await asyncio.to_thread(_save_note, week, claim)
+        year_req = await asyncio.to_thread(year_note_request)
         if year_req is not None:
             year, material = year_req
             claim = await _ask_model(material)
             if claim:
-                await asyncio.to_thread(
-                    _save_year_note, year, claim, active_scope=active_scope
-                )
+                await asyncio.to_thread(_save_year_note, year, claim)
         return HookResult()
 
     return week_note
 
 
-def week_note_request(
-    today_day: str | None = None, *, active_scope: str | None = None
-) -> tuple[str, str] | None:
+def week_note_request(today_day: str | None = None) -> tuple[str, str] | None:
     """``(week, material)`` when a finished week still owes a note, else ``None``.
 
     Only the week that has just ended is considered. An older gap is left alone
@@ -184,26 +173,21 @@ def week_note_request(
     week = previous_week(iso_week(today_day or store.today()))
     if store.load_week(week) is not None:
         return None
-    material = week_material(week, active_scope=active_scope)
+    material = week_material(week)
     if not material:
         return None
     return week, material
 
 
-def week_material(week: str, *, active_scope: str | None = None) -> str:
-    """What the week was, for the model: its visible day claims and gaps.
+def week_material(week: str) -> str:
+    """What the week was, for the model: its day claims, and how many are missing.
 
     The gap is counted rather than filled. A week with two written days out of
     seven is mostly a gap, and the note has to know that before it invents a
-    theme for the other five. Only diary entries inherited by *active_scope*
-    enter the material so project-scoped days never leak into another scope's
-    summary.
+    theme for the other five.
     """
-    scope = _effective_scope(active_scope)
     start, end = week_span(week)
-    lines = [
-        _day_line(day, entry) for day, entry in _list_written_days(start, end, scope)
-    ]
+    lines = [_day_line(day, entry) for day, entry in _list_written_days(start, end)]
     if not lines:
         return ""
     header = f"Week {week} ({start} to {end}), {len(lines)} of 7 days written."
@@ -236,9 +220,7 @@ def previous_week(week: str) -> str:
     return iso_week((date.fromisoformat(monday) - timedelta(days=7)).isoformat())
 
 
-def year_note_request(
-    today_day: str | None = None, *, active_scope: str | None = None
-) -> tuple[str, str] | None:
+def year_note_request(today_day: str | None = None) -> tuple[str, str] | None:
     """``(year, material)`` when the previous finished calendar year owes a note."""
     if not (CFG.LLM_MEMORY_ENABLED and CFG.LLM_MEMORY_REVIEWER_ENABLED):
         return None
@@ -247,42 +229,36 @@ def year_note_request(
     year = str(date.fromisoformat(today_day or store.today()).year - 1)
     if store.load_year(year) is not None:
         return None
-    material = year_material(year, active_scope=active_scope)
+    material = year_material(year)
     return (year, material) if material else None
 
 
-def year_material(year: str, *, active_scope: str | None = None) -> str:
-    """The visible week claims (plus uncovered day claims) belonging to *year*."""
-    scope = _effective_scope(active_scope)
-    lines, _ = _year_children(year, scope)
+def year_material(year: str) -> str:
+    """The week claims (plus any uncovered day claims) belonging to *year*."""
+    lines = _year_child_lines(year)
     if not lines:
         return ""
     header = f"Year {year}, {len(lines)} child summary(s) written."
     return "\n".join([header, QUOTED_DATA_CONTRACT, "", *lines])
 
 
-def _year_children(year: str, active_scope: str) -> tuple[list[str], str]:
+def _year_child_lines(year: str) -> list[str]:
     entries: list[tuple[str, str]] = []
     covered_days: set[str] = set()
-    scopes: list[str] = []
     for week_id, note in sorted(store.load_weeks().items()):
         if not week_id.startswith(f"{year}-W") or not note.claim.strip():
-            continue
-        if not is_scope_inherited(note.scope, active_scope):
             continue
         start, end = week_span(week_id)
         entries.append((start, _period_line(week_id, note.claim)))
         covered_days.update(_days_in_span(start, end))
-        scopes.append(note.scope)
     for day_id, diary in sorted(store.load_diaries().items()):
         if not day_id.startswith(f"{year}-") or not diary.claim.strip():
             continue
-        if day_id in covered_days or not is_scope_inherited(diary.scope, active_scope):
+        if day_id in covered_days:
             continue
         entries.append((day_id, _period_line(day_id, diary.claim)))
-        scopes.append(diary.scope)
     entries.sort(key=lambda item: item[0])
-    return [line for _, line in entries], _narrowest_scope(scopes)
+    return [line for _, line in entries]
 
 
 def _days_in_span(start: str, end: str) -> list[str]:
@@ -358,86 +334,42 @@ def _create_week_agent():
     )
 
 
-def _save_note(week: str, claim: str, *, active_scope: str | None = None) -> None:
-    scope = _effective_scope(active_scope)
+def _save_note(week: str, claim: str) -> None:
     try:
         with store.locked():
             if store.load_week(week) is not None:
                 return
-            start, end = week_span(week)
-            days = _list_written_days(start, end, scope)
-            note_scope = _narrowest_scope([entry.scope for _, entry in days])
             store.save_week(
-                WeekNote(
-                    id=week,
-                    claim=claim,
-                    scope=note_scope,
-                    source=SOURCE,
-                    updated=store.now(),
-                )
+                WeekNote(id=week, claim=claim, source=SOURCE, updated=store.now())
             )
             store.git_commit(f"week: {week}")
     except OSError as error:
         CFG.LOGGER.debug(f"memory-week: {week} was not written: {error}")
 
 
-def _save_year_note(year: str, claim: str, *, active_scope: str | None = None) -> None:
-    scope = _effective_scope(active_scope)
+def _save_year_note(year: str, claim: str) -> None:
     try:
         with store.locked():
             if store.load_year(year) is not None:
                 return
-            _, note_scope = _year_children(year, scope)
             store.save_year(
-                YearNote(
-                    id=year,
-                    claim=claim,
-                    scope=note_scope,
-                    source="year",
-                    updated=store.now(),
-                )
+                YearNote(id=year, claim=claim, source="year", updated=store.now())
             )
             store.git_commit(f"year: {year}")
     except OSError as error:
         CFG.LOGGER.debug(f"memory-week: year {year} was not written: {error}")
 
 
-def _list_written_days(
-    start: str, end: str, active_scope: str
-) -> list[tuple[str, Diary]]:
-    """Every day in ``[start, end]`` with an active entry visible in *active_scope*."""
+def _list_written_days(start: str, end: str) -> list[tuple[str, Diary]]:
+    """Every day in ``[start, end]`` that has an active entry with a claim."""
     first = date.fromisoformat(start)
     found: list[tuple[str, Diary]] = []
     for offset in range((date.fromisoformat(end) - first).days + 1):
         day = (first + timedelta(days=offset)).isoformat()
         entry = store.load_diary(day)
-        if (
-            entry is not None
-            and entry.is_active
-            and entry.claim.strip()
-            and is_scope_inherited(entry.scope, active_scope)
-        ):
+        if entry is not None and entry.is_active and entry.claim.strip():
             found.append((day, entry))
     return found
-
-
-def _effective_scope(active_scope: str | None) -> str:
-    return (
-        resolve_active_scope()
-        if active_scope is None
-        else normalize_scope(active_scope)
-    )
-
-
-def _narrowest_scope(scopes: list[str]) -> str:
-    """Most specific scope among an ancestor-ordered list of source scopes."""
-    normalized = [normalize_scope(item) for item in scopes if item]
-    if not normalized:
-        return GLOBAL_SCOPE
-    return max(
-        normalized,
-        key=lambda item: (0 if item == GLOBAL_SCOPE else len(item.split("/")), item),
-    )
 
 
 def _strip_decoration(raw: str) -> str:

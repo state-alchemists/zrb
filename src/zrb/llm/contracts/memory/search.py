@@ -185,7 +185,6 @@ def search(
                 q_tokens,
                 active_only=True,
                 include_body=include_body,
-                active_scope=active_scope,
             )
         )
     if scope in (SCOPE_LOG, SCOPE_ALL):
@@ -207,7 +206,6 @@ def search(
                 active_only=False,
                 retired_only=True,
                 include_body=include_body,
-                active_scope=active_scope,
             )
         )
     hits.sort(key=_best_first)
@@ -477,7 +475,6 @@ def _diary_hits(
     active_only: bool,
     retired_only: bool = False,
     include_body: bool = True,
-    active_scope: str | None = None,
 ) -> list[Hit]:
     q_ngrams = extract_ngrams(q_tokens)
     hits: list[Hit] = []
@@ -485,10 +482,6 @@ def _diary_hits(
         if retired_only and entry.is_active:
             continue
         if active_only and not entry.is_active:
-            continue
-        if active_scope is not None and not is_scope_inherited(
-            entry.scope, active_scope
-        ):
             continue
         score = _diary_score(q_tokens, q_ngrams, entry, include_body=include_body)
         if score > 0.0:

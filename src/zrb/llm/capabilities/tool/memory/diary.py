@@ -24,13 +24,11 @@ from zrb.llm.contracts.memory.model import (
     date_error,
     digest_body,
     handover_error,
-    is_scope_inherited,
     normalize_scope,
     rewrite_not_compacted,
     rewrite_starts_later,
     scope_error,
 )
-from zrb.llm.contracts.memory.scope import resolve_active_scope
 
 
 def write_diary(
@@ -73,9 +71,6 @@ def _write_diary_locked(
     scope: str | None = None,
 ) -> str:
     old = store.load_diary(day)
-    scope_refusal = _diary_scope_refusal(old, claim, body, handover, scope)
-    if scope_refusal:
-        return scope_refusal
     claim = _resolve_claim(claim, old)
     refused = _entry_refusal(day, old, claim, body, append, expected_digest)
     if refused:
@@ -327,49 +322,6 @@ def _append_paragraph(previous: str, paragraph: str) -> str:
     return f"{previous.rstrip()}\n\n{paragraph.strip()}"
 
 
-def _diary_scope_refusal(
-    old: Diary | None,
-    claim: str | None,
-    body: str | None,
-    handover: str | None,
-    scope: str | None,
-) -> str | None:
-    """Refuse rewriting or adding handovers to a diary from an incompatible scope.
-
-    - Global diaries (`scope="*"`) remain open to unscoped writes and to
-      per-scope handover-only updates (`handovers[scope]`).
-    - Project-scoped diaries (`scope != "*"`) reject claim/body rewrites from
-      any different scope (including when `scope` is omitted in a session
-      resolved to another project) and reject handover updates for scopes that
-      do not inherit `old.scope`.
-    """
-    if old is None:
-        return None
-    existing = normalize_scope(old.scope)
-    is_handover_only = claim is None and body is None and handover is not None
-    if scope is None:
-        if existing == GLOBAL_SCOPE:
-            return None
-        wanted = resolve_active_scope()
-    else:
-        wanted = normalize_scope(scope)
-    if is_handover_only:
-        if is_scope_inherited(existing, wanted):
-            return None
-        return (
-            f"Diary `{old.id}` is scoped to `{existing}` and cannot store a "
-            f"handover for incompatible scope `{wanted}`. [SYSTEM SUGGESTION]: "
-            "nothing was written — write a scoped fact or use a global diary."
-        )
-    if wanted == existing:
-        return None
-    return (
-        f"Diary `{old.id}` is already scoped to `{existing}` and cannot be "
-        f"rewritten or widened from scope `{wanted}`. [SYSTEM SUGGESTION]: "
-        "nothing was written — record project-specific details as a scoped fact."
-    )
-
-
 def _create_diary_entry(
     old: Diary | None,
     day: str,
@@ -381,32 +333,23 @@ def _create_diary_entry(
 ) -> Diary:
     """The day as this write stores it, every omitted field keeping its stored value.
 
-    When *scope* is provided alongside *handover* (and is not ``*``), the
-    handover is stored under ``handovers[scope]`` while preserving other scopes'
-    handovers for the same day.
+    The day's narrative (`claim` and `body`) is global, while *handover* is
+    keyed by *scope* under ``handovers[scope]`` when ``scope != '*'`` so
+    multiple projects worked on in the same day keep independent handovers.
     """
     handovers = dict(old.handovers) if old else {}
     global_handover = old.handover if old else ""
     if handover is not None:
-        normalized = normalize_scope(
-            scope
-            if scope is not None
-            else (old.scope if old is not None else GLOBAL_SCOPE)
-        )
+        normalized = normalize_scope(scope)
         if normalized == GLOBAL_SCOPE:
             global_handover = handover
         elif handover.strip():
             handovers[normalized] = handover.strip()
         else:
             handovers.pop(normalized, None)
-    if old is None:
-        entry_scope = normalize_scope(scope) if scope is not None else GLOBAL_SCOPE
-    else:
-        entry_scope = old.scope
     return Diary(
         id=day,
         claim=claim,
-        scope=entry_scope,
         handover=global_handover,
         handovers=handovers,
         status=STATUS_ACTIVE,

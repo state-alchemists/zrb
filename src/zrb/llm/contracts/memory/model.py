@@ -111,7 +111,6 @@ _FACT_FIELDS = (
 _DIARY_FIELDS = (
     "id",
     "kind",
-    "scope",
     "claim",
     "handover",
     "handovers",
@@ -208,11 +207,16 @@ class Fact:
 
 @dataclass
 class Diary:
-    """One day, written in the first person. ``claim`` is what the day was."""
+    """One day, written in the first person. ``claim`` is what the day was.
+
+    The day's narrative (`claim` and `body`) is the user's global personal
+    timeline, while `handovers` stores per-scope state-of-play entries so
+    multiple projects worked on in the same day never overwrite or leak into
+    each other.
+    """
 
     id: str
     claim: str
-    scope: str = GLOBAL_SCOPE
     handover: str = ""
     handovers: dict[str, str] = field(default_factory=dict)
     status: str = STATUS_ACTIVE
@@ -229,27 +233,19 @@ class Diary:
         return self.status == STATUS_ACTIVE
 
     def handover_for_scope(self, active_scope: str) -> tuple[str, str]:
-        """Return ``(matched_scope, text)`` for *active_scope*, most-specific first.
-
-        A project-scoped diary is invisible outside scopes that inherit its own
-        ``scope``, so neither its scoped map nor its fallback ``handover`` field
-        can leak across unrelated projects.
-        """
-        if not is_scope_inherited(self.scope, active_scope):
-            return "", ""
+        """Return ``(matched_scope, text)`` for *active_scope*, most-specific first."""
         for ancestor in reversed(scope_ancestors(active_scope)):
             text = self.handovers.get(ancestor, "").strip()
             if text:
                 return ancestor, text
         if self.handover.strip():
-            return normalize_scope(self.scope), self.handover.strip()
+            return GLOBAL_SCOPE, self.handover.strip()
         return "", ""
 
     def to_markdown(self) -> str:
         values = {
             "id": self.id,
             "kind": KIND_DIARY,
-            "scope": normalize_scope(self.scope),
             "claim": self.claim,
             "handover": self.handover,
             "handovers": _encode_handovers(self.handovers),
@@ -271,7 +267,6 @@ class Diary:
         return cls(
             id=day,
             claim=claim,
-            scope=normalize_scope(front.get("scope", GLOBAL_SCOPE)),
             handover=front.get("handover", "").strip(),
             handovers=_decode_handovers(front.get("handovers", "")),
             status=front.get("status", STATUS_ACTIVE).strip() or STATUS_ACTIVE,
@@ -286,7 +281,6 @@ class Diary:
 _WEEK_FIELDS = (
     "id",
     "kind",
-    "scope",
     "claim",
     "status",
     "source",
@@ -306,7 +300,6 @@ class WeekNote:
 
     id: str
     claim: str
-    scope: str = GLOBAL_SCOPE
     status: str = STATUS_ACTIVE
     source: str = ""
     updated: str = ""
@@ -321,7 +314,6 @@ class WeekNote:
         values = {
             "id": self.id,
             "kind": KIND_WEEK,
-            "scope": normalize_scope(self.scope),
             "claim": self.claim,
             "status": self.status,
             "source": self.source,
@@ -339,7 +331,6 @@ class WeekNote:
         return cls(
             id=week,
             claim=claim,
-            scope=normalize_scope(front.get("scope", GLOBAL_SCOPE)),
             status=front.get("status", STATUS_ACTIVE).strip() or STATUS_ACTIVE,
             source=front.get("source", "").strip(),
             updated=front.get("updated", "").strip(),
@@ -352,7 +343,6 @@ class YearNote:
 
     id: str
     claim: str
-    scope: str = GLOBAL_SCOPE
     status: str = STATUS_ACTIVE
     source: str = ""
     updated: str = ""
@@ -367,7 +357,6 @@ class YearNote:
         values = {
             "id": self.id,
             "kind": KIND_YEAR,
-            "scope": normalize_scope(self.scope),
             "claim": self.claim,
             "status": self.status,
             "source": self.source,
@@ -385,7 +374,6 @@ class YearNote:
         return cls(
             id=year,
             claim=claim,
-            scope=normalize_scope(front.get("scope", GLOBAL_SCOPE)),
             status=front.get("status", STATUS_ACTIVE).strip() or STATUS_ACTIVE,
             source=front.get("source", "").strip(),
             updated=front.get("updated", "").strip(),

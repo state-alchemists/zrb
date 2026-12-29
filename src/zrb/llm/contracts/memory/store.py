@@ -604,16 +604,13 @@ def load_weeks() -> dict[str, WeekNote]:
     return notes
 
 
-def latest_week_note(
-    today_day: str | None = None, *, active_scope: str | None = None
-) -> WeekNote | None:
+def latest_week_note(today_day: str | None = None) -> WeekNote | None:
     """The newest week note still worth showing, or ``None``.
 
     Only a finished week is a note: the week being lived through has its days,
     and a summary of four of them would be rewritten before it was read. The
     first note that is old enough to be stale ends the search, because the rest
-    are older still. When *active_scope* is given, notes outside its scope
-    chain are skipped so project-scoped rollups never leak across projects.
+    are older still.
     """
     current = _as_date(today_day) or date.today()
     for week, note in load_weeks().items():
@@ -623,10 +620,6 @@ def latest_week_note(
             continue
         if (current - ended).days > _WEEK_NOTE_MAX_AGE_DAYS:
             return None
-        if active_scope is not None and not is_scope_inherited(
-            note.scope, active_scope
-        ):
-            continue
         return note
     return None
 
@@ -666,19 +659,12 @@ def load_years() -> dict[str, YearNote]:
     return notes
 
 
-def latest_year_note(
-    today_day: str | None = None, *, active_scope: str | None = None
-) -> YearNote | None:
-    """The newest finished calendar year note visible in *active_scope*, or ``None``."""
+def latest_year_note(today_day: str | None = None) -> YearNote | None:
+    """The newest finished calendar year note, or ``None``."""
     current_year = (today_day or today())[:4]
     for year_id, note in load_years().items():
-        if year_id >= current_year:
-            continue
-        if active_scope is not None and not is_scope_inherited(
-            note.scope, active_scope
-        ):
-            continue
-        return note
+        if year_id < current_year:
+            return note
     return None
 
 
@@ -702,8 +688,6 @@ def latest_scoped_handover(
     current = _as_date(today_day) or date.today()
     oldest = current - timedelta(days=_HANDOVER_MAX_AGE_DAYS)
     for day, entry in load_diaries().items():
-        if not is_scope_inherited(entry.scope, active_scope):
-            continue
         when = _as_date(day)
         if when is None or when < oldest or when > current:
             continue
@@ -713,23 +697,17 @@ def latest_scoped_handover(
     return None, "", ""
 
 
-def latest_diary_before(day: str, *, active_scope: str | None = None) -> Diary | None:
-    """The newest active entry strictly before *day* visible in *active_scope*.
+def latest_diary_before(day: str) -> Diary | None:
+    """The newest active entry strictly before *day*, or ``None``.
 
     `load_diaries` is newest first and a day is its id, so the first entry that
-    sorts earlier (and is inherited by *active_scope*, when provided) is the one
-    wanted. Left unbounded on purpose: a store written to last month still has a
-    last day, and the line carries its date, so naming an old one is honest
-    where naming none would be silent.
+    sorts earlier is the one wanted. Left unbounded on purpose: a store written
+    to last month still has a last day, and the line carries its date, so naming
+    an old one is honest where naming none would be silent.
     """
     for entry_day, entry in load_diaries().items():
-        if entry_day >= day:
-            continue
-        if active_scope is not None and not is_scope_inherited(
-            entry.scope, active_scope
-        ):
-            continue
-        return entry
+        if entry_day < day:
+            return entry
     return None
 
 
