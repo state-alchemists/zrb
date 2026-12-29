@@ -21,9 +21,10 @@ A flush door takes only the queue of the conversation whose event fired it
 runs under that event's session and memory context, and another conversation's
 turns reviewed there would be misattributed. A queue whose conversation never
 gets its own event waits on disk for one: correct attribution beats promptness.
-Neither chat leaves one behind on purpose. The terminal has one conversation, filed under one key,
-and fires `SessionEnd` for it at exit. The web chat fires `Idle` and `SessionEnd`
-for each conversation under its own id (`runner/chat/chat_session_quiet.py`),
+Neither chat leaves one behind on purpose. The terminal has one conversation, filed
+under one key, and fires `SessionEnd` for it at exit. The web chat fires `Idle` and
+`SessionEnd` for each conversation under its own id
+(`runner/chat/chat_session_quiet.py`),
 whether the conversation has its own manager or shares the one its chat task
 was built with, and the server's shutdown fires `SessionEnd` for every open one.
 
@@ -64,7 +65,6 @@ from zrb.llm.capabilities.hook.builtin.memory_review_queue import (
     PendingTurn,
     list_pending_keys,
     open_receipt,
-    turn_id,
 )
 from zrb.llm.capabilities.hook.contracts.interface import HookResult
 from zrb.llm.capabilities.hook.contracts.schema import (
@@ -452,18 +452,17 @@ def _distill_turn(
     from a tool's return: the store is committed and read back into a prompt.
     """
     section = TurnSection(
+        date=(ended_at or started_at or "")[:10],
         start=clock(started_at),
         end=clock(ended_at),
         user=first_line(_last_text(messages, "user-prompt")),
         agent=first_line(_last_text(messages, "text")),
         tools=_describe_tools(messages),
     )
-    text = section.to_markdown()
     return PendingTurn(
-        text=text,
+        section=section,
         started_at=started_at,
         ended_at=ended_at,
-        id=turn_id(text),
     )
 
 
@@ -548,13 +547,8 @@ def _create_batch_context(
 
 def _receipt_text(key: str, turns: list[PendingTurn]) -> str:
     """The page *turns* are filed on, as the reviewer reads it."""
-    sections = [
-        section
-        for section in map(TurnSection.from_markdown, (turn.text for turn in turns))
-        if section is not None
-    ]
     return SessionReceipt(
-        id=key, session=key, date=turns[-1].day, turns=sections
+        id=key, session=key, date=turns[-1].day, turns=[turn.section for turn in turns]
     ).to_markdown()
 
 

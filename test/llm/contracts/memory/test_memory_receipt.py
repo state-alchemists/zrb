@@ -37,9 +37,7 @@ def _receipt(status: str = STATUS_PENDING, day: str = "2026-12-25") -> SessionRe
         date=day,
         status=status,
         waiting=2 if status == STATUS_PENDING else 0,
-        attempts=1,
         owner="1:1.0",
-        claim="1:1.0",
         name="fix the build",
         cwd="/work/zrb",
         turns=[
@@ -78,7 +76,9 @@ def test_a_waiting_turn_is_written_as_a_pending_section():
     with open_queue(_KEY, "fix the build") as queue:
         queue.append(
             PendingTurn(
-                text=TurnSection(start="09:58", end="10:00", user="one").to_markdown(),
+                section=TurnSection(
+                    date="2026-12-25", start="09:58", end="10:00", user="one"
+                ),
                 started_at="2026-12-25T09:58:00+07:00",
                 ended_at="2026-12-25T10:00:00+07:00",
             )
@@ -88,7 +88,7 @@ def test_a_waiting_turn_is_written_as_a_pending_section():
         text = f.read()
     assert f"status: {STATUS_PENDING}" in text
     assert "name: fix the build" in text
-    assert "## 09:58\u201310:00" in text
+    assert "## 2026-12-25 09:58\u201310:00" in text
 
 
 def test_pruning_spares_a_receipt_whose_turn_still_waits():

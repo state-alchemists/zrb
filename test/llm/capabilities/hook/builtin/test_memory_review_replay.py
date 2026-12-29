@@ -96,9 +96,12 @@ def _leave(
         queue.cwd = cwd
         queue.append(
             PendingTurn(
-                text=TurnSection(
-                    start=ended[11:16], end=ended[11:16], user=text
-                ).to_markdown(),
+                section=TurnSection(
+                    date=ended[:10],
+                    start=ended[11:16],
+                    end=ended[11:16],
+                    user=text,
+                ),
                 started_at=ended,
                 ended_at=ended,
             )
@@ -234,9 +237,9 @@ async def test_a_failed_review_is_not_counted_and_its_queue_is_left(monkeypatch)
     # the batch's last attempt in the same replay.
     assert reviewed == 0
     assert [run["texts"] for run in replays.runs] == [["a"]]
-    # A receipt counts its reviews, not each turn's: the second turn waits with
-    # the attempt its conversation's page has spent, and is reviewed all the same.
-    assert [turn.attempts for turn in _queued("failing")] == [1, 1]
+    # Each turn counts its own reviews: the second waited while no review read
+    # it, so it carries no attempt — and it is reviewed all the same.
+    assert [turn.attempts for turn in _queued("failing")] == [1, 0]
 
 
 @pytest.mark.asyncio

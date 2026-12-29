@@ -20,10 +20,12 @@ nobody's, so a killed review leaves its turns to the next one with the attempt
 already counted. That count is what stops a turn whose review never finishes
 from being paid for on every start for good.
 
-A reviewed turn leaves the waiting set but stays on the page, and a page with
-nothing waiting is written back as `status: consolidated`: the receipt is then a
-record of the session, deleted only by `store.prune_receipts` once it is old
-enough. `pending` is the state a receipt is never pruned in.
+A reviewed turn leaves the waiting set but stays on the page, marked with its own
+`status`, and a page with nothing waiting is written back as `status:
+consolidated`: the receipt is then a record of the session, deleted only by
+`store.prune_receipts` once it is old enough. `pending` is the state a receipt is
+never pruned in. The state is per section and not per page because a review takes
+a batch: one turn's claim, or one turn's spent attempt, is not its neighbour's.
 """
 
 from __future__ import annotations
@@ -31,7 +33,6 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
-import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -41,7 +42,9 @@ import psutil
 from zrb.llm.contracts.memory import paths, store
 from zrb.llm.contracts.memory.receipt import (
     STATUS_CONSOLIDATED,
+    STATUS_DROPPED,
     STATUS_PENDING,
+    STATUS_REVIEWED,
     SessionReceipt,
     TurnSection,
 )
@@ -60,26 +63,42 @@ _START_TIME_TOLERANCE_SECONDS = 1.0
 
 @dataclass
 class PendingTurn:
-    """One completed turn waiting for its review: its distilled section and when it ran.
+    """One completed turn waiting for its review: its section, and when it ran.
 
-    ``text`` is the section as the page holds it — the turn's span and its three
-    lines — so the payload of a turn waiting on disk is exactly what a receipt
-    may say, and never the messages it was distilled from.
+    The section is the page's own object. Its status, claim and attempt count are
+    written from here, so what the turn says and where its review stands cannot
+    drift apart — which is what a page-level claim and attempt count did, and why
+    a turn queued after a claim looked claimed by it and was never read again.
+
+    ``text`` is the section without that state: what the reviewer reads, and what
+    names the turn. ``started_at`` and ``ended_at`` are rebuilt from the section's
+    own day and its clocks, which is all the page keeps.
     """
 
-    text: str
+    section: TurnSection
     started_at: str | None = None
     ended_at: str | None = None
     # Reviews of this turn that were started and have not finished.
     attempts: int = 0
     # The process whose review holds the turn now, or `None` when it waits.
     claim: str | None = None
-    id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    id: str = ""
+
+    def __post_init__(self) -> None:
+        # Two identical sections in one conversation are one turn, which is what
+        # a receipt says they were, so the text is the name.
+        if not self.id:
+            self.id = turn_id(self.text)
+
+    @property
+    def text(self) -> str:
+        """The turn as a review reads it: its span and its three lines."""
+        return self.section.to_content()
 
     @property
     def day(self) -> str:
-        """The date the turn ended on, as the note files it (`YYYY-MM-DD`)."""
-        return (self.ended_at or "")[:10]
+        """The day the turn ended on, as the note files it (`YYYY-MM-DD`)."""
+        return self.section.date or (self.ended_at or "")[:10]
 
 
 @dataclass
@@ -103,11 +122,8 @@ class PendingQueue:
     cwd: str = ""
     # The day the page belongs to: the day its last turn ended on.
     date: str = ""
-    # Reviews this receipt's turns have been given, counted once for the page: a
-    # receipt is reviewed as one, so a run costs every turn on it one attempt.
-    attempts: int = 0
     # Every section on the page, in the order it was written.
-    record: list[str] = field(default_factory=list)
+    record: list[TurnSection] = field(default_factory=list)
 
     @property
     def status(self) -> str:
@@ -134,7 +150,7 @@ class PendingQueue:
 
     def append(self, turn: PendingTurn) -> None:
         self.turns.append(turn)
-        self.record.append(turn.text)
+        self.record.append(turn.section)
         self.date = turn.day or self.date
 
     def claim(self, batches: list[list[PendingTurn]]) -> list[list[PendingTurn]]:
@@ -144,12 +160,15 @@ class PendingQueue:
             for turn in batch:
                 turn.claim = claim
                 turn.attempts += 1
-        self.attempts = max((turn.attempts for turn in self.turns), default=0)
         return batches
 
-    def remove(self, turns: list[PendingTurn]) -> None:
-        """Stop waiting for *turns*: their review has finished. The page keeps them."""
+    def remove(self, turns: list[PendingTurn], status: str = STATUS_REVIEWED) -> None:
+        """Settle *turns* as *status*: their review is over. The page keeps them."""
         done = {turn.id for turn in turns}
+        for turn in self.turns:
+            if turn.id in done:
+                turn.section.status = status
+                turn.section.claim = ""
         self.turns = [turn for turn in self.turns if turn.id not in done]
 
     def release(self, turns: list[PendingTurn]) -> int:
@@ -169,7 +188,7 @@ class PendingQueue:
         ]
         if not exhausted:
             return
-        self.remove(exhausted)
+        self.remove(exhausted, STATUS_DROPPED)
         logger.warning(
             "Memory review of %d turn(s) did not finish %d times; dropped.",
             len(exhausted),
@@ -242,27 +261,19 @@ def _read_receipt(stem: str) -> PendingQueue:
             f"{path} could not be read, so its memory review queue was left as it "
             "is. Fix or move that file, and the next turn starts a new queue."
         )
-    turns = [
-        _turn_from_section(stem, section, receipt)
-        for section in _waiting_sections(receipt)
-    ]
     return PendingQueue(
         key=stem,
         name=receipt.name,
-        turns=turns,
+        turns=[
+            _turn_from_section(section)
+            for section in receipt.turns
+            if section.status == STATUS_PENDING
+        ],
         owner=receipt.owner or None,
         cwd=receipt.cwd,
         date=receipt.date,
-        attempts=receipt.attempts,
-        record=[section.to_markdown() for section in receipt.turns],
+        record=list(receipt.turns),
     )
-
-
-def _waiting_sections(receipt: SessionReceipt) -> list[TurnSection]:
-    """The trailing sections of *receipt* that still wait for a review."""
-    if not receipt.is_pending or receipt.waiting <= 0:
-        return []
-    return receipt.turns[len(receipt.turns) - receipt.waiting :]
 
 
 def turn_id(text: str) -> str:
@@ -276,23 +287,19 @@ def turn_id(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
-def _turn_from_section(
-    stem: str, section: TurnSection, receipt: SessionReceipt
-) -> PendingTurn:
-    """One waiting turn as the page holds it: the clocks are rebuilt on its day.
+def _turn_from_section(section: TurnSection) -> PendingTurn:
+    """One waiting turn as the page holds it: the clocks are rebuilt on its own day.
 
-    The section keeps the minute of day and the page keeps the day, so a turn
-    reads back as the instant it ran. A turn that crossed midnight reads as the
-    day the receipt belongs to, which is the day its review writes for.
+    The section keeps the day and the minute of day, so a turn reads back as the
+    instant it ran — including a turn of yesterday on a page whose newest turn is
+    today's.
     """
-    text = section.to_markdown()
     return PendingTurn(
-        text=text,
-        started_at=_instant(receipt.date, section.start),
-        ended_at=_instant(receipt.date, section.end),
-        attempts=receipt.attempts,
-        claim=receipt.claim or None,
-        id=turn_id(text),
+        section=section,
+        started_at=_instant(section.date, section.start),
+        ended_at=_instant(section.date, section.end),
+        attempts=section.attempts,
+        claim=section.claim or None,
     )
 
 
@@ -311,23 +318,21 @@ def _write_receipt(queue: PendingQueue) -> None:
         except FileNotFoundError:
             pass
         return
-    sections = (
-        section
-        for section in map(TurnSection.from_markdown, queue.record)
-        if section is not None
-    )
+    for turn in queue.turns:
+        # Written from the turn, so the page never says a claim or an attempt the
+        # queue does not hold.
+        turn.section.claim = turn.claim or ""
+        turn.section.attempts = turn.attempts
     receipt = SessionReceipt(
         id=queue.key,
         session=queue.key,
         date=queue.date,
         status=queue.status,
         waiting=len(queue.turns),
-        attempts=max((turn.attempts for turn in queue.turns), default=queue.attempts),
         owner=queue.owner or "",
-        claim=next((turn.claim for turn in queue.turns if turn.claim), "") or "",
         name=queue.name,
         cwd=queue.cwd,
-        turns=list(sections),
+        turns=list(queue.record),
     )
     store.write_document(path, receipt.to_markdown())
 

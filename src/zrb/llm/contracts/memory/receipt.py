@@ -26,6 +26,13 @@ STATUS_PENDING = "pending"
 STATUS_CONSOLIDATED = "consolidated"
 STATUSES = (STATUS_PENDING, STATUS_CONSOLIDATED)
 
+# A section's own review state. The page's `status` says whether the receipt still
+# owes a review; these say which turn it is owed for, because a receipt is
+# reviewed a batch at a time and one turn's claim is not its neighbour's.
+STATUS_REVIEWED = "reviewed"
+STATUS_DROPPED = "dropped"
+SECTION_STATUSES = (STATUS_PENDING, STATUS_REVIEWED, STATUS_DROPPED)
+
 # The longest one distilled line may run. A first line can be a pasted stack
 # trace or a whole paragraph, and both the reviewer reading it and a human
 # scanning the page lose from a longer one.
@@ -38,9 +45,7 @@ _RECEIPT_FIELDS = (
     "date",
     "status",
     "waiting",
-    "attempts",
     "owner",
-    "claim",
     "name",
     "cwd",
 )
@@ -49,6 +54,7 @@ _SECTION = "## "
 _BULLET = "- "
 _EN_DASH = "\u2013"
 _BULLETS = ("user", "agent", "tools")
+_STATE_BULLETS = ("status", "claim", "attempts")
 _ELLIPSIS = "\u2026"
 
 
@@ -85,22 +91,44 @@ def clock(stamp: str | None) -> str:
 
 @dataclass
 class TurnSection:
-    """One turn, distilled: when it ran, and one line for each of its voices."""
+    """One turn, distilled: when it ran, one line for each of its voices, and its review.
 
+    ``date`` is the section's own day, not the page's. A conversation that runs
+    past midnight leaves a section of each day on one page, and a review that read
+    the page's day for both would date the earlier turn by the later one — and
+    then batch two days together.
+
+    ``status``, ``claim`` and ``attempts`` are the turn's, because a receipt is
+    reviewed a batch at a time. One page-level claim made a turn queued after a
+    review look claimed by that review, so it was never read again.
+    """
+
+    date: str = ""
     start: str = ""
     end: str = ""
+    status: str = STATUS_PENDING
+    claim: str = ""
+    attempts: int = 0
     user: str = ""
     agent: str = ""
     tools: str = ""
 
     @property
     def heading(self) -> str:
-        """``HH:MM–HH:MM``, or the one clock the turn was given."""
+        """``YYYY-MM-DD HH:MM–HH:MM``, or whichever halves the turn was given."""
         if self.start and self.end:
-            return f"{self.start}{_EN_DASH}{self.end}"
-        return self.start or self.end
+            span = f"{self.start}{_EN_DASH}{self.end}"
+        else:
+            span = self.start or self.end
+        return f"{self.date} {span}".strip()
 
-    def to_markdown(self) -> str:
+    def to_content(self) -> str:
+        """The turn without its review state: what it did, and nothing about the review.
+
+        This is what a review is handed, and what names a turn: a section whose
+        claim or attempt count changed is still the same turn, so its name and its
+        text must not move with its state.
+        """
         lines = [f"{_SECTION}{self.heading}"]
         lines.extend(
             f"{_BULLET}{name}: {getattr(self, name)}"
@@ -109,19 +137,54 @@ class TurnSection:
         )
         return "\n".join(lines)
 
+    def to_markdown(self) -> str:
+        """The turn as the page holds it: content, then where its review stands."""
+        lines = [self.to_content()]
+        lines.append(f"{_BULLET}status: {self.status}")
+        if self.claim:
+            lines.append(f"{_BULLET}claim: {self.claim}")
+        if self.attempts:
+            lines.append(f"{_BULLET}attempts: {self.attempts}")
+        return "\n".join(lines)
+
     @classmethod
     def from_markdown(cls, text: str) -> "TurnSection | None":
         """The section *text* holds, or `None` when it is not one."""
         lines = [line.strip() for line in text.strip().splitlines() if line.strip()]
         if not lines or not lines[0].startswith(_SECTION):
             return None
-        start, _, end = lines[0][len(_SECTION) :].strip().partition(_EN_DASH)
-        section = cls(start=start.strip(), end=end.strip())
+        day, span = _split_heading(lines[0][len(_SECTION) :].strip())
+        start, _, end = span.partition(_EN_DASH)
+        section = cls(date=day, start=start.strip(), end=end.strip())
         for line in lines[1:]:
+            if not line.startswith(_BULLET):
+                continue
             name, _, value = line[len(_BULLET) :].partition(":")
-            if line.startswith(_BULLET) and name.strip() in _BULLETS:
-                setattr(section, name.strip(), value.strip())
+            section._take(name.strip(), value.strip())
         return section
+
+    def _take(self, name: str, value: str) -> None:
+        if name in _BULLETS:
+            setattr(self, name, value)
+        elif name == "status" and value in SECTION_STATUSES:
+            self.status = value
+        elif name == "claim":
+            self.claim = value
+        elif name == "attempts":
+            self.attempts = _as_int(value)
+
+
+def _split_heading(head: str) -> tuple[str, str]:
+    """``YYYY-MM-DD HH:MM–HH:MM`` as its day and its span.
+
+    A heading without a space carries no day: the clocks are `HH:MM`, so the first
+    space is the boundary, and a page written before sections kept their own day
+    still reads.
+    """
+    day, _, span = head.partition(" ")
+    if not span:
+        return "", head
+    return day, span
 
 
 @dataclass
@@ -132,14 +195,13 @@ class SessionReceipt:
     written — the page outlives the conversation and must be readable without
     it — and the file's stem is that same hash, so identity is the file name.
 
-    ``owner`` names the process running the conversation and ``claim`` the
-    review holding the page, kept apart because the queue kept them apart: the
-    owner stops another session replaying a conversation that is still going,
-    and the claim stops two reviews reading one page at once.
+    ``owner`` names the process running the conversation, kept apart from a
+    section's `claim`: the owner stops another session replaying a conversation
+    that is still going, and a claim stops two reviews reading one section at once.
 
-    ``waiting`` is how many of the trailing sections still wait for a review.
-    A reviewed section stays on the page — the receipt is the session's record —
-    so the count is what tells a reader which sections are still owed one.
+    ``waiting`` is how many sections still owe a review. A reviewed section stays
+    on the page — the receipt is the session's record — so each section carries
+    its own status, and this count is what a reader scanning the page sees first.
     """
 
     id: str
@@ -147,9 +209,7 @@ class SessionReceipt:
     date: str = ""
     status: str = STATUS_PENDING
     waiting: int = 0
-    attempts: int = 0
     owner: str = ""
-    claim: str = ""
     name: str = ""
     cwd: str = ""
     turns: list[TurnSection] = field(default_factory=list)
@@ -165,9 +225,7 @@ class SessionReceipt:
             "date": self.date,
             "status": self.status,
             "waiting": str(self.waiting),
-            "attempts": str(self.attempts),
             "owner": self.owner,
-            "claim": self.claim,
             "name": self.name,
             "cwd": self.cwd,
         }
@@ -194,9 +252,7 @@ class SessionReceipt:
             date=front.get("date", "").strip(),
             status=status if status in STATUSES else STATUS_PENDING,
             waiting=_as_int(front.get("waiting", "")),
-            attempts=_as_int(front.get("attempts", "")),
             owner=front.get("owner", "").strip(),
-            claim=front.get("claim", "").strip(),
             name=front.get("name", "").strip(),
             cwd=front.get("cwd", "").strip(),
             turns=_split_sections(body),

@@ -13,6 +13,7 @@ import sys
 import psutil
 import pytest
 
+import zrb
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.builtin.memory_review_queue import (
     PendingTurn,
@@ -36,9 +37,9 @@ from .test_memory_review_retry import _scripted_manager
 _KEY = "default"
 
 
-def _section(text: str) -> str:
+def _section(text: str) -> TurnSection:
     """One distilled turn, as a receipt section holds it."""
-    return TurnSection(start="09:59", end="10:00", user=text).to_markdown()
+    return TurnSection(date="2026-12-25", start="09:59", end="10:00", user=text)
 
 
 def _user_line(text: str) -> str:
@@ -53,10 +54,9 @@ def _queued_texts() -> list[str]:
 
 def _queue_turn(text: str, attempts: int = 0, claim: str | None = None) -> None:
     with open_queue(_KEY, "the conversation") as queue:
-        queue.attempts = attempts
         queue.append(
             PendingTurn(
-                text=_section(text),
+                section=_section(text),
                 started_at="2026-12-25T09:59:00+07:00",
                 ended_at="2026-12-25T10:00:00+07:00",
                 attempts=attempts,
@@ -196,6 +196,14 @@ def test_a_receipt_survives_a_new_interpreter(tmp_path):
         "    print([t.text for t in q.turns])\n"
     )
     env = {**os.environ, "ZRB_LLM_MEMORY_DIR": CFG.LLM_MEMORY_DIR}
+    # The child reads this tree's code, not whichever `zrb` happens to be
+    # installed: the point is that a new interpreter reads what this one wrote.
+    env["PYTHONPATH"] = os.pathsep.join(
+        filter(
+            None,
+            [os.path.dirname(os.path.dirname(zrb.__file__)), env.get("PYTHONPATH")],
+        )
+    )
     result = subprocess.run(
         [sys.executable, "-c", script], env=env, capture_output=True, text=True
     )
