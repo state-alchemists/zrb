@@ -242,7 +242,13 @@ class CoreView:
 
 
 def render_core_view(
-    facts: Sequence[Fact], cap: int, today: str = "", offset: int = 0
+    facts: Sequence[Fact],
+    cap: int,
+    today: str = "",
+    offset: int = 0,
+    *,
+    always_heading: str = ALWAYS_HEADING,
+    loops_heading: str = LOOPS_HEADING,
 ) -> CoreView:
     """The core fitted to *cap*, with the pinned tier reserved and loops rotating.
 
@@ -273,7 +279,7 @@ def render_core_view(
         reverse=True,
     )
     pin_text = (
-        _section(ALWAYS_HEADING, [_entry(fact) for fact in pinned]) if pinned else ""
+        _section(always_heading, [_entry(fact) for fact in pinned]) if pinned else ""
     )
     # The reservation is against loops, not against the cap. A store that arrived
     # already larger than the cap — a migrated one — still has to be cut somewhere,
@@ -288,12 +294,12 @@ def render_core_view(
     # frame is spent the moment one loop is shown: charging the separator alone let
     # a 68-character line into a 70-character cap and render 82.
     pin_cost = len(pin_text) + (2 if pin_text else 0)
-    frame = len(LOOPS_HEADING) + 1
+    frame = len(loops_heading) + 1
     room = max(0, cap - pin_cost - frame)
     shown, hidden, lines = _fit_loops(_rotated(loops, offset), room, today)
     blocks = [pin_text] if pin_text else []
     if lines:
-        blocks.append(_section(LOOPS_HEADING, lines))
+        blocks.append(_section(loops_heading, lines))
     return CoreView(
         text="\n\n".join(blocks),
         pins=kept_pins,
@@ -437,14 +443,30 @@ def _project_two_tiers(
     has_project = _has_core_entries(project_facts)
     if not has_project:
         return render_core_view(global_facts, cap, today, global_offset)
+    always_h = f"{ALWAYS_HEADING} — {scope}"
+    loops_h = f"{LOOPS_HEADING} — {scope}"
     if not has_global:
-        return _render_tier_view(
-            project_facts, cap, today, project_offset, scope_suffix=f" — {scope}"
+        return render_core_view(
+            project_facts,
+            cap,
+            today,
+            project_offset,
+            always_heading=always_h,
+            loops_heading=loops_h,
         )
-    half = cap // 2
+    # Reserve 2 characters for the `\n\n` separator between the two tiers and
+    # pass the actual scoped headings into `render_core_view` so the combined
+    # projection can never exceed `cap`.
+    usable = max(0, cap - 2)
+    half = usable // 2
     g_view = render_core_view(global_facts, half, today, global_offset)
-    p_view = _render_tier_view(
-        project_facts, cap - half, today, project_offset, scope_suffix=f" — {scope}"
+    p_view = render_core_view(
+        project_facts,
+        usable - half,
+        today,
+        project_offset,
+        always_heading=always_h,
+        loops_heading=loops_h,
     )
     parts = [text for text in (g_view.text, p_view.text) if text.strip()]
     return CoreView(
@@ -455,30 +477,6 @@ def _project_two_tiers(
         hidden=(*g_view.hidden, *p_view.hidden),
         pin_chars=g_view.pin_chars + p_view.pin_chars,
         cap=cap,
-    )
-
-
-def _render_tier_view(
-    facts: Sequence[Fact],
-    cap: int,
-    today: str,
-    offset: int,
-    *,
-    scope_suffix: str,
-) -> CoreView:
-    view = render_core_view(facts, cap, today, offset)
-    text = view.text
-    if scope_suffix and text:
-        text = text.replace(ALWAYS_HEADING, f"{ALWAYS_HEADING}{scope_suffix}", 1)
-        text = text.replace(LOOPS_HEADING, f"{LOOPS_HEADING}{scope_suffix}", 1)
-    return CoreView(
-        text=text,
-        pins=view.pins,
-        pins_cut=view.pins_cut,
-        shown=view.shown,
-        hidden=view.hidden,
-        pin_chars=view.pin_chars,
-        cap=view.cap,
     )
 
 

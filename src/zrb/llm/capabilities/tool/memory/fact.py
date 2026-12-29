@@ -268,7 +268,8 @@ def _measure_tier_overflow(
         if global_facts and project_facts:
             is_global = normalize_scope(fact.scope) == GLOBAL_SCOPE
             tier_facts = global_facts if is_global else project_facts
-            tier_limit = limit // 2 if is_global else limit - (limit // 2)
+            usable = max(0, limit - 2)
+            tier_limit = usable // 2 if is_global else usable - (usable // 2)
             tier_len = len(render.render_widest_core(tier_facts))
             if not is_global:
                 tier_len += len(f" — {target_scope}")

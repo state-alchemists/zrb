@@ -227,3 +227,30 @@ def test_delta_tombstone_and_write_core_and_two_tier_cap(
     by_id = {f.id: f for f in reloaded}
     assert by_id["p-1"].scope == "bsim/umg"
     assert by_id["other-pin-0"].scope == "other/repo"
+
+
+def test_scoped_core_view_never_exceeds_cap_including_headings_and_separator():
+    facts = [
+        Fact(id="g-1", claim="Global pinned invariant one.", pin=True, scope="*"),
+        Fact(id="g-loop", claim="Global open loop one.", kind="loop", scope="*"),
+        Fact(
+            id="p-1",
+            claim="Project pinned invariant one.",
+            pin=True,
+            scope="org/very-long-project-name",
+        ),
+        Fact(
+            id="p-loop",
+            claim="Project open loop one.",
+            kind="loop",
+            scope="org/very-long-project-name",
+        ),
+    ]
+    for cap in (0, 20, 60, 100, 140, 180, 220, 260, 400):
+        view = render.render_scoped_core_view(
+            facts,
+            cap=cap,
+            today="2026-12-28",
+            active_scope="org/very-long-project-name",
+        )
+        assert len(view.text) <= cap, f"cap={cap}, got {len(view.text)}: {view.text!r}"
