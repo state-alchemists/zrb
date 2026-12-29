@@ -113,18 +113,26 @@ def recall_text(prompt: str) -> str:
     """What the store says about *prompt*, or ``""`` when it says nothing.
 
     Empty is the normal answer: a prompt that names no subject in the store, a
-    prompt too short to be a cue, and a claim this conversation has already been
-    shown all read as nothing to add.
+    one-word prompt that hits no exact cue or id, and a claim this conversation
+    has already been shown all read as nothing to add. Bodies stay off the
+    per-prompt path so recall never tokenizes or scores evidence pages.
     """
     if not CFG.LLM_MEMORY_ENABLED:
         return ""
-    if len(search.terms(prompt)) < _MIN_TERMS:
+    prompt_terms = search.terms(prompt)
+    if not prompt_terms:
         return ""
+    short_prompt = len(prompt_terms) < _MIN_TERMS
     shown = shown_claim_ids() | get_core_claims()
     hits = [
         hit
-        for hit in search.search(prompt, limit=search.DEFAULT_LIMIT)
-        if hit.id not in shown and search.is_matching_subject(prompt, hit)
+        for hit in search.search(prompt, limit=search.DEFAULT_LIMIT, include_body=False)
+        if hit.id not in shown
+        and (
+            search.has_exact_cue_or_id_match(prompt, hit)
+            if short_prompt
+            else search.is_matching_subject(prompt, hit)
+        )
     ][:RECALL_LIMIT]
     lines = _select_lines_within_budget(hits)
     if not lines:

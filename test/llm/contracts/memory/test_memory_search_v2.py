@@ -1,0 +1,178 @@
+"""Language-agnostic BM25/IDF search, guarded 4-grams, body-off recall and metadata cache."""
+
+import json
+import os
+
+import pytest
+
+from zrb.config.config import CFG
+from zrb.llm.capabilities.hook.builtin.memory_recall import recall_text
+from zrb.llm.contracts.memory import paths, search, store
+from zrb.llm.contracts.memory.model import Fact
+from zrb.llm.contracts.memory.search_index import (
+    extract_ngrams,
+    tokenize,
+)
+
+
+@pytest.fixture
+def store_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(tmp_path / "memory"), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_ENABLED", True, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", False, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_LOCK_TIMEOUT", 5.0, raising=False)
+    paths.ensure_store()
+    return tmp_path / "memory"
+
+
+def _save(**fields):
+    fields.setdefault("updated", "2026-12-28T10:00:00")
+    fact = Fact(**fields)
+    store.save_fact(fact)
+    return fact
+
+
+def test_tokenizer_splits_identifiers_and_keeps_compounds():
+    tokens = tokenize("SearchMemory touches ledger-core and user_auth_token")
+    assert "searchmemory" in tokens
+    assert "search" in tokens
+    assert "memory" in tokens
+    assert "ledger-core" in tokens
+    assert "ledger" in tokens
+    assert "core" in tokens
+    assert "user_auth_token" in tokens
+    assert "auth" in tokens
+
+
+def test_guarded_ngrams_skip_short_tokens_and_keep_cjk_bigrams():
+    assert extract_ngrams(["api", "db", "all", "four"]) == set()
+    grams = extract_ngrams(["mengirim"])
+    assert "giri" in grams
+    assert "irim" in grams
+    cjk_grams = extract_ngrams(["日本語テスト"])
+    assert "日本" in cjk_grams
+    assert "本語" in cjk_grams
+
+
+def test_indonesian_morphology_matches_without_a_stemmer(store_dir):
+    _save(
+        id="kirim-notifikasi",
+        claim="Layanan pengiriman notifikasi memakai antrean Redis.",
+    )
+    hits = search.search("cara mengirim notifikasi")
+    assert [hit.id for hit in hits] == ["kirim-notifikasi"]
+
+
+def test_english_inflection_matches_via_guarded_4grams(store_dir):
+    _save(
+        id="deploy-pipeline",
+        claim="Production deployments run through GitHub Actions.",
+    )
+    hits = search.search("deployed workflow")
+    assert [hit.id for hit in hits] == ["deploy-pipeline"]
+
+
+def test_cjk_queries_match_without_whitespace_boundaries(store_dir):
+    _save(
+        id="tokyo-cluster",
+        claim="東京クラスタの接続先はポート5432です。",
+    )
+    hits = search.search("東京クラスタ")
+    assert [hit.id for hit in hits] == ["tokyo-cluster"]
+
+
+def test_corpus_idf_prefers_rare_terms_in_any_language(store_dir):
+    for idx in range(6):
+        _save(
+            id=f"note-{idx}",
+            claim=f"Catatan umum yang selalu muncul untuk layanan {idx}.",
+        )
+    _save(
+        id="rare-target",
+        claim="Catatan umum untuk sertifikat khusus.",
+    )
+    hits = search.search("catatan umum yang sertifikat")
+    assert hits[0].id == "rare-target"
+
+
+def test_camel_case_and_kebab_case_queries_find_identifiers(store_dir):
+    _save(
+        id="ledger-core-rule",
+        claim="The ledger-core service requires dual approval.",
+        cues=("ledger-core",),
+    )
+    _save(
+        id="search-memory-note",
+        claim="SearchMemory returns pointers rather than bodies.",
+    )
+    assert [h.id for h in search.search("ledger")] == ["ledger-core-rule"]
+    assert [h.id for h in search.search("SearchMemory")] == ["search-memory-note"]
+
+
+def test_include_body_false_keeps_bodies_off_search_and_recall(store_dir):
+    _save(
+        id="body-only",
+        claim="An unrelated headline.",
+        body="Secret deploy-token lives in vault.",
+    )
+    assert search.search("deploy-token", include_body=False) == []
+    assert [h.id for h in search.search("deploy-token", include_body=True)] == [
+        "body-only"
+    ]
+    assert recall_text("where is deploy-token stored?") == ""
+
+
+def test_one_word_prompt_recalls_exact_cue_but_not_filler(store_dir):
+    _save(
+        id="umg-special-subdirs",
+        claim="Special UMG subdirectories need dual approval.",
+        cues=("ledger-core", "audit-sink"),
+        closed_set=True,
+    )
+    assert recall_text("continue") == ""
+    recalled = recall_text("ledger-core?")
+    assert "umg-special-subdirs" in recalled
+    assert "dual approval" in recalled
+
+
+def test_disposable_meta_cache_serves_cold_subject_reads_and_recovers(
+    store_dir, tmp_path, monkeypatch
+):
+    _save(id="alpha", claim="Alpha is cached.", body="very long body text")
+    _save(id="beta", claim="Beta is cached.", body="another long body text")
+    # First read populates .state/entries-meta.json
+    assert [f.id for f in store.load_facts()] == ["alpha", "beta"]
+    meta_path = store_dir / ".state" / "entries-meta.json"
+    assert meta_path.is_file()
+
+    # Force a cold in-memory cache by switching to another store and back
+    other = tmp_path / "other"
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(other), raising=False)
+    paths.ensure_store()
+    assert store.load_facts() == []
+
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(store_dir), raising=False)
+    reads: list[str] = []
+    real_read = store.read_document
+    monkeypatch.setattr(
+        store, "read_document", lambda p: reads.append(p) or real_read(p)
+    )
+
+    # Subject-only read hits .state/entries-meta.json without opening .md files
+    metas = store.load_facts(include_bodies=False)
+    assert [f.id for f in metas] == ["alpha", "beta"]
+    assert reads == []
+
+    # Full read loads bodies when requested
+    full = store.load_facts(include_bodies=True)
+    assert [f.body for f in full] == ["very long body text", "another long body text"]
+    assert len(reads) == 2
+
+    # Corrupt cache degrades cleanly to reading disk
+    meta_path.write_text("{corrupt json", encoding="utf-8")
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(other), raising=False)
+    store.load_facts()
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(store_dir), raising=False)
+    recovered = store.load_facts(include_bodies=False)
+    assert [f.id for f in recovered] == ["alpha", "beta"]
+    assert json.loads(meta_path.read_text(encoding="utf-8"))["schema"] == 1
