@@ -25,7 +25,6 @@ import os
 from zrb.config.config import CFG
 from zrb.util.owner_only import makedirs_owner_only, tighten_once, write_text_owner_only
 
-CORE_FILE = "core.md"
 FACTS_DIR = "facts"
 DIARY_DIR = "diary"
 WEEK_DIR = "week"
@@ -115,10 +114,6 @@ def mark_converted() -> None:
         # Without the marker the next start converts again; every id it would
         # write already exists, so that costs a walk, not a duplicate.
         pass
-
-
-def core_path() -> str:
-    return os.path.join(memory_dir(), CORE_FILE)
 
 
 def lock_path() -> str:
