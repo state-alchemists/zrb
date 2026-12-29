@@ -37,6 +37,7 @@ from zrb.llm.contracts.shared.agent_state import (
 from zrb.llm.contracts.shared.ambient_state import (
     active_worktree,
     current_reply_emotion,
+    current_working_dir,
 )
 from zrb.llm.contracts.shared.shell_cut import (
     current_shell_cut_signal,
@@ -307,8 +308,9 @@ def _bind_run_context(
             env.ui,
             None if env.sandbox_policy is None else env.sandbox_policy.enabled,
         )
-    # Restore run-start worktree on exit so a missed ExitWorktree never leaks.
+    # Restore run-start worktree and working dir on exit so neither leaks.
     bind_contextvar(stack, active_worktree, active_worktree.get())
+    bind_contextvar(stack, current_working_dir, current_working_dir.get())
     mode_token, mode_parent = enter_agent_mode_scope()
     stack.callback(exit_agent_mode_scope, mode_token, mode_parent)
 

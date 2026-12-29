@@ -36,6 +36,7 @@ from zrb.llm.contracts.shared.ambient_state import (
     get_input_provenance,
     set_active_worktree,
     set_current_tool_session,
+    set_current_working_dir,
     set_interactive_mode,
 )
 
@@ -75,6 +76,8 @@ def render_live_context(
     model: "Any" = None,
     inject_memory: bool = False,
     previous_live_context: str | None = None,
+    *,
+    cwd: str | None = None,
 ) -> str:
     """Render the per-turn runtime state for ``<live-context>``, wiring ambient state.
 
@@ -82,7 +85,7 @@ def render_live_context(
     carries only what changed since. *model* is accepted but unused. Async callers
     should use ``render_live_context_async``.
     """
-    session_name, interactive_bool = _wire_ambient_state(ctx)
+    session_name, interactive_bool, _turn_cwd = _wire_ambient_state(ctx, cwd=cwd)
     git_lines, todos_data = _collect_git_info(_todo_manager(), session_name)
     return _render_parts(
         git_lines,
@@ -98,13 +101,15 @@ async def render_live_context_async(
     model: "Any" = None,
     inject_memory: bool = False,
     previous_live_context: str | None = None,
+    *,
+    cwd: str | None = None,
 ) -> str:
     """``render_live_context`` with git and todo fetch offloaded to a thread.
 
     ContextVar wiring stays on the event loop so its writes land in the
     caller's context.
     """
-    session_name, interactive_bool = _wire_ambient_state(ctx)
+    session_name, interactive_bool, _turn_cwd = _wire_ambient_state(ctx, cwd=cwd)
     # The memory block reads every note in the store, so it is fetched off the
     # loop beside git and the todos; it only reads ContextVars, never sets them.
     (git_lines, todos_data), memory_lines = await asyncio.gather(
@@ -123,6 +128,8 @@ async def render_live_context_async(
 def render_live_context_without_memory(
     ctx: AnyContext,
     previous_live_context: str | None = None,
+    *,
+    cwd: str | None = None,
 ) -> str:
     """``render_live_context`` for a sub-agent: runtime state, never the store.
 
@@ -132,7 +139,7 @@ def render_live_context_without_memory(
     does not travel: a sub-agent that needs a claim asks for it by name through
     ``SearchMemory``, which its definition opts into like any other tool.
     """
-    session_name, interactive_bool = _wire_ambient_state(ctx)
+    session_name, interactive_bool, _turn_cwd = _wire_ambient_state(ctx, cwd=cwd)
     git_lines, todos_data = _collect_git_info(_todo_manager(), session_name)
     return _render_parts(
         git_lines,
@@ -143,7 +150,7 @@ def render_live_context_without_memory(
     )
 
 
-def render_carried_context() -> str:
+def render_carried_context(*, cwd: str | None = None) -> str:
     """The block that rides along with a compacted context.
 
     A compaction replaces the messages that carried the block, so it has to be
@@ -153,11 +160,24 @@ def render_carried_context() -> str:
     compaction's summary can still be refused. The summarizer calls
     `reset_shown_after_compaction` once the summary has replaced the history.
     """
-    return render_memory_block(record=False) or ""
+    return render_memory_block(record=False, cwd=cwd) or ""
 
 
-def _wire_ambient_state(ctx: AnyContext) -> tuple[str, bool]:
-    """Bind session and interactive-mode ContextVars; returns ``(session_name, interactive_bool)``."""
+def _wire_ambient_state(
+    ctx: AnyContext, *, cwd: str | None = None
+) -> tuple[str, bool, str | None]:
+    """Bind session, interactive-mode and working-dir ContextVars.
+
+    Also clears a stale active worktree before memory rendering reads it.
+    """
+    active_wt = get_active_worktree()
+    if active_wt and not os.path.isdir(active_wt):
+        set_active_worktree("")
+
+    turn_cwd = _resolve_turn_cwd(ctx, cwd)
+    if turn_cwd:
+        set_current_working_dir(turn_cwd)
+
     try:
         session_name = str(ctx.input.session) if hasattr(ctx, "input") else ""
     except Exception:
@@ -170,7 +190,19 @@ def _wire_ambient_state(ctx: AnyContext) -> tuple[str, bool]:
     except Exception:
         interactive_bool = True
     set_interactive_mode(interactive_bool)
-    return session_name, interactive_bool
+    return session_name, interactive_bool, turn_cwd
+
+
+def _resolve_turn_cwd(ctx: AnyContext, cwd: str | None) -> str | None:
+    if cwd and cwd.strip():
+        return cwd.strip()
+    for candidate in (
+        getattr(getattr(ctx, "input", None), "cwd", None),
+        getattr(ctx, "cwd", None),
+    ):
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate.strip()
+    return None
 
 
 def _todo_manager():

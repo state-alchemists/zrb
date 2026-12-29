@@ -158,14 +158,17 @@ class ReviewBatch:
         key = paths.receipt_stem(get_session_ownership_key())
         has_ended = context.event is HookEvent.SESSION_END
         try:
-            batches = await _claim_off_loop(
+            recorded_cwd, batches = await _claim_off_loop(
                 lambda: _claim_waiting(key, has_ended),
-                lambda claimed: _release_batches(key, claimed),
+                lambda claimed: _release_batches(key, claimed[1]),
             )
         except OSError as error:
             logger.warning("Memory review queue unavailable (%s).", error)
             return HookResult()
-        return await self._review_batches(context, key, batches)
+        review_context = (
+            dataclasses.replace(context, cwd=recorded_cwd) if recorded_cwd else context
+        )
+        return await self._review_batches(review_context, key, batches)
 
     async def replay_pending(
         self,
@@ -328,8 +331,10 @@ def _queue_turn(
         return queue.claim(batches)
 
 
-def _claim_waiting(key: str, has_ended: bool = False) -> list[list[PendingTurn]]:
-    """Every turn *key*'s queue holds that no review holds, in batches, claimed.
+def _claim_waiting(
+    key: str, has_ended: bool = False
+) -> tuple[str, list[list[PendingTurn]]]:
+    """The queue's recorded cwd and every unclaimed waiting batch of *key*.
 
     When the conversation *has_ended*, its queue stops being this process's: a
     review this flush does not finish is the next session's to replay, even
@@ -338,8 +343,11 @@ def _claim_waiting(key: str, has_ended: bool = False) -> list[list[PendingTurn]]
     with open_receipt(key) as queue:
         if has_ended:
             queue.release_ownership()
-        return queue.claim(
-            _split(queue.list_waiting(), CFG.LLM_MEMORY_REVIEWER_BATCH_TURNS)
+        return (
+            queue.cwd,
+            queue.claim(
+                _split(queue.list_waiting(), CFG.LLM_MEMORY_REVIEWER_BATCH_TURNS)
+            ),
         )
 
 

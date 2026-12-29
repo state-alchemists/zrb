@@ -46,7 +46,7 @@ def is_memory_on() -> bool:
     return bool(CFG.LLM_MEMORY_ENABLED)
 
 
-def render_memory_block(record: bool = True) -> str | None:
+def render_memory_block(record: bool = True, *, cwd: str | None = None) -> str | None:
     """The injected block, or ``None`` when there is nothing to remember yet.
 
     *record* writes the state a later delta diffs against. It is off for a copy
@@ -65,7 +65,7 @@ def render_memory_block(record: bool = True) -> str | None:
         return None
     core_cap = CFG.LLM_MEMORY_CORE_MAX_CHARS
     today_day = store.today()
-    active_scope = resolve_active_scope()
+    active_scope = resolve_active_scope(cwd)
     today_entry = store.load_diary(today_day, include_retired=False)
     view = render.render_scoped_core_view(
         facts,
@@ -97,7 +97,7 @@ def render_memory_block(record: bool = True) -> str | None:
     )
 
 
-def render_memory_delta() -> str | None:
+def render_memory_delta(*, cwd: str | None = None) -> str | None:
     """Changes and removals since the block went in, or ``None`` when neither."""
     if not is_memory_on():
         return None
@@ -106,7 +106,7 @@ def render_memory_delta() -> str | None:
         # No baseline: this turn is a first turn too — a conversation resumed after
         # a restart, or one whose state was never written. It gets the block, which
         # also converts a notes directory the store has not read yet.
-        return render_memory_block()
+        return render_memory_block(cwd=cwd)
     known, shown, diary = state
     # Retired included: this is the path that has to be able to report a forget.
     today_entry = store.load_diary(store.today(), include_retired=True)
@@ -120,7 +120,7 @@ def render_memory_delta() -> str | None:
         shown,
         today_entry,
         diary,
-        active_scope=resolve_active_scope(),
+        active_scope=resolve_active_scope(cwd),
     )
     if not plan.text:
         # Today's entry may still have advanced; keep the baseline current so it
@@ -141,7 +141,9 @@ def render_memory_delta() -> str | None:
     return plan.text
 
 
-def reset_shown_after_compaction(block_carried: bool = True) -> None:
+def reset_shown_after_compaction(
+    block_carried: bool = True, *, cwd: str | None = None
+) -> None:
     """A compaction dropped the messages that showed claims: forget them.
 
     `shown` becomes the claims the carried block's core states, or nothing when
@@ -157,7 +159,7 @@ def reset_shown_after_compaction(block_carried: bool = True) -> None:
     except OSError:
         return
     today_day = store.today()
-    active_scope = resolve_active_scope()
+    active_scope = resolve_active_scope(cwd)
     today_entry = store.load_diary(today_day, include_retired=False)
     core = render.render_scoped_core_view(
         facts,
@@ -171,7 +173,7 @@ def reset_shown_after_compaction(block_carried: bool = True) -> None:
     )
 
 
-def get_core_claims() -> frozenset[str]:
+def get_core_claims(*, cwd: str | None = None) -> frozenset[str]:
     """The claim ids this turn's core carries — or would carry, once rendered.
 
     The block is written after the hooks run, so a conversation's first turn has
@@ -189,7 +191,7 @@ def get_core_claims() -> frozenset[str]:
         facts,
         core_cap,
         today,
-        active_scope=resolve_active_scope(),
+        active_scope=resolve_active_scope(cwd),
         global_offset=_rotation_offset(),
     ).text
     return frozenset(_get_core_claim_ids(facts, set(core.splitlines()), today))

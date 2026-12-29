@@ -148,7 +148,7 @@ def get_effective_cwd(cwd: str | None = None) -> str:
     if bound:
         return bound
     worktree = get_active_worktree()
-    if worktree:
+    if worktree and os.path.isdir(worktree):
         return worktree
     return os.getcwd()
 

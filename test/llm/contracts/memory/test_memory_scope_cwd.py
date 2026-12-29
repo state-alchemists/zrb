@@ -142,14 +142,15 @@ async def test_hook_manager_and_review_batch_bind_context_cwd_for_tools(
         )
         return HookResult(success=True)
 
+    from pydantic_ai.messages import ModelRequest, UserPromptPart
+
     batch = ReviewBatch(fake_review)
     ctx = HookContext(
         event=HookEvent.STOP,
         event_data={
-            "turn": [
-                {"role": "user", "content": "Note acme rule."},
-                {"role": "assistant", "content": "Noted."},
-            ]
+            "turn": [ModelRequest(parts=[UserPromptPart(content="Note acme rule.")])],
+            "turn_started_at": "2026-12-28T09:59:00+07:00",
+            "turn_ended_at": "2026-12-28T10:00:00+07:00",
         },
         cwd=str(repo_a),
     )
@@ -162,3 +163,85 @@ async def test_hook_manager_and_review_batch_bind_context_cwd_for_tools(
     assert reviewed_scopes == ["work/acme"]
     replay_fact = store.load_fact("replay-fact")
     assert replay_fact is not None and replay_fact.scope == "work/acme"
+
+
+@pytest.mark.asyncio
+async def test_live_context_and_flush_pending_honor_turn_and_receipt_cwd(
+    isolated_workspace, tmp_path
+):
+    from types import SimpleNamespace
+
+    from zrb.llm.capabilities.prompt.live_context.context import (
+        render_live_context,
+        render_live_context_async,
+    )
+    from zrb.llm.contracts.memory.model import Fact
+    from zrb.llm.contracts.shared.ambient_state import (
+        get_current_working_dir,
+        set_current_working_dir,
+    )
+
+    _app_dir, repo_a, repo_b = isolated_workspace
+    store.save_fact(
+        Fact(id="acme-only", claim="Acme secret.", pin=True, scope="work/acme")
+    )
+    store.save_fact(
+        Fact(id="other-only", claim="Other secret.", pin=True, scope="work/other")
+    )
+
+    # Even with a stale deleted active_worktree and process cwd = /app,
+    # render_live_context(_async) with cwd=repo_a injects work/acme only.
+    prev_wt = get_active_worktree()
+    prev_cwd = get_current_working_dir()
+    set_active_worktree(str(tmp_path / "deleted-worktree"))
+    ctx_obj = SimpleNamespace(
+        input=SimpleNamespace(session="sess-live", interactive=True)
+    )
+    try:
+        rendered = render_live_context(ctx_obj, inject_memory=True, cwd=str(repo_a))  # type: ignore[arg-type]
+        assert "Acme secret." in rendered
+        assert "Other secret." not in rendered
+        assert get_active_worktree() == ""
+
+        rendered_async = await render_live_context_async(
+            ctx_obj, inject_memory=False, cwd=str(repo_a)  # type: ignore[arg-type]
+        )
+        assert "Other secret." not in rendered_async
+    finally:
+        set_active_worktree(prev_wt)
+        set_current_working_dir(prev_cwd)
+
+    # Queuing a turn in repo_a (batch_turns=3 so it waits) and flushing later
+    # from repo_b must still review under the receipt's recorded repo_a cwd.
+    flushed_scopes: list[str] = []
+
+    async def capture_review(_ctx: HookContext) -> HookResult:
+        flushed_scopes.append(resolve_active_scope())
+        return HookResult(success=True)
+
+    from pydantic_ai.messages import ModelRequest, UserPromptPart
+
+    batch = ReviewBatch(capture_review)
+    prev_batch_turns = CFG.LLM_MEMORY_REVIEWER_BATCH_TURNS
+    CFG.LLM_MEMORY_REVIEWER_BATCH_TURNS = 3
+    try:
+        await batch.collect_turn(
+            HookContext(
+                event=HookEvent.STOP,
+                event_data={
+                    "turn": [
+                        ModelRequest(parts=[UserPromptPart(content="Queued in acme.")])
+                    ],
+                    "turn_started_at": "2026-12-28T09:59:00+07:00",
+                    "turn_ended_at": "2026-12-28T10:00:00+07:00",
+                },
+                cwd=str(repo_a),
+            )
+        )
+        assert flushed_scopes == []
+        await batch.flush_pending(
+            HookContext(event=HookEvent.IDLE, event_data={}, cwd=str(repo_b))
+        )
+    finally:
+        CFG.LLM_MEMORY_REVIEWER_BATCH_TURNS = prev_batch_turns
+    assert flushed_scopes == ["work/acme"]

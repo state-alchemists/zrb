@@ -147,9 +147,9 @@ def resolve_active_scope(
         norm = normalize_scope(chosen)
         if scope_error(norm) is None:
             return norm
-    directory = os.path.abspath(get_effective_cwd(cwd))
+    directory = _resolve_home_relative(get_effective_cwd(cwd))
     roots = (
-        workspace_roots
+        tuple(_resolve_home_relative(item) for item in workspace_roots)
         if workspace_roots is not None
         else _configured_workspace_roots()
     )
@@ -157,12 +157,21 @@ def resolve_active_scope(
         lambda: _scope_from_marker(directory),
         lambda: _scope_from_workspace_roots(directory, roots),
         lambda: _scope_from_git_remote(directory),
+        lambda: _scope_from_home(directory),
     ):
         found = resolver()
         if found:
             return found
     base = normalize_scope(os.path.basename(directory))
     return base if scope_error(base) is None else GLOBAL_SCOPE
+
+
+def _resolve_home_relative(path: str) -> str:
+    """Resolve *path* relative to the user's home directory unless it is absolute."""
+    expanded = os.path.expanduser(path)
+    if not os.path.isabs(expanded):
+        expanded = os.path.join(os.path.expanduser("~"), expanded)
+    return os.path.abspath(expanded)
 
 
 def _configured_workspace_roots() -> tuple[str, ...]:
@@ -174,7 +183,20 @@ def _configured_workspace_roots() -> tuple[str, ...]:
         for item in re.split(rf"[,{re.escape(os.pathsep)}]", raw)
         if item.strip()
     ]
-    return tuple(os.path.abspath(os.path.expanduser(item)) for item in parts)
+    return tuple(_resolve_home_relative(item) for item in parts)
+
+
+def _scope_from_home(directory: str) -> str | None:
+    home = os.path.abspath(os.path.expanduser("~"))
+    try:
+        if os.path.commonpath([directory, home]) == home and directory != home:
+            rel = os.path.relpath(directory, home)
+            norm = normalize_scope(rel)
+            if scope_error(norm) is None:
+                return norm
+    except ValueError:
+        return None
+    return None
 
 
 def _scope_from_marker(directory: str) -> str | None:
