@@ -282,3 +282,53 @@ def test_lossless_v1_to_v2_migration_never_modifies_v1_or_unpins(tmp_path, monke
     assert store.load_week("2026-W51") is not None
     assert os.path.isfile(paths.session_path("2026-12-20-v1-log"))
     assert (v1 / "facts" / "umg-rule.md").read_text(encoding="utf-8") == v1_before
+
+
+def test_prepare_auto_migrates_v1_store_without_nested_lock_timeout(
+    tmp_path, monkeypatch
+):
+    """First use auto-migrates memory-v1 -> memory-v2 under a single file lock."""
+    notes = tmp_path / "llm-notes"
+    v1 = notes / "memory-v1"
+    v2 = notes / "memory-v2"
+    (v1 / "facts").mkdir(parents=True)
+    (v1 / "facts" / "hello.md").write_text(
+        "---\nid: hello\nkind: fact\nclaim: Migrated once.\nstatus: active\n"
+        "pin: true\nupdated: 2026-12-20T10:00:00\n---\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(CFG, "LLM_NOTES_DIR", str(notes), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(v2), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", False, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_LOCK_TIMEOUT", 1.0, raising=False)
+
+    paths.prepare()
+
+    assert paths.is_v2_converted()
+    migrated = store.load_fact("hello")
+    assert migrated is not None
+    assert migrated.claim == "Migrated once."
+    assert (v1 / "facts" / "hello.md").exists()
+
+
+def test_active_today_section_respects_core_cap_and_tracks_hidden():
+    """Scheduled `Active Today` entries stay inside `cap` and report omitted ones."""
+    facts = [
+        Fact(
+            id=f"mon-task-{idx:02d}",
+            claim=f"Monday checklist item number {idx:02d} that must be done.",
+            when=("mon",),
+        )
+        for idx in range(25)
+    ]
+    view = render.render_scoped_core_view(
+        facts,
+        active_scope="*",
+        cap=400,
+        today="2026-12-28",  # Monday
+    )
+    assert len(view.text) <= 400
+    assert "## Active Today (2026-12-28)" in view.text
+    assert len(view.shown) >= 1
+    assert len(view.hidden) >= 1
+    assert len(view.shown) + len(view.hidden) == 25

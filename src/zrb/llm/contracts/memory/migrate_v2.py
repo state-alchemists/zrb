@@ -61,6 +61,19 @@ def migrate_v1_to_v2(
     scope_map: dict[str, str] | None = None,
 ) -> V2MigrationReport:
     """Losslessly copy *v1_dir* into the active ``memory-v2`` store."""
+    if dry_run:
+        return _migrate_v1_to_v2_locked(v1_dir, dry_run=True, scope_map=scope_map)
+    paths.ensure_store()
+    with store.locked():
+        return _migrate_v1_to_v2_locked(v1_dir, dry_run=False, scope_map=scope_map)
+
+
+def _migrate_v1_to_v2_locked(
+    v1_dir: str | None = None,
+    *,
+    dry_run: bool = False,
+    scope_map: dict[str, str] | None = None,
+) -> V2MigrationReport:
     src = os.path.abspath(os.path.expanduser(v1_dir or paths.v1_memory_dir()))
     report = V2MigrationReport(dry_run=dry_run)
     if not os.path.isdir(src):
@@ -84,14 +97,12 @@ def migrate_v1_to_v2(
     if dry_run:
         return report
 
-    paths.ensure_store()
-    with store.locked():
-        _write_v2_artifacts(facts, days, weeks, archived_logs)
-        store.git_commit(
-            f"migrate: v1 -> v2 ({report.facts_migrated} facts, "
-            f"{report.loops_migrated} loops, {report.days_migrated} days, "
-            f"{report.weeks_migrated} weeks)"
-        )
+    _write_v2_artifacts(facts, days, weeks, archived_logs)
+    store.git_commit(
+        f"migrate: v1 -> v2 ({report.facts_migrated} facts, "
+        f"{report.loops_migrated} loops, {report.days_migrated} days, "
+        f"{report.weeks_migrated} weeks)"
+    )
     return report
 
 
@@ -99,10 +110,11 @@ def convert_v1_if_needed() -> None:
     """Migrate ``memory-v1`` into ``memory-v2`` on first use, once."""
     if not paths.should_convert_v2():
         return
+    paths.ensure_store()
     with store.locked():
         if paths.is_v2_converted():
             return
-        report = migrate_v1_to_v2(paths.v1_memory_dir(), dry_run=False)
+        report = _migrate_v1_to_v2_locked(paths.v1_memory_dir(), dry_run=False)
         if report.skipped_files:
             CFG.LOGGER.warning(
                 "Memory v2 migration skipped %d unreadable v1 file(s); readable "

@@ -23,6 +23,7 @@ import hashlib
 import os
 
 from zrb.config.config import CFG
+from zrb.util.file_lock import FileLockTimeout
 from zrb.util.owner_only import makedirs_owner_only, tighten_once, write_text_owner_only
 
 CORE_FILE = "core.md"
@@ -46,7 +47,11 @@ NOTES_V2_VERSION_FILE = ".version-v2"
 NOTES_VERSION = "1"
 NOTES_V2_VERSION = "2"
 
-_GITIGNORE_ENTRIES = (LOCK_FILE, f"{STATE_DIR}/")
+_GITIGNORE_ENTRIES = (
+    LOCK_FILE,
+    f"{STATE_DIR}/",
+    f"{JOURNAL_DIR}/{SESSIONS_DIR}/",
+)
 
 
 def memory_dir() -> str:
@@ -279,7 +284,7 @@ def _convert_once() -> None:
 
         try:
             migrate_v2.convert_v1_if_needed()
-        except OSError:
+        except (OSError, FileLockTimeout):
             pass
         return
     if not should_convert():
@@ -289,7 +294,7 @@ def _convert_once() -> None:
 
     try:
         migrate.convert_if_needed()
-    except OSError:
+    except (OSError, FileLockTimeout):
         pass
 
 

@@ -488,17 +488,13 @@ def _render_tier_view(
     )
 
 
-def _append_active_today(
-    view: CoreView,
+def _scheduled_for_today(
     live_facts: Sequence[Fact],
+    already: set[str],
     active_scope: str,
-    today: str,
-    today_date: date | None,
-) -> CoreView:
-    if today_date is None:
-        return view
-    already = {f.id for f in (*view.pins, *view.shown)}
-    scheduled = sorted(
+    today_date: date,
+) -> list[Fact]:
+    return sorted(
         (
             fact
             for fact in live_facts
@@ -511,22 +507,73 @@ def _append_active_today(
         ),
         key=lambda f: f.id,
     )
+
+
+def _append_active_today(
+    view: CoreView,
+    live_facts: Sequence[Fact],
+    active_scope: str,
+    today: str,
+    today_date: date | None,
+) -> CoreView:
+    if today_date is None:
+        return view
+    already = {f.id for f in (*view.pins, *view.shown)}
+    scheduled = _scheduled_for_today(live_facts, already, active_scope, today_date)
     if not scheduled:
         return view
-    block = _section(
-        f"{ACTIVE_TODAY_HEADING} ({today})",
-        [_entry(fact, today) for fact in scheduled],
+    heading = f"{ACTIVE_TODAY_HEADING} ({today})"
+    sep = "\n\n" if view.text.strip() else ""
+    fitted_lines, fitted_facts, omitted_facts = _fit_scheduled_lines(
+        scheduled,
+        today=today,
+        base_len=len(view.text) + len(sep) + len(heading) + 1,
+        cap=view.cap,
     )
-    text = f"{view.text}\n\n{block}" if view.text.strip() else block
+    if not fitted_lines:
+        return CoreView(
+            text=view.text,
+            pins=view.pins,
+            pins_cut=view.pins_cut,
+            shown=view.shown,
+            hidden=(*view.hidden, *omitted_facts),
+            pin_chars=view.pin_chars,
+            cap=view.cap,
+        )
+    block = _section(heading, fitted_lines)
+    text = f"{view.text}{sep}{block}" if sep else block
     return CoreView(
         text=text,
         pins=view.pins,
         pins_cut=view.pins_cut,
-        shown=view.shown,
-        hidden=view.hidden,
+        shown=(*view.shown, *fitted_facts),
+        hidden=(*view.hidden, *omitted_facts),
         pin_chars=view.pin_chars,
         cap=view.cap,
     )
+
+
+def _fit_scheduled_lines(
+    scheduled: Sequence[Fact],
+    *,
+    today: str,
+    base_len: int,
+    cap: int,
+) -> tuple[list[str], list[Fact], list[Fact]]:
+    fitted_lines: list[str] = []
+    fitted_facts: list[Fact] = []
+    omitted_facts: list[Fact] = []
+    used = base_len
+    for fact in scheduled:
+        line = _entry(fact, today)
+        needed = len(line) + (1 if fitted_lines else 0)
+        if used + needed <= cap:
+            fitted_lines.append(line)
+            fitted_facts.append(fact)
+            used += needed
+        else:
+            omitted_facts.append(fact)
+    return fitted_lines, fitted_facts, omitted_facts
 
 
 def render_recent(
