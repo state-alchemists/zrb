@@ -39,6 +39,7 @@ from zrb.llm.contracts.memory.receipt import SessionReceipt
 from zrb.llm.contracts.memory.render import render_core
 from zrb.llm.contracts.memory.scope import (
     GLOBAL_SCOPE,
+    extract_log_line_scope,
     is_scope_inherited,
     normalize_scope,
     resolve_active_scope,
@@ -666,7 +667,13 @@ def log_lines(day: str) -> list[str]:
     ]
 
 
-def append_log(text: str, tags: str = "", day: str | None = None) -> str:
+def append_log(
+    text: str,
+    tags: str = "",
+    day: str | None = None,
+    *,
+    scope: str | None = None,
+) -> str:
     """Append one line to today's log and return the line as written.
 
     The date is the filename and the clock time is derived, so a day file cannot
@@ -685,7 +692,12 @@ def append_log(text: str, tags: str = "", day: str | None = None) -> str:
     entry_day = day or today()
     body = " ".join(text.split())
     stamp = datetime.now().strftime(_TIME_FORMAT)
-    suffix = f" ({tags})" if tags.strip() else ""
+    tag_parts = [part.strip() for part in tags.split(",") if part.strip()]
+    if scope is not None:
+        norm_scope = normalize_scope(scope)
+        if norm_scope != GLOBAL_SCOPE and f"scope:{norm_scope}" not in tag_parts:
+            tag_parts.append(f"scope:{norm_scope}")
+    suffix = f" ({', '.join(tag_parts)})" if tag_parts else ""
     line = f"- {stamp} — {body}{suffix}"
     path = paths.log_path(entry_day)
     kept = [old for old in read_log_day(path).splitlines() if old.strip()]
@@ -695,7 +707,12 @@ def append_log(text: str, tags: str = "", day: str | None = None) -> str:
     return line
 
 
-def recent_log_lines(limit: int = 4, day: str | None = None) -> list[str]:
+def recent_log_lines(
+    limit: int = 4,
+    day: str | None = None,
+    *,
+    active_scope: str | None = None,
+) -> list[str]:
     """The last *limit* lines, today's first and yesterday's when today is short."""
     if limit <= 0:
         return []
@@ -709,7 +726,12 @@ def recent_log_lines(limit: int = 4, day: str | None = None) -> list[str]:
         prefix = (
             "" if offset == 0 else f"- {wanted_day.month:02d}-{wanted_day.day:02d} "
         )
-        day_lines = log_lines(wanted)
+        day_lines = [
+            line
+            for line in log_lines(wanted)
+            if active_scope is None
+            or is_scope_inherited(extract_log_line_scope(line), active_scope)
+        ]
         if offset:
             day_lines = [f"{prefix}{line.removeprefix('- ')}" for line in day_lines]
         lines = day_lines + lines

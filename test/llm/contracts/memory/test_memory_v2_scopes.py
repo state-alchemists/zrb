@@ -11,7 +11,7 @@ from zrb.llm.capabilities.prompt.memory_context import (
     render_memory_block,
     render_memory_delta,
 )
-from zrb.llm.capabilities.tool.memory import remember, search_memory
+from zrb.llm.capabilities.tool.memory import forget, remember, search_memory
 from zrb.llm.contracts.memory import delta, paths, render, store
 from zrb.llm.contracts.memory.model import Diary, Fact
 from zrb.llm.contracts.memory.scope import (
@@ -22,6 +22,7 @@ from zrb.llm.contracts.memory.scope import (
     scope_ancestors,
     scope_error,
 )
+from zrb.llm.orchestration.custom_command.usage.memory import read_snapshot
 
 
 @pytest.fixture
@@ -254,3 +255,65 @@ def test_scoped_core_view_never_exceeds_cap_including_headings_and_separator():
             active_scope="org/very-long-project-name",
         )
         assert len(view.text) <= cap, f"cap={cap}, got {len(view.text)}: {view.text!r}"
+
+
+def test_diary_log_search_and_usage_snapshot_isolate_scopes(scope_store, monkeypatch):
+    # Record a scoped diary entry and scoped log line under other/repo.
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "other/repo", raising=False)
+    assert "Remembered" in remember(
+        "2026-12-20",
+        "Rotated other repo secret token.",
+        kind="diary",
+        body="Production database password rotated for other/repo.",
+        scope="other/repo",
+    )
+    store.append_log(
+        "Applied other repo hotfix with secret token",
+        tags="zrb",
+        day="2026-12-20",
+        scope="other/repo",
+    )
+    store.save_fact(
+        Fact(
+            id="other-pinned",
+            claim="Other pinned invariant.",
+            pin=True,
+            scope="other/repo",
+        )
+    )
+    store.save_fact(
+        Fact(
+            id="umg-pinned",
+            claim="UMG pinned invariant.",
+            pin=True,
+            scope="bsim/umg",
+        )
+    )
+
+    # Switch to bsim/umg: SearchMemory(scope="all") and retired search must not leak.
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "bsim/umg", raising=False)
+    assert "No claim matches" in search_memory(
+        "production database password", scope="all", purpose="check scope"
+    )
+    assert "No claim matches" in search_memory(
+        "other repo hotfix", scope="all", purpose="check scope"
+    )
+    assert store.recent_log_lines(4, day="2026-12-20", active_scope="bsim/umg") == []
+
+    # Retiring the other/repo diary must still stay isolated in scope="retired".
+    assert "Forgot" in forget("2026-12-20", "wrong", purpose="retire")
+    assert "No claim matches" in search_memory(
+        "production database password", scope="retired", purpose="check retired"
+    )
+
+    # `/usage` snapshot counts only inherited facts for the active scope.
+    snapshot = read_snapshot()
+    assert snapshot.pinned == 1
+    assert snapshot.active == 1
+    expected_view = render.render_scoped_core_view(
+        store.load_facts(),
+        CFG.LLM_MEMORY_CORE_MAX_CHARS,
+        store.today(),
+        active_scope="bsim/umg",
+    )
+    assert snapshot.core_chars == len(expected_view.text)

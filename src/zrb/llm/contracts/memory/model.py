@@ -32,6 +32,9 @@ FENCE = "---"
 
 from zrb.llm.contracts.memory.scope import (  # noqa: F401 -- re-exported
     GLOBAL_SCOPE,
+    common_scope,
+    extract_log_line_scope,
+    is_scope_inherited,
     normalize_scope,
     scope_ancestors,
     scope_error,
@@ -107,6 +110,7 @@ _FACT_FIELDS = (
 _DIARY_FIELDS = (
     "id",
     "kind",
+    "scope",
     "claim",
     "handover",
     "handovers",
@@ -207,6 +211,7 @@ class Diary:
 
     id: str
     claim: str
+    scope: str = GLOBAL_SCOPE
     handover: str = ""
     handovers: dict[str, str] = field(default_factory=dict)
     status: str = STATUS_ACTIVE
@@ -236,6 +241,7 @@ class Diary:
         values = {
             "id": self.id,
             "kind": KIND_DIARY,
+            "scope": normalize_scope(self.scope),
             "claim": self.claim,
             "handover": self.handover,
             "handovers": _encode_handovers(self.handovers),
@@ -257,6 +263,7 @@ class Diary:
         return cls(
             id=day,
             claim=claim,
+            scope=normalize_scope(front.get("scope", GLOBAL_SCOPE)),
             handover=front.get("handover", "").strip(),
             handovers=_decode_handovers(front.get("handovers", "")),
             status=front.get("status", STATUS_ACTIVE).strip() or STATUS_ACTIVE,

@@ -26,7 +26,7 @@ from datetime import datetime
 from zrb.config.config import CFG
 from zrb.llm.contracts.memory import delta, paths, render, store
 from zrb.llm.contracts.memory.model import Fact
-from zrb.llm.contracts.memory.scope import resolve_active_scope
+from zrb.llm.contracts.memory.scope import is_scope_inherited, resolve_active_scope
 from zrb.llm.contracts.shared.ambient_state import get_session_ownership_key
 from zrb.util.owner_only import makedirs_owner_only, write_text_owner_only
 
@@ -225,12 +225,26 @@ def _render_recent(today_day: str, today_entry, active_scope: str) -> str:
     handover_diary, handover_scope, handover_text = store.latest_scoped_handover(
         today_day, active_scope
     )
+    visible_today = (
+        today_entry
+        if today_entry is not None
+        and is_scope_inherited(today_entry.scope, active_scope)
+        else None
+    )
+    previous = store.latest_diary_before(today_day)
+    visible_previous = (
+        previous
+        if previous is not None and is_scope_inherited(previous.scope, active_scope)
+        else None
+    )
     return render.cut_lines(
         render.render_recent(
             handover_diary,
-            today_entry,
-            store.recent_log_lines(CFG.LLM_MEMORY_RECENT_LOG_LINES),
-            previous_entry=store.latest_diary_before(today_day),
+            visible_today,
+            store.recent_log_lines(
+                CFG.LLM_MEMORY_RECENT_LOG_LINES, active_scope=active_scope
+            ),
+            previous_entry=visible_previous,
             week_note=store.latest_week_note(today_day),
             handover_scope=handover_scope,
             handover_text=handover_text,

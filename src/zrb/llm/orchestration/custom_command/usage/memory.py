@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from zrb.config.config import CFG
 from zrb.llm.contracts.memory import render, store
 from zrb.llm.contracts.memory.model import KIND_FACT, KIND_LOOP
+from zrb.llm.contracts.memory.scope import is_scope_inherited, resolve_active_scope
 from zrb.llm.contracts.shared.usage_log import UsageRecord
 
 # The store's three tools. Nothing else writes it, so these calls are the whole
@@ -52,18 +53,31 @@ def read_snapshot() -> MemorySnapshot:
     `load_facts` and `load_diaries` only list a directory, so asking `/usage` on
     a machine that never used memory writes nothing — no store, no conversion.
     """
+    active_scope = resolve_active_scope()
     facts = store.load_facts()
+    visible = [fact for fact in facts if is_scope_inherited(fact.scope, active_scope)]
+    view = render.render_scoped_core_view(
+        facts,
+        CFG.LLM_MEMORY_CORE_MAX_CHARS,
+        store.today(),
+        active_scope=active_scope,
+    )
+    retired = [
+        fact
+        for fact in store.load_facts(include_retired=True)
+        if not fact.is_active and is_scope_inherited(fact.scope, active_scope)
+    ]
     return MemorySnapshot(
-        # The block's size, ages and all: this is the number the cap is decided
-        # on, so a report that measured the day-free file would understate it.
-        core_chars=len(render.render_core(facts, store.today())),
+        # The block's size, ages and all, scoped to the active project so `/usage`
+        # matches what `render_memory_block` can inject into this session.
+        core_chars=len(view.text),
         core_cap=CFG.LLM_MEMORY_CORE_MAX_CHARS,
         # The counts mirror what the core renders: a pin is a standing belief,
         # and an open loop renders whether or not it is pinned.
-        pinned=sum(1 for fact in facts if fact.pin and fact.kind == KIND_FACT),
-        loops=sum(1 for fact in facts if fact.kind == KIND_LOOP),
-        active=len(facts),
-        retired=len(store.load_facts(include_retired=True)) - len(facts),
+        pinned=sum(1 for fact in visible if fact.pin and fact.kind == KIND_FACT),
+        loops=sum(1 for fact in visible if fact.kind == KIND_LOOP),
+        active=len(visible),
+        retired=len(retired),
         diary_days=len(store.load_diaries()),
     )
 

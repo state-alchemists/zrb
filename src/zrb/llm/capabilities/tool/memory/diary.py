@@ -20,6 +20,7 @@ from zrb.llm.contracts.memory.model import (
     body_limit,
     body_overflow,
     claim_error,
+    common_scope,
     compact_at,
     date_error,
     digest_body,
@@ -346,9 +347,15 @@ def _create_diary_entry(
             handovers[normalized] = handover.strip()
         else:
             handovers.pop(normalized, None)
+    if scope is not None:
+        resolved = normalize_scope(scope)
+        entry_scope = resolved if old is None else common_scope(old.scope, resolved)
+    else:
+        entry_scope = old.scope if old is not None else GLOBAL_SCOPE
     return Diary(
         id=day,
         claim=claim,
+        scope=entry_scope,
         handover=global_handover,
         handovers=handovers,
         status=STATUS_ACTIVE,

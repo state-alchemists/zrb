@@ -31,7 +31,10 @@ from zrb.llm.contracts.memory.model import (
     injection_reason,
     parse_stamp,
 )
-from zrb.llm.contracts.memory.scope import is_scope_inherited
+from zrb.llm.contracts.memory.scope import (
+    extract_log_line_scope,
+    is_scope_inherited,
+)
 from zrb.llm.contracts.memory.search_index import (
     MIN_NGRAM_RATIO,
     FactIndex,
@@ -177,9 +180,16 @@ def search(
             )
         )
     if scope in (SCOPE_DIARY, SCOPE_ALL):
-        hits.extend(_diary_hits(q_tokens, active_only=True, include_body=include_body))
+        hits.extend(
+            _diary_hits(
+                q_tokens,
+                active_only=True,
+                include_body=include_body,
+                active_scope=active_scope,
+            )
+        )
     if scope in (SCOPE_LOG, SCOPE_ALL):
-        hits.extend(_log_hits(q_tokens))
+        hits.extend(_log_hits(q_tokens, active_scope=active_scope))
     if scope == SCOPE_RETIRED:
         hits.extend(
             _fact_hits(
@@ -197,6 +207,7 @@ def search(
                 active_only=False,
                 retired_only=True,
                 include_body=include_body,
+                active_scope=active_scope,
             )
         )
     hits.sort(key=_best_first)
@@ -466,6 +477,7 @@ def _diary_hits(
     active_only: bool,
     retired_only: bool = False,
     include_body: bool = True,
+    active_scope: str | None = None,
 ) -> list[Hit]:
     q_ngrams = extract_ngrams(q_tokens)
     hits: list[Hit] = []
@@ -473,6 +485,10 @@ def _diary_hits(
         if retired_only and entry.is_active:
             continue
         if active_only and not entry.is_active:
+            continue
+        if active_scope is not None and not is_scope_inherited(
+            entry.scope, active_scope
+        ):
             continue
         score = _diary_score(q_tokens, q_ngrams, entry, include_body=include_body)
         if score > 0.0:
@@ -512,10 +528,14 @@ def _diary_hit(entry: Diary, score: float) -> Hit:
     )
 
 
-def _log_hits(q_tokens: list[str]) -> list[Hit]:
+def _log_hits(q_tokens: list[str], *, active_scope: str | None = None) -> list[Hit]:
     hits: list[Hit] = []
     for day in _log_days():
         for line in store.log_lines(day):
+            if active_scope is not None and not is_scope_inherited(
+                extract_log_line_scope(line), active_scope
+            ):
+                continue
             line_toks = set(tokenize(line))
             score = sum(LOG_TERM for tok in q_tokens if tok in line_toks)
             if not score:
