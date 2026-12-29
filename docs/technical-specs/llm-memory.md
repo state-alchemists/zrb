@@ -42,16 +42,12 @@ Everything lives inside those six slots — including the diary, which is a `rem
 ## 2. Folder Structure
 
 ```
-${LLM_MEMORY_DIR}                 default: ${LLM_NOTES_DIR}/memory-v1 — ~/.zrb/llm-notes/memory-v1/
+${LLM_MEMORY_DIR}                 default: ${LLM_NOTES_DIR}/memory-v2 — ~/.zrb/llm-notes/memory-v2/
 ├── core.md                       GENERATED. Injected. Never hand-edited.
 ├── facts/
 │   ├── staging-ssh-port.md       one claim per file
 │   ├── rotate-staging-cert.md    a loop is a fact with kind: loop
 │   └── gofrendi-prefers-diagrams.md
-├── diary/
-│   └── 2026-11-03.md             one entry per day, first person
-├── week/
-│   └── 2026-W45.md               one note per ISO week, first person
 ├── log/
 │   └── 2026-11-03.md             append-only, one file per day
 ├── .lock                         serialises write transactions (gitignored)
@@ -60,6 +56,7 @@ ${LLM_MEMORY_DIR}                 default: ${LLM_NOTES_DIR}/memory-v1 — ~/.zrb
 │   ├── weeks/2026-W45.md         lazy weekly rollup
 │   ├── months/2026-11.md         lazy monthly rollup
 │   ├── years/2026.md             lazy yearly rollup
+│   ├── archive/<date>-v1-log.md  permanent archive of migrated v1 logs (when migrated)
 │   └── sessions/<hash16>.md      per-conversation receipt (gitignored, retention-pruned)
 ├── .state/                       this machine's bookkeeping (gitignored)
 └── .git/                         one commit per write

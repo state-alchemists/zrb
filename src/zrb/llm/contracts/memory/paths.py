@@ -37,6 +37,7 @@ WEEKS_DIR = "weeks"
 MONTHS_DIR = "months"
 YEARS_DIR = "years"
 SESSIONS_DIR = "sessions"
+ARCHIVE_DIR = "archive"
 LOCK_FILE = ".lock"
 GITIGNORE_FILE = ".gitignore"
 STATE_DIR = ".state"
@@ -230,6 +231,16 @@ def year_path(year: str) -> str:
 def session_path(session_id: str) -> str:
     """``journal/sessions/<session_id>.md``."""
     return os.path.join(sessions_dir(), f"{_checked_name(session_id)}.md")
+
+
+def archive_dir() -> str:
+    """Permanent archive for migrated v1 logs: ``journal/archive/``."""
+    return os.path.join(journal_dir(), ARCHIVE_DIR)
+
+
+def archive_path(name: str) -> str:
+    """``journal/archive/<name>.md`` — never pruned by receipt or log retention."""
+    return os.path.join(archive_dir(), f"{_checked_name(name)}.md")
 
 
 def log_path(day: str) -> str:

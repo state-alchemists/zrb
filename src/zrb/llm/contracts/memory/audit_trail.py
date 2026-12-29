@@ -6,6 +6,7 @@ import subprocess
 from zrb.config.config import CFG
 from zrb.llm.contracts.memory import paths
 from zrb.llm.contracts.memory.paths import (
+    ARCHIVE_DIR,
     CORE_FILE,
     DAYS_DIR,
     DIARY_DIR,
@@ -40,6 +41,7 @@ _MANAGED_PATHS = (
     os.path.join(JOURNAL_DIR, WEEKS_DIR),
     os.path.join(JOURNAL_DIR, MONTHS_DIR),
     os.path.join(JOURNAL_DIR, YEARS_DIR),
+    os.path.join(JOURNAL_DIR, ARCHIVE_DIR),
     GITIGNORE_FILE,
 )
 

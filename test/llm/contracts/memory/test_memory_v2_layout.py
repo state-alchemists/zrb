@@ -117,8 +117,8 @@ def test_lossless_v1_to_v2_migration_and_dry_run(tmp_path, monkeypatch):
         "updated: 2026-12-21T09:00:00\n---\n",
         encoding="utf-8",
     )
-    (v1 / "log" / "2026-12-20.md").write_text(
-        "# 2026-12-20\n- 10:00 — Ran tests. (zrb)\n",
+    (v1 / "log" / "2024-01-01.md").write_text(
+        "# 2024-01-01\n- 10:00 — Ran tests. (zrb)\n",
         encoding="utf-8",
     )
     v1_before = (v1 / "facts" / "run-black.md").read_text(encoding="utf-8")
@@ -143,7 +143,12 @@ def test_lossless_v1_to_v2_migration_and_dry_run(tmp_path, monkeypatch):
     assert migrated.evidence == "sess-1, sess-2"
     assert store.load_diary("2026-12-20") is not None
     assert store.load_week("2026-W51") is not None
-    assert os.path.isfile(paths.session_path("2026-12-20-v1-log"))
+    archived = paths.archive_path("2024-01-01-v1-log")
+    assert os.path.isfile(archived)
+    assert not os.path.exists(paths.session_path("2024-01-01-v1-log"))
+    assert store.prune_receipts(days=1) == []
+    assert store.prune_logs() == []
+    assert os.path.isfile(archived)
     assert (v1 / "facts" / "run-black.md").read_text(encoding="utf-8") == v1_before
 
 

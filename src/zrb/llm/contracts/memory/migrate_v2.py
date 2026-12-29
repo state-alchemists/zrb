@@ -8,7 +8,8 @@ Invariants:
 - **Never unpins a pinned claim.** Every active and retired fact, loop,
   learning, cue, tag, evidence, body and metadata field is copied verbatim.
 - Migrates ``diary/`` -> ``journal/days/``, ``week/`` -> ``journal/weeks/``,
-  and archives ``log/`` -> ``journal/sessions/<YYYY-MM-DD>-v1-log.md``.
+  and archives ``log/`` -> ``journal/archive/<YYYY-MM-DD>-v1-log.md``
+  (permanent, excluded from receipt and log retention pruning).
 - Writes ``.version-v2`` in ``LLM_NOTES_DIR`` only after a clean pass with zero
   skipped files, leaving ``.version`` untouched for v1 installs.
 """
@@ -122,8 +123,8 @@ def _write_v2_artifacts(
     for week in weeks:
         if store.load_week(week.id) is None:
             store.save_week(week)
-    for session_id, markdown in archived_logs:
-        target = paths.session_path(session_id)
+    for archive_id, markdown in archived_logs:
+        target = paths.archive_path(archive_id)
         if not os.path.exists(target):
             store.write_document(target, markdown)
 
@@ -241,17 +242,17 @@ def _collect_v1_logs(src: str, report: V2MigrationReport) -> list[tuple[str, str
         if not cleaned:
             continue
         day_id = name.removesuffix(".md")
-        session_id = f"{day_id}-v1-log"
+        archive_id = f"{day_id}-v1-log"
         doc = (
             "---\n"
-            f"id: {session_id}\n"
+            f"id: {archive_id}\n"
             f"date: {day_id}\n"
-            "status: consolidated\n"
+            "kind: v1-log-archive\n"
             "source: migrated-v1-log\n"
             "---\n"
             f"{cleaned}\n"
         )
-        archived.append((session_id, doc))
+        archived.append((archive_id, doc))
         report.logs_archived += 1
     return archived
 
