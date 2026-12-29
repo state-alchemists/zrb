@@ -98,9 +98,9 @@ def model_request_to_text(
     from zrb.llm.contracts.util.history_formatter import format_multimodal_item
 
     parts = []
-    label = _user_label(msg)
     for p in getattr(msg, "parts", []):
         if isinstance(p, UserPromptPart):
+            label = _user_label(msg, p)
             content = p.content
             if isinstance(content, str):
                 parts.append(f"{label}: {content}")
@@ -181,16 +181,21 @@ def _clip_tool_output(content: object, limit: int | None) -> str:
     )
 
 
-def _user_label(msg: object) -> str:
-    """`User [2026-12-11 08:20]` when the message carries its time, else `User`.
+def _user_label(msg: object, part: object | None = None) -> str:
+    """`User [2026-12-11 08:20]` for *part*'s own time, else `User`.
 
     A summary with no times cannot say when a question was asked or a decision
     made, which is what `<open_questions>` and `<next>` are built from; saying
-    a time it invented is worse. pydantic-ai stamps every message it builds, so
-    what arrives through a run has one; a message built by hand — an injected
-    context, a test — does not, and reads without one.
+    a time it invented is worse. Role alternation merges several prompts into
+    one message, so when the message is stamped each prompt keeps the time it
+    was written; the message time is the fallback for a part that has none. A
+    message built by hand — an injected context, a test — has no message time,
+    and reads without one however its parts were defaulted.
     """
-    when = getattr(msg, "timestamp", None)
-    if not isinstance(when, datetime):
+    message_when = getattr(msg, "timestamp", None)
+    if not isinstance(message_when, datetime):
         return "User"
+    when = getattr(part, "timestamp", None) if part is not None else None
+    if not isinstance(when, datetime):
+        when = message_when
     return f"User [{when.astimezone().strftime('%Y-%m-%d %H:%M')}]"

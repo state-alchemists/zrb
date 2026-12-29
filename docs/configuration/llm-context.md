@@ -36,7 +36,7 @@ A compacted history is therefore not just a summary. This is what the next turn 
 flowchart TD
     Hist[History over the threshold] --> Cut[Split on the tail budget]
     Cut -->|older messages| Sum[Briefing summary]
-    Cut -->|opening user message| Open[Kept word for word]
+    Cut -->|opening user message| Open[Kept word for word, labelled historical]
     Cut -->|recent messages| Tail[Kept as rendered text]
     Cut -->|pending tool call| Pend[Kept native and resumable]
     Sum -.->|also written in full| Arch[(Verbatim archive)]
@@ -46,7 +46,7 @@ flowchart TD
     Pend --> Next
 ```
 
-Two details of that picture are easy to miss. The recent tail is rendered back into the request as text rather than resent as separate structured messages, and each tool result inside it is cut to 2,000 characters with the omitted count stated in its place — the tail is a handover, not evidence. A tool call still waiting for its result is the exception, kept as a real call so it can be resumed rather than flattened away.
+Two details of that picture are easy to miss. The recent tail is rendered back into the request as text rather than resent as separate structured messages, and each tool result inside it is cut to 2,000 characters with the omitted count stated in its place — the tail is a handover, not evidence. A tool call still waiting for its result is the exception, kept as a real call so it can be resumed rather than flattened away. The opening kept from the start of the session is labelled historical, so it is read for its goal and never mistaken for the newest request.
 
 ### The knobs
 

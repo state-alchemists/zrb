@@ -27,7 +27,8 @@ def format_request(
         lines.extend(_format_tool_return(part, pending_tool_calls, full, policy))
     for part in grouped["user_prompt"]:
         content = getattr(part, "content", "")
-        ts_display = f"{timestamp} " if timestamp else ""
+        part_timestamp = format_timestamp(getattr(part, "timestamp", None)) or timestamp
+        ts_display = f"{part_timestamp} " if part_timestamp else ""
         lines.append(f"💬 {ts_display}>> {render_user_content(content, full)}")
 
     indent_max = None if full else 50

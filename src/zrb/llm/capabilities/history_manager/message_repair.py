@@ -7,11 +7,13 @@ current validator accepts. This module is the one place that knows those shapes.
 A part kind that appears, or is renamed, is a change here, and the file store
 does not move.
 
-The two passes run in a fixed order, and the order is the point: content is
-cleaned first, because cleaning can leave a part with nothing in it, and the
-empty pass then drops the request or response that holds no part at all. In the
-other order an emptied part would reach the validator, and the provider would
-refuse the whole history over it.
+The passes run in a fixed order, and the order is the point: content is cleaned
+first, because cleaning can leave a part with nothing in it, and the empty pass
+then drops the request or response that holds no part at all. Finally a request's
+time is lent to its user-prompt parts that arrived without one, so a history
+older than part timestamps is not read as if every prompt were typed at load
+time. In the other order an emptied part would reach the validator, and the
+provider would refuse the whole history over it.
 """
 
 from typing import Any
@@ -44,12 +46,14 @@ _USER_CONTENT_KINDS = frozenset(
 
 
 def sanitize_history(data: Any) -> Any:
-    """*data*, repaired so a provider validates it: content first, then empties.
+    """*data*, repaired so a provider validates it: content, empties, then times.
 
-    The one call a store makes on the way in and on the way out, so the order
-    of the two passes is stated here rather than at each call site.
+    The one call a store makes on the way in and on the way out, so the order of
+    the passes is stated here rather than at each call site.
     """
-    return filter_empty_responses(clean_corrupted_content(data))
+    return inherit_prompt_timestamps(
+        filter_empty_responses(clean_corrupted_content(data))
+    )
 
 
 def clean_corrupted_content(data: Any) -> Any:
@@ -116,6 +120,38 @@ def filter_empty_responses(data: Any) -> Any:
                 cleaned[key] = result
         return cleaned
     return data
+
+
+def inherit_prompt_timestamps(data: object) -> object:
+    """*data* with each request's time lent to its un-timed user-prompt parts.
+
+    A message saved by an older zrb may carry a request timestamp and no
+    timestamp on the prompts inside it. Deserialization would fill each part
+    with the time it was loaded, so the message's own time is copied in first;
+    a part that already has one keeps it.
+    """
+    if isinstance(data, list):
+        return [inherit_prompt_timestamps(item) for item in data]
+    if not isinstance(data, dict) or data.get("kind") != "request":
+        return data
+    timestamp = data.get("timestamp")
+    parts = data.get("parts")
+    if not timestamp or not isinstance(parts, list):
+        return data
+    updated = [_with_inherited_timestamp(part, timestamp) for part in parts]
+    if all(old is new for old, new in zip(parts, updated)):
+        return data
+    return {**data, "parts": updated}
+
+
+def _with_inherited_timestamp(part: object, timestamp: object) -> object:
+    if (
+        isinstance(part, dict)
+        and part.get("part_kind") == "user-prompt"
+        and not part.get("timestamp")
+    ):
+        return {**part, "timestamp": timestamp}
+    return part
 
 
 def _is_valid_message_part(part: Any) -> bool:
