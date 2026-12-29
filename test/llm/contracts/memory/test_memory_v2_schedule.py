@@ -129,6 +129,10 @@ def test_until_expiry_filters_core_search_recall_cue_and_emits_delta_tombstone(
         out = search_memory("billing-api", purpose="check freeze")
         assert "active-rule" in out
         assert "temp-freeze" not in out
+        # Expired claims must also be excluded from "Did you mean" suggestions.
+        miss = search_memory("deploy freeze", purpose="check suggest")
+        assert "Did you mean" not in miss
+        assert "temp-freeze" not in miss
 
         cued = cue_text({"path": "/work/billing-api/main.py"})
         assert "temp-freeze" not in cued

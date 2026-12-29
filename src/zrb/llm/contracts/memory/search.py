@@ -288,11 +288,14 @@ def suggest(
     for gram in q_ngrams:
         for idx in index.ngram_postings.get(gram, ()):
             scores[idx] = scores.get(idx, 0) + 1
+    today_date = parse_iso_date(store.today())
     ranked = sorted(
         (
             (score, index.docs[idx].fact.id)
             for idx, score in scores.items()
-            if score >= 2 and _is_matching_scope(index.docs[idx].fact, active_scope)
+            if score >= 2
+            and _is_matching_scope(index.docs[idx].fact, active_scope)
+            and not _is_fact_expired(index.docs[idx].fact, today_date)
         ),
         key=lambda item: (-item[0], item[1]),
     )
