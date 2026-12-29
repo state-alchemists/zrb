@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 from typing import TYPE_CHECKING
 from weakref import WeakKeyDictionary
 
@@ -47,8 +48,10 @@ from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
 from zrb.llm.contracts.memory import store
 from zrb.llm.contracts.memory.model import injection_reason
+from zrb.llm.contracts.memory.receipt import redact_secrets
 from zrb.llm.contracts.memory.scope import resolve_active_scope
 from zrb.llm.contracts.shared.prompt_text import get_prompt
+from zrb.llm.contracts.util.live_context_block import split_live_context
 from zrb.llm.contracts.util.spoken import split_spoken
 
 if TYPE_CHECKING:
@@ -75,15 +78,28 @@ _INTERRUPT_NAME = "memory-interrupt-log"
 # would not be.
 INTERRUPTED_LOG_TEXT = "the turn was cancelled"
 
-# The log line's text, taken from the reply's first sentence. Long enough to
-# recognise the turn, short enough that twenty of them fit one day file.
+# The log line's text, taken from the user prompt and the reply's first sentence.
+# Long enough to recognise the turn, short enough that four lines still fit inside
+# `## Recent` beside the week, handover and day lines.
 _LOG_LINE_MAX_CHARS = 140
+_USER_LOG_LINE_MAX_CHARS = 100
 
-# What the log holds instead of a reply whose text reads as an instruction. That
-# text would be quoted back inside a later `<memory>` block, so the log is the one
-# place where the assistant's own output can become a persistent payload; the
-# event stays, the words do not.
+# What the log holds instead of a reply or user prompt whose text reads as an
+# instruction. That text would be quoted back inside a later `<memory>` block, so
+# the log is the one place where a turn's text can become a persistent payload;
+# the event stays, the words do not.
 WITHHELD_LOG_TEXT = "a reply was kept out of the log: its text reads as an instruction"
+WITHHELD_USER_LOG_TEXT = (
+    "a prompt was kept out of the log: its text reads as an instruction"
+)
+
+# A user-prompt part the system wrote: zrb's own `[SYSTEM ...]` markers, and the
+# sensing plugins' `[nudge 12:00, not typed by the user]`.
+_SYSTEM_NOTE_RE = re.compile(
+    r"\s*(?:\[SYSTEM[\] ]|\[[^\]\n]*not typed by the user[^\]\n]*\])"
+)
+_HEADING_RE = re.compile(r"^#+\s")
+_LIST_PREFIX_RE = re.compile(r"^(?:[>*]+|-)\s+")
 
 # The batching reviewer each manager registered, for the session-start replay.
 # Weak, so a manager that is gone takes its batch with it.
@@ -294,15 +310,119 @@ def _create_inert_agent_config() -> AgentHookConfig:
 
 
 def _append_event_line(context: "HookContext") -> None:
-    """Append what the turn was, taken from the reply's own first sentence."""
-    text = _first_sentence(context.last_assistant_message or "")
+    """Append what the turn was, from the user's message and the reply's first sentence."""
+    text = _format_event_text(
+        _extract_user_message(context),
+        context.last_assistant_message or "",
+    )
     if not text:
         return
     _write_log_line(context, text)
 
 
+def _format_event_text(user_message: str, assistant_message: str) -> str:
+    """One sanitized event line from the turn's user prompt and assistant reply.
+
+    Each side is checked against `injection_reason` on its own, so a withheld
+    prompt does not erase a clean reply and vice versa. Secrets are redacted
+    before truncation because `log/` is committed to git history.
+    """
+    user_part = _first_user_line(user_message)
+    reply_part = _first_sentence(assistant_message)
+    if user_part and injection_reason(user_part):
+        user_part = WITHHELD_USER_LOG_TEXT
+    if reply_part and injection_reason(reply_part):
+        reply_part = WITHHELD_LOG_TEXT
+    if user_part and reply_part:
+        return f"User: {user_part} | Agent: {reply_part}"
+    if user_part:
+        return f"User: {user_part}"
+    return reply_part
+
+
+def _extract_user_message(context: "HookContext") -> str:
+    """The user's message for this turn, with `<live-context>` and system notes removed."""
+    data = context.event_data if isinstance(context.event_data, dict) else {}
+    found = _last_user_prompt_text(data.get("turn") or data.get("history"))
+    if found:
+        return found
+    if isinstance(context.prompt, str):
+        return _clean_user_prompt(context.prompt)
+    return ""
+
+
+def _last_user_prompt_text(messages: object) -> str:
+    """The newest non-system `user-prompt` text in *messages*, or ""."""
+    if not isinstance(messages, (list, tuple)):
+        return ""
+    for message in reversed(messages):
+        text = _user_prompt_in_message(message)
+        if text:
+            return text
+    return ""
+
+
+def _user_prompt_in_message(message: object) -> str:
+    for part in reversed(getattr(message, "parts", None) or []):
+        if getattr(part, "part_kind", "") != "user-prompt":
+            continue
+        text = _clean_user_prompt(getattr(part, "content", ""))
+        if text:
+            return text
+    return ""
+
+
+def _clean_user_prompt(content: object) -> str:
+    text = _strip_live_context_text(content)
+    if not text or _SYSTEM_NOTE_RE.match(text):
+        return ""
+    return text
+
+
+def _strip_live_context_text(content: object) -> str:
+    """Plain user text from a `user-prompt` part's *content*, without `<live-context>`."""
+    if isinstance(content, str):
+        return split_live_context(content)[0].strip()
+    if isinstance(content, (list, tuple)):
+        items = list(content)
+        if items and isinstance(items[-1], str):
+            message, live_context = split_live_context(items[-1])
+            if live_context is not None:
+                if message.strip():
+                    items[-1] = message
+                else:
+                    items.pop()
+        return " ".join(
+            item.strip() for item in items if isinstance(item, str) and item.strip()
+        )
+    return ""
+
+
+def _first_user_line(message: str) -> str:
+    """The user message's first non-empty prose line, redacted and bounded.
+
+    Code fences and markdown headings are skipped so a pasted block does not
+    flood the day's log, while `#123`-style references stay intact.
+    """
+    in_fence = False
+    for raw in message.splitlines():
+        line = raw.strip()
+        if line.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence or not line or _HEADING_RE.match(line):
+            continue
+        cleaned = redact_secrets(" ".join(_LIST_PREFIX_RE.sub("", line).split()))
+        if not cleaned:
+            continue
+        if len(cleaned) <= _USER_LOG_LINE_MAX_CHARS:
+            return cleaned
+        return cleaned[: _USER_LOG_LINE_MAX_CHARS - 1].rstrip() + "…"
+    return ""
+
+
 def _first_sentence(message: str) -> str:
-    """The reply's first sentence, flattened to one line and bounded.
+    """The reply's first sentence, flattened to one line, redacted and bounded.
 
     A reply may open with a heading, a code fence or a list marker. Those are
     skipped rather than turned into a log line: an event log records what
@@ -319,7 +439,7 @@ def _first_sentence(message: str) -> str:
         line = _strip_speech_tags(line.lstrip(">-* ").strip())
         if not line:
             continue
-        sentence = line.split(". ")[0].rstrip(".")
+        sentence = redact_secrets(line.split(". ")[0].rstrip("."))
         return sentence[: _LOG_LINE_MAX_CHARS - 1].strip() + (
             "…" if len(sentence) >= _LOG_LINE_MAX_CHARS else ""
         )
