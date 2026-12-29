@@ -358,6 +358,17 @@ def test_an_unrelated_file_in_the_store_directory_is_not_committed(
     assert "facts/x.md" in tracked
 
 
+def test_prepare_removes_stale_generated_core_md_but_keeps_unrelated_file(store_dir):
+    legacy = store_dir / "core.md"
+    legacy.write_text("## Always\n- Old claim [old]\n", encoding="utf-8")
+    paths.prepare()
+    assert not legacy.exists()
+
+    legacy.write_text("# Custom human note\nKeep this.\n", encoding="utf-8")
+    paths.prepare()
+    assert legacy.exists()
+
+
 @needs_git
 def test_a_repository_the_store_did_not_create_is_left_alone(store_dir, monkeypatch):
     """A `.git` without our marker belongs to somebody else; no commits go into it."""
