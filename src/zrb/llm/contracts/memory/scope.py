@@ -16,6 +16,12 @@ import re
 import subprocess
 
 from zrb.config.config import CFG
+from zrb.llm.contracts.shared.ambient_state import (
+    get_effective_cwd,
+)
+from zrb.llm.contracts.shared.ambient_state import (  # noqa: F401
+    in_working_dir as in_scope_cwd,
+)
 
 GLOBAL_SCOPE = "*"
 MAX_SCOPE_CHARS = 128
@@ -141,7 +147,7 @@ def resolve_active_scope(
         norm = normalize_scope(chosen)
         if scope_error(norm) is None:
             return norm
-    directory = os.path.abspath(cwd or os.getcwd())
+    directory = os.path.abspath(get_effective_cwd(cwd))
     roots = (
         workspace_roots
         if workspace_roots is not None

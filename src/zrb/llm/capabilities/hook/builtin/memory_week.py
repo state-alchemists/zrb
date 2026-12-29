@@ -146,8 +146,9 @@ def register_week_note_hook(manager: "HookManager") -> None:
 def create_week_note_hook() -> "HookCallable":
     """Return the hook: close a finished week or year in one sentence, lazily."""
 
-    async def week_note(_context: "HookContext") -> "HookResult":
-        active_scope = resolve_active_scope()
+    async def week_note(context: "HookContext") -> "HookResult":
+        ctx_cwd = context.cwd if context is not None else None
+        active_scope = resolve_active_scope(ctx_cwd)
         request = await asyncio.to_thread(week_note_request, active_scope=active_scope)
         if request is not None:
             week, material = request
