@@ -21,6 +21,7 @@ from zrb.llm.capabilities.prompt.claude import (
 from zrb.llm.capabilities.prompt.live_context.context import (
     render_live_context,
     render_live_context_async,
+    render_live_context_without_memory,
 )
 from zrb.llm.capabilities.prompt.live_context.providers import (
     LiveContextProviders,
@@ -219,6 +220,23 @@ class PromptManager:
             ctx,
             self._model,
             inject_memory=inject_memory,
+            previous_live_context=previous_live_context,
+        )
+        return self._finish_live_context(body, ctx)
+
+    def create_live_context_without_memory(
+        self,
+        ctx: AnyContext,
+        previous_live_context: str | None = None,
+    ) -> str:
+        """``create_live_context`` for a sub-agent: runtime state, never the memory.
+
+        A sub-agent runs a fresh conversation on a model its delegate may not
+        share, so the store stays with the agent that owns it.
+        """
+        body = render_live_context_without_memory(
+            ctx,
+            self._model,
             previous_live_context=previous_live_context,
         )
         return self._finish_live_context(body, ctx)
